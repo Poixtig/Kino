@@ -82,57 +82,11 @@ final class MobileDetailScreen {
     }
 
     static int defaultAmbientForTitle(String title) {
-        int[] palette = {
-            0xff1a341e, // Deep forest green (e.g. 谷雨)
-            0xff182638, // Deep midnight blue
-            0xff2a1d33, // Deep plum
-            0xff2e2118, // Deep warm umber
-            0xff162e2e, // Deep teal
-            0xff291c24 // Deep burgundy
-        };
-        int h = title == null ? 0 : (title.hashCode() & 0x7fffffff);
-        return palette[h % palette.length];
+        return com.poixtig.kino.ui.KinoAmbientExtractor.defaultAmbientForTitle(title);
     }
 
     static int extractAmbientColor(Bitmap bmp, int fallback) {
-        if (bmp == null || bmp.isRecycled() || bmp.getWidth() < 4 || bmp.getHeight() < 4) {
-            return fallback;
-        }
-        int w = bmp.getWidth();
-        int h = bmp.getHeight();
-        long rSum = 0, gSum = 0, bSum = 0, weightSum = 0;
-        int startY = (int) (h * 0.35f);
-        int stepX = Math.max(1, w / 24);
-        int stepY = Math.max(1, (h - startY) / 24);
-        float[] hsv = new float[3];
-        for (int y = startY; y < h; y += stepY) {
-            for (int x = 0; x < w; x += stepX) {
-                int c = bmp.getPixel(x, y);
-                int alpha = Color.alpha(c);
-                if (alpha < 128) continue;
-                Color.colorToHSV(c, hsv);
-                // Weight saturated mid-tone pixels higher so dull black/white bars don't dominate
-                long weight = 1 + (long) (hsv[1] * 8f);
-                if (hsv[2] > 0.12f && hsv[2] < 0.92f) weight += 3;
-                rSum += Color.red(c) * weight;
-                gSum += Color.green(c) * weight;
-                bSum += Color.blue(c) * weight;
-                weightSum += weight;
-            }
-        }
-        if (weightSum <= 0) return fallback;
-        int r = (int) (rSum / weightSum);
-        int g = (int) (gSum / weightSum);
-        int b = (int) (bSum / weightSum);
-        Color.RGBToHSV(r, g, b, hsv);
-        // Clamp saturation & value to produce a rich, dark Apple TV+ cinema canvas
-        if (hsv[1] < 0.22f && hsv[1] > 0.04f) {
-            hsv[1] = 0.28f;
-        } else {
-            hsv[1] = Math.min(0.65f, hsv[1] * 1.15f);
-        }
-        hsv[2] = Math.max(0.18f, Math.min(0.28f, hsv[2] * 0.42f));
-        return Color.HSVToColor(hsv);
+        return com.poixtig.kino.ui.KinoAmbientExtractor.extractAmbientColor(bmp, fallback);
     }
 
     static final class EpisodeDisplay {
@@ -1820,84 +1774,17 @@ final class MobileDetailScreen {
     }
 
     static int parseChineseNumber(String raw) {
-        if (raw == null) return 1;
-        String s = raw.trim();
-        if (s.isEmpty()) return 1;
-        try {
-            int d = Integer.parseInt(s);
-            if (d > 0) return d;
-        } catch (NumberFormatException ignored) {
-        }
-        String digits = "零一二三四五六七八九";
-        if ("十".equals(s) || "拾".equals(s)) return 10;
-        if (s.contains("十") || s.contains("拾")) {
-            String[] parts = s.split("[十拾]", -1);
-            int tens = parts[0].isEmpty() ? 1 : Math.max(1, digits.indexOf(parts[0].charAt(0)));
-            int ones =
-                    (parts.length > 1 && !parts[1].isEmpty())
-                            ? Math.max(0, digits.indexOf(parts[1].charAt(0)))
-                            : 0;
-            int val = tens * 10 + ones;
-            return val > 0 ? val : 1;
-        }
-        int acc = 0;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            int idx = digits.indexOf(c);
-            if (c == '两') idx = 2;
-            if (idx >= 0) acc = acc * 10 + idx;
-        }
-        return acc > 0 ? acc : 1;
+        return com.poixtig.kino.ui.KinoAmbientExtractor.parseChineseNumber(raw);
     }
 
     static SeasonMeta parseSeasonMeta(String rawTitle) {
-        String t = rawTitle == null ? "" : rawTitle.trim();
-        t =
-                t.replaceAll(
-                                "(?i)\\s*[\\[【(（](?:4K|2160P|1080P|720P|HD|BD|国语|粤语|中字|双语|完结|全集)[^\\]】)）]*[\\]】)）]\\s*$",
-                                "")
-                        .trim();
-        if (t.isEmpty() && rawTitle != null) t = rawTitle.trim();
-
-        Matcher m1 =
-                Pattern.compile(
-                                "^(.+?)\\s*(?:[（(\\[【·:：\\-—]\\s*)?第\\s*([一二三四五六七八九十百零两\\d]+)\\s*([季部辑篇])(?:\\s*[)）\\]】])?\\s*$")
-                        .matcher(t);
-        if (m1.matches()) {
-            String base = m1.group(1).trim();
-            int num = parseChineseNumber(m1.group(2));
-            String unit = m1.group(3);
-            if (!base.isEmpty()) {
-                return new SeasonMeta(base, num, "第 " + num + " " + unit, true);
-            }
-        }
-
-        Matcher m2 =
-                Pattern.compile(
-                                "(?i)^(.+?)\\s*(?:[（(\\[【·:：\\-—]\\s*)?(?:Season\\s*0*(\\d{1,2})|S0*(\\d{1,2}))(?:\\s*[)）\\]】])?\\s*$")
-                        .matcher(t);
-        if (m2.matches()) {
-            String base = m2.group(1).trim();
-            String numStr = m2.group(2) != null ? m2.group(2) : m2.group(3);
-            int num = parseChineseNumber(numStr);
-            if (!base.isEmpty()) {
-                return new SeasonMeta(base, num, "第 " + num + " 季", true);
-            }
-        }
-
-        Matcher m3 =
-                Pattern.compile(
-                                "^([\\u4e00-\\u9fa5A-Za-z][\\u4e00-\\u9fa5A-Za-z0-9·\\s]{1,20}?)\\s*(?:[（(\\[【·\\-]\\s*)?(20[123]\\d)\\s*[季期](?:\\s*[)）\\]】])?\\s*$")
-                        .matcher(t);
-        if (m3.matches()) {
-            String base = m3.group(1).trim();
-            int yr = parseChineseNumber(m3.group(2));
-            if (!base.isEmpty()) {
-                return new SeasonMeta(base, yr, yr + " 季", true);
-            }
-        }
-
-        return new SeasonMeta(t, 1, "第 1 季", false);
+        com.poixtig.kino.ui.KinoAmbientExtractor.SeasonInfo info =
+                com.poixtig.kino.ui.KinoAmbientExtractor.parseSeasonMeta(rawTitle);
+        return new SeasonMeta(
+                info.getBaseTitle(),
+                info.getSeasonNumber(),
+                info.getSeasonLabel(),
+                info.getExplicitSeason());
     }
 
     static void updateRatingBadges(

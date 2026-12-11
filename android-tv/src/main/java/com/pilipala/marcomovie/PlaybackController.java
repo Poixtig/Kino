@@ -1543,18 +1543,30 @@ final class PlaybackController {
                                         final Cms.Site resolveSite = targetSite;
                                         final String resolveFlag = targetFlag;
                                         final String resolveId = targetId;
-                                        String rawJson =
-                                                com.poixtig.kino.core.NetdiskResolveCache
-                                                        .resolveOrAwait(
-                                                                resolveSite.key,
-                                                                resolveFlag,
-                                                                resolveId,
-                                                                () ->
-                                                                        a.engine(resolveSite)
-                                                                                .player(
-                                                                                        resolveFlag,
-                                                                                        resolveId));
-                                        result = new JSONObject(rawJson == null ? "{}" : rawJson);
+                                        long resolveStartMs = System.currentTimeMillis();
+                                        boolean resolveOk = false;
+                                        try {
+                                            String rawJson =
+                                                    com.poixtig.kino.core.NetdiskResolveCache
+                                                            .resolveOrAwait(
+                                                                    resolveSite.key,
+                                                                    resolveFlag,
+                                                                    resolveId,
+                                                                    () ->
+                                                                            a.engine(resolveSite)
+                                                                                    .player(
+                                                                                            resolveFlag,
+                                                                                            resolveId));
+                                            result = new JSONObject(rawJson == null ? "{}" : rawJson);
+                                            resolveOk =
+                                                    result.optString("url", "").trim().length() > 0;
+                                        } finally {
+                                            com.poixtig.kino.core.NetdiskFastRace.recordResult(
+                                                    resolveSite.key,
+                                                    resolveFlag,
+                                                    System.currentTimeMillis() - resolveStartMs,
+                                                    resolveOk);
+                                        }
                                     } finally {
                                         DanmuOwnership.GLOBAL.restoreThreadScope(prevScope);
                                     }

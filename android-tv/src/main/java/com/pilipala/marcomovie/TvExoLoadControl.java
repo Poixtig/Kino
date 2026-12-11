@@ -71,16 +71,16 @@ final class TvExoLoadControl extends DefaultLoadControl {
         Runtime heap = Runtime.getRuntime();
         long used = heap.totalMemory() - heap.freeMemory();
         long headroom = Math.min(heap.maxMemory(), (long) memoryClassMb * MIB) - used;
-        selectedBytes = targetBytes(baseBytes, demandingVideo, memoryClassMb, lowRam, headroom);
+        selectedBytes = com.poixtig.kino.media.KinoTvPlaybackTuning.targetBytes(baseBytes, demandingVideo, memoryClassMb, lowRam, headroom);
         return selectedBytes;
     }
 
     boolean canReadLargeChunks() {
-        return !lowRam && memoryClassMb >= 192;
+        return com.poixtig.kino.media.KinoTvPlaybackTuning.canReadLargeChunks(lowRam, memoryClassMb);
     }
 
     static boolean isDemandingVideo(int width, int height, int bitrate) {
-        return width >= 3840 || height >= 2160 || bitrate >= 32_000_000;
+        return com.poixtig.kino.media.KinoTvPlaybackTuning.isDemandingVideo(width, height, bitrate);
     }
 
     static int targetBytes(int base, boolean demanding, int heapMb, boolean lowRam, long headroom) {
@@ -139,12 +139,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
 
     static boolean hasMovieReserve(
             boolean localFile, boolean rebuffering, long playoutUs, int allocated, int target) {
-        // The standard start threshold is sufficient for a file on disk. Keep the longer
-        // recovery threshold if the storage actually stalls. Network-backed content URIs
-        // and loopback streaming proxies still need the network startup reserve.
-        if (localFile && !rebuffering) return true;
-        // LoadControl may already have stopped fetching at its byte limit on small heaps.
-        return playoutUs >= (rebuffering ? 3_000_000L : 1_200_000L)
-                || (target > 0 && allocated >= target);
+        return com.poixtig.kino.media.KinoTvPlaybackTuning.hasMovieReserve(
+                localFile, rebuffering, playoutUs, allocated, target);
     }
 }

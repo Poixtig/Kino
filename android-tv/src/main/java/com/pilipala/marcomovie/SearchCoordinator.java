@@ -120,30 +120,24 @@ public final class SearchCoordinator implements AutoCloseable {
     }
 
     static synchronized void configureMaxPoolThreads(int cap) {
-        maxPoolThreads = Math.max(4, Math.min(16, cap));
+        boolean lowRam = lowRamMode != null && lowRamMode.getAsBoolean();
+        maxPoolThreads = com.poixtig.kino.core.KinoSearchDispatcher.clampMaxPoolThreads(cap, lowRam);
         syncPoolCapacity();
     }
 
     static int computePoolCapacity(int base, int wedged, int maxCap) {
-        int safeBase = Math.max(2, Math.min(6, base));
-        int safeCap = Math.max(safeBase, Math.min(16, maxCap));
-        return Math.max(2, Math.min(safeCap, safeBase + Math.max(0, wedged)));
+        return com.poixtig.kino.core.KinoSearchDispatcher.computePoolCapacity(base, wedged, maxCap);
     }
 
-    /**
-     * Scales global session timeout to multi-depot catalogs (e.g. 400+ sites) while keeping normal
-     * <= 60-site searches within the 90s default envelope.
-     */
     static long computeSessionTimeoutMs(
             int sourceCount, long perSourceTimeoutMs, int pluginThreads) {
-        int threads = Math.max(2, pluginThreads);
-        long perSiteBudget = Math.min(Math.max(2000L, perSourceTimeoutMs), 6000L);
-        long est = ((Math.max(1, sourceCount) + threads - 1L) / threads) * perSiteBudget + 45_000L;
-        return Math.max(90_000L, Math.min(360_000L, est));
+        return com.poixtig.kino.core.KinoSearchDispatcher.computeSessionTimeoutMs(
+                sourceCount, perSourceTimeoutMs, pluginThreads);
     }
 
     static long computeExhaustionGraceMs(long requestMs, long sessionMs) {
-        return Math.min(Math.max(requestMs * 2L, 200L), Math.max(200L, sessionMs / 2L));
+        return com.poixtig.kino.core.KinoSearchDispatcher.computeExhaustionGraceMs(
+                requestMs, sessionMs);
     }
 
     private static synchronized void syncPoolCapacity() {

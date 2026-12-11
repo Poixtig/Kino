@@ -15,6 +15,10 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
 
@@ -567,22 +571,27 @@ object KinoIsoEngine {
         headers: Map<String, String>?
     ) : IsoReader {
         private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
+        private val blockSize = 256 * 1024
+        private val maxBlocks = 12 // 3 MB heap-safe window for 192 MB Dalvik heap
+        private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val inflight = ConcurrentHashMap.newKeySet<Long>()
         private val cache = object : LinkedHashMap<Long, ByteArray>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean =
-                size > 16
+                size > maxBlocks
         }
 
         override fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int {
-            val blockSize = 64 * 1024
             if (len <= blockSize) {
                 val idx = offset / blockSize
                 val inBlock = (offset % blockSize).toInt()
                 var block = synchronized(cache) { cache[idx] }
                 if (block == null) {
-                    block = fetchRange(idx * blockSize, blockSize)
+                    block = fetchRange(idx * blockSize.toLong(), blockSize)
                     if (block.isEmpty()) return -1
                     synchronized(cache) { cache[idx] = block }
                 }
+                prefetchAhead(idx + 1L)
+                prefetchAhead(idx + 2L)
                 if (inBlock >= block.size) return -1
                 val copy = min(len, block.size - inBlock)
                 System.arraycopy(block, inBlock, dst, dstOff, copy)
@@ -593,6 +602,23 @@ object KinoIsoEngine {
             val copy = min(len, direct.size)
             System.arraycopy(direct, 0, dst, dstOff, copy)
             return copy
+        }
+
+        private fun prefetchAhead(blockIdx: Long) {
+            if (blockIdx < 0L) return
+            val alreadyCached = synchronized(cache) { cache.containsKey(blockIdx) }
+            if (alreadyCached || !inflight.add(blockIdx)) return
+            prefetchScope.launch {
+                try {
+                    val data = fetchRange(blockIdx * blockSize.toLong(), blockSize)
+                    if (data.isNotEmpty()) {
+                        synchronized(cache) { cache[blockIdx] = data }
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    inflight.remove(blockIdx)
+                }
+            }
         }
 
         private fun fetchRange(start: Long, count: Int): ByteArray {

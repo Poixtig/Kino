@@ -1,0 +1,55 @@
+name: Build Kino Android TV APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-kino-tv:
+    name: Build Kino TV (armeabi-v7a)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "zulu"
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools ndk;28.2.13676358"
+
+      - name: Build Kino Android TV APK
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          export MARCOMOVIE_BUILD_TOOLS="$BUILD_TOOLS"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          python scripts/build_android_tv.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kino-Android-TV-APK
+          path: |
+            dist/Kino-v*.apk
+            dist/Kino-v*.apk.sha256
+            android-tv/build/build-validation.json
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Kino ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: |
+            dist/Kino-v*-armeabi-v7a-tv.apk
+            dist/Kino-v*-armeabi-v7a-tv.apk.sha256

@@ -2747,7 +2747,7 @@ final class TvV17DetailScreen {
                 }
             }
         }
-        PlaybackController.prefetchEpisode(host, site, activeLine, activeEpisode);
+        PlaybackController.prefetchDetailDualLines(host, site, video, activeLine, activeEpisode);
         List<MediaBadges.Badge> specs =
                 MediaBadgeView.extractForHero(host, video.remarks, activeLine, activeEpisode);
         if (specs != null) {

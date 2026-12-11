@@ -1367,6 +1367,43 @@ final class PlaybackController {
         return ctx;
     }
 
+    static void prefetchDetailDualLines(
+            MainActivity a,
+            Cms.Site s,
+            Cms.Video v,
+            Cms.Line activeLine,
+            Cms.Episode activeEpisode) {
+        if (a == null || s == null || s.supported() || v == null || v.lines == null) return;
+        com.poixtig.kino.core.KinoDetailWarmup.warmupPrimaryAndBestBackup(
+                s.key,
+                activeLine,
+                v.lines,
+                new com.poixtig.kino.core.KinoDetailWarmup.WarmupCallback<Cms.Line>() {
+                    @Override
+                    public String lineName(Cms.Line line) {
+                        return line != null && line.name != null ? line.name : "";
+                    }
+
+                    @Override
+                    public boolean isDeadGoProxy(Cms.Line line) {
+                        return isDeadGoProxyLine(line);
+                    }
+
+                    @Override
+                    public void warmupLine(Cms.Line line) {
+                        if (line == null || line.episodes == null || line.episodes.isEmpty()) {
+                            return;
+                        }
+                        Cms.Episode ep =
+                                line == activeLine && activeEpisode != null
+                                        ? activeEpisode
+                                        : findMatchingEpisode(line, activeLine, activeEpisode);
+                        if (ep == null) ep = line.episodes.get(0);
+                        prefetchEpisode(a, s, line, ep);
+                    }
+                });
+    }
+
     static void prefetchEpisode(MainActivity a, Cms.Site s, Cms.Line line, Cms.Episode ep) {
         if (a == null || s == null || s.supported() || line == null || ep == null) return;
         if (isDeadGoProxyLine(line)) return;

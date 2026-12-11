@@ -29,6 +29,12 @@ jobs:
         with:
           packages: "platform-tools ndk;28.2.13676358"
 
+      - name: Setup Kotlin 2.1.20 Compiler
+        run: |
+          curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v2.1.20/kotlin-compiler-2.1.20.zip" -o /tmp/kotlinc.zip
+          unzip -q /tmp/kotlinc.zip -d /tmp/kotlinc-dist
+          echo "KOTLINC=/tmp/kotlinc-dist/kotlinc/bin/kotlinc" >> "$GITHUB_ENV"
+
       - name: Build Kino Android TV APK
         run: |
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)

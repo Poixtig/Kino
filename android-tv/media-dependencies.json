@@ -274,9 +274,9 @@
   {
     "name": "kotlin-stdlib",
     "group": "org.jetbrains.kotlin",
-    "version": "2.0.20",
+    "version": "2.1.20",
     "license": "The Apache License, Version 2.0",
-    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.20/kotlin-stdlib-2.0.20.jar",
-    "sha256": "fb169596659a518357c4b2c16f43dc75ab1c4980565ed4b4a317a050e5e39006"
+    "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.1.20/kotlin-stdlib-2.1.20.jar",
+    "sha256": "1bcc74e8ce84e2c25eaafde10f1248349cce3062b6e36978cbeec610db1e930a"
   }
 ]

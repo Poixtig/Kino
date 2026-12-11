@@ -47,5 +47,19 @@
     "license": "Apache-2.0",
     "url": "https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar",
     "sha256": "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82"
+  },
+  {
+    "name": "Kotlinx Coroutines Core",
+    "version": "1.10.1",
+    "license": "Apache-2.0",
+    "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.1/kotlinx-coroutines-core-jvm-1.10.1.jar",
+    "sha256": "069c5988633230e074ec0d39321ec3cdaa4547c49e90ba936c63d8fc91c8c00d"
+  },
+  {
+    "name": "Kotlinx Coroutines Android",
+    "version": "1.10.1",
+    "license": "Apache-2.0",
+    "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.10.1/kotlinx-coroutines-android-1.10.1.jar",
+    "sha256": "bc5e60e0e61842558dd19c52bdd24882d40b001e6b1beaea9c4120af7b95ba1c"
   }
 ]

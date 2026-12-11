@@ -1069,7 +1069,7 @@ public final class MainActivity extends Activity {
     private Boolean lowRamTvCached;
 
     boolean isTvDevice() {
-        return formFactor == TvLayoutPolicy.FORM_TV;
+        return true;
     }
 
     boolean isLowRamTv() {

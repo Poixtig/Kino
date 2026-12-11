@@ -5,50 +5,27 @@ import androidx.media3.common.C;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.TransferListener;
+import com.poixtig.kino.media.NetdiskRangeReadAhead;
 import java.io.IOException;
-import java.io.InterruptedIOException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.SynchronousQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 
 /**
- * Bounded 6-lane parallel HTTP 206 read-ahead accelerator for netdisk & ISO loopback proxy streams.
- *
- * <p>Tuned for Xiaomi TV S Pro Mini LED (192 MB Dalvik heap): caps total in-flight read-ahead to
- * 24 MB across up to 6 concurrent lanes while accelerating Quark, UC, Baidu, Aliyun, 115, PikPak,
- * WebDAV, and virtual Blu-ray/DVD ISO streams.
+ * Compatibility facade delegating 6-lane parallel HTTP 206 read-ahead to Kotlin structured
+ * concurrency engine {@link NetdiskRangeReadAhead}.
  */
 final class QuarkRangeReadAhead implements AutoCloseable {
-    private static final int LANES = 6;
-    private static final long MAX_INFLIGHT_BYTES = 24L * 1024 * 1024;
-    private static final ThreadPoolExecutor WORKERS =
-            new ThreadPoolExecutor(
-                    LANES,
-                    LANES,
-                    15,
-                    TimeUnit.SECONDS,
-                    new SynchronousQueue<>(),
-                    job -> {
-                        Thread thread = new Thread(job, "kino-tv-range");
-                        thread.setDaemon(true);
-                        return thread;
-                    });
-
-    static {
-        WORKERS.allowCoreThreadTimeOut(true);
+    interface RangeReader {
+        byte[] read(long start, int count) throws IOException;
     }
 
+    private final NetdiskRangeReadAhead delegate;
+
     static boolean suitableSlice(long total, long size) {
-        return total >= 32L * 1024 * 1024 && size >= 64 * 1024 && size <= 4 * 1024 * 1024;
+        return NetdiskRangeReadAhead.isSuitableSlice(total, size);
     }
 
     static boolean applies(DataSpec spec, long[] range) {
@@ -84,18 +61,6 @@ final class QuarkRangeReadAhead implements AutoCloseable {
         return false;
     }
 
-    interface RangeReader {
-        byte[] read(long start, int count) throws IOException;
-    }
-
-    private final RangeReader reader;
-    private final long limit;
-    private final int stride;
-    private final int maxPending;
-    private final ArrayDeque<Future<byte[]>> pending = new ArrayDeque<>();
-    private long nextConsume;
-    private long nextRequest;
-
     static QuarkRangeReadAhead forProxy(
             DataSource.Factory factory,
             DataSpec spec,
@@ -112,46 +77,11 @@ final class QuarkRangeReadAhead implements AutoCloseable {
     }
 
     QuarkRangeReadAhead(long start, long limit, int stride, RangeReader reader) {
-        this.nextConsume = this.nextRequest = start;
-        this.limit = limit;
-        this.stride = stride;
-        this.reader = reader;
-        int byMemory = stride > 0 ? (int) Math.max(2, MAX_INFLIGHT_BYTES / stride) : LANES;
-        this.maxPending = Math.min(LANES, byMemory);
+        this.delegate = new NetdiskRangeReadAhead(start, limit, stride, reader::read);
     }
 
     byte[] take(long offset) throws IOException {
-        if (offset != nextConsume) return null;
-        fill();
-        Future<byte[]> first = pending.peekFirst();
-        if (first == null) return null;
-        try {
-            byte[] bytes = first.get();
-            pending.removeFirst();
-            if (bytes != null) {
-                nextConsume += bytes.length;
-                fill();
-            }
-            return bytes;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new InterruptedIOException("Interrupted during range read");
-        } catch (ExecutionException e) {
-            return null;
-        }
-    }
-
-    private void fill() {
-        while (pending.size() < maxPending && nextRequest < limit) {
-            final long start = nextRequest;
-            final int count = (int) Math.min(stride, limit - start);
-            try {
-                pending.addLast(WORKERS.submit(() -> reader.read(start, count)));
-            } catch (RejectedExecutionException busy) {
-                break;
-            }
-            nextRequest += count;
-        }
+        return delegate.take(offset);
     }
 
     private static byte[] readProxyRange(
@@ -209,7 +139,6 @@ final class QuarkRangeReadAhead implements AutoCloseable {
 
     @Override
     public void close() {
-        for (Future<byte[]> job : pending) job.cancel(true);
-        pending.clear();
+        delegate.close();
     }
 }

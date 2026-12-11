@@ -963,26 +963,6 @@ final class PlaybackControls {
             progress.addView(
                     timeline,
                     new LinearLayout.LayoutParams(-1, PlayerChrome.vp(a, modernTv ? 15 : 18)));
-        } else {
-            timeline.setOnFocusChangeListener(
-                    (focusedView, f) ->
-                            FocusMotion.style(
-                                    a,
-                                    timeline,
-                                    f,
-                                    0,
-                                    0x16ffffff,
-                                    16,
-                                    MainActivity.WHITE,
-                                    MainActivity.WHITE,
-                                    false,
-                                    1));
-            UiCompat.tintSeekBar(timeline, 0xfff5f5f7, Color.WHITE);
-            if (!a.isTvDevice()) {
-                timeline.setPadding(a.dp(8), 0, a.dp(8), 0);
-            }
-            timeline.setKeyProgressIncrement(15000);
-            progress.addView(timeline, new LinearLayout.LayoutParams(-1, a.dp(32)));
         }
         if (a.isTvDevice()) {
             // SeekBar reports ACTION_CANCEL through the same stop callback as ACTION_UP.
@@ -1060,82 +1040,6 @@ final class PlaybackControls {
         String savedToolbarOrder = a.prefs != null ? TvPlayerToolbarOrder.saved(a.prefs, live) : "";
         if (a.isTvDevice()) {
             populateTvToolbarButtons(row, savedToolbarOrder, live);
-        } else {
-            add(
-                    row,
-                    "锁定",
-                    "lock-tool",
-                    () -> {
-                        onScreenLockRequested();
-                        PlaybackController.setPlayerLocked(a, true);
-                    });
-            add(
-                    row,
-                    live ? "上台" : "上集",
-                    "prev-episode",
-                    () -> {
-                        if (live) a.liveStep(-1);
-                        else if (!step(-1))
-                            showBubble("已是第一集", new String[] {"知道了"}, -1, i -> {}, "");
-                    });
-            add(
-                    row,
-                    live ? "下台" : "下集",
-                    "next-episode",
-                    () -> {
-                        if (live) a.liveStep(1);
-                        else if (!step(1)) showBubble("无下集", new String[] {"知道了"}, -1, i -> {}, "");
-                    });
-            add(
-                    row,
-                    live ? "频道" : "选集",
-                    "episodes",
-                    () -> {
-                        if (live) {
-                            if (a.controlsVisible) a.showControls(false);
-                            a.chooseLiveChannel();
-                        } else chooseEpisodes();
-                    });
-            add(
-                    row,
-                    "换源",
-                    "lines",
-                    () -> {
-                        if (live) a.chooseLiveStream();
-                        else chooseLine();
-                    });
-            add(row, "1.0×", "speed", this::speed);
-            add(row, "画面", "aspect", this::aspect);
-            add(row, "字幕", "subtitles", () -> tracks(3));
-            add(row, "全屏", "fullscreen-tool", a::togglePlayerOrientation);
-            add(row, "音轨", "audio-tracks", () -> tracks(1));
-            add(row, "解码", "decoder", this::decoderMenu);
-            add(row, "弹幕", "danmaku-tool", this::danmaku);
-            add(row, "片头", "skip-intro-tool", () -> skip(true));
-            add(row, "片尾", "skip-outro-tool", () -> skip(false));
-            add(row, "循环", "repeat-tool", this::repeat);
-            if (live) {
-                for (String vodKey :
-                        new String[] {
-                            "speed", "skip-intro-tool", "skip-outro-tool", "repeat-tool"
-                        }) {
-                    Button vodBtn = buttons.get(vodKey);
-                    if (vodBtn != null) vodBtn.setVisibility(View.GONE);
-                }
-            }
-            add(
-                    row,
-                    "重播",
-                    "restart-tool",
-                    () -> {
-                        if (a.player != null && a.prepared) {
-                            recordUserSeek(0);
-                            a.player.seekTo(0);
-                            a.player.start();
-                            a.playing = true;
-                        } else reload(false);
-                    });
-            add(row, "更多", "more", this::more);
         }
         timeline.setId(UiCompat.generateViewId());
         List<Button> all = new ArrayList<>();
@@ -1144,30 +1048,7 @@ final class PlaybackControls {
             if (child instanceof Button) all.add((Button) child);
         }
         for (Button b : all) b.setId(UiCompat.generateViewId());
-        if (!a.isTvDevice()) {
-            for (Button b : all) b.setNextFocusUpId(timeline.getId());
-            if (!all.isEmpty()) {
-                timeline.setNextFocusDownId(all.get(0).getId());
-                all.get(0).setNextFocusLeftId(all.get(all.size() - 1).getId());
-                all.get(all.size() - 1).setNextFocusRightId(all.get(0).getId());
-                all.get(0)
-                        .setOnKeyListener(
-                                (view, key, event) -> {
-                                    if (key != KeyEvent.KEYCODE_DPAD_LEFT) return false;
-                                    if (event.getAction() == KeyEvent.ACTION_DOWN)
-                                        all.get(all.size() - 1).requestFocus();
-                                    return true;
-                                });
-                all.get(all.size() - 1)
-                        .setOnKeyListener(
-                                (view, key, event) -> {
-                                    if (key != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
-                                    if (event.getAction() == KeyEvent.ACTION_DOWN)
-                                        all.get(0).requestFocus();
-                                    return true;
-                                });
-            }
-        }
+        
         rebuildToolDock(mobileLandscape);
         initButtonTooltip();
         updateLabels();
@@ -4447,16 +4328,7 @@ final class PlaybackControls {
 
     static void showSubtitleStyleDrawer(
             MainActivity a, int selectedIndex, PlayerBubble.IntAction onSelect) {
-        if (!a.isTvDevice()) {
-            MobileShell.showDrawerPicker(
-                    a,
-                    "选择字幕颜色与样式",
-                    "选择后实时套用至全屏字幕预览与后续播放",
-                    SubtitleOverlayView.STYLE_LABELS,
-                    selectedIndex,
-                    onSelect);
-            return;
-        }
+        
         final Dialog drawer = new TvRemoteDialog(a);
         drawer.requestWindowFeature(Window.FEATURE_NO_TITLE);
         if (drawer.getWindow() != null) {
@@ -4659,244 +4531,7 @@ final class PlaybackControls {
                     syncState.run();
                 };
 
-        if (!a.isTvDevice()) {
-            // =================================================================
-            // MOBILE FULL-SCREEN INTERACTIVE SUBTITLE DEBUGGER
-            // - Two-finger pinch-to-zoom for font size (25..65)
-            // - One-finger press & drag for 2D position with center-axis snap
-            // - Center-axis guide lines (中轴线指引)
-            // - Dedicated sliders & drawer picker for color/style
-            // =================================================================
-            final float[] pinchSize = {
-                Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, 45))
-            };
-            final boolean[] isScaling = {false};
-            final float[] downXY = new float[2];
-            final int[] startPos = new int[2];
-
-            final ScaleGestureDetector scaleDetector =
-                    new ScaleGestureDetector(
-                            a,
-                            new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                                @Override
-                                public boolean onScaleBegin(ScaleGestureDetector detector) {
-                                    isScaling[0] = true;
-                                    pinchSize[0] =
-                                            Prefs.clampSubtitleSize(
-                                                    a.prefs.getInt(Prefs.SUBTITLE_SIZE, 45));
-                                    return true;
-                                }
-
-                                @Override
-                                public boolean onScale(ScaleGestureDetector detector) {
-                                    pinchSize[0] =
-                                            Math.max(
-                                                    25f,
-                                                    Math.min(
-                                                            65f,
-                                                            pinchSize[0]
-                                                                    * detector.getScaleFactor()));
-                                    int nextSz = Prefs.clampSubtitleSize(Math.round(pinchSize[0]));
-                                    a.prefs.edit().putInt(Prefs.SUBTITLE_SIZE, nextSz).apply();
-                                    syncState.run();
-                                    return true;
-                                }
-
-                                @Override
-                                public void onScaleEnd(ScaleGestureDetector detector) {
-                                    isScaling[0] = false;
-                                }
-                            });
-
-            previewCanvas.setOnTouchListener(
-                    (v, event) -> {
-                        scaleDetector.onTouchEvent(event);
-                        int action = event.getActionMasked();
-                        if (action == MotionEvent.ACTION_DOWN) {
-                            downXY[0] = event.getRawX();
-                            downXY[1] = event.getRawY();
-                            startPos[0] =
-                                    Prefs.clampSubtitleOffsetX(
-                                            a.prefs.getInt(Prefs.SUBTITLE_OFFSET_X, 0));
-                            startPos[1] =
-                                    Prefs.clampSubtitleBottom(
-                                            a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, 24));
-                            previewCanvas.setShowAxisGuides(true);
-                            return true;
-                        }
-                        if (action == MotionEvent.ACTION_POINTER_DOWN) {
-                            isScaling[0] = true;
-                            return true;
-                        }
-                        if (action == MotionEvent.ACTION_MOVE) {
-                            if (isScaling[0] || event.getPointerCount() > 1) return true;
-                            float dx = event.getRawX() - downXY[0];
-                            float dy = event.getRawY() - downXY[1];
-                            float maxShiftX = Math.max(a.dp(80), previewCanvas.getWidth() * 0.30f);
-                            int nextOx =
-                                    Prefs.clampSubtitleOffsetX(
-                                            startPos[0] + Math.round((dx / maxShiftX) * 100f));
-                            if (Math.abs(nextOx) <= 4) {
-                                nextOx = 0; // Magnetic snap to vertical center axis (中轴线吸附)
-                            }
-                            int nextBt =
-                                    Prefs.clampSubtitleBottom(
-                                            startPos[1]
-                                                    - Math.round(dy / Math.max(1f, a.dp(2.2f))));
-                            if (Math.abs(nextBt - 24) <= 2) {
-                                nextBt = 24;
-                            }
-                            a.prefs
-                                    .edit()
-                                    .putInt(Prefs.SUBTITLE_OFFSET_X, nextOx)
-                                    .putInt(Prefs.SUBTITLE_BOTTOM, nextBt)
-                                    .apply();
-                            syncState.run();
-                            return true;
-                        }
-                        return true;
-                    });
-
-            // Top floating HUD bar
-            LinearLayout topBar = a.row();
-            topBar.setGravity(Gravity.CENTER_VERTICAL);
-            topBar.setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10));
-            android.graphics.drawable.GradientDrawable topBg = a.bg(0xdd141c19, 20);
-            topBg.setStroke(a.dp(1), 0x33ffffff);
-            topBar.setBackground(topBg);
-
-            LinearLayout titleCol = a.vertical();
-            TextView t1 = a.text("全屏字幕触控调试", 14.5f, MainActivity.WHITE);
-            t1.setTypeface(null, android.graphics.Typeface.BOLD);
-            titleCol.addView(t1);
-            TextView t2 = a.text("单指按住拖拽位置（中轴线自动吸附） · 双指捏合缩放字号", 11.5f, 0xff9ca3af);
-            titleCol.addView(t2);
-            topBar.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
-
-            TextView resetBtn = a.text("重置居中", 12, 0xffe5e7eb);
-            resetBtn.setGravity(Gravity.CENTER);
-            resetBtn.setPadding(a.dp(12), a.dp(7), a.dp(12), a.dp(7));
-            resetBtn.setBackground(a.bg(0x28ffffff, 999));
-            MobileDetailScreen.bindTouchFeedback(resetBtn);
-            resetBtn.setOnClickListener(v -> resetDefaults.run());
-            LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(-2, -2);
-            resetLp.rightMargin = a.dp(8);
-            topBar.addView(resetBtn, resetLp);
-
-            TextView doneBtn = a.text("完成", 12.5f, Color.WHITE);
-            doneBtn.setTypeface(null, android.graphics.Typeface.BOLD);
-            doneBtn.setGravity(Gravity.CENTER);
-            doneBtn.setPadding(a.dp(15), a.dp(7), a.dp(15), a.dp(7));
-            doneBtn.setBackground(a.bg(0xff1f7a54, 999));
-            MobileDetailScreen.bindTouchFeedback(doneBtn);
-            doneBtn.setOnClickListener(v -> dlg.dismiss());
-            topBar.addView(doneBtn, new LinearLayout.LayoutParams(-2, -2));
-
-            FrameLayout.LayoutParams topLp =
-                    new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            int topInset = a.statusBarHeight() + a.dp(8);
-            topLp.setMargins(a.dp(14), topInset, a.dp(14), 0);
-            fullRoot.addView(topBar, topLp);
-
-            // Compact floating control card at top-below-HUD (so bottom subtitle area stays clear)
-            LinearLayout ctrlCard = a.vertical();
-            ctrlCard.setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12));
-            android.graphics.drawable.GradientDrawable ctrlBg = a.bg(0xdc141c19, 20);
-            ctrlBg.setStroke(a.dp(1), 0x2effffff);
-            ctrlCard.setBackground(ctrlBg);
-
-            // Size slider row
-            LinearLayout szRow = a.row();
-            szRow.setGravity(Gravity.CENTER_VERTICAL);
-            szRow.addView(a.text("字幕大小", 12.5f, MainActivity.WHITE));
-            SeekBar szBar = new SeekBar(a);
-            szBar.setMax(40);
-            UiCompat.tintSeekBar(szBar, 0xff34d399, Color.WHITE);
-            sizeBarRef[0] = szBar;
-            szRow.addView(szBar, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView szVal = a.text("45", 12.5f, 0xff34d399);
-            szVal.setGravity(Gravity.RIGHT);
-            sizeValRef[0] = szVal;
-            szRow.addView(szVal, new LinearLayout.LayoutParams(a.dp(32), -2));
-            ctrlCard.addView(szRow, new LinearLayout.LayoutParams(-1, -2));
-
-            a.gap(ctrlCard, 6);
-
-            // Weight slider row
-            LinearLayout wtRow = a.row();
-            wtRow.setGravity(Gravity.CENTER_VERTICAL);
-            wtRow.addView(a.text("字体粗细", 12.5f, MainActivity.WHITE));
-            SeekBar wtBar = new SeekBar(a);
-            wtBar.setMax(100);
-            UiCompat.tintSeekBar(wtBar, 0xff5ac8fa, Color.WHITE);
-            weightBarRef[0] = wtBar;
-            wtRow.addView(wtBar, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView wtVal = a.text("50", 12.5f, 0xff5ac8fa);
-            wtVal.setGravity(Gravity.RIGHT);
-            weightValRef[0] = wtVal;
-            wtRow.addView(wtVal, new LinearLayout.LayoutParams(a.dp(32), -2));
-            ctrlCard.addView(wtRow, new LinearLayout.LayoutParams(-1, -2));
-
-            a.gap(ctrlCard, 8);
-
-            // Drawer button for Subtitle Color & Style
-            TextView styleDrawerBtn = a.text("", 13, Color.WHITE);
-            styleDrawerBtn.setTypeface(null, android.graphics.Typeface.BOLD);
-            styleDrawerBtn.setGravity(Gravity.CENTER);
-            styleDrawerBtn.setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9));
-            styleDrawerBtn.setBackground(a.bg(0x24ffffff, 14));
-            MobileDetailScreen.bindTouchFeedback(styleDrawerBtn);
-            styleBtnTextRef[0] = styleDrawerBtn;
-            styleDrawerBtn.setOnClickListener(
-                    v -> {
-                        int curSt =
-                                Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0));
-                        showSubtitleStyleDrawer(
-                                a,
-                                curSt,
-                                idx -> {
-                                    a.prefs.edit().putInt(Prefs.SUBTITLE_STYLE, idx).apply();
-                                    syncState.run();
-                                });
-                    });
-            ctrlCard.addView(styleDrawerBtn, new LinearLayout.LayoutParams(-1, -2));
-
-            szBar.setOnSeekBarChangeListener(
-                    new SeekBar.OnSeekBarChangeListener() {
-                        @Override
-                        public void onProgressChanged(SeekBar b, int p, boolean fromUser) {
-                            if (!fromUser || internalSync[0]) return;
-                            a.prefs.edit().putInt(Prefs.SUBTITLE_SIZE, 25 + p).apply();
-                            syncState.run();
-                        }
-
-                        @Override
-                        public void onStartTrackingTouch(SeekBar b) {}
-
-                        @Override
-                        public void onStopTrackingTouch(SeekBar b) {}
-                    });
-            wtBar.setOnSeekBarChangeListener(
-                    new SeekBar.OnSeekBarChangeListener() {
-                        @Override
-                        public void onProgressChanged(SeekBar b, int p, boolean fromUser) {
-                            if (!fromUser || internalSync[0]) return;
-                            a.prefs.edit().putInt(Prefs.SUBTITLE_WEIGHT, p).apply();
-                            syncState.run();
-                        }
-
-                        @Override
-                        public void onStartTrackingTouch(SeekBar b) {}
-
-                        @Override
-                        public void onStopTrackingTouch(SeekBar b) {}
-                    });
-
-            FrameLayout.LayoutParams ctrlLp =
-                    new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            ctrlLp.setMargins(a.dp(14), topInset + a.dp(62), a.dp(14), 0);
-            fullRoot.addView(ctrlCard, ctrlLp);
-        } else {
+        {
             // =================================================================
             // TV FULL-SCREEN SUBTITLE PREVIEW & ADJUSTER
             // - D-Pad 2D position adjustment with center-axis guide lines
@@ -5610,14 +5245,7 @@ final class PlaybackControls {
 
     static void clearVideoSkipRecords(MainActivity a, Runnable onChanged) {
         if (a == null || a.switchingPrivacy || a.isDestroyed()) return;
-        if (!a.isTvDevice()) {
-            if (a.privateMode) VideoSkipStore.clearPrivateRecords();
-            else if (a.prefs != null) a.prefs.edit().remove(Prefs.VIDEO_SKIP_RECORDS).apply();
-            else return;
-            a.toast("已清除全部影片的片头片尾记录");
-            if (onChanged != null) onChanged.run();
-            return;
-        }
+        
         if (VideoMarkerRepository.clearing()) {
             a.toast("正在保存清除结果，请稍候");
             return;

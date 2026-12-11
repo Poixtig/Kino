@@ -34,24 +34,7 @@ final class SettingsScreen {
             return;
         }
         a.renderPage("", "");
-        if (!a.isTvDevice()) {
-            LinearLayout topNav = a.row();
-            topNav.setGravity(Gravity.CENTER_VERTICAL);
-            topNav.setPadding(0, 0, 0, a.dp(14));
-            TextView backBtn = a.text("‹", 22, MainActivity.WHITE);
-            backBtn.setGravity(Gravity.CENTER);
-            backBtn.setBackground(
-                    MobileShell.glassBg(0xb034343a, 0xc01e1e22, a.dp(999), a.dp(0.8f), 0x38ffffff));
-            MobileDetailScreen.bindTouchFeedback(backBtn);
-            backBtn.setOnClickListener(v -> a.onBackPressed());
-            LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(a.dp(38), a.dp(38));
-            backLp.rightMargin = a.dp(10);
-            topNav.addView(backBtn, backLp);
-            TextView heading = a.text(title, 22, MainActivity.WHITE);
-            heading.setTypeface(null, Typeface.BOLD);
-            topNav.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-            a.body.addView(topNav, new LinearLayout.LayoutParams(-1, -2));
-        } else {
+        {
             a.body.addView(a.text(title, 28, MainActivity.WHITE));
             a.gap(a.body, 10);
         }
@@ -2229,22 +2212,7 @@ final class SettingsScreen {
                             a.prefs.getInt(Prefs.UI_SCALE_PERCENT, 100) == 120
                                     ? 2
                                     : a.prefs.getInt(Prefs.UI_SCALE_PERCENT, 100) == 110 ? 1 : 0;
-                    if (!a.isTvDevice()) {
-                        MobileShell.showDrawerPicker(
-                                a,
-                                "界面大小",
-                                "标准会自动适配屏幕分辨率；选择后界面重新载入",
-                                scaleLabels,
-                                curScale,
-                                n -> {
-                                    a.prefs
-                                            .edit()
-                                            .putInt(Prefs.UI_SCALE_PERCENT, scaleValues[n])
-                                            .apply();
-                                    a.recreate();
-                                });
-                        return;
-                    }
+                    
                     new AppDialog.Builder(a)
                             .setTitle("界面大小")
                             .setMessage("标准会自动适配屏幕分辨率。观看距离较远时可放大；选择后界面重新载入。")
@@ -3068,19 +3036,7 @@ final class SettingsScreen {
                             break;
                         }
                     }
-                    if (!a.isTvDevice()) {
-                        MobileShell.showDrawerPicker(
-                                a,
-                                "默认播放速度",
-                                "作为之后进入播放时的初始倍速",
-                                speedLabels,
-                                curIdx,
-                                i -> {
-                                    a.prefs.edit().putFloat(Prefs.PLAY_SPEED, speedVals[i]).apply();
-                                    a.refresh();
-                                });
-                        return;
-                    }
+                    
                     if (a.prefs != null
                             && Math.abs(a.prefs.getFloat(Prefs.PLAY_SPEED, 1f) - 1f) > 0.001f) {
                         a.prefs.edit().putFloat(Prefs.PLAY_SPEED, 1f).apply();
@@ -3126,80 +3082,7 @@ final class SettingsScreen {
                             a, !PlayerHudPrefs.isSkipCountdownEnabled(a));
                     a.refresh();
                 });
-        if (!a.isTvDevice()) {
-            link(
-                    "双击屏幕左右两侧",
-                    PlayerHudPrefs.doubleTapSidesLabel(PlayerHudPrefs.getDoubleTapSides(a)),
-                    "setting-" + PlayerHudPrefs.KEY_DOUBLE_TAP_SIDES,
-                    () -> {
-                        final String[] labels = {
-                            "左右快退/快进 5 秒", "左右快退/快进 10 秒", "左右快退/快进 15 秒", "全屏双击播放 / 暂停"
-                        };
-                        final String[] vals = {
-                            PlayerHudPrefs.SIDES_SEEK_5S,
-                            PlayerHudPrefs.SIDES_SEEK_10S,
-                            PlayerHudPrefs.SIDES_SEEK_15S,
-                            PlayerHudPrefs.SIDES_PLAY_PAUSE
-                        };
-                        String cur = PlayerHudPrefs.getDoubleTapSides(a);
-                        int sel = 1;
-                        for (int i = 0; i < vals.length; i++) {
-                            if (vals[i].equals(cur)) sel = i;
-                        }
-                        MobileShell.showDrawerPicker(
-                                a,
-                                "双击屏幕左右两侧",
-                                "支持连击累加快进快退，或切换回全屏双击播/暂",
-                                labels,
-                                sel,
-                                idx -> {
-                                    PlayerHudPrefs.setDoubleTapSides(a, vals[idx]);
-                                    a.refresh();
-                                });
-                    });
-            link(
-                    "双击屏幕中央",
-                    PlayerHudPrefs.doubleTapCenterLabel(PlayerHudPrefs.getDoubleTapCenter(a)),
-                    "setting-" + PlayerHudPrefs.KEY_DOUBLE_TAP_CENTER,
-                    () -> {
-                        final String[] labels = {"播放 / 暂停", "切换横竖屏全屏", "关闭双击"};
-                        final String[] vals = {
-                            PlayerHudPrefs.CENTER_PLAY_PAUSE,
-                            PlayerHudPrefs.CENTER_FULLSCREEN,
-                            PlayerHudPrefs.CENTER_NONE
-                        };
-                        String cur = PlayerHudPrefs.getDoubleTapCenter(a);
-                        int sel = 0;
-                        for (int i = 0; i < vals.length; i++) {
-                            if (vals[i].equals(cur)) sel = i;
-                        }
-                        MobileShell.showDrawerPicker(
-                                a,
-                                "双击屏幕中央",
-                                "自定义播放画面中区双击响应",
-                                labels,
-                                sel,
-                                idx -> {
-                                    PlayerHudPrefs.setDoubleTapCenter(a, vals[idx]);
-                                    a.refresh();
-                                });
-                    });
-            link(
-                    "长按倍速松手恢复",
-                    PlayerHudPrefs.longPressRestoreLabel(PlayerHudPrefs.getLongPressRestoreMode(a)),
-                    "setting-" + PlayerHudPrefs.KEY_LONG_PRESS_RESTORE_MODE,
-                    () -> {
-                        boolean isOneX =
-                                PlayerHudPrefs.RESTORE_ONE_X.equals(
-                                        PlayerHudPrefs.getLongPressRestoreMode(a));
-                        PlayerHudPrefs.setLongPressRestoreMode(
-                                a,
-                                isOneX
-                                        ? PlayerHudPrefs.RESTORE_PREVIOUS
-                                        : PlayerHudPrefs.RESTORE_ONE_X);
-                        a.refresh();
-                    });
-        }
+        
         ints("循环", Prefs.REPEAT_MODE, new String[] {"关闭", "单集循环", "列表循环"}, new int[] {0, 1, 2}, 0);
         int skipRecordCount = PlaybackControls.countVideoSkipRecords(a);
         link(
@@ -4270,19 +4153,7 @@ final class SettingsScreen {
                 labels[selected],
                 "setting-" + key,
                 () -> {
-                    if (!a.isTvDevice()) {
-                        MobileShell.showDrawerPicker(
-                                a,
-                                title,
-                                "在下方抽屉中选择预设选项",
-                                labels,
-                                choice,
-                                index -> {
-                                    a.prefs.edit().putInt(key, values[index]).apply();
-                                    a.refresh();
-                                });
-                        return;
-                    }
+                    
                     new AppDialog.Builder(a)
                             .setTitle(title)
                             .setSingleChoiceItems(

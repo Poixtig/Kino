@@ -1,20 +1,38 @@
-// Copyright (C) 2026 Pilipala
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie;
 
 import java.net.URI;
 
-/** Public update metadata policy, also tested without Android. */
+/** Public update metadata policy for Kino (Poixtig/Kino), with multi-mirror GitHub acceleration. */
 final class UpdatePolicy {
     static final long MAX_APK = 128L * 1024 * 1024;
-    static final String FEED =
-            "https://raw.githubusercontent.com/Pilipala9919/mtv/main/movie/updates/";
-    static final String MIRROR = "https://marcotv.wlj9919.top/movie/";
+    static final String REPO = "Poixtig/Kino";
+    static final String RELEASE_BASE = "https://github.com/" + REPO + "/releases/download/";
+    static final String LATEST_FEED_DIRECT =
+            "https://github.com/" + REPO + "/releases/latest/download/android-tv.json";
+    static final String RAW_FEED_DIRECT =
+            "https://raw.githubusercontent.com/" + REPO + "/main/dist/android-tv.json";
+
+    static final String[] MIRROR_PREFIXES =
+            new String[] {
+                "https://ghfast.top/",
+                "https://gh-proxy.com/",
+                "https://mirror.ghproxy.com/"
+            };
+
+    /** Legacy primary mirror constant kept for UI/source checks. */
+    static final String MIRROR = MIRROR_PREFIXES[0];
 
     static String[] feeds(String channel) {
         if (!"stable".equals(channel) && !"preview".equals(channel))
             throw new IllegalArgumentException("channel");
-        return new String[] {MIRROR + "updates/" + channel + ".json", FEED + channel + ".json"};
+        return new String[] {
+            MIRROR_PREFIXES[0] + LATEST_FEED_DIRECT,
+            MIRROR_PREFIXES[1] + LATEST_FEED_DIRECT,
+            MIRROR_PREFIXES[2] + LATEST_FEED_DIRECT,
+            LATEST_FEED_DIRECT,
+            RAW_FEED_DIRECT
+        };
     }
 
     static String platform(boolean mobile) {
@@ -28,55 +46,74 @@ final class UpdatePolicy {
     }
 
     static String[] feeds(String channel, boolean mobile) {
-        String[] legacy = feeds(channel);
-        String name = platform(mobile) + ("preview".equals(channel) ? "-preview" : "");
-        return new String[] {
-            MIRROR + "updates/" + name + ".json", FEED + name + ".json", legacy[0], legacy[1]
-        };
+        return feeds(channel);
+    }
+
+    static boolean isMirroredUrl(String url) {
+        if (url == null) return false;
+        for (String prefix : MIRROR_PREFIXES) {
+            if (url.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
+    static String stripMirrorPrefix(String url) {
+        if (url == null) return "";
+        for (String prefix : MIRROR_PREFIXES) {
+            if (url.startsWith(prefix)) return url.substring(prefix.length());
+        }
+        return url;
+    }
+
+    static String mirrorLabel(String url) {
+        if (url == null) return "未知线路";
+        if (url.startsWith("https://ghfast.top/")) return "镜像 ghfast.top";
+        if (url.startsWith("https://gh-proxy.com/")) return "镜像 gh-proxy.com";
+        if (url.startsWith("https://mirror.ghproxy.com/")) return "镜像 mirror.ghproxy.com";
+        if (url.startsWith("https://raw.githubusercontent.com/")) return "GitHub Raw";
+        return "GitHub 直连";
     }
 
     static boolean editionUrl(String url, String version, boolean mobile) {
         if (!apkUrl(url)) return false;
+        String canonical = stripMirrorPrefix(url);
         String platform = platform(mobile);
-        String legacy = "MarcoMovie-" + version + (mobile ? "-mobile.apk" : "-preview.apk");
-        String named = "MarcoMovie-" + version + "-" + platform + ".apk";
-        for (String file : new String[] {named, legacy}) {
-            if (url.equals(MIRROR + file)) return true;
-            for (String tag :
-                    new String[] {
-                        "v" + version + "-preview",
-                        "v" + version,
-                        platform + "-v" + version,
-                        platform + "-v" + version + "-preview"
-                    }) {
-                if (url.equals(
-                        "https://github.com/Pilipala9919/MarcoMovie/releases/download/"
-                                + tag
-                                + "/"
-                                + file)) return true;
+        String[] files =
+                new String[] {
+                    "Kino-v" + version + "-armeabi-v7a-tv.apk",
+                    "Kino-" + version + "-" + platform + ".apk",
+                    "Kino-v" + version + ".apk"
+                };
+        String[] tags =
+                new String[] {
+                    "v" + version,
+                    "v" + version + "-preview",
+                    platform + "-v" + version
+                };
+        for (String file : files) {
+            for (String tag : tags) {
+                if (canonical.equals(RELEASE_BASE + tag + "/" + file)) return true;
             }
         }
         return false;
     }
 
-    /** Keep the release's actual tag; never switch editions when retrying a download. */
+    /** Builds ordered multi-mirror + direct GitHub download candidates for the verified release. */
     static String[] downloads(String version, boolean mobile, String primary, String github) {
         if (!editionUrl(primary, version, mobile))
             throw new IllegalArgumentException("APK edition");
-        String file = primary.substring(primary.lastIndexOf('/') + 1);
-        if (github == null || github.isEmpty()) {
-            if (primary.startsWith("https://github.com/")) github = primary;
-            else if (file.equals("MarcoMovie-" + version + "-" + platform(mobile) + ".apk"))
-                throw new IllegalArgumentException("Missing release download URL");
-            else github = downloads(version, mobile)[1];
-        }
-        if (!github.startsWith("https://github.com/")
-                || !editionUrl(github, version, mobile)
-                || !github.endsWith("/" + file)
-                || (primary.startsWith("https://github.com/") && !primary.equals(github)))
+        String canonical =
+                (github != null && !github.isEmpty())
+                        ? stripMirrorPrefix(github)
+                        : stripMirrorPrefix(primary);
+        if (!canonical.startsWith(RELEASE_BASE) || !editionUrl(canonical, version, mobile))
             throw new IllegalArgumentException("Invalid release download URL");
-        String mirror = MIRROR + file;
-        return new String[] {mirror, github};
+        String[] out = new String[MIRROR_PREFIXES.length + 1];
+        for (int i = 0; i < MIRROR_PREFIXES.length; i++) {
+            out[i] = MIRROR_PREFIXES[i] + canonical;
+        }
+        out[MIRROR_PREFIXES.length] = canonical;
+        return out;
     }
 
     static String[] downloads(String version) {
@@ -87,33 +124,28 @@ final class UpdatePolicy {
         if (version == null
                 || !version.matches("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.]+)?")
                 || version.length() > 48) throw new IllegalArgumentException("version");
-        String file = "MarcoMovie-" + version + (mobile ? "-mobile.apk" : "-preview.apk");
-        return new String[] {
-            MIRROR + file,
-            "https://github.com/Pilipala9919/MarcoMovie/releases/download/v"
-                    + version
-                    + "-preview/"
-                    + file
-        };
+        String canonical =
+                RELEASE_BASE + "v" + version + "/Kino-v" + version + "-armeabi-v7a-tv.apk";
+        String[] out = new String[MIRROR_PREFIXES.length + 1];
+        for (int i = 0; i < MIRROR_PREFIXES.length; i++) {
+            out[i] = MIRROR_PREFIXES[i] + canonical;
+        }
+        out[MIRROR_PREFIXES.length] = canonical;
+        return out;
     }
 
     static boolean apkUrl(String value) {
         try {
-            URI u = new URI(value);
+            String canonical = stripMirrorPrefix(value);
+            URI u = new URI(canonical);
             return "https".equals(u.getScheme())
                     && u.getUserInfo() == null
                     && u.getPort() == -1
                     && u.getQuery() == null
                     && u.getFragment() == null
-                    && (("github.com".equals(u.getHost())
-                                    && u.getPath()
-                                            .startsWith(
-                                                    "/Pilipala9919/MarcoMovie/releases/download/")
-                                    && u.getPath().endsWith(".apk"))
-                            || ("marcotv.wlj9919.top".equals(u.getHost())
-                                    && u.getPath()
-                                            .matches(
-                                                    "/movie/MarcoMovie-[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.]+)*\\.apk")))
+                    && "github.com".equals(u.getHost())
+                    && u.getPath().startsWith("/" + REPO + "/releases/download/")
+                    && u.getPath().endsWith(".apk")
                     && !u.getPath().contains("..")
                     && u.getRawPath().equals(u.getPath());
         } catch (Exception e) {
@@ -125,10 +157,16 @@ final class UpdatePolicy {
         try {
             URI u = new URI(value);
             String h = u.getHost();
+            if (h == null) return false;
             return "https".equals(u.getScheme())
                     && u.getUserInfo() == null
                     && u.getPort() == -1
-                    && ("marcotv.wlj9919.top".equals(h)
+                    && ("ghfast.top".equals(h)
+                            || h.endsWith(".ghfast.top")
+                            || "gh-proxy.com".equals(h)
+                            || h.endsWith(".gh-proxy.com")
+                            || "mirror.ghproxy.com".equals(h)
+                            || h.endsWith(".ghproxy.com")
                             || "raw.githubusercontent.com".equals(h)
                             || "github.com".equals(h)
                             || "release-assets.githubusercontent.com".equals(h)

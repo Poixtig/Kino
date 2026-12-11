@@ -340,7 +340,7 @@ final class SearchInputServer implements Closeable {
         String escMsg = escapeHtml(bannerMessage == null ? "" : bannerMessage);
         return "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
                 + "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'>"
-                + "<title>Marco Movie 电视搜索输入</title>"
+                + "<title>Kino 电视搜索输入</title>"
                 + "<style>"
                 + "*{box-sizing:border-box}"
                 + "body{margin:0;background:#0e0f14;color:#f5f5f7;font:16px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:20px}"
@@ -362,7 +362,7 @@ final class SearchInputServer implements Closeable {
                 + ".chips{display:flex;flex-wrap:wrap;gap:8px}"
                 + ".chip{padding:7px 13px;font-size:13.5px;font-weight:500;border-radius:999px;background:#262936;color:#dfe2ec;border:1px solid rgba(255,255,255,.09)}"
                 + "</style></head><body><main>"
-                + "<div class='eyebrow'>MARCO MOVIE · TV SEARCH</div>"
+                + "<div class='eyebrow'>KINO · TV SEARCH</div>"
                 + "<h1>手机输入 · 电视搜片</h1>"
                 + "<p class='sub'>输入中文片名、演员或拼音，点击搜索即可同步到电视全站搜索。</p>"
                 + "<form id='f' method='post' action='"

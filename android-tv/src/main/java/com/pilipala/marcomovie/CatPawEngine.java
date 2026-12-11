@@ -1,6 +1,7 @@
 package com.pilipala.marcomovie;
 
 import com.pilipala.catpaw.CatPawHost;
+import com.poixtig.kino.core.KinoCatPawCache;
 import java.net.URLEncoder;
 import java.util.Map;
 import org.json.JSONObject;
@@ -26,33 +27,44 @@ final class CatPawEngine implements SourceEngine {
     }
 
     public String home() throws Exception {
-        return query();
+        return KinoCatPawCache.getOrFetch(api + "|home", false, () -> query());
     }
 
     public String homeVideos() throws Exception {
-        return query();
+        return KinoCatPawCache.getOrFetch(api + "|home", false, () -> query());
     }
 
     public String category(String id, int page) throws Exception {
-        return query("ac", "detail", "t", id, "pg", "" + page);
+        return KinoCatPawCache.getOrFetch(
+                api + "|cat|" + id + "|" + page,
+                false,
+                () -> query("ac", "detail", "t", id, "pg", "" + page));
     }
 
     public String category(String id, int page, Map<String, String> filters) throws Exception {
-        return query(
-                "ac",
-                "detail",
-                "t",
-                id,
-                "pg",
-                "" + page,
-                "filter",
-                "true",
-                "ext",
-                new JSONObject(filters).toString());
+        final String ext = new JSONObject(filters).toString();
+        return KinoCatPawCache.getOrFetch(
+                api + "|catf|" + id + "|" + page + "|" + ext,
+                false,
+                () ->
+                        query(
+                                "ac",
+                                "detail",
+                                "t",
+                                id,
+                                "pg",
+                                "" + page,
+                                "filter",
+                                "true",
+                                "ext",
+                                ext));
     }
 
     public String detail(String id) throws Exception {
-        return query("ac", "detail", "ids", id);
+        return KinoCatPawCache.getOrFetch(
+                api + "|detail|" + id,
+                true,
+                () -> query("ac", "detail", "ids", id));
     }
 
     public String search(String word, int page) throws Exception {

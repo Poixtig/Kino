@@ -1085,7 +1085,7 @@ public final class DandanplayProvider implements DanmuProvider {
                 conn.setRequestProperty(
                         "Accept", "application/json, application/xml, text/xml, */*");
                 conn.setRequestProperty("Accept-Encoding", "gzip, deflate");
-                conn.setRequestProperty("User-Agent", "MarcoMovie-Danmu/1.0");
+                conn.setRequestProperty("User-Agent", "Kino-Danmu/1.0");
                 if (!appId.isEmpty() && !appSecret.isEmpty()) {
                     long ts = System.currentTimeMillis() / 1000L;
                     String rawPath = uri.getRawPath();

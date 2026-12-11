@@ -1275,9 +1275,9 @@ final class CloudSync {
         String folderPrefix = "";
         if (isJianguoyun) {
             if (path.isEmpty() || "/".equals(path)) {
-                folderPrefix = "dav/MarcoMovie/";
+                folderPrefix = "dav/Kino/";
             } else if ("/dav".equals(path) || "/dav/".equals(path)) {
-                folderPrefix = "MarcoMovie/";
+                folderPrefix = "Kino/";
             }
         }
         if (trimmed.endsWith("/")) {
@@ -1559,7 +1559,7 @@ final class CloudSync {
         if (code == 404 || code == 409) {
             return "WebDAV 写入失败 (HTTP "
                     + code
-                    + ")：目标文件夹不存在或不可写。坚果云请在地址后加一个文件夹名，例如 https://dav.jianguoyun.com/dav/MarcoMovie/";
+                    + ")：目标文件夹不存在或不可写。坚果云请在地址后加一个文件夹名，例如 https://dav.jianguoyun.com/dav/Kino/";
         }
         if (code == 405) {
             return "WebDAV 写入失败 (HTTP 405)：服务器不允许写入";
@@ -1774,7 +1774,7 @@ final class CloudSync {
                         new Request.Builder()
                                 .url(collUrl)
                                 .method("MKCOL", null)
-                                .header("User-Agent", "MarcoMovie-Sync/2.0");
+                                .header("User-Agent", "Kino-Sync/2.0");
                 if (auth != null && !auth.isEmpty()) {
                     reqBuilder.header("Authorization", auth);
                 }
@@ -1853,7 +1853,7 @@ final class CloudSync {
         conn.setReadTimeout(timeoutMs);
         conn.setUseCaches(false);
         conn.setRequestMethod(method);
-        conn.setRequestProperty("User-Agent", "MarcoMovie-Sync/2.0");
+        conn.setRequestProperty("User-Agent", "Kino-Sync/2.0");
         conn.setRequestProperty("Accept", "application/json");
         if (auth != null && !auth.isEmpty()) {
             conn.setRequestProperty("Authorization", auth);

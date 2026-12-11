@@ -424,12 +424,7 @@ final class HomeDock {
                     new FrameLayout.LayoutParams(
                             -1, a.dp(Math.max(108, topSafeInsetDp + 52)), Gravity.TOP));
 
-            topBrandPill = buildTopBrandPill();
-            FrameLayout.LayoutParams brandLp =
-                    new FrameLayout.LayoutParams(-2, a.dp(crossDp), Gravity.TOP | Gravity.LEFT);
-            brandLp.leftMargin = a.dp(sideMarginDp);
-            brandLp.topMargin = a.dp(topMarginDp);
-            a.root.addView(topBrandPill, brandLp);
+            topBrandPill = null;
 
             // Frameless top bar: no outer capsule box around the nav items.
             rail.setBackground(null);
@@ -488,7 +483,6 @@ final class HomeDock {
             a.scroll.setLayoutParams(viewport);
         }
         if (tvLeft) {
-            addBrand();
             rail.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1));
         }
         Runnable homeAction =

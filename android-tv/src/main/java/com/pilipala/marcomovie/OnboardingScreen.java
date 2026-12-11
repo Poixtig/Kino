@@ -431,7 +431,7 @@ public final class OnboardingScreen extends FrameLayout {
 
         this.brandView =
                 makeText(
-                        zh ? "Marco Movie · 新手引导" : "Marco Movie · Welcome", 15, COLOR_WHITE, true);
+                        zh ? "Kino · 新手引导" : "Kino · Welcome", 15, COLOR_WHITE, true);
         LinearLayout.LayoutParams brandLp =
                 new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
         topBar.addView(brandView, brandLp);
@@ -722,8 +722,8 @@ public final class OnboardingScreen extends FrameLayout {
                         zh ? "第 1 幕 · 自有配置与工具边界" : "Act 1 · Your Own Sources",
                         zh ? "纯净播放与内容管理工具" : "A Clean Player & Library Tool",
                         zh
-                                ? "Marco Movie 仅作播放与内容管理工具，不内置、不提供、不托管任何影视资源。首次启动配置地址默认为空，由您自行导入合法自有源。"
-                                : "Marco Movie is strictly a playback and library tool. It bundles, provides, and hosts zero media content. Initial source address stays empty until you import your own.");
+                                ? "Kino 仅作播放与内容管理工具，不内置、不提供、不托管任何影视资源。首次启动配置地址默认为空，由您自行导入合法自有源。"
+                                : "Kino is strictly a playback and library tool. It bundles, provides, and hosts zero media content. Initial source address stays empty until you import your own.");
 
         TextView importBtn = makeActionPill(zh ? "立即导入配置" : "Import Config", true);
         importBtn.setId(UiCompat.generateViewId());

@@ -49,7 +49,7 @@ public final class UpdateApkProvider extends ContentProvider {
         for (int i = 0; i < columns.length; i++)
             values[i] =
                     OpenableColumns.DISPLAY_NAME.equals(columns[i])
-                            ? "MarcoMovie-update.apk"
+                            ? "Kino-update.apk"
                             : OpenableColumns.SIZE.equals(columns[i]) ? file.length() : null;
         cursor.addRow(values);
         return cursor;

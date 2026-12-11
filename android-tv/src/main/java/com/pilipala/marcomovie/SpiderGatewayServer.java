@@ -114,7 +114,7 @@ final class SpiderGatewayServer implements Closeable {
         this.deviceName =
                 friendlyName != null && !friendlyName.trim().isEmpty()
                         ? friendlyName.trim()
-                        : "Marco Movie Android 网关";
+                        : "Kino Android 网关";
         this.engineName =
                 engineName != null && !engineName.trim().isEmpty()
                         ? engineName.trim()
@@ -184,9 +184,9 @@ final class SpiderGatewayServer implements Closeable {
         }
         String model = Build.MODEL != null ? Build.MODEL.trim() : "";
         if (!model.isEmpty()) {
-            return model + " · Marco Movie";
+            return model + " · Kino";
         }
-        return "Marco Movie Android 网关";
+        return "Kino Android 网关";
     }
 
     static String ensureToken(MainActivity a) {
@@ -685,7 +685,7 @@ final class SpiderGatewayServer implements Closeable {
         String escToken = SearchInputServer.escapeHtml(token);
         return "<!doctype html><html lang=zh-CN><meta charset=utf-8>"
                 + "<meta name=viewport content='width=device-width,initial-scale=1'>"
-                + "<title>局域网蜘蛛网关配对 · Marco Movie</title><style>"
+                + "<title>局域网蜘蛛网关配对 · Kino</title><style>"
                 + "body{margin:0;background:#0e1118;color:#f5f7fb;font:16px -apple-system,BlinkMacSystemFont,sans-serif;padding:22px}"
                 + "main{max-width:520px;margin:4vh auto;background:#171c26;border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:22px}"
                 + "h1{margin:0 0 6px;font-size:21px}p.sub{margin:0 0 16px;font-size:13.5px;color:#9aa8bc;line-height:1.55}"
@@ -695,7 +695,7 @@ final class SpiderGatewayServer implements Closeable {
                 + "#tip{margin-top:12px;min-height:20px;font-size:13px;color:#5eead4}"
                 + "</style><main><h1>"
                 + escName
-                + "</h1><p class=sub>在 iOS / macOS / Windows 端 Marco Movie 打开「设置 → 蜘蛛扩展与网关」，点击「局域网发现 Android 端」或复制下方地址与令牌填入即可。</p>"
+                + "</h1><p class=sub>在 iOS / macOS / Windows 端 Kino 打开「设置 → 蜘蛛扩展与网关」，点击「局域网发现 Android 端」或复制下方地址与令牌填入即可。</p>"
                 + "<div class=box><div class=lbl>网关地址</div><div class=val id=u>"
                 + escUrl
                 + "</div><button onclick=\"cp('u','已复制网关地址')\">复制网关地址</button></div>"

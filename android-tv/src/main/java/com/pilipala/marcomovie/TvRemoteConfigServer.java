@@ -369,7 +369,7 @@ final class TvRemoteConfigServer implements Closeable {
         h.append("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'/>")
                 .append(
                         "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'/>")
-                .append("<title>Marco Movie 电视全能控制台</title><style>")
+                .append("<title>Kino 电视全能控制台</title><style>")
                 .append("*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}")
                 .append(
                         "body{margin:0;padding:0 0 88px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;background:#0b0f17;color:#f3f6fc;min-height:100vh}")
@@ -460,7 +460,7 @@ final class TvRemoteConfigServer implements Closeable {
                 .append("</style></head><body>")
                 .append("<div class='top'>")
                 .append(
-                        "<div class='brand'><div><div class='bttl'>Marco Movie 电视控制台</div><div class='bsub' id='hdrMeta'>正在同步电视状态…</div></div>")
+                        "<div class='brand'><div><div class='bttl'>Kino 电视控制台</div><div class='bsub' id='hdrMeta'>正在同步电视状态…</div></div>")
                 .append("<button class='btn sm' id='btnRefreshAll'>刷新</button></div>")
                 .append("<div class='tabs' id='tabs'>")
                 .append("<button class='tab on' data-tab='nav'>导航栏</button>")

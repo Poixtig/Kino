@@ -1598,10 +1598,6 @@ public final class MainActivity extends Activity {
             toast("检测到上次异常退出，已自动清理临时缓存");
         } else if (!privateMode && OnboardingScreen.shouldShow(MainActivity.this)) {
             showOnboarding(false);
-        } else if (!privateMode
-                && isTvDevice()
-                && TvOfficialNotice.shouldShowOnLaunch(MainActivity.this)) {
-            TvOfficialNotice.showFirstLaunchDialog(MainActivity.this);
         }
     }
 
@@ -2481,41 +2477,10 @@ public final class MainActivity extends Activity {
                 body.setPadding(dp(34), dp(18), dp(34), dp(36));
             }
             if (!homeDock.tvLeft && !homeDock.tvTopLabeled) {
-                LinearLayout brandRow = row();
-                brandRow.setTag("home-brand");
-                brandRow.setGravity(Gravity.CENTER_VERTICAL);
-                ImageView brandMark = new ImageView(this);
-                brandMark.setImageResource(R.drawable.logo_mark);
-                LinearLayout.LayoutParams brandSize = new LinearLayout.LayoutParams(dp(30), dp(30));
-                brandSize.rightMargin = dp(10);
-                brandRow.addView(brandMark, brandSize);
-                TextView brand = text("MARCO MOVIE", 14, WHITE);
-                brand.setIncludeFontPadding(false);
-                brand.setSingleLine(true);
-                brand.setLetterSpacing(.10f);
-                brand.setTypeface(null, Typeface.BOLD);
-                brandRow.addView(brand);
                 if (homeDock.topMode) {
-                    int dockLeftPx = Math.max(0, (windowWidth() - dp(homeDock.mainDp)) / 2);
-                    int maxBrandWidth = dockLeftPx - dp(34 + 14);
-                    if (maxBrandWidth < dp(90)) {
-                        brand.setVisibility(View.GONE);
-                    } else {
-                        brand.setMaxWidth(Math.max(dp(50), maxBrandWidth - dp(40)));
-                        brand.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    }
-                    FrameLayout.LayoutParams brandLayout =
-                            new FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                                    dp(homeDock.crossDp),
-                                    Gravity.LEFT | Gravity.TOP);
-                    brandLayout.leftMargin = dp(34);
-                    brandLayout.topMargin = dp(16);
-                    root.addView(brandRow, brandLayout);
                     if (!title.isEmpty()) gap(body, 14);
-                } else {
-                    body.addView(brandRow);
-                    gap(body, title.isEmpty() ? 14 : 22);
+                } else if (!title.isEmpty()) {
+                    gap(body, 14);
                 }
             }
         }
@@ -2983,17 +2948,7 @@ public final class MainActivity extends Activity {
                                             if (current != null) {
                                                 restore(current);
                                             }
-                                            if (!isReplay
-                                                    && !privateMode
-                                                    && isTvDevice()
-                                                    && TvOfficialNotice.shouldShowOnLaunch(
-                                                            MainActivity.this)) {
-                                                ui.post(
-                                                        () ->
-                                                                TvOfficialNotice
-                                                                        .showFirstLaunchDialog(
-                                                                                MainActivity.this));
-                                            }
+
                                         });
                             }
                         });

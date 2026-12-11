@@ -1,22 +1,12 @@
 # Kino (Android TV)
 
-Pure Android TV cinema player refactored directly on top of [MarcoMovie](https://github.com/Pilipala9919/MarcoMovie)'s mature `android-tv` codebase, tailored for **Xiaomi TV S Pro Mini LED** (`armeabi-v7a`, 192 MB Dalvik heap, 4K HDR10/Dolby Vision/Atmos, 120Hz).
+面向大屏 Android TV（`armeabi-v7a`，深度适配小米电视 S Pro Mini LED 4K HDR / 120Hz / 192 MB Dalvik 堆与四键遥控器）的高性能纯净影音客户端。
 
-## Highlights (`v0.1`)
-- **Pure Android TV Only**: Stripped all non-TV platforms (`android-mobile`, `lite`, `flutter`, `ios`, `macos`, `tvos`, `gateway`) and locked packaging to `com.poixtig.kino` (`armeabi-v7a`).
-- **Zero-Download Blu-ray / DVD `.iso` Streaming**: Added `BlurayIsoProxy` (UDF 2.50 + ISO-9660 + BDMV `.mpls` main-feature selection + DVD `VIDEO_TS` VOB chain) wired into `LocalProxy` (`/iso/...`) and `MoviePlayer` for instant seekable streaming over local storage or HTTP Range netdisks.
-- **Netdisk & Playback Speed Optimization**:
-  - Upgraded `QuarkRangeReadAhead` from 2 lanes to **6 concurrent lanes** (24 MB heap-safe sliding window) across Quark, UC, Baidu, Aliyun, 115, PikPak, WebDAV, and `/iso/` streams.
-  - Tuned `TvExoLoadControl` for 192 MB Dalvik heap (`1.2s` fast-start reserve, `3.0s` rebuffer recovery, large chunk reads enabled).
-  - Enabled `VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS` for 120Hz cinema cadence and expanded direct-play fast-path to skip blocking pre-play probes on netdisk/WebDAV/ISO URLs.
-- **Redesigned Brand & Loader**:
-  - **A1 Optical-Balance Logo**: Sculpted pure white `K` with upper-right `#FF3B30` cinema tally dot across all 1:1 adaptive icons and textless 16:9 TV Banners.
-  - **Aperture Sweep Loader**: Rewritten zero-allocation `BrandLogoLoaderView` featuring 22° diagonal cinema light-beam sweep, calm red dot pulse, and hairline red-to-white progress bar.
+## 主要特性
+- **Kotlin 2.1.20 + Coroutines 1.10.1 解耦架构**：核心网盘缓存、并发预读、原盘流式代理、线路健康度择优、HLS 预取、DNS 缓存、内存守护与 CatPaw 缓存均以独立 Kotlin 模块实现。
+- **原盘 ISO 零下载流式播放**：原生支持蓝光 BDMV / UDF 2.50 与 DVD `VIDEO_TS` / ISO-9660 网络流式直播与滑窗预读。
+- **网盘与多站源加速**：支持详情页主备双线并发预热、连播下一集后台静默预热、6 通道 HTTP 206 并发预读、CatPaw Open 低内存优化与多线路故障自动切线。
+- **独立更新与诊断体系**：内置多条 GitHub 镜像自动更新与详细运行日志，崩溃日志脱敏一键跳转 `Poixtig/Kino` Issues 反馈。
 
-## Build
-```bash
-python scripts/build_android_tv.py
-```
-
-## License
-GPL-3.0-only (see `LICENSE`, `NOTICE`, and `THIRD_PARTY_NOTICES.md`).
+## 最新版本
+前往 [Releases](https://github.com/Poixtig/Kino/releases) 下载最新 `Kino-v*-armeabi-v7a-tv.apk` 安装包与 `.sha256` 校验文件。

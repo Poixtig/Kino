@@ -1,4 +1,3 @@
-// Copyright (C) 2026 Pilipala
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie;
 
@@ -14,6 +13,8 @@ import org.json.JSONObject;
 
 /** Separate network queue; installs only an official same-signed newer APK after explicit user action. */
 final class UpdateManager {
+    private static final String MIRROR_LOG_TAG = "UpdateMirror";
+
     static final class Release extends UpdateRelease {
         Release(JSONObject o, String channel, boolean mobile) throws Exception {
             super(o, channel, mobile);
@@ -221,6 +222,18 @@ final class UpdateManager {
         changed();
         final String channel = channel();
         prefs.edit().putLong("last_attempt", System.currentTimeMillis()).apply();
+        AppLog.i(
+                MIRROR_LOG_TAG,
+                "开始检查更新 repo="
+                        + UpdatePolicy.REPO
+                        + " channel="
+                        + channel
+                        + " local="
+                        + installedVersion(context)
+                        + "("
+                        + installedCode(context)
+                        + ") manual="
+                        + manual);
         worker.execute(
                 () -> {
                     try {
@@ -230,20 +243,37 @@ final class UpdateManager {
                         if (!UpdatePolicy.newer(r.code, installedCode(context))) {
                             clearOffer();
                             message = "当前渠道暂无更高版本（本机 " + installedVersion(context) + "）";
+                            AppLog.i(
+                                    MIRROR_LOG_TAG,
+                                    "当前已是最新 remote=" + r.version + "(" + r.code + ")");
                         } else if (r.minSdk > Build.VERSION.SDK_INT) {
                             clearOffer();
                             message = "发现新版，但其系统版本要求不适合本机，已停止下载";
+                            AppLog.w(
+                                    MIRROR_LOG_TAG,
+                                    "新版不兼容本机 minSdk=" + r.minSdk + " sdk=" + Build.VERSION.SDK_INT);
                         } else {
                             available = r;
                             message = "发现新版 " + r.version;
                             prefs.edit().putString("metadata", data.toString()).apply();
+                            AppLog.i(
+                                    MIRROR_LOG_TAG,
+                                    "发现新版 remote="
+                                            + r.version
+                                            + "("
+                                            + r.code
+                                            + ") size="
+                                            + r.size
+                                            + " mirrors="
+                                            + r.downloads.length);
                             if ("download".equals(mode()) && !ready()) downloadFile(r);
                         }
                     } catch (InterruptedIOException e) {
                         message = cancel ? "已取消，当前版本不受影响" : "网络连接超时；若已有下载进度，再次下载可继续";
+                        AppLog.w(MIRROR_LOG_TAG, "检查更新中断 cancel=" + cancel, e);
                     } catch (Exception e) {
                         message = "检查或下载失败，请检查网络后重试；现有版本仍可使用";
-                        AppLog.w("UpdateManager", "Check failed", e);
+                        AppLog.w(MIRROR_LOG_TAG, "检查更新失败", e);
                     } finally {
                         busy = false;
                         percent = -1;
@@ -264,9 +294,10 @@ final class UpdateManager {
                         downloadFile(r);
                     } catch (InterruptedIOException e) {
                         message = cancel ? "下载已取消" : "下载超时，已保留进度，可再次下载继续";
+                        AppLog.w(MIRROR_LOG_TAG, "下载中断 cancel=" + cancel, e);
                     } catch (Exception e) {
                         message = "下载或校验失败，未安装。请重试或从官方发布页下载";
-                        AppLog.w("UpdateManager", "Download failed", e);
+                        AppLog.w(MIRROR_LOG_TAG, "所有线路下载失败", e);
                     } finally {
                         busy = false;
                         percent = -1;
@@ -290,7 +321,7 @@ final class UpdateManager {
     }
 
     private void workerCancel(HttpURLConnection active) {
-        new Thread(active::disconnect, "MarcoMovie-cancel-update").start();
+        new Thread(active::disconnect, "Kino-cancel-update").start();
     }
 
     private void downloadFile(Release r) throws Exception {
@@ -307,26 +338,63 @@ final class UpdateManager {
             boolean valid = false;
             String[] sources = r.downloads;
             for (int source = 0; source < sources.length && !valid; source++) {
+                String label = UpdatePolicy.mirrorLabel(sources[source]);
                 for (int attempt = 0; attempt < 2 && part.length() < r.size; attempt++) {
                     if (cancel) throw new InterruptedIOException();
                     long beforeLen = part.length();
-                    message =
-                            (sources[source].startsWith(UpdatePolicy.MIRROR)
-                                            ? "正在从镜像站下载 "
-                                            : "正在从 GitHub 下载 ")
-                                    + r.version;
+                    long t0 = SystemClock.elapsedRealtime();
+                    message = "正在通过 " + label + " 下载 " + r.version;
                     changed();
+                    AppLog.i(
+                            MIRROR_LOG_TAG,
+                            "下载线路 ["
+                                    + (source + 1)
+                                    + "/"
+                                    + sources.length
+                                    + "] "
+                                    + label
+                                    + " 尝试#"
+                                    + (attempt + 1)
+                                    + " offset="
+                                    + beforeLen
+                                    + "/"
+                                    + r.size);
                     try {
-                        transfer(r, part, sources[source]);
+                        transfer(r, part, sources[source], label);
+                        long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - t0);
+                        long delta = Math.max(0L, part.length() - beforeLen);
+                        long kbps = (delta * 1000L / 1024L) / elapsed;
+                        AppLog.i(
+                                MIRROR_LOG_TAG,
+                                "下载完成 "
+                                        + label
+                                        + " bytes="
+                                        + delta
+                                        + " 耗时="
+                                        + elapsed
+                                        + "ms 均速="
+                                        + kbps
+                                        + "KB/s");
                         failure = null;
                     } catch (IOException e) {
                         failure = e;
+                        long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - t0);
+                        long delta = Math.max(0L, part.length() - beforeLen);
+                        AppLog.w(
+                                MIRROR_LOG_TAG,
+                                "下载失败 "
+                                        + label
+                                        + " 尝试#"
+                                        + (attempt + 1)
+                                        + " 耗时="
+                                        + elapsed
+                                        + "ms 已增="
+                                        + delta
+                                        + "B -> 准备切换下一线路",
+                                e);
                         if (cancel) throw new InterruptedIOException();
                         if (e.getMessage() != null && e.getMessage().contains("404")) break;
-                        if (sources.length > 1
-                                && source == 0
-                                && attempt == 0
-                                && part.length() == beforeLen) {
+                        if (sources.length > 1 && attempt == 0 && part.length() == beforeLen) {
                             break;
                         }
                     }
@@ -335,8 +403,10 @@ final class UpdateManager {
                     try {
                         verifyApk(context, part, r);
                         valid = true;
+                        AppLog.i(MIRROR_LOG_TAG, "APK SHA-256 与签名校验通过 version=" + r.version);
                     } catch (Exception e) {
                         failure = e;
+                        AppLog.w(MIRROR_LOG_TAG, "APK 校验失败，已丢弃文件准备重试其他镜像", e);
                         if (!part.delete()) throw new IOException("discard invalid APK", e);
                     }
                 }
@@ -360,17 +430,21 @@ final class UpdateManager {
         }
     }
 
-    private void transfer(Release r, File part, String address) throws Exception {
+    private void transfer(Release r, File part, String address, String label) throws Exception {
         long offset = part.length();
         HttpURLConnection conn = connector.open(address, offset);
         activeConnection = conn;
         try {
+            int code = conn.getResponseCode();
             long start =
                     UpdatePolicy.resumeOffset(
                             offset,
-                            conn.getResponseCode(),
+                            code,
                             conn.getHeaderField("Content-Range"),
                             r.size);
+            AppLog.i(
+                    MIRROR_LOG_TAG,
+                    "连接成功 " + label + " HTTP=" + code + " start=" + start + "/" + r.size);
             long declared = conn.getContentLength();
             if (declared > 0 && declared != r.size - start) throw new IOException("size");
             try (InputStream in = new BufferedInputStream(conn.getInputStream(), 128 * 1024);
@@ -478,7 +552,7 @@ final class UpdateManager {
             c.setConnectTimeout(8000);
             c.setReadTimeout(20000);
             if (offset > 0) c.setRequestProperty("Range", "bytes=" + offset + "-");
-            c.setRequestProperty("User-Agent", "MarcoMovie-Updater");
+            c.setRequestProperty("User-Agent", "Kino-Updater/1.0");
             c.setRequestProperty("Accept-Encoding", "identity");
             c.setUseCaches(false);
             int status;
@@ -504,14 +578,38 @@ final class UpdateManager {
 
     private JSONObject readRelease(String channel) throws Exception {
         Exception failure = null;
-        for (String address : UpdatePolicy.feeds(channel, mobileEdition())) {
+        String[] feeds = UpdatePolicy.feeds(channel, mobileEdition());
+        for (int i = 0; i < feeds.length; i++) {
+            String address = feeds[i];
             if (cancel) throw new InterruptedIOException();
+            String label = UpdatePolicy.mirrorLabel(address);
+            long t0 = SystemClock.elapsedRealtime();
+            AppLog.i(
+                    MIRROR_LOG_TAG,
+                    "探测元数据 [" + (i + 1) + "/" + feeds.length + "] " + label);
             try {
                 JSONObject data = new JSONObject(new String(readFeed(address), "UTF-8"));
-                new Release(data, channel, mobileEdition());
+                Release parsed = new Release(data, channel, mobileEdition());
+                long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - t0);
+                AppLog.i(
+                        MIRROR_LOG_TAG,
+                        "元数据命中 "
+                                + label
+                                + " 耗时="
+                                + elapsed
+                                + "ms version="
+                                + parsed.version
+                                + "("
+                                + parsed.code
+                                + ")");
                 return data;
             } catch (Exception e) {
                 failure = e;
+                long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - t0);
+                AppLog.w(
+                        MIRROR_LOG_TAG,
+                        "元数据失败 " + label + " 耗时=" + elapsed + "ms -> 切换下一线路",
+                        e);
                 if (cancel) throw new InterruptedIOException();
             }
         }

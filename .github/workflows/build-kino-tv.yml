@@ -50,12 +50,57 @@ jobs:
             exit "$RC"
           fi
 
+      - name: Generate Update Metadata (dist/android-tv.json)
+        run: |
+          python3 - << 'EOF'
+          import glob, hashlib, json, os
+          with open("android-tv/edition-versions.json", "r", encoding="utf-8") as f:
+              ver_info = json.load(f)["android-tv"]
+          version_name = ver_info["versionName"]
+          version_code = int(ver_info["versionCode"])
+          apks = sorted(glob.glob("dist/Kino-v*-armeabi-v7a-tv.apk"))
+          if not apks:
+              raise SystemExit("No APK found in dist/")
+          apk_path = apks[-1]
+          apk_name = os.path.basename(apk_path)
+          size = os.path.getsize(apk_path)
+          h = hashlib.sha256()
+          with open(apk_path, "rb") as f:
+              for chunk in iter(lambda: f.read(65536), b""):
+                  h.update(chunk)
+          sha256 = h.hexdigest()
+          notes = ""
+          if os.path.exists("RELEASE_NOTES.md"):
+              with open("RELEASE_NOTES.md", "r", encoding="utf-8") as f:
+                  notes = f.read().strip()
+          if len(notes) > 7500:
+              notes = notes[:7480] + "\n..."
+          gh_url = f"https://github.com/Poixtig/Kino/releases/download/v{version_name}/{apk_name}"
+          meta = {
+              "schema": 1,
+              "platform": "android-tv",
+              "versionCode": version_code,
+              "versionName": version_name,
+              "minSdk": 23,
+              "size": size,
+              "sha256": sha256,
+              "prerelease": False,
+              "url": f"https://ghfast.top/{gh_url}",
+              "githubUrl": gh_url,
+              "notes": notes,
+          }
+          with open("dist/android-tv.json", "w", encoding="utf-8") as f:
+              json.dump(meta, f, ensure_ascii=False, indent=2)
+          print("Generated dist/android-tv.json:", json.dumps({k: v for k, v in meta.items() if k != "notes"}, ensure_ascii=False))
+          EOF
+
       - uses: actions/upload-artifact@v4
         with:
           name: Kino-Android-TV-APK
           path: |
             dist/Kino-v*.apk
             dist/Kino-v*.apk.sha256
+            dist/android-tv.json
             android-tv/build/build-validation.json
 
       - name: Publish GitHub Release
@@ -63,7 +108,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: "Kino ${{ github.ref_name }}"
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
           files: |
             dist/Kino-v*-armeabi-v7a-tv.apk
             dist/Kino-v*-armeabi-v7a-tv.apk.sha256
+            dist/android-tv.json

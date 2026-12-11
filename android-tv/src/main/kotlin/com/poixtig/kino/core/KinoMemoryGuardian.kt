@@ -5,7 +5,7 @@ import com.poixtig.kino.media.KinoHlsPrefetcher
 
 /**
  * Unified 192 MB Dalvik heap guardian for Xiaomi TV S Pro Mini LED.
- * Coordinates cache eviction across resolve cache, episode prefetcher, and HLS segment cache.
+ * Coordinates cache eviction across resolve cache, CatPaw cache, episode prefetcher, and HLS segment cache.
  */
 object KinoMemoryGuardian {
 
@@ -14,6 +14,7 @@ object KinoMemoryGuardian {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             KinoHlsPrefetcher.clear()
             KinoEpisodePrefetcher.cancelPending()
+            KinoCatPawCache.clear()
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
             NetdiskResolveCache.clear()
@@ -25,6 +26,7 @@ object KinoMemoryGuardian {
     fun onLowMemory() {
         KinoHlsPrefetcher.clear()
         KinoEpisodePrefetcher.cancelPending()
+        KinoCatPawCache.clear()
         NetdiskResolveCache.clear()
         KinoNetworkDns.clear()
     }
@@ -36,6 +38,7 @@ object KinoMemoryGuardian {
         val maxMem = runtime.maxMemory()
         if (maxMem > 0L && (used.toDouble() / maxMem.toDouble()) > 0.72) {
             KinoHlsPrefetcher.clear()
+            KinoCatPawCache.clear()
         }
     }
 }

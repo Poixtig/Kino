@@ -216,7 +216,7 @@ public final class ReleaseNotesFormatter {
 
     private static boolean isTopVersionHeading(String h) {
         String lower = h.toLowerCase(Locale.ROOT);
-        return lower.startsWith("marco movie")
+        return lower.startsWith("marco movie") || lower.startsWith("kino")
                 || lower.matches("^v?\\d+\\.\\d+\\.\\d+.*")
                 || h.equals("更新内容")
                 || h.equals("核心修复与优化")

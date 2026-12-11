@@ -965,7 +965,7 @@ final class TvSeriesScrapeDialog {
                     "https://api.bgm.tv/search/subject/"
                             + URLEncoder.encode(query, StandardCharsets.UTF_8.name())
                             + "?responseGroup=large&max_results=6";
-            String body = httpGet(url, null, "MarcoMovie/0.6.3 (AndroidTV)");
+            String body = httpGet(url, null, "Kino/0.0.1 (AndroidTV)");
             if (body == null || body.isEmpty()) return out;
             JSONObject root = new JSONObject(body);
             JSONArray list = root.optJSONArray("list");
@@ -1026,7 +1026,7 @@ final class TvSeriesScrapeDialog {
                     "https://api.bgm.tv/v0/episodes?subject_id="
                             + URLEncoder.encode(subjectId, StandardCharsets.UTF_8.name())
                             + "&type=0&limit=100";
-            String body = httpGet(url, null, "MarcoMovie/0.6.3 (AndroidTV)");
+            String body = httpGet(url, null, "Kino/0.0.1 (AndroidTV)");
             if (body == null || body.isEmpty()) return map;
             JSONObject root = new JSONObject(body);
             JSONArray data = root.optJSONArray("data");

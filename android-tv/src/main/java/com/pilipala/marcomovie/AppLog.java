@@ -54,7 +54,7 @@ final class AppLog {
     }
 
     private static String safeTag(String tag) {
-        return tag == null || tag.isEmpty() ? "MarcoMovie" : tag;
+        return tag == null || tag.isEmpty() ? "Kino" : tag;
     }
 
     private static void record(String level, String tag, String message, Throwable error) {

@@ -104,7 +104,7 @@ final class TvV17WelcomeHomeScreen {
             badgeColor = 0xff66d4cf;
             badgeBg = 0x2466d4cf;
         } else {
-            badgeText = "● MARCO MOVIE · 私人客厅影院";
+            badgeText = "● KINO · 私人客厅影院";
             badgeColor = 0xff8ab8ff;
             badgeBg = 0x2460a5fa;
         }

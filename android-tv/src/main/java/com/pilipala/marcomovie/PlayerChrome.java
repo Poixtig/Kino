@@ -985,7 +985,7 @@ final class PlayerChrome {
             }
             progress.addView(clockRow, new LinearLayout.LayoutParams(-1, -2));
             FrameLayout.LayoutParams track;
-            if (a.isTvDevice()) {
+            {
                 track =
                         new FrameLayout.LayoutParams(
                                 Math.min(vp(a, 880), Math.max(vp(a, 280), width - vp(a, 56))),
@@ -1011,7 +1011,7 @@ final class PlayerChrome {
                 FocusMotion.applyZeroShadowOutline(dock);
             }
             FrameLayout.LayoutParams dockLp;
-            if (a.isTvDevice()) {
+            {
                 dockLp =
                         new FrameLayout.LayoutParams(
                                 -2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -1223,7 +1223,7 @@ final class PlayerChrome {
         }
 
         String initialPersistentTime = formatWallTime();
-        if (a.isTvDevice()) {
+        {
             tvTopRightHud = a.row();
             tvTopRightHud.setTag("player-tv-top-right-hud");
             tvTopRightHud.setGravity(Gravity.CENTER_VERTICAL);

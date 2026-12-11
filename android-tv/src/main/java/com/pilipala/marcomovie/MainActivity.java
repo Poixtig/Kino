@@ -1915,15 +1915,7 @@ public final class MainActivity extends Activity {
     void pressFeedback(View view) {
         view.setOnTouchListener(
                 (v, event) -> {
-                    if (!isTvDevice()) {
-                        if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-                            v.setAlpha(0.75f);
-                        } else if (event.getAction() == android.view.MotionEvent.ACTION_UP
-                                || event.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
-                            v.setAlpha(1.0f);
-                        }
-                        return false;
-                    }
+                    
                     if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
                         v.requestFocus();
                         FocusMotion.press(this, v, true);

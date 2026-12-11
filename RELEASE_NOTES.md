@@ -1,20 +1,16 @@
-# Kino v0.0.2（Android TV 专版）
+# Kino v0.0.3（Android TV 专版）
 
-面向大屏 Android TV（`armeabi-v7a`）的纯净高码率影音播放器。本版本重点推进**纯 TV 架构瘦身第一批清理**，进一步减少无用手机端遗留类与冗余代码，并统一脱敏文档与注释中的设备描述。
+面向大屏 Android TV（`armeabi-v7a`）的纯净高码率影音播放器。本版本完成**纯 TV 架构瘦身第二批清理**，系统性剥离 6 个核心大文件中的手机端布局与触控死分支，共计再削减约 1,416 行冗余 Java 代码。
 
 ## 本次更新内容
-- **纯 TV 深度瘦身（第一批）**：
-  - 彻底删除 6 个仅用于手机端或全库零引用的触控/竖屏遗留类（`PlayerGestureStateMachine`、`AuroraSurfaceView`、`FirstPlayGestureHint`、`TouchPlayerGesture`、`MobileIosSettings`、`MobileDownloads`），削减约 1,600+ 行冗余 Java 代码。
-  - 清理 `MainActivity`、`PlaybackControls`、`PlaybackController`、`PlayerChrome`、`SourceController`、`AccountPanel`、`PrivacySpace`、`SettingsScreen`、`PhoneConfigDialog` 与 `MobileShell` 中的手机端导航/触控死调用，保持 TV 端全部设置与播放功能零回归。
-- **隐私与文档规范化**：
-  - 移除仓库文档、发布说明及代码注释中的具体机型描述，统一采用通用的 Android TV 硬件适配说明。
-
-## 延续核心能力
-- **蓝光 / DVD 原盘 ISO 零下载流式播放（`KinoIsoEngine`）**与 256 KB 分片滑窗预读。
-- **网盘与高码率流并发加速**：详情预热、单飞缓存、EMA 选线熔断、6 通道 HTTP 206 预读、HLS 分片预取、全局 DNS 缓存与连播下集静默预热。
-- **CatPaw Open JS 站源低内存优化**：V8 堆上限约束 + 单飞短缓存，联动内存守护自动回收。
-- **多镜像自动更新与崩溃反馈**：内置多条 GitHub 镜像线路（含 `UpdateMirror` 详细选路与下载运行日志），崩溃报告对接 `Poixtig/Kino` GitHub Issue。
+- **纯 TV 深度瘦身（第二批，累计约 -1,416 行）**：
+  - `PlaybackControls.java`（-372 行）：剥离手机端播放控制面板与非 TV 触控布局分支。
+  - `GlobalSearchScreen.java`（-365 行）：移除已废弃的 `buildLegacyLayout`、`renderLegacyResults` 以及手机端历史与结果列表渲染分支，统一收敛至 TV 搜索链路。
+  - `UpdateScreen.java`（-341 行）：移除手机端更新页卡片与顶部导航栏死代码，直接进入 TV 更新中心布局。
+  - `PlayerChrome.java`（-201 行）：清理手机端播放器顶底栏与内联徽章渲染分支。
+  - `SettingsScreen.java`（-129 行）与 `MainActivity.java`（-8 行）：裁撤手机端设置弹窗与非 TV 系统栏分支。
+- **零回归保障**：保持全部 Android TV 大屏交互、遥控器焦点导航、蓝光/DVD ISO 原盘直播、网盘并发预读、CatPaw Open 低内存优化与多镜像自动更新完整可用。
 
 ## 下载与校验
-- 安装包：`Kino-v0.0.2-armeabi-v7a-tv.apk`（支持直接覆盖安装）
-- 校验文件：`Kino-v0.0.2-armeabi-v7a-tv.apk.sha256`
+- 安装包：`Kino-v0.0.3-armeabi-v7a-tv.apk`（支持直接覆盖或应用内自动更新）
+- 校验文件：`Kino-v0.0.3-armeabi-v7a-tv.apk.sha256`

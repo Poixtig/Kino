@@ -686,34 +686,7 @@ final class PlayerChrome {
         heading.setMotionEventSplittingEnabled(false);
         heading.setClipChildren(false);
         heading.setClipToPadding(false);
-        if (!a.isTvDevice()) {
-            topActions = a.row();
-            topActions.setMotionEventSplittingEnabled(false);
-            topActions.setGravity(Gravity.CENTER_VERTICAL);
-            topActions.setPadding(0, 0, 0, a.dp(8));
-            backBtn =
-                    a.navButton(
-                            "‹ 返回",
-                            "player-back",
-                            () -> {
-                                cancelActiveTouchGesture();
-                                PlaybackControls.clearSleepTimerOnLeave();
-                                a.leavePlayback();
-                            });
-            backBtn.setTextColor(MainActivity.WHITE);
-            backBtn.setBackground(chromeSurface(0xcc22222a, 17, 0x33ffffff));
-            topActions.addView(backBtn, new LinearLayout.LayoutParams(-2, a.dp(34)));
-            mobileSpecBadgeRow = a.row();
-            mobileSpecBadgeRow.setTag("player-inline-spec-badges");
-            mobileSpecBadgeRow.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams specRowLp = new LinearLayout.LayoutParams(-2, -2);
-            specRowLp.leftMargin = a.dp(10);
-            topActions.addView(mobileSpecBadgeRow, specRowLp);
-            View spacer = new View(a);
-            topActions.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-            // Orientation toggle lives only on the progress row ("全屏横屏 / 退出全屏").
-            heading.addView(topActions, new LinearLayout.LayoutParams(-1, -2));
-        } else {
+        {
             topActions = null;
             backBtn = null;
             mobileSpecBadgeRow = null;
@@ -1007,23 +980,7 @@ final class PlayerChrome {
             seekHint.setPadding(a.dp(8), 0, a.dp(6), a.isTvDevice() ? vp(a, 5) : 0);
             seekHint.setVisibility(View.GONE);
             clockRow.addView(seekHint, new LinearLayout.LayoutParams(-2, -2));
-            if (!a.isTvDevice()) {
-                fsBtn =
-                        a.navButton(
-                                a.isPortrait() ? "⛶ 全屏横屏" : "⛶ 退出全屏",
-                                "player-fullscreen",
-                                () -> {
-                                    cancelActiveTouchGesture();
-                                    a.togglePlayerOrientation();
-                                });
-                fsBtn.setTextColor(MainActivity.WHITE);
-                fsBtn.setTextSize(12);
-                fsBtn.setMinHeight(a.dp(30));
-                fsBtn.setMinimumHeight(a.dp(30));
-                fsBtn.setPadding(a.dp(12), a.dp(4), a.dp(12), a.dp(4));
-                fsBtn.setBackground(chromeSurface(0xcc22222a, 15, 0x33ffffff));
-                clockRow.addView(fsBtn, new LinearLayout.LayoutParams(-2, a.dp(30)));
-            } else {
+            {
                 fsBtn = null;
             }
             progress.addView(clockRow, new LinearLayout.LayoutParams(-1, -2));
@@ -1035,16 +992,6 @@ final class PlayerChrome {
                                 -2,
                                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
                 track.bottomMargin = vp(a, 82);
-            } else {
-                int trackSideMargin = a.dp(mobileLandscape ? 20 : 22);
-                track =
-                        new FrameLayout.LayoutParams(
-                                Math.max(a.dp(140), width - trackSideMargin * 2),
-                                -2,
-                                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-                track.leftMargin = trackSideMargin;
-                track.rightMargin = trackSideMargin;
-                track.bottomMargin = a.dp(mobileLandscape ? 12 : 20);
             }
             // Browsing live channels leaves a live session available for returning.
             // Only the currently playing source decides whether seeking is hidden.
@@ -1062,13 +1009,6 @@ final class PlayerChrome {
                 dock.setBackground(null);
                 UiCompat.setElevation(dock, 0);
                 FocusMotion.applyZeroShadowOutline(dock);
-            } else {
-                dock.setPadding(a.dp(3), a.dp(5), a.dp(3), a.dp(5));
-                dock.setClipChildren(true);
-                dock.setClipToPadding(true);
-                dock.setClipToOutline(true);
-                dock.setBackground(chromeSurface(0xd81c1c22, 24, 0x2affffff));
-                UiCompat.setElevation(dock, a.dp(10));
             }
             FrameLayout.LayoutParams dockLp;
             if (a.isTvDevice()) {
@@ -1076,14 +1016,6 @@ final class PlayerChrome {
                         new FrameLayout.LayoutParams(
                                 -2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
                 dockLp.bottomMargin = vp(a, 18);
-            } else {
-                dockLp =
-                        new FrameLayout.LayoutParams(
-                                a.dp(mobileLandscape ? 48 : 52),
-                                a.dp(mobileLandscape ? 276 : 356),
-                                Gravity.RIGHT | Gravity.BOTTOM);
-                dockLp.rightMargin = a.dp(10);
-                dockLp.bottomMargin = a.dp(mobileLandscape ? 66 : 82);
             }
             overlay.addView(dock, dockLp);
         }
@@ -1098,49 +1030,7 @@ final class PlayerChrome {
                     a.togglePlayback();
                     a.showControls(true);
                 });
-        if (!a.isTvDevice()) {
-            centerRow = a.row();
-            centerRow.setMotionEventSplittingEnabled(false);
-            centerRow.setGravity(Gravity.CENTER);
-            rewindBtn = buildSeekCircle("↺ 15s", -15000);
-            forwardBtn = buildSeekCircle("15s ↻", 15000);
-            LinearLayout.LayoutParams sideLp = new LinearLayout.LayoutParams(a.dp(58), a.dp(58));
-            LinearLayout.LayoutParams centerLp = new LinearLayout.LayoutParams(a.dp(76), a.dp(76));
-            centerLp.leftMargin = a.dp(28);
-            centerLp.rightMargin = a.dp(28);
-            boolean liveStream = episode != null && episode.media.optBoolean("live");
-            if (liveStream) {
-                rewindBtn.setVisibility(View.GONE);
-                forwardBtn.setVisibility(View.GONE);
-            }
-            centerRow.addView(rewindBtn, sideLp);
-            centerRow.addView(state, centerLp);
-            centerRow.addView(forwardBtn, sideLp);
-            overlay.addView(centerRow, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-
-            lockBtn = new FrameLayout(a);
-            lockBtn.setTag("player-lock");
-            lockBtn.setContentDescription("锁定屏幕");
-            lockBtn.setClickable(true);
-            lockBtn.setFocusable(false);
-            lockBtn.setBackground(chromeSurface(0xb81c1c24, 999, 0x33ffffff));
-            lockBtn.addView(
-                    new PadlockGlyph(false, MainActivity.WHITE),
-                    new FrameLayout.LayoutParams(a.dp(20), a.dp(20), Gravity.CENTER));
-            a.pressFeedback(lockBtn);
-            lockBtn.setOnClickListener(
-                    v -> {
-                        if (a.playbackControls != null) {
-                            a.playbackControls.onScreenLockRequested();
-                        }
-                        PlaybackController.setPlayerLocked(a, true);
-                    });
-            FrameLayout.LayoutParams lockLp =
-                    new FrameLayout.LayoutParams(
-                            a.dp(44), a.dp(44), Gravity.LEFT | Gravity.CENTER_VERTICAL);
-            lockLp.leftMargin = a.dp(16);
-            overlay.addView(lockBtn, lockLp);
-        } else {
+        {
             centerRow = null;
             rewindBtn = null;
             forwardBtn = null;
@@ -1165,36 +1055,7 @@ final class PlayerChrome {
         bindPlaybackArtisticTitle(video, episode);
         a.playbackLayer.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
 
-        if (!a.isTvDevice()) {
-            unlockPill = a.row();
-            unlockPill.setTag("player-unlock");
-            unlockPill.setContentDescription("点击解锁屏幕");
-            unlockPill.setClickable(true);
-            unlockPill.setFocusable(false);
-            unlockPill.setGravity(Gravity.CENTER_VERTICAL);
-            unlockPill.setPadding(a.dp(14), a.dp(9), a.dp(16), a.dp(9));
-            unlockPill.setBackground(chromeSurface(0xdc181a22, 999, 0x3dffffff));
-            UiCompat.setElevation(unlockPill, a.dp(14));
-            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(a.dp(18), a.dp(18));
-            iconLp.rightMargin = a.dp(7);
-            unlockPill.addView(new PadlockGlyph(true, 0xffff9f0a), iconLp);
-            TextView unlockLabel = a.text("点击解锁", 13.5f, MainActivity.WHITE);
-            unlockLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            unlockLabel.setIncludeFontPadding(false);
-            unlockLabel.setSingleLine(true);
-            unlockPill.addView(unlockLabel, new LinearLayout.LayoutParams(-2, -2));
-            unlockPill.setVisibility(View.GONE);
-            a.pressFeedback(unlockPill);
-            unlockPill.setOnClickListener(
-                    v -> {
-                        cancelActiveTouchGesture();
-                        PlaybackController.setPlayerLocked(a, false);
-                    });
-            FrameLayout.LayoutParams uLp =
-                    new FrameLayout.LayoutParams(-2, -2, Gravity.LEFT | Gravity.CENTER_VERTICAL);
-            uLp.leftMargin = a.dp(16);
-            a.playbackLayer.addView(unlockPill, uLp);
-        } else {
+        {
             unlockPill = null;
         }
 
@@ -1463,34 +1324,6 @@ final class PlayerChrome {
             hudLp.topMargin = vp(a, 20);
             hudLp.rightMargin = vp(a, 28);
             a.playbackLayer.addView(tvTopRightHud, hudLp);
-        } else {
-            tvTopRightHud = null;
-            sleepHudPill = null;
-            hudProgressView = null;
-            hudDivider = null;
-            persistentClock = a.text("", 12.5f, 0xeef3f6fc);
-            persistentClock.setTag("player-persistent-clock");
-            persistentClock.setFocusable(false);
-            persistentClock.setClickable(false);
-            persistentClock.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            persistentClock.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            persistentClock.setFontFeatureSettings("tnum");
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
-                persistentClock.setLetterSpacing(0.05f);
-            }
-            persistentClock.setIncludeFontPadding(false);
-            persistentClock.setSingleLine();
-            persistentClock.setPadding(a.dp(10), a.dp(4), a.dp(10), a.dp(4));
-            persistentClock.setBackground(chromeSurface(0x7a10141a, 999, 0x24ffffff));
-            persistentClock.setText(styledWallTime(initialPersistentTime));
-            boolean showAlwaysClock =
-                    !a.miniMode && a.prefs.getBoolean(Prefs.PLAYER_ALWAYS_SHOW_CLOCK, false);
-            persistentClock.setVisibility(showAlwaysClock ? View.VISIBLE : View.GONE);
-            FrameLayout.LayoutParams pClockLp =
-                    new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-            pClockLp.topMargin = a.dp(14);
-            pClockLp.rightMargin = a.dp(18);
-            a.playbackLayer.addView(persistentClock, pClockLp);
         }
         final Runnable persistentClockTicker =
                 new Runnable() {
@@ -1872,41 +1705,7 @@ final class PlayerChrome {
         Rect safe = new Rect(0, 0, measuredWidth, measuredHeight);
         Rect visible = new Rect();
         if (overlay.getLocalVisibleRect(visible)) safe.intersect(visible);
-        if (!a.isTvDevice()) {
-            int[] location = new int[2];
-            overlay.getLocationInWindow(location);
-            View decor = a.getWindow().getDecorView();
-            if (portrait) {
-                safe.left = Math.max(safe.left, windowInsets.left - location[0]);
-                safe.top =
-                        Math.max(
-                                safe.top,
-                                Math.min(a.dp(48), Math.max(0, windowInsets.top - location[1])));
-                safe.right =
-                        Math.min(safe.right, decor.getWidth() - windowInsets.right - location[0]);
-                safe.bottom =
-                        Math.min(
-                                safe.bottom,
-                                decor.getHeight()
-                                        - Math.min(a.dp(48), windowInsets.bottom)
-                                        - location[1]);
-            } else {
-                int leftCutout = Math.min(a.dp(24), Math.max(0, windowInsets.left - location[0]));
-                int rightCutout =
-                        Math.min(
-                                a.dp(24),
-                                Math.max(
-                                        0,
-                                        windowInsets.right
-                                                - Math.max(
-                                                        0,
-                                                        decor.getWidth()
-                                                                - location[0]
-                                                                - measuredWidth)));
-                safe.left = Math.max(safe.left, leftCutout);
-                safe.right = Math.min(safe.right, measuredWidth - rightCutout);
-            }
-        }
+        
         safe.left = Math.max(0, Math.min(measuredWidth, safe.left));
         safe.top = Math.max(0, Math.min(measuredHeight, safe.top));
         safe.right = Math.max(safe.left, Math.min(measuredWidth, safe.right));

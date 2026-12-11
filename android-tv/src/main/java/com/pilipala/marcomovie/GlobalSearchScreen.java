@@ -1715,146 +1715,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
     }
 
-    private void buildLegacyLayout(
-            boolean reuse, String restored, boolean searchAgain, int restoredCandidatePage) {
-        a.body.setPadding(a.dp(32), a.dp(14), a.dp(32), a.dp(16));
-        LinearLayout split = a.row();
-        split.setGravity(Gravity.TOP);
-        int height =
-                Math.max(
-                        260,
-                        Math.round(a.windowHeight() / a.getResources().getDisplayMetrics().density)
-                                - 30);
-        a.body.addView(split, new LinearLayout.LayoutParams(-1, a.dp(height)));
-        LinearLayout left = a.vertical();
-        left.setPadding(a.dp(4), a.dp(6), a.dp(30), a.dp(10));
-        TvScrollView keyboardScroll = new TvScrollView(a);
-        keyboardScroll.setFocusFrameEnabled(false);
-        keyboardScroll.setTag("search-keyboard-scroll");
-        keyboardScroll.setVerticalScrollBarEnabled(false);
-        keyboardScroll.setClipChildren(false);
-        keyboardScroll.setClipToPadding(false);
-        keyboardScroll.addView(left, new ScrollView.LayoutParams(-1, -2));
-        split.addView(keyboardScroll, new LinearLayout.LayoutParams(a.dp(294), -1));
-        tvLeftInnerWidthPx = Math.max(a.dp(180), a.dp(294 - 34));
-        float availableWidth = a.windowWidth() / a.getResources().getDisplayMetrics().density - 358;
-        columns = TvLayoutPolicy.searchColumns(availableWidth);
-        int rightInnerPx = Math.max(a.dp(240), a.windowWidth() - a.dp(358 + 12));
-        tvResultColumnWidthPx =
-                Math.max(a.dp(92), (rightInnerPx - columns * a.dp(11)) / Math.max(1, columns));
-        LinearLayout headingRow = a.row();
-        headingRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading = a.text("搜索所有片源", 22, MainActivity.WHITE);
-        heading.setTypeface(null, Typeface.BOLD);
-        heading.setSingleLine(true);
-        headingRow.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-        Button qrBtn = a.navButton("扫码输入", "search-qr-button", () -> showQrDialog(false));
-        qrBtn.setTextSize(12);
-        qrBtn.setMinHeight(a.dp(30));
-        qrBtn.setMinimumHeight(a.dp(30));
-        qrBtn.setPadding(a.dp(10), a.dp(3), a.dp(10), a.dp(3));
-        headingRow.addView(qrBtn, new LinearLayout.LayoutParams(-2, a.dp(30)));
-        left.addView(headingRow, new LinearLayout.LayoutParams(-1, -2));
-        a.gap(left, 12);
-        input = createSearchEditText(false);
-        left.addView(input, new LinearLayout.LayoutParams(-1, a.dp(46)));
-        a.gap(left, 6);
-        composition = a.text("", 12, MainActivity.MUTED);
-        composition.setSingleLine(true);
-        composition.setPadding(a.dp(2), a.dp(5), 0, 0);
-        left.addView(composition, new LinearLayout.LayoutParams(-1, a.dp(25)));
-        candidates = a.row();
-        left.addView(candidates, new LinearLayout.LayoutParams(-1, a.dp(34)));
-        LinearLayout modes = a.row();
-        left.addView(modes, new LinearLayout.LayoutParams(-1, a.dp(38)));
-        modeButton(modes, "拼音", PinyinKeyboardModel.Mode.PINYIN, 0);
-        modeButton(modes, "字母", PinyinKeyboardModel.Mode.LETTERS, 0);
-        modeButton(modes, "数字", PinyinKeyboardModel.Mode.NUMBERS, 0);
-        keys = a.vertical();
-        left.addView(keys);
-        a.gap(left, 5);
-        LinearLayout editing = a.row();
-        left.addView(editing);
-        keyButtonFixedWidth(
-                editing,
-                "空格",
-                "search-space",
-                () -> {
-                    keyboard.space();
-                    changed();
-                },
-                1,
-                0);
-        keyButtonFixedWidth(
-                editing,
-                "删除",
-                "search-delete",
-                () -> {
-                    keyboard.backspace();
-                    changed();
-                },
-                1,
-                0);
-        keyButtonFixedWidth(
-                editing,
-                "清空",
-                "search-clear",
-                () -> {
-                    keyboard.clear();
-                    changed();
-                },
-                1,
-                0);
-        Button submit = a.button("立即搜索", "search-submit", () -> submit());
-        submit.setTextSize(15);
-        submit.setMinHeight(a.dp(40));
-        submit.setMinimumHeight(a.dp(40));
-        submit.setPadding(a.dp(8), a.dp(5), a.dp(8), a.dp(5));
-        LinearLayout.LayoutParams submitSize = new LinearLayout.LayoutParams(-1, a.dp(42));
-        submitSize.topMargin = a.dp(8);
-        left.addView(submit, submitSize);
-        LinearLayout right = a.vertical();
-        split.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
-        status = a.text("输入关键词后自动搜索已启用的片源。", 14, MainActivity.MUTED);
-        status.setMinHeight(a.dp(30));
-        right.addView(status);
-        HorizontalScrollView filterScroll = new HorizontalScrollView(a);
-        filterScroll.setTag("search-source-scroll");
-        filterScroll.setHorizontalScrollBarEnabled(false);
-        filterScroll.setClipChildren(true);
-        filterScroll.setClipToPadding(true);
-        sourceFilters = a.row();
-        sourceFilters.setClipChildren(false);
-        sourceFilters.setClipToPadding(false);
-        sourceFilters.setPadding(a.dp(4), a.dp(5), a.dp(4), a.dp(5));
-        filterScroll.addView(sourceFilters);
-        right.addView(filterScroll, new LinearLayout.LayoutParams(-1, a.dp(46)));
-        resultScroll = new TvScrollView(a);
-        resultScroll.setTag("global-search-results");
-        resultScroll.setClipToPadding(false);
-        resultBody = a.vertical();
-        resultBody.setPadding(a.dp(6), a.dp(12), a.dp(6), a.dp(28));
-        resultScroll.addView(resultBody);
-        right.addView(resultScroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        rebuildKeys();
-        if (reuse) {
-            edited = restored.trim();
-            changed();
-            resetGrid();
-            restoringResults = true;
-            renderFilters();
-            renderResults();
-            status.setText("已恢复上次结果 · " + matched + " 个来源有结果，可点立即搜索刷新");
-        } else {
-            changed();
-            showHistory();
-            if (searchAgain && !restored.trim().isEmpty()) submit();
-        }
-        if (restoredCandidatePage != 0) {
-            candidatePage = restoredCandidatePage;
-            renderCandidates();
-        }
-    }
+
 
     private EditText createSearchEditText(boolean tvStyle) {
         EditText field =
@@ -3144,42 +3005,6 @@ public final class GlobalSearchScreen implements AutoCloseable {
                         }
                         return physicalKey(key, event);
                     });
-        } else {
-            b =
-                    a.button(
-                            label,
-                            tag,
-                            () -> {
-                                if (!current()) return;
-                                if ("search-clear".equals(tag)) imeDraft.clear();
-                                if (imeDraft.composing()) {
-                                    a.toast("输入法文字尚未确认，请双击输入框继续或取消");
-                                    return;
-                                }
-                                action.run();
-                            });
-            b.setMinWidth(0);
-            b.setMinimumWidth(0);
-            b.setMinHeight(0);
-            b.setMinimumHeight(0);
-            b.setTextSize(14);
-            b.setPadding(a.dp(2), 0, a.dp(2), 0);
-            b.setBackground(a.bg(0xff29292e, 7));
-            b.setOnFocusChangeListener(
-                    (v, focus) -> {
-                        FocusMotion.style(
-                                a,
-                                b,
-                                focus,
-                                0xff29292e,
-                                MainActivity.WHITE,
-                                7,
-                                MainActivity.WHITE,
-                                MainActivity.DARK,
-                                false,
-                                1.08f);
-                    });
-            b.setOnKeyListener((v, key, event) -> physicalKey(key, event));
         }
         int keyHeightPx =
                 (a.isTvDevice() && tvLeftMetrics != null)
@@ -5889,18 +5714,6 @@ public final class GlobalSearchScreen implements AutoCloseable {
             } else {
                 b.setTextColor(TEXT_SECONDARY);
             }
-        } else {
-            FocusMotion.style(
-                    a,
-                    b,
-                    focused,
-                    selected ? 0xff465c76 : 0xff272f3a,
-                    MainActivity.WHITE,
-                    17,
-                    selected ? MainActivity.WHITE : 0xffc2cbd7,
-                    MainActivity.DARK,
-                    true,
-                    1.035f);
         }
     }
 
@@ -5988,35 +5801,10 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
     }
 
-    void resetGrid() {
-        if (a.isTvDevice()) return;
-        resultBody.removeAllViews();
-        displayed.clear();
-        displayedItems.clear();
-        lastRow = null;
-        resultGrid = a.vertical();
-        resultGrid.setClipChildren(false);
-        resultBody.addView(resultGrid);
-        emptyResult = a.text("等待匹配结果…", 15, MainActivity.MUTED);
-        emptyResult.setPadding(a.dp(8), a.dp(24), 0, 0);
-        resultBody.addView(emptyResult);
-        retrySource = a.navButton("重新搜索此源", "search-retry-source", this::retrySelected);
-        retrySource.setVisibility(View.GONE);
-        a.addButton(resultBody, retrySource);
-        moreResults = a.navButton("显示更多结果", "search-more-results", this::triggerMoreResults);
-        moreResults.setVisibility(View.GONE);
-        a.addButton(resultBody, moreResults);
-        resultHint = a.text("已显示当前取得的结果。", 12, MainActivity.MUTED);
-        resultHint.setVisibility(View.GONE);
-        resultBody.addView(resultHint);
-    }
+    void resetGrid() {}
 
     void renderResults() {
-        if (a.isTvDevice()) {
-            renderTvResults();
-            return;
-        }
-        renderLegacyResults();
+        renderTvResults();
     }
 
     /**
@@ -6321,118 +6109,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
     }
 
-    private void renderLegacyResults() {
-        if (resultGrid == null) return;
-        long renderStart = android.os.SystemClock.elapsedRealtime();
-        if (filterButtons.isEmpty()) renderFilters();
-        renderPasses++;
-        List<TvSearchMatcher.Hit> ranked = collectCurrentRankedHits();
-        int available = ranked.size(), added = 0;
-        boolean remaining = false;
-        for (int i = 0; i < ranked.size(); i++) {
-            if (i + 1 > shownLimit) continue;
-            TvSearchMatcher.Hit hit = ranked.get(i);
-            String key = hit.stableKey();
-            if (displayed.contains(key)) continue;
-            if (added >= 4) {
-                remaining = true;
-                continue;
-            }
-            if (displayed.size() % columns == 0 || lastRow == null) {
-                lastRow = a.row();
-                lastRow.setGravity(Gravity.TOP);
-                lastRow.setClipChildren(false);
-                resultGrid.addView(lastRow);
-                for (int column = 0; column < columns; column++) {
-                    LinearLayout.LayoutParams blank = new LinearLayout.LayoutParams(0, 1, 1);
-                    blank.setMargins(a.dp(3), a.dp(3), a.dp(8), a.dp(13));
-                    lastRow.addView(new View(a), blank);
-                }
-            }
-            LinearLayout card = posterCards.get(key);
-            if (card == null) {
-                card = makeCard(hit.site, hit.video);
-                posterCards.put(key, card);
-            }
-            if (card.getParent() instanceof ViewGroup)
-                ((ViewGroup) card.getParent()).removeView(card);
-            int column = displayed.size() % columns;
-            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -2, 1);
-            cell.setMargins(a.dp(3), a.dp(3), a.dp(8), a.dp(13));
-            if (column < lastRow.getChildCount()) {
-                lastRow.removeViewAt(column);
-                lastRow.addView(card, column, cell);
-            } else {
-                lastRow.addView(card, cell);
-            }
-            displayed.add(key);
-            if (hit.site != null && hit.video != null) {
-                displayedItems.add(new TvSearchBudget.ProtectedItem(hit.site.key, hit.video.id));
-            }
-            added++;
-            if (focusNewResults) {
-                card.requestFocus();
-                focusNewResults = false;
-            }
-        }
-        emptyResult.setVisibility(displayed.isEmpty() ? View.VISIBLE : View.GONE);
-        if (displayed.isEmpty()) {
-            bindEmptyOrErrorState();
-        } else {
-            if (retrySource != null) retrySource.setVisibility(View.GONE);
-        }
-        boolean localMore = available > shownLimit;
-        boolean allTabBudgetExhausted = isCurrentAllTabBudgetExhausted(available);
-        SourceResult next = nextPageSource(available);
-        moreResults.setVisibility(
-                localMore || next != null || pageRequests.get() != null ? View.VISIBLE : View.GONE);
-        moreResults.setEnabled(pageRequests.get() == null || localMore);
-        moreResults.setText(
-                localMore
-                        ? "显示更多已取得结果"
-                        : pageRequests.get() != null
-                                ? "正在读取更多结果…"
-                                : next != null && next.site.key.equals(pageFailureSource)
-                                        ? pageFailureReason + " · 重试"
-                                        : "读取来源更多结果");
-        if (allTabBudgetExhausted) {
-            int currentGlobalCap = TvSearchBudget.globalCap(a.isTvDevice(), isLowRamTv());
-            resultHint.setText("已达全部结果内存上限（" + currentGlobalCap + " 条），请切换到顶部具体来源继续加载更多");
-        }
-        resultHint.setVisibility(
-                !remaining
-                                && !localMore
-                                && next == null
-                                && (allTabBudgetExhausted || finished >= sourceCount)
-                        ? View.VISIBLE
-                        : View.GONE);
-        if (!remaining && restoringResults) {
-            restoringResults = false;
-            View saved =
-                    a.current == null || a.current.focus == null
-                            ? null
-                            : a.root.findViewWithTag(a.current.focus);
-            if (saved != null) saved.requestFocus();
-            final int scroll = savedResultScroll;
-            final int serial = searchSerial;
-            resultScroll.post(
-                    () -> {
-                        if (current() && serial == searchSerial) resultScroll.scrollTo(0, scroll);
-                    });
-        }
-        long renderElapsed = android.os.SystemClock.elapsedRealtime() - renderStart;
-        totalRenderUiMs += renderElapsed;
-        if (renderElapsed > maxRenderUiMs) maxRenderUiMs = renderElapsed;
-        if (remaining && pendingRender == null) {
-            final int serial = searchSerial;
-            pendingRender =
-                    () -> {
-                        pendingRender = null;
-                        if (current() && serial == searchSerial) renderResults();
-                    };
-            a.ui.postDelayed(pendingRender, 16);
-        }
-    }
+
 
     private String formatCardMeta(Cms.Video video, Cms.Site site) {
         String sourceName = clean(site == null ? "" : site.name);
@@ -7560,49 +7237,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     void showHistory() {
-        if (!current()) return;
-        if (a.isTvDevice()) {
-            showTvHistory();
-            return;
-        }
-        resultBody.removeAllViews();
-        resultBody.addView(a.text("最近搜索", 17, MainActivity.WHITE));
-        List<String> history = history();
-        if (history.isEmpty()) {
-            TextView hint =
-                    a.text(
-                            a.privateMode ? "隐私模式已开启，不保存也不显示历史搜索词。" : "输入片名或关键词搜索，结果按各片源返回的顺序展示。",
-                            15,
-                            MainActivity.MUTED);
-            hint.setLineSpacing(a.dp(6), 1);
-            hint.setPadding(0, a.dp(18), 0, 0);
-            resultBody.addView(hint);
-            return;
-        }
-        for (final String value : history) {
-            Button recent =
-                    a.navButton(
-                            value,
-                            "search-history:" + value,
-                            () -> {
-                                if (!current()) return;
-                                imeDraft.clear();
-                                keyboard.set(value);
-                                changed();
-                                submit();
-                            });
-            a.addButton(resultBody, recent);
-        }
-        Button clear =
-                a.navButton(
-                        "清除搜索记录",
-                        "search-clear-history",
-                        () -> {
-                            if (!current()) return;
-                            a.prefs.edit().remove(Prefs.GLOBAL_SEARCH_HISTORY).apply();
-                            showHistory();
-                        });
-        a.addButton(resultBody, clear);
+        showTvHistory();
     }
 
     private List<Cms.Video> collectTvHotRecommendations() {

@@ -2931,7 +2931,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             int fixedW,
             final boolean gridKey) {
         final Button b;
-        if (a.isTvDevice()) {
+        {
             b = new Button(a);
             b.setText(label);
             b.setTag(tag);

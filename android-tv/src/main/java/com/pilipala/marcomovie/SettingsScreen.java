@@ -255,7 +255,7 @@ final class SettingsScreen {
         brandFoot.setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12));
         brandFoot.setBackground(TvV17Surface.rounded(0x4d141822, a.dp(16), 0x1cffffff, a.dp(1)));
         TextView brandTitle =
-                a.text("Marco Movie  " + UpdateManager.installedVersion(a), 12.5f, 0xd8f5f5f7);
+                a.text("Kino  " + UpdateManager.installedVersion(a), 12.5f, 0xd8f5f5f7);
         brandTitle.setTypeface(null, Typeface.BOLD);
         brandTitle.setSingleLine(true);
         brandTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -739,18 +739,7 @@ final class SettingsScreen {
                     "settings-crash-feedback",
                     () -> CrashReportDialog.show(a, true));
         }
-        link(
-                TvOfficialNotice.SETTINGS_ROW_TITLE,
-                TvOfficialNotice.SETTINGS_ROW_DETAIL,
-                TvOfficialNotice.SETTINGS_ROW_TAG,
-                () -> TvOfficialNotice.showContactAndGroupDialog(a));
-        LinearLayout donateBanner =
-                TvOfficialNotice.buildInlineDonateCard(
-                        a, TvOfficialNotice.DONATE_ROW_TAG, "settings-donate-qr");
-        registerTvRightControl(donateBanner);
-        LinearLayout.LayoutParams donateLp = new LinearLayout.LayoutParams(-1, -2);
-        donateLp.bottomMargin = a.dp(14);
-        a.body.addView(donateBanner, donateLp);
+
         link(
                 "打开完整软件更新中心",
                 "查看更新通道、版本信息、下载进度与安装包校验",
@@ -765,17 +754,9 @@ final class SettingsScreen {
                     a.showOnboarding(true);
                 });
         a.paragraph(
-                "Marco Movie "
+                "Kino "
                         + installed
-                        + " · 作者 Pilipala · 各社媒同名「"
-                        + TvOfficialNotice.AUTHOR_SOCIAL_NAME
-                        + "」（小红书/B站/抖音/公众号/视频号）· 唯一官网 "
-                        + TvOfficialNotice.OFFICIAL_SITE_DISPLAY
-                        + " · 交流群 "
-                        + TvOfficialNotice.OFFICIAL_GROUP_URL
-                        + " · 捐赠支持 "
-                        + TvOfficialNotice.OFFICIAL_DONATE_URL
-                        + " · github.com/Pilipala9919/MarcoMovie。本产品仅为工具，不含任何影视资源；内容与配置请自行合法获取。播放能力取决于服务授权和设备支持。");
+                        + " · github.com/Poixtig/Kino。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。");
     }
 
     void link(String title, String detail, String key, Runnable action) {
@@ -1597,7 +1578,7 @@ final class SettingsScreen {
                 () -> pick(45, "application/json", true));
         link(
                 "还原配置与偏好",
-                "从 Marco Movie 备份文件还原",
+                "从 Kino 备份文件还原",
                 "settings-restore",
                 () -> pick(46, "application/json", false));
         File localSafe = lastSafeBackupFile(a);
@@ -4000,7 +3981,7 @@ final class SettingsScreen {
                 () -> pick(45, "application/json", true));
         link(
                 "还原配置与偏好",
-                "从 Marco Movie 备份文件还原",
+                "从 Kino 备份文件还原",
                 "settings-restore",
                 () -> pick(46, "application/json", false));
         File localSafe = lastSafeBackupFile(a);
@@ -4083,11 +4064,7 @@ final class SettingsScreen {
                     "settings-crash-feedback",
                     () -> CrashReportDialog.show(a, true));
         }
-        link(
-                TvOfficialNotice.SETTINGS_ROW_TITLE,
-                TvOfficialNotice.SETTINGS_ROW_DETAIL,
-                TvOfficialNotice.SETTINGS_ROW_TAG,
-                () -> TvOfficialNotice.showContactAndGroupDialog(a));
+
         link(
                 "重新查看新手引导",
                 "重温功能导览并重新启用首播手势提示",
@@ -4114,15 +4091,9 @@ final class SettingsScreen {
                                     a.recreate();
                                 }));
         a.paragraph(
-                "Marco Movie "
+                "Kino "
                         + UpdateManager.installedVersion(a)
-                        + " · 作者 Pilipala · 各社媒同名「"
-                        + TvOfficialNotice.AUTHOR_SOCIAL_NAME
-                        + "」（小红书/B站/抖音/公众号/视频号）· 官网 "
-                        + TvOfficialNotice.OFFICIAL_SITE_DISPLAY
-                        + " · 交流群 "
-                        + TvOfficialNotice.OFFICIAL_GROUP_URL
-                        + " · github.com/Pilipala9919/MarcoMovie。本产品仅为工具，不含任何影视资源；内容与配置请自行合法获取。播放能力取决于服务授权和设备支持。");
+                        + " · github.com/Poixtig/Kino。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。");
     }
 
     void confirm(String title, Runnable action) {
@@ -4446,7 +4417,7 @@ final class SettingsScreen {
         String stamp =
                 new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.ROOT)
                         .format(new java.util.Date());
-        return "MarcoMovie-backup-" + stamp + ".json";
+        return "Kino-backup-" + stamp + ".json";
     }
 
     private static String formatBackupSize(long bytes) {

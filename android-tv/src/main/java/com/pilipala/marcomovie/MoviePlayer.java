@@ -229,7 +229,7 @@ public class MoviePlayer {
         if (version == null || version.isEmpty() || "未知".equals(version)) {
             version = "0.5.22";
         }
-        sDefaultUserAgent = "MarcoMovie/" + version;
+        sDefaultUserAgent = "Kino/" + version;
         return sDefaultUserAgent;
     }
 

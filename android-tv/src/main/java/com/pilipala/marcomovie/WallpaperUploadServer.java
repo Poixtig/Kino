@@ -235,7 +235,7 @@ final class WallpaperUploadServer implements Closeable {
     static String uploadHtmlPage() {
         return "<!doctype html><html lang=zh-CN><meta charset=utf-8>"
                 + "<meta name=viewport content='width=device-width,initial-scale=1'>"
-                + "<title>Marco Movie 壁纸上传</title>"
+                + "<title>Kino 壁纸上传</title>"
                 + "<style>"
                 + "body{margin:0;min-height:100vh;background:radial-gradient(circle at 18% 15%,#1b3545,#0d0f14 68%);color:#f5f5f7;font:16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:26px 20px;box-sizing:border-box}"
                 + "main{max-width:460px;margin:4vh auto;background:rgba(28,32,42,.82);border:1px solid rgba(255,255,255,.14);border-radius:24px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.45)}"

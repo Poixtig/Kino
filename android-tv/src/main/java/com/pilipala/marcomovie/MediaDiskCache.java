@@ -953,7 +953,7 @@ public final class MediaDiskCache {
             }
         }
         if (!hasUa) {
-            rb.header("User-Agent", "MarcoMovie/0.2.0");
+            rb.header("User-Agent", "Kino/1.0");
         }
         rb.header("Accept-Encoding", "identity");
         if (rangeHeader != null && !rangeHeader.isEmpty()) {

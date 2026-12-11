@@ -13,11 +13,7 @@ final class StartupIntro extends FrameLayout {
     private ValueAnimator highlight;
 
     static void show(MainActivity host) {
-        if (host.layoutReady || host.startupIntro != null
-                || !host.prefs.getBoolean(Prefs.STARTUP_ANIMATION, true)) return;
-        StartupIntro intro = new StartupIntro(host);
-        host.startupIntro = intro;
-        host.root.addView(intro, new FrameLayout.LayoutParams(-1, -1));
+        // In-app brand splash disabled per Kino minimal TV UI specification.
     }
 
     private StartupIntro(MainActivity host) {

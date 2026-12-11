@@ -439,7 +439,7 @@ final class CastService implements Closeable {
                             + "LOCATION: "
                             + location
                             + "\r\n"
-                            + "SERVER: Android/12 UPnP/1.0 MarcoMovie/1.0\r\n"
+                            + "SERVER: Android/12 UPnP/1.0 Kino/1.0\r\n"
                             + "ST: "
                             + pair[0]
                             + "\r\n"
@@ -514,7 +514,7 @@ final class CastService implements Closeable {
                         + "NTS: "
                         + nts
                         + "\r\n"
-                        + "SERVER: Android/12 UPnP/1.0 MarcoMovie/1.0\r\n"
+                        + "SERVER: Android/12 UPnP/1.0 Kino/1.0\r\n"
                         + "USN: "
                         + usn
                         + "\r\n"
@@ -1789,7 +1789,7 @@ final class CastService implements Closeable {
         head.append("Content-Length: ").append(bytes.length).append("\r\n");
         head.append("Cache-Control: no-store\r\n");
         head.append("X-Content-Type-Options: nosniff\r\n");
-        head.append("Server: Android/12 UPnP/1.0 MarcoMovie/1.0\r\n");
+        head.append("Server: Android/12 UPnP/1.0 Kino/1.0\r\n");
         if (extraHeaders != null) {
             for (Map.Entry<String, String> e : extraHeaders.entrySet()) {
                 head.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");

@@ -12,7 +12,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Automatic GitHub Issue crash-report submitter via the official Marco Movie HTTPS relay endpoint.
+ * Automatic GitHub Issue crash-report submitter for Kino (Poixtig/Kino).
  *
  * <p>No GitHub token is ever bundled inside the APK. When the relay endpoint succeeds, it creates
  * or comments on a GitHub Issue in {@link CrashReportStore#GITHUB_REPO} and returns the issue
@@ -71,7 +71,8 @@ final class CrashReportUploader {
             return UploadResult.failure("未选择需要提交的崩溃日志");
         }
         if (endpointUrl == null || !endpointUrl.startsWith("https://")) {
-            return UploadResult.failure("上报地址无效");
+            AppLog.i("CrashReport", "未配置中转网关，切换至 Poixtig/Kino GitHub Issue 扫码提交流程");
+            return UploadResult.failure("请扫码直达 Poixtig/Kino 提交 GitHub Issue");
         }
         try {
             byte[] payload =
@@ -159,7 +160,7 @@ final class CrashReportUploader {
             conn.setInstanceFollowRedirects(false);
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "MarcoMovie-CrashReporter/1.0");
+            conn.setRequestProperty("User-Agent", "Kino-CrashReporter/1.0");
             conn.setFixedLengthStreamingMode(jsonBody.length);
             try (OutputStream out = conn.getOutputStream()) {
                 out.write(jsonBody);

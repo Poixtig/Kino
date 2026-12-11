@@ -520,7 +520,7 @@ final class RemoteInputServer implements Closeable {
                 + "<meta name=viewport content='width=device-width,initial-scale=1,maximum-scale=1'>"
                 + "<title>"
                 + escTitle
-                + " · Marco Movie</title><style>"
+                + " · Kino</title><style>"
                 + "body{margin:0;background:#0e1118;color:#f5f7fb;font:16px -apple-system,BlinkMacSystemFont,sans-serif;padding:22px}"
                 + "main{max-width:520px;margin:3vh auto;background:#171c26;border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:22px}"
                 + "h1{margin:0 0 6px;font-size:22px}p.sub{margin:0 0 16px;font-size:13.5px;color:#9aa8bc;line-height:1.5}"

@@ -368,7 +368,7 @@ final class DlnaCastClient {
                                 + "ST: "
                                 + st
                                 + "\r\n"
-                                + "USER-AGENT: Android/12 UPnP/1.0 MarcoMovie/1.0\r\n\r\n";
+                                + "USER-AGENT: Android/12 UPnP/1.0 Kino/1.0\r\n\r\n";
                 byte[] bytes = msg.getBytes(StandardCharsets.UTF_8);
                 socket.send(new DatagramPacket(bytes, bytes.length, group, SSDP_PORT));
             }
@@ -433,7 +433,7 @@ final class DlnaCastClient {
             conn.setConnectTimeout(timeoutMs);
             conn.setReadTimeout(timeoutMs);
             conn.setInstanceFollowRedirects(false);
-            conn.setRequestProperty("User-Agent", "MarcoMovie-DLNA/1.0");
+            conn.setRequestProperty("User-Agent", "Kino-DLNA/1.0");
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) return null;
             try (InputStream in = conn.getInputStream();
@@ -506,7 +506,7 @@ final class DlnaCastClient {
             conn.setFixedLengthStreamingMode(payload.length);
             conn.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"");
             conn.setRequestProperty("SOAPACTION", "\"" + serviceType + "#" + action + "\"");
-            conn.setRequestProperty("User-Agent", "MarcoMovie-DLNA/1.0");
+            conn.setRequestProperty("User-Agent", "Kino-DLNA/1.0");
             try (OutputStream out = conn.getOutputStream()) {
                 out.write(payload);
                 out.flush();

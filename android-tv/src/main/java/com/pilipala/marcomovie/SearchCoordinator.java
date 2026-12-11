@@ -120,7 +120,7 @@ public final class SearchCoordinator implements AutoCloseable {
     }
 
     static synchronized void configureMaxPoolThreads(int cap) {
-        boolean lowRam = lowRamMode != null && lowRamMode.getAsBoolean();
+        boolean lowRam = Runtime.getRuntime().maxMemory() <= 200L * 1024L * 1024L;
         maxPoolThreads = com.poixtig.kino.core.KinoSearchDispatcher.clampMaxPoolThreads(cap, lowRam);
         syncPoolCapacity();
     }

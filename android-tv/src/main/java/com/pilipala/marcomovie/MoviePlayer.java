@@ -189,6 +189,7 @@ public class MoviePlayer {
                                 .followRedirects(true)
                                 .followSslRedirects(true)
                                 .retryOnConnectionFailure(true)
+                                .dns(com.poixtig.kino.core.KinoNetworkDns.INSTANCE)
                                 .connectionPool(new ConnectionPool(8, 5, TimeUnit.MINUTES))
                                 .build();
             }

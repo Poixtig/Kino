@@ -17,6 +17,7 @@ object KinoMemoryGuardian {
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
             NetdiskResolveCache.clear()
+            KinoNetworkDns.clear()
         }
     }
 
@@ -25,6 +26,7 @@ object KinoMemoryGuardian {
         KinoHlsPrefetcher.clear()
         KinoEpisodePrefetcher.cancelPending()
         NetdiskResolveCache.clear()
+        KinoNetworkDns.clear()
     }
 
     @JvmStatic

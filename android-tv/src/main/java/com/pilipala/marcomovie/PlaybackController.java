@@ -2334,6 +2334,7 @@ final class PlaybackController {
     }
 
     static void openPlayer(MainActivity a, Cms.Site s, Cms.Video v, Cms.Episode e) {
+        com.poixtig.kino.core.KinoMemoryGuardian.onPrepareHeavyPlayback();
         clearMismatchedHistoryMigration(a, s, v);
         if (e.url != null) {
             e.url = e.url.trim();

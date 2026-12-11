@@ -18,28 +18,7 @@ final class StartupTransferRate {
     // Unknown full length is acceptable only with a trustworthy selected track bitrate.
     // A partial HTTP response, including an initial range capped by a proxy, is ineligible.
     static long fullLength(Map<String, List<String>> headers) {
-        String range = "", length = "";
-        for (Map.Entry<String, List<String>> h : headers.entrySet()) {
-            if (h.getKey() == null || h.getValue().isEmpty()) continue;
-            String value = h.getValue().get(0);
-            if ("Content-Encoding".equalsIgnoreCase(h.getKey())
-                    && !"identity".equalsIgnoreCase(value)) return -2;
-            if ("Content-Range".equalsIgnoreCase(h.getKey())) range = value;
-            if ("Content-Length".equalsIgnoreCase(h.getKey())) length = value;
-        }
-        try {
-            long bytes = length.isEmpty() ? -1 : Long.parseLong(length.trim());
-            if (range.isEmpty()) return bytes;
-            if (!range.startsWith("bytes 0-")) return -2;
-            int slash = range.indexOf('/');
-            long last = Long.parseLong(range.substring(8, slash));
-            long complete = Long.parseLong(range.substring(slash + 1));
-            return complete > 0 && last == complete - 1 && (bytes == -1 || bytes == complete)
-                    ? complete
-                    : -2;
-        } catch (RuntimeException invalidRange) {
-            return -2;
-        }
+        return com.poixtig.kino.media.KinoStartupRateMeter.parseFullLength(headers);
     }
 
     synchronized void open(Object source, boolean fullGet, long length) {
@@ -88,25 +67,18 @@ final class StartupTransferRate {
     }
 
     synchronized boolean sustained(long now, long reserveUs, long durationUs, long selectedBps) {
-        if (active == null
-                || reserveUs < MIN_START_US
-                || totalBytes < MIN_BYTES
-                || now < lastMs
-                || now - lastMs > MAX_GAP_MS) return false;
-        double mediaBps = selectedBps;
-        if (fileLength > 0 && durationUs > 0)
-            mediaBps = Math.max(mediaBps, fileLength * 8_000_000.0 / durationUs);
-        if (mediaBps <= 0) return false;
-        // These are bytes consumed by the extractor, which can read more slowly than the
-        // connection during codec startup. The real playable second above is the primary signal.
-        // Still keep the normal reserve on a consistently weak or newly collapsing transfer.
-        if (previousWindowBps <= 0 || lastWindowBps <= 0) return false;
-        double weak = mediaBps * (2.0 / 3.0);
-        if ((previousWindowBps + (double) lastWindowBps) / 2 < weak
-                || lastWindowBps < Math.min(mediaBps, previousWindowBps * 0.6)) return false;
-        long partialMs = now - startMs;
-        if (partialMs < WINDOW_MS / 2) return true;
-        double recent = windowBytes * 8000.0 / partialMs;
-        return recent >= Math.min(mediaBps, lastWindowBps * 0.6) && recent >= weak;
+        if (active == null) return false;
+        return com.poixtig.kino.media.KinoStartupRateMeter.isSustainedTransfer(
+                now,
+                lastMs,
+                startMs,
+                reserveUs,
+                totalBytes,
+                fileLength,
+                durationUs,
+                selectedBps,
+                previousWindowBps,
+                lastWindowBps,
+                windowBytes);
     }
 }

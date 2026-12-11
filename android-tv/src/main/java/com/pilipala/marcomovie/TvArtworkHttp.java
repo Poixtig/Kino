@@ -48,6 +48,7 @@ final class TvArtworkHttp {
             dispatcher.setMaxRequestsPerHost(12);
             sharedClient =
                     new OkHttpClient.Builder()
+                            .dns(com.poixtig.kino.core.KinoNetworkDns.INSTANCE)
                             .connectionPool(new ConnectionPool(24, 5, TimeUnit.MINUTES))
                             .dispatcher(dispatcher)
                             .connectTimeout(2200, TimeUnit.MILLISECONDS)

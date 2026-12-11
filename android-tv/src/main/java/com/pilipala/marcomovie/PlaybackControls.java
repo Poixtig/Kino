@@ -70,7 +70,6 @@ final class PlaybackControls {
     private boolean lastDanmuTvSeeking;
     private boolean lastDanmuPlaying;
     private float lastDanmuSpeed = 1f;
-    private FirstPlayGestureHint firstPlayGestureHint;
     private TvFirstPlayGuideOverlay tvFirstPlayGuide;
     boolean currentMobileLandscape;
     final Map<String, Button> buttons = new LinkedHashMap<>();
@@ -704,31 +703,7 @@ final class PlaybackControls {
             tvFirstPlayGuide.showAnimated();
             return;
         }
-        if (firstPlayGestureHint == null) {
-            firstPlayGestureHint = new FirstPlayGestureHint(a);
-            firstPlayGestureHint.setTag("first-play-gesture-hint");
-            FrameLayout.LayoutParams lp =
-                    new FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.WRAP_CONTENT,
-                            FrameLayout.LayoutParams.WRAP_CONTENT,
-                            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            lp.leftMargin = a.dp(16);
-            lp.rightMargin = a.dp(16);
-            lp.bottomMargin = a.dp(a.isTvDevice() ? 132 : 96);
-            slot.addView(firstPlayGestureHint, lp);
-        }
-        boolean reducedTransparency =
-                a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false);
-        boolean shown =
-                firstPlayGestureHint.showIfEligible(
-                        a.isTvDevice(),
-                        a.reduced,
-                        reducedTransparency,
-                        () -> {
-                            FrameLayout s = firstPlayGestureHintSlot();
-                            if (s != null) s.setVisibility(View.GONE);
-                        });
-        slot.setVisibility(shown ? View.VISIBLE : View.GONE);
+        slot.setVisibility(View.GONE);
     }
 
     boolean isFirstPlayGuideShowing() {
@@ -743,9 +718,6 @@ final class PlaybackControls {
     private void hideFirstPlayGestureHint() {
         if (tvFirstPlayGuide != null) {
             tvFirstPlayGuide.hideImmediate();
-        }
-        if (firstPlayGestureHint != null) {
-            firstPlayGestureHint.hideImmediate();
         }
         FrameLayout slot = firstPlayGestureHintSlot();
         if (slot != null) {
@@ -860,7 +832,6 @@ final class PlaybackControls {
         skipCountdownPill.setPlaybackGuard(this::canRunSkipCountdown);
         skipCountdownPill.setTouchInteractionHook(
                 () -> {
-                    if (a.touchPlayerGesture != null) a.touchPlayerGesture.cancelActiveGesture();
                 });
         skipCountdownPill.setSilentDismissListener(
                 wasIntro -> {
@@ -961,7 +932,6 @@ final class PlaybackControls {
         sleepWarningPill.setReducedTransparency(reducedTransparency);
         sleepWarningPill.setTouchInteractionHook(
                 () -> {
-                    if (a.touchPlayerGesture != null) a.touchPlayerGesture.cancelActiveGesture();
                 });
         FrameLayout.LayoutParams sleepLp =
                 new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -1030,9 +1000,6 @@ final class PlaybackControls {
         timeline.setOnSeekBarChangeListener(
                 new SeekBar.OnSeekBarChangeListener() {
                     public void onStartTrackingTouch(SeekBar b) {
-                        if (a.touchPlayerGesture != null) {
-                            a.touchPlayerGesture.cancelActiveGesture();
-                        }
                         sliderSeeking = true;
                         onDanmuSeekInitiated();
                         a.finishSeek(false);
@@ -1099,9 +1066,6 @@ final class PlaybackControls {
                     "锁定",
                     "lock-tool",
                     () -> {
-                        if (a.touchPlayerGesture != null) {
-                            a.touchPlayerGesture.onScreenLockRequested();
-                        }
                         onScreenLockRequested();
                         PlaybackController.setPlayerLocked(a, true);
                     });
@@ -2417,9 +2381,6 @@ final class PlaybackControls {
         a.pressFeedback(b);
         b.setOnClickListener(
                 v -> {
-                    if (a.touchPlayerGesture != null) {
-                        a.touchPlayerGesture.cancelActiveGesture();
-                    }
                     menuAnchor = buttons.get(key);
                     action.run();
                 });
@@ -2844,9 +2805,6 @@ final class PlaybackControls {
                         title,
                         key,
                         () -> {
-                            if (a.touchPlayerGesture != null) {
-                                a.touchPlayerGesture.cancelActiveGesture();
-                            }
                             menuAnchor = buttons.get(key);
                             action.run();
                         });
@@ -3013,9 +2971,6 @@ final class PlaybackControls {
         }
         if (skipCountdownPill != null) {
             skipCountdownPill.dismissSilently();
-        }
-        if (a.touchPlayerGesture != null) {
-            a.touchPlayerGesture.onDialogOpened();
         }
         if (menuAnchor == null || !UiCompat.isAttached(menuAnchor))
             menuAnchor = buttons.get("more");
@@ -3445,7 +3400,6 @@ final class PlaybackControls {
         transitioning = true;
         resetEpisodeTransientState();
         markSleepTimerInPlaceSwitch();
-        if (a.touchPlayerGesture != null) a.touchPlayerGesture.onEpisodeSwitch();
         PlaybackController.changeEpisode(a, site, video, line, line.episodes.get(next), 0, automatic);
         return true;
     }
@@ -3483,9 +3437,6 @@ final class PlaybackControls {
                         }
                     } else if (a.prefs != null) {
                         a.prefs.edit().putFloat(Prefs.PLAY_SPEED, speeds[i]).apply();
-                    }
-                    if (a.touchPlayerGesture != null) {
-                        a.touchPlayerGesture.onManualSpeedChanged();
                     }
                     updateLabels();
                 });
@@ -4093,9 +4044,6 @@ final class PlaybackControls {
         }
         if (skipCountdownPill != null) {
             skipCountdownPill.dismissSilently();
-        }
-        if (a.touchPlayerGesture != null) {
-            a.touchPlayerGesture.onDialogOpened();
         }
         lastObservedDanmuServerSignature =
                 danmuServerSignature(playbackDanmuConfig());
@@ -7442,9 +7390,6 @@ final class PlaybackControls {
     }
 
     void tick() {
-        if (a.touchPlayerGesture != null) {
-            a.touchPlayerGesture.syncRuntimeState();
-        }
         syncDanmuPlaybackState();
         syncSkipCountdownLifecycle();
         tickSleepTimer();

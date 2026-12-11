@@ -294,8 +294,6 @@ final class PrivacySpace {
             VideoMarkerRepository.clearPrivate();
         }
         a.switchingPrivacy = true;
-        MobileShell.activeTab = 0;
-        MobileShell.clearSearchSession();
         a.recreate();
     }
 }

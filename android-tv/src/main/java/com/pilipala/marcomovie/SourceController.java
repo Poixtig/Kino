@@ -973,8 +973,6 @@ final class SourceController {
         a.homeData.remove(currentSite.key);
         if (a.current.retainedHome != null) {
             a.current.retainedHome.reloadCurrentCategory();
-        } else if (a.current.mobileHome != null && a.current.mobileHome.reloadCategory != null) {
-            a.current.mobileHome.reloadCategory.run();
         }
     }
 
@@ -2423,7 +2421,6 @@ final class SourceController {
                                                 norm.isEmpty()
                                                         ? "已关闭 udpxy 组播重写"
                                                         : "已保存组播网关：" + norm);
-                                        if (!a.isTvDevice()) MobileShell.show(a);
                                         else a.refresh();
                                     } catch (Exception ex) {
                                         a.toast(a.message(ex));
@@ -2436,7 +2433,6 @@ final class SourceController {
                         a.prefs.edit().remove(Prefs.LIVE_UDPXY_URL).apply();
                         LiveController.clearCatalogCache();
                         a.toast("已清除 udpxy 组播网关");
-                        if (!a.isTvDevice()) MobileShell.show(a);
                         else a.refresh();
                     });
         }
@@ -2498,7 +2494,6 @@ final class SourceController {
                                             return;
                                         }
                                     }
-                                    if (!a.isTvDevice()) MobileShell.show(a);
                                     else a.refresh();
                                 });
         if (!current.isEmpty()) {
@@ -2508,7 +2503,6 @@ final class SourceController {
                         a.prefs.edit().remove(Prefs.LIVE_EPG_URL).apply();
                         LiveController.clearCatalogCache();
                         a.toast("已清除自定义 EPG");
-                        if (!a.isTvDevice()) MobileShell.show(a);
                         else a.refresh();
                     });
         }
@@ -2789,7 +2783,6 @@ final class SourceController {
                                 LiveController.clearCatalogCache();
                                 a.toast("已移除：" + removed.name);
                             }
-                            if (!a.isTvDevice()) MobileShell.show(a);
                             else a.refresh();
                         })
                 .setNegativeButton("返回", null)
@@ -2843,7 +2836,6 @@ final class SourceController {
                     () -> {
                         upsertCustomLiveSource(a, savedName, savedUrl);
                         a.toast("已导入 " + safeName + "（共 " + count + " 个频道）");
-                        if (!a.isTvDevice()) MobileShell.show(a);
                         else a.refresh();
                     });
             return "已导入 " + safeName + "（共 " + count + " 个频道）";
@@ -2868,7 +2860,6 @@ final class SourceController {
                         () -> {
                             upsertCustomLiveSource(a, savedName, savedUrl);
                             a.toast("已导入 " + safeName + "（共 " + count + " 个频道）");
-                            if (!a.isTvDevice()) MobileShell.show(a);
                             else a.refresh();
                         });
                 return "已导入 " + safeName + "（共 " + count + " 个频道）";
@@ -2901,7 +2892,6 @@ final class SourceController {
                                     upsertCustomLiveSource(a, label, s.url);
                                 }
                                 a.toast("已导入 " + safeName + "（共 " + validHttp.size() + " 个直播源）");
-                                if (!a.isTvDevice()) MobileShell.show(a);
                                 else a.refresh();
                             });
                     return "已导入 " + safeName + "（共 " + validHttp.size() + " 个直播源）";
@@ -2970,7 +2960,6 @@ final class SourceController {
                                 () -> {
                                     upsertCustomLiveSource(a, savedName, savedUrl);
                                     a.toast("直播源添加成功（共 " + count + " 个频道）");
-                                    if (!a.isTvDevice()) MobileShell.show(a);
                                     else a.refresh();
                                 });
                     } catch (Exception e) {
@@ -3060,7 +3049,6 @@ final class SourceController {
         if (pkg.liveChannels > 0) {
             upsertCustomLiveSource(a, "本地包直播 (" + pkg.liveChannels + "台)", pkg.origin);
             a.toast("本地播放列表导入成功（共 " + pkg.liveChannels + " 个频道）");
-            if (!a.isTvDevice()) MobileShell.show(a);
             else a.refresh();
         } else {
             saveConfig(a, pkg.config, pkg.origin);

@@ -1182,32 +1182,8 @@ public class MoviePlayer {
      */
     static boolean looksLikeTranscodedDolbyVisionColorRisk(
             String episodeName, String lineName, String actualVideoMime) {
-        if (actualVideoMime == null || actualVideoMime.isEmpty()) return false;
-        String mimeLower = actualVideoMime.toLowerCase(Locale.ROOT);
-        if (!mimeLower.contains("avc") && !mimeLower.contains("h264")) return false;
-        String meta =
-                ((episodeName == null ? "" : episodeName)
-                                + " "
-                                + (lineName == null ? "" : lineName))
-                        .toLowerCase(Locale.ROOT)
-                        .trim();
-        if (meta.isEmpty()) return false;
-        boolean mentionsDv =
-                meta.contains("杜比视界")
-                        || meta.contains("dolby vision")
-                        || meta.contains("dolby.vision")
-                        || meta.contains("dovi")
-                        || DV_WORD_PATTERN.matcher(meta).find();
-        if (!mentionsDv) return false;
-        boolean mentionsHdrBase =
-                meta.contains("hdr10")
-                        || meta.contains("hdr+")
-                        || meta.contains("dv.hdr")
-                        || meta.contains("dv+hdr")
-                        || meta.contains("hdr.dv")
-                        || meta.contains("hdr+dv")
-                        || HDR_WORD_PATTERN.matcher(meta).find();
-        return !mentionsHdrBase;
+        return com.poixtig.kino.media.KinoHdrPolicy.looksLikeTranscodedDolbyVisionColorRisk(
+                episodeName, lineName, actualVideoMime);
     }
 
     public void setOptions(org.json.JSONObject metadata) {

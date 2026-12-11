@@ -144,7 +144,7 @@ def main():
     python_tv_libs, python_tv_assets = build_tv_python_runtime()
     native_files.update(python_tv_libs)
 
-    ndk_dir = toolchain()[2]
+    ndk_dir = toolchain()
     strip_candidates = sorted((ndk_dir / 'toolchains/llvm/prebuilt').glob('*/bin/llvm-strip*'))
     if strip_candidates:
         strip_bin = strip_candidates[0]

@@ -2421,7 +2421,7 @@ final class SourceController {
                                                 norm.isEmpty()
                                                         ? "已关闭 udpxy 组播重写"
                                                         : "已保存组播网关：" + norm);
-                                        else a.refresh();
+                                        a.refresh();
                                     } catch (Exception ex) {
                                         a.toast(a.message(ex));
                                     }
@@ -2433,7 +2433,7 @@ final class SourceController {
                         a.prefs.edit().remove(Prefs.LIVE_UDPXY_URL).apply();
                         LiveController.clearCatalogCache();
                         a.toast("已清除 udpxy 组播网关");
-                        else a.refresh();
+                        a.refresh();
                     });
         }
         builder.show();
@@ -2494,7 +2494,7 @@ final class SourceController {
                                             return;
                                         }
                                     }
-                                    else a.refresh();
+                                    a.refresh();
                                 });
         if (!current.isEmpty()) {
             builder.setNeutralButton(
@@ -2503,7 +2503,7 @@ final class SourceController {
                         a.prefs.edit().remove(Prefs.LIVE_EPG_URL).apply();
                         LiveController.clearCatalogCache();
                         a.toast("已清除自定义 EPG");
-                        else a.refresh();
+                        a.refresh();
                     });
         }
         builder.show();
@@ -2783,7 +2783,7 @@ final class SourceController {
                                 LiveController.clearCatalogCache();
                                 a.toast("已移除：" + removed.name);
                             }
-                            else a.refresh();
+                            a.refresh();
                         })
                 .setNegativeButton("返回", null)
                 .show();
@@ -2836,7 +2836,7 @@ final class SourceController {
                     () -> {
                         upsertCustomLiveSource(a, savedName, savedUrl);
                         a.toast("已导入 " + safeName + "（共 " + count + " 个频道）");
-                        else a.refresh();
+                        a.refresh();
                     });
             return "已导入 " + safeName + "（共 " + count + " 个频道）";
         }
@@ -2860,7 +2860,7 @@ final class SourceController {
                         () -> {
                             upsertCustomLiveSource(a, savedName, savedUrl);
                             a.toast("已导入 " + safeName + "（共 " + count + " 个频道）");
-                            else a.refresh();
+                            a.refresh();
                         });
                 return "已导入 " + safeName + "（共 " + count + " 个频道）";
             }
@@ -2892,7 +2892,7 @@ final class SourceController {
                                     upsertCustomLiveSource(a, label, s.url);
                                 }
                                 a.toast("已导入 " + safeName + "（共 " + validHttp.size() + " 个直播源）");
-                                else a.refresh();
+                                a.refresh();
                             });
                     return "已导入 " + safeName + "（共 " + validHttp.size() + " 个直播源）";
                 }
@@ -2960,7 +2960,7 @@ final class SourceController {
                                 () -> {
                                     upsertCustomLiveSource(a, savedName, savedUrl);
                                     a.toast("直播源添加成功（共 " + count + " 个频道）");
-                                    else a.refresh();
+                                    a.refresh();
                                 });
                     } catch (Exception e) {
                         a.ui.post(() -> a.toast("直播源导入失败：" + a.message(e)));
@@ -3049,7 +3049,7 @@ final class SourceController {
         if (pkg.liveChannels > 0) {
             upsertCustomLiveSource(a, "本地包直播 (" + pkg.liveChannels + "台)", pkg.origin);
             a.toast("本地播放列表导入成功（共 " + pkg.liveChannels + " 个频道）");
-            else a.refresh();
+            a.refresh();
         } else {
             saveConfig(a, pkg.config, pkg.origin);
             a.toast("本地包导入成功（共 " + pkg.config.sites.size() + " 个片源）");

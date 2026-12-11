@@ -144,6 +144,30 @@ def main():
     python_tv_libs, python_tv_assets = build_tv_python_runtime()
     native_files.update(python_tv_libs)
 
+    ndk_dir = toolchain()[2]
+    strip_candidates = sorted((ndk_dir / 'toolchains/llvm/prebuilt').glob('*/bin/llvm-strip*'))
+    if strip_candidates:
+        strip_bin = strip_candidates[0]
+        strip_dir = BUILD / 'stripped-so'
+        strip_dir.mkdir(parents=True, exist_ok=True)
+        before_bytes = 0
+        after_bytes = 0
+        for rel_name in list(native_files.keys()):
+            if not rel_name.endswith('.so'):
+                continue
+            raw_bytes = native_files[rel_name]
+            before_bytes += len(raw_bytes)
+            tmp_so = strip_dir / Path(rel_name).name
+            tmp_so.write_bytes(raw_bytes)
+            res = subprocess.run([str(strip_bin), '--strip-unneeded', str(tmp_so)], capture_output=True)
+            if res.returncode == 0:
+                stripped = tmp_so.read_bytes()
+                native_files[rel_name] = stripped
+                after_bytes += len(stripped)
+            else:
+                after_bytes += len(raw_bytes)
+        print(f'Stripped native .so: {before_bytes // 1024} KB -> {after_bytes // 1024} KB (saved {(before_bytes - after_bytes) // 1024} KB)')
+
     ui_spec_assets = BUILD / 'ui-spec-assets'
     badge_rules_src = ROOT / 'shared/ui-spec/badge-rules.json'
     if badge_rules_src.exists():

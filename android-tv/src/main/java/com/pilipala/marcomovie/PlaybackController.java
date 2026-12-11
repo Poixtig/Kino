@@ -795,38 +795,36 @@ final class PlaybackController {
 
     static List<Cms.Line> rankSiblingFallbackLines(
             Cms.Site s, Cms.Line failedLine, List<Cms.Line> allLines) {
-        List<Cms.Line> out = new ArrayList<>();
-        if (allLines == null || allLines.isEmpty()) return out;
-        String failedFam = failedLine != null ? extractCloudDriveFamily(failedLine.name) : "";
-        List<Cms.Line> sameDriveNonGo = new ArrayList<>();
-        List<Cms.Line> otherDirect = new ArrayList<>();
-        List<Cms.Line> rest = new ArrayList<>();
-        int startIdx = failedLine != null ? allLines.indexOf(failedLine) : -1;
-        int n = allLines.size();
-        for (int off = 0; off < n; off++) {
-            int idx = startIdx >= 0 ? (startIdx + 1 + off) % n : off;
-            Cms.Line cand = allLines.get(idx);
-            if (cand == null
-                    || cand == failedLine
-                    || cand.episodes == null
-                    || cand.episodes.isEmpty()) {
-                continue;
-            }
-            String candFam = extractCloudDriveFamily(cand.name);
-            if (!failedFam.isEmpty()
-                    && failedFam.equals(candFam)
-                    && !isGoProxyLineName(cand.name)) {
-                sameDriveNonGo.add(cand);
-            } else if (!looksLikeNetdiskLine(s, cand, "")) {
-                otherDirect.add(cand);
-            } else {
-                rest.add(cand);
-            }
-        }
-        out.addAll(sameDriveNonGo);
-        out.addAll(otherDirect);
-        out.addAll(rest);
-        return out;
+        return com.poixtig.kino.core.NetdiskLineSelector.rankFallbackLines(
+                s == null ? null : s.key,
+                failedLine,
+                allLines,
+                new com.poixtig.kino.core.NetdiskLineSelector.LineClassifier<Cms.Line>() {
+                    @Override
+                    public String lineName(Cms.Line item) {
+                        return item != null && item.name != null ? item.name : "";
+                    }
+
+                    @Override
+                    public boolean hasEpisodes(Cms.Line item) {
+                        return item != null && item.episodes != null && !item.episodes.isEmpty();
+                    }
+
+                    @Override
+                    public String cloudDriveFamily(String name) {
+                        return extractCloudDriveFamily(name);
+                    }
+
+                    @Override
+                    public boolean isGoProxy(String name) {
+                        return isGoProxyLineName(name);
+                    }
+
+                    @Override
+                    public boolean isNetdisk(Cms.Line item) {
+                        return looksLikeNetdiskLine(s, item, "");
+                    }
+                });
     }
 
     static Cms.Video searchFreshVideoOnSameSite(
@@ -2366,6 +2364,29 @@ final class PlaybackController {
             if (a.playerChrome != null) a.playerChrome.setLoading(false);
             a.notice("这条剧集需要解析或使用了特殊协议，基础版尚未支持。");
             return;
+        }
+        if (a != null
+                && s != null
+                && !s.supported()
+                && a.activeLine != null
+                && a.activeLine.episodes != null
+                && !isDeadGoProxyLine(a.activeLine)) {
+            int curEpIdx =
+                    a.activeLine.episodes.indexOf(a.activeEpisode != null ? a.activeEpisode : e);
+            if (curEpIdx >= 0 && curEpIdx + 1 < a.activeLine.episodes.size()) {
+                Cms.Episode nextEp = a.activeLine.episodes.get(curEpIdx + 1);
+                String nextId = nextEp != null && nextEp.url != null ? nextEp.url.trim() : "";
+                String lineFlag = a.activeLine.name == null ? "" : a.activeLine.name;
+                if (!nextId.isEmpty()
+                        && !nextId.regionMatches(true, 0, "push://", 0, 7)
+                        && !Cms.isDirectStreamUrl(LocalProxy.rewrite(nextId))) {
+                    com.poixtig.kino.core.KinoEpisodePrefetcher.scheduleNextEpisode(
+                            s.key,
+                            lineFlag,
+                            nextId,
+                            () -> a.engine(s).player(lineFlag, nextId));
+                }
+            }
         }
         final boolean quiet = a.quietResolveGeneration == a.generation;
         a.quietResolveGeneration = -1;

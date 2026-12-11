@@ -114,6 +114,36 @@ def _build_site_packages_zip(out_zip: Path) -> bytes:
     return out_zip.read_bytes()
 
 
+_UNUSED_STDLIB_PREFIXES = (
+    'tkinter/',
+    'idlelib/',
+    'turtledemo/',
+    'test/',
+    'unittest/',
+    'pydoc_data/',
+    'ensurepip/',
+    'venv/',
+    'lib2to3/',
+    'curses/',
+    'distutils/',
+)
+_UNUSED_STDLIB_FILES = {'turtle.pyc'}
+
+
+def _write_slim_stdlib(src_zip: Path, dst_zip: Path) -> None:
+    kept = 0
+    dropped = 0
+    with zipfile.ZipFile(src_zip, 'r') as zin, zipfile.ZipFile(dst_zip, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as zout:
+        for info in zin.infolist():
+            name = info.filename
+            if name in _UNUSED_STDLIB_FILES or name.startswith(_UNUSED_STDLIB_PREFIXES):
+                dropped += 1
+                continue
+            zout.writestr(info, zin.read(name))
+            kept += 1
+    print(f'Slimmed stdlib-pyc.zip: kept={kept}, dropped={dropped}, size={dst_zip.stat().st_size // 1024} KB')
+
+
 def build_for_module(module_dir: Path, abis=('armeabi-v7a',)):
     """Build CPython JNI bridge and runtime assets isolated to a single Android edition module."""
     module_dir = Path(module_dir)
@@ -220,7 +250,7 @@ def build_for_module(module_dir: Path, abis=('armeabi-v7a',)):
     if target_dir.exists():
         shutil.rmtree(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(stdlib_zip, target_dir / 'stdlib-pyc.zip')
+    _write_slim_stdlib(stdlib_zip, target_dir / 'stdlib-pyc.zip')
     shutil.copy2(site_zip, target_dir / 'site-packages.zip')
     for abi in abis:
         shutil.copy2(dynload_zips[abi], target_dir / f'lib-dynload-{abi}.zip')

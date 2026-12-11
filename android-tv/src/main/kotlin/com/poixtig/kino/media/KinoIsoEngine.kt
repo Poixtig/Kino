@@ -1,0 +1,696 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
+package com.poixtig.kino.media
+
+import android.net.Uri
+import java.io.Closeable
+import java.io.EOFException
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Kotlin zero-download Blu-ray (UDF 2.50 / BDMV MPLS) and DVD (ISO-9660 / VIDEO_TS) streaming
+ * engine. Mounts local or HTTP Range {@code .iso} files without full download and serves the main
+ * feature as a seekable loopback HTTP 206 stream at {@code /iso/<id>/main.m2ts}.
+ */
+object KinoIsoEngine {
+    private const val SECTOR_SIZE = 2048
+    private const val STREAM_CHUNK = 128 * 1024
+    private const val MAX_SESSIONS = 6
+
+    private val sessions = ConcurrentHashMap<String, IsoSession>()
+
+    @JvmStatic
+    fun isIsoSource(
+        uri: Uri?,
+        episodeName: String?,
+        fileName: String?,
+        declaredMime: String?
+    ): Boolean {
+        val mime = declaredMime?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (mime == "application/x-iso9660-image" || mime.contains("iso9660")) return true
+        if (endsWithIso(uri?.path)) return true
+        if (uri != null && uri.isHierarchical && uri.encodedQuery != null) {
+            if (endsWithIso(uri.getQueryParameter("filename")) ||
+                endsWithIso(uri.getQueryParameter("fileName")) ||
+                endsWithIso(uri.getQueryParameter("name")) ||
+                endsWithIso(uri.getQueryParameter("path"))
+            ) {
+                return true
+            }
+        }
+        return endsWithIso(episodeName) || endsWithIso(fileName)
+    }
+
+    private fun endsWithIso(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        var clean = raw.trim().lowercase(Locale.ROOT)
+        val q = clean.indexOf('?')
+        if (q >= 0) clean = clean.substring(0, q)
+        val h = clean.indexOf('#')
+        if (h >= 0) clean = clean.substring(0, h)
+        return clean.endsWith(".iso")
+    }
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun mount(
+        uri: Uri,
+        requestHeaders: Map<String, String>?,
+        proxyPort: Int,
+        proxyToken: String
+    ): String {
+        if (proxyPort <= 0) throw IOException("LocalProxy not running")
+        val reader = openReader(uri, requestHeaders)
+        try {
+            val plan = parseIso(reader)
+            if (plan == null || plan.segments.isEmpty() || plan.totalLength <= 0L) {
+                reader.close()
+                throw IOException("No playable BDMV or VIDEO_TS stream found in ISO")
+            }
+            evictOldSessions()
+            val id = UUID.randomUUID().toString().replace("-", "")
+            sessions[id] = IsoSession(id, reader, plan)
+            return "http://127.0.0.1:$proxyPort/iso/$id/${plan.virtualName}?_mm_token=$proxyToken"
+        } catch (e: Throwable) {
+            runCatching { reader.close() }
+            if (e is IOException) throw e
+            throw IOException("Failed to mount ISO: ${e.message}", e)
+        }
+    }
+
+    private fun evictOldSessions() {
+        while (sessions.size >= MAX_SESSIONS) {
+            val oldest = sessions.entries.minByOrNull { it.value.createdAtMs }?.key ?: break
+            sessions.remove(oldest)?.let { runCatching { it.reader.close() } }
+        }
+    }
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun handleRoute(
+        path: String?,
+        method: String?,
+        headers: Map<String, String>,
+        out: OutputStream
+    ): Boolean {
+        if (path == null || !path.startsWith("/iso/")) return false
+        val rest = path.substring(5)
+        val slash = rest.indexOf('/')
+        val id = if (slash > 0) rest.substring(0, slash) else rest
+        val session = sessions[id]
+        if (session == null) {
+            writeStatus(out, 404, "ISO session not found")
+            return false
+        }
+        val total = session.plan.totalLength
+        var start = 0L
+        var end = total - 1L
+        var partial = false
+        val rangeHeader = headers["range"]
+        if (rangeHeader != null && rangeHeader.lowercase(Locale.ROOT).startsWith("bytes=")) {
+            var spec = rangeHeader.substring(6).trim()
+            val comma = spec.indexOf(',')
+            if (comma >= 0) spec = spec.substring(0, comma).trim()
+            val dash = spec.indexOf('-')
+            if (dash >= 0) {
+                val a = spec.substring(0, dash).trim()
+                val b = spec.substring(dash + 1).trim()
+                runCatching {
+                    if (a.isEmpty() && b.isNotEmpty()) {
+                        start = max(0L, total - b.toLong())
+                    } else {
+                        start = a.toLong()
+                        if (b.isNotEmpty()) end = min(total - 1L, b.toLong())
+                    }
+                    partial = true
+                }
+            }
+        }
+        if (start < 0L || start >= total || end < start) {
+            val resp =
+                "HTTP/1.1 416 Range Not Satisfiable\r\n" +
+                    "Content-Range: bytes */$total\r\n" +
+                    "Content-Length: 0\r\nConnection: close\r\n\r\n"
+            out.write(resp.toByteArray(StandardCharsets.US_ASCII))
+            out.flush()
+            return false
+        }
+        val length = end - start + 1L
+        val sb = StringBuilder(256)
+        sb.append(if (partial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
+        sb.append("Content-Type: ").append(session.plan.mimeType).append("\r\n")
+        sb.append("Accept-Ranges: bytes\r\n")
+        sb.append("Content-Length: ").append(length).append("\r\n")
+        if (partial) {
+            sb.append("Content-Range: bytes ").append(start).append('-').append(end)
+                .append('/').append(total).append("\r\n")
+        }
+        sb.append("Connection: close\r\n\r\n")
+        out.write(sb.toString().toByteArray(StandardCharsets.US_ASCII))
+        out.flush()
+        if ("HEAD".equals(method, ignoreCase = true)) return false
+
+        streamVirtualRange(session, start, length, out)
+        out.flush()
+        return false
+    }
+
+    private fun streamVirtualRange(
+        session: IsoSession,
+        virtualOffset: Long,
+        remaining: Long,
+        out: OutputStream
+    ) {
+        val buf = ByteArray(STREAM_CHUNK)
+        var cursor = virtualOffset
+        var left = remaining
+        for (seg in session.plan.segments) {
+            if (left <= 0L) break
+            if (cursor >= seg.virtualEnd) continue
+            val inSegOffset = max(0L, cursor - seg.virtualStart)
+            var toRead = min(left, seg.length - inSegOffset)
+            var isoPos = seg.isoOffset + inSegOffset
+            while (toRead > 0L) {
+                val want = min(buf.size.toLong(), toRead).toInt()
+                val got = session.reader.readAt(isoPos, buf, 0, want)
+                if (got <= 0) return
+                out.write(buf, 0, got)
+                isoPos += got
+                cursor += got
+                left -= got
+                toRead -= got
+            }
+        }
+    }
+
+    private fun writeStatus(out: OutputStream, code: Int, msg: String) {
+        val body = msg.toByteArray(StandardCharsets.UTF_8)
+        val header =
+            "HTTP/1.1 $code $msg\r\nContent-Type: text/plain\r\n" +
+                "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+        out.write(header.toByteArray(StandardCharsets.US_ASCII))
+        out.write(body)
+        out.flush()
+    }
+
+    private fun openReader(uri: Uri, headers: Map<String, String>?): IsoReader {
+        val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+        if (scheme == "file" || scheme.isEmpty()) {
+            val path = uri.path ?: throw IOException("Empty ISO path")
+            return LocalFileIsoReader(File(path))
+        }
+        if (scheme == "http" || scheme == "https") {
+            return HttpRangeIsoReader(uri.toString(), headers)
+        }
+        throw IOException("Unsupported ISO scheme: $scheme")
+    }
+
+    private fun parseIso(reader: IsoReader): MountPlan? {
+        val fs = tryMountUdf(reader) ?: tryMountIso9660(reader) ?: return null
+        return buildBdmvPlan(reader, fs) ?: buildDvdPlan(fs)
+    }
+
+    private fun buildBdmvPlan(reader: IsoReader, fs: IsoFs): MountPlan? {
+        val streams = fs.listDir("BDMV/STREAM") ?: return null
+        val streamMap = linkedMapOf<String, FsEntry>()
+        for (e in streams) {
+            if (!e.isDir && e.size > 0L) streamMap[e.name.uppercase(Locale.ROOT)] = e
+        }
+        if (streamMap.isEmpty()) return null
+
+        val playlists = fs.listDir("BDMV/PLAYLIST").orEmpty()
+        var bestClips: List<String>? = null
+        var bestTicks = -1L
+        for (p in playlists) {
+            if (p.isDir || !p.name.uppercase(Locale.ROOT).endsWith(".MPLS")) continue
+            if (p.size <= 0L || p.size > 4L * 1024L * 1024L) continue
+            val mpls = readEntryBytes(reader, p)
+            val info = parseMpls(mpls) ?: continue
+            if (info.clips.isNotEmpty() &&
+                info.durationTicks > bestTicks &&
+                info.clips.all { streamMap.containsKey("$it.M2TS") }
+            ) {
+                bestTicks = info.durationTicks
+                bestClips = info.clips
+            }
+        }
+
+        val chosen = mutableListOf<FsEntry>()
+        if (bestClips != null) {
+            for (clip in bestClips) streamMap["$clip.M2TS"]?.let { chosen.add(it) }
+        }
+        if (chosen.isEmpty()) {
+            streamMap.values
+                .filter { it.name.uppercase(Locale.ROOT).endsWith(".M2TS") }
+                .maxByOrNull { it.size }
+                ?.let { chosen.add(it) }
+        }
+        if (chosen.isEmpty()) return null
+        return buildPlan("BDMV", "main.m2ts", "video/mp2t", chosen)
+    }
+
+    private fun buildDvdPlan(fs: IsoFs): MountPlan? {
+        val vobs = fs.listDir("VIDEO_TS") ?: return null
+        val groups = linkedMapOf<String, MutableList<FsEntry>>()
+        for (e in vobs) {
+            if (e.isDir || e.size <= 0L) continue
+            val up = e.name.uppercase(Locale.ROOT)
+            if (up.startsWith("VTS_") && up.endsWith(".VOB") && up.length == 12 && !up.endsWith("_0.VOB")) {
+                groups.getOrPut(up.substring(4, 6)) { mutableListOf() }.add(e)
+            }
+        }
+        val best = groups.values.maxByOrNull { g -> g.sumOf { it.size } } ?: return null
+        if (best.isEmpty()) return null
+        best.sortBy { it.name.uppercase(Locale.ROOT) }
+        return buildPlan("DVD", "main.vob", "video/mpeg", best)
+    }
+
+    private fun buildPlan(
+        kind: String,
+        virtualName: String,
+        mime: String,
+        entries: List<FsEntry>
+    ): MountPlan {
+        val segments = mutableListOf<Segment>()
+        var cursor = 0L
+        for (entry in entries) {
+            var left = entry.size
+            for (ext in entry.extents) {
+                if (left <= 0L) break
+                val take = min(left, ext.length)
+                if (take <= 0L) continue
+                segments.add(Segment(cursor, cursor + take, ext.isoOffset, take))
+                cursor += take
+                left -= take
+            }
+        }
+        return MountPlan(kind, virtualName, mime, segments, cursor)
+    }
+
+    private fun readEntryBytes(reader: IsoReader, entry: FsEntry): ByteArray {
+        entry.inlineData?.let { return it }
+        val out = ByteArray(entry.size.toInt())
+        var pos = 0
+        for (ext in entry.extents) {
+            if (pos >= out.size) break
+            val want = min((out.size - pos).toLong(), ext.length).toInt()
+            var got = 0
+            while (got < want) {
+                val n = reader.readAt(ext.isoOffset + got, out, pos + got, want - got)
+                if (n <= 0) break
+                got += n
+            }
+            pos += got
+        }
+        return out
+    }
+
+    private fun parseMpls(data: ByteArray): MplsInfo? {
+        if (data.size < 58) return null
+        if (data[0] != 'M'.code.toByte() || data[1] != 'P'.code.toByte() ||
+            data[2] != 'L'.code.toByte() || data[3] != 'S'.code.toByte()
+        ) return null
+        val playListStart = u32be(data, 8)
+        if (playListStart <= 0 || playListStart + 10 > data.size) return null
+        val numItems = u16be(data, playListStart + 6)
+        var off = playListStart + 10
+        val clips = mutableListOf<String>()
+        var ticks = 0L
+        for (i in 0 until numItems) {
+            if (off + 2 > data.size) break
+            val itemLen = u16be(data, off)
+            off += 2
+            if (itemLen < 22 || off + itemLen > data.size) break
+            val clipName = String(data, off, 5, StandardCharsets.US_ASCII).uppercase(Locale.ROOT)
+            val inTime = u32beUnsigned(data, off + 14)
+            val outTime = u32beUnsigned(data, off + 18)
+            if (outTime > inTime) ticks += (outTime - inTime)
+            clips.add(clipName)
+            off += itemLen
+        }
+        return MplsInfo(clips, ticks)
+    }
+
+    private fun tryMountUdf(reader: IsoReader): IsoFs? {
+        return try {
+            val avdp = reader.readSector(256) ?: return null
+            if (u16le(avdp, 0) != 2) return null
+            val mvdsLen = u32le(avdp, 16).toInt()
+            val mvdsLoc = u32le(avdp, 20).toInt()
+            val sectors = min(64, max(1, mvdsLen / SECTOR_SIZE))
+            var partStart = -1L
+            var fsdBlock = -1
+            for (i in 0 until sectors) {
+                val sec = reader.readSector((mvdsLoc + i).toLong()) ?: break
+                when (u16le(sec, 0)) {
+                    8 -> break
+                    5 -> partStart = u32le(sec, 188)
+                    6 -> fsdBlock = u32le(sec, 252).toInt()
+                }
+            }
+            if (partStart < 0L || fsdBlock < 0) return null
+            val fsd = reader.readSector(partStart + fsdBlock) ?: return null
+            if (u16le(fsd, 0) != 256) return null
+            val rootIcb = u32le(fsd, 404).toInt()
+            UdfFs(reader, partStart, rootIcb)
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private class UdfFs(
+        private val reader: IsoReader,
+        private val partStart: Long,
+        private val rootIcb: Int
+    ) : IsoFs {
+        override fun listDir(path: String): List<FsEntry>? {
+            var icb = rootIcb
+            for (part in path.split('/')) {
+                if (part.isEmpty()) continue
+                val match = readDir(icb).firstOrNull { it.isDir && it.name.equals(part, true) }
+                    ?: return null
+                icb = match.udfIcbBlock
+            }
+            return readDir(icb)
+        }
+
+        private fun readDir(dirIcb: Int): List<FsEntry> {
+            val dirEntry = readFileEntry("dir", true, dirIcb) ?: return emptyList()
+            val dirBytes = readEntryBytes(reader, dirEntry)
+            val out = mutableListOf<FsEntry>()
+            var off = 0
+            while (off + 38 <= dirBytes.size) {
+                if (u16le(dirBytes, off) != 257) break
+                val chars = dirBytes[off + 18].toInt() and 0xFF
+                val lFi = dirBytes[off + 19].toInt() and 0xFF
+                val childIcb = u32le(dirBytes, off + 24).toInt()
+                val lIu = u16le(dirBytes, off + 36)
+                val nameOff = off + 38 + lIu
+                if (nameOff + lFi > dirBytes.size) break
+                val isParent = (chars and 0x08) != 0
+                val isDeleted = (chars and 0x04) != 0
+                val isDir = (chars and 0x02) != 0
+                if (!isParent && !isDeleted && lFi > 0) {
+                    val name = decodeOstaCs0(dirBytes, nameOff, lFi)
+                    if (name.isNotEmpty()) {
+                        readFileEntry(name, isDir, childIcb)?.let { out.add(it) }
+                    }
+                }
+                val recLen = ((38 + lIu + lFi) + 3) and 3.inv()
+                if (recLen <= 0) break
+                off += recLen
+            }
+            return out
+        }
+
+        private fun readFileEntry(name: String, isDir: Boolean, icbBlock: Int): FsEntry? {
+            val sec = reader.readSector(partStart + icbBlock) ?: return null
+            val extended = when (u16le(sec, 0)) {
+                261 -> false
+                266 -> true
+                else -> return null
+            }
+            val adType = u16le(sec, 34) and 0x07
+            val infoLen = u64le(sec, 56)
+            val lEa = u32le(sec, if (extended) 208 else 168).toInt()
+            var lAd = u32le(sec, if (extended) 212 else 172).toInt()
+            val adOff = (if (extended) 216 else 176) + lEa
+            if (adOff + lAd > sec.size) lAd = max(0, sec.size - adOff)
+
+            if (adType == 3) {
+                val inline = sec.copyOfRange(adOff, adOff + min(infoLen.toInt(), lAd))
+                return FsEntry(name, isDir, inline.size.toLong(), emptyList(), inline, icbBlock)
+            }
+            val extents = mutableListOf<Extent>()
+            val step = if (adType == 0) 8 else if (adType == 1) 16 else 0
+            if (step > 0) {
+                var p = adOff
+                while (p + step <= adOff + lAd) {
+                    val len = u32le(sec, p) and 0x3FFFFFFFL
+                    val loc = u32le(sec, p + 4)
+                    if (len > 0L) extents.add(Extent((partStart + loc) * SECTOR_SIZE, len))
+                    p += step
+                }
+            }
+            return FsEntry(name, isDir, infoLen, extents, null, icbBlock)
+        }
+
+        private fun decodeOstaCs0(data: ByteArray, off: Int, len: Int): String {
+            if (len <= 1) return ""
+            return when (data[off].toInt() and 0xFF) {
+                8 -> String(data, off + 1, len - 1, StandardCharsets.ISO_8859_1)
+                16 -> String(data, off + 1, len - 1, StandardCharsets.UTF_16BE)
+                else -> String(data, off, len, StandardCharsets.ISO_8859_1)
+            }
+        }
+    }
+
+    private fun tryMountIso9660(reader: IsoReader): IsoFs? {
+        return try {
+            val pvd = reader.readSector(16) ?: return null
+            if (pvd[0] != 1.toByte() || pvd[1] != 'C'.code.toByte() || pvd[2] != 'D'.code.toByte() ||
+                pvd[3] != '0'.code.toByte() || pvd[4] != '0'.code.toByte() || pvd[5] != '1'.code.toByte()
+            ) return null
+            Iso9660Fs(reader, u32le(pvd, 158), u32le(pvd, 166))
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private class Iso9660Fs(
+        private val reader: IsoReader,
+        private val rootLba: Long,
+        private val rootSize: Long
+    ) : IsoFs {
+        override fun listDir(path: String): List<FsEntry>? {
+            var lba = rootLba
+            var size = rootSize
+            for (part in path.split('/')) {
+                if (part.isEmpty()) continue
+                val match = readDir(lba, size).firstOrNull { it.isDir && it.name.equals(part, true) }
+                    ?: return null
+                val firstExt = match.extents.firstOrNull() ?: return null
+                lba = firstExt.isoOffset / SECTOR_SIZE
+                size = match.size
+            }
+            return readDir(lba, size)
+        }
+
+        private fun readDir(lba: Long, size: Long): List<FsEntry> {
+            val len = min(size, 2L * 1024L * 1024L).toInt()
+            val data = ByteArray(len)
+            var got = 0
+            while (got < len) {
+                val n = reader.readAt(lba * SECTOR_SIZE + got, data, got, len - got)
+                if (n <= 0) break
+                got += n
+            }
+            val out = mutableListOf<FsEntry>()
+            var off = 0
+            while (off < got) {
+                val recLen = data[off].toInt() and 0xFF
+                if (recLen == 0) {
+                    off = ((off / SECTOR_SIZE) + 1) * SECTOR_SIZE
+                    continue
+                }
+                if (off + recLen > got || recLen < 34) break
+                val extLba = u32le(data, off + 2)
+                val extSize = u32le(data, off + 10)
+                val flags = data[off + 25].toInt() and 0xFF
+                val idLen = data[off + 32].toInt() and 0xFF
+                if (idLen > 0 && off + 33 + idLen <= got) {
+                    if (!(idLen == 1 && (data[off + 33] == 0.toByte() || data[off + 33] == 1.toByte()))) {
+                        var raw = String(data, off + 33, idLen, StandardCharsets.ISO_8859_1)
+                        val semi = raw.indexOf(';')
+                        if (semi >= 0) raw = raw.substring(0, semi)
+                        if (raw.endsWith('.')) raw = raw.dropLast(1)
+                        out.add(
+                            FsEntry(
+                                raw,
+                                (flags and 2) != 0,
+                                extSize,
+                                listOf(Extent(extLba * SECTOR_SIZE, extSize)),
+                                null,
+                                0
+                            )
+                        )
+                    }
+                }
+                off += recLen
+            }
+            return out
+        }
+    }
+
+    private interface IsoReader : Closeable {
+        @Throws(IOException::class)
+        fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int
+
+        @Throws(IOException::class)
+        fun readSector(lba: Long): ByteArray? {
+            val sec = ByteArray(SECTOR_SIZE)
+            var got = 0
+            while (got < SECTOR_SIZE) {
+                val n = readAt(lba * SECTOR_SIZE + got, sec, got, SECTOR_SIZE - got)
+                if (n <= 0) return null
+                got += n
+            }
+            return sec
+        }
+    }
+
+    private class LocalFileIsoReader(file: File) : IsoReader {
+        private val raf = RandomAccessFile(file, "r")
+
+        @Synchronized
+        override fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int {
+            raf.seek(offset)
+            return raf.read(dst, dstOff, len)
+        }
+
+        override fun close() = raf.close()
+    }
+
+    private class HttpRangeIsoReader(
+        private val url: String,
+        headers: Map<String, String>?
+    ) : IsoReader {
+        private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
+        private val cache = object : LinkedHashMap<Long, ByteArray>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean =
+                size > 16
+        }
+
+        override fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int {
+            val blockSize = 64 * 1024
+            if (len <= blockSize) {
+                val idx = offset / blockSize
+                val inBlock = (offset % blockSize).toInt()
+                var block = synchronized(cache) { cache[idx] }
+                if (block == null) {
+                    block = fetchRange(idx * blockSize, blockSize)
+                    if (block.isEmpty()) return -1
+                    synchronized(cache) { cache[idx] = block }
+                }
+                if (inBlock >= block.size) return -1
+                val copy = min(len, block.size - inBlock)
+                System.arraycopy(block, inBlock, dst, dstOff, copy)
+                return copy
+            }
+            val direct = fetchRange(offset, len)
+            if (direct.isEmpty()) return -1
+            val copy = min(len, direct.size)
+            System.arraycopy(direct, 0, dst, dstOff, copy)
+            return copy
+        }
+
+        private fun fetchRange(start: Long, count: Int): ByteArray {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.instanceFollowRedirects = true
+            for ((k, v) in reqHeaders) {
+                if (!k.equals("range", ignoreCase = true)) conn.setRequestProperty(k, v)
+            }
+            conn.setRequestProperty("Range", "bytes=$start-${start + count - 1}")
+            val code = conn.responseCode
+            if (code != 206 && code != 200) {
+                conn.disconnect()
+                throw IOException("ISO HTTP Range failed: HTTP $code")
+            }
+            return try {
+                conn.inputStream.use { input ->
+                    val out = ByteArray(count)
+                    var pos = 0
+                    while (pos < count) {
+                        val n = input.read(out, pos, count - pos)
+                        if (n < 0) break
+                        pos += n
+                    }
+                    if (pos == count) out else out.copyOf(pos)
+                }
+            } catch (_: EOFException) {
+                ByteArray(0)
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+        override fun close() {
+            synchronized(cache) { cache.clear() }
+        }
+    }
+
+    private interface IsoFs {
+        @Throws(IOException::class)
+        fun listDir(path: String): List<FsEntry>?
+    }
+
+    private data class Extent(val isoOffset: Long, val length: Long)
+
+    private class FsEntry(
+        val name: String,
+        val isDir: Boolean,
+        val size: Long,
+        val extents: List<Extent>,
+        val inlineData: ByteArray?,
+        val udfIcbBlock: Int
+    )
+
+    private data class Segment(
+        val virtualStart: Long,
+        val virtualEnd: Long,
+        val isoOffset: Long,
+        val length: Long
+    )
+
+    private data class MountPlan(
+        val kind: String,
+        val virtualName: String,
+        val mimeType: String,
+        val segments: List<Segment>,
+        val totalLength: Long
+    )
+
+    private data class MplsInfo(val clips: List<String>, val durationTicks: Long)
+
+    private class IsoSession(
+        val id: String,
+        val reader: IsoReader,
+        val plan: MountPlan,
+        val createdAtMs: Long = System.currentTimeMillis()
+    )
+
+    private fun u16le(b: ByteArray, o: Int): Int =
+        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
+
+    private fun u32le(b: ByteArray, o: Int): Long =
+        (b[o].toLong() and 0xFFL) or
+            ((b[o + 1].toLong() and 0xFFL) shl 8) or
+            ((b[o + 2].toLong() and 0xFFL) shl 16) or
+            ((b[o + 3].toLong() and 0xFFL) shl 24)
+
+    private fun u64le(b: ByteArray, o: Int): Long = u32le(b, o) or (u32le(b, o + 4) shl 32)
+
+    private fun u16be(b: ByteArray, o: Int): Int =
+        ((b[o].toInt() and 0xFF) shl 8) or (b[o + 1].toInt() and 0xFF)
+
+    private fun u32be(b: ByteArray, o: Int): Int =
+        ((b[o].toInt() and 0xFF) shl 24) or
+            ((b[o + 1].toInt() and 0xFF) shl 16) or
+            ((b[o + 2].toInt() and 0xFF) shl 8) or
+            (b[o + 3].toInt() and 0xFF)
+
+    private fun u32beUnsigned(b: ByteArray, o: Int): Long = u32be(b, o).toLong() and 0xFFFFFFFFL
+}

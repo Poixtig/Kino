@@ -1369,6 +1369,17 @@ final class PlaybackController {
         return ctx;
     }
 
+    static void prefetchEpisode(MainActivity a, Cms.Site s, Cms.Line line, Cms.Episode ep) {
+        if (a == null || s == null || s.supported() || line == null || ep == null) return;
+        if (isDeadGoProxyLine(line)) return;
+        String flag = line.name == null ? "" : line.name;
+        String id = ep.url == null ? "" : ep.url.trim();
+        if (id.isEmpty() || id.regionMatches(true, 0, "push://", 0, 7)) return;
+        if (Cms.isDirectStreamUrl(LocalProxy.rewrite(id))) return;
+        com.poixtig.kino.core.NetdiskResolveCache.prefetch(
+                s.key, flag, id, () -> a.engine(s).player(flag, id));
+    }
+
     static void resolvePlayer(
             MainActivity a, Cms.Site s, Cms.Video v, Cms.Line line, Cms.Episode ep) {
         resolvePlayer(a, s, v, line, ep, false);
@@ -1529,10 +1540,21 @@ final class PlaybackController {
                                     DanmuOwnership.RequestContext prevScope =
                                             DanmuOwnership.GLOBAL.bindThreadScope(resolveDanmuCtx);
                                     try {
-                                        result =
-                                                new JSONObject(
-                                                        a.engine(targetSite)
-                                                                .player(targetFlag, targetId));
+                                        final Cms.Site resolveSite = targetSite;
+                                        final String resolveFlag = targetFlag;
+                                        final String resolveId = targetId;
+                                        String rawJson =
+                                                com.poixtig.kino.core.NetdiskResolveCache
+                                                        .resolveOrAwait(
+                                                                resolveSite.key,
+                                                                resolveFlag,
+                                                                resolveId,
+                                                                () ->
+                                                                        a.engine(resolveSite)
+                                                                                .player(
+                                                                                        resolveFlag,
+                                                                                        resolveId));
+                                        result = new JSONObject(rawJson == null ? "{}" : rawJson);
                                     } finally {
                                         DanmuOwnership.GLOBAL.restoreThreadScope(prevScope);
                                     }

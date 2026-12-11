@@ -116,6 +116,11 @@ def main():
                 suffix_list = 'okhttp3/internal/publicsuffix/publicsuffixes.gz'
                 with zipfile.ZipFile(jar) as z:
                     java_resources[suffix_list] = z.read(suffix_list)
+            if item['name'] in ('Kotlinx Coroutines Core', 'Kotlinx Coroutines Android'):
+                with zipfile.ZipFile(jar) as z:
+                    for name in z.namelist():
+                        if name.startswith('META-INF/services/kotlinx.coroutines.'):
+                            java_resources[name] = z.read(name)
             if item.get('native_members'):
                 with zipfile.ZipFile(jar) as z:
                     for name in item['native_members']:
@@ -205,13 +210,32 @@ def main():
         '-R', BUILD / 'resources.zip',
     )
 
-    sources = sorted((SRC / 'java').rglob('*.java')) + sorted((ROOT / 'shared/java').rglob('*.java')) + sorted(generated.rglob('*.java'))
+    java_sources = sorted((SRC / 'java').rglob('*.java')) + sorted((ROOT / 'shared/java').rglob('*.java')) + sorted(generated.rglob('*.java'))
+    kotlin_sources = sorted((SRC / 'kotlin').rglob('*.kt')) if (SRC / 'kotlin').exists() else []
+    base_cp = os.pathsep.join(str(p) for p in [android_jar, *dependencies])
+    if kotlin_sources:
+        import shutil as _shutil
+        kotlinc = os.environ.get('KOTLINC') or _shutil.which('kotlinc')
+        if not kotlinc:
+            raise RuntimeError('kotlinc not found; set KOTLINC or install Kotlin compiler')
+        kt_argfile = BUILD / 'kotlinc-sources.txt'
+        kt_inputs = [*kotlin_sources, *java_sources]
+        kt_argfile.write_text('\n'.join('"' + str(p).replace('\\', '/') + '"' for p in kt_inputs) + '\n', encoding='utf-8')
+        run(
+            kotlinc,
+            '-jvm-target', '1.8',
+            '-no-stdlib',
+            '-no-reflect',
+            '-classpath', base_cp,
+            '-d', BUILD / 'classes',
+            '@' + str(kt_argfile),
+        )
     argfile = BUILD / 'javac-sources.txt'
-    argfile.write_text('\n'.join('"' + str(p).replace('\\', '/') + '"' for p in sources) + '\n', encoding='utf-8')
+    argfile.write_text('\n'.join('"' + str(p).replace('\\', '/') + '"' for p in java_sources) + '\n', encoding='utf-8')
     run(
         exe(JDK / 'bin', 'javac'),
         '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-Xlint:-options',
-        '-classpath', os.pathsep.join(str(p) for p in [android_jar, *dependencies]),
+        '-classpath', os.pathsep.join(str(p) for p in [BUILD / 'classes', android_jar, *dependencies]),
         '-d', BUILD / 'classes',
         '@' + str(argfile),
     )

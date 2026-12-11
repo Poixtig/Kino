@@ -26,26 +26,6 @@ import java.util.List;
  * remain intact for TV Settings/Update screens.
  */
 final class MobileShell {
-    static int activeTab = 0;
-    static int settingsSubPage = 0;
-    static SearchCoordinator activeSearchCoordinator;
-    Runnable reloadCategory;
-
-    static void clearSearchSession() {
-        if (activeSearchCoordinator != null) activeSearchCoordinator.close();
-        activeSearchCoordinator = null;
-    }
-
-    boolean resume() {
-        return false;
-    }
-
-    static void show(MainActivity a) {}
-
-    static void openSearchTab(MainActivity a, String initialKeyword) {}
-
-    static void showMobileImportDialog(MainActivity a) {}
-
     static GradientDrawable glassBg(
             int topColor, int bottomColor, float radiusPx, float strokePx, int strokeColor) {
         GradientDrawable gd =

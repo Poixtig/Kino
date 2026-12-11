@@ -1,21 +1,20 @@
-# Kino v0.0.1（Android TV 专版）
+# Kino v0.0.2（Android TV 专版）
 
-面向大屏 Android TV（针对小米电视 S Pro Mini LED · `armeabi-v7a` · 192 MB Dalvik 堆深度优化）的纯净高码率影音播放器，采用 **Kotlin 2.1.20 + Coroutines 1.10.1** 渐进式解耦架构。
+面向大屏 Android TV（`armeabi-v7a`）的纯净高码率影音播放器。本版本重点推进**纯 TV 架构瘦身第一批清理**，进一步减少无用手机端遗留类与冗余代码，并统一脱敏文档与注释中的设备描述。
 
-## 核心特性
-- **全新 Kino 品牌视觉**：采用 A1 光学平衡版 `K•` 应用图标、无字 16:9 TV 横幅与银幕扫光（Aperture Sweep）零分配加载动效；应用内部首页移除左上角图标干扰，界面更沉浸。
-- **原盘 ISO 零下载流式播放（`KinoIsoEngine.kt`）**：支持蓝光 UDF 2.50 / BDMV MPLS 与 DVD ISO-9660 / `VIDEO_TS` 原盘零下载直播，内置 256 KB 分片协程异步滑窗预读。
-- **网盘起播与播放速率深度优化**：
-  - `NetdiskResolveCache.kt` + `KinoDetailWarmup.kt`：详情页主备双线并发预热 + 单飞 5 分钟缓存。
-  - `NetdiskFastRace.kt` + `NetdiskLineSelector.kt`：线路首包耗时 EMA 评分 + 180 秒故障熔断自动切线。
-  - `KinoEpisodePrefetcher.kt`：连播稳定后后台静默预热下一集（N+1）。
-  - `NetdiskRangeReadAhead.kt` + `KinoHlsPrefetcher.kt` + `KinoNetworkDns.kt`：6 通道 HTTP 206 并发预读（24 MB 堆安全窗口）、HLS 后 2 分片预取与 120 秒全局 DNS 缓存。
-- **CatPaw Open JS 站源低内存优化**：为嵌入式 Node.js 注入 `--max-old-space-size=96 --optimize-for-size` 防止 32 位电视进程 OOM，并新增 `KinoCatPawCache.kt` 首页/分类/详情单飞短缓存。
-- **192 MB 堆内存守护与纯 TV 瘦身**：`KinoMemoryGuardian.kt` 统一调度低内存回收；裁撤纯手机端页面、手势、桌面 Python 标准库与 `.so` 冗余符号。
-- **独立仓库更新与崩溃反馈**：
-  - 自动更新完全切换至 `Poixtig/Kino` GitHub Releases，内置多条国内高速镜像（`ghfast.top`、`gh-proxy.com`、`mirror.ghproxy.com` + GitHub 直连兜底）并输出详细镜像选路与下载运行日志。
-  - 崩溃反馈完全切换至 `Poixtig/Kino` GitHub Issue，移除所有无关第三方及原作者信息与弹窗。
+## 本次更新内容
+- **纯 TV 深度瘦身（第一批）**：
+  - 彻底删除 6 个仅用于手机端或全库零引用的触控/竖屏遗留类（`PlayerGestureStateMachine`、`AuroraSurfaceView`、`FirstPlayGestureHint`、`TouchPlayerGesture`、`MobileIosSettings`、`MobileDownloads`），削减约 1,600+ 行冗余 Java 代码。
+  - 清理 `MainActivity`、`PlaybackControls`、`PlaybackController`、`PlayerChrome`、`SourceController`、`AccountPanel`、`PrivacySpace`、`SettingsScreen`、`PhoneConfigDialog` 与 `MobileShell` 中的手机端导航/触控死调用，保持 TV 端全部设置与播放功能零回归。
+- **隐私与文档规范化**：
+  - 移除仓库文档、发布说明及代码注释中的具体机型描述，统一采用通用的 Android TV 硬件适配说明。
+
+## 延续核心能力
+- **蓝光 / DVD 原盘 ISO 零下载流式播放（`KinoIsoEngine`）**与 256 KB 分片滑窗预读。
+- **网盘与高码率流并发加速**：详情预热、单飞缓存、EMA 选线熔断、6 通道 HTTP 206 预读、HLS 分片预取、全局 DNS 缓存与连播下集静默预热。
+- **CatPaw Open JS 站源低内存优化**：V8 堆上限约束 + 单飞短缓存，联动内存守护自动回收。
+- **多镜像自动更新与崩溃反馈**：内置多条 GitHub 镜像线路（含 `UpdateMirror` 详细选路与下载运行日志），崩溃报告对接 `Poixtig/Kino` GitHub Issue。
 
 ## 下载与校验
-- 安装包：`Kino-v0.0.1-armeabi-v7a-tv.apk`（支持直接覆盖安装）
-- 校验文件：`Kino-v0.0.1-armeabi-v7a-tv.apk.sha256`
+- 安装包：`Kino-v0.0.2-armeabi-v7a-tv.apk`（支持直接覆盖安装）
+- 校验文件：`Kino-v0.0.2-armeabi-v7a-tv.apk.sha256`

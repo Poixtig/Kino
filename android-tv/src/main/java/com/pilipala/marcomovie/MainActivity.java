@@ -358,7 +358,6 @@ public final class MainActivity extends Activity {
     boolean pendingPlayerTransition;
     int transitionSerial;
     OnboardingScreen activeOnboarding;
-    AuroraSurfaceView onboardingAurora;
     final Map<ViewGroup, Integer> savedOnboardingFocusability = new IdentityHashMap<>();
     final Map<View, Boolean> savedOnboardingViewFocusable = new IdentityHashMap<>();
     StartupIntro startupIntro;
@@ -690,7 +689,6 @@ public final class MainActivity extends Activity {
     boolean playerLocked;
     Runnable hideControls;
     Runnable hideLockButton;
-    TouchPlayerGesture touchPlayerGesture;
     PlayerChrome playerChrome;
     MoviePlayer player;
     com.pilipala.emby.EmbyLibrary.Reporter embyReporter;
@@ -725,7 +723,6 @@ public final class MainActivity extends Activity {
             };
 
     static final class Screen {
-        MobileShell mobileHome;
         Runnable render;
         String focus, homeReturnFocus;
         int scroll;
@@ -2915,9 +2912,6 @@ public final class MainActivity extends Activity {
                                         .putInt(Prefs.UI_SCALE_PERCENT, uiScalePercent)
                                         .apply();
                                 reduced = reduceMotion;
-                                if (onboardingAurora != null) {
-                                    onboardingAurora.setReducedMotion(reduceMotion);
-                                }
                                 if (root != null) {
                                     com.pilipala.glass.GlassworkSurface.invalidateBackdrop(root);
                                 }
@@ -2953,14 +2947,7 @@ public final class MainActivity extends Activity {
                             }
                         });
         screen.setTag("onboarding-screen");
-        if (isTvDevice()) {
-            screen.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-        } else {
-            AuroraSurfaceView aurora = new AuroraSurfaceView(this);
-            aurora.setReducedMotion(reduced);
-            onboardingAurora = aurora;
-            screen.setBackgroundLayer(aurora);
-        }
+        screen.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
 
         savedOnboardingFocusability.clear();
         savedOnboardingViewFocusable.clear();
@@ -2985,10 +2972,6 @@ public final class MainActivity extends Activity {
     void dismissOnboarding() {
         OnboardingScreen screen = activeOnboarding;
         activeOnboarding = null;
-        if (onboardingAurora != null) {
-            onboardingAurora.setActive(false);
-            onboardingAurora = null;
-        }
         if (screen != null && screen.getParent() instanceof ViewGroup) {
             ((ViewGroup) screen.getParent()).removeView(screen);
         }
@@ -3120,7 +3103,6 @@ public final class MainActivity extends Activity {
                         || screen.retainedSearch != null)) {
             PlaybackControls.resetTvSessionSpeed();
         }
-        if (!isTvDevice() && screen.mobileHome != null && screen.mobileHome.resume()) return;
         if (isTvDevice() && screen.retainedHome != null && screen.retainedHome.resume()) return;
         screen.render.run();
     }
@@ -3200,28 +3182,6 @@ public final class MainActivity extends Activity {
             if (isTvDevice()
                     && current.retainedHome != null
                     && current.retainedHome.returnLibraryToCategories()) return;
-            if (!isTvDevice() && MobileShell.activeTab == 4) {
-                if (MobileIosSettings.navigateBack(this)) {
-                    return;
-                }
-                if (MobileShell.settingsSubPage != 0) {
-                    MobileShell.settingsSubPage = 0;
-                    MobileShell.show(this);
-                    return;
-                }
-            }
-            if (!isTvDevice() && !back.isEmpty()) {
-                capture();
-                current = back.pop();
-                renderReturn(current);
-                restore(current);
-                return;
-            }
-            if (!isTvDevice() && MobileShell.activeTab != 0) {
-                MobileShell.activeTab = 0;
-                MobileShell.show(this);
-                return;
-            }
             if (isTvDevice()) {
                 confirmExitApp();
                 return;
@@ -3595,7 +3555,6 @@ public final class MainActivity extends Activity {
     void home() {
         if (current != null) current.home = true;
         if (!isTvDevice()) {
-            MobileShell.show(this);
             return;
         }
         PlaybackControls.resetTvSessionSpeed();
@@ -3613,7 +3572,6 @@ public final class MainActivity extends Activity {
 
     void contentHome(Cms.Site site) {
         if (!isTvDevice()) {
-            MobileShell.show(this);
             return;
         }
         PlaybackControls.resetTvSessionSpeed();
@@ -3711,7 +3669,6 @@ public final class MainActivity extends Activity {
 
     void importDialog() {
         if (!isTvDevice()) {
-            MobileShell.showMobileImportDialog(this);
             return;
         }
         if (phoneConfig != null) phoneConfig.close();
@@ -3783,7 +3740,6 @@ public final class MainActivity extends Activity {
 
     void liveSources() {
         if (!isTvDevice()) {
-            MobileShell.activeTab = 2;
             open(new Screen(this::home), false);
             return;
         }
@@ -3986,7 +3942,6 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!isTvDevice()) {
-            MobileShell.openSearchTab(this, initial);
             return;
         }
         PlaybackControls.resetTvSessionSpeed();
@@ -4687,8 +4642,7 @@ public final class MainActivity extends Activity {
         CloudSyncDialog.cancel(this);
         if (isTvDevice() && privateMode && !switchingPrivacy) VideoMarkerRepository.clearPrivate();
         if (privateMode && isFinishing() && !switchingPrivacy) {
-            MobileShell.clearSearchSession();
-            VideoSkipStore.clearPrivateRecords();
+                VideoSkipStore.clearPrivateRecords();
             SubtitlePreferenceStore.clearPrivateRecords();
             VideoMarkerRepository.clearPrivate();
             PrivacySpace.active = false;

@@ -2968,11 +2968,7 @@ final class PlaybackController {
         a.playbackControls =
                 new PlaybackControls(
                         a, a.playerChrome.dock, a.playerChrome.progress, surface, s, v, ep);
-        if (!a.isTvDevice()) {
-            TouchPlayerGesture.attach(a, surface);
-        } else {
-            a.playerChrome.enableTvTouch(a.playbackLayer);
-        }
+        a.playerChrome.enableTvTouch(a.playbackLayer);
         final PlaybackControls controls = a.playbackControls;
         controls.playWhenPrepared = playWhenPrepared;
         a.root.addOnLayoutChangeListener(
@@ -4356,9 +4352,6 @@ final class PlaybackController {
         if (a == null || a.isTvDevice() || a.playerLocked == locked) return;
         if (locked) {
             finishSeek(a, false);
-            if (a.touchPlayerGesture != null) {
-                a.touchPlayerGesture.cancelActiveGesture();
-            }
             if (a.playbackControls != null) {
                 a.playbackControls.sliderSeeking = false;
                 a.playbackControls.touchSeeking = false;
@@ -4375,9 +4368,6 @@ final class PlaybackController {
                         android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
             }
             setUnlockButtonVisible(a, true, true);
-            if (a.touchPlayerGesture != null) {
-                a.touchPlayerGesture.showBriefNotice("已锁定播放界面 · 防误触开启");
-            }
         } else {
             a.playerLocked = false;
             a.setRequestedOrientation(
@@ -4386,9 +4376,6 @@ final class PlaybackController {
                             : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             setUnlockButtonVisible(a, false, false);
             showControls(a, true);
-            if (a.touchPlayerGesture != null) {
-                a.touchPlayerGesture.showBriefNotice("已解锁播放界面");
-            }
         }
     }
 
@@ -4426,9 +4413,6 @@ final class PlaybackController {
     static void revealLockedHint(MainActivity a) {
         if (a == null || !a.playerLocked) return;
         setUnlockButtonVisible(a, true, true);
-        if (a.touchPlayerGesture != null) {
-            a.touchPlayerGesture.showBriefNotice("屏幕已锁定 · 点击解锁恢复操作");
-        }
     }
 
     static void showControls(MainActivity a, boolean visible) {
@@ -5348,7 +5332,6 @@ final class PlaybackController {
             a.hideLockButton = null;
         }
         a.playerLocked = false;
-        a.touchPlayerGesture = null;
         LiveController.cancelLiveStep(a);
         a.clearLiveNumber();
         savePlaybackHistory(a, true);

@@ -1130,9 +1130,6 @@ final class PlayerChrome {
             a.pressFeedback(lockBtn);
             lockBtn.setOnClickListener(
                     v -> {
-                        if (a.touchPlayerGesture != null) {
-                            a.touchPlayerGesture.onScreenLockRequested();
-                        }
                         if (a.playbackControls != null) {
                             a.playbackControls.onScreenLockRequested();
                         }
@@ -1710,9 +1707,6 @@ final class PlayerChrome {
     }
 
     private void cancelActiveTouchGesture() {
-        if (a.touchPlayerGesture != null) {
-            a.touchPlayerGesture.cancelActiveGesture();
-        }
     }
 
     private Button buildErrorPanelButton(String label, String tag, Runnable action) {
@@ -1969,9 +1963,6 @@ final class PlayerChrome {
                 uLp.leftMargin = nextLeft;
                 unlockPill.setLayoutParams(uLp);
             }
-        }
-        if (a.touchPlayerGesture != null) {
-            a.touchPlayerGesture.updateSafeTop(safe.top);
         }
         if (a.playbackControls != null) {
             a.playbackControls.updateSafeTop(safe.top);
@@ -2573,9 +2564,6 @@ final class PlayerChrome {
             mobileSpecBadgeRow.removeAllViews();
             mobileSpecBadgeRow.setVisibility(View.GONE);
         }
-        if (a.touchPlayerGesture != null) {
-            a.touchPlayerGesture.onEpisodeSwitch();
-        }
         if (a.playbackControls != null) {
             a.playbackControls.resetEpisodeTransientState();
         }
@@ -2787,9 +2775,6 @@ final class PlayerChrome {
 
     void syncClockViews() {
         syncPersistentLogoVisibility();
-        if (a.touchPlayerGesture != null) {
-            a.touchPlayerGesture.syncRuntimeState();
-        }
         String now = formatWallTime();
         boolean timeChanged = !now.equals(lastWallClock);
         if (timeChanged) {

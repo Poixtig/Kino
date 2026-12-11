@@ -4,7 +4,7 @@ import java.util.Locale
 import java.util.regex.Pattern
 
 /**
- * Hardware HDR & Dolby Vision Profile 5 compatibility policy for Xiaomi TV S Pro Mini LED.
+ * Hardware HDR & Dolby Vision Profile 5 compatibility policy for Android TV devices.
  */
 object KinoHdrPolicy {
 

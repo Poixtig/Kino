@@ -18,7 +18,7 @@ import kotlin.math.min
 /**
  * Structured-concurrency 6-lane parallel HTTP 206 read-ahead engine.
  *
- * <p>Tuned for Xiaomi TV S Pro Mini LED (192 MB Dalvik heap): caps total in-flight read-ahead
+ * <p>Tuned for 32-bit Android TV devices with constrained Dalvik heap: caps total in-flight read-ahead
  * memory to 24 MB across up to 6 concurrent coroutine lanes, and cancels all pending fetches
  * immediately on seek/close so stale sockets never starve new playback.
  */

@@ -4,7 +4,7 @@ import android.content.ComponentCallbacks2
 import com.poixtig.kino.media.KinoHlsPrefetcher
 
 /**
- * Unified 192 MB Dalvik heap guardian for Xiaomi TV S Pro Mini LED.
+ * Unified Dalvik heap memory guardian for 32-bit Android TV devices.
  * Coordinates cache eviction across resolve cache, CatPaw cache, episode prefetcher, and HLS segment cache.
  */
 object KinoMemoryGuardian {

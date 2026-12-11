@@ -1677,7 +1677,6 @@ final class SettingsScreen {
 
     void openConfigSiteHome(Cms.Site targetSite) {
         a.prefs.edit().putString(Prefs.SELECTED_SITE, targetSite.key).apply();
-        MobileShell.activeTab = 0;
         a.back.clear();
         a.open(new MainActivity.Screen(a::home), false);
     }

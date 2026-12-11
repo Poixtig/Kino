@@ -917,7 +917,7 @@ final class AccountPanel {
             return;
         }
         String backLabel =
-                (a.current != null && a.current.home && MobileShell.activeTab == 4) ? "设置" : "返回";
+                "返回";
         if (a.current != null && "mobile-netdisk-page".equals(a.current.focus)) {
             renderMobileCloudDrivePage(a, backLabel);
             return;

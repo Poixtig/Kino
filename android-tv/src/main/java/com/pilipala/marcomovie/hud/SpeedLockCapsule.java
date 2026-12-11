@@ -11,7 +11,6 @@ import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import com.pilipala.marcomovie.PlayerGestureStateMachine;
 import java.util.Locale;
 
 /**
@@ -60,7 +59,7 @@ public final class SpeedLockCapsule extends LinearLayout {
         detentRow.setGravity(Gravity.CENTER);
         LayoutParams detentRowLp = new LayoutParams(-2, -2);
         detentRowLp.topMargin = dp(6);
-        float[] detents = PlayerGestureStateMachine.SPEED_DETENTS;
+        float[] detents = {1.25f, 1.5f, 2.0f, 3.0f};
         detentViews = new TextView[detents.length];
         for (int i = 0; i < detents.length; i++) {
             TextView tv = new TextView(context);

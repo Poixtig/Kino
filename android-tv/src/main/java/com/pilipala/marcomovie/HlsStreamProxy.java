@@ -428,7 +428,52 @@ public final class HlsStreamProxy {
             return servePlaylist(session, targetUrl, method, out);
         }
         boolean raw = "1".equals(queryParams.get("raw"));
+        String rangeHdr = requestHeaders != null ? requestHeaders.get("range") : null;
+        if (!raw && !"HEAD".equals(method) && (rangeHdr == null || rangeHdr.isEmpty())) {
+            scheduleNextSegmentPrefetch(session, targetId + 1);
+            scheduleNextSegmentPrefetch(session, targetId + 2);
+            com.poixtig.kino.media.KinoHlsPrefetcher.CachedSegment cached =
+                    com.poixtig.kino.media.KinoHlsPrefetcher.take(session.id, targetId);
+            if (cached != null) {
+                String hdr =
+                        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: "
+                                + cached.getContentType()
+                                + "\r\nContent-Length: "
+                                + cached.getBytes().length
+                                + "\r\n\r\n";
+                out.write(hdr.getBytes(StandardCharsets.ISO_8859_1));
+                out.write(cached.getBytes());
+                out.flush();
+                return false;
+            }
+        }
         return serveSegment(session, targetUrl, method, raw, requestHeaders, out);
+    }
+
+    private static void scheduleNextSegmentPrefetch(Session session, int nextId) {
+        String nextUrl = session.resolveId(nextId);
+        if (nextUrl == null || !Cms.isHttp(nextUrl)) return;
+        String lower = nextUrl.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".m3u8") || lower.endsWith(".key") || lower.endsWith(".vtt")) return;
+        com.poixtig.kino.media.KinoHlsPrefetcher.prefetch(
+                session.id,
+                nextId,
+                nextUrl,
+                url -> {
+                    try (MediaDiskCache.UpstreamCall up =
+                            MediaDiskCache.openUpstreamCall(url, session.headers, null)) {
+                        if (up.response.code() >= 400 || up.response.body() == null) return null;
+                        String ct = up.response.header("Content-Type");
+                        String safeCt =
+                                ct != null && LocalProxy.safe(ct) ? ct : "video/mp2t";
+                        byte[] bytes = readAllBounded(up.response.body().byteStream(), 4 * 1024 * 1024);
+                        if (bytes.length == 0) return null;
+                        return new com.poixtig.kino.media.KinoHlsPrefetcher.CachedSegment(
+                                bytes, safeCt);
+                    } catch (Throwable ignored) {
+                        return null;
+                    }
+                });
     }
 
     private static boolean servePlaylist(

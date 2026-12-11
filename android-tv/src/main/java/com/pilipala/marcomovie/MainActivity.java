@@ -4552,6 +4552,7 @@ public final class MainActivity extends Activity {
         }
         ImmersivePoster.trimMemory(level);
         GlobalSearchScreen.trimMemory(level);
+        com.poixtig.kino.core.KinoMemoryGuardian.onTrimMemory(level);
     }
 
     @Override
@@ -4562,6 +4563,7 @@ public final class MainActivity extends Activity {
         ImageLoader.clearWallpaperCache();
         ImmersivePoster.trimMemory(TRIM_MEMORY_COMPLETE);
         GlobalSearchScreen.trimMemory(TRIM_MEMORY_COMPLETE);
+        com.poixtig.kino.core.KinoMemoryGuardian.onLowMemory();
     }
 
     volatile long lastUserInteractionUptimeMs;

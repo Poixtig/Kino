@@ -966,7 +966,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         if (a.isTvDevice()) {
             buildTvAppleStyleLayout(reuse, restored, searchAgain, restoredCandidatePage);
         } else {
-            buildLegacyLayout(reuse, restored, searchAgain, restoredCandidatePage);
+            buildTvLayout(reuse, restored, searchAgain, restoredCandidatePage);
         }
         if (reuse) resumePendingSources();
     }

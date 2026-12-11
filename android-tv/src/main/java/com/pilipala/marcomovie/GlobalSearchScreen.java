@@ -963,11 +963,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         if (restoredKeyboard != null) keyboard.restore(restoredKeyboard);
         else keyboard.set(restored);
 
-        if (a.isTvDevice()) {
-            buildTvAppleStyleLayout(reuse, restored, searchAgain, restoredCandidatePage);
-        } else {
-            buildTvLayout(reuse, restored, searchAgain, restoredCandidatePage);
-        }
+        buildTvAppleStyleLayout(reuse, restored, searchAgain, restoredCandidatePage);
         if (reuse) resumePendingSources();
     }
 

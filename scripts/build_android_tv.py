@@ -192,6 +192,7 @@ def main():
         '-o', BUILD / 'resources.apk',
         '--manifest', tv_manifest,
         '--rename-manifest-package', 'com.poixtig.kino',
+        '--custom-package', 'com.pilipala.marcomovie',
         '-I', android_jar,
         '-A', SRC / 'assets',
         '-A', catpaw_tv_assets,

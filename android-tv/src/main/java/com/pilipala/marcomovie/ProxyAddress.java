@@ -46,7 +46,8 @@ final class ProxyAddress {
             if (uri.getPort() != activePort) return false;
             String path = uri.getPath();
             if (path == null || path.isEmpty()) return false;
-            if (path.startsWith("/kcache/") && path.length() > "/kcache/".length()) {
+            if ((path.startsWith("/kcache/") && path.length() > "/kcache/".length())
+                    || (path.startsWith("/iso/") && path.length() > "/iso/".length())) {
                 return true;
             }
             if ("/hls".equals(path)) {

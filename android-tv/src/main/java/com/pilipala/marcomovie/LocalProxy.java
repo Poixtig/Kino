@@ -783,27 +783,36 @@ public final class LocalProxy implements Closeable {
         }
         if (isHlsRoute) {
             RouteHandler handler = hlsRouteHandler;
-            if (handler == null) {
-                simple(out, 404, "HLS proxy unavailable");
-                return false;
-            }
-            return handler.handle(path, method, queryParams, headers, out);
+            return com.poixtig.kino.media.KinoHttpRouter.dispatch(
+                    "HLS proxy",
+                    handler == null ? null : handler::handle,
+                    path,
+                    method,
+                    queryParams,
+                    headers,
+                    out);
         }
         if (isDiskCacheRoute) {
             RouteHandler handler = diskCacheRouteHandler;
-            if (handler == null) {
-                simple(out, 404, "Disk cache unavailable");
-                return false;
-            }
-            return handler.handle(path, method, queryParams, headers, out);
+            return com.poixtig.kino.media.KinoHttpRouter.dispatch(
+                    "Disk cache",
+                    handler == null ? null : handler::handle,
+                    path,
+                    method,
+                    queryParams,
+                    headers,
+                    out);
         }
         if (isIsoRoute) {
             RouteHandler handler = isoRouteHandler;
-            if (handler == null) {
-                simple(out, 404, "ISO proxy unavailable");
-                return false;
-            }
-            return handler.handle(path, method, queryParams, headers, out);
+            return com.poixtig.kino.media.KinoHttpRouter.dispatch(
+                    "ISO proxy",
+                    handler == null ? null : handler::handle,
+                    path,
+                    method,
+                    queryParams,
+                    headers,
+                    out);
         }
         if (isActionRoute
                 || (("danmaku".equalsIgnoreCase(params.get("do"))

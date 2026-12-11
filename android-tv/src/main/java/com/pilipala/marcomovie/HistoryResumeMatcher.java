@@ -50,28 +50,8 @@ final class HistoryResumeMatcher {
     }
 
     static boolean looksLikeMovieEpisode(String name) {
-        if (name == null) return true;
-        String lower = name.trim().toLowerCase(Locale.ROOT);
-        if (lower.isEmpty()) return true;
-        if (extractEpisodeNumber(lower) > 1) return false;
-        return lower.contains("正片")
-                || lower.contains("高清")
-                || lower.contains("超清")
-                || lower.contains("蓝光")
-                || lower.contains("原画")
-                || lower.contains("完整")
-                || lower.contains("抢先")
-                || lower.contains("中字")
-                || lower.contains("国语")
-                || lower.contains("粤语")
-                || lower.contains("1080")
-                || lower.contains("2160")
-                || lower.contains("4k")
-                || lower.contains("hd")
-                || lower.contains("bd")
-                || lower.contains("tc")
-                || lower.contains("ts")
-                || lower.contains("全集");
+        return com.poixtig.kino.core.KinoResumeMatcher.looksLikeMovieEpisode(
+                name, extractEpisodeNumber(name));
     }
 
     static EpisodeMatch matchEpisode(Cms.Video video, WatchHistory.Entry bookmark) {
@@ -164,66 +144,27 @@ final class HistoryResumeMatcher {
         String rawTarget = entry.title == null ? "" : entry.title.trim();
         String rawCand = candidate.title == null ? "" : candidate.title.trim();
         if (rawTarget.isEmpty() || rawCand.isEmpty()) return 0;
-
         Cms.Video ref = new Cms.Video();
         ref.title = rawTarget;
         int base = TvCuratedHome.scoreSourceMatch(ref, candidate);
-
-        String normTarget = normalizeTitle(rawTarget);
-        String normCand = normalizeTitle(rawCand);
-        if (!normTarget.isEmpty() && normTarget.equals(normCand)) {
-            base = Math.max(base, 95);
-        } else if (!normTarget.isEmpty()
-                && !normCand.isEmpty()
-                && (normCand.contains(normTarget) || normTarget.contains(normCand))) {
-            int diff = Math.abs(normCand.length() - normTarget.length());
-            if (diff <= 4) {
-                base = Math.max(base, 78);
-            }
-        }
-
-        int targetSeason = extractSeasonNumber(rawTarget);
-        int candSeason = extractSeasonNumber(rawCand);
-        if (targetSeason > 0 && candSeason > 0 && targetSeason != candSeason) {
-            base -= 55;
-        } else if ((targetSeason > 1 && candSeason <= 0) || (candSeason > 1 && targetSeason <= 0)) {
-            base -= 35;
-        }
-        return Math.max(0, base);
+        return com.poixtig.kino.core.KinoResumeMatcher.adjustTitleScore(
+                base,
+                rawTarget,
+                rawCand,
+                extractSeasonNumber(rawTarget),
+                extractSeasonNumber(rawCand));
     }
 
     static String normalizeTitle(String raw) {
-        if (raw == null) return "";
-        return TITLE_CLEAN_PATTERN.matcher(raw.trim().toLowerCase(Locale.ROOT)).replaceAll("");
+        return com.poixtig.kino.core.KinoResumeMatcher.normalizeTitle(raw);
     }
 
     static String cleanSearchTitle(String raw) {
-        if (raw == null) return "";
-        String cleaned =
-                raw.trim()
-                        .replaceAll(
-                                "[【\\[（(][^】\\]）)]*(?:4[kK]|2160[pP]|1080[pP]|720[pP]|HDR|DV|杜比|臻彩|高码|国粤|双语|全集|合集|更新|完结|夸克|阿里|百度|迅雷|115|UC)[^】\\]）)]*[】\\]）)]",
-                                " ")
-                        .replaceAll(
-                                "(?i)(?:\\b(?:2160|1080|720|480)p\\b|\\b(?:4k|8k|hdr10?|dv|h265|hevc)\\b|杜比视界|臻彩)",
-                                " ")
-                        .replaceAll("\\s+", " ")
-                        .trim();
-        return cleaned.isEmpty() ? raw.trim() : cleaned;
+        return com.poixtig.kino.core.KinoResumeMatcher.cleanSearchTitle(raw);
     }
 
     private static boolean looksLikeNetdiskLineName(String lineName) {
-        if (lineName == null) return false;
-        String lower = lineName.toLowerCase(Locale.ROOT);
-        return lower.contains("夸克")
-                || lower.contains("夸父")
-                || lower.contains("阿里")
-                || lower.contains("百度")
-                || lower.contains("摆渡")
-                || lower.contains("天翼")
-                || lower.contains("115")
-                || lower.contains("uc")
-                || lower.contains("网盘");
+        return com.poixtig.kino.core.KinoResumeMatcher.looksLikeNetdiskLineName(lineName);
     }
 
     private static int parsePositiveInt(String text) {

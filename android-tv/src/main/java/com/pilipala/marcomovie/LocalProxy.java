@@ -19,28 +19,9 @@ public final class LocalProxy implements Closeable {
     volatile Cms.Config config;
     final ServerSocket server;
     final String token = UUID.randomUUID().toString().replace("-", "");
-    final ThreadPoolExecutor requests = createRequestExecutor();
+    final com.poixtig.kino.media.KinoProxyScheduler scheduler =
+            new com.poixtig.kino.media.KinoProxyScheduler();
     final Map<Socket, RequestScope> activeRequests = new ConcurrentHashMap<>();
-
-    private static ThreadPoolExecutor createRequestExecutor() {
-        ThreadPoolExecutor pool =
-                new ThreadPoolExecutor(
-                        4,
-                        20,
-                        20,
-                        TimeUnit.SECONDS,
-                        new LinkedBlockingQueue<Runnable>(64),
-                        new ThreadFactory() {
-                            @Override
-                            public Thread newThread(Runnable r) {
-                                Thread t = new Thread(r, "local-proxy-req");
-                                t.setDaemon(true);
-                                return t;
-                            }
-                        });
-        pool.allowCoreThreadTimeOut(true);
-        return pool;
-    }
 
     interface ScriptResolver {
         Object[] resolve(Map<String, String> params) throws Exception;
@@ -143,33 +124,33 @@ public final class LocalProxy implements Closeable {
                                     Socket socket = server.accept();
                                     try {
                                         socket.setTcpNoDelay(true);
-                                        socket.setSendBufferSize(256 * 1024);
+                                        socket.setSendBufferSize(scheduler.recommendedSendBufferBytes());
                                     } catch (Throwable ignored) {
                                     }
                                     consecutiveAcceptErrors = 0;
                                     RequestScope scope = new RequestScope();
                                     activeRequests.put(socket, scope);
-                                    try {
-                                        if (closed) throw new RejectedExecutionException();
-                                        requests.execute(
-                                                () -> {
-                                                    try {
-                                                        scope.call(
-                                                                () -> {
-                                                                    serve(socket);
-                                                                    return null;
-                                                                });
-                                                    } catch (Exception ignored) {
-                                                    } finally {
-                                                        scope.cancel();
-                                                        activeRequests.remove(socket);
-                                                        try {
-                                                            socket.close();
-                                                        } catch (IOException ignored) {
-                                                        }
-                                                    }
-                                                });
-                                    } catch (RejectedExecutionException full) {
+                                    boolean accepted =
+                                            !closed
+                                                    && scheduler.tryDispatch(
+                                                            () -> {
+                                                                try {
+                                                                    scope.call(
+                                                                            () -> {
+                                                                                serve(socket);
+                                                                                return null;
+                                                                            });
+                                                                } catch (Exception ignored) {
+                                                                } finally {
+                                                                    scope.cancel();
+                                                                    activeRequests.remove(socket);
+                                                                    try {
+                                                                        socket.close();
+                                                                    } catch (IOException ignored) {
+                                                                    }
+                                                                }
+                                                            });
+                                    if (!accepted) {
                                         activeRequests.remove(socket);
                                         scope.cancel();
                                         socket.close();
@@ -189,7 +170,7 @@ public final class LocalProxy implements Closeable {
                                         break;
                                     }
                                     try {
-                                        Thread.sleep(Math.min(500L, 40L * consecutiveAcceptErrors));
+                                        Thread.sleep(com.poixtig.kino.media.KinoProxyScheduler.computeAcceptRetryDelayMs(consecutiveAcceptErrors));
                                     } catch (InterruptedException ie) {
                                         Thread.currentThread().interrupt();
                                         break;
@@ -1367,6 +1348,6 @@ public final class LocalProxy implements Closeable {
             } catch (IOException ignored) {
             }
         }
-        requests.shutdownNow();
+        scheduler.close();
     }
 }

@@ -22,7 +22,7 @@ import java.util.List;
 
 /**
  * Pure Android TV build: mobile shell navigation & pages stripped; shared Liquid Glass UI
- * components (glassBg, showDrawerPicker, bindCardTouchFeedback, IosSwitchView, SettingIconView)
+ * components (bindCardTouchFeedback, IosSwitchView, SettingIconView)
  * remain intact for TV Settings/Update screens.
  */
 final class MobileShell {

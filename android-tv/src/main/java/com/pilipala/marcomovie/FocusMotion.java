@@ -15,7 +15,7 @@ final class FocusMotion {
     private static Object tvZeroShadowOutline;
 
     static void applyZeroShadowOutline(View view) {
-        if (view == null || android.os.Build.VERSION.SDK_INT < 21) return;
+        if (view == null) return;
         try {
             if (tvZeroShadowOutline == null) {
                 tvZeroShadowOutline =
@@ -129,7 +129,7 @@ final class FocusMotion {
             float scale = reduced ? 1f : (1f + (scaleGain - 1f) * p);
             if (view.getScaleX() != scale) view.setScaleX(scale);
             if (view.getScaleY() != scale) view.setScaleY(scale);
-            if (android.os.Build.VERSION.SDK_INT >= 21 && a != null && a.isTvDevice()) {
+            if (a != null) {
                 float tz = (!reduced && scaleGain > 1.001f) ? p * a.dp(2) : 0f;
                 if (view.getTranslationZ() != tz) view.setTranslationZ(tz);
             }
@@ -446,7 +446,7 @@ final class FocusMotion {
                         ? (f < .5f ? state.idleText : activeResolved)
                         : lerpColor(state.idleText, activeResolved, f);
         float effectiveGain = resolveEffectiveGain(a, view, state);
-        if (android.os.Build.VERSION.SDK_INT >= 21 && a != null && a.isTvDevice()) {
+        if (a != null) {
             applyZeroShadowOutline(view);
             float tz = (!reduced && effectiveGain > 1.001f) ? f * a.dp(2) : 0f;
             if (view.getTranslationZ() != tz) view.setTranslationZ(tz);

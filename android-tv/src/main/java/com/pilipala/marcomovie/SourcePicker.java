@@ -459,7 +459,7 @@ final class SourcePicker {
         a.ui.postDelayed(
                 () -> {
                     if (a.isFinishing()
-                            || (Build.VERSION.SDK_INT >= 17 && a.isDestroyed())
+                            || a.isDestroyed()
                             || a.generation != homeGen
                             || a.config == null
                             || a.player != null
@@ -476,7 +476,7 @@ final class SourcePicker {
                             a.ui.postDelayed(
                                     () -> {
                                         if (a.isFinishing()
-                                                || (Build.VERSION.SDK_INT >= 17 && a.isDestroyed())
+                                                || a.isDestroyed()
                                                 || a.generation != homeGen
                                                 || a.config == null
                                                 || a.player != null

@@ -1,3 +1,9 @@
+## v0.0.52
+
+- **第五阶段第 2 批（设置页零绘制分配与焦点/导航路径精简）**：
+  - `MobileShell.SettingIconView` 复用 `RectF` 与 `Path` 缓存对象，消除设置页图标 `onDraw` 内的 40 处瞬时对象分配，提升设置页滚动与焦点切换流畅度。
+  - 清理 `FocusMotion`、`KinoMainNavigationController`、`SourcePicker`、`WebViewJsEngine` 中残留的 `minSdkVersion=23` 旧系统兼容判断与冗余 `isTvDevice()` 分支。
+
 ## v0.0.51
 
 - **第五阶段精简与渲染优化**：

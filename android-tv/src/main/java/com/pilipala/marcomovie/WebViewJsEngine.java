@@ -240,7 +240,7 @@ public final class WebViewJsEngine implements SourceEngine {
         public android.webkit.WebResourceResponse shouldInterceptRequest(
                 WebView view, android.webkit.WebResourceRequest request) {
             String reqUrl =
-                    Build.VERSION.SDK_INT >= 21 && request != null && request.getUrl() != null
+                    request != null && request.getUrl() != null
                             ? request.getUrl().toString()
                             : "";
             if (reqUrl.startsWith("https://localhost/__lib/")) {
@@ -447,7 +447,7 @@ public final class WebViewJsEngine implements SourceEngine {
         if (closed) throw new IOException("WebView JS 引擎已关闭");
         main.post(
                 () -> {
-                    if (!closed && webView != null && Build.VERSION.SDK_INT >= 19) {
+                    if (!closed && webView != null) {
                         webView.evaluateJavascript(js, null);
                     }
                 });

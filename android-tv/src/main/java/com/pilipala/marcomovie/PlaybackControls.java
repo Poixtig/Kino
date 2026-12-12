@@ -4216,7 +4216,7 @@ final class PlaybackControls {
     }
 
     static void showSubtitleAdjuster(
-            MainActivity a, SubtitleOverlay liveSub, Runnable onChanged) {
+            MainActivity a, SubtitleOverlayView liveSub, Runnable onChanged) {
         PlaybackDialogs.showSubtitleAdjuster(a, liveSub, onChanged);
     }
 

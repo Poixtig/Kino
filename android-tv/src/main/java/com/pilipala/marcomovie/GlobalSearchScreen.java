@@ -6241,6 +6241,14 @@ public final class GlobalSearchScreen implements AutoCloseable {
         TvSearchDiscoverySupport.showTvHistory(this);
     }
 
+    private void showTvHistory() {
+        TvSearchDiscoverySupport.showTvHistory(this);
+    }
+
+    private List<Cms.Video> collectTvHotRecommendations() {
+        return TvSearchDiscoverySupport.collectTvHotRecommendations(this);
+    }
+
     List<String> history() {
         List<String> out = new ArrayList<>();
         if (!current() || a.privateMode) return out;

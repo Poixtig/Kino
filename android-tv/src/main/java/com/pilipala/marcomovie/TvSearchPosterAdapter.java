@@ -12,6 +12,7 @@ import android.view.*;
 import android.widget.*;
 
 import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.*;
@@ -24,7 +25,7 @@ final class TvSearchPosterAdapter
         extends RecyclerView.Adapter<TvSearchPosterAdapter.CardHolder> {
     static final int VIEW_TYPE_POSTER = 0;
     static final int VIEW_TYPE_NETDISK_WIDE = 1;
-    private final List<TvSearchMatcher.Hit> items = new ArrayList<>();
+    final List<TvSearchMatcher.Hit> items = new ArrayList<>();
     private KinoTvSearchArtTheme artTheme;
     private KinoTvSearchArtTheme netdiskThumbTheme;
     private final GlobalSearchScreen host;

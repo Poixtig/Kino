@@ -330,6 +330,6 @@ final class NavCustomizeServer implements Closeable {
     @Override
     public void close() {
         closed = true;
-        KinoLanServerRuntime.closeQuietly(socket, requests);
+        KinoLanServerRuntime.closeQuietly(socket, workers);
     }
 }

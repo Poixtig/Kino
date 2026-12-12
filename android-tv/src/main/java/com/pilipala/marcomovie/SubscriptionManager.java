@@ -192,14 +192,6 @@ final class SubscriptionManager {
     }
 
     /** Permissive variant for UI helpers; returns empty list when input contains no valid URL. */
-    static List<ImportSpec> parseImportSpecs(String rawInput) {
-        try {
-            return parseImportSpecsStrict(rawInput);
-        } catch (IOException ignored) {
-            return Collections.emptyList();
-        }
-    }
-
     /**
      * Validates single- or multi-line address payloads received by {@link ConfigTransferServer}.
      * Rejects non-HTTP(S) schemes, control characters, malformed lines, or oversized inputs.

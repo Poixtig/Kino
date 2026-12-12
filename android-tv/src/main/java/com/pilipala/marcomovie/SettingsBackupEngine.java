@@ -3193,25 +3193,4 @@ final class SettingsBackupEngine {
         applyRestorablePrefsSnapshot(a.prefs, settings, a.ui != null, tx);
     }
 
-    static void restoreSettings(MainActivity a, org.json.JSONObject settings) {
-        try {
-            restoreSettingsPreferencesOnly(a, settings);
-        } catch (IOException e) {
-            AppLog.w("Settings", "restoreSettings failed", e);
-        }
-        if (a != null) {
-            a.invalidateWatchHistoryCache();
-            CatalogScreen.invalidateTvHistoryHost(a);
-            if (settings != null
-                    && settings.has(Prefs.WATCH_HISTORY)
-                    && !settings.isNull(Prefs.WATCH_HISTORY)
-                    && WatchHistory.validateBackupJson(settings.opt(Prefs.WATCH_HISTORY)) == null
-                    && a.ui != null) {
-                a.notice("备份中的观看历史格式错误，未能恢复观看历史。");
-            }
-            if (a.prefs != null) {
-                a.reduced = a.prefs.getBoolean(Prefs.REDUCED, false);
-            }
-        }
-    }
 }

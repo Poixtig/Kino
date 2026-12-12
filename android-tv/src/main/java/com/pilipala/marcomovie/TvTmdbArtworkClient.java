@@ -1360,13 +1360,6 @@ final class TvTmdbArtworkClient {
         return false;
     }
 
-    private static void markHostIpGood(String host, InetAddress ip) {
-        if (host == null || host.isEmpty() || ip == null) return;
-        String lower = host.toLowerCase(Locale.ROOT);
-        GOOD_HOST_IP.put(lower, ip);
-        BAD_HOST_IP_UNTIL.remove(badIpKey(lower, ip));
-    }
-
     static void markHostIpFailed(String host, InetAddress ip) {
         if (host == null || host.isEmpty() || ip == null) return;
         String lower = host.toLowerCase(Locale.ROOT);

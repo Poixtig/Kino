@@ -3334,17 +3334,6 @@ public final class Cms {
         }
     }
 
-    private static String joinStrings(String delimiter, List<String> parts) {
-        if (parts == null || parts.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < parts.size(); i++) {
-            if (i > 0) sb.append(delimiter);
-            String item = parts.get(i);
-            if (item != null) sb.append(item);
-        }
-        return sb.toString();
-    }
-
     private static Video videoXml(String block) {
         Video v = new Video();
         v.id = xmlTagValue(block, "id");

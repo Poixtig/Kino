@@ -152,16 +152,6 @@ final class UiCompat {
         }
     }
 
-    static void setWindowBarColors(Window window, Integer statusColor, Integer navColor) {
-        if (window != null && Build.VERSION.SDK_INT >= 21) {
-            try {
-                if (statusColor != null) window.setStatusBarColor(statusColor);
-                if (navColor != null) window.setNavigationBarColor(navColor);
-            } catch (Throwable ignored) {
-            }
-        }
-    }
-
     static void postOnAnimation(View view, Runnable action) {
         if (view == null || action == null) return;
         if (Build.VERSION.SDK_INT >= 16) {
@@ -194,15 +184,6 @@ final class UiCompat {
         }
     }
 
-    static void hideFromAccessibility(View view, boolean hideDescendants) {
-        if (view != null && Build.VERSION.SDK_INT >= 16) {
-            view.setImportantForAccessibility(
-                    hideDescendants && Build.VERSION.SDK_INT >= 19
-                            ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                            : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        }
-    }
-
     static <K, V> void trimCache(LruCache<K, V> cache, int maxSize) {
         if (cache == null) return;
         if (Build.VERSION.SDK_INT >= 17) {
@@ -212,88 +193,4 @@ final class UiCompat {
         }
     }
 
-    static void enableLegacyTls12() {
-        if (Build.VERSION.SDK_INT >= 21 || tlsInitialized) return;
-        synchronized (UiCompat.class) {
-            if (tlsInitialized) return;
-            tlsInitialized = true;
-            try {
-                SSLContext context = SSLContext.getInstance("TLS");
-                context.init(null, null, null);
-                final SSLSocketFactory delegate = context.getSocketFactory();
-                HttpsURLConnection.setDefaultSSLSocketFactory(
-                        new SSLSocketFactory() {
-                            @Override
-                            public String[] getDefaultCipherSuites() {
-                                return delegate.getDefaultCipherSuites();
-                            }
-
-                            @Override
-                            public String[] getSupportedCipherSuites() {
-                                return delegate.getSupportedCipherSuites();
-                            }
-
-                            @Override
-                            public Socket createSocket(
-                                    Socket s, String host, int port, boolean autoClose)
-                                    throws IOException {
-                                return enableTls(delegate.createSocket(s, host, port, autoClose));
-                            }
-
-                            @Override
-                            public Socket createSocket(String host, int port) throws IOException {
-                                return enableTls(delegate.createSocket(host, port));
-                            }
-
-                            @Override
-                            public Socket createSocket(
-                                    String host, int port, InetAddress localHost, int localPort)
-                                    throws IOException {
-                                return enableTls(
-                                        delegate.createSocket(host, port, localHost, localPort));
-                            }
-
-                            @Override
-                            public Socket createSocket(InetAddress host, int port)
-                                    throws IOException {
-                                return enableTls(delegate.createSocket(host, port));
-                            }
-
-                            @Override
-                            public Socket createSocket(
-                                    InetAddress address,
-                                    int port,
-                                    InetAddress localAddress,
-                                    int localPort)
-                                    throws IOException {
-                                return enableTls(
-                                        delegate.createSocket(
-                                                address, port, localAddress, localPort));
-                            }
-
-                            private Socket enableTls(Socket socket) {
-                                if (socket instanceof SSLSocket) {
-                                    SSLSocket ssl = (SSLSocket) socket;
-                                    String[] supported = ssl.getSupportedProtocols();
-                                    if (supported != null) {
-                                        List<String> enabled = new ArrayList<>();
-                                        for (String p : supported) {
-                                            if ("TLSv1.2".equals(p)
-                                                    || "TLSv1.1".equals(p)
-                                                    || "TLSv1".equals(p)) {
-                                                enabled.add(p);
-                                            }
-                                        }
-                                        if (!enabled.isEmpty()) {
-                                            ssl.setEnabledProtocols(enabled.toArray(new String[0]));
-                                        }
-                                    }
-                                }
-                                return socket;
-                            }
-                        });
-            } catch (Throwable ignored) {
-            }
-        }
-    }
 }

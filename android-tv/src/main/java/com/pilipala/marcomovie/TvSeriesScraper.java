@@ -415,27 +415,6 @@ final class TvSeriesScraper {
 
     private TvSeriesScraper() {}
 
-    static WorkForm detectWorkForm(String title) {
-        if (title == null || title.trim().isEmpty()) return WorkForm.REGULAR;
-        String lower = title.toLowerCase(Locale.ROOT);
-        if (lower.contains("动态漫画") || lower.contains("动态漫") || lower.contains("有声漫画")) {
-            return WorkForm.MOTION_COMIC;
-        }
-        if (lower.contains("有声书")
-                || lower.contains("有声小说")
-                || lower.contains("广播剧")
-                || lower.contains("评书")) {
-            return WorkForm.AUDIO_BOOK;
-        }
-        if (lower.contains("解说") || lower.contains("速看") || lower.contains("一口气看完")) {
-            return WorkForm.RECAP;
-        }
-        if (lower.contains("游戏实况") || lower.contains("通关攻略") || lower.contains("全剧情流程")) {
-            return WorkForm.GAME;
-        }
-        return WorkForm.REGULAR;
-    }
-
     static String normalizeSequelNumerals(String raw) {
         if (raw == null) return "";
         return raw.replace("Ⅳ", "4").replace("Ⅲ", "3").replace("Ⅱ", "2").replace("Ⅰ", "1");
@@ -1973,50 +1952,6 @@ final class TvSeriesScraper {
      * Scores a Dandanplay search candidate using cleaned title similarity, work-form consistency
      * (rejecting 动态漫画 / 有声书 mismatches), season agreement, and episode number agreement.
      */
-    static double scoreDanmuCandidate(
-            String rawQueryTitle,
-            int querySeason,
-            int queryEp,
-            String candAnimeTitle,
-            String candEpTitle) {
-        WorkForm queryForm = detectWorkForm(rawQueryTitle);
-        WorkForm candForm = detectWorkForm(candAnimeTitle);
-        double score = 0.50;
-        if (queryForm != candForm) {
-            score -= 0.35;
-        }
-
-        String qCore = normalizeCoreKey(rawQueryTitle);
-        String cCore = normalizeCoreKey(candAnimeTitle);
-        if (!qCore.isEmpty() && !cCore.isEmpty()) {
-            if (qCore.equals(cCore)) {
-                score += 0.32;
-            } else if (cCore.contains(qCore) || qCore.contains(cCore)) {
-                int lenDiff = Math.abs(cCore.length() - qCore.length());
-                score += Math.max(0.08, 0.24 - lenDiff * 0.02);
-            } else {
-                score -= 0.12;
-            }
-        }
-
-        int candSeason = extractSeasonNumber(candAnimeTitle);
-        if (querySeason > 0 && candSeason > 0) {
-            score += (querySeason == candSeason) ? 0.14 : -0.25;
-        } else if (querySeason > 1 && candSeason <= 0) {
-            score -= 0.10;
-        }
-
-        if (queryEp > 0 && candEpTitle != null && !candEpTitle.trim().isEmpty()) {
-            int candEp = extractEpisodeNumber(candEpTitle);
-            if (candEp == queryEp) {
-                score += 0.14;
-            } else if (candEp > 0) {
-                score -= 0.20;
-            }
-        }
-        return Math.max(0.05, Math.min(0.99, score));
-    }
-
     /**
      * Matches an episode from {@code fromLine} to {@code targetLine} using scraped {@code (season,
      * episodeNumber, partTag, variantTag, dateKey, specialLabel)} before falling back to episode
@@ -2340,17 +2275,6 @@ final class TvSeriesScraper {
     }
 
     /** Utility used by interactive search to deduplicate candidate queries. */
-    static List<String> buildSearchQueries(String rawTitle) {
-        Set<String> out = new LinkedHashSet<>();
-        String clean = cleanWorkTitle(rawTitle);
-        if (!clean.isEmpty()) out.add(clean);
-        String noSeason =
-                SEASON_ONLY_PATTERN.matcher(clean).replaceAll(" ").replaceAll("\\s+", " ").trim();
-        if (!noSeason.isEmpty()) out.add(noSeason);
-        if (rawTitle != null && !rawTitle.trim().isEmpty()) out.add(rawTitle.trim());
-        return new ArrayList<>(out);
-    }
-
     /**
      * Unified candidate scorer shared by local media scraping, manual Douban/Bangumi search
      * ranking, and score lookups to minimize wrong-season / partial-title mismatches.

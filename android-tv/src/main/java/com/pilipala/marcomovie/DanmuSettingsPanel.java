@@ -629,11 +629,6 @@ public final class DanmuSettingsPanel {
         return dialog;
     }
 
-    public static View createPanelView(
-            final Context context, final boolean isTv, final OnConfigChangedListener listener) {
-        return buildPanelView(context, isTv, "", listener, null, new View[1], 0);
-    }
-
     private static View buildPanelView(
             final Context context,
             final boolean isTv,

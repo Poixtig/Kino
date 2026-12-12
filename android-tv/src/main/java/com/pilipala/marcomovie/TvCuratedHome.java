@@ -514,27 +514,6 @@ final class TvCuratedHome {
                 });
     }
 
-    private static List<Cms.Video> mergeCollections(
-            String[] collections, String referer, boolean isMovie, int limit) {
-        List<Cms.Video> out = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        for (String col : collections) {
-            String url =
-                    "https://m.douban.com/rexxar/api/v2/subject_collection/"
-                            + col
-                            + "/items?start=0&count=24";
-            String body = httpGet(url, referer);
-            for (Cms.Video v : parseCollectionVideos(body, isMovie)) {
-                String key = normalizeTitleForMatch(v.title);
-                if (!key.isEmpty() && seen.add(key)) {
-                    out.add(v);
-                    if (out.size() >= limit) return out;
-                }
-            }
-        }
-        return out;
-    }
-
     static List<Cms.Video> parseCollectionVideos(String json, boolean isMovie) {
         return parseCollectionVideos(json, isMovie ? TAG_MOVIE : TAG_DRAMA);
     }

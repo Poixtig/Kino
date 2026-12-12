@@ -121,12 +121,6 @@ final class SubtitleOverlayView extends FrameLayout {
         invalidate();
     }
 
-    void setSubtitleWeight(int weight) {
-        this.currentWeight = Prefs.clampSubtitleWeight(weight);
-        applyStylePreset(this.currentStylePreset, this.currentWeight);
-        invalidate();
-    }
-
     void setHorizontalOffsetPercent(int offsetPercent) {
         this.currentOffsetX = Prefs.clampSubtitleOffsetX(offsetPercent);
         updateDelegateTranslationX(getWidth());

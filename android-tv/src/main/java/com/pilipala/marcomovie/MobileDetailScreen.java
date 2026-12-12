@@ -95,52 +95,6 @@ final class MobileDetailScreen {
         }
     }
 
-    static EpisodeDisplay parseEpisodeDisplay(String rawName, int epNumber) {
-        String s = rawName == null ? "" : rawName.trim();
-        int nl = s.indexOf('\n');
-        if (nl >= 0) {
-            s = s.substring(0, nl).trim();
-        }
-        s = s.replace('\r', ' ').replaceAll("\\s+", " ").trim();
-        String badge = null;
-        Matcher m = Pattern.compile("^\\[([^\\]]+)\\]\\s*(.*)$").matcher(s);
-        if (m.matches()) {
-            badge = m.group(1).trim();
-            s = m.group(2).trim();
-        }
-        s = s.replaceAll("(?i)\\.(mkv|mp4|ts|flv|avi|mov|m3u8)$", "").trim();
-        if (s.length() > 12 && s.length() % 2 == 1) {
-            int half = s.length() / 2;
-            if (s.charAt(half) == ' '
-                    && s.substring(0, half).equalsIgnoreCase(s.substring(half + 1))) {
-                s = s.substring(0, half).trim();
-            }
-        }
-        if (s.isEmpty() || s.matches("(?i)^[Ee]?0*\\d+$")) {
-            s = "E" + String.format(Locale.US, "%02d", epNumber);
-        }
-        return new EpisodeDisplay(s, badge);
-    }
-
-    static String formatPlayEpisodeLabel(String rawName, int epNumber) {
-        EpisodeDisplay disp = parseEpisodeDisplay(rawName, epNumber);
-        String clean = disp.cleanTitle == null ? "" : disp.cleanTitle.trim();
-        Matcher mEp = Pattern.compile("第\\s*([一二三四五六七八九十百零两\\d]+)\\s*([集话期篇])").matcher(clean);
-        if (mEp.find()) {
-            return "第 " + mEp.group(1) + " " + mEp.group(2);
-        }
-        if (clean.matches("(?i)^[Ee]\\d+$")) {
-            return "第 " + epNumber + " 集";
-        }
-        if (clean.length() > 10
-                || clean.contains(".")
-                || clean.matches(
-                        "(?i).*(1080|2160|720|4k|web|h264|h265|x264|x265|ddp|aac|hdr|dv|remux|bluray).*")) {
-            return "第 " + epNumber + " 集";
-        }
-        return clean.isEmpty() ? ("第 " + epNumber + " 集") : clean;
-    }
-
     /**
      * Full-screen portrait backdrop canvas that renders:
      * 1. Solid ambient color matching the poster's dominant mood

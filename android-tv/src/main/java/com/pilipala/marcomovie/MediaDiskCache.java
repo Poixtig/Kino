@@ -687,64 +687,6 @@ public final class MediaDiskCache {
         }
     }
 
-    byte[] getOrFetchBlock(Session session, File entryDir, Meta meta, long blockIndex)
-            throws IOException {
-        byte[] cached = readCachedBlock(entryDir, blockIndex, meta.contentLength);
-        if (cached != null && cached.length > 0) {
-            return cached;
-        }
-        long blockStart = blockIndex * (long) BLOCK_SIZE;
-        long blockEnd = Math.min(meta.contentLength - 1L, blockStart + BLOCK_SIZE - 1L);
-        if (blockStart > blockEnd) return new byte[0];
-
-        try (UpstreamCall up =
-                openUpstreamCall(
-                        session.url, session.headers, "bytes=" + blockStart + "-" + blockEnd)) {
-            int code = up.response.code();
-            if (code == 416) {
-                up.close();
-                return fetchBlockWithoutRange(session, blockStart, blockEnd);
-            }
-            if (code != 206 && code != 200) {
-                throw new IOException("Upstream block HTTP " + code);
-            }
-            ResponseBody body = up.response.body();
-            if (body == null) throw new IOException("Upstream empty body");
-            byte[] data;
-            if (code == 206) {
-                data = readExactUpTo(body.byteStream(), (int) (blockEnd - blockStart + 1L));
-            } else {
-                if (blockStart > 2L * 1024L * 1024L) {
-                    throw new IOException("Upstream ignored Range for offset " + blockStart);
-                }
-                data =
-                        readSliceFromFull(
-                                body.byteStream(), blockStart, (int) (blockEnd - blockStart + 1L));
-            }
-            if (maxBytes > 0 && data.length == blockEnd - blockStart + 1L) {
-                enqueueBlockWrite(entryDir, blockIndex, data);
-            }
-            return data;
-        }
-    }
-
-    private byte[] fetchBlockWithoutRange(Session session, long blockStart, long blockEnd)
-            throws IOException {
-        if (blockStart > 2L * 1024L * 1024L) {
-            throw new IOException("Upstream rejected Range for tail offset " + blockStart);
-        }
-        try (UpstreamCall retry = openUpstreamCall(session.url, session.headers, null)) {
-            int code = retry.response.code();
-            if (code < 200 || code >= 300) {
-                throw new IOException("Upstream fallback HTTP " + code);
-            }
-            ResponseBody body = retry.response.body();
-            if (body == null) throw new IOException("Upstream fallback empty body");
-            return readSliceFromFull(
-                    body.byteStream(), blockStart, (int) (blockEnd - blockStart + 1L));
-        }
-    }
-
     private static long initialRangeEnd(String method, String rangeHeader) {
         if (!"GET".equals(method)) return -1;
         long[] range =

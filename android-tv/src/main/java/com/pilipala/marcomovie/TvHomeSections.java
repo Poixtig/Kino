@@ -186,12 +186,4 @@ final class TvHomeSections {
         return fullRow ? FULL_ROW_CONTINUE_WATCHING_LIMIT : COMPACT_CONTINUE_WATCHING_LIMIT;
     }
 
-    static List<String> visibleSectionIds(Set<String> hidden) {
-        List<String> out = new ArrayList<>(ALL_SPECS.size());
-        for (int i = 0; i < ALL_SPECS.size(); i++) {
-            String id = ALL_SPECS.get(i).id;
-            if (hidden == null || !hidden.contains(id)) out.add(id);
-        }
-        return out;
-    }
 }

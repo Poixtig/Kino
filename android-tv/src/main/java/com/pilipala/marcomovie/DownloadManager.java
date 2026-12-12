@@ -393,12 +393,6 @@ final class DownloadManager {
         for (Task t : snapshot()) pause(t.id);
     }
 
-    void resumeAll() {
-        for (Task t : snapshot()) {
-            if (t.state == PAUSED || t.state == FAILED) resume(t.id);
-        }
-    }
-
     void delete(String id) {
         Task t;
         Run run;

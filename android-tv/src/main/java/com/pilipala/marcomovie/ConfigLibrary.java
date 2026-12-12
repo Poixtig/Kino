@@ -998,29 +998,6 @@ final class ConfigLibrary {
      * rolled back automatically on the next cold read via {@link
      * #recoverInterruptedRestoreIfNeeded(File)}.
      */
-    static void commitRestoreTransaction(
-            File configDir,
-            String newIndexJson,
-            String newMultiStateJson,
-            String newConfigRaw,
-            List<File> createdContentFiles)
-            throws Exception {
-        RestoreTransaction tx =
-                beginAndWriteRestoreTransaction(
-                        configDir,
-                        newIndexJson,
-                        newMultiStateJson,
-                        newConfigRaw,
-                        createdContentFiles);
-        try {
-            tx.finalizeCommit();
-        } catch (Throwable err) {
-            tx.rollback();
-            if (err instanceof Exception) throw (Exception) err;
-            throw new IOException("备份还原提交失败，已回滚原数据：" + err.getMessage(), err);
-        }
-    }
-
     /**
      * Checks for an incomplete restore transaction left behind by a crashed/killed prior process
      * and converges all targets to one consistent generation:

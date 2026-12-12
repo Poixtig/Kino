@@ -61,45 +61,6 @@ public final class PlayerHudPrefs {
         return RESTORE_PREVIOUS;
     }
 
-    public static String getDoubleTapCenter(Context context) {
-        SharedPreferences sp = open(context);
-        if (sp == null) return CENTER_PLAY_PAUSE;
-        return normalizeDoubleTapCenter(sp.getString(KEY_DOUBLE_TAP_CENTER, CENTER_PLAY_PAUSE));
-    }
-
-    public static void setDoubleTapCenter(Context context, String value) {
-        SharedPreferences sp = open(context);
-        if (sp == null) return;
-        sp.edit().putString(KEY_DOUBLE_TAP_CENTER, normalizeDoubleTapCenter(value)).apply();
-    }
-
-    public static String getDoubleTapSides(Context context) {
-        SharedPreferences sp = open(context);
-        if (sp == null) return SIDES_SEEK_10S;
-        return normalizeDoubleTapSides(sp.getString(KEY_DOUBLE_TAP_SIDES, SIDES_SEEK_10S));
-    }
-
-    public static void setDoubleTapSides(Context context, String value) {
-        SharedPreferences sp = open(context);
-        if (sp == null) return;
-        sp.edit().putString(KEY_DOUBLE_TAP_SIDES, normalizeDoubleTapSides(value)).apply();
-    }
-
-    public static String getLongPressRestoreMode(Context context) {
-        SharedPreferences sp = open(context);
-        if (sp == null) return RESTORE_PREVIOUS;
-        return normalizeLongPressRestoreMode(
-                sp.getString(KEY_LONG_PRESS_RESTORE_MODE, RESTORE_PREVIOUS));
-    }
-
-    public static void setLongPressRestoreMode(Context context, String value) {
-        SharedPreferences sp = open(context);
-        if (sp == null) return;
-        sp.edit()
-                .putString(KEY_LONG_PRESS_RESTORE_MODE, normalizeLongPressRestoreMode(value))
-                .apply();
-    }
-
     public static boolean isStartSpecHudEnabled(Context context) {
         SharedPreferences sp = open(context);
         return sp == null || sp.getBoolean(KEY_START_SPEC_HUD, true);
@@ -131,21 +92,6 @@ public final class PlayerHudPrefs {
         SharedPreferences sp = open(context);
         if (sp == null) return;
         sp.edit().putBoolean(KEY_SKIP_COUNTDOWN, enabled).apply();
-    }
-
-    public static String doubleTapSidesLabel(String mode) {
-        String normalized = normalizeDoubleTapSides(mode);
-        if (SIDES_SEEK_5S.equals(normalized)) return "左右快退/快进 5 秒";
-        if (SIDES_SEEK_15S.equals(normalized)) return "左右快退/快进 15 秒";
-        if (SIDES_PLAY_PAUSE.equals(normalized)) return "全屏双击播放 / 暂停";
-        return "左右快退/快进 10 秒";
-    }
-
-    public static String doubleTapCenterLabel(String mode) {
-        String normalized = normalizeDoubleTapCenter(mode);
-        if (CENTER_FULLSCREEN.equals(normalized)) return "切换横竖屏全屏";
-        if (CENTER_NONE.equals(normalized)) return "关闭双击";
-        return "播放 / 暂停";
     }
 
     public static String longPressRestoreLabel(String mode) {

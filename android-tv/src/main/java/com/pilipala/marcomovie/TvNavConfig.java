@@ -355,10 +355,4 @@ final class TvNavConfig {
         return sb.toString();
     }
 
-    static List<String> keysOf(List<Module> modules) {
-        if (modules == null) return Collections.emptyList();
-        List<String> out = new ArrayList<>(modules.size());
-        for (Module m : modules) out.add(m.key);
-        return out;
-    }
 }

@@ -1054,7 +1054,7 @@ public final class LocalProxy implements Closeable {
             }
         }
         boolean keepAlive =
-                !closed && !clientWantsClose && !chainChunks && requests.getActiveCount() < 28;
+                !closed && !clientWantsClose && !chainChunks && scheduler.activeCount() < 28;
 
         try (InputStream payload = body) {
             StringBuilder head =

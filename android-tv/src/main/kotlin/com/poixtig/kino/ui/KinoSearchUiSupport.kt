@@ -58,6 +58,318 @@ class KinoTvLeftKeyboardMetrics(
             cmdBtnHDp +
             leftPadVDp
     }
+
+    companion object {
+        /**
+         * Responsive column count for TV search poster wall (wider screens 4–6 cols, 720p/1.3x
+         * fewer cols).
+         */
+        @JvmStatic
+        fun computeTvSearchColumns(rightWidthDp: Float, fontScale: Float): Int {
+            val scaleFactor = if (fontScale > 1.15f) 1.22f else 1f
+            val effective = rightWidthDp / scaleFactor
+            return when {
+                effective >= 860f -> 6
+                effective >= 708f -> 5
+                effective >= 520f -> 4
+                effective >= 360f -> 3
+                else -> 2
+            }
+        }
+
+        /**
+         * Adaptive layout metrics for the TV search left keyboard dock. Keeps the reserved
+         * suggestion + pinyin zone height invariant across empty / composing / suggestion states so
+         * the keyboard below has strictly 0px vertical jitter, while gracefully scaling down for
+         * compact viewports (720p, 120% TV scale, and 1.3x fontScale).
+         */
+        @JvmStatic
+        fun compute(
+            windowWidthDp: Float,
+            windowHeightDp: Float,
+            fontScale: Float,
+            splitHeightDp: Int,
+        ): KinoTvLeftKeyboardMetrics {
+            val safeWinW = max(640f, windowWidthDp)
+            val safeWinH = max(360f, windowHeightDp)
+            val safeFont = max(0.85f, fontScale)
+            val outerHPadDp = if (safeWinW < 780f) 18 else 26
+            val contentWidthDp = max(600f, safeWinW - outerHPadDp * 2f)
+            val leftWidthDp = max(268, min(314, (contentWidthDp * 0.34f).roundToInt()))
+            val splitGapDp = if (safeWinW < 780f) 14 else 22
+
+            val leftPadHDp = if (safeWinW < 780f) 10 else 12
+            var leftPadVDp = 8
+            var inputRowHDp = 40
+            var inputGapDp = 8
+            var suggestSlotHDp = 36
+            var reservedInnerGapDp = 6
+            var pinyinSlotHDp = 32
+            var reservedZoneGapDp = 10
+            var kbdModeRowHDp = 30
+            var kbdModeGapDp = 8
+            val keyRows = 5
+            var keyHeightDp = 34
+            val keyMarginHDp = 3
+            var keyMarginVDp = 3
+            var cmdTopGapDp = 10
+            var cmdBtnHDp = 36
+            val cmdGapHDp = 6
+
+            val defaultSplit =
+                max(
+                    300,
+                    (safeWinH - (if (safeFont > 1.15f || safeWinH < 470f) 50f else 58f)).roundToInt(),
+                )
+            val budgetDp = if (splitHeightDp > 0) max(300, splitHeightDp) else defaultSplit
+
+            var total =
+                leftPadVDp * 2 +
+                    inputRowHDp +
+                    inputGapDp +
+                    suggestSlotHDp +
+                    reservedInnerGapDp +
+                    pinyinSlotHDp +
+                    reservedZoneGapDp +
+                    kbdModeRowHDp +
+                    kbdModeGapDp +
+                    keyRows * (keyHeightDp + keyMarginVDp * 2) +
+                    cmdTopGapDp +
+                    cmdBtnHDp
+
+            // Tier 1 (476 -> 450dp): soft spacing trim; preserves full 74dp reserved zone, 33dp
+            // keys, 6dp key gaps, and 36dp command row.
+            while (total > budgetDp) {
+                var shrunk = false
+                if (reservedZoneGapDp > 6 && total > budgetDp) {
+                    reservedZoneGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (cmdTopGapDp > 6 && total > budgetDp) {
+                    cmdTopGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (inputGapDp > 5 && total > budgetDp) {
+                    inputGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (kbdModeGapDp > 5 && total > budgetDp) {
+                    kbdModeGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (leftPadVDp > 6 && total - 1 >= budgetDp) {
+                    leftPadVDp--
+                    total -= 2
+                    shrunk = true
+                }
+                if (!shrunk) break
+            }
+            if (total > budgetDp && leftPadVDp > 6) {
+                leftPadVDp--
+                total -= 2
+            }
+            if (total > budgetDp && keyHeightDp > 33) {
+                keyHeightDp--
+                total -= keyRows
+            }
+
+            // Tier 2 (450 -> 416dp): proportional row height trim for 720p viewports while
+            // retaining 6dp vertical/horizontal key gaps.
+            while (total > budgetDp) {
+                var shrunk = false
+                if (inputRowHDp > 36 && total > budgetDp) {
+                    inputRowHDp--
+                    total--
+                    shrunk = true
+                }
+                if (suggestSlotHDp > 32 && total > budgetDp) {
+                    suggestSlotHDp--
+                    total--
+                    shrunk = true
+                }
+                if (pinyinSlotHDp > 28 && total > budgetDp) {
+                    pinyinSlotHDp--
+                    total--
+                    shrunk = true
+                }
+                if (reservedInnerGapDp > 4 && total > budgetDp) {
+                    reservedInnerGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (kbdModeRowHDp > 28 && total > budgetDp) {
+                    kbdModeRowHDp--
+                    total--
+                    shrunk = true
+                }
+                if (cmdBtnHDp > 32 && total > budgetDp) {
+                    cmdBtnHDp--
+                    total--
+                    shrunk = true
+                }
+                if (keyHeightDp > 31 && total > budgetDp) {
+                    keyHeightDp--
+                    total -= keyRows
+                    shrunk = true
+                }
+                if (!shrunk) break
+            }
+
+            // Tier 3 (416 -> 378dp): compact 120% TV UI scale (800x450dp) trim.
+            if (total > budgetDp && keyMarginVDp > 2) {
+                keyMarginVDp--
+                total -= keyRows * 2
+            }
+            while (total > budgetDp) {
+                var shrunk = false
+                if (reservedZoneGapDp > 4 && total > budgetDp) {
+                    reservedZoneGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (cmdTopGapDp > 4 && total > budgetDp) {
+                    cmdTopGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (inputGapDp > 4 && total > budgetDp) {
+                    inputGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (kbdModeGapDp > 4 && total > budgetDp) {
+                    kbdModeGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (suggestSlotHDp > 29 && total > budgetDp) {
+                    suggestSlotHDp--
+                    total--
+                    shrunk = true
+                }
+                if (pinyinSlotHDp > 26 && total > budgetDp) {
+                    pinyinSlotHDp--
+                    total--
+                    shrunk = true
+                }
+                if (kbdModeRowHDp > 27 && total > budgetDp) {
+                    kbdModeRowHDp--
+                    total--
+                    shrunk = true
+                }
+                if (keyHeightDp > 28 && total > budgetDp) {
+                    keyHeightDp--
+                    total -= keyRows
+                    shrunk = true
+                }
+                if (!shrunk) break
+            }
+
+            // Tier 4 (378 -> 300dp): safety floor for ultra-short windows so cmdRow never clips.
+            while (total > budgetDp) {
+                var shrunk = false
+                if (leftPadVDp > 4 && total > budgetDp) {
+                    leftPadVDp--
+                    total -= 2
+                    shrunk = true
+                }
+                if (inputRowHDp > 32 && total > budgetDp) {
+                    inputRowHDp--
+                    total--
+                    shrunk = true
+                }
+                if (suggestSlotHDp > 26 && total > budgetDp) {
+                    suggestSlotHDp--
+                    total--
+                    shrunk = true
+                }
+                if (pinyinSlotHDp > 24 && total > budgetDp) {
+                    pinyinSlotHDp--
+                    total--
+                    shrunk = true
+                }
+                if (reservedInnerGapDp > 2 && total > budgetDp) {
+                    reservedInnerGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (reservedZoneGapDp > 2 && total > budgetDp) {
+                    reservedZoneGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (cmdTopGapDp > 2 && total > budgetDp) {
+                    cmdTopGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (inputGapDp > 2 && total > budgetDp) {
+                    inputGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (kbdModeGapDp > 2 && total > budgetDp) {
+                    kbdModeGapDp--
+                    total--
+                    shrunk = true
+                }
+                if (kbdModeRowHDp > 24 && total > budgetDp) {
+                    kbdModeRowHDp--
+                    total--
+                    shrunk = true
+                }
+                if (cmdBtnHDp > 28 && total > budgetDp) {
+                    cmdBtnHDp--
+                    total--
+                    shrunk = true
+                }
+                if (keyHeightDp > 24 && total > budgetDp) {
+                    keyHeightDp--
+                    total -= keyRows
+                    shrunk = true
+                }
+                if (keyMarginVDp > 1 && total > budgetDp) {
+                    keyMarginVDp--
+                    total -= keyRows * 2
+                    shrunk = true
+                }
+                if (keyHeightDp > 20 && total > budgetDp) {
+                    keyHeightDp--
+                    total -= keyRows
+                    shrunk = true
+                }
+                if (!shrunk) break
+            }
+
+            return KinoTvLeftKeyboardMetrics(
+                outerHPadDp,
+                contentWidthDp,
+                leftWidthDp,
+                splitGapDp,
+                leftPadHDp,
+                leftPadVDp,
+                inputRowHDp,
+                inputGapDp,
+                suggestSlotHDp,
+                reservedInnerGapDp,
+                pinyinSlotHDp,
+                reservedZoneGapDp,
+                kbdModeRowHDp,
+                kbdModeGapDp,
+                keyRows,
+                keyHeightDp,
+                keyMarginHDp,
+                keyMarginVDp,
+                cmdTopGapDp,
+                cmdBtnHDp,
+                cmdGapHDp,
+            )
+        }
+    }
 }
 
 class KinoTvSearchArtTheme(

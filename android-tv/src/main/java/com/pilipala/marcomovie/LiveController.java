@@ -348,45 +348,35 @@ final class LiveController {
             List<LiveCatalog.Source> all = rawSourcesFor(a);
             if (all.isEmpty()) throw new IOException("没有已启用的直播源");
             int concurrency = Math.min(all.size(), 6);
-            java.util.concurrent.ExecutorService pool =
-                    java.util.concurrent.Executors.newFixedThreadPool(
-                            concurrency,
-                            task -> {
-                                Thread worker = new Thread(task, "live-merge-worker");
-                                worker.setDaemon(true);
-                                return worker;
-                            });
-            List<java.util.concurrent.Callable<LiveCatalog.Catalog>> tasks = new ArrayList<>();
-            for (LiveCatalog.Source item : all)
-                tasks.add(
-                        () -> {
-                            LiveCatalog.Source bounded = item.copy();
-                            bounded.timeoutMs = Math.min(bounded.timeoutMs, 8000);
-                            return loadSingleCatalog(a, bounded);
-                        });
+            long budget = ((all.size() + concurrency - 1L) / concurrency) * 8500L;
+            com.poixtig.kino.media.KinoLiveChannelRace.BatchResult<
+                            LiveCatalog.Source, LiveCatalog.Catalog>
+                    batch =
+                            com.poixtig.kino.media.KinoLiveChannelRace.fetchAllBounded(
+                                    all,
+                                    concurrency,
+                                    budget,
+                                    item -> {
+                                        LiveCatalog.Source bounded = item.copy();
+                                        bounded.timeoutMs = Math.min(bounded.timeoutMs, 8000);
+                                        return loadSingleCatalog(a, bounded);
+                                    });
             List<LiveQualityPolicy.NamedCatalog> loaded = new ArrayList<>();
-            Exception firstFailure = null;
-            try {
-                long budget = ((all.size() + concurrency - 1L) / concurrency) * 8500L;
-                List<java.util.concurrent.Future<LiveCatalog.Catalog>> completed =
-                        pool.invokeAll(tasks, budget, java.util.concurrent.TimeUnit.MILLISECONDS);
-                for (int i = 0; i < completed.size(); i++) {
-                    if (completed.get(i).isCancelled()) continue;
-                    try {
-                        LiveCatalog.Catalog cat = completed.get(i).get();
-                        LiveCatalog.Source feed = all.get(i);
-                        if (cat != null && cat.channelCount() > 0)
-                            loaded.add(
-                                    new LiveQualityPolicy.NamedCatalog(
-                                            feed.owner + " · " + feed.name, cat));
-                    } catch (java.util.concurrent.ExecutionException failure) {
-                        if (firstFailure == null)
-                            firstFailure = new IOException("读取直播源失败", failure.getCause());
-                    }
+            for (com.poixtig.kino.media.KinoLiveChannelRace.LoadedItem<
+                            LiveCatalog.Source, LiveCatalog.Catalog>
+                    entry : batch.getSucceeded()) {
+                LiveCatalog.Catalog cat = entry.getResult();
+                LiveCatalog.Source feed = entry.getSource();
+                if (cat != null && cat.channelCount() > 0) {
+                    loaded.add(
+                            new LiveQualityPolicy.NamedCatalog(
+                                    feed.owner + " · " + feed.name, cat));
                 }
-            } finally {
-                pool.shutdownNow();
             }
+            Exception firstFailure =
+                    batch.getFirstFailure() != null
+                            ? new IOException("读取直播源失败", batch.getFirstFailure())
+                            : null;
             if (loaded.isEmpty()) {
                 if (firstFailure != null) throw firstFailure;
                 throw new IOException("未能从任何直播源读取到有效频道");
@@ -440,10 +430,10 @@ final class LiveController {
         final String epgUrl = LiveEpgService.firstEpgUrl(session.catalog, userEpg);
         if (epgUrl.isEmpty()) return;
         final int ticket = a.generation;
-        a.submitPage(
+        com.poixtig.kino.media.KinoEpgRuntime.launchEpgLoad(
                 () -> {
                     LiveEpgService.Guide guide = enrichCatalogWithEpg(a, session.catalog);
-                    if (guide == null || guide.isEmpty()) return;
+                    if (guide == null || guide.isEmpty()) return null;
                     synchronized (CATALOG_CACHE) {
                         if (session.source != null) {
                             String cacheKey = catalogCacheKey(a, session.source);
@@ -455,12 +445,12 @@ final class LiveController {
                             }
                         }
                     }
-                    a.ui.post(
-                            () -> {
-                                if (a.isFinishing() || a.generation != ticket) return;
-                                session.epgGuide = guide;
-                                if (onLoaded != null) onLoaded.run();
-                            });
+                    return guide;
+                },
+                guide -> {
+                    if (a.isFinishing() || a.generation != ticket) return;
+                    session.epgGuide = guide;
+                    if (onLoaded != null) onLoaded.run();
                 });
     }
 

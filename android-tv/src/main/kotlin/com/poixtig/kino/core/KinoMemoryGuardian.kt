@@ -1,6 +1,7 @@
 package com.poixtig.kino.core
 
 import android.content.ComponentCallbacks2
+import com.poixtig.kino.media.KinoEpgRuntime
 import com.poixtig.kino.media.KinoHlsPrefetcher
 import com.poixtig.kino.media.KinoStallRecoveryPolicy
 
@@ -24,6 +25,7 @@ object KinoMemoryGuardian {
             KinoCmsHttpClient.clearCaches()
             KinoSiteHealthTracker.clear()
             KinoPosterPipeline.cancelAll()
+            KinoEpgRuntime.clearCaches()
         }
     }
 
@@ -39,6 +41,7 @@ object KinoMemoryGuardian {
         KinoCmsHttpClient.clearCaches()
         KinoSiteHealthTracker.clear()
         KinoStallRecoveryPolicy.clearAll()
+        KinoEpgRuntime.clearCaches()
     }
 
     @JvmStatic

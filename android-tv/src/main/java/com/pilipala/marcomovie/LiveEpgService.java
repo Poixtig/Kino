@@ -44,6 +44,16 @@ public final class LiveEpgService {
 
     private static final Map<String, CachedGuide> CACHE = new LinkedHashMap<>();
 
+    static {
+        com.poixtig.kino.media.KinoEpgRuntime.registerClearCacheHook(LiveEpgService::clearCache);
+    }
+
+    public static void clearCache() {
+        synchronized (CACHE) {
+            CACHE.clear();
+        }
+    }
+
     private static final Pattern XMLTV_TIME =
             Pattern.compile(
                     "^(\\d{4})(\\d{2})(\\d{2})(\\d{2})(\\d{2})(\\d{2})?(?:\\s*([+-])(\\d{2})(\\d{2}))?");

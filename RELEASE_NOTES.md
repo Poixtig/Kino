@@ -1,3 +1,7 @@
+## v0.0.54 (versionCode 63)
+- Switched Android TV DEX compilation from D8 to R8 bytecode shrinking (`-dontobfuscate`) with `aapt2 --proguard`, AAR consumer rules, and dedicated `android-tv/proguard-rules.pro`.
+- Preserved all JNI bridges (MPV, QuickJS, jlibtorrent, FFmpeg, native Python), internal reflection targets, Media3/AndroidX/Coroutines contracts, and external Spider DEX host APIs while pruning unreachable library bytecode.
+
 ## v0.0.53 (versionCode 62)
 - Removed bundled Node.js / CatPaw native runtime (`libnode.so` and `assets/catpaw/`) from the Android TV package while retaining native Python 3.11 spider support, QuickJS, and libtorrent magnet playback.
 - Removed redundant ExoPlayer software video decoders (`libgav1JNI.so`, `libvpxV2JNI.so`) and corresponding `Libgav1VideoRenderer` registration, relying on hardware MediaCodec decoding with MPV/FFmpeg fallback.

@@ -68,6 +68,7 @@ def main():
     java_resources = {}
     resource_dirs = []
     packages = []
+    dep_proguard_files = []
 
     items = json.loads((MODULE / 'dependencies.json').read_text(encoding='utf-8'))
     for filename in ('media-dependencies.json', 'torrent-dependencies.json', 'decoder-dependencies.json'):
@@ -129,6 +130,10 @@ def main():
                             raise RuntimeError('Invalid AAR resource path')
                         target.parent.mkdir(parents=True, exist_ok=True)
                         target.write_bytes(z.read(name))
+                if 'proguard.txt' in z.namelist():
+                    pg = unpack / 'proguard.txt'
+                    pg.write_bytes(z.read('proguard.txt'))
+                    dep_proguard_files.append(pg)
                 if (unpack / 'res').exists():
                     resource_dirs.append(unpack / 'res')
         else:
@@ -253,6 +258,7 @@ def main():
         '-A', python_tv_assets,
         *ui_spec_asset_args,
         '--java', generated,
+        '--proguard', BUILD / 'aapt-proguard.pro',
         '--auto-add-overlay',
         *extra,
         *overlays,
@@ -311,11 +317,18 @@ def main():
         for p in (BUILD / 'classes').rglob('*.class'):
             z.write(p, p.relative_to(BUILD / 'classes').as_posix())
 
+    pg_confs = [BUILD / 'aapt-proguard.pro', MODULE / 'proguard-rules.pro', *dep_proguard_files]
+    pg_args = []
+    for cfg in pg_confs:
+        if cfg.is_file():
+            pg_args += ['--pg-conf', cfg]
     run(
         exe(JDK / 'bin', 'java'),
-        '-cp', SDK / 'lib/d8.jar', 'com.android.tools.r8.D8',
+        '-Xmx2g',
+        '-cp', SDK / 'lib/d8.jar', 'com.android.tools.r8.R8',
         '--release', '--min-api', '23',
         '--lib', android_jar,
+        *pg_args,
         '--output', BUILD / 'dex',
         BUILD / 'classes.jar', *dependencies,
     )

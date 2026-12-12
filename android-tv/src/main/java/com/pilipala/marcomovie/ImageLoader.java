@@ -494,7 +494,7 @@ final class ImageLoader {
             Canvas c = new Canvas(scaled);
             Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
             c.drawBitmap(decoded, null, new RectF(0f, 0f, outW, outH), p);
-            decoded.recycle();
+            com.poixtig.kino.core.KinoBitmapPool.recycleOrPool(decoded);
             return scaled;
         } catch (Throwable ignored) {
             return decoded;
@@ -608,15 +608,15 @@ final class ImageLoader {
                                     options.inJustDecodeBounds = false;
                                     RequestScope.current().check();
                                     Bitmap bitmap =
-                                            BitmapFactory.decodeByteArray(
-                                                    bytes, 0, bytes.length, options);
+                                            com.poixtig.kino.core.KinoBitmapPool.decodeReusable(
+                                                    bytes, options);
                                     bitmap =
                                             downscaleTvCardPosterIfOversized(
                                                     a, bitmap, width, height);
                                     if (bitmap != null) {
                                         if (a.generation != expectedGen
                                                 || Thread.currentThread().isInterrupted()) {
-                                            bitmap.recycle();
+                                            com.poixtig.kino.core.KinoBitmapPool.recycleOrPool(bitmap);
                                             return;
                                         }
                                         putCachedBitmap(a, normalized, key, bitmap);
@@ -785,14 +785,14 @@ final class ImageLoader {
                                 options.inJustDecodeBounds = false;
                                 RequestScope.current().check();
                                 Bitmap decoded =
-                                        BitmapFactory.decodeByteArray(
-                                                bytes, 0, bytes.length, options);
+                                        com.poixtig.kino.core.KinoBitmapPool.decodeReusable(
+                                                bytes, options);
                                 final Bitmap bitmap =
                                         downscaleTvCardPosterIfOversized(a, decoded, width, height);
                                 if (bitmap == null) return;
                                 if (Thread.currentThread().isInterrupted()
                                         || !hasActiveWaiters(key, owned, a.generation)) {
-                                    bitmap.recycle();
+                                    com.poixtig.kino.core.KinoBitmapPool.recycleOrPool(bitmap);
                                     return;
                                 }
                                 putCachedBitmap(a, normalized, key, bitmap);
@@ -1093,8 +1093,8 @@ final class ImageLoader {
                                 options.inJustDecodeBounds = false;
                                 RequestScope.current().check();
                                 Bitmap decoded =
-                                        BitmapFactory.decodeByteArray(
-                                                bytes, 0, bytes.length, options);
+                                        com.poixtig.kino.core.KinoBitmapPool.decodeReusable(
+                                                bytes, options);
                                 if (decoded == null) return;
                                 if (!normalized.contains("tv_clearlogo_v3_")
                                         && !normalized.contains("tv_clearlogo_v4_")) {
@@ -1102,14 +1102,14 @@ final class ImageLoader {
                                             TvClearLogoResolver.trimTransparentMarginsIfNeeded(
                                                     decoded);
                                     if (trimmed != null && trimmed != decoded) {
-                                        decoded.recycle();
+                                        com.poixtig.kino.core.KinoBitmapPool.recycleOrPool(decoded);
                                         decoded = trimmed;
                                     }
                                 }
                                 final Bitmap bitmap = decoded;
                                 if (Thread.currentThread().isInterrupted()
                                         || !hasActiveWaiters(key, owned, a.generation)) {
-                                    bitmap.recycle();
+                                    com.poixtig.kino.core.KinoBitmapPool.recycleOrPool(bitmap);
                                     return;
                                 }
                                 // Pre-compute dark-ink status off the main thread so ClearLogoView
@@ -1320,8 +1320,8 @@ final class ImageLoader {
                                 options.inJustDecodeBounds = false;
                                 RequestScope.current().check();
                                 Bitmap decoded =
-                                        BitmapFactory.decodeByteArray(
-                                                bytes, 0, bytes.length, options);
+                                        com.poixtig.kino.core.KinoBitmapPool.decodeReusable(
+                                                bytes, options);
                                 final Bitmap bitmap =
                                         !detail
                                                 ? downscaleTvCardPosterIfOversized(
@@ -1331,7 +1331,7 @@ final class ImageLoader {
                                     if (ticket != a.generation
                                             || Thread.currentThread().isInterrupted()
                                             || !hasActiveWaiters(key, owned, a.generation)) {
-                                        bitmap.recycle();
+                                        com.poixtig.kino.core.KinoBitmapPool.recycleOrPool(bitmap);
                                         return;
                                     }
                                     putCachedBitmap(a, address, key, bitmap);

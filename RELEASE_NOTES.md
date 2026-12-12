@@ -1,3 +1,7 @@
+## v0.0.57 (versionCode 66)
+- Added `KinoBitmapPool` (`com.poixtig.kino.core`), a thread-safe bounded `inBitmap` reuse pool (8 MiB cap), and integrated it across `ImageLoader` decode paths so pre-downscale buffers and cancelled/stale decodes are reused instead of triggering native heap churn.
+- Removed frontend UI entries for previously dropped native runtimes: removed `"CatPaw 本机配置"` from `AccountPanel`, removed `"CatPaw 配置"` from `SourcePicker`, and removed software AV1/VP9 decoder checks and labels from `DecoderSupport`.
+
 ## v0.0.56 (versionCode 65)
 - Added `KinoExecutors` (`com.poixtig.kino.core`) providing shared bounded IO/cleanup pools and bounded thread-pool factories with idle core-thread timeout to reclaim native thread stacks.
 - Replaced all 3 unbounded `Executors.newCachedThreadPool()` instances in `Spider` (DoH resolver, DoH HTTP dispatcher, shared spider HTTP dispatcher) with bounded pools (`8` / `16` / `32` max threads).

@@ -1432,7 +1432,7 @@ final class HomeScreen {
 
     private static void commitLoadingSite(MainActivity a, String siteKey) {
         if (a == null || a.prefs == null) return;
-        a.prefs.edit().putString(Prefs.LOADING_SITE, siteKey == null ? "" : siteKey).commit();
+        a.prefs.edit().putString(Prefs.LOADING_SITE, siteKey == null ? "" : siteKey).apply();
     }
 
     void loadHome() {

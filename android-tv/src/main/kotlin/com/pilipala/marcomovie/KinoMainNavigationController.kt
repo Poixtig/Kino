@@ -656,7 +656,7 @@ object KinoMainNavigationController {
                 editor.putString(Prefs.PREFERRED_SITE, "")
             }
         }
-        editor.commit()
+        editor.apply()
     }
 
     @JvmStatic

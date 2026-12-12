@@ -871,10 +871,9 @@ public final class SystemPlayer extends MoviePlayer {
                     if (!prepared) throw new IllegalStateException("请等待视频开始播放");
                     return null;
                 });
-        Thread load =
-                new Thread(
-                        () -> {
-                            File file = null;
+        com.poixtig.kino.core.KinoExecutors.executeIo(
+                () -> {
+                    File file = null;
                             boolean posted = false;
                             try {
                                 file =
@@ -933,10 +932,7 @@ public final class SystemPlayer extends MoviePlayer {
                             } finally {
                                 if (!posted && file != null) file.delete();
                             }
-                        },
-                        "system-subtitle-load");
-        load.setDaemon(true);
-        load.start();
+                });
     }
 
     private InputStream subtitleInput(Uri uri) throws IOException {

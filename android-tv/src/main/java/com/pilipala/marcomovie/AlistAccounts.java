@@ -301,12 +301,12 @@ final class AlistAccounts {
                         status.setText("正在连接 AList 并校验目录…");
                         status.setTextColor(0xff7ac0ff);
                         status.setVisibility(View.VISIBLE);
-                        new Thread(
-                                        () -> {
-                                            try {
-                                                int itemCount =
-                                                        new AlistEngine.Client(candidate)
-                                                                .testConnection();
+                        com.poixtig.kino.core.KinoExecutors.executeIo(
+                                () -> {
+                                    try {
+                                        int itemCount =
+                                                new AlistEngine.Client(candidate)
+                                                        .testConnection();
                                                 a.ui.post(
                                                         () -> {
                                                             if (a.isFinishing()) return;
@@ -354,9 +354,7 @@ final class AlistAccounts {
                                                             status.setVisibility(View.VISIBLE);
                                                         });
                                             }
-                                        },
-                                        "alist-connect")
-                                .start();
+                                });
                     });
         }
     }

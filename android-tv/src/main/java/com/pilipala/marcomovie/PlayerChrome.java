@@ -732,9 +732,7 @@ final class PlayerChrome {
         wallClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, u * 15.0f);
         wallClock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         wallClock.setFontFeatureSettings("tnum");
-        if (android.os.Build.VERSION.SDK_INT >= 21) {
-            wallClock.setLetterSpacing(0.055f);
-        }
+        wallClock.setLetterSpacing(0.055f);
         wallClock.setIncludeFontPadding(false);
         wallClock.setSingleLine();
         UiCompat.setShadowLayer(wallClock, u * 2.2f, 0, u * .8f, 0x88000000);
@@ -1081,9 +1079,7 @@ final class PlayerChrome {
         loadingSpeedText.setSingleLine(true);
         UiCompat.setShadowLayer(loadingSpeedText, a.dp(4), 0, a.dp(1.5f), 0xcc000000);
         loadingSpeedText.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        if (android.os.Build.VERSION.SDK_INT >= 19) {
-            loadingSpeedText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
-        }
+        loadingSpeedText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
         LinearLayout.LayoutParams spdLp = new LinearLayout.LayoutParams(-2, -2);
         spdLp.topMargin = a.dp(10);
         loadingPill.addView(loadingSpeedText, spdLp);
@@ -1220,9 +1216,7 @@ final class PlayerChrome {
                     android.util.TypedValue.COMPLEX_UNIT_PX, u * HUD_PROGRESS_SIZE_U);
             sleepHudPill.setTypeface(Typeface.create(HUD_PROGRESS_FONT_FAMILY, Typeface.BOLD));
             sleepHudPill.setFontFeatureSettings("tnum");
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
-                sleepHudPill.setLetterSpacing(0.025f);
-            }
+            sleepHudPill.setLetterSpacing(0.025f);
             sleepHudPill.setIncludeFontPadding(false);
             sleepHudPill.setSingleLine();
             UiCompat.setShadowLayer(sleepHudPill, u * 3.2f, 0, u * 1.0f, 0xc0000000);
@@ -1239,9 +1233,7 @@ final class PlayerChrome {
                     android.util.TypedValue.COMPLEX_UNIT_PX, u * HUD_PROGRESS_SIZE_U);
             hudProgressView.setTypeface(Typeface.create(HUD_PROGRESS_FONT_FAMILY, Typeface.NORMAL));
             hudProgressView.setFontFeatureSettings("tnum");
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
-                hudProgressView.setLetterSpacing(0.025f);
-            }
+            hudProgressView.setLetterSpacing(0.025f);
             hudProgressView.setIncludeFontPadding(false);
             hudProgressView.setSingleLine();
             UiCompat.setShadowLayer(hudProgressView, u * 3.2f, 0, u * 1.0f, 0xc0000000);
@@ -1285,9 +1277,7 @@ final class PlayerChrome {
                     android.util.TypedValue.COMPLEX_UNIT_PX, u * HUD_CLOCK_SIZE_U);
             persistentClock.setTypeface(Typeface.create(HUD_CLOCK_FONT_FAMILY, Typeface.BOLD));
             persistentClock.setFontFeatureSettings("tnum");
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
-                persistentClock.setLetterSpacing(0.04f);
-            }
+            persistentClock.setLetterSpacing(0.04f);
             persistentClock.setIncludeFontPadding(false);
             persistentClock.setSingleLine();
             UiCompat.setShadowLayer(persistentClock, u * 3.8f, 0, u * 1.2f, 0xd4000000);

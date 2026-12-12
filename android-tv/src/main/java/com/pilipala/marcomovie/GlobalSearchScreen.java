@@ -46,8 +46,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
     static final int BG_KEY = 0xff1e2531;
     static final int BG_KEY_SELECTED = 0x34ffffff;
     static final int BG_FILTER = 0xff181e29;
-    private static final int BG_FILTER_SELECTED = 0x34ffffff;
-    private static final int BORDER_FILTER_SELECTED = 0x58f5f5f7;
+    static final int BG_FILTER_SELECTED = 0x34ffffff;
+    static final int BORDER_FILTER_SELECTED = 0x58f5f5f7;
     static final int BG_HOT_CARD = 0xff161c26;
     private static final int BORDER_HOT_CARD = 0x12ffffff;
     static final int TEXT_PRIMARY = TvV17Theme.TEXT;
@@ -417,7 +417,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         show();
     }
 
-    private String resolveResumeFocusTag() {
+    String resolveResumeFocusTag() {
         String targetTag = sourceFocus.get(activeFilter);
         if ((targetTag == null || targetTag.isEmpty()) && a.current != null) {
             targetTag = a.current.focus;
@@ -2042,7 +2042,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return false;
     }
 
-    private void scrollFilterPillIntoView(final Button tab) {
+    void scrollFilterPillIntoView(final Button tab) {
         if (filterScrollView == null || tab == null) return;
         filterScrollView.post(
                 () -> {
@@ -2467,7 +2467,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return maxHeapBytes > 0L && maxHeapBytes <= 256L * 1024L * 1024L;
     }
 
-    private boolean isLowRamTv() {
+    boolean isLowRamTv() {
         if (lowRamTvCached != null) return lowRamTvCached.booleanValue();
         boolean lowRamFlag = false;
         int memClassMb = 0;
@@ -2839,7 +2839,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return filtered.isEmpty() ? new ArrayList<>(sites) : filtered;
     }
 
-    private String noSearchSourcesMessage() {
+    String noSearchSourcesMessage() {
         return excludedBySourceCheck > 0
                 ? "本组的 " + excludedBySourceCheck + " 个源均已跳过，可在「设置 → 片源与直播 → 搜索源核验」恢复。"
                 : "没有可搜索来源，请先导入配置并启用来源扩展。";
@@ -3420,7 +3420,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return nextPageSource(collectCurrentRankedHits().size());
     }
 
-    private SourceResult nextPageSource(int availableCount) {
+    SourceResult nextPageSource(int availableCount) {
         int globalCap = TvSearchBudget.globalCap(a.isTvDevice(), isLowRamTv());
         return selectNextPageSource(
                 results,
@@ -3432,7 +3432,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
                 globalCap);
     }
 
-    private boolean isCurrentAllTabBudgetExhausted(int availableCount) {
+    boolean isCurrentAllTabBudgetExhausted(int availableCount) {
         int globalCap = TvSearchBudget.globalCap(a.isTvDevice(), isLowRamTv());
         return isAllTabBudgetExhausted(
                 activeFilter,
@@ -3822,7 +3822,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         retryCoordinator.start(Collections.singletonList(selected.site), submitted);
     }
 
-    private boolean allSourcesFailed() {
+    boolean allSourcesFailed() {
         if (sourceCount <= 0 || finished < sourceCount) return false;
         int healthy = 0;
         for (SourceResult r : results.values()) {
@@ -3983,951 +3983,81 @@ public final class GlobalSearchScreen implements AutoCloseable {
         else a.ui.postDelayed(pendingRender, coalesceMs);
     }
 
-    private int visibleSourceLimit = 25;
-    private Button moreSourcesButton;
+    int visibleSourceLimit = 25;
+    Button moreSourcesButton;
 
     void renderFilters() {
-        if (sourceFilters == null) return;
-        if (!filterButtons.containsKey("")) addFilter("全部", "");
-        if (filterButtons.size() == 1) visibleSourceLimit = 25;
-        int addedNow = 0;
-        final int maxPerPass = a.isTvDevice() ? 16 : Integer.MAX_VALUE;
-        boolean moreFiltersPending = false;
-        if (!activeFilter.isEmpty() && !filterButtons.containsKey(activeFilter)) {
-            for (Cms.Site site : searchSites) {
-                if (activeFilter.equals(site.key)) {
-                    addFilter(clean(site.name), site.key);
-                    break;
-                }
-            }
-        }
-        for (SourceResult source : results.values()) {
-            if (source.videos == null || source.videos.isEmpty()) continue;
-            if (!filterButtons.containsKey(source.site.key)) {
-                if (addedNow >= maxPerPass
-                        || (a.isTvDevice() && filterButtons.size() >= visibleSourceLimit)) {
-                    moreFiltersPending = true;
-                    break;
-                }
-                addFilter(clean(source.site.name), source.site.key);
-                addedNow++;
-            }
-        }
-        updateFilterLabels();
-        boolean atLimit =
-                a.isTvDevice() && moreFiltersPending && filterButtons.size() >= visibleSourceLimit;
-        if (atLimit) {
-            if (moreSourcesButton == null || moreSourcesButton.getParent() != sourceFilters) {
-                moreSourcesButton =
-                        a.button(
-                                "更多来源",
-                                "search-filter-more",
-                                () -> {
-                                    int firstNew = filterButtons.size();
-                                    visibleSourceLimit += 24;
-                                    renderFilters();
-                                    if (sourceFilters.getChildCount() > firstNew)
-                                        sourceFilters.getChildAt(firstNew).requestFocus();
-                                });
-                sourceFilters.addView(moreSourcesButton, new LinearLayout.LayoutParams(-2, -1));
-            }
-        } else if (moreSourcesButton != null && moreSourcesButton.getParent() == sourceFilters) {
-            sourceFilters.removeView(moreSourcesButton);
-            moreSourcesButton = null;
-        }
-        if (moreFiltersPending && !atLimit && pendingRender == null) {
-            final int serial = searchSerial;
-            pendingRender =
-                    () -> {
-                        pendingRender = null;
-                        if (current() && serial == searchSerial) {
-                            renderFilters();
-                            renderResults();
-                        }
-                    };
-            a.ui.postDelayed(pendingRender, 16);
-        }
+        KinoSearchResultsController.renderFilters(this);
     }
 
     void addFilter(String label, final String key) {
-        final Button b;
-        if (a.isTvDevice()) {
-            b = new Button(a);
-            b.setText(label);
-            b.setTag("search-filter:" + key);
-            b.setAllCaps(false);
-            b.setIncludeFontPadding(false);
-            b.setStateListAnimator(null);
-            b.setOutlineProvider(null);
-            if (android.os.Build.VERSION.SDK_INT >= 23) {
-                b.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
-                b.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
-            }
-            final GradientDrawable pillBg = new GradientDrawable();
-            pillBg.setCornerRadius(a.dp(16));
-            pillBg.setColor(BG_FILTER);
-            b.setBackground(pillBg);
-            filterBgs.put(key, pillBg);
-            final int idleStrokePx = Math.max(1, a.dp(1));
-            final FocusMotion.SpringHandle filterSpring =
-                    FocusMotion.bindCustomSpring(
-                            a,
-                            b,
-                            1.04f,
-                            p -> {
-                                boolean selected = key.equals(activeFilter);
-                                int baseFill = selected ? BG_FILTER_SELECTED : BG_FILTER;
-                                int baseStroke =
-                                        selected ? BORDER_FILTER_SELECTED : Color.TRANSPARENT;
-                                int baseText = selected ? TEXT_PRIMARY : TEXT_SECONDARY;
-                                pillBg.setColor(
-                                        FocusMotion.lerpColor(baseFill, TvV17Theme.FOCUS, p));
-                                pillBg.setStroke(
-                                        selected ? idleStrokePx : 0,
-                                        FocusMotion.lerpColor(baseStroke, Color.TRANSPARENT, p));
-                                b.setTextColor(FocusMotion.lerpColor(baseText, TEXT_ON_LIGHT, p));
-                            });
-            filterSprings.put(key, filterSpring);
-            UiCompat.setDefaultFocusHighlightEnabled(b, false);
-            b.setFocusable(true);
-            b.setFocusableInTouchMode(true);
-            // Confirm selects filter if unselected, or enters poster wall if already active!
-            b.setOnClickListener(
-                    v -> {
-                        if (!current()) return;
-                        if (!key.equals(activeFilter)) {
-                            selectFilter(key);
-                        } else {
-                            focusSelectedResults();
-                        }
-                    });
-        } else {
-            b = a.button(label, "search-filter:" + key, () -> selectFilter(key));
-        }
-        b.setTextSize(12);
-        b.setMinWidth(a.dp(58));
-        b.setMinimumWidth(a.dp(58));
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setPadding(a.dp(14), 0, a.dp(14), 0);
-        b.setSingleLine(true);
-        b.setEllipsize(null);
-        b.setGravity(Gravity.CENTER);
-        b.setContentDescription(label);
-        b.setOnFocusChangeListener(
-                (v, focus) -> {
-                    if (focus && !suppressFilterFocusTrack) {
-                        userMovedRightPaneFocus = true;
-                    }
-                    if (focus && a.isTvDevice()) {
-                        scrollFilterPillIntoView(b);
-                    }
-                    styleFilter(b, key, focus);
-                });
-        if (a.isTvDevice()) {
-            b.setOnKeyListener(
-                    (v, keyCode, event) -> {
-                        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-                        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                                || keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                            userMovedRightPaneFocus = true;
-                        }
-                        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                            if (groupScopeBtn != null
-                                    && groupScopeBtn.getVisibility() == View.VISIBLE) {
-                                groupScopeBtn.requestFocus();
-                                return true;
-                            }
-                            return true;
-                        }
-                        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                            if (suggestionScroll != null
-                                    && suggestionScroll.getVisibility() == View.VISIBLE
-                                    && titleSuggestions != null) {
-                                View firstSug = findFirstFocusable(titleSuggestions);
-                                if (firstSug != null) {
-                                    firstSug.requestFocus();
-                                    return true;
-                                }
-                            }
-                            focusSelectedResults();
-                            return true;
-                        }
-                        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                                && (key.isEmpty()
-                                        || (sourceFilters != null
-                                                && sourceFilters.indexOfChild(v) == 0))) {
-                            return restoreLeftFocus();
-                        }
-                        return false;
-                    });
-        }
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-2, a.dp(32));
-        size.setMargins(a.dp(2), 0, a.dp(7), 0);
-        int beforeMore =
-                moreSourcesButton == null ? -1 : sourceFilters.indexOfChild(moreSourcesButton);
-        sourceFilters.addView(b, beforeMore, size);
-        filterButtons.put(key, b);
-        filterNames.put(key, label);
-        styleFilter(b, key, false);
+        KinoSearchResultsController.addFilter(this, label, key);
     }
 
     void rememberSourcePosition() {
-        sourceLimits.put(activeFilter, shownLimit);
-        if (tvResultRecycler != null && tvResultLayout != null) {
-            int firstPos = tvResultLayout.findFirstVisibleItemPosition();
-            if (firstPos >= 0) {
-                View child = tvResultLayout.findViewByPosition(firstPos);
-                int topOff = child == null ? 0 : child.getTop() - tvResultRecycler.getPaddingTop();
-                sourceScrollPos.put(activeFilter, firstPos);
-                sourceScrollOffset.put(activeFilter, topOff);
-                savedRecyclerPos = firstPos;
-                savedRecyclerOffset = topOff;
-            }
-            String tag = focusedTag(tvResultRecycler);
-            if (tag != null) sourceFocus.put(activeFilter, tag);
-            return;
-        }
-        if (resultScroll == null) return;
-        sourceScroll.put(activeFilter, resultScroll.getScrollY());
-        String tag = focusedTag(resultGrid);
-        if (tag != null) sourceFocus.put(activeFilter, tag);
+        KinoSearchResultsController.rememberSourcePosition(this);
     }
 
     void selectFilter(final String key) {
-        if (!current()) return;
-        if (key.equals(activeFilter)) return;
-        rememberSourcePosition();
-        focusNewResults = false;
-        pendingPaginationFocus = false;
-        deferredRerankPending = false;
-        displayed.clear();
-        displayedItems.clear();
-        filterSwitchSerial++;
-        activeFilter = key;
-        shownLimit = sourceLimits.containsKey(key) ? sourceLimits.get(key) : 24;
-        updateFilterLabels();
-        updateResultHeader();
-        if (a.isTvDevice()) {
-            renderResults();
-        } else {
-            resetGrid();
-            renderResults();
-        }
-        if (!key.isEmpty()) {
-            SourceResult selected = results.get(key);
-            if (selected != null
-                    && selected.videos.isEmpty()
-                    && selected.pages != null
-                    && selected.pages.hasMore()) {
-                loadNextPage();
-            }
-        }
-        if (tvResultRecycler != null && tvResultLayout != null) {
-            final int pos = sourceScrollPos.containsKey(key) ? sourceScrollPos.get(key) : 0;
-            final int off = sourceScrollOffset.containsKey(key) ? sourceScrollOffset.get(key) : 0;
-            final int serial = searchSerial;
-            tvResultRecycler.post(
-                    () -> {
-                        if (current()
-                                && serial == searchSerial
-                                && key.equals(activeFilter)
-                                && tvResultAdapter != null
-                                && pos < tvResultAdapter.getItemCount()) {
-                            tvResultLayout.scrollToPositionWithOffset(pos, off);
-                        }
-                    });
-        } else if (resultScroll != null) {
-            final int scroll = sourceScroll.containsKey(key) ? sourceScroll.get(key) : 0;
-            final int serial = searchSerial;
-            resultScroll.post(
-                    () -> {
-                        if (current() && serial == searchSerial && key.equals(activeFilter))
-                            resultScroll.scrollTo(0, scroll);
-                    });
-        }
+        KinoSearchResultsController.selectFilter(this, key);
     }
 
     void focusSelectedResults() {
-        focusSelectedResultsInternal();
+        KinoSearchResultsController.focusSelectedResultsInternal(this);
     }
 
     boolean focusSelectedResultsInternal() {
-        if (!current()) return false;
-        String tag = sourceFocus.get(activeFilter);
-        if (tvResultRecycler != null && tvResultRecycler.getVisibility() == View.VISIBLE) {
-            if (tag != null && !tag.isEmpty()) {
-                View target = tvResultRecycler.findViewWithTag(tag);
-                if (target != null && target.isShown() && target.requestFocus()) return true;
-                int idx = tvResultAdapter == null ? -1 : tvResultAdapter.indexOfTag(tag);
-                if (idx >= 0) {
-                    focusCardAt(idx);
-                    return true;
-                }
-            }
-            if (tvResultAdapter != null && tvResultAdapter.getItemCount() > 0) {
-                focusCardAt(0);
-                return true;
-            }
-        } else {
-            View target = tag == null ? null : a.root.findViewWithTag(tag);
-            if (target == null && !displayed.isEmpty())
-                target = posterCards.get(displayed.iterator().next());
-            if (target != null && target.isShown() && target.requestFocus()) return true;
-        }
-        if (retryAllBtn != null && retryAllBtn.isShown() && retryAllBtn.requestFocus()) return true;
-        if (retrySource != null && retrySource.isShown() && retrySource.requestFocus()) return true;
-        return moreResults != null && moreResults.isShown() && moreResults.requestFocus();
+        return KinoSearchResultsController.focusSelectedResultsInternal(this);
     }
 
     private void focusCardAt(final int position) {
-        if (tvResultRecycler == null
-                || tvResultLayout == null
-                || tvResultAdapter == null
-                || position < 0
-                || position >= tvResultAdapter.getItemCount()) return;
-        RecyclerView.ViewHolder vh = tvResultRecycler.findViewHolderForAdapterPosition(position);
-        if (vh != null && vh.itemView.isShown()) {
-            vh.itemView.requestFocus();
-            return;
-        }
-        tvResultLayout.scrollToPositionWithOffset(position, a.dp(8));
-        final int serial = searchSerial;
-        tvResultRecycler.post(
-                () -> {
-                    if (!current() || serial != searchSerial || tvResultRecycler == null) return;
-                    RecyclerView.ViewHolder bound =
-                            tvResultRecycler.findViewHolderForAdapterPosition(position);
-                    if (bound != null) {
-                        bound.itemView.requestFocus();
-                    } else {
-                        tvResultRecycler.post(
-                                () -> {
-                                    if (!current()
-                                            || serial != searchSerial
-                                            || tvResultRecycler == null) return;
-                                    RecyclerView.ViewHolder retryBound =
-                                            tvResultRecycler.findViewHolderForAdapterPosition(
-                                                    position);
-                                    if (retryBound != null) retryBound.itemView.requestFocus();
-                                });
-                    }
-                });
-    }
-
-    void styleFilter(Button b, String key, boolean focused) {
-        boolean selected = key.equals(activeFilter);
-        int stateBits = (selected ? 1 : 0) | (focused ? 2 : 0);
-        Integer prevState = renderedFilterStates.get(key);
-        if (prevState != null && prevState.intValue() == stateBits) return;
-        renderedFilterStates.put(key, Integer.valueOf(stateBits));
-        b.setSelected(selected);
-        b.setTypeface(null, (selected || focused) ? Typeface.BOLD : Typeface.NORMAL);
-        if (a.isTvDevice()) {
-            FocusMotion.SpringHandle sh = filterSprings.get(key);
-            if (sh != null) {
-                if (sh.focused != focused) sh.setFocused(focused);
-                else sh.refresh();
-                return;
-            }
-            GradientDrawable bg = filterBgs.get(key);
-            if (bg != null) {
-                if (focused) {
-                    bg.setColor(TvV17Theme.FOCUS);
-                    bg.setStroke(0, Color.TRANSPARENT);
-                } else if (selected) {
-                    bg.setColor(BG_FILTER_SELECTED);
-                    bg.setStroke(Math.max(1, a.dp(1.2f)), BORDER_FILTER_SELECTED);
-                } else {
-                    bg.setColor(BG_FILTER);
-                    bg.setStroke(0, Color.TRANSPARENT);
-                }
-            }
-            if (focused) {
-                b.setTextColor(TEXT_ON_LIGHT);
-            } else if (selected) {
-                b.setTextColor(TEXT_PRIMARY);
-            } else {
-                b.setTextColor(TEXT_SECONDARY);
-            }
-        }
-    }
-
-    boolean hasVerification() {
-        for (SourceResult result : results.values())
-            if (result.outcome == SearchCoordinator.Outcome.VERIFICATION_REQUIRED) return true;
-        return false;
-    }
-
-    private List<TvSearchMatcher.Hit> collectRankedHitsForFilter(String filterKey) {
-        if (submitted.isEmpty() || results.isEmpty()) return Collections.emptyList();
-        List<TvSearchMatcher.Hit> hits = TvSearchMatcher.sourceHits(results.values(), filterKey);
-        if (filterKey == null || filterKey.isEmpty()) {
-            lastAllCountKey = searchSerial + "|" + searchSourceArrivals + "|" + results.size();
-            lastAllCountValue = hits.size();
-        }
-        return hits;
+        KinoSearchResultsController.focusCardAt(this, position);
     }
 
     private List<TvSearchMatcher.Hit> collectCurrentRankedHits() {
-        return collectRankedHitsForFilter(activeFilter);
+        return KinoSearchResultsController.collectCurrentRankedHits(this);
+    }
+
+    void styleFilter(Button b, String key, boolean focused) {
+        KinoSearchResultsController.styleFilter(this, b, key, focused);
+    }
+
+    boolean hasVerification() {
+        return KinoSearchResultsController.hasVerification(this);
     }
 
     void updateFilterLabels() {
-        int totalVideos = -1;
-        String expectedCountKey = searchSerial + "|" + searchSourceArrivals + "|" + results.size();
-        for (Map.Entry<String, Button> entry : filterButtons.entrySet()) {
-            Button b = entry.getValue();
-            String key = entry.getKey();
-            if (a.isTvDevice()) {
-                String suffix;
-                if (key.isEmpty()) {
-                    if (totalVideos < 0) {
-                        if (expectedCountKey.equals(lastAllCountKey)) {
-                            totalVideos = lastAllCountValue;
-                        } else {
-                            totalVideos = collectRankedHitsForFilter("").size();
-                        }
-                    }
-                    suffix =
-                            finished < sourceCount
-                                    ? (totalVideos > 0 ? " " + totalVideos : " · 搜索中")
-                                    : totalVideos == 0
-                                                    && (failed > 0
-                                                            || timedOut > 0
-                                                            || busy > 0
-                                                            || hasVerification())
-                                            ? " 0"
-                                            : " " + totalVideos;
-                } else {
-                    SourceResult result = results.get(key);
-                    boolean hasMore =
-                            result != null && result.pages != null && result.pages.hasMore();
-                    int siteCount = result == null ? 0 : result.videos.size();
-                    suffix =
-                            result == null
-                                    ? " · 搜索中"
-                                    : result.outcome == SearchCoordinator.Outcome.RESULT
-                                                    || result.outcome
-                                                            == SearchCoordinator.Outcome.EMPTY
-                                            ? (hasMore
-                                                    ? (siteCount == 0
-                                                            ? " · 待加载"
-                                                            : " " + siteCount + "+")
-                                                    : " " + siteCount)
-                                            : result.outcome == SearchCoordinator.Outcome.TIMEOUT
-                                                    ? " · 超时"
-                                                    : result.outcome
-                                                                    == SearchCoordinator.Outcome
-                                                                            .VERIFICATION_REQUIRED
-                                                            ? " · 验证"
-                                                            : result.outcome
-                                                                            == SearchCoordinator
-                                                                                    .Outcome.BUSY
-                                                                    ? " · 未完成"
-                                                                    : " · 失败";
-                }
-                String fullText = filterNames.get(key) + suffix;
-                if (!fullText.equals(renderedFilterLabels.get(key))) {
-                    renderedFilterLabels.put(key, fullText);
-                    b.setText(fullText);
-                }
-            }
-            styleFilter(b, key, b.hasFocus());
-        }
+        KinoSearchResultsController.updateFilterLabels(this);
     }
 
     void resetGrid() {}
 
     void renderResults() {
-        renderTvResults();
-    }
-
-    /**
-     * Projects the visible poster-wall slice from canonical {@code ranked} hits while protecting
-     * the currently focused card from eviction or index shift during passive background arrivals
-     * (such as a late single-source pagination callback after the user switched to "全部").
-     *
-     * <p>New higher-priority items remain in the source cache and {@code ranked}; they immediately
-     * take rank #1 on explicit filter switches, pagination expansion on the active view, leaving
-     * the poster wall, or active re-search.
-     */
-    static List<TvSearchMatcher.Hit> projectVisibleHits(
-            List<TvSearchMatcher.Hit> ranked,
-            int shownLimit,
-            List<String> previousDisplayedKeys,
-            String focusedKey,
-            boolean preserveFocusedPosition) {
-        if (ranked == null || ranked.isEmpty() || shownLimit <= 0) {
-            return Collections.emptyList();
-        }
-        int showCount = Math.min(ranked.size(), shownLimit);
-        List<TvSearchMatcher.Hit> canonical = new ArrayList<>(ranked.subList(0, showCount));
-        if (!preserveFocusedPosition
-                || focusedKey == null
-                || focusedKey.isEmpty()
-                || previousDisplayedKeys == null
-                || previousDisplayedKeys.isEmpty()) {
-            return canonical;
-        }
-        int oldFocusIdx = previousDisplayedKeys.indexOf(focusedKey);
-        if (oldFocusIdx < 0 || oldFocusIdx >= showCount) {
-            return canonical;
-        }
-        Map<String, TvSearchMatcher.Hit> byKey = new LinkedHashMap<>(ranked.size() * 2);
-        for (TvSearchMatcher.Hit hit : ranked) {
-            byKey.put(hit.stableKey(), hit);
-        }
-        if (!byKey.containsKey(focusedKey)) {
-            return canonical;
-        }
-        int newFocusIdx = -1;
-        for (int i = 0; i < canonical.size(); i++) {
-            if (focusedKey.equals(canonical.get(i).stableKey())) {
-                newFocusIdx = i;
-                break;
-            }
-        }
-        boolean prefixUnchanged = newFocusIdx == oldFocusIdx;
-        if (prefixUnchanged) {
-            for (int i = 0; i <= oldFocusIdx; i++) {
-                if (!previousDisplayedKeys.get(i).equals(canonical.get(i).stableKey())) {
-                    prefixUnchanged = false;
-                    break;
-                }
-            }
-        }
-        if (prefixUnchanged) {
-            return canonical;
-        }
-        List<TvSearchMatcher.Hit> stabilized = new ArrayList<>(showCount);
-        Set<String> included = new LinkedHashSet<>(showCount * 2);
-        for (String prevKey : previousDisplayedKeys) {
-            if (stabilized.size() >= showCount) break;
-            TvSearchMatcher.Hit hit = byKey.get(prevKey);
-            if (hit != null && included.add(prevKey)) {
-                stabilized.add(hit);
-            }
-        }
-        for (TvSearchMatcher.Hit hit : ranked) {
-            if (stabilized.size() >= showCount) break;
-            if (included.add(hit.stableKey())) {
-                stabilized.add(hit);
-            }
-        }
-        return stabilized;
-    }
-
-    private static boolean sameHitOrder(
-            List<TvSearchMatcher.Hit> a, List<TvSearchMatcher.Hit> b, int count) {
-        if (a == null || b == null || a.size() < count || b.size() < count) return false;
-        for (int i = 0; i < count; i++) {
-            if (!a.get(i).stableKey().equals(b.get(i).stableKey())) return false;
-        }
-        return true;
+        KinoSearchResultsController.renderTvResults(this);
     }
 
     void renderTvResults() {
-        if (tvResultRecycler == null || tvResultAdapter == null) return;
-        long renderStart = android.os.SystemClock.elapsedRealtime();
-        if (submitted.isEmpty()) {
-            deferredRerankPending = false;
-            if (tvResultRecycler != null) tvResultRecycler.setVisibility(View.GONE);
-            if (tvStateContainer != null) tvStateContainer.setVisibility(View.GONE);
-            if (tvFooterRow != null) tvFooterRow.setVisibility(View.GONE);
-            if (filterScrollView != null) filterScrollView.setVisibility(View.GONE);
-            updateResultHeader();
-            return;
-        }
-        if (tvRecentScroll != null) tvRecentScroll.setVisibility(View.GONE);
-        if (tvRecentContainer != null) tvRecentContainer.setVisibility(View.GONE);
-        if (filterButtons.isEmpty() && sourceCount > 0) renderFilters();
-        renderPasses++;
-
-        // Preserve focus strictly on the same siteKey:vodId without letting slow arrivals evict or
-        // shift it!
-        String currentWallFocusTag = focusedTag(tvResultRecycler);
-        boolean hadWallFocus = currentWallFocusTag != null;
-        String currentWallFocusKey =
-                hadWallFocus && currentWallFocusTag.startsWith("global-result:")
-                        ? currentWallFocusTag.substring("global-result:".length())
-                        : "";
-        boolean preserveFocusedPosition =
-                hadWallFocus && !restoringResults && !pendingPaginationFocus && !focusNewResults;
-
-        List<TvSearchMatcher.Hit> ranked = collectCurrentRankedHits();
-        int available = ranked.size();
-        int showCount = Math.min(available, shownLimit);
-        List<TvSearchMatcher.Hit> visible =
-                projectVisibleHits(
-                        ranked,
-                        shownLimit,
-                        new ArrayList<>(displayed),
-                        currentWallFocusKey,
-                        preserveFocusedPosition);
-        deferredRerankPending =
-                preserveFocusedPosition
-                        && showCount > 0
-                        && !sameHitOrder(visible, ranked, showCount);
-
-        displayed.clear();
-        displayedItems.clear();
-        for (int i = 0; i < visible.size(); i++) {
-            TvSearchMatcher.Hit hit = visible.get(i);
-            displayed.add(hit.stableKey());
-            if (hit.site != null && hit.video != null) {
-                displayedItems.add(new TvSearchBudget.ProtectedItem(hit.site.key, hit.video.id));
-            }
-        }
-
-        tvResultAdapter.submitList(visible);
-
-        if (visible.isEmpty()) {
-            tvResultRecycler.setVisibility(View.GONE);
-            tvStateContainer.setVisibility(View.VISIBLE);
-            bindEmptyOrErrorState();
-        } else {
-            tvStateContainer.setVisibility(View.GONE);
-            tvResultRecycler.setVisibility(View.VISIBLE);
-            if (restoringResults) {
-                restoringResults = false;
-                String targetTag = resolveResumeFocusTag();
-                if (savedRecyclerPos >= 0 && savedRecyclerPos < visible.size()) {
-                    tvResultLayout.scrollToPositionWithOffset(
-                            savedRecyclerPos, savedRecyclerOffset);
-                }
-                if (targetTag != null && !targetTag.isEmpty()) {
-                    int idx = tvResultAdapter.indexOfTag(targetTag);
-                    if (idx >= 0) focusCardAt(idx);
-                }
-            } else if (pendingPaginationFocus) {
-                pendingPaginationFocus = false;
-                int targetIdx =
-                        resolvePaginationFocusIndex(
-                                visible,
-                                pendingPaginationPrevKeys,
-                                pendingPaginationTargetIndex,
-                                pendingPaginationAnchorKey);
-                pendingPaginationPrevKeys = Collections.emptySet();
-                pendingPaginationTargetIndex = -1;
-                pendingPaginationAnchorKey = "";
-                if (targetIdx >= 0 && targetIdx < visible.size()) {
-                    sourceFocus.put(
-                            activeFilter, "global-result:" + visible.get(targetIdx).stableKey());
-                    focusCardAt(targetIdx);
-                }
-            } else if (focusNewResults) {
-                focusNewResults = false;
-                boolean filterFocusedByUser =
-                        userMovedRightPaneFocus
-                                || (sourceFilters != null
-                                        && sourceFilters.findFocus() != null
-                                        && sourceFilters.findFocus() != filterButtons.get(""))
-                                || (groupScopeBtn != null && groupScopeBtn.hasFocus());
-                if (!filterFocusedByUser) {
-                    focusCardAt(0);
-                }
-            } else if (hadWallFocus) {
-                // Only re-anchor if focus stayed inside wall and needs exact key preservation.
-                int idx = tvResultAdapter.indexOfTag(currentWallFocusTag);
-                if (idx >= 0 && tvResultRecycler.findFocus() == null) {
-                    focusCardAt(idx);
-                }
-            }
-        }
-
-        boolean localMore = available > shownLimit;
-        boolean allTabBudgetExhausted = isCurrentAllTabBudgetExhausted(available);
-        SourceResult next = nextPageSource(available);
-        boolean showMoreBtn = localMore || next != null || pageRequests.get() != null;
-        moreResults.setVisibility(showMoreBtn ? View.VISIBLE : View.GONE);
-        moreResults.setEnabled(pageRequests.get() == null || localMore);
-        moreResults.setText(
-                localMore
-                        ? "显示更多已取得结果 (" + (available - shownLimit) + ")"
-                        : pageRequests.get() != null
-                                ? "正在读取更多结果…"
-                                : next != null && next.site.key.equals(pageFailureSource)
-                                        ? pageFailureReason + " · 重试"
-                                        : "读取来源更多结果");
-
-        boolean limited = false;
-        boolean anySourceHasMore = false;
-        for (SourceResult r : results.values()) {
-            if ((activeFilter.isEmpty() || activeFilter.equals(r.site.key)) && r.pages != null) {
-                if (r.pages.limited) limited = true;
-                if (r.pages.hasMore()) anySourceHasMore = true;
-            }
-        }
-        boolean showHint =
-                !localMore
-                        && next == null
-                        && (allTabBudgetExhausted || finished >= sourceCount)
-                        && !visible.isEmpty();
-        int currentGlobalCap = TvSearchBudget.globalCap(a.isTvDevice(), isLowRamTv());
-        resultHint.setText(
-                allTabBudgetExhausted && anySourceHasMore
-                        ? "已达全部结果内存上限（" + currentGlobalCap + " 条），请切换到顶部具体来源继续加载更多"
-                        : globalBudgetCapped && activeFilter.isEmpty()
-                                ? "已按电视内存上限保留精选结果，可切换来源继续查找"
-                                : limited ? "当前来源已达内存保留上限，请缩小关键词" : "已显示全部匹配结果");
-        resultHint.setVisibility(showHint ? View.VISIBLE : View.GONE);
-        tvFooterRow.setVisibility((showMoreBtn || showHint) ? View.VISIBLE : View.GONE);
-
-        updateResultHeader();
-        long renderElapsed = android.os.SystemClock.elapsedRealtime() - renderStart;
-        totalRenderUiMs += renderElapsed;
-        if (renderElapsed > maxRenderUiMs) maxRenderUiMs = renderElapsed;
+        KinoSearchResultsController.renderTvResults(this);
     }
-
-    private void bindEmptyOrErrorState() {
-        SourceResult selected = results.get(activeFilter);
-        boolean selectedDeferred =
-                selected != null && selected.pages != null && selected.pages.hasMore();
-        boolean allFailed = activeFilter.isEmpty() && allSourcesFailed();
-        boolean doneAll = finished >= sourceCount && sourceCount > 0;
-
-        boolean showRetryAll = false;
-        boolean showRetryOne = false;
-
-        if (sourceCount == 0) {
-            emptyResult.setText(noSearchSourcesMessage());
-        } else if (!activeFilter.isEmpty()) {
-            if (selected == null) {
-                emptyResult.setText("正在等待此来源的搜索结果…");
-            } else if (selectedDeferred) {
-                emptyResult.setText(
-                        pageRequests.get() != null ? "正在读取此来源的后续分页…" : "当前页已过滤无关项，此来源仍有后续分页可继续查找。");
-            } else if (selected.outcome == SearchCoordinator.Outcome.VERIFICATION_REQUIRED) {
-                emptyResult.setText("此片源搜索需要完成网站验证码，暂时无法返回结果。可切换其他来源或重试。");
-                showRetryOne = true;
-            } else if (selected.outcome == SearchCoordinator.Outcome.FAILED) {
-                emptyResult.setText("此源请求失败或返回无效响应，并非确认无内容。可重试或切换其他来源。");
-                showRetryOne = true;
-            } else if (selected.outcome == SearchCoordinator.Outcome.TIMEOUT) {
-                emptyResult.setText("此源搜索超时，可单独重试。");
-                showRetryOne = true;
-            } else if (selected.outcome == SearchCoordinator.Outcome.BUSY) {
-                emptyResult.setText("此源尚未完成，可单独重试。");
-                showRetryOne = true;
-            } else {
-                emptyResult.setText("此来源已响应，但没有与“" + submitted + "”相关的结果。");
-                showRetryOne = true;
-            }
-        } else {
-            // "全部" filter active
-            if (!doneAll) {
-                emptyResult.setText(
-                        "正在搜索"
-                                + "全部 "
-                                + sourceCount
-                                + " 个来源（已完成 "
-                                + finished
-                                + "/"
-                                + sourceCount
-                                + "）…");
-            } else if (allFailed) {
-                emptyResult.setText("全部可用来源请求失败或超时，并非确认没有内容。请检查网络后重试。");
-                showRetryAll = true;
-            } else if (nextPageSource() != null) {
-                emptyResult.setText("当前页没有可展示的结果，可继续查看后续分页。");
-            } else {
-                emptyResult.setText("未找到与“" + submitted + "”相关的片源结果，可尝试更换或缩短关键词。");
-            }
-        }
-
-        if (retryAllBtn != null) {
-            retryAllBtn.setVisibility(showRetryAll ? View.VISIBLE : View.GONE);
-        }
-        if (retrySource != null) {
-            retrySource.setVisibility(showRetryOne ? View.VISIBLE : View.GONE);
-            retrySource.setEnabled(retryCoordinator == null);
-        }
-    }
-
-
 
     String formatCardMeta(Cms.Video video, Cms.Site site) {
-        String sourceName = clean(site == null ? "" : site.name);
-        String year = video == null || video.year == null ? "" : video.year.trim();
-        String rawRemarks = video == null || video.remarks == null ? "" : video.remarks.trim();
-        String remarks =
-                rawRemarks.replaceFirst(
-                        "^(\\d{4}-\\d{2}-\\d{2})\\s+\\d{2}:\\d{2}(?::\\d{2})?$", "$1");
-        StringBuilder sb = new StringBuilder();
-        if (!remarks.isEmpty()) sb.append(remarks);
-        if (site != null && site.isNetdiskSite() && video != null) {
-            String lowerRemarks = remarks.toLowerCase(Locale.ROOT);
-            String combined =
-                    ((video.title == null ? "" : video.title)
-                                    + " "
-                                    + (video.tag == null ? "" : video.tag))
-                            .toLowerCase(Locale.ROOT);
-            String quality = "";
-            if ((combined.contains("4k") || combined.contains("2160"))
-                    && !lowerRemarks.contains("4k")
-                    && !lowerRemarks.contains("2160")) {
-                quality = "4K";
-            } else if ((combined.contains("原盘")
-                            || combined.contains("iso")
-                            || combined.contains("bdmv"))
-                    && !lowerRemarks.contains("原盘")) {
-                quality = "原盘";
-            } else if ((combined.contains("hdr") || combined.contains("臻彩"))
-                    && !lowerRemarks.contains("hdr")
-                    && !lowerRemarks.contains("臻彩")) {
-                quality = "HDR";
-            } else if ((combined.contains("杜比") || combined.contains("dovi"))
-                    && !lowerRemarks.contains("杜比")) {
-                quality = "杜比";
-            }
-            if (!quality.isEmpty()) {
-                if (sb.length() > 0) sb.append(" · ");
-                sb.append(quality);
-            }
-        }
-        if (!year.isEmpty()) {
-            if (sb.length() > 0) sb.append(" · ");
-            sb.append(year);
-        }
-        if (!sourceName.isEmpty()) {
-            if (sb.length() > 0) sb.append(" · ");
-            sb.append(sourceName);
-        }
-        return sb.toString();
+        return KinoSearchResultsController.formatCardMeta(video, site);
     }
 
     String formatNetdiskSpecLine(Cms.Video video) {
-        if (video == null) return "";
-        LinkedHashSet<String> tags = new LinkedHashSet<>();
-        String remarks = video.remarks == null ? "" : video.remarks.trim();
-        if (!remarks.isEmpty()) tags.add(remarks);
-        String combined =
-                ((video.title == null ? "" : video.title)
-                                + " "
-                                + remarks
-                                + " "
-                                + (video.tag == null ? "" : video.tag))
-                        .toLowerCase(Locale.ROOT);
-        if (combined.contains("4k") || combined.contains("2160")) tags.add("4K超清");
-        if (combined.contains("原盘") || combined.contains("iso") || combined.contains("bdmv")) {
-            tags.add("原盘");
-        }
-        if (combined.contains("remux")) tags.add("REMUX");
-        if (combined.contains("高码")) tags.add("高码率");
-        if (combined.contains("臻彩") || combined.contains("hdr10")) tags.add("HDR");
-        if (combined.contains("杜比") || combined.contains("dovi") || combined.contains("atmos")) {
-            tags.add("杜比视界/全景声");
-        }
-        if (combined.contains("60fps") || combined.contains("60帧") || combined.contains("高帧")) {
-            tags.add("60帧");
-        }
-        if (tags.isEmpty()) return "网盘资源（点击查看目录文件）";
-        StringBuilder out = new StringBuilder();
-        for (String tag : tags) {
-            if (out.length() > 0) out.append(" · ");
-            out.append(tag);
-        }
-        return out.toString();
+        return KinoSearchResultsController.formatNetdiskSpecLine(video);
     }
 
-    /**
-     * Pre-baked GPU-lightweight theme shared across all TV search poster cards. Eliminates per-card
-     * {@code setClipToOutline(true)} stencil clipping, {@code GradientDrawable} stroke
-     * tessellation, and full-poster bilinear scaling on Mali-450 GPUs while keeping crisp rounded
-     * corners and Apple TV focus rings.
-     */
-    /**
-     * Single leaf View replacing 5 nested poster/badge/clip/focus-ring Views per TV search card.
-     */
-
-    /** Lightweight DiffUtil-backed RecyclerView adapter for TV 2:3 Apple TV poster wall. */
-
     LinearLayout makeCard(final Cms.Site site, final Cms.Video video) {
-        LinearLayout card = a.vertical();
-        card.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(8));
-        ImageView poster = new ImageView(a);
-        if (a.isTvDevice()) TvV17PosterCard.artwork(a, poster);
-        else {
-            poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            poster.setBackground(a.bg(0xff25252a, 9));
-            poster.setClipToOutline(true);
-        }
-        int posterWidth = 110;
-        LinearLayout.LayoutParams posterSize =
-                new LinearLayout.LayoutParams(a.dp(posterWidth), a.dp(posterWidth * 3 / 2));
-        posterSize.gravity = Gravity.CENTER_HORIZONTAL;
-        boolean badge = !SourceController.isConfigOrNetdiskActionCard(site, video);
-        int scope = searchArtworkScope;
-        FrameLayout posterWrap =
-                TvV17PosterCard.wrapArtworkWithDoubanBadge(a, poster, video, badge, scope);
-        card.addView(posterWrap, posterSize);
-        ImageLoader.poster(a, video.poster, poster, false, scope);
-        TextView title = a.text(video.title, 14, MainActivity.WHITE);
-        title.setMaxLines(2);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setPadding(a.dp(2), a.dp(6), 0, 0);
-        card.addView(title);
-        TextView origin = a.text(formatCardMeta(video, site), 11, MainActivity.MUTED);
-        origin.setSingleLine(true);
-        origin.setEllipsize(TextUtils.TruncateAt.END);
-        card.addView(origin);
-        final String cardResultKey = TvSearchMatcher.stableKey(site.key, video.id);
-        card.setTag("global-result:" + cardResultKey);
-        card.setFocusable(a.isTvDevice());
-        card.setFocusableInTouchMode(a.isTvDevice());
-        card.setClickable(true);
-        if (a.isTvDevice()) TvV17PosterCard.focus(a, card, title, false);
-        a.pressFeedback(card);
-        final String query = submitted;
-        card.setOnClickListener(
-                view -> {
-                    if (!current()) return;
-                    if (!a.isSiteEnabledInMultiSource(site.key)) {
-                        a.toast("该片源所属订阅已停用，请先重新启用来源");
-                        return;
-                    }
-                    saveHistory(query);
-                    a.openListing(site, video);
-                });
-        card.setOnFocusChangeListener(
-                (view, selected) -> {
-                    if (selected) sourceFocus.put(activeFilter, String.valueOf(card.getTag()));
-                    if (a.isTvDevice()) TvV17PosterCard.focus(a, card, title, selected);
-                    else
-                        FocusMotion.style(
-                                a,
-                                card,
-                                selected,
-                                Color.TRANSPARENT,
-                                0xff393940,
-                                11,
-                                MainActivity.WHITE,
-                                MainActivity.WHITE,
-                                true,
-                                1.035f);
-                });
-        return card;
+        return KinoSearchResultsController.makeCard(this, site, video);
     }
 
     String focusedTag(ViewGroup group) {
-        if (group == null) return null;
-        View focus = a.getCurrentFocus();
-        if (focus == null || focus.getTag() == null) return null;
-        View parent = focus;
-        while (parent != null) {
-            if (parent == group) return String.valueOf(focus.getTag());
-            if (!(parent.getParent() instanceof View)) break;
-            parent = (View) parent.getParent();
-        }
-        return null;
+        return KinoSearchResultsController.focusedTag(this, group);
     }
 
     String clean(String title) {
-        return title == null
-                ? "来源"
-                : title.replaceAll("[\\p{So}\\p{Cs}]", "").replace('┃', ' ').trim();
+        return KinoSearchResultsController.clean(title);
     }
 
     final Object qrLock = new Object();

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
-import com.pilipala.marcomovie.AppLog
 
 import android.net.Uri
 import java.io.Closeable
@@ -417,13 +416,13 @@ object KinoIsoEngine {
                 }
             }
             if (fsd == null || u16le(fsd, 0) != 256) {
-                AppLog.w("KinoIsoEngine", "UDF FSD tag mismatch (partStart=$partStart, fsdBlock=$fsdBlock, meta=${metaReader != null})")
+                android.util.Log.w("KinoIsoEngine", "UDF FSD tag mismatch (partStart=$partStart, fsdBlock=$fsdBlock, meta=${metaReader != null})")
                 return null
             }
             val rootIcb = u32le(fsd, 404).toInt()
             UdfFs(reader, metaReader, partStart, rootIcb)
         } catch (t: Throwable) {
-            AppLog.w("KinoIsoEngine", "tryMountUdf error: ${t.message}")
+            android.util.Log.w("KinoIsoEngine", "tryMountUdf error: ${t.message}")
             null
         }
     }

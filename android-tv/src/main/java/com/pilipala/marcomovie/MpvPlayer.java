@@ -540,17 +540,19 @@ public final class MpvPlayer extends MoviePlayer {
                 } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
                     onMain(
                             () -> {
-                                if (!released && initialized) MPVLib.setPropertyInt("volume", 25);
+                                if (!released && initialized && mpv != null) mpv.setPropertyInt("volume", 25);
                                 return null;
                             });
                 } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
                     onMain(
                             () -> {
-                                if (!released && initialized) MPVLib.setPropertyInt("volume", 100);
+                                if (!released && initialized && mpv != null) mpv.setPropertyInt("volume", 100);
                                 return null;
                             });
                 }
             };
+
+    private volatile MPVLib mpv;
 
     private final MPVLib.EventObserver observer =
             new MPVLib.EventObserver() {
@@ -787,7 +789,7 @@ public final class MpvPlayer extends MoviePlayer {
 
     private void initNativeMpv() {
         synchronized (MPV_NATIVE_LOCK) {
-            MPVLib.create(context);
+            mpv = MPVLib.create(context);
             nativeCreated = true;
             try {
                 int decoderMode = prefs.getInt(Prefs.DECODER_MODE, 0);
@@ -814,80 +816,80 @@ public final class MpvPlayer extends MoviePlayer {
                 // with
                 // wid=0 before attachSurface() can trigger EGL/libplacebo aborts on TV Mali
                 // drivers.
-                MPVLib.setOptionString("vo", "null");
-                MPVLib.setOptionString("gpu-context", "android");
-                MPVLib.setOptionString("opengl-es", "yes");
-                MPVLib.setOptionString("ao", "audiotrack,opensles");
-                MPVLib.setOptionString("hwdec", configuredHwdec);
-                MPVLib.setOptionString("hwdec-codecs", "all");
-                MPVLib.setOptionString("vd-lavc-threads", is64Bit ? "0" : "4");
-                MPVLib.setOptionString("cache", "yes");
-                MPVLib.setOptionString("cache-pause", "yes");
-                MPVLib.setOptionString("cache-pause-wait", "1");
-                MPVLib.setOptionString("demuxer-max-bytes", String.valueOf(maxBytes));
-                MPVLib.setOptionString("demuxer-max-back-bytes", String.valueOf(backBytes));
-                MPVLib.setOptionString("demuxer-readahead-secs", String.valueOf(bufferSeconds));
-                MPVLib.setOptionString("network-timeout", "20");
-                MPVLib.setOptionString("hls-bitrate", "max");
-                MPVLib.setOptionString("deinterlace", "auto");
-                MPVLib.setOptionString("hr-seek", "yes");
-                MPVLib.setOptionString("hr-seek-framedrop", "yes");
-                MPVLib.setOptionString("framedrop", "vo");
-                MPVLib.setOptionString("audio-pitch-correction", "yes");
+                mpv.setOptionString("vo", "null");
+                mpv.setOptionString("gpu-context", "android");
+                mpv.setOptionString("opengl-es", "yes");
+                mpv.setOptionString("ao", "audiotrack,opensles");
+                mpv.setOptionString("hwdec", configuredHwdec);
+                mpv.setOptionString("hwdec-codecs", "all");
+                mpv.setOptionString("vd-lavc-threads", is64Bit ? "0" : "4");
+                mpv.setOptionString("cache", "yes");
+                mpv.setOptionString("cache-pause", "yes");
+                mpv.setOptionString("cache-pause-wait", "1");
+                mpv.setOptionString("demuxer-max-bytes", String.valueOf(maxBytes));
+                mpv.setOptionString("demuxer-max-back-bytes", String.valueOf(backBytes));
+                mpv.setOptionString("demuxer-readahead-secs", String.valueOf(bufferSeconds));
+                mpv.setOptionString("network-timeout", "20");
+                mpv.setOptionString("hls-bitrate", "max");
+                mpv.setOptionString("deinterlace", "auto");
+                mpv.setOptionString("hr-seek", "yes");
+                mpv.setOptionString("hr-seek-framedrop", "yes");
+                mpv.setOptionString("framedrop", "vo");
+                mpv.setOptionString("audio-pitch-correction", "yes");
                 String passthrough =
                         prefs.getBoolean(Prefs.TV_MPV_PASSTHROUGH, false)
                                 ? hdmiPassthroughFormats(audio)
                                 : "";
-                if (passthrough.isEmpty()) MPVLib.setOptionString("af", "scaletempo");
-                else MPVLib.setOptionString("audio-spdif", passthrough);
-                MPVLib.setOptionString("sub-auto", "no");
-                MPVLib.setOptionString("sub-ass", "yes");
-                MPVLib.setOptionString("sub-ass-override", "scale");
-                MPVLib.setOptionString("embeddedfonts", "yes");
-                MPVLib.setOptionString("sub-font-size", "44");
-                MPVLib.setOptionString("keep-open", "no");
-                MPVLib.setOptionString("idle", "yes");
-                MPVLib.setOptionString("force-window", "no");
-                MPVLib.setOptionString("save-position-on-quit", "no");
-                MPVLib.setOptionString("volume-max", "200");
-                MPVLib.setOptionString("pause", "yes");
+                if (passthrough.isEmpty()) mpv.setOptionString("af", "scaletempo");
+                else mpv.setOptionString("audio-spdif", passthrough);
+                mpv.setOptionString("sub-auto", "no");
+                mpv.setOptionString("sub-ass", "yes");
+                mpv.setOptionString("sub-ass-override", "scale");
+                mpv.setOptionString("embeddedfonts", "yes");
+                mpv.setOptionString("sub-font-size", "44");
+                mpv.setOptionString("keep-open", "no");
+                mpv.setOptionString("idle", "yes");
+                mpv.setOptionString("force-window", "no");
+                mpv.setOptionString("save-position-on-quit", "no");
+                mpv.setOptionString("volume-max", "200");
+                mpv.setOptionString("pause", "yes");
                 if (hdrToneMappingActive) {
-                    MPVLib.setOptionString("tone-mapping", "auto");
-                    MPVLib.setOptionString("hdr-compute-peak", resolveHdrComputePeak(is64Bit));
-                    MPVLib.setOptionString("gamut-mapping-mode", "auto");
-                    MPVLib.setOptionString("target-colorspace-hint", displayHdr ? "yes" : "no");
+                    mpv.setOptionString("tone-mapping", "auto");
+                    mpv.setOptionString("hdr-compute-peak", resolveHdrComputePeak(is64Bit));
+                    mpv.setOptionString("gamut-mapping-mode", "auto");
+                    mpv.setOptionString("target-colorspace-hint", displayHdr ? "yes" : "no");
                 }
                 if (anime4kActive) {
                     File shader = extractAnime4kShader(context);
                     if (shader != null && shader.isFile()) {
-                        MPVLib.setOptionString("glsl-shaders", shader.getAbsolutePath());
-                        MPVLib.setOptionString("scale", "bilinear");
-                        MPVLib.setOptionString("cscale", "bilinear");
-                        MPVLib.setOptionString("dscale", "mitchell");
+                        mpv.setOptionString("glsl-shaders", shader.getAbsolutePath());
+                        mpv.setOptionString("scale", "bilinear");
+                        mpv.setOptionString("cscale", "bilinear");
+                        mpv.setOptionString("dscale", "mitchell");
                     }
                 }
-                MPVLib.init();
+                mpv.init();
                 initialized = true;
-                MPVLib.addObserver(observer);
-                MPVLib.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
-                MPVLib.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
-                MPVLib.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
-                MPVLib.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
-                MPVLib.observeProperty("dwidth", MPVLib.MpvFormat.MPV_FORMAT_INT64);
-                MPVLib.observeProperty("dheight", MPVLib.MpvFormat.MPV_FORMAT_INT64);
-                MPVLib.observeProperty("video-codec", MPVLib.MpvFormat.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("audio-codec-name", MPVLib.MpvFormat.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("video-params/gamma", MPVLib.MpvFormat.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("hwdec-current", MPVLib.MpvFormat.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("sub-text", MPVLib.MpvFormat.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
-                MPVLib.observeProperty("cache-buffering-state", MPVLib.MpvFormat.MPV_FORMAT_INT64);
-                MPVLib.observeProperty("cache-speed", MPVLib.MpvFormat.MPV_FORMAT_INT64);
-                MPVLib.observeProperty("vo-configured", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
-                MPVLib.observeProperty("current-vo", MPVLib.MpvFormat.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("vid", MPVLib.MpvFormat.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE);
-                MPVLib.observeProperty("seeking", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
+                mpv.addObserver(observer);
+                mpv.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
+                mpv.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
+                mpv.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
+                mpv.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
+                mpv.observeProperty("dwidth", MPVLib.MpvFormat.MPV_FORMAT_INT64);
+                mpv.observeProperty("dheight", MPVLib.MpvFormat.MPV_FORMAT_INT64);
+                mpv.observeProperty("video-codec", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                mpv.observeProperty("audio-codec-name", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                mpv.observeProperty("video-params/gamma", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                mpv.observeProperty("hwdec-current", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                mpv.observeProperty("sub-text", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                mpv.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
+                mpv.observeProperty("cache-buffering-state", MPVLib.MpvFormat.MPV_FORMAT_INT64);
+                mpv.observeProperty("cache-speed", MPVLib.MpvFormat.MPV_FORMAT_INT64);
+                mpv.observeProperty("vo-configured", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
+                mpv.observeProperty("current-vo", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                mpv.observeProperty("vid", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                mpv.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE);
+                mpv.observeProperty("seeking", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
             } catch (Throwable error) {
                 releaseInternal();
                 if (error instanceof RuntimeException) throw (RuntimeException) error;
@@ -937,8 +939,8 @@ public final class MpvPlayer extends MoviePlayer {
             return;
         }
         try {
-            Boolean voFlag = MPVLib.getPropertyBoolean("vo-configured");
-            String voName = MPVLib.getPropertyString("current-vo");
+            Boolean voFlag = mpv.getPropertyBoolean("vo-configured");
+            String voName = mpv.getPropertyString("current-vo");
             if (voName != null) currentVo = voName;
             boolean activeVo =
                     Boolean.TRUE.equals(voFlag)
@@ -959,10 +961,10 @@ public final class MpvPlayer extends MoviePlayer {
     private void syncVideoDimensions() {
         if (released || !initialized) return;
         syncVoConfiguredState();
-        Integer w = MPVLib.getPropertyInt("dwidth");
-        Integer h = MPVLib.getPropertyInt("dheight");
-        if (w == null || w <= 0) w = MPVLib.getPropertyInt("width");
-        if (h == null || h <= 0) h = MPVLib.getPropertyInt("height");
+        Integer w = mpv.getPropertyInt("dwidth");
+        Integer h = mpv.getPropertyInt("dheight");
+        if (w == null || w <= 0) w = mpv.getPropertyInt("width");
+        if (h == null || h <= 0) h = mpv.getPropertyInt("height");
         if (w != null && w > 0 && h != null && h > 0) {
             width = w;
             height = h;
@@ -993,7 +995,7 @@ public final class MpvPlayer extends MoviePlayer {
         // the TV Surface. Keep firstFrameMs at -1 and mark video output as OUTPUT_UNCONFIRMED.
         syncVideoDimensions();
         try {
-            String vidProp = MPVLib.getPropertyString("vid");
+            String vidProp = mpv.getPropertyString("vid");
             if (vidProp != null) activeVid = vidProp;
         } catch (Throwable ignored) {
         }
@@ -1015,13 +1017,13 @@ public final class MpvPlayer extends MoviePlayer {
         }
         try {
             if (Math.abs(speed - 1.0f) > 0.01f) {
-                MPVLib.setPropertyDouble("speed", (double) speed);
+                mpv.setPropertyDouble("speed", (double) speed);
             }
-            MPVLib.setPropertyString("loop-file", repeatOne ? "inf" : "no");
+            mpv.setPropertyString("loop-file", repeatOne ? "inf" : "no");
             JSONObject extra = options.optJSONObject("extra");
             String extraAudio = extra == null ? "" : extra.optString("audio");
             if (Cms.isHttp(extraAudio)) {
-                MPVLib.command(new String[] {"audio-add", extraAudio, "select"});
+                mpv.command(new String[] {"audio-add", extraAudio, "select"});
             }
             JSONArray subtitles = options.optJSONArray("subtitles");
             if (subtitles != null) {
@@ -1032,7 +1034,7 @@ public final class MpvPlayer extends MoviePlayer {
                     if (!subUrl.isEmpty()) {
                         String resolvedSub = resolveMpvTarget(Uri.parse(subUrl));
                         if (!resolvedSub.isEmpty()) {
-                            MPVLib.command(
+                            mpv.command(
                                     new String[] {
                                         "sub-add", resolvedSub, i == 0 ? "select" : "auto"
                                     });
@@ -1104,8 +1106,8 @@ public final class MpvPlayer extends MoviePlayer {
                             return null;
                         }
                         if (surfaceAttached) {
-                            MPVLib.setPropertyString("vo", "null");
-                            MPVLib.detachSurface();
+                            mpv.setPropertyString("vo", "null");
+                            mpv.detachSurface();
                             surfaceAttached = false;
                             attachedSurface = null;
                             attachedSurfaceId = 0;
@@ -1116,12 +1118,12 @@ public final class MpvPlayer extends MoviePlayer {
                         voConfiguredSurfaceId = 0;
                         attachedSurface = surface;
                         attachedSurfaceId = System.identityHashCode(surface);
-                        MPVLib.attachSurface(surface);
+                        mpv.attachSurface(surface);
                         surfaceAttached = true;
-                        MPVLib.setPropertyString("vo", configuredVo);
+                        mpv.setPropertyString("vo", configuredVo);
                     } else if (surfaceAttached) {
-                        MPVLib.setPropertyString("vo", "null");
-                        MPVLib.detachSurface();
+                        mpv.setPropertyString("vo", "null");
+                        mpv.detachSurface();
                         surfaceAttached = false;
                         attachedSurface = null;
                         attachedSurfaceId = 0;
@@ -1138,7 +1140,7 @@ public final class MpvPlayer extends MoviePlayer {
         onMain(
                 () -> {
                     if (!released && initialized) {
-                        MPVLib.setPropertyString("android-surface-size", width + "x" + height);
+                        mpv.setPropertyString("android-surface-size", width + "x" + height);
                     }
                     return null;
                 });
@@ -1281,7 +1283,7 @@ public final class MpvPlayer extends MoviePlayer {
 
                     String userAgent = defaultUserAgent(context);
                     String referer = "";
-                    MPVLib.setPropertyString("http-header-fields", "");
+                    mpv.setPropertyString("http-header-fields", "");
                     for (Map.Entry<String, String> entry : headers.entrySet()) {
                         String key = entry.getKey();
                         String value = entry.getValue();
@@ -1291,7 +1293,7 @@ public final class MpvPlayer extends MoviePlayer {
                         } else if (key.equalsIgnoreCase("Referer")) {
                             referer = value;
                         } else if (!key.equalsIgnoreCase("Host")) {
-                            MPVLib.command(
+                            mpv.command(
                                     new String[] {
                                         "change-list",
                                         "http-header-fields",
@@ -1300,13 +1302,13 @@ public final class MpvPlayer extends MoviePlayer {
                                     });
                         }
                     }
-                    MPVLib.setPropertyString("user-agent", userAgent);
+                    mpv.setPropertyString("user-agent", userAgent);
                     if (!referer.isEmpty()) {
-                        MPVLib.setPropertyString("referrer", referer);
+                        mpv.setPropertyString("referrer", referer);
                     }
-                    MPVLib.setPropertyBoolean("pause", Boolean.TRUE);
+                    mpv.setPropertyBoolean("pause", Boolean.TRUE);
                     String targetPath = resolveMpvTarget(mediaUri);
-                    MPVLib.command(new String[] {"loadfile", targetPath, "replace"});
+                    mpv.command(new String[] {"loadfile", targetPath, "replace"});
                     return null;
                 });
     }
@@ -1371,7 +1373,7 @@ public final class MpvPlayer extends MoviePlayer {
             if (released || requested == null) return;
             boolean succeeded;
             try {
-                MPVLib.setPropertyBoolean("pause", requested);
+                mpv.setPropertyBoolean("pause", requested);
                 succeeded = true;
             } catch (RuntimeException error) {
                 succeeded = false;
@@ -1396,13 +1398,13 @@ public final class MpvPlayer extends MoviePlayer {
         if (released || serial != requestedSeekSerial) return;
         Boolean stillSeeking = null;
         try {
-            stillSeeking = MPVLib.getPropertyBoolean("seeking");
+            stillSeeking = mpv.getPropertyBoolean("seeking");
         } catch (Throwable ignored) {
         }
         if (Boolean.TRUE.equals(stillSeeking)) return;
         Double actual = null;
         try {
-            actual = MPVLib.getPropertyDouble("time-pos");
+            actual = mpv.getPropertyDouble("time-pos");
         } catch (Throwable ignored) {
         }
         final Double observed = actual;
@@ -1452,7 +1454,7 @@ public final class MpvPlayer extends MoviePlayer {
                                 if (released || serial != requestedSeekSerial) return;
                                 issuedSeekSerial = serial;
                                 try {
-                                    MPVLib.command(
+                                    mpv.command(
                                             new String[] {
                                                 "seek",
                                                 String.format(Locale.ROOT, "%.3f", seconds),
@@ -1513,7 +1515,7 @@ public final class MpvPlayer extends MoviePlayer {
                 () -> {
                     if (!released && initialized) {
                         int clamped = Math.max(0, Math.min(15, boostDb));
-                        MPVLib.setPropertyInt("volume", Math.min(200, 100 + clamped * 6));
+                        mpv.setPropertyInt("volume", Math.min(200, 100 + clamped * 6));
                     }
                     return null;
                 });
@@ -1653,7 +1655,7 @@ public final class MpvPlayer extends MoviePlayer {
                 () -> {
                     checkState();
                     if (subtitle != null) {
-                        MPVLib.command(new String[] {"sub-add", subtitle.toString(), "select"});
+                        mpv.command(new String[] {"sub-add", subtitle.toString(), "select"});
                     }
                     return null;
                 });
@@ -1665,7 +1667,7 @@ public final class MpvPlayer extends MoviePlayer {
                 () -> {
                     checkState();
                     speed = Math.max(0.25f, Math.min(4.0f, value));
-                    MPVLib.setPropertyDouble("speed", (double) speed);
+                    mpv.setPropertyDouble("speed", (double) speed);
                     return null;
                 });
     }
@@ -1681,7 +1683,7 @@ public final class MpvPlayer extends MoviePlayer {
                 () -> {
                     checkState();
                     repeatOne = repeat;
-                    MPVLib.setPropertyString("loop-file", repeat ? "inf" : "no");
+                    mpv.setPropertyString("loop-file", repeat ? "inf" : "no");
                     return null;
                 });
     }
@@ -1735,28 +1737,28 @@ public final class MpvPlayer extends MoviePlayer {
     private JSONArray readTrackSnapshot(int generation) throws Exception {
         // Read individual libmpv properties on the native worker. The aggregate track-list
         // property is an MPV node, and fetching its string form can stall on TV devices.
-        Integer count = MPVLib.getPropertyInt("track-list/count");
+        Integer count = mpv.getPropertyInt("track-list/count");
         if (count == null) return null;
         JSONArray snapshot = new JSONArray();
         for (int i = 0; i < count && !released && generation == trackGeneration; i++) {
             String key = "track-list/" + i + "/";
-            Integer id = MPVLib.getPropertyInt(key + "id");
-            String type = MPVLib.getPropertyString(key + "type");
+            Integer id = mpv.getPropertyInt(key + "id");
+            String type = mpv.getPropertyString(key + "type");
             if (id == null || type == null) continue;
             JSONObject track = new JSONObject();
             track.put("id", id);
             track.put("type", type);
-            track.put("selected", Boolean.TRUE.equals(MPVLib.getPropertyBoolean(key + "selected")));
-            track.put("codec", MPVLib.getPropertyString(key + "codec"));
+            track.put("selected", Boolean.TRUE.equals(mpv.getPropertyBoolean(key + "selected")));
+            track.put("codec", mpv.getPropertyString(key + "codec"));
             if ("video".equals(type)) {
-                track.put("demux-w", MPVLib.getPropertyInt(key + "demux-w"));
-                track.put("demux-h", MPVLib.getPropertyInt(key + "demux-h"));
+                track.put("demux-w", mpv.getPropertyInt(key + "demux-w"));
+                track.put("demux-h", mpv.getPropertyInt(key + "demux-h"));
             } else {
-                track.put("title", MPVLib.getPropertyString(key + "title"));
-                track.put("lang", MPVLib.getPropertyString(key + "lang"));
+                track.put("title", mpv.getPropertyString(key + "title"));
+                track.put("lang", mpv.getPropertyString(key + "lang"));
                 if ("audio".equals(type)) {
                     track.put("demux-channel-count",
-                            MPVLib.getPropertyInt(key + "demux-channel-count"));
+                            mpv.getPropertyInt(key + "demux-channel-count"));
                 }
             }
             snapshot.put(track);
@@ -1833,7 +1835,7 @@ public final class MpvPlayer extends MoviePlayer {
         LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL, () -> {
             if (released || generation != trackGeneration) return;
             try {
-                MPVLib.setPropertyString(property, selection);
+                mpv.setPropertyString(property, selection);
             } catch (RuntimeException error) {
                 AppLog.w("MpvPlayer", "Failed to select playback track", error);
             }
@@ -1886,27 +1888,30 @@ public final class MpvPlayer extends MoviePlayer {
     }
 
     private void destroyNativePlayer(boolean wasInitialized, boolean hadSurface) {
+        MPVLib instance = mpv;
+        mpv = null;
+        if (instance == null) return;
         if (wasInitialized) {
             try {
-                MPVLib.removeObserver(observer);
+                instance.removeObserver(observer);
             } catch (Throwable ignored) {
             }
             try {
-                MPVLib.setPropertyBoolean("pause", Boolean.TRUE);
+                instance.setPropertyBoolean("pause", Boolean.TRUE);
             } catch (Throwable ignored) {
             }
         }
         if (hadSurface) {
             try {
-                MPVLib.setPropertyString("vo", "null");
+                instance.setPropertyString("vo", "null");
             } catch (Throwable ignored) {
             }
             try {
-                MPVLib.detachSurface();
+                instance.detachSurface();
             } catch (Throwable ignored) {
             }
         }
-        MPVLib.destroy();
+        instance.destroy();
     }
 
     private void checkState() {

@@ -1,3 +1,9 @@
+## v0.0.41 (2026-12-12)
+
+### 代码重构与精简优化
+- **移除未引用死类与历史手机端残留页面**：删除零引用类 `SpeedLockCapsule`、清理 `AccountPanel` 中约 610 行不可达的手机端云盘二级页及辅助构建代码，以及 `MobileShell` 中已废弃的底部抽屉选择器。
+- **清理 TV 端不可达的手机分支与冗余方法**：统一移除 `MainActivity`、`PlaybackController`、`SettingsScreen`、`VideoFilterDialog`、`CloudSyncDialog`、`AddressInput`、`SourceController`、`CatalogScreen`、`FavoritesScreen`、`PlayerChrome`、`ImmersivePoster`、`MobileDetailScreen` 中的手机端系统栏/旋转/刘海屏/剪贴板粘贴分支及无调用方法，累计精简 1,280+ 行冗余代码，降低 DEX 体积与维护复杂度。
+
 ## v0.0.40 (2026-12-12)
 
 ### 核心修复

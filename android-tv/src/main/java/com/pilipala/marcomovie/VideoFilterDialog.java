@@ -32,47 +32,6 @@ final class VideoFilterDialog {
             labels[i] = def.label + "：" + def.labelFor(activeSelections.get(def.dimension));
         }
         labels[definitions.size()] = "清除全部筛选";
-        if (!a.isTvDevice()) {
-            MobileShell.showDrawerPicker(
-                    a,
-                    "影视筛选",
-                    "选择筛选维度，或一键重置当前筛选条件",
-                    labels,
-                    -1,
-                    index -> {
-                        if (index < 0 || index > definitions.size()) return;
-                        if (index == definitions.size()) {
-                            activeSelections.clear();
-                            if (changed != null) changed.run();
-                            return;
-                        }
-                        VideoFilters.Definition def = definitions.get(index);
-                        String[] options = new String[def.choices.size()];
-                        int checked = 0;
-                        for (int n = 0; n < options.length; n++) {
-                            options[n] = def.choices.get(n).label;
-                            if (def.choices
-                                    .get(n)
-                                    .value
-                                    .equals(activeSelections.get(def.dimension))) checked = n;
-                        }
-                        MobileShell.showDrawerPicker(
-                                a,
-                                def.label,
-                                def.remote ? "" : "按已加载影片资料筛选",
-                                options,
-                                checked,
-                                n -> {
-                                    if (n < 0 || n >= def.choices.size()) return;
-                                    String value = def.choices.get(n).value;
-                                    if (value.isEmpty()) activeSelections.remove(def.dimension);
-                                    else activeSelections.put(def.dimension, value);
-                                    if (changed != null) changed.run();
-                                });
-                    });
-            return;
-        }
-
         // TV single-window multi-dimension linked filter panel
         LinearLayout panel = a.vertical();
         panel.setClipChildren(false);

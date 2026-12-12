@@ -639,15 +639,6 @@ final class PlaybackController {
 
     static void showEpisodeDetails(MainActivity a, Cms.Site site, Cms.Video video) {
         releasePlayer(a);
-        if (!a.isTvDevice()) {
-            a.applyMobileSystemBars(false);
-            a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);
-            if (a.usableWidth > a.usableHeight && a.usableHeight > 0) {
-                int tmp = a.usableWidth;
-                a.usableWidth = a.usableHeight;
-                a.usableHeight = tmp;
-            }
-        }
         if (a.current != null && a.current.player)
             a.current =
                     a.back.isEmpty()
@@ -664,15 +655,6 @@ final class PlaybackController {
         if (a.hideLockButton != null) {
             a.ui.removeCallbacks(a.hideLockButton);
             a.hideLockButton = null;
-        }
-        if (!a.isTvDevice()) {
-            a.applyMobileSystemBars(false);
-            a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);
-            if (a.usableWidth > a.usableHeight && a.usableHeight > 0) {
-                int tmp = a.usableWidth;
-                a.usableWidth = a.usableHeight;
-                a.usableHeight = tmp;
-            }
         }
         if (!a.back.isEmpty()) {
             releasePlayer(a);
@@ -925,16 +907,6 @@ final class PlaybackController {
         com.poixtig.kino.media.KinoPlaybackSession.beginSession(sessionId);
         a.blackScreenRecoveryCount = ep.media.optInt("_blackScreenRecoveryCount", 0);
         a.playbackOutputState = null;
-        if (!a.isTvDevice()) {
-            a.applyMobileSystemBars(true);
-            if (!keepLocked) {
-                a.setRequestedOrientation(
-                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            } else if (android.os.Build.VERSION.SDK_INT >= 18) {
-                a.setRequestedOrientation(
-                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
-            }
-        }
         a.root = new FrameLayout(a);
         // Disable Android API 26+ defaultFocusHighlight and attach an explicit state_focused
         // pure-black background so a.root.requestFocus() when hiding TV controls never paints a
@@ -971,43 +943,6 @@ final class PlaybackController {
                         ep,
                         "live".equals(s.key) && !ep.media.optBoolean("catchupReplay", false),
                         s.key, quiet);
-        if (!a.isTvDevice()) {
-            final PlayerChrome chrome = a.playerChrome;
-            a.root.setOnApplyWindowInsetsListener(
-                    (view, insets) -> {
-                        int left = insets.getSystemWindowInsetLeft();
-                        int top = insets.getSystemWindowInsetTop();
-                        int right = insets.getSystemWindowInsetRight();
-                        int bottom = insets.getSystemWindowInsetBottom();
-                        if (android.os.Build.VERSION.SDK_INT >= 30) {
-                            android.graphics.Insets safe =
-                                    insets.getInsets(
-                                            android.view.WindowInsets.Type.systemBars()
-                                                    | android.view.WindowInsets.Type.displayCutout()
-                                                    | android.view.WindowInsets.Type
-                                                            .systemGestures());
-                            left = safe.left;
-                            top = safe.top;
-                            right = safe.right;
-                            android.graphics.Insets navigation =
-                                    insets.getInsetsIgnoringVisibility(
-                                            android.view.WindowInsets.Type.navigationBars());
-                            left = Math.max(left, navigation.left);
-                            right = Math.max(right, navigation.right);
-                            bottom = Math.max(safe.bottom, navigation.bottom);
-                        } else if (android.os.Build.VERSION.SDK_INT >= 28
-                                && insets.getDisplayCutout() != null) {
-                            android.view.DisplayCutout cutout = insets.getDisplayCutout();
-                            left = Math.max(left, cutout.getSafeInsetLeft());
-                            top = Math.max(top, cutout.getSafeInsetTop());
-                            right = Math.max(right, cutout.getSafeInsetRight());
-                            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
-                        }
-                        chrome.safeInsets(left, top, right, bottom);
-                        return insets;
-                    });
-            a.root.requestApplyInsets();
-        }
         a.playbackControls =
                 new PlaybackControls(
                         a, a.playerChrome.dock, a.playerChrome.progress, surface, s, v, ep);
@@ -2386,10 +2321,6 @@ final class PlaybackController {
             a.playbackControls.timeline.requestFocus();
             if ("live".equals(s.key)) showControls(a, false);
         }
-    }
-
-    static boolean isPlayerLocked(MainActivity a) {
-        return a != null && !a.isTvDevice() && a.playerLocked;
     }
 
     static void setPlayerLocked(MainActivity a, boolean locked) {

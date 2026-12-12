@@ -2579,38 +2579,6 @@ final class SourceController {
                 new LinearLayout.LayoutParams(-1, -2));
         a.gap(panel, 12);
 
-        if (!a.isTvDevice()) {
-            panel.addView(
-                    liveDialogAction(
-                            a,
-                            "📋 从剪贴板一键粘贴添加直播源",
-                            true,
-                            () -> {
-                                if (holder[0] != null) holder[0].dismiss();
-                                android.content.ClipboardManager cm =
-                                        (android.content.ClipboardManager)
-                                                a.getSystemService(
-                                                        android.content.Context.CLIPBOARD_SERVICE);
-                                String clipText = "";
-                                if (cm != null
-                                        && cm.hasPrimaryClip()
-                                        && cm.getPrimaryClip() != null) {
-                                    android.content.ClipData clip = cm.getPrimaryClip();
-                                    if (clip.getItemCount() > 0
-                                            && clip.getItemAt(0).getText() != null) {
-                                        clipText = clip.getItemAt(0).getText().toString().trim();
-                                    }
-                                }
-                                if (clipText.isEmpty()) {
-                                    a.toast("剪贴板为空，请先复制直播源网址或内容");
-                                    return;
-                                }
-                                importLiveTextOrUrl(a, clipText);
-                            }),
-                    new LinearLayout.LayoutParams(-1, -2));
-            a.gap(panel, 8);
-        }
-
         panel.addView(
                 liveDialogAction(
                         a,

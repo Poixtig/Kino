@@ -971,26 +971,6 @@ final class ImmersivePoster extends FrameLayout {
         return (float) ((avgLuma - 0.56d) / (0.84d - 0.56d));
     }
 
-    static float estimateHeroHighKeyFactor(Bitmap src) {
-        if (src == null || src.isRecycled()) return 0f;
-        int w = src.getWidth(), h = src.getHeight();
-        if (w <= 0 || h <= 0) return 0f;
-        double sum = 0d;
-        int count = 0;
-        for (int row = 0; row < 4; row++) {
-            int y = Math.min(h - 1, Math.max(0, (row * 2 + 1) * h / 10));
-            for (int col = 0; col < 6; col++) {
-                int x = Math.min(w - 1, Math.max(0, (col * 2 + 1) * w / 12));
-                int c = src.getPixel(x, y);
-                double luma =
-                        (0.299d * Color.red(c) + 0.587d * Color.green(c) + 0.114d * Color.blue(c))
-                                / 255.0d;
-                sum += luma;
-                count++;
-            }
-        }
-        return count == 0 ? 0f : computeHighKeyFactorFromLuma(sum / count);
-    }
 
     static String extractDirectDoubanId(Cms.Video item) {
         if (item == null) return "";
@@ -1256,23 +1236,6 @@ final class ImmersivePoster extends FrameLayout {
         return cached != null && !cached.isRecycled();
     }
 
-    static boolean hasDiskWideBackdrop(MainActivity a, Cms.Video item) {
-        if (a == null || item == null || item.title == null) return false;
-        String cleanTitle = normalizeTitleForBackdrop(item.title);
-        if (cleanTitle.isEmpty()) return false;
-        String cleanYear = extractFourDigitYear(item.year);
-        String cacheKey = wideCacheKey(cleanTitle, cleanYear);
-        Bitmap mem = WIDE_MEM_CACHE.get(cacheKey);
-        if (mem != null && !mem.isRecycled()) return true;
-        String fileName = wideDiskFileName(cacheKey);
-        if (wideDiskIndexReady) {
-            return Boolean.TRUE.equals(WIDE_DISK_INDEX.get(fileName));
-        }
-        File diskFile = new File(a.getCacheDir(), fileName);
-        boolean ok = diskFile.isFile() && diskFile.length() > 8192L;
-        if (ok) WIDE_DISK_INDEX.put(fileName, Boolean.TRUE);
-        return ok;
-    }
 
     static ArtworkBundle peekResolvedArtwork(android.content.Context context, Cms.Video item) {
         return peekResolvedArtwork(context, "", item);

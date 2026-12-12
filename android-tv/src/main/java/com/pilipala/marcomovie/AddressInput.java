@@ -136,24 +136,6 @@ final class AddressInput extends LinearLayout {
                     if (pos > 0) input.getText().delete(pos - 1, pos);
                 });
         key(row, "清空", () -> input.setText(""));
-        if (!a.isTvDevice()) {
-            key(
-                    row,
-                    "粘贴",
-                    () -> {
-                        android.content.ClipboardManager clipboard =
-                                (android.content.ClipboardManager)
-                                        a.getSystemService(
-                                                android.content.Context.CLIPBOARD_SERVICE);
-                        if (clipboard != null && clipboard.hasPrimaryClip())
-                            insert(
-                                    clipboard
-                                            .getPrimaryClip()
-                                            .getItemAt(0)
-                                            .coerceToText(a)
-                                            .toString());
-                    });
-        }
     }
 
     void key(LinearLayout row, String label, Runnable action) {

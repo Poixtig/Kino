@@ -587,17 +587,12 @@ final class CatalogScreen {
                 return;
             }
             if (e.title != null && !e.title.trim().isEmpty()) {
-                if (!a.isTvDevice()) {
-                    a.toast("原片源不在当前订阅中，已自动全网搜索该影片");
-                    a.openSearch(e.title);
-                } else {
-                    new AppDialog.Builder(a)
-                            .setTitle("原片源不在当前订阅中")
-                            .setMessage("这条观看记录来自其他设备或旧订阅源，是否在当前片库中全网搜索「" + e.title + "」？")
-                            .setPositiveButton("全网搜索", (d, w) -> a.openSearch(e.title))
-                            .setNegativeButton("保留记录", null)
-                            .show();
-                }
+                new AppDialog.Builder(a)
+                        .setTitle("原片源不在当前订阅中")
+                        .setMessage("这条观看记录来自其他设备或旧订阅源，是否在当前片库中全网搜索「" + e.title + "」？")
+                        .setPositiveButton("全网搜索", (d, w) -> a.openSearch(e.title))
+                        .setNegativeButton("保留记录", null)
+                        .show();
                 return;
             }
             a.notice("这条记录的来源已不可用，记录仍保留在本机。");

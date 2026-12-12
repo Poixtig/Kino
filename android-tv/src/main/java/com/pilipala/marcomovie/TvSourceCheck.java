@@ -223,7 +223,6 @@ final class TvSourceCheck {
                         || result.state != State.HIT
                         || result.evidence.isEmpty()
                         || site.api.isEmpty()
-                        || site.api.startsWith("catpaw://")
                         || site.api.startsWith("emby://")
                         || site.api.startsWith("alist://"))) return "";
         MessageDigest digest = digest();
@@ -316,10 +315,6 @@ final class TvSourceCheck {
                     || e instanceof java.util.concurrent.TimeoutException) return State.TIMEOUT;
             if (e instanceof SearchCoordinator.VerificationRequiredException
                     || requiresAuth(e.getMessage())) return State.AUTH;
-            if (e instanceof com.pilipala.catpaw.CatPawHost.DrpySourceException
-                    && "drpy_verification_required"
-                            .equals(((com.pilipala.catpaw.CatPawHost.DrpySourceException) e).code))
-                return State.AUTH;
             if (e == e.getCause()) break;
         }
         return State.FAILED;

@@ -2869,15 +2869,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
                 query,
                 Collections.singletonList(query),
                 TvSearchMatcher.SOURCE_VIDEOS,
-                term -> {
-                    try {
-                        return Cms.listing(a.engine(site).search(term, 1)).videos;
-                    } catch (com.pilipala.catpaw.CatPawHost.DrpySourceException error) {
-                        if ("drpy_verification_required".equals(error.code))
-                            throw new SearchCoordinator.VerificationRequiredException();
-                        throw error;
-                    }
-                });
+                term -> Cms.listing(a.engine(site).search(term, 1)).videos);
     }
 
     List<Cms.Video> firstPage(
@@ -2903,13 +2895,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
     Cms.Listing fetchSearchPage(TvSearchContext context, Cms.Site site, String term, int page)
             throws Exception {
-        try {
-            return TvNativeCheckClient.fetchPage(a, context, site, term, page);
-        } catch (com.pilipala.catpaw.CatPawHost.DrpySourceException error) {
-            if ("drpy_verification_required".equals(error.code))
-                throw new SearchCoordinator.VerificationRequiredException();
-            throw error;
-        }
+        return TvNativeCheckClient.fetchPage(a, context, site, term, page);
     }
 
     static boolean isAllTabBudgetExhausted(

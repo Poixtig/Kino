@@ -90,7 +90,7 @@ public final class WebViewJsEngine implements SourceEngine {
 
     static boolean shouldFallbackFromJsError(Throwable error) {
         if (error == null) return false;
-        if (error instanceof JsEngine.DrpyRuleDetected) return false;
+        if (error instanceof JsEngine.DrpyRuleDetected) return true;
         if (error instanceof java.net.UnknownHostException
                 || error instanceof java.net.ConnectException
                 || error instanceof java.net.SocketTimeoutException

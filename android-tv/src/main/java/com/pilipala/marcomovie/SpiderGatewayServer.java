@@ -44,8 +44,8 @@ import org.json.JSONTokener;
  * <p>Advertises presence on UDP port 41978 when queried with {@code MARCO_SPIDER_GATEWAY_PROBE_V1}
  * (NEVER revealing the Bearer token in discovery replies), and serves authenticated LAN JSON
  * spider metadata calls ({@code home / homeVod / category / search / detail / play}) over HTTP
- * (default port 9981) using Android's native {@link CspEngine} / {@link GuardEngine} / {@link
- * JsEngine} / {@link DrpyEngine} runtimes.
+ * (default port 9981) using Android's native {@link CspEngine} / {@link JsEngine} /
+ * {@link NativePythonEngine} runtimes.
  */
 final class SpiderGatewayServer implements Closeable {
     static final String PROTOCOL_ID = "marco-spider-gateway-v1";
@@ -937,18 +937,6 @@ final class SpiderGatewayServer implements Closeable {
                 raw = new HttpT4Engine(remoteSite);
             } else if (remoteSite.supported()) {
                 raw = new JsonCmsEngine(remoteSite);
-            } else if (DrpyEngine.eligible(remoteSite)) {
-                raw = new DrpyEngine(a, remoteCfg, remoteSite);
-            } else if (GuardEngine.eligible(remoteSite)) {
-                raw =
-                        GuardEngine.open(
-                                a,
-                                remoteCfg,
-                                remoteSite,
-                                () -> {
-                                    SourceController.ensureProxy(a, remoteCfg);
-                                    return new CspEngine(a.getApplication(), remoteCfg, remoteSite);
-                                });
             } else if (!JsEngine.eligible(remoteSite) && CspEngine.eligible(remoteSite)) {
                 if (effectiveSpider.isEmpty() && remoteSite.jar.isEmpty()) {
                     throw new IOException("该 csp 线路缺少 jar/spider 地址，且 Android 端尚未导入对应订阅");
@@ -969,8 +957,6 @@ final class SpiderGatewayServer implements Closeable {
                 try {
                     raw = new JsEngine(a.getApplication(), remoteCfg, remoteSite);
                     ((JsEngine) raw).activate();
-                } catch (JsEngine.DrpyRuleDetected rule) {
-                    raw = new DrpyEngine(a, remoteCfg, remoteSite, rule.source);
                 } catch (Throwable jsError) {
                     if (WebViewJsEngine.shouldFallbackFromJsError(jsError)) {
                         raw = new WebViewJsEngine(a.getApplication(), remoteCfg, remoteSite);

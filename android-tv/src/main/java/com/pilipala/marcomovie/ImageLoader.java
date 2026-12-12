@@ -516,9 +516,7 @@ final class ImageLoader {
             int targetHeight) {
         if (images == null || address == null || address.isEmpty()) return null;
         String normalized = normalizeArtworkAddress(address);
-        if (!Cms.isHttp(normalized)
-                && !normalized.startsWith("catpaw://")
-                && !isLocalArtworkAddress(normalized)) {
+        if (!Cms.isHttp(normalized) && !isLocalArtworkAddress(normalized)) {
             return null;
         }
         int w = ImageDecodePolicy.targetWidth(targetWidth, false);
@@ -691,9 +689,7 @@ final class ImageLoader {
         if (isScopeCancelled(scopeToken) || (ticket != 0 && ticket != a.generation)) return;
         final String normalized = normalizeArtworkAddress(address);
         String baseAddr = Cms.imageRequest(normalized).url;
-        if (!Cms.isHttp(baseAddr)
-                && !normalized.startsWith("catpaw://")
-                && !isLocalArtworkAddress(normalized)) {
+        if (!Cms.isHttp(baseAddr) && !isLocalArtworkAddress(normalized)) {
             return;
         }
         boolean focusSized = reservesFocusPixels(ownerToken);
@@ -755,11 +751,6 @@ final class ImageLoader {
                                 } else {
                                     Cms.ImageRequest source = Cms.imageRequest(normalized);
                                     String resolvedUrl = Cms.normalizeHttp(source.url);
-                                    if (resolvedUrl.startsWith("catpaw://")) {
-                                        resolvedUrl =
-                                                new com.pilipala.catpaw.CatPawHost(a)
-                                                        .resolve(resolvedUrl);
-                                    }
                                     String targetUrl = upgradePosterUrl(resolvedUrl, false);
                                     bytes =
                                             fetchPosterBytesWithFallback(
@@ -901,9 +892,7 @@ final class ImageLoader {
         image.setTag(TAG_INFLIGHT_KEY, null);
         if (isScopeCancelled(scopeToken)) return;
         String baseAddr = Cms.imageRequest(normalized).url;
-        if (!Cms.isHttp(baseAddr)
-                && !normalized.startsWith("catpaw://")
-                && !isLocalArtworkAddress(normalized)) {
+        if (!Cms.isHttp(baseAddr) && !isLocalArtworkAddress(normalized)) {
             image.setImageDrawable(null);
             return;
         }
@@ -1001,9 +990,7 @@ final class ImageLoader {
         final String normalized =
                 TvTmdbArtworkClient.rewriteImageUrl(a, normalizeArtworkAddress(address));
         String baseAddr = Cms.imageRequest(normalized).url;
-        if (!Cms.isHttp(baseAddr)
-                && !normalized.startsWith("catpaw://")
-                && !isLocalArtworkAddress(normalized)) {
+        if (!Cms.isHttp(baseAddr) && !isLocalArtworkAddress(normalized)) {
             return;
         }
         final int boundW = Math.max(120, Math.min(1280, maxWidth > 0 ? maxWidth : 800));
@@ -1068,11 +1055,6 @@ final class ImageLoader {
                                 } else {
                                     Cms.ImageRequest source = Cms.imageRequest(normalized);
                                     String resolvedUrl = Cms.normalizeHttp(source.url);
-                                    if (resolvedUrl.startsWith("catpaw://")) {
-                                        resolvedUrl =
-                                                new com.pilipala.catpaw.CatPawHost(a)
-                                                        .resolve(resolvedUrl);
-                                    }
                                     bytes =
                                             fetchPosterBytesWithFallback(
                                                     a, source, resolvedUrl, resolvedUrl, true);
@@ -1289,11 +1271,6 @@ final class ImageLoader {
                                 } else {
                                     Cms.ImageRequest source = Cms.imageRequest(address);
                                     String resolvedUrl = Cms.normalizeHttp(source.url);
-                                    if (resolvedUrl.startsWith("catpaw://")) {
-                                        resolvedUrl =
-                                                new com.pilipala.catpaw.CatPawHost(a)
-                                                        .resolve(resolvedUrl);
-                                    }
                                     String targetUrl = upgradePosterUrl(resolvedUrl, detail);
                                     bytes =
                                             fetchPosterBytesWithFallback(
@@ -1438,9 +1415,7 @@ final class ImageLoader {
             ensurePosterDiskIndexAsync(a);
             Cms.ImageRequest source = Cms.imageRequest(address);
             String resolvedUrl = Cms.normalizeHttp(source.url);
-            if (resolvedUrl == null
-                    || resolvedUrl.isEmpty()
-                    || resolvedUrl.startsWith("catpaw://")) {
+            if (resolvedUrl == null || resolvedUrl.isEmpty()) {
                 return false;
             }
             String targetUrl = upgradePosterUrl(resolvedUrl, detail);

@@ -265,7 +265,6 @@ public final class Cms {
             if (api != null
                     && (api.startsWith("emby://")
                             || api.startsWith("alist://")
-                            || api.startsWith("catpaw://")
                             || (type == 4 && isHttp(api) && !isScriptOrJarApi(api)))) {
                 return STATUS_OK;
             }

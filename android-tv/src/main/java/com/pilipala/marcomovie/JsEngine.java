@@ -905,10 +905,7 @@ public final class JsEngine implements SourceEngine {
 
     private String asset(String path) throws IOException {
         try (InputStream in = app.getAssets().open(path)) {
-            // The reviewed HTML dependency bundle is larger than 1 MiB. This
-            // exception applies only to the packaged asset, never remote input.
-            int limit = "catpaw/drpy-dependencies.js".equals(path) ? 2 * 1024 * 1024 : 1024 * 1024;
-            return new String(read(in, limit), "UTF-8");
+            return new String(read(in, 1024 * 1024), "UTF-8");
         }
     }
 

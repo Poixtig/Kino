@@ -1,3 +1,8 @@
+## v0.0.61 (versionCode 70)
+- Deleted 6 dead Java/Kotlin runtime files left over after removing the unused Node.js/CatPaw runtime (`CatPawHost.java`, `NodeRuntime.java`, `CatPawEngine.java`, `DrpyEngine.java`, `GuardEngine.java`, and `KinoCatPawCache.kt`), while preserving native Python 3.11 (`.py`), QuickJS/WebView (`.js`), and torrent/magnet support.
+- Removed dead `catpaw://`, `DrpyEngine`, `GuardEngine`, and `CatPawHost` branches across `SourceController`, `SpiderGatewayServer`, `ImageLoader`, `GlobalSearchScreen`, `TvSourceCheck`, `TvDetailHost`, `TvNativeCheckService`, `Cms`, `JsEngine`, and `KinoMemoryGuardian`.
+- Routed `JsEngine.DrpyRuleDetected` fallback directly to `WebViewJsEngine` (`webview-drpy-host.js`) so DRPY JavaScript rules remain runnable without Node.js.
+
 ## v0.0.60 (versionCode 69)
 - Replaced blocking `SharedPreferences.commit()` disk flushes on UI and page-load paths with non-blocking `.apply()` in `HomeScreen`, `MainActivity` (plugin main-thread recovery guard), `SourceSiteManager`, and `KinoMainNavigationController`, while preserving synchronous `.commit()` in fatal crash-exit, backup-restore, and keystore/transactional writers.
 - Converged remaining one-shot `new Thread()` spawns in `AlistAccounts` (connection verification) and `SystemPlayer` (external SRT subtitle download) onto `KinoExecutors.executeIo`.

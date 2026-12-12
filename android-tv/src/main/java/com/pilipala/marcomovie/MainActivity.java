@@ -374,7 +374,7 @@ public final class MainActivity extends Activity {
     private Thread startupSourceThread;
     private boolean startupResumed;
     private static boolean codecWarmupSubmitted;
-    private volatile boolean codecWarmupAllowed;
+    volatile boolean codecWarmupAllowed;
     private int attachedScalePercent;
     HomeAmbient homeAmbient;
     HomeDock homeDock;
@@ -2596,196 +2596,20 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static boolean isIndependentPosterCardCandidate(View view) {
-        if (view == null
-                || view.getVisibility() != View.VISIBLE
-                || view.getWidth() <= 0
-                || view.getHeight() <= 0) {
-            return false;
-        }
-        if (view instanceof MobileDetailScreen.PortraitBackdropView
-                || view instanceof MobileDetailScreen.PosterHookImageView
-                || view instanceof ImmersivePoster.Backdrop) {
-            return false;
-        }
-        if (view instanceof ImmersivePoster && ((ImmersivePoster) view).immersiveMode) {
-            return false;
-        }
-        return true;
-    }
-
     static DetailPortalSelection resolveDetailPortalSelection(View detailLayer) {
-        if (detailLayer == null) {
-            return new DetailPortalSelection(null, null, new RectF(0f, 0f, 0f, 0f), null);
-        }
-        View explicitCard = detailLayer.findViewWithTag("detail-poster-card");
-        View coverView = detailLayer.findViewWithTag("detail-cover");
-        View backdropView = detailLayer.findViewWithTag("detail-backdrop");
-
-        View ambientPosterView = null;
-        if (isIndependentPosterCardCandidate(explicitCard)) {
-            ambientPosterView = explicitCard;
-        } else if (backdropView != null
-                && backdropView.getVisibility() == View.VISIBLE
-                && backdropView.getWidth() > 0
-                && backdropView.getHeight() > 0) {
-            ambientPosterView = backdropView;
-        } else if (isIndependentPosterCardCandidate(coverView)) {
-            ambientPosterView = coverView;
-        }
-
-        View portalCard = null;
-        if (isIndependentPosterCardCandidate(explicitCard)) {
-            portalCard = explicitCard;
-        } else if (isIndependentPosterCardCandidate(coverView)) {
-            portalCard = coverView;
-        }
-
-        RectF originPx = new RectF(0f, 0f, 0f, 0f);
-        Bitmap posterBitmap = null;
-        if (portalCard != null) {
-            Rect cardRect = new Rect();
-            PlayerTransitionHelper.resolveDescendantRectInRoot(detailLayer, portalCard, cardRect);
-            RectF candidateRect = new RectF(cardRect);
-            if (PlayerTransitionHelper.isBoundedPosterCardRect(
-                    candidateRect, detailLayer.getWidth(), detailLayer.getHeight())) {
-                Bitmap extracted = extractDetailPosterBitmap(portalCard);
-                if (extracted != null && !extracted.isRecycled()) {
-                    originPx = candidateRect;
-                    posterBitmap = extracted;
-                }
-            } else {
-                portalCard = null;
-            }
-        }
-        return new DetailPortalSelection(ambientPosterView, portalCard, originPx, posterBitmap);
+        return KinoMainNavigationController.resolveDetailPortalSelection(detailLayer);
     }
 
     static Bitmap extractDetailPosterBitmap(View posterView) {
-        if (posterView instanceof MobileDetailScreen.PortraitBackdropView) {
-            Bitmap bmp = ((MobileDetailScreen.PortraitBackdropView) posterView).getPosterBitmap();
-            return (bmp != null && !bmp.isRecycled()) ? bmp : null;
-        }
-        if (posterView instanceof ImmersivePoster.Backdrop) {
-            ImmersivePoster.Backdrop b = (ImmersivePoster.Backdrop) posterView;
-            if (b.wideBitmap != null && !b.wideBitmap.isRecycled()) return b.wideBitmap;
-            if (b.rawBitmap != null && !b.rawBitmap.isRecycled()) return b.rawBitmap;
-        }
-        if (posterView instanceof ImmersivePoster) {
-            ImmersivePoster ip = (ImmersivePoster) posterView;
-            Bitmap fromImage = extractImageViewBitmap(ip.image);
-            if (fromImage != null) return fromImage;
-            if (ip.backdrop != null
-                    && ip.backdrop.rawBitmap != null
-                    && !ip.backdrop.rawBitmap.isRecycled()) {
-                return ip.backdrop.rawBitmap;
-            }
-            return null;
-        }
-        if (posterView instanceof ImageView) {
-            return extractImageViewBitmap((ImageView) posterView);
-        }
-        return null;
-    }
-
-    private static Bitmap extractImageViewBitmap(ImageView imageView) {
-        if (imageView == null) return null;
-        Drawable d = imageView.getDrawable();
-        if (d instanceof BitmapDrawable) {
-            Bitmap bmp = ((BitmapDrawable) d).getBitmap();
-            return (bmp != null && !bmp.isRecycled()) ? bmp : null;
-        }
-        return null;
+        return KinoMainNavigationController.extractDetailPosterBitmap(posterView);
     }
 
     void openScreenNow(Screen s, boolean history) {
-        if (layoutReady && history && current != null && current.home) {
-            clearStartupBootGuard(getCacheDir());
-        }
-        capture();
-        if (history && current != null) back.push(current);
-        current = s;
-        s.render.run();
-        restore(s);
+        KinoMainNavigationController.openScreenNow(this, s, history);
     }
 
     void open(Screen s, boolean history) {
-        codecWarmupAllowed = false;
-        dismissOnboarding();
-        cancelActiveTransition();
-        boolean detailToPlayer =
-                s != null
-                        && s.player
-                        && current != null
-                        && !current.player
-                        && !miniMode
-                        && layoutReady
-                        && root != null
-                        && root.getWidth() > 0
-                        && root.getHeight() > 0;
-        if (!detailToPlayer) {
-            openScreenNow(s, history);
-            return;
-        }
-
-        final View detailLayer = root;
-        DetailPortalSelection portal = resolveDetailPortalSelection(detailLayer);
-        RectF posterOriginPx = portal.posterOriginPx;
-        float posterRadiusPx = portal.posterBitmap != null ? dp(16) : 0f;
-        Rect safeInsetsPx = new Rect(0, statusBarHeight(), 0, navigationBarHeight());
-
-        if (Build.VERSION.SDK_INT >= 33 && !isTvDevice() && !reduced) {
-            Bitmap backdrop = PlayerTransitionHelper.captureDownsampledBackdrop(detailLayer);
-            if (backdrop != null) {
-                openScreenNow(s, history);
-                activeTransition =
-                        PlayerTransitionHelper.startDetailToPlayerTransition(
-                                root,
-                                null,
-                                null,
-                                backdrop,
-                                true,
-                                portal.posterBitmap,
-                                posterOriginPx,
-                                posterRadiusPx,
-                                safeInsetsPx,
-                                false,
-                                false,
-                                glassFreezeController,
-                                () -> activeTransition = null);
-                return;
-            }
-        }
-
-        final int serial = ++transitionSerial;
-        pendingPlayerTransition = true;
-        PlayerTransitionHelper.TransitionHandle handle =
-                PlayerTransitionHelper.startDetailToPlayerTransition(
-                        null,
-                        detailLayer,
-                        portal.ambientPosterView,
-                        null,
-                        false,
-                        null,
-                        posterOriginPx,
-                        posterRadiusPx,
-                        safeInsetsPx,
-                        isTvDevice(),
-                        reduced,
-                        glassFreezeController,
-                        () -> {
-                            pendingPlayerTransition = false;
-                            if (serial != transitionSerial
-                                    || isFinishing()
-                                    || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) {
-                                return;
-                            }
-                            activeTransition = null;
-                            openScreenNow(s, history);
-                        });
-        if (serial == transitionSerial && pendingPlayerTransition) {
-            activeTransition = handle;
-        }
+        KinoMainNavigationController.open(this, s, history);
     }
 
     static boolean shouldPostOnboardingContainerFocus(boolean tvMode) {
@@ -2847,144 +2671,15 @@ public final class MainActivity extends Activity {
     }
 
     void showOnboarding(boolean isReplay) {
-        if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
-        if (root == null) return;
-        if (current != null && current.player && !miniMode) return;
-        dismissOnboarding();
-        cancelActiveTransition();
-
-        final int initialScale = prefs.getInt(Prefs.UI_SCALE_PERCENT, 100);
-        final OnboardingFinishCoordinator finishCoordinator =
-                new OnboardingFinishCoordinator(initialScale);
-        boolean reduceTransparency = prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false);
-        OnboardingScreen screen =
-                new OnboardingScreen(
-                        this,
-                        isTvDevice(),
-                        reduced,
-                        reduceTransparency,
-                        initialScale,
-                        new OnboardingScreen.Callbacks() {
-                            @Override
-                            public void onImportConfig(String initialEmptyUrl) {
-                                if (activeOnboarding != null) {
-                                    activeOnboarding.getController().complete(false);
-                                }
-                                dismissOnboarding();
-                                boolean alive =
-                                        !isFinishing()
-                                                && (Build.VERSION.SDK_INT < 17 || !isDestroyed());
-                                if (finishCoordinator.beginFollowUpAction(alive)) {
-                                    importDialog();
-                                }
-                            }
-
-                            @Override
-                            public void onOpenSync() {
-                                if (activeOnboarding != null) {
-                                    activeOnboarding.getController().complete(false);
-                                }
-                                dismissOnboarding();
-                                boolean alive =
-                                        !isFinishing()
-                                                && (Build.VERSION.SDK_INT < 17 || !isDestroyed());
-                                if (finishCoordinator.beginFollowUpAction(alive) && !privateMode) {
-                                    CloudSyncDialog.show(
-                                            MainActivity.this, MainActivity.this::refresh);
-                                }
-                            }
-
-                            @Override
-                            public void onPersonalizationChanged(
-                                    boolean reduceMotion,
-                                    boolean nextReduceTransparency,
-                                    int uiScalePercent) {
-                                prefs.edit()
-                                        .putBoolean(Prefs.REDUCED, reduceMotion)
-                                        .putBoolean(
-                                                Prefs.REDUCED_TRANSPARENCY, nextReduceTransparency)
-                                        .putInt(Prefs.UI_SCALE_PERCENT, uiScalePercent)
-                                        .apply();
-                                reduced = reduceMotion;
-                                if (root != null) {
-                                    com.pilipala.glass.GlassworkSurface.invalidateBackdrop(root);
-                                }
-                            }
-
-                            @Override
-                            public void onFinished(boolean skipped) {
-                                dismissOnboarding();
-                                int nextScale = prefs.getInt(Prefs.UI_SCALE_PERCENT, 100);
-                                finishCoordinator.onFinished(
-                                        nextScale,
-                                        () ->
-                                                ui.post(
-                                                        () -> {
-                                                            boolean alive =
-                                                                    !isFinishing()
-                                                                            && (Build.VERSION
-                                                                                                    .SDK_INT
-                                                                                            < 17
-                                                                                    || !isDestroyed());
-                                                            finishCoordinator
-                                                                    .runDeferredRecreateIfStillNeeded(
-                                                                            alive,
-                                                                            MainActivity.this
-                                                                                    ::recreate);
-                                                        }),
-                                        () -> {
-                                            if (current != null) {
-                                                restore(current);
-                                            }
-
-                                        });
-                            }
-                        });
-        screen.setTag("onboarding-screen");
-        screen.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-
-        savedOnboardingFocusability.clear();
-        savedOnboardingViewFocusable.clear();
-        for (int i = 0; i < root.getChildCount(); i++) {
-            View child = root.getChildAt(i);
-            if (child instanceof ViewGroup) {
-                ViewGroup vg = (ViewGroup) child;
-                savedOnboardingFocusability.put(vg, vg.getDescendantFocusability());
-                vg.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-            } else if (child.isFocusable()) {
-                savedOnboardingViewFocusable.put(child, Boolean.TRUE);
-                child.setFocusable(false);
-            }
-        }
-        activeOnboarding = screen;
-        root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
-        if (shouldPostOnboardingContainerFocus(isTvDevice())) {
-            screen.post(screen::requestFocus);
-        }
+        KinoMainNavigationController.showOnboarding(this, isReplay);
     }
 
     void dismissOnboarding() {
-        OnboardingScreen screen = activeOnboarding;
-        activeOnboarding = null;
-        if (screen != null && screen.getParent() instanceof ViewGroup) {
-            ((ViewGroup) screen.getParent()).removeView(screen);
-        }
-        for (Map.Entry<ViewGroup, Integer> entry : savedOnboardingFocusability.entrySet()) {
-            entry.getKey().setDescendantFocusability(entry.getValue());
-        }
-        savedOnboardingFocusability.clear();
-        for (Map.Entry<View, Boolean> entry : savedOnboardingViewFocusable.entrySet()) {
-            entry.getKey().setFocusable(entry.getValue());
-        }
-        savedOnboardingViewFocusable.clear();
+        KinoMainNavigationController.dismissOnboarding(this);
     }
 
     void capture() {
-        if (current != null) {
-            View f = getCurrentFocus();
-            if (f != null && f.getTag() instanceof String) current.focus = (String) f.getTag();
-            if (scroll != null) current.scroll = scroll.getScrollY();
-        }
+        KinoMainNavigationController.capture(this);
     }
 
     /** Last focus placed by the app rather than the user; late content may replace only this. */
@@ -2997,89 +2692,11 @@ public final class MainActivity extends Activity {
     View tvInitialFocus;
 
     void restore(Screen s) {
-        ui.post(
-                () -> {
-                    if (current != s) return;
-                    if (scroll != null && scroll.getScrollY() != s.scroll) {
-                        scroll.scrollTo(0, s.scroll);
-                        if (homeDock != null && s.home) {
-                            homeDock.syncScrollYImmediate(s.scroll);
-                        }
-                    }
-                    if (!isTvDevice()) return;
-                    View target = s.focus == null ? null : root.findViewWithTag(s.focus);
-                    if (target != null
-                            && (!target.isShown()
-                                    || !target.isFocusable()
-                                    || !target.isEnabled()
-                                    || isInsideBlockedDescendant(target))) {
-                        target = findVisibleFocusableByTag(root, s.focus);
-                    }
-                    if (target != null) {
-                        if (!target.hasFocus()) target.requestFocus();
-                        autoFocus = target;
-                    } else {
-                        View first = tvInitialFocus;
-                        if (first != null
-                                && (!first.isAttachedToWindow()
-                                        || !first.isShown()
-                                        || !first.isFocusable()
-                                        || !first.isEnabled())) first = null;
-                        if (first == null) first = root.findViewWithTag("primary");
-                        if (first == null) first = root.findViewWithTag("detail-play");
-                        if (first == null && s.home) {
-                            first = s.retainedHome == null ? null : s.retainedHome.topTarget();
-                            if (first == null) first = root.findViewWithTag("home-tab:0");
-                            if (first == null) first = root.findViewWithTag("source-switcher");
-                        }
-                        if (first != null
-                                && (!first.isShown() || !first.isFocusable() || !first.isEnabled()))
-                            first = null;
-                        if (first == null) first = root.findViewWithTag("nav-home");
-                        if (first == null) {
-                            ArrayList<View> available = new ArrayList<>();
-                            body.addFocusables(available, View.FOCUS_FORWARD);
-                            if (!available.isEmpty()) first = available.get(0);
-                        }
-                        if (first != null) first.requestFocus();
-                        autoFocus = first;
-                    }
-                });
+        KinoMainNavigationController.restore(this, s);
     }
 
-    private static boolean isInsideBlockedDescendant(View view) {
-        android.view.ViewParent p = view == null ? null : view.getParent();
-        while (p instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) p;
-            if (vg.getDescendantFocusability() == ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
-                return true;
-            }
-            p = vg.getParent();
-        }
-        return false;
-    }
-
-    /**
-     * Finds a visible, enabled, focusable descendant matching {@code tag}, skipping hidden/blocked
-     * subtrees.
-     */
     static View findVisibleFocusableByTag(View node, Object tag) {
-        if (node == null || tag == null) return null;
-        if (node.getVisibility() != View.VISIBLE || !node.isShown()) return null;
-        if (tag.equals(node.getTag()) && node.isFocusable() && node.isEnabled()) {
-            return node;
-        }
-        if (node instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) node;
-            if (vg.getDescendantFocusability() == ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
-                return null;
-            }
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                View found = findVisibleFocusableByTag(vg.getChildAt(i), tag);
-                if (found != null) return found;
-            }
-        }
-        return null;
+        return KinoMainNavigationController.findVisibleFocusableByTag(node, tag);
     }
 
     void refresh() {
@@ -3090,110 +2707,13 @@ public final class MainActivity extends Activity {
     }
 
     void renderReturn(Screen screen) {
-        if (isTvDevice()
-                && (screen == null
-                        || screen.home
-                        || screen.retainedHome != null
-                        || screen.retainedSearch != null)) {
-            PlaybackControls.resetTvSessionSpeed();
-        }
-        if (isTvDevice() && screen.retainedHome != null && screen.retainedHome.resume()) return;
-        screen.render.run();
+        KinoMainNavigationController.renderReturn(this, screen);
     }
 
     @Override
     public void onBackPressed() {
-        if (!layoutReady && current == null) {
+        if (!KinoMainNavigationController.handleBackPressed(this)) {
             super.onBackPressed();
-            return;
-        }
-        if (activeOnboarding != null) {
-            activeOnboarding.handleBackPressed();
-            return;
-        }
-        if (searchScreen != null && searchScreen.handleBackPressed()) {
-            return;
-        }
-        if (pendingPlayerTransition) {
-            cancelActiveTransition();
-            return;
-        }
-        cancelActiveTransition();
-        if (markerHost != null) {
-            markerHost.cancel();
-            return;
-        }
-        if (current != null && current.player && !miniMode && playerLocked) {
-            PlaybackController.revealLockedHint(this);
-            return;
-        }
-        if (playbackLoading != null) {
-            changingMiniEpisode = false;
-            pendingHistoryMigration = null;
-            clearPlaybackLoading();
-            cancelPageRequests();
-            stopWeb();
-            if (current != null && current.player && !prepared) {
-                if (playerChrome != null) playerChrome.setLoading(false);
-                if (playStatus != null) playStatus.setText("已取消加载");
-                showControls(true);
-            }
-            return;
-        }
-        if (current != null && current.player) {
-            if (!miniMode && playbackControls != null) {
-                if (!prepared && playerChrome != null && playerChrome.terminalError) {
-                    leavePlayback();
-                    return;
-                }
-                if (playerChrome != null && playerChrome.terminalError) {
-                    leavePlayback();
-                    return;
-                }
-                if (controlsVisible) showControls(false);
-                else if (isLive() || isCast() || !isTvDevice()) leavePlayback();
-                else minimizePlayback();
-                return;
-            }
-            if (miniMode) {
-                releasePlayer();
-                pendingHistoryMigration = null;
-                if (!back.isEmpty() && !back.peek().home && back.peek().retainedSearch == null) {
-                    back.pop();
-                }
-                if (!back.isEmpty()) {
-                    current = back.pop();
-                    renderReturn(current);
-                    restore(current);
-                } else {
-                    current = new Screen(this::home);
-                    renderReturn(current);
-                }
-                return;
-            }
-        }
-        if (current != null && current.home) {
-            if (isTvDevice()
-                    && current.retainedHome != null
-                    && current.retainedHome.returnLibraryToCategories()) return;
-            if (isTvDevice()) {
-                confirmExitApp();
-                return;
-            }
-            releasePlayer();
-            exitApp();
-            return;
-        }
-        if (!back.isEmpty()) {
-            capture();
-            current = back.pop();
-            renderReturn(current);
-            restore(current);
-        } else if (isTvDevice()) {
-            confirmExitApp();
-        } else {
-            releasePlayer();
-            exitApp();
         }
     }
 
@@ -4038,187 +3558,39 @@ public final class MainActivity extends Activity {
     }
 
     static int recordStartupBootGuard(File cacheDir) {
-        if (cacheDir == null) return 0;
-        File guard = new File(cacheDir, STARTUP_BOOT_GUARD_FILE);
-        int prior = 0;
-        if (guard.isFile()) {
-            try (InputStream in = new FileInputStream(guard)) {
-                int b = in.read();
-                if (b >= '1' && b <= '9') prior = b - '0';
-                else prior = 1;
-            } catch (Throwable ignored) {
-                prior = 1;
-            }
-        }
-        int next = Math.min(9, prior + 1);
-        try {
-            if (!cacheDir.exists()) cacheDir.mkdirs();
-            try (FileOutputStream out = new FileOutputStream(guard)) {
-                out.write('0' + next);
-                out.flush();
-            }
-        } catch (Throwable ignored) {
-        }
-        return prior;
+        return KinoMainNavigationController.recordStartupBootGuard(cacheDir);
     }
 
     static void clearStartupBootGuard(File cacheDir) {
-        if (cacheDir == null) return;
-        try {
-            File guard = new File(cacheDir, STARTUP_BOOT_GUARD_FILE);
-            if (guard.exists()) guard.delete();
-        } catch (Throwable ignored) {
-        }
+        KinoMainNavigationController.clearStartupBootGuard(cacheDir);
     }
 
     static void purgeVolatileCrashCaches(File cacheDir) {
-        if (cacheDir == null || !cacheDir.isDirectory()) return;
-        try {
-            File[] entries = cacheDir.listFiles();
-            if (entries == null) return;
-            for (File f : entries) {
-                String name = f.getName();
-                if ("home_snap_v1".equals(name)
-                        || "detail_v1".equals(name)
-                        || "posters_v2".equals(name)
-                        || "tv_curated_home_v1.json".equals(name)
-                        || name.startsWith("tv_wide_v5_")
-                        || name.startsWith("mob_hd_poster_v4_")) {
-                    deleteRecursivelyQuiet(f);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static void deleteRecursivelyQuiet(File target) {
-        if (target == null || !target.exists()) return;
-        if (target.isDirectory()) {
-            File[] children = target.listFiles();
-            if (children != null) {
-                for (File child : children) deleteRecursivelyQuiet(child);
-            }
-        }
-        try {
-            target.delete();
-        } catch (Throwable ignored) {
-        }
+        KinoMainNavigationController.purgeVolatileCrashCaches(cacheDir);
     }
 
     static void clearRecoveredCrashSite(SharedPreferences prefs) {
-        if (prefs == null) return;
-        String crashed = prefs.getString(Prefs.LOADING_SITE, "");
-        String selected = prefs.getString(Prefs.SELECTED_SITE, "");
-        String preferred = prefs.getString(Prefs.PREFERRED_SITE, "");
-        SharedPreferences.Editor editor =
-                prefs.edit().putString(Prefs.LOADING_SITE, "").putString(Prefs.SELECTED_SITE, "");
-        if (preferred != null && !preferred.isEmpty()) {
-            String badKey = crashed != null && !crashed.isEmpty() ? crashed : selected;
-            if (badKey != null
-                    && !badKey.isEmpty()
-                    && (preferred.equals(badKey) || preferred.startsWith(badKey + "\n"))) {
-                editor.putString(Prefs.PREFERRED_SITE, "");
-            }
-        }
-        editor.commit();
+        KinoMainNavigationController.clearRecoveredCrashSite(prefs);
     }
 
     WatchHistory.Persistence historyPersistence() {
-        final SharedPreferences targetPrefs = prefs;
-        return new WatchHistory.Persistence() {
-            @Override
-            public String readRaw() {
-                return targetPrefs == null
-                        ? "[]"
-                        : targetPrefs.getString(Prefs.WATCH_HISTORY, "[]");
-            }
-
-            @Override
-            public boolean readCorruptedPref() {
-                return targetPrefs != null
-                        && targetPrefs.getBoolean(WatchHistory.CORRUPTED_PREF, false);
-            }
-
-            @Override
-            public void writeState(String historyJson, boolean corrupted) {
-                if (targetPrefs == null) return;
-                targetPrefs
-                        .edit()
-                        .putString(Prefs.WATCH_HISTORY, historyJson)
-                        .putBoolean(WatchHistory.CORRUPTED_PREF, corrupted)
-                        .apply();
-            }
-        };
+        return KinoMainNavigationController.historyPersistence(this);
     }
 
-    private static final Object WATCH_HISTORY_CACHE_LOCK = new Object();
-    private String cachedWatchHistoryRaw;
-    private java.util.List<WatchHistory.Entry> cachedWatchHistoryEntries;
+    static final Object WATCH_HISTORY_CACHE_LOCK = new Object();
+    String cachedWatchHistoryRaw;
+    java.util.List<WatchHistory.Entry> cachedWatchHistoryEntries;
 
     void invalidateWatchHistoryCache() {
-        synchronized (WATCH_HISTORY_CACHE_LOCK) {
-            cachedWatchHistoryRaw = null;
-            cachedWatchHistoryEntries = null;
-        }
+        KinoMainNavigationController.invalidateWatchHistoryCache(this);
     }
 
-    private void prewarmWatchHistoryCacheAsync() {
-        if (privateMode || prefs == null) return;
-        try {
-            if (prefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)) return;
-            String raw = prefs.getString(Prefs.WATCH_HISTORY, "[]");
-            if (raw == null) raw = "[]";
-            synchronized (WATCH_HISTORY_CACHE_LOCK) {
-                if (cachedWatchHistoryEntries != null && raw.equals(cachedWatchHistoryRaw)) {
-                    return;
-                }
-            }
-            if (WatchHistory.isMalformed(raw)) return;
-            java.util.List<WatchHistory.Entry> parsed = WatchHistory.read(raw, null);
-            synchronized (WATCH_HISTORY_CACHE_LOCK) {
-                if (!WatchHistory.isCorrupted()) {
-                    cachedWatchHistoryRaw = raw;
-                    cachedWatchHistoryEntries = parsed;
-                }
-            }
-        } catch (Throwable ignored) {
-        }
+    void prewarmWatchHistoryCacheAsync() {
+        KinoMainNavigationController.prewarmWatchHistoryCacheAsync(this);
     }
 
     java.util.List<WatchHistory.Entry> watchHistory() {
-        if (privateMode) return java.util.Collections.emptyList();
-        if (prefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)) {
-            WatchHistory.setCorrupted(true);
-        }
-        String raw = prefs.getString(Prefs.WATCH_HISTORY, "[]");
-        if (raw == null) raw = "[]";
-        synchronized (WATCH_HISTORY_CACHE_LOCK) {
-            if (cachedWatchHistoryEntries != null
-                    && !WatchHistory.isCorrupted()
-                    && raw.equals(cachedWatchHistoryRaw)) {
-                return cachedWatchHistoryEntries;
-            }
-        }
-        java.util.List<WatchHistory.Entry> parsed =
-                WatchHistory.read(
-                        raw,
-                        (key, corruptedRaw) -> {
-                            if (!prefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)) {
-                                prefs.edit()
-                                        .putString(key, corruptedRaw)
-                                        .putBoolean(WatchHistory.CORRUPTED_PREF, true)
-                                        .apply();
-                            }
-                        });
-        if (WatchHistory.isCorrupted()) {
-            invalidateWatchHistoryCache();
-        } else {
-            synchronized (WATCH_HISTORY_CACHE_LOCK) {
-                cachedWatchHistoryRaw = raw;
-                cachedWatchHistoryEntries = parsed;
-            }
-        }
-        return parsed;
+        return KinoMainNavigationController.watchHistory(this);
     }
 
     void clearWatchHistory() {
@@ -4226,43 +3598,15 @@ public final class MainActivity extends Activity {
     }
 
     void clearWatchHistory(final Runnable onUiComplete) {
-        invalidateWatchHistoryCache();
-        WatchHistory.setCorrupted(false);
-        WatchHistory.enqueueClear(
-                historyPersistence(),
-                onUiComplete == null
-                        ? null
-                        : () ->
-                                ui.post(
-                                        () -> {
-                                            if (!isFinishing() && !isDestroyed()) {
-                                                onUiComplete.run();
-                                            }
-                                        }));
+        KinoMainNavigationController.clearWatchHistory(this, onUiComplete);
     }
 
     void removeWatchHistory(final String key, final Runnable onUiComplete) {
-        invalidateWatchHistoryCache();
-        WatchHistory.enqueueRemove(
-                historyPersistence(),
-                key,
-                onUiComplete == null
-                        ? null
-                        : () ->
-                                ui.post(
-                                        () -> {
-                                            if (!isFinishing() && !isDestroyed()) {
-                                                onUiComplete.run();
-                                            }
-                                        }));
+        KinoMainNavigationController.removeWatchHistory(this, key, onUiComplete);
     }
 
     boolean overwriteWatchHistory(String validJson) {
-        String validated = WatchHistory.validateBackupJson(validJson);
-        if (validated == null) return false;
-        invalidateWatchHistoryCache();
-        WatchHistory.enqueueBackupRestore(historyPersistence(), validated, null);
-        return true;
+        return KinoMainNavigationController.overwriteWatchHistory(this, validJson);
     }
 
     void savePlaybackHistory(boolean force) {
@@ -4304,26 +3648,11 @@ public final class MainActivity extends Activity {
     }
 
     void jumpHomeTop() {
-        if (current == null || !current.home || scroll == null) return;
-        View target = current.retainedHome == null ? null : current.retainedHome.topTarget();
-        if (target == null) target = root.findViewWithTag("home-history:0");
-        if (target == null) target = root.findViewWithTag("home-tab:0");
-        if (target == null) target = root.findViewWithTag("source-switcher");
-        if (target == null) target = root.findViewWithTag("primary");
-        if (target != null && target.isShown() && target.isFocusable() && target.isEnabled()) {
-            target.requestFocus();
-            current.focus = String.valueOf(target.getTag());
-        }
-        current.scroll = 0;
-        smoothHomeScroll(0);
+        KinoMainNavigationController.jumpHomeTop(this);
     }
 
     static boolean isMenuShortPress(int action, boolean canceled, int flags) {
-        if (action != KeyEvent.ACTION_UP) return false;
-        // Xiaomi MiTV firmware re-injects short-press KEYCODE_MENU with internal flag 0x7531
-        // (30001), whose bits overlap KeyEvent.FLAG_CANCELED (0x20) despite being a valid tap.
-        boolean mitvSynthetic = (flags & 0x7531) == 0x7531;
-        return !canceled || mitvSynthetic;
+        return KinoMainNavigationController.isMenuShortPress(action, canceled, flags);
     }
 
     void markUserInteraction() {
@@ -4345,85 +3674,9 @@ public final class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event != null && event.getAction() == KeyEvent.ACTION_DOWN && playbackControls != null)
-            playbackControls.cancelCommittedSeekPreview();
-        if (handleQuickExit(event)) return true;
-        if (event != null && event.getAction() == KeyEvent.ACTION_DOWN) {
-            markUserInteraction();
-        }
-        if (activeOnboarding != null) {
-            return super.dispatchKeyEvent(event);
-        }
-        if (current != null && current.player && !miniMode && playerLocked) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                PlaybackController.revealLockedHint(this);
-            }
+        if (KinoMainNavigationController.dispatchKeyEventBeforeSuper(this, event)) {
             return true;
         }
-
-        if (markerHost != null && markerHost.key(event)) return true;
-
-        if (shortcutScreen != current) {
-            homeKeys.reset();
-            shortcutScreen = current;
-        }
-        if (searchScreen != null
-                && searchScreen.current()
-                && !isOwnModalDialogShowing()
-                && event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
-            homeKeys.reset();
-            return searchScreen.handleMenuKey(event);
-        }
-        if (current != null && current.home) {
-            int key = event.getKeyCode();
-            if (key == KeyEvent.KEYCODE_MENU) {
-                homeKeys.reset();
-                if (isMenuShortPress(event.getAction(), event.isCanceled(), event.getFlags())) {
-                    if (isTvDevice() && homeDock != null && homeDock.topMode) {
-                        homeDock.focusFromMenuKey();
-                    } else {
-                        chooseSources();
-                    }
-                }
-                return true;
-            }
-            if (isTvDevice() && event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_UP
-                        && current.retainedHome != null
-                        && current.retainedHome.canReturnToCategoriesOnUp()) {
-                    if (homeKeys.up(event.getEventTime(), event.getRepeatCount())) {
-                        if (current.retainedHome.returnLibraryToCategories()) {
-                            return true;
-                        }
-                    }
-                } else {
-                    homeKeys.reset();
-                }
-            } else if (!isTvDevice() && event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_UP) {
-                    if (homeKeys.up(event.getEventTime(), event.getRepeatCount())) {
-                        jumpHomeTop();
-                        return true;
-                    }
-                } else homeKeys.reset();
-            }
-        }
-        if (liveKey(event)) return true;
-        View feedbackFocus = getCurrentFocus();
-        if (feedbackFocus != null) FocusMotion.key(this, feedbackFocus, event.getKeyCode(), event);
-        if (isTvDevice()
-                && event.getAction() == KeyEvent.ACTION_DOWN
-                && event.getRepeatCount() == 0
-                && (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
-                        || event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-            TvFocusSound.onConfirmKey(this);
-        }
-        if (current != null && current.home && homeDock != null && homeDock.key(event)) return true;
-        if (current != null && current.home && HomeScreen.navigationKey(this, event)) return true;
-        if (current != null
-                && current.player
-                && !miniMode
-                && PlaybackController.dispatchPlaybackKey(this, event)) return true;
         return super.dispatchKeyEvent(event);
     }
 
@@ -4450,25 +3703,13 @@ public final class MainActivity extends Activity {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        ImageLoader.trimMemory(this, level);
-        if (level >= TRIM_MEMORY_RUNNING_LOW) {
-            if (retainedHistoryRoot != root) detachRetainedHistoryRoot();
-            ImageLoader.clearWallpaperCache();
-        }
-        ImmersivePoster.trimMemory(level);
-        GlobalSearchScreen.trimMemory(level);
-        com.poixtig.kino.core.KinoMemoryGuardian.onTrimMemory(level);
+        KinoMainNavigationController.onTrimMemory(this, level);
     }
 
     @Override
     public void onLowMemory() {
         super.onLowMemory();
-        images.evictAll();
-        detachRetainedHistoryRoot();
-        ImageLoader.clearWallpaperCache();
-        ImmersivePoster.trimMemory(TRIM_MEMORY_COMPLETE);
-        GlobalSearchScreen.trimMemory(TRIM_MEMORY_COMPLETE);
-        com.poixtig.kino.core.KinoMemoryGuardian.onLowMemory();
+        KinoMainNavigationController.onLowMemory(this);
     }
 
     volatile long lastUserInteractionUptimeMs;

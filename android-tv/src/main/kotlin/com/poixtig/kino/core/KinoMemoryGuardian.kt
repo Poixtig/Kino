@@ -2,6 +2,7 @@ package com.poixtig.kino.core
 
 import android.content.ComponentCallbacks2
 import com.poixtig.kino.media.KinoHlsPrefetcher
+import com.poixtig.kino.media.KinoStallRecoveryPolicy
 
 /**
  * Unified Dalvik heap memory guardian for 32-bit Android TV devices.
@@ -33,6 +34,7 @@ object KinoMemoryGuardian {
         KinoNetworkDns.clear()
         KinoCmsHttpClient.clearCaches()
         KinoSiteHealthTracker.clear()
+        KinoStallRecoveryPolicy.clearAll()
     }
 
     @JvmStatic

@@ -915,8 +915,8 @@ final class TvSeriesScrapeDialog {
                         v.setScaleY(hasFocus ? 1.015f : 1f);
                     });
 
-            ImageView posterView = new ImageView(a);
-            posterView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            android.widget.ImageView posterView = new android.widget.ImageView(a);
+            posterView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             android.graphics.drawable.GradientDrawable posterBg =
                     new android.graphics.drawable.GradientDrawable();
             posterBg.setColor(0xff181c26);
@@ -1069,7 +1069,7 @@ final class TvSeriesScrapeDialog {
                             + java.net.URLEncoder.encode(key, "UTF-8")
                             + "&language=zh-CN&include_adult=false&query="
                             + java.net.URLEncoder.encode(query, "UTF-8");
-            String body = httpGet(url, "https://www.themoviedb.org/");
+            String body = httpGet(url, "https://www.themoviedb.org/", null);
             if (body == null || body.isEmpty()) return out;
             JSONObject root = new JSONObject(body);
             JSONArray results = root.optJSONArray("results");

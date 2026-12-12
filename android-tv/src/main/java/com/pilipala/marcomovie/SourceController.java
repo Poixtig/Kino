@@ -54,8 +54,6 @@ final class SourceController {
     static String fetchImport(android.content.Context context, String address) throws Exception {
         if (!com.pilipala.emby.CheckedScript.matches(address)) return Cms.fetchImport(address);
         com.pilipala.emby.CheckedScript script = com.pilipala.emby.CheckedScript.read(address);
-        if (com.pilipala.catpaw.CatPawHost.isBundle(script.code))
-            return new com.pilipala.catpaw.CatPawHost(context).install(script.code);
         if (!Cms.looksLikeJsSpider(script.code, "")) throw new IOException("已校验的文件没有兼容的来源入口");
         org.json.JSONObject site =
                 new org.json.JSONObject()
@@ -78,19 +76,17 @@ final class SourceController {
         String api = s.api == null ? "" : s.api;
         return api.startsWith(com.pilipala.emby.EmbyLibrary.PREFIX)
                 || api.startsWith(AlistEngine.PREFIX)
-                || api.startsWith("catpaw://")
                 || HttpT4Engine.eligible(s)
                 || s.supported()
                 || (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
                         && ((CspEngine.eligible(s) && !s.primaryJar(cfg).isEmpty())
-                                || ((JsEngine.eligible(s) || DrpyEngine.eligible(s))
-                                        && cfg != null)));
+                                || (JsEngine.eligible(s) && cfg != null)));
     }
 
     static String siteSupportSummary(MainActivity a, Cms.Config cfg, Cms.Site s) {
         if (s == null) return "该线路当前不可用";
         if (!a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
-                && (CspEngine.eligible(s) || JsEngine.eligible(s) || DrpyEngine.eligible(s))) {
+                && (CspEngine.eligible(s) || JsEngine.eligible(s))) {
             return "该线路依赖扩展插件支持，请先在设置中开启“启用来源扩展”。";
         }
         if (CspEngine.eligible(s) && s.primaryJar(cfg).isEmpty()) {
@@ -201,25 +197,9 @@ final class SourceController {
                     if (api.startsWith(com.pilipala.emby.EmbyLibrary.PREFIX))
                         raw = new EmbyEngine(a, s);
                     else if (api.startsWith(AlistEngine.PREFIX)) raw = new AlistEngine(a, s);
-                    else if (api.startsWith("catpaw://")) raw = new CatPawEngine(a, s);
                     else if (HttpT4Engine.eligible(s)) raw = new HttpT4Engine(s);
                     else if (s.supported()) raw = new JsonCmsEngine(s);
                     else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
-                            && DrpyEngine.eligible(s)
-                            && snapshot != null) raw = new DrpyEngine(a, snapshot, s);
-                    else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
-                            && GuardEngine.eligible(s)
-                            && snapshot != null) {
-                        raw =
-                                GuardEngine.open(
-                                        a,
-                                        snapshot,
-                                        s,
-                                        () -> {
-                                            ensureProxy(a, snapshot);
-                                            return new CspEngine(a.getApplication(), snapshot, s);
-                                        });
-                    } else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
                             && !JsEngine.eligible(s)
                             && CspEngine.eligible(s)
                             && snapshot != null) {
@@ -248,8 +228,6 @@ final class SourceController {
                         ensureProxy(a, snapshot);
                         try {
                             raw = new JsEngine(a.getApplication(), snapshot, s);
-                        } catch (JsEngine.DrpyRuleDetected rule) {
-                            raw = new DrpyEngine(a, snapshot, s, rule.source);
                         } catch (Throwable jsError) {
                             if (a.prefs.getBoolean(Prefs.WEBVIEW_JS_FALLBACK, true)
                                     && WebViewJsEngine.shouldFallbackFromJsError(jsError)) {
@@ -589,7 +567,7 @@ final class SourceController {
         if (ListingRoute.isRedirect(video.tag, video.action, video.id)) return;
         if (SearchCoordinator.isSiteWedged(site.key)) return;
         // Speculation must never initialize a new source, and keeps at most one in-flight request.
-        // Already-initialized engines (including TV CSP/JS/CatPaw sites) may safely prefetch while
+        // Already-initialized engines (including TV CSP/JS sites) may safely prefetch while
         // idle so pressing OK opens the detail page immediately.
         final SourceEngine source;
         synchronized (a) {
@@ -850,9 +828,6 @@ final class SourceController {
         if (e == null) return "连接超时、来源不可达或数据格式不受支持。请检查配置与网络后重试。";
         String s = e.getMessage();
         if (e instanceof CspEngine.EngineException) return s;
-        if (e instanceof com.pilipala.catpaw.CatPawHost.DrpySourceException
-                && s != null
-                && !s.isEmpty()) return s;
         if (e instanceof OutOfMemoryError) return "设备运行内存不足，已保护性中止加载。建议切换轻量片源。";
         if (e instanceof LinkageError) return "此片源扩展与当前电视系统版本不兼容，请切换其他片源。";
         if (e instanceof java.net.UnknownHostException) return "无法解析来源域名，请检查网络或切换其他来源。";

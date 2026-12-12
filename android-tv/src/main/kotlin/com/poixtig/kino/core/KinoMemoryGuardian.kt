@@ -8,7 +8,7 @@ import com.poixtig.kino.media.KinoStallRecoveryPolicy
 
 /**
  * Unified Dalvik heap memory guardian for 32-bit Android TV devices.
- * Coordinates cache eviction across resolve cache, CatPaw cache, episode prefetcher, and HLS segment cache.
+ * Coordinates cache eviction across resolve cache, episode prefetcher, danmu cache, and HLS segment cache.
  */
 object KinoMemoryGuardian {
 
@@ -19,7 +19,6 @@ object KinoMemoryGuardian {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             KinoHlsPrefetcher.clear()
             KinoEpisodePrefetcher.cancelPending()
-            KinoCatPawCache.clear()
             KinoDanmuRuntime.trimAllCaches()
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
@@ -39,7 +38,6 @@ object KinoMemoryGuardian {
         KinoPosterPipeline.cancelAll()
         KinoHlsPrefetcher.clear()
         KinoEpisodePrefetcher.cancelPending()
-        KinoCatPawCache.clear()
         NetdiskResolveCache.clear()
         KinoNetworkDns.clear()
         KinoCmsHttpClient.clearCaches()
@@ -55,7 +53,6 @@ object KinoMemoryGuardian {
             KinoImageBudget.dispatchTrim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
             KinoArtworkRuntime.dispatchTrim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
             KinoHlsPrefetcher.clear()
-            KinoCatPawCache.clear()
             KinoDanmuRuntime.trimAllCaches()
         }
     }

@@ -66,9 +66,7 @@ public final class TvNativeCheckService extends Service {
     }
 
     static boolean handles(Cms.Site site) {
-        return CspEngine.eligible(site)
-                && !DrpyEngine.eligible(site)
-                && (GuardEngine.eligible(site) || !JsEngine.eligible(site));
+        return CspEngine.eligible(site) && !JsEngine.eligible(site);
     }
 
     static Bundle request(Cms.Config config, Cms.Site site) {
@@ -140,10 +138,7 @@ public final class TvNativeCheckService extends Service {
             if (proxy == null) proxy = new LocalProxy(getApplication(), cfg);
             else proxy.config = cfg;
         }
-        return GuardEngine.eligible(site)
-                ? GuardEngine.open(
-                        this, cfg, site, () -> new CspEngine(getApplication(), cfg, site))
-                : new CspEngine(getApplication(), cfg, site);
+        return new CspEngine(getApplication(), cfg, site);
     }
 
     private void enqueuePage(IBinder owner, Bundle data) {

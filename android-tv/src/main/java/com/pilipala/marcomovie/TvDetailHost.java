@@ -2524,12 +2524,7 @@ final class TvDetailHost {
     }
 
     private static boolean isHeavyRuntimeSite(Cms.Site site) {
-        if (site == null) return false;
-        String api = site.api == null ? "" : site.api;
-        return api.startsWith("catpaw://")
-                || DrpyEngine.eligible(site)
-                || GuardEngine.eligible(site)
-                || JsEngine.eligible(site);
+        return site != null && JsEngine.eligible(site);
     }
 
     private static boolean isLightweightSite(Cms.Site site) {

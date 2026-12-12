@@ -52,15 +52,10 @@ public final class MagnetStream implements Closeable {
     final Handler main;
     final File directory;
     final AtomicBoolean closed = new AtomicBoolean(), errorSent = new AtomicBoolean();
-    final ExecutorService control = Executors.newSingleThreadExecutor(daemon("torrent-control"));
-    final ThreadPoolExecutor clients =
-            new ThreadPoolExecutor(
-                    0,
-                    4,
-                    20,
-                    TimeUnit.SECONDS,
-                    new SynchronousQueue<Runnable>(),
-                    daemon("torrent-http"));
+    final com.poixtig.kino.core.KinoLanServerRuntime.Session control =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-torrent-control", 1, 64);
+    final com.poixtig.kino.core.KinoLanServerRuntime.Session clients =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-torrent-http", 4, 0);
     final Set<Socket> sockets = Collections.newSetFromMap(new ConcurrentHashMap<Socket, Boolean>());
     final CountDownLatch added = new CountDownLatch(1),
             metadata = new CountDownLatch(1),
@@ -596,8 +591,8 @@ public final class MagnetStream implements Closeable {
                 socket.close();
             } catch (IOException ignored) {
             }
-        clients.shutdownNow();
-        control.shutdownNow();
+        clients.close();
+        control.close();
         Thread cleanup =
                 daemon("torrent-cleanup")
                         .newThread(

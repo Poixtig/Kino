@@ -1,13 +1,13 @@
-# Kino v0.0.18（Android TV 专版）
+# Kino v0.0.19（Android TV 专版）
 
-面向大屏 Android TV（`armeabi-v7a`）的纯净高码率影音播放器。本版本完成**方案 G 第一阶段（Phase G1）**，将 `ImmersivePoster.java` 与 `ImmersiveMetadataScraper.java` 依赖的 8 个独立后台线程池（原峰值上限 50 个原生线程）全部收敛至 `KinoArtworkRuntime.kt` 的共享 `Dispatchers.IO` 隔离协程通道。
+面向大屏 Android TV（`armeabi-v7a`）的纯净高码率影音播放器。本版本完成**方案 G 第二阶段（Phase G2）**，扩展 `KinoLanServerRuntime.kt` 的 `closeAndDrain()` 安全排空能力，将爬虫网关、DLNA 投屏 HTTP 服务、磁力本地播放代理与下载队列持久化共 **5 个独立线程池**全部收敛至共享按需协程运行时。
 
 ## 本次更新内容
-- **全屏海报与宽图探测 8 池协程化收口（`KinoArtworkRuntime.kt` + `ImmersivePoster.java`）**：
-  - 移除 `HERO_POOL`、`HD_POOL`、`PREWARM_POOL`、`RACE_POOL`、`SUB_PROBE_POOL`、`RATING_POOL`、`CURATED_PORTRAIT_POOL` 与 `HERO_PHOTO_REVIEW_POOL` 共 **8 个独立 `ThreadPoolExecutor`** 及 `newBoundedBackgroundPool` 样板代码。
-  - 统一接入基于 `Dispatchers.IO.limitedParallelism(...)` 的无死锁隔离协程通道（总并发上限收紧至 32 且复用全局 IO 池，空闲自动回收），`HERO_PHOTO_REVIEW` 升级为最新优先可取消协程任务，进一步降低 32 位 Android TV 的原生线程栈占用与首页/详情页切换时的 GC 抖动。
-- **零回归保障**：保持全部 Android TV 大屏交互、遥控器焦点导航、海报氛围色、ClearLogo、蓝光/DVD ISO 原盘直放、CatPaw Open 低内存优化与多镜像自动更新完整可用。
+- **网络与本地代理服务池统一（`KinoLanServerRuntime.kt`）**：
+  - 为 `Session` 新增线程安全的 `closeAndDrain()` 未执行任务排空机制，确保关闭服务时精准回收挂起中的连接套接字。
+  - 将 `SpiderGatewayServer`（`httpPool`）、`CastService`（`httpPool`）、`MagnetStream`（`control` + `clients`，消除常驻单线程池泄漏）及 `DownloadManager`（`saver`，消除常驻单线程池泄漏）共 **5 个线程池**统一迁入 `KinoLanServerRuntime`，空闲 20 秒线程自动归零。
+- **零回归保障**：保持全部局域网爬虫桥接、DLNA 投屏、磁力边下边播、离线下载队列持久化、蓝光/DVD ISO 原盘直放、CatPaw Open 低内存优化与多镜像自动更新完整可用。
 
 ## 下载与校验
-- 安装包：`Kino-v0.0.18-armeabi-v7a-tv.apk`（支持直接覆盖或应用内自动更新）
-- 校验文件：`Kino-v0.0.18-armeabi-v7a-tv.apk.sha256`
+- 安装包：`Kino-v0.0.19-armeabi-v7a-tv.apk`（支持直接覆盖或应用内自动更新）
+- 校验文件：`Kino-v0.0.19-armeabi-v7a-tv.apk.sha256`

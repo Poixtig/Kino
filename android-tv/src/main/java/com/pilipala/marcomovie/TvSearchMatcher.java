@@ -142,7 +142,7 @@ final class TvSearchMatcher {
         }
     }
 
-    static final class Hit {
+    public static final class Hit {
         final Cms.Site site;
         final Cms.Video video;
         final HitId hitId;

@@ -1,3 +1,7 @@
+## v0.0.59 (versionCode 68)
+- Deleted 11 orphaned dead Java source files (`androidx/media3/decoder/av1/*`, `androidx/media3/decoder/vp9/*`, and `CatPawSettings.java`) left over after dropping unused native runtimes.
+- Removed dead pre-API-16 `Handler`/`Api16Clock` fallback wrapper in `MotionLoop`, folded 7 redundant pre-API-23 `SDK_INT` guards in `PlayerChrome` and `MoviePlayer`, and removed 2 unused imports in `Spider`.
+
 ## v0.0.58 (versionCode 67)
 - Converted the Continue-Watching and Favorites horizontal rails in `TvV17MineScreen` from eager `HorizontalScrollView` + `LinearLayout` inflation to recycled horizontal `RecyclerView` adapters (`ContinueShelfAdapter` / `FavoritesShelfAdapter`) with ViewHolder reuse, shared rounded `ViewOutlineProvider`, and lazy off-screen poster decoding.
 - Expanded shelf capacity to 16 recent history items and 24 favorites while reducing initial view inflation and preserving D-pad focus behavior.

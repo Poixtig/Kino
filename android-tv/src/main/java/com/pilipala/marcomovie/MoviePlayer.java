@@ -644,8 +644,7 @@ public class MoviePlayer {
                                         this.context.getSystemService(Context.ACTIVITY_SERVICE);
                         if (am != null) {
                             memoryClassMb = am.getMemoryClass();
-                            lowRamDevice =
-                                    android.os.Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice();
+                            lowRamDevice = am.isLowRamDevice();
                         }
                     } catch (Throwable ignored) {
                     }
@@ -1008,13 +1007,11 @@ public class MoviePlayer {
     }
 
     public void configureDefaultAudio() {
-        if (android.os.Build.VERSION.SDK_INT >= 21) {
-            setAudioAttributes(
-                    new android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
-                            .build());
-        }
+        setAudioAttributes(
+                new android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build());
     }
 
     void bindSubtitles(final SubtitleOverlayView view, final SubtitleListener textCallback) {

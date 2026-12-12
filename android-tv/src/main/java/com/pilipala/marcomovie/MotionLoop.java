@@ -1,8 +1,5 @@
 package com.pilipala.marcomovie;
 
-import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.Choreographer;
 import java.util.ArrayList;
 
@@ -13,37 +10,16 @@ final class MotionLoop {
     }
 
     private static final ArrayList<Step> active = new ArrayList<>(), frame = new ArrayList<>();
+    private static final Choreographer.FrameCallback frameCallback = MotionLoop::tick;
     private static boolean scheduled;
     private static long last;
-    private static final Handler legacyHandler = new Handler(Looper.getMainLooper());
-    private static final Runnable legacyTick = () -> tick(System.nanoTime());
-
-    private static final class Api16Clock {
-        private static final Choreographer.FrameCallback callback = MotionLoop::tick;
-
-        static void post() {
-            Choreographer.getInstance().postFrameCallback(callback);
-        }
-
-        static void remove() {
-            Choreographer.getInstance().removeFrameCallback(callback);
-        }
-    }
 
     private static void scheduleNextFrame() {
-        if (Build.VERSION.SDK_INT >= 16) {
-            Api16Clock.post();
-        } else {
-            legacyHandler.postDelayed(legacyTick, 16);
-        }
+        Choreographer.getInstance().postFrameCallback(frameCallback);
     }
 
     private static void cancelNextFrame() {
-        if (Build.VERSION.SDK_INT >= 16) {
-            Api16Clock.remove();
-        } else {
-            legacyHandler.removeCallbacks(legacyTick);
-        }
+        Choreographer.getInstance().removeFrameCallback(frameCallback);
     }
 
     static void add(Step step) {

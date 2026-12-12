@@ -498,48 +498,19 @@ final class ImmersivePoster extends FrameLayout {
 
     private static final Pattern YEAR_PATTERN = Pattern.compile("((?:19|20)\\d{2})");
 
-    private static java.util.concurrent.ThreadPoolExecutor newBoundedBackgroundPool(
-            int maxThreads, final String name) {
-        java.util.concurrent.ThreadPoolExecutor pool =
-                new java.util.concurrent.ThreadPoolExecutor(
-                        maxThreads,
-                        maxThreads,
-                        20L,
-                        java.util.concurrent.TimeUnit.SECONDS,
-                        new java.util.concurrent.LinkedBlockingQueue<Runnable>(),
-                        r -> {
-                            Thread t =
-                                    new Thread(
-                                            () -> {
-                                                try {
-                                                    android.os.Process.setThreadPriority(
-                                                            android.os.Process
-                                                                    .THREAD_PRIORITY_BACKGROUND);
-                                                } catch (Throwable ignored) {
-                                                }
-                                                r.run();
-                                            },
-                                            name);
-                            t.setDaemon(true);
-                            return t;
-                        });
-        pool.allowCoreThreadTimeOut(true);
-        return pool;
-    }
-
     private static final java.util.concurrent.ExecutorService HERO_POOL =
-            newBoundedBackgroundPool(6, "immersive-hero-active");
+            com.poixtig.kino.core.KinoArtworkRuntime.heroPool();
     private static volatile java.util.concurrent.Future<?> activeHeroFuture;
     private static final java.util.concurrent.ExecutorService HD_POOL =
-            newBoundedBackgroundPool(8, "immersive-hd-backdrop");
+            com.poixtig.kino.core.KinoArtworkRuntime.hdBackdropPool();
     private static final java.util.concurrent.ExecutorService PREWARM_POOL =
-            newBoundedBackgroundPool(3, "immersive-hero-prewarm");
+            com.poixtig.kino.core.KinoArtworkRuntime.heroPrewarmPool();
     private static final java.util.concurrent.ExecutorService RACE_POOL =
-            newBoundedBackgroundPool(14, "immersive-race-probe");
+            com.poixtig.kino.core.KinoArtworkRuntime.raceProbePool();
     static final java.util.concurrent.ExecutorService SUB_PROBE_POOL =
-            newBoundedBackgroundPool(12, "immersive-sub-probe");
+            com.poixtig.kino.core.KinoArtworkRuntime.subProbePool();
     static final java.util.concurrent.ExecutorService RATING_POOL =
-            newBoundedBackgroundPool(4, "media-ratings-resolver");
+            com.poixtig.kino.core.KinoArtworkRuntime.ratingPool();
     private static volatile boolean legacyCachePurged = false;
 
     static void ensureArtworkPoolCapacity(java.util.concurrent.ExecutorService pool) {
@@ -1070,7 +1041,7 @@ final class ImmersivePoster extends FrameLayout {
     }
 
     private static final java.util.concurrent.ExecutorService CURATED_PORTRAIT_POOL =
-            newBoundedBackgroundPool(2, "curated-portrait");
+            com.poixtig.kino.core.KinoArtworkRuntime.curatedPortraitPool();
 
     static void loadCuratedPortrait(
             MainActivity a, Cms.Video item, ImageView target, int generation) {
@@ -2915,8 +2886,7 @@ final class ImmersivePoster extends FrameLayout {
     }
 
     private static final LruCache<String, Long> HERO_PHOTO_REVIEW_MS = new LruCache<>(64);
-    private static final java.util.concurrent.ThreadPoolExecutor HERO_PHOTO_REVIEW_POOL =
-            newBoundedBackgroundPool(1, "curated-hero-quality");
+    // Serial latest-wins hero photo quality review delegated to KinoArtworkRuntime.
 
     static boolean recentlyReviewedHeroPhoto(String subjectId, long now) {
         Long finishedAt = HERO_PHOTO_REVIEW_MS.get(subjectId);
@@ -2964,8 +2934,7 @@ final class ImmersivePoster extends FrameLayout {
                             subjectId, android.os.SystemClock.elapsedRealtime())) return;
                     // One reader may still be in a blocking HTTP call. Keep only the latest waiting
                     // card.
-                    HERO_PHOTO_REVIEW_POOL.getQueue().clear();
-                    HERO_PHOTO_REVIEW_POOL.execute(
+                    com.poixtig.kino.core.KinoArtworkRuntime.submitLatestHeroPhotoReview(
                             () -> {
                                 if (seq[0] != token || generation != a.generation || a.privateMode)
                                     return;

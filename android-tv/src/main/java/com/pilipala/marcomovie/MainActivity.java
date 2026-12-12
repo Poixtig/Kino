@@ -3424,6 +3424,7 @@ public final class MainActivity extends Activity {
     }
 
     void cancelPageRequests() {
+        com.poixtig.kino.core.KinoSourceRuntime.cancelAllPageJobs();
         for (Future<?> request : pageRequests) request.cancel(true);
         pageRequests.clear();
         ((ThreadPoolExecutor) pageWorker).purge();

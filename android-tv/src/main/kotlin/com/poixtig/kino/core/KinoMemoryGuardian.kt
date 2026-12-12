@@ -19,6 +19,8 @@ object KinoMemoryGuardian {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
             NetdiskResolveCache.clear()
             KinoNetworkDns.clear()
+            KinoCmsHttpClient.clearCaches()
+            KinoSiteHealthTracker.clear()
         }
     }
 
@@ -29,6 +31,8 @@ object KinoMemoryGuardian {
         KinoCatPawCache.clear()
         NetdiskResolveCache.clear()
         KinoNetworkDns.clear()
+        KinoCmsHttpClient.clearCaches()
+        KinoSiteHealthTracker.clear()
     }
 
     @JvmStatic

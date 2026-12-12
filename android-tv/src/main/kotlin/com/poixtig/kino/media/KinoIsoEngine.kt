@@ -572,7 +572,7 @@ object KinoIsoEngine {
     ) : IsoReader {
         private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
         private val blockSize = 256 * 1024
-        private val maxBlocks = 12 // 3 MB heap-safe window for 192 MB Dalvik heap
+        private val maxBlocks = 12 // 3 MB heap-safe window for 32-bit Android TV devices
         private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val inflight = ConcurrentHashMap.newKeySet<Long>()
         private val cache = object : LinkedHashMap<Long, ByteArray>(16, 0.75f, true) {

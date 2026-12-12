@@ -1591,15 +1591,7 @@ public final class Cms {
     }
 
     public static String read(InputStream in, int limit) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
-            if (out.size() + n > limit) throw new IOException("响应超过大小限制");
-            out.write(buf, 0, n);
-        }
-        return document(out.toByteArray());
+        return document(com.poixtig.kino.core.KinoCmsHttpClient.readBoundedBytes(in, limit));
     }
 
     static byte[] gunzipIfNeeded(byte[] bytes) throws IOException {
@@ -2407,9 +2399,10 @@ public final class Cms {
             }
             boolean canFallbackDirect =
                     !forceDirect && dohOverride == null && hasActiveHttpProxy(next);
+            final long reqStartedAt = android.os.SystemClock.elapsedRealtime();
             HttpURLConnection c = openConnectionWithOverride(next, dohOverride, forceDirect);
-            c.setConnectTimeout(6500);
-            c.setReadTimeout(11000);
+            com.poixtig.kino.core.KinoCmsHttpClient.configureConnection(
+                    c, next.getHost(), 6500, 11000);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("User-Agent", effectiveUa != null ? effectiveUa : USER_AGENT);
             for (Map.Entry<String, String> e : forwarded.entrySet()) {
@@ -2441,7 +2434,9 @@ public final class Cms {
                     }
                     throw proxyIo;
                 }
-                if (canFallbackDirect && (status == 502 || status == 503 || status == 504)) {
+                if (canFallbackDirect
+                        && com.poixtig.kino.core.KinoCmsHttpClient.isRetryableGatewayStatus(
+                                status)) {
                     forceDirect = true;
                     hop--;
                     continue;
@@ -2485,7 +2480,16 @@ public final class Cms {
                     next = target;
                     continue;
                 }
-                if (status < 200 || status >= 300) throw new HttpStatusException(status);
+                if (status < 200 || status >= 300) {
+                    if (com.poixtig.kino.core.KinoCmsHttpClient.isRetryableStatus(status)) {
+                        com.poixtig.kino.core.KinoSiteHealthTracker.recordFailure(
+                                next.getHost(), "HTTP " + status);
+                    }
+                    throw new HttpStatusException(status);
+                }
+                com.poixtig.kino.core.KinoSiteHealthTracker.recordSuccess(
+                        next.getHost(),
+                        Math.max(1L, android.os.SystemClock.elapsedRealtime() - reqStartedAt));
                 InputStream rawIn = c.getInputStream();
                 if ("gzip".equalsIgnoreCase(c.getContentEncoding())) {
                     rawIn = new java.util.zip.GZIPInputStream(rawIn);

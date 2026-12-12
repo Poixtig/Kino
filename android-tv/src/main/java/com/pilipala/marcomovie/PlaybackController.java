@@ -31,7 +31,6 @@ import java.util.concurrent.Future;
 final class PlaybackController {
     private static final ExecutorService PLAYER_RESOLVE =
             createBoundedDaemonPool(6, "player-resolve");
-    private static final ExecutorService PLAYER_INIT = createBoundedDaemonPool(1, "player-init");
 
     private static ExecutorService createBoundedDaemonPool(int maxThreads, final String name) {
         java.util.concurrent.ThreadPoolExecutor pool =
@@ -2880,6 +2879,7 @@ final class PlaybackController {
         a.generation++;
         final int ticket = a.generation;
         final int sessionId = ++a.playbackSessionId;
+        com.poixtig.kino.media.KinoPlaybackSession.beginSession(sessionId);
         a.blackScreenRecoveryCount = ep.media.optInt("_blackScreenRecoveryCount", 0);
         a.playbackOutputState = null;
         if (!a.isTvDevice()) {
@@ -3018,7 +3018,8 @@ final class PlaybackController {
                                     && a.isTvDevice()
                                     && !"live".equals(s.key)
                                     && !ep.media.optBoolean("live");
-                    PLAYER_INIT.execute(
+                    com.poixtig.kino.media.KinoPlaybackSession.launchInit(
+                            sessionId,
                             () -> {
                                 MoviePlayer candidate = null;
                                 final boolean[] mpvBusyFallback = new boolean[1];
@@ -4713,6 +4714,8 @@ final class PlaybackController {
                     outputState.evaluateWatchdog(nowMs, mpvVoOk);
             if (action == PlaybackOutputState.WatchdogAction.REBIND_SURFACE) {
                 a.blackScreenRecoveryCount++;
+                com.poixtig.kino.media.KinoStallRecoveryPolicy.recordRecoveryAttempt(
+                        sessionId, "rebind_surface");
                 AppLog.w(
                         "PlaybackDiag",
                         "black_screen_rebind session="
@@ -4746,6 +4749,8 @@ final class PlaybackController {
                 }
             } else if (action == PlaybackOutputState.WatchdogAction.FALLBACK_ONCE) {
                 a.blackScreenRecoveryCount++;
+                com.poixtig.kino.media.KinoStallRecoveryPolicy.recordRecoveryAttempt(
+                        sessionId, "fallback_once");
                 boolean canFallback = false;
                 try {
                     if (a.player instanceof MpvPlayer && !ep.media.optBoolean("_mpvFallback")) {
@@ -4831,7 +4836,10 @@ final class PlaybackController {
             if (a.playerChrome != null) a.playerChrome.update();
         } catch (Exception ignored) {
         }
-        a.ui.postDelayed(() -> clock(a, ticket, sessionId, surface, activeSurface, s, v, ep), 1000);
+        com.poixtig.kino.media.KinoPlaybackSession.scheduleOnMain(
+                sessionId,
+                1000L,
+                () -> clock(a, ticket, sessionId, surface, activeSurface, s, v, ep));
     }
 
     static void togglePlayback(MainActivity a) {
@@ -5309,6 +5317,7 @@ final class PlaybackController {
     }
 
     static void releasePlayer(MainActivity a, boolean preserveDanmuScope) {
+        com.poixtig.kino.media.KinoPlaybackSession.endSession(a.playbackSessionId);
         a.playbackSessionId++;
         a.playbackOutputState = null;
         if (!preserveDanmuScope) {

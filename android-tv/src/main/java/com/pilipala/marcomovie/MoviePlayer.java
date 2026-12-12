@@ -300,12 +300,15 @@ public class MoviePlayer {
         private boolean reported;
 
         boolean observe(long now, boolean eligible, boolean loading, long bufferedMs) {
-            if (!eligible || loading || bufferedMs < 3000) {
+            if (com.poixtig.kino.media.KinoStallRecoveryPolicy.shouldResetDecoderStall(
+                    eligible, loading, bufferedMs)) {
                 stalledSince = -1;
                 return false;
             }
             if (stalledSince < 0) stalledSince = now;
-            if (reported || now - stalledSince < 15000) return false;
+            if (reported
+                    || !com.poixtig.kino.media.KinoStallRecoveryPolicy.isDecoderStartupStalled(
+                            now, stalledSince)) return false;
             reported = true;
             return true;
         }
@@ -2741,8 +2744,8 @@ public class MoviePlayer {
      */
     static final class ChunkedProxyDataSource implements androidx.media3.datasource.DataSource {
         static final String HEADER_CHUNKED_CLIENT = "X-Movie-Chunked-Client";
-        static final int MAX_CHUNK_RETRIES = 3;
-        private static final long[] CHUNK_RETRY_BACKOFF_MS = {250L, 600L, 1200L};
+        static final int MAX_CHUNK_RETRIES =
+                com.poixtig.kino.media.KinoStallRecoveryPolicy.MAX_CHUNK_RETRIES;
 
         static final class Factory implements androidx.media3.datasource.DataSource.Factory {
             private final androidx.media3.datasource.DataSource.Factory innerFactory;
@@ -2791,10 +2794,8 @@ public class MoviePlayer {
         }
 
         static int resolveOpenMaxRetries(long position, boolean playbackStarted, Throwable error) {
-            if (!playbackStarted && position == 0L) {
-                return isSocketTimeout(error) ? 0 : 1;
-            }
-            return MAX_CHUNK_RETRIES;
+            return com.poixtig.kino.media.KinoStallRecoveryPolicy.resolveOpenMaxRetries(
+                    position, playbackStarted, isSocketTimeout(error));
         }
 
         static boolean isRetryableChunkError(Throwable error) {
@@ -2808,15 +2809,17 @@ public class MoviePlayer {
                         ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
                                         error)
                                 .responseCode;
-                return code == 408 || code == 429 || (code >= 500 && code < 600);
+                return com.poixtig.kino.media.KinoStallRecoveryPolicy.isRetryableHttpCode(code);
             }
             return error instanceof java.io.IOException;
         }
 
         private static void sleepRetryBackoff(int attempt) throws java.io.IOException {
-            int idx = Math.max(0, Math.min(CHUNK_RETRY_BACKOFF_MS.length - 1, attempt));
+            long delayMs =
+                    com.poixtig.kino.media.KinoStallRecoveryPolicy.computeChunkRetryBackoffMs(
+                            attempt);
             try {
-                Thread.sleep(CHUNK_RETRY_BACKOFF_MS[idx]);
+                Thread.sleep(delayMs);
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
                 throw new java.io.InterruptedIOException("Interrupted during chunk retry");

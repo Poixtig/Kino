@@ -37,7 +37,6 @@ final class AccountPanel {
     private static final int ICON_REFRESH = 4;
     private static final int ICON_PENCIL = 5;
     private static final int ICON_SORT = 6;
-    private static final int ICON_CATPAW = 7;
 
     private static final String PREF_LOGIN_PREFIX = "netdisk_obs_login_v2_";
     private static final String PREF_ENABLED_PREFIX = "netdisk_obs_enabled_v2_";
@@ -354,7 +353,7 @@ final class AccountPanel {
     }
 
     static boolean isAvailable(MainActivity a) {
-        return findConfigCenterSite(a) != null || CatPawSettings.available(a);
+        return findConfigCenterSite(a) != null;
     }
 
     private static final java.util.concurrent.ConcurrentHashMap<String, Integer>
@@ -1656,35 +1655,6 @@ final class AccountPanel {
         LinearLayout.LayoutParams alistLp = new LinearLayout.LayoutParams(-1, a.dp(40));
         alistLp.bottomMargin = a.dp(8);
         body.addView(alistBtn, alistLp);
-
-        if (CatPawSettings.available(a)) {
-            final android.widget.Button catItem =
-                    a.button(
-                            "CatPaw 本机配置",
-                            "account-action:catpaw",
-                            () -> {
-                                dialog.dismiss();
-                                CatPawSettings.choose(a);
-                            });
-            catItem.setBackground(a.bg(0x1effffff, 14));
-            catItem.setOnFocusChangeListener(
-                    (v, f) ->
-                            FocusMotion.style(
-                                    a,
-                                    catItem,
-                                    f,
-                                    0x1effffff,
-                                    MainActivity.WHITE,
-                                    14,
-                                    MainActivity.WHITE,
-                                    MainActivity.DARK,
-                                    false,
-                                    1.015f));
-            catItem.setTextSize(13.5f);
-            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, a.dp(42));
-            size.bottomMargin = a.dp(8);
-            body.addView(catItem, size);
-        }
 
         final FrameLayout scrollViewport = new FrameLayout(a);
         scrollViewport.setTag("scroll-viewport-clip");

@@ -1,20 +1,12 @@
 package com.pilipala.marcomovie;
 
-import androidx.media3.common.C;
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary;
-import androidx.media3.decoder.av1.Gav1Library;
-import androidx.media3.decoder.vp9.VpxLibrary;
 import org.json.JSONObject;
 
 /** Runtime capability checks: a packaged library is not assumed to have loaded. */
 final class DecoderSupport {
-    private static boolean configured;
-
     static synchronized void configure() {
-        if (configured) return;
-        // The TV adapter loads the pinned libvpx engine and uses Media3's 64-bit frame handle.
-        VpxLibrary.setLibraries(C.CRYPTO_TYPE_UNSUPPORTED, "marco_vpx_media3");
-        configured = true;
+        // Hardware MediaCodec handles AV1/VP9; MPV and FFmpeg provide native/audio fallback.
     }
 
     static JSONObject capabilities() {
@@ -23,9 +15,6 @@ final class DecoderSupport {
         try {
             result.put("ffmpeg", FfmpegLibrary.isAvailable());
             result.put("ffmpeg_version", String.valueOf(FfmpegLibrary.getVersion()));
-            result.put("av1", Gav1Library.isAvailable());
-            result.put("vp9", VpxLibrary.isAvailable());
-            result.put("vpx_version", String.valueOf(VpxLibrary.getVersion()));
             result.put("mpv", MpvPlayer.isAvailable());
             result.put("native_python", NativePythonEngine.isAvailable());
             JSONObject audio = new JSONObject();
@@ -64,12 +53,8 @@ final class DecoderSupport {
                 + (c.optBoolean("native_python") ? "已就绪 · 原生执行 Python 爬虫源" : "未加载（回退 Skulpt）")
                 + "\nFFmpeg 音频扩展："
                 + (c.optBoolean("ffmpeg") ? "已就绪 · " + c.optString("ffmpeg_version") : "未能加载")
-                + "\nAV1 视频软解码："
-                + (c.optBoolean("av1") ? "已就绪" : "未能加载")
-                + "\nVP9 视频软解码："
-                + (c.optBoolean("vp9") ? "已就绪 · " + c.optString("vpx_version") : "未能加载")
                 + "\n\n默认优先使用"
                 + hwLabel
-                + "。MPV 内核适用于高码率 4K HDR、ASS 特效字幕与 Anime4K 实时超分场景；Media3 扩展用于补充多声道音频与软解兼容性。系统播放器不使用这些扩展。";
+                + "（含硬件 AV1 / VP9 解码）。MPV 内核适用于高码率 4K HDR、ASS 特效字幕与 Anime4K 实时超分场景；FFmpeg 扩展用于补充多声道音频解码。系统播放器不使用这些扩展。";
     }
 }

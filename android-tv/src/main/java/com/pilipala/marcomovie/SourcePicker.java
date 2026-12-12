@@ -1580,11 +1580,6 @@ final class SourcePicker {
                                 () -> showWarehouses(a));
                 footerBtns.add(btnWarehouses);
             }
-            if (CatPawSettings.available(a)) {
-                final Button btnCatPaw =
-                        a.navButton("CatPaw 配置", "catpaw-settings", () -> CatPawSettings.choose(a));
-                footerBtns.add(btnCatPaw);
-            }
             footerBtns.add(btnAddSource);
             footerBtns.add(btnDone);
             int maxFootNeed = 0;

@@ -33,18 +33,8 @@ final class CrashReportShareServer implements Closeable {
     final String githubNewIssueUrl;
     volatile boolean closed;
 
-    final ThreadPoolExecutor requests =
-            new ThreadPoolExecutor(
-                    0,
-                    2,
-                    10,
-                    TimeUnit.SECONDS,
-                    new SynchronousQueue<>(),
-                    r -> {
-                        Thread t = new Thread(r, "movie-crash-share");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    final com.poixtig.kino.core.KinoLanServerRuntime.Session requests =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("movie-crash-share", 2, 0);
 
     CrashReportShareServer(List<CrashReportStore.CrashReport> reports) throws IOException {
         this(reports, TimeUnit.MINUTES.toMillis(5), new InetSocketAddress("0.0.0.0", 0));
@@ -271,6 +261,6 @@ final class CrashReportShareServer implements Closeable {
             socket.close();
         } catch (IOException ignored) {
         }
-        requests.shutdownNow();
+        requests.close();
     }
 }

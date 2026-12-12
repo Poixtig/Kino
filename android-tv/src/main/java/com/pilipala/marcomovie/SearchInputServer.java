@@ -50,18 +50,8 @@ final class SearchInputServer implements Closeable {
     final long expires;
     final Listener listener;
     volatile boolean closed;
-    final ThreadPoolExecutor requests =
-            new ThreadPoolExecutor(
-                    0,
-                    3,
-                    10,
-                    TimeUnit.SECONDS,
-                    new SynchronousQueue<>(),
-                    r -> {
-                        Thread t = new Thread(r, "movie-search-qr");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    final com.poixtig.kino.core.KinoLanServerRuntime.Session requests =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("movie-search-qr", 3, 0);
 
     SearchInputServer(Listener handler) throws IOException {
         this(handler, TimeUnit.MINUTES.toMillis(10), new InetSocketAddress("0.0.0.0", 0));
@@ -481,6 +471,6 @@ final class SearchInputServer implements Closeable {
             socket.close();
         } catch (IOException ignored) {
         }
-        requests.shutdownNow();
+        requests.close();
     }
 }

@@ -95,18 +95,8 @@ final class RemoteInputServer implements Closeable {
     final Listener listener;
     final FileListener fileListener;
     volatile boolean closed;
-    final ThreadPoolExecutor requests =
-            new ThreadPoolExecutor(
-                    0,
-                    3,
-                    10,
-                    TimeUnit.SECONDS,
-                    new SynchronousQueue<Runnable>(),
-                    r -> {
-                        Thread t = new Thread(r, "movie-remote-input");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    final com.poixtig.kino.core.KinoLanServerRuntime.Session requests =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("movie-remote-input", 3, 0);
 
     RemoteInputServer(FieldSpec fieldSpec, Listener handler) throws IOException {
         this(
@@ -645,6 +635,6 @@ final class RemoteInputServer implements Closeable {
             socket.close();
         } catch (IOException ignored) {
         }
-        requests.shutdownNow();
+        requests.close();
     }
 }

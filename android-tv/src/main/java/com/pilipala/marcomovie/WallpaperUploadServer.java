@@ -24,18 +24,8 @@ final class WallpaperUploadServer implements Closeable {
     final Receiver receiver;
     volatile boolean closed;
     final AtomicBoolean uploading = new AtomicBoolean(), applied = new AtomicBoolean();
-    final ThreadPoolExecutor requests =
-            new ThreadPoolExecutor(
-                    0,
-                    2,
-                    10,
-                    TimeUnit.SECONDS,
-                    new SynchronousQueue<>(),
-                    r -> {
-                        Thread t = new Thread(r, "movie-wallpaper-request");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    final com.poixtig.kino.core.KinoLanServerRuntime.Session requests =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("movie-wallpaper-request", 2, 0);
 
     WallpaperUploadServer(Receiver handler) throws IOException {
         this(handler, TimeUnit.MINUTES.toMillis(5), new InetSocketAddress("0.0.0.0", 0));
@@ -271,6 +261,6 @@ final class WallpaperUploadServer implements Closeable {
             socket.close();
         } catch (IOException ignored) {
         }
-        requests.shutdownNow();
+        requests.close();
     }
 }

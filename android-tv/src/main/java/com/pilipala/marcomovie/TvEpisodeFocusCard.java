@@ -32,27 +32,7 @@ final class TvEpisodeFocusCard extends LinearLayout {
     static final float SUMMARY_SP = 12.5f;
     private static final int IMAGE_WAIT_MS = 6000;
     private static final long FAILURE_COOLDOWN_MS = 60_000L;
-    private static final ThreadPoolExecutor LOOKUPS = pool("tv-episode-metadata", 2, 12);
-    private static final ThreadPoolExecutor FRAMES = pool("tv-episode-still", 1, 8);
     private static final WeakHashMap<View, Viewport> VIEWPORTS = new WeakHashMap<>();
-
-    private static ThreadPoolExecutor pool(String name, int workers, int pending) {
-        ThreadPoolExecutor pool =
-                new ThreadPoolExecutor(
-                        workers,
-                        workers,
-                        25,
-                        TimeUnit.SECONDS,
-                        new ArrayBlockingQueue<>(pending),
-                        r -> {
-                            Thread t = new Thread(r, name);
-                            t.setDaemon(true);
-                            return t;
-                        },
-                        new ThreadPoolExecutor.AbortPolicy());
-        pool.allowCoreThreadTimeOut(true);
-        return pool;
-    }
 
     /**
      * A single viewport observer per window. Only the settled, visible tiles start image/metadata
@@ -386,7 +366,7 @@ final class TvEpisodeFocusCard extends LinearLayout {
         final TvSeriesScraper.ScrapedEpisode identity = scraped;
         try {
             lookup =
-                    LOOKUPS.submit(
+                    com.poixtig.kino.core.KinoArtworkRuntime.submitEpisodeLookup(
                             () -> {
                                 TvEpisodeMetadata resolved =
                                         TvEpisodeMetadata.resolve(
@@ -705,7 +685,7 @@ final class TvEpisodeFocusCard extends LinearLayout {
         frameJob = job;
         try {
             frameTask =
-                    FRAMES.submit(
+                    com.poixtig.kino.core.KinoArtworkRuntime.submitEpisodeFrame(
                             () -> {
                                 final Bitmap frame = job.read();
                                 clock.post(
@@ -759,7 +739,6 @@ final class TvEpisodeFocusCard extends LinearLayout {
         if (lookup != null) {
             metadataAttempts = Math.max(0, metadataAttempts - 1);
             lookup.cancel(true);
-            if (lookup instanceof Runnable) LOOKUPS.remove((Runnable) lookup);
             lookup = null;
         }
         cancelFrame();
@@ -774,7 +753,6 @@ final class TvEpisodeFocusCard extends LinearLayout {
         }
         if (frameTask != null) {
             frameTask.cancel(true);
-            if (frameTask instanceof Runnable) FRAMES.remove((Runnable) frameTask);
             frameTask = null;
         }
     }

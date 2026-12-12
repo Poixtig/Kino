@@ -175,37 +175,16 @@ final class TvClearLogoResolver {
     private static final ConcurrentHashMap<String, Long> LOGO_NEGATIVE_UNTIL =
             new ConcurrentHashMap<>();
     private static final SingleFlight<String> LOGO_IN_FLIGHT = new SingleFlight<>();
-    static final ExecutorService LOGO_POOL = createLogoPool(8, "tv-clearlogo-resolver");
-    private static final ExecutorService LOGO_PREWARM_POOL =
-            createLogoPool(3, "tv-clearlogo-prewarm");
-    private static final ExecutorService LOGO_FETCH_POOL = createLogoPool(10, "tv-clearlogo-fetch");
+    static final ExecutorService LOGO_POOL =
+            com.poixtig.kino.core.KinoArtworkRuntime.logoPool();
+    private static final java.util.concurrent.Executor LOGO_PREWARM_POOL =
+            com.poixtig.kino.core.KinoArtworkRuntime.logoPrewarmPool();
+    private static final ExecutorService LOGO_FETCH_POOL =
+            com.poixtig.kino.core.KinoArtworkRuntime.logoFetchPool();
 
-    private static ExecutorService createLogoPool(int threads, final String name) {
-        ThreadPoolExecutor pool =
-                new ThreadPoolExecutor(
-                        threads,
-                        threads,
-                        20L,
-                        TimeUnit.SECONDS,
-                        new LinkedBlockingQueue<Runnable>(),
-                        r -> {
-                            Thread t =
-                                    new Thread(
-                                            () -> {
-                                                try {
-                                                    android.os.Process.setThreadPriority(
-                                                            android.os.Process
-                                                                    .THREAD_PRIORITY_BACKGROUND);
-                                                } catch (Throwable ignored) {
-                                                }
-                                                r.run();
-                                            },
-                                            name);
-                            t.setDaemon(true);
-                            return t;
-                        });
-        pool.allowCoreThreadTimeOut(true);
-        return pool;
+    static {
+        com.poixtig.kino.core.KinoArtworkRuntime.registerTrimCallback(
+                TvClearLogoResolver::trimMemory);
     }
 
     private TvClearLogoResolver() {}

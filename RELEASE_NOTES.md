@@ -1,3 +1,7 @@
+## v0.0.55 (versionCode 64)
+- Eliminated remaining per-frame `onDraw` allocations in `TvSpecBadgeView` (cached vertical and horizontal `LinearGradient` shaders), `TvArtisticTitleView` (hoisted static glow offset vectors), and `VideoOutput` (cached backdrop draw `Rect`).
+- Added API 30+ seamless adaptive frame-rate matching via reflection (`Surface.setFrameRate` with `CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS` on API 31+) in `VideoOutput`, wired to `MoviePlayer.getVideoFrameRate()` and `PlaybackController` with automatic reset on surface teardown.
+
 ## v0.0.54 (versionCode 63)
 - Switched Android TV DEX compilation from D8 to R8 bytecode shrinking (`-dontobfuscate`) with `aapt2 --proguard`, AAR consumer rules, and dedicated `android-tv/proguard-rules.pro`.
 - Preserved all JNI bridges (MPV, QuickJS, jlibtorrent, FFmpeg, native Python), internal reflection targets, Media3/AndroidX/Coroutines contracts, and external Spider DEX host APIs while pruning unreachable library bytecode.

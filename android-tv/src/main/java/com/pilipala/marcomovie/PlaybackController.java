@@ -1250,6 +1250,10 @@ final class PlaybackController {
                                                                                 && surface
                                                                                         .usesSurfaceView();
                                                                 surface.setHdrContent(hdr);
+                                                                float trackFps = ready.getVideoFrameRate();
+                                                                if (trackFps > 0f) {
+                                                                    surface.setFrameRate(trackFps);
+                                                                }
                                                                 VideoOutput.setWindowHdrMode(
                                                                         a, hdrSurface);
                                                                 if (a.playerChrome != null) {
@@ -1447,6 +1451,7 @@ final class PlaybackController {
                                                                                 && surface
                                                                                         .usesSurfaceView();
                                                                 surface.setHdrContent(hdr);
+                                                                surface.setFrameRate(mp.getVideoFrameRate());
                                                                 VideoOutput.setWindowHdrMode(
                                                                         a, hdrSurface);
                                                                 outputState.onForegroundChanged(

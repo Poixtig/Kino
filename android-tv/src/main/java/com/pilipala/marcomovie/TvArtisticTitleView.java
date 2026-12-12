@@ -503,30 +503,17 @@ final class TvArtisticTitleView extends FrameLayout {
                 // Soft pale-gold / warm-white outer glow so dark calligraphic logos pop cleanly
                 // over dark cinema stills without ugly rectangular plates.
                 float outer = 2.2f * density;
-                float diag = outer * 0.72f;
-                float[][] warmOffsets = {
-                    {-outer, 0f},
-                    {outer, 0f},
-                    {0f, -outer},
-                    {0f, outer},
-                    {-diag, -diag},
-                    {diag, -diag},
-                    {-diag, diag},
-                    {diag, diag}
-                };
-                for (float[] off : warmOffsets) {
-                    glowRect.set(dx + off[0], dy + off[1], dx + off[0] + bw, dy + off[1] + bh);
+                for (int i = 0; i < WARM_GLOW_DIRS.length; i++) {
+                    float ox = WARM_GLOW_DIRS[i][0] * outer;
+                    float oy = WARM_GLOW_DIRS[i][1] * outer;
+                    glowRect.set(dx + ox, dy + oy, dx + ox + bw, dy + oy + bh);
                     canvas.drawBitmap(bmp, null, glowRect, glowWarmPaint);
                 }
                 float inner = 1.15f * density;
-                float[][] whiteOffsets = {
-                    {-inner, 0f},
-                    {inner, 0f},
-                    {0f, -inner},
-                    {0f, inner}
-                };
-                for (float[] off : whiteOffsets) {
-                    glowRect.set(dx + off[0], dy + off[1], dx + off[0] + bw, dy + off[1] + bh);
+                for (int i = 0; i < WHITE_GLOW_DIRS.length; i++) {
+                    float ox = WHITE_GLOW_DIRS[i][0] * inner;
+                    float oy = WHITE_GLOW_DIRS[i][1] * inner;
+                    glowRect.set(dx + ox, dy + oy, dx + ox + bw, dy + oy + bh);
                     canvas.drawBitmap(bmp, null, glowRect, glowWhitePaint);
                 }
             } else {
@@ -541,6 +528,14 @@ final class TvArtisticTitleView extends FrameLayout {
             canvas.drawBitmap(bmp, null, dstRect, drawPaint);
         }
     }
+
+    private static final float[][] WARM_GLOW_DIRS = {
+        {-1f, 0f}, {1f, 0f}, {0f, -1f}, {0f, 1f},
+        {-0.72f, -0.72f}, {0.72f, -0.72f}, {-0.72f, 0.72f}, {0.72f, 0.72f}
+    };
+    private static final float[][] WHITE_GLOW_DIRS = {
+        {-1f, 0f}, {1f, 0f}, {0f, -1f}, {0f, 1f}
+    };
 
     private static volatile Typeface cachedArtisticTypeface;
     private static volatile boolean artisticTypefaceResolved = false;

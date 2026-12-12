@@ -2202,7 +2202,25 @@ final class ImmersivePoster extends FrameLayout {
                             });
             futures.add(tmdbFuture);
         }
-        if (validItemBackdrop) {
+        // Direct TMDB binding: when TMDB key is available, resolve TMDB synchronously first
+        // so Douban/item.backdrop never flash first and jump to TMDB afterward.
+        CandidateWideHit bestWideHit = null;
+        if (hasTmdbKey && tmdbFuture != null) {
+            try {
+                CandidateWideHit tmdbHit =
+                        tmdbFuture.get(2600L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (tmdbHit != null) {
+                    if (!tmdbHit.logoUrl.isEmpty() && resolvedLogo.isEmpty()) {
+                        resolvedLogo = tmdbHit.logoUrl;
+                    }
+                    if (tmdbHit.wide != null && !tmdbHit.wide.isRecycled()) {
+                        bestWideHit = tmdbHit;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (bestWideHit == null && validItemBackdrop) {
             final String directBdUrl = itemBackdrop;
             final int directPrio = hasTmdbKey ? 2 : 1;
             futures.add(
@@ -2218,6 +2236,7 @@ final class ImmersivePoster extends FrameLayout {
                             }));
         }
 
+        if (bestWideHit == null) {
         // Way A: Douban official W/R (direct ID skips subject_suggest; W/R probed in parallel!)
         futures.add(
                 race.submit(
@@ -2247,11 +2266,11 @@ final class ImmersivePoster extends FrameLayout {
                             return downloadFirstValidWideParallel(a, cands, 3, 1600, 2);
                         }));
 
-        long raceBudgetMs = hasTmdbKey ? 3600L : 2100L;
+        }
+        long raceBudgetMs = hasTmdbKey ? 1800L : 2100L;
         long deadlineNs =
                 System.nanoTime()
                         + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(raceBudgetMs);
-        CandidateWideHit bestWideHit = null;
         try {
             for (int i = 0; i < futures.size(); i++) {
                 long remNs = deadlineNs - System.nanoTime();

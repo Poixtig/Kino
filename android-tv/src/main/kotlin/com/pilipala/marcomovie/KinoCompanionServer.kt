@@ -73,8 +73,52 @@ object KinoCompanionServer {
     @Volatile
     private var activePrompt: ActivePrompt? = null
 
+    private class ActiveRoute(
+        val token: String,
+        val route: String,
+        val title: String,
+        val targetPort: Int,
+    )
+
+    @Volatile
+    private var activeRoute: ActiveRoute? = null
+
+    private val routePortMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     @JvmStatic
     fun isRunning(): Boolean = running && boundPort > 0
+
+    @JvmStatic
+    fun registerActiveRoute(route: String?, title: String?, targetPort: Int): String {
+        val cleanRoute = route?.trim()?.trim('/')?.ifEmpty { "panel" } ?: "panel"
+        if (targetPort <= 0) return ""
+        val token = UUID.randomUUID().toString()
+        routePortMap[cleanRoute] = targetPort
+        activeRoute = ActiveRoute(
+            token = token,
+            route = cleanRoute,
+            title = title?.trim().orEmpty().ifEmpty { "电视同步操作" },
+            targetPort = targetPort,
+        )
+        return token
+    }
+
+    @JvmStatic
+    fun clearActiveRoute(token: String?) {
+        if (token.isNullOrEmpty()) return
+        val cur = activeRoute
+        if (cur != null && cur.token == token) {
+            activeRoute = null
+        }
+    }
+
+    @JvmStatic
+    fun currentRouteUrl(route: String?): String {
+        val base = currentUrl()
+        if (base.isEmpty()) return ""
+        val cleanRoute = route?.trim()?.trim('/').orEmpty()
+        return if (cleanRoute.isEmpty()) base else "${base}?route=$cleanRoute"
+    }
 
     @JvmStatic
     fun registerActivePrompt(
@@ -101,6 +145,8 @@ object KinoCompanionServer {
         val cur = activePrompt
         if (cur != null && cur.token == token) {
             activePrompt = null
+        activeRoute = null
+        routePortMap.clear()
         }
     }
 
@@ -322,8 +368,30 @@ object KinoCompanionServer {
                     writeJson(output, 200, handleConfigPost(req.body))
                 req.method == "POST" && req.path == "/api/live" ->
                     writeJson(output, 200, handleLivePost(req.body))
-                else ->
-                    writeJson(output, 404, JSONObject().put("ok", false).put("error", "not_found"))
+                req.path.startsWith("/sub/") -> {
+                    val rest = req.rawPath.removePrefix("/sub/")
+                    val slash = rest.indexOf('/')
+                    val routeName = if (slash >= 0) rest.substring(0, slash) else rest.substringBefore('?')
+                    val subRaw = if (slash >= 0) rest.substring(slash) else "/"
+                    val curRoute = activeRoute
+                    val targetPort = when {
+                        curRoute != null && curRoute.route == routeName -> curRoute.targetPort
+                        else -> routePortMap[routeName] ?: 0
+                    }
+                    if (targetPort > 0) {
+                        proxyToLocalServer(output, targetPort, req.method, subRaw, req.contentType, req.bodyBytes)
+                    } else {
+                        writeJson(output, 404, JSONObject().put("ok", false).put("error", "route_inactive"))
+                    }
+                }
+                else -> {
+                    val curRoute = activeRoute
+                    if (curRoute != null && curRoute.targetPort > 0) {
+                        proxyToLocalServer(output, curRoute.targetPort, req.method, req.rawPath, req.contentType, req.bodyBytes)
+                    } else {
+                        writeJson(output, 404, JSONObject().put("ok", false).put("error", "not_found"))
+                    }
+                }
             }
         } catch (_: Throwable) {
         } finally {
@@ -381,6 +449,15 @@ object KinoCompanionServer {
             pObj.put("hint", prompt.hint)
             pObj.put("value", prompt.initialValue)
             obj.put("activePrompt", pObj)
+        }
+        val route = activeRoute
+        if (route != null && route.targetPort > 0) {
+            val rObj = JSONObject()
+            rObj.put("token", route.token)
+            rObj.put("route", route.route)
+            rObj.put("title", route.title)
+            rObj.put("subUrl", "/sub/${route.route}/")
+            obj.put("activeRoute", rObj)
         }
         return obj
     }
@@ -527,7 +604,14 @@ object KinoCompanionServer {
         return JSONObject().put("ok", true).put("message", "已推送直播源到电视，正在解析导入")
     }
 
-    private data class HttpRequest(val method: String, val path: String, val body: String)
+    private data class HttpRequest(
+        val method: String,
+        val path: String,
+        val rawPath: String,
+        val contentType: String,
+        val body: String,
+        val bodyBytes: ByteArray,
+    )
 
     private fun readHttpRequest(input: InputStream): HttpRequest? {
         val headerBuf = ByteArrayOutputStream()
@@ -558,25 +642,72 @@ object KinoCompanionServer {
         val rawPath = parts[1]
         val path = rawPath.substringBefore('?')
         var contentLength = 0
+        var contentType = ""
         for (i in 1 until lines.size) {
             val line = lines[i]
             val idx = line.indexOf(':')
-            if (idx > 0 && line.substring(0, idx).trim().equals("Content-Length", ignoreCase = true)) {
-                contentLength = line.substring(idx + 1).trim().toIntOrNull() ?: 0
+            if (idx > 0) {
+                val k = line.substring(0, idx).trim()
+                val v = line.substring(idx + 1).trim()
+                if (k.equals("Content-Length", ignoreCase = true)) {
+                    contentLength = v.toIntOrNull() ?: 0
+                } else if (k.equals("Content-Type", ignoreCase = true)) {
+                    contentType = v
+                }
             }
         }
         var body = ""
+        var rawBody = ByteArray(0)
         if (contentLength > 0 && contentLength <= MAX_BODY_BYTES) {
-            val bodyBytes = ByteArray(contentLength)
+            val buf = ByteArray(contentLength)
             var read = 0
             while (read < contentLength) {
-                val n = input.read(bodyBytes, read, contentLength - read)
+                val n = input.read(buf, read, contentLength - read)
                 if (n <= 0) break
                 read += n
             }
-            body = String(bodyBytes, 0, read, StandardCharsets.UTF_8)
+            rawBody = if (read == buf.size) buf else buf.copyOf(read)
+            body = String(rawBody, StandardCharsets.UTF_8)
         }
-        return HttpRequest(method, path, body)
+        return HttpRequest(method, path, rawPath, contentType, body, rawBody)
+    }
+
+    private fun proxyToLocalServer(
+        output: OutputStream,
+        targetPort: Int,
+        method: String,
+        targetPath: String,
+        contentType: String,
+        bodyBytes: ByteArray,
+    ) {
+        val cleanTarget = if (targetPath.startsWith("/")) targetPath else "/$targetPath"
+        var conn: java.net.HttpURLConnection? = null
+        try {
+            val url = java.net.URL("http://127.0.0.1:$targetPort$cleanTarget")
+            conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 4000
+                readTimeout = 10000
+                requestMethod = method
+                if (contentType.isNotEmpty()) setRequestProperty("Content-Type", contentType)
+                if (method != "GET" && method != "HEAD") {
+                    doOutput = true
+                    setFixedLengthStreamingMode(bodyBytes.size)
+                }
+            }
+            if (method != "GET" && method != "HEAD" && bodyBytes.isNotEmpty()) {
+                conn.outputStream.use { it.write(bodyBytes) }
+            }
+            val code = conn.responseCode
+            val respType = conn.contentType ?: "text/html; charset=utf-8"
+            val stream = if (code >= 400) conn.errorStream ?: conn.inputStream else conn.inputStream
+            val respBytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+            writeResponse(output, code, respType, respBytes)
+        } catch (t: Throwable) {
+            writeJson(output, 502, JSONObject().put("ok", false).put("error", "proxy_failed"))
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
     }
 
     private fun writeJson(output: OutputStream, status: Int, json: JSONObject) {
@@ -685,6 +816,13 @@ pre{background:#0b0e14;border:1px solid #232d40;border-radius:10px;padding:10px;
   <button class="primary" style="margin-top:0;margin-bottom:10px" onclick="loadCrash()">刷新脱敏崩溃日志</button>
   <pre id="crashBox">点击上方按钮获取最新日志…</pre>
 </div>
+<div id="routeOverlay" style="display:none;position:fixed;inset:0;z-index:50;background:#090b10;flex-direction:column">
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#121722;border-bottom:1px solid #243044">
+    <div id="routeTitle" style="font-size:14px;font-weight:700;color:#6ee7b7">📺 已同步电视操作页</div>
+    <button onclick="exitRoute()" style="padding:6px 12px;border-radius:999px;border:1px solid #2e3b52;background:#1b2333;color:#e2e8f0;font-size:12px;font-weight:600;cursor:pointer">返回遥控主页</button>
+  </div>
+  <iframe id="routeFrame" style="flex:1;width:100%;border:0;background:#090b10"></iframe>
+</div>
 <div class="toast" id="toast"></div>
 <script>
 function sw(i){document.querySelectorAll('.tab').forEach((t,idx)=>t.classList.toggle('active',idx===i));document.querySelectorAll('.panel').forEach((p,idx)=>p.classList.toggle('active',idx===i));if(i===3)loadCrash();}
@@ -697,9 +835,12 @@ function sendConfig(){const v=document.getElementById('vodUrl').value.trim();if(
 function sendLive(){const v=document.getElementById('liveUrl').value.trim();if(!v)return msg('请输入直播源地址');post('/api/live',{url:v});}
 async function loadCrash(){try{const r=await fetch('/api/crash');const j=await r.json();document.getElementById('crashBox').textContent=j.report||'无记录';}catch(e){document.getElementById('crashBox').textContent='拉取失败';}}
 let lastPromptToken='';
+let lastRouteToken='';
+let dismissedRouteToken='';
+function exitRoute(){dismissedRouteToken=lastRouteToken;document.getElementById('routeOverlay').style.display='none';document.getElementById('routeFrame').src='about:blank';}
 function sendPrompt(clr){const el=document.getElementById('promptInput');const v=clr?'':el.value.trim();if(!clr&&!v)return msg('请输入内容');post('/api/text',{text:v,clear:clr});if(clr)el.value='';}
-async function poll(){try{const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;document.getElementById('ver').textContent='v'+s.version+' · 在线';let h='📺 当前页面：'+s.screen;if(s.playingTitle)h+=' ｜ 正在播放：'+s.playingTitle;if(s.focusedInput)h+=' ｜ ⌨️ 电视输入框已就绪';document.getElementById('tvState').textContent=h;const pc=document.getElementById('promptCard');const pi=document.getElementById('promptInput');if(s.activePrompt){pc.style.display='block';document.getElementById('promptTitle').textContent='⌨️ 同步输入：'+s.activePrompt.title;pi.placeholder=s.activePrompt.hint||'在此输入或粘贴内容…';if(s.activePrompt.token!==lastPromptToken){lastPromptToken=s.activePrompt.token;if(s.activePrompt.value&&document.activeElement!==pi)pi.value=s.activePrompt.value;}}else{pc.style.display='none';lastPromptToken='';}const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;}catch(e){document.getElementById('ver').textContent='已断开';}}
-poll();setInterval(poll,2500);
+async function poll(){try{const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;document.getElementById('ver').textContent='v'+s.version+' · 在线';let h='📺 当前页面：'+s.screen;if(s.playingTitle)h+=' ｜ 正在播放：'+s.playingTitle;if(s.focusedInput)h+=' ｜ ⌨️ 电视输入框已就绪';document.getElementById('tvState').textContent=h;const pc=document.getElementById('promptCard');const pi=document.getElementById('promptInput');if(s.activePrompt){pc.style.display='block';document.getElementById('promptTitle').textContent='⌨️ 同步输入：'+s.activePrompt.title;pi.placeholder=s.activePrompt.hint||'在此输入或粘贴内容…';if(s.activePrompt.token!==lastPromptToken){lastPromptToken=s.activePrompt.token;if(s.activePrompt.value&&document.activeElement!==pi)pi.value=s.activePrompt.value;}}else{pc.style.display='none';lastPromptToken='';}const ro=document.getElementById('routeOverlay');const rf=document.getElementById('routeFrame');if(s.activeRoute&&s.activeRoute.subUrl){if(s.activeRoute.token!==lastRouteToken){lastRouteToken=s.activeRoute.token;dismissedRouteToken='';document.getElementById('routeTitle').textContent='📺 同步：'+s.activeRoute.title;ro.style.display='flex';rf.src=s.activeRoute.subUrl;}}else{if(lastRouteToken){lastRouteToken='';dismissedRouteToken='';ro.style.display='none';rf.src='about:blank';}}const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;}catch(e){document.getElementById('ver').textContent='已断开';}}
+poll();setInterval(poll,1200);
 </script>
 </body>
 </html>"""

@@ -26,8 +26,8 @@ import java.util.*;
 final class HomeScreen {
     static final int MAX_RETAINED_CARDS = 360;
     static final long HERO_CROSSFADE_DURATION_MS = 360L;
-    static final long HERO_FOCUS_DEBOUNCE_MS = 180L;
-    private static final long NAVIGATION_QUIET_MS = 160L;
+    static final long HERO_FOCUS_DEBOUNCE_MS = 110L;
+    private static final long NAVIGATION_QUIET_MS = 110L;
     private long navigationUntil;
     boolean navigationBusy, viewportPostersDeferred;
     private Runnable deferredFocusWork;

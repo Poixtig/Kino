@@ -78,6 +78,10 @@ final class CrashReportShareServer implements Closeable {
         accept.start();
     }
 
+    int port() {
+        return socket.getLocalPort();
+    }
+
     String address(String host) {
         return "http://" + host + ":" + socket.getLocalPort() + path;
     }

@@ -154,6 +154,10 @@ final class ConfigTransferServer implements Closeable {
         return this;
     }
 
+    int port() {
+        return socket.getLocalPort();
+    }
+
     String address(String host) {
         return "http://" + host + ":" + socket.getLocalPort() + path;
     }

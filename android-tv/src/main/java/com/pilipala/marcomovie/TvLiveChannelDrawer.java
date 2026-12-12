@@ -1708,7 +1708,15 @@ final class TvLiveChannelDrawer {
                                                 });
                                     }
                                 });
-                String url = serverRef[0].url();
+                String companionToken =
+                        KinoCompanionServer.registerActiveRoute(
+                                "live", "直播频道管理", serverRef[0].port());
+                String companionUrl =
+                        KinoCompanionServer.isRunning()
+                                ? KinoCompanionServer.currentRouteUrl("live")
+                                : "";
+                String url = !companionUrl.isEmpty() ? companionUrl : serverRef[0].url();
+                qrImg.setTag(companionToken);
                 Bitmap qr = TvQrInputHelper.renderQrBitmap(url, qrPx);
                 if (qr != null) qrImg.setImageBitmap(qr);
                 urlTv.setText(url);
@@ -1733,6 +1741,10 @@ final class TvLiveChannelDrawer {
                         .create();
         qrDlg.setOnDismissListener(
                 d -> {
+                    Object tagToken = qrImg.getTag();
+                    if (tagToken instanceof String) {
+                        KinoCompanionServer.clearActiveRoute((String) tagToken);
+                    }
                     if (serverRef[0] != null) {
                         serverRef[0].close();
                         serverRef[0] = null;

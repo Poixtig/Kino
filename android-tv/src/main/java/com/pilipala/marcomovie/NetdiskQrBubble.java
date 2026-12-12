@@ -111,6 +111,7 @@ final class NetdiskQrBubble {
         boolean closing;
         Runnable pollTask;
         RemoteInputServer lanInputServer;
+        String companionRouteToken = "";
 
         ActiveSession(
                 MainActivity a,
@@ -540,7 +541,14 @@ final class NetdiskQrBubble {
                                                 completeWithSuccess(session, true);
                                             }));
             session.lanInputServer = server;
-            String url = server.address(ip);
+            session.companionRouteToken =
+                    KinoCompanionServer.registerActiveRoute(
+                            "netdisk", session.driveLabel + " 扫码登录", server.port());
+            String companionUrl =
+                    KinoCompanionServer.isRunning()
+                            ? KinoCompanionServer.currentRouteUrl("netdisk")
+                            : "";
+            String url = !companionUrl.isEmpty() ? companionUrl : server.address(ip);
             String hint = session.driveLabel + " · 手机扫码填凭据";
             if (session.popup == null || !session.popup.isShowing()) {
                 showBubbleWindow(a, anchor, session, hint);

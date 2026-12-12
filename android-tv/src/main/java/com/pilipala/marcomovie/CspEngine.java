@@ -1214,8 +1214,21 @@ public final class CspEngine implements SourceEngine {
             try {
                 syncAllPluginActivities(MainActivity.activeActivity);
                 String result = c.run();
-                if (result == null || result.trim().isEmpty()) throw new IOException("插件返回空结果");
-                if (cmsObject) new JSONObject(result);
+                String trimmed = result == null ? "" : result.trim();
+                if (trimmed.isEmpty()) {
+                    throw new IOException("插件返回空结果");
+                }
+                if (trimmed.startsWith("<")
+                        || trimmed.regionMatches(true, 0, "<!doctype", 0, 9)) {
+                    throw new IOException("站点返回了网页而非数据，可能被拦截或已失效");
+                }
+                if (cmsObject) {
+                    if (!trimmed.startsWith("{")) {
+                        throw new IOException("站点返回非 JSON 数据");
+                    }
+                    new JSONObject(trimmed);
+                    result = trimmed;
+                }
                 diagnostic(operation + "_ok", site.api, null);
                 return result;
             } catch (Throwable t) {

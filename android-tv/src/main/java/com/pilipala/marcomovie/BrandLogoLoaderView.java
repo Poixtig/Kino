@@ -14,7 +14,7 @@ import com.poixtig.kino.ui.KinoApertureRenderer;
 public final class BrandLogoLoaderView extends View {
     public static final float[] SPROCKET_RATIOS = {0.16f, 0.27f, 0.38f, 0.72f, 0.84f};
 
-    private static final float CYCLE_SECONDS = MotionTokens.DURATION_LOGO_LOOP_MS / 1000f;
+    private static final float CYCLE_SECONDS = 0.68f;
 
     private final KinoApertureRenderer renderer = new KinoApertureRenderer();
     private final MainActivity hostActivity;

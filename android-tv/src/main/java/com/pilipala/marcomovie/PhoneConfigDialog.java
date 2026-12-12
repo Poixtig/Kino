@@ -19,6 +19,7 @@ import com.google.zxing.qrcode.QRCodeWriter;
 final class PhoneConfigDialog {
     final MainActivity a;
     ConfigTransferServer server;
+    private String companionRouteToken = "";
     AppDialog dialog;
     boolean finished;
     final Runnable expiry = this::expire;
@@ -246,8 +247,15 @@ final class PhoneConfigDialog {
                                                     });
                                         }
                                     });
-            String address = server.address(ip);
-            String qrPayload = server.bindQrAddress(ip);
+            companionRouteToken =
+                    KinoCompanionServer.registerActiveRoute(
+                            "config", "手机传源 / 导入配置", server.port());
+            String companionUrl =
+                    KinoCompanionServer.isRunning()
+                            ? KinoCompanionServer.currentRouteUrl("config")
+                            : "";
+            String address = !companionUrl.isEmpty() ? companionUrl : server.address(ip);
+            String qrPayload = !companionUrl.isEmpty() ? companionUrl : server.bindQrAddress(ip);
             int qrSize =
                     Math.min(a.dp(156), Math.max(a.dp(118), Math.round(a.windowHeight() * 0.27f)));
             BitMatrix matrix =
@@ -402,8 +410,15 @@ final class PhoneConfigDialog {
                                         return merged;
                                     })
                             .withBindHandler(CloudSyncDialog.lanBindHandler(a, onUpdated));
-            final String address = server.address(ip);
-            final String qrPayload = server.bindQrAddress(ip);
+            companionRouteToken =
+                    KinoCompanionServer.registerActiveRoute(
+                            "sync", "局域网配置同步", server.port());
+            String companionUrl =
+                    KinoCompanionServer.isRunning()
+                            ? KinoCompanionServer.currentRouteUrl("sync")
+                            : "";
+            final String address = !companionUrl.isEmpty() ? companionUrl : server.address(ip);
+            final String qrPayload = !companionUrl.isEmpty() ? companionUrl : server.bindQrAddress(ip);
             int qrSize =
                     a.isTvDevice()
                             ? Math.min(

@@ -2890,7 +2890,22 @@ final class TvDetailHost {
     private static void mountDetail(
             MainActivity a, TvV17DetailScreen ui, long started, boolean playable) {
         a.root.removeView(a.scroll);
+        if (!a.reduced) {
+            ui.view.setAlpha(0f);
+            ui.view.setScaleX(0.985f);
+            ui.view.setScaleY(0.985f);
+        }
         a.root.addView(ui.view, new FrameLayout.LayoutParams(-1, -1));
+        if (!a.reduced) {
+            ui.view
+                    .animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(200L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                    .start();
+        }
         TvEpisodeFirstPaint.attach(ui.view, started, playable);
         a.scroll = ui.scroll;
         a.body = ui.content;

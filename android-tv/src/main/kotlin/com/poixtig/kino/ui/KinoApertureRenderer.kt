@@ -152,11 +152,11 @@ class KinoApertureRenderer {
             canvas.drawPath(kPath, sheenPaint)
         }
 
-        val dotPulse =
-            if (reduced) 1f
-            else (0.56f + 0.44f * (0.5 + 0.5 * cos(2.0 * Math.PI * phase)).toFloat())
+        val wave = if (reduced) 1f else (0.5 + 0.5 * cos(2.0 * Math.PI * phase)).toFloat()
+        val dotPulse = if (reduced) 1f else (0.64f + 0.36f * wave)
+        val dotScale = if (reduced) 1f else (0.94f + 0.14f * wave)
         dotPaint.alpha = Math.round(255f * dotPulse * alpha)
-        canvas.drawCircle(dotCx, dotCy, dotRadius, dotPaint)
+        canvas.drawCircle(dotCx, dotCy, dotRadius * dotScale, dotPaint)
 
         val bg = barGradient
         if (showBar && bg != null) {

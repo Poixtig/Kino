@@ -177,12 +177,7 @@ final class CloudSync {
      */
     static final class SyncRuntime {
         final ExecutorService syncExec =
-                Executors.newSingleThreadExecutor(
-                        r -> {
-                            Thread t = new Thread(r, "marco-cloud-sync");
-                            t.setDaemon(true);
-                            return t;
-                        });
+                com.poixtig.kino.core.KinoStorageRuntime.createSerialExecutor("kino-cloud-sync");
         final AutoPushTracker tracker = new AutoPushTracker();
         private DelayScheduler pendingScheduler;
         private Runnable pendingCallback;

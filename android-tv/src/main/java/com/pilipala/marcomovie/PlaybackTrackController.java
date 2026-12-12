@@ -1,6 +1,5 @@
 package com.pilipala.marcomovie;
 
-import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
 

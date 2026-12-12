@@ -1,6 +1,5 @@
 package com.pilipala.marcomovie;
 
-import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**

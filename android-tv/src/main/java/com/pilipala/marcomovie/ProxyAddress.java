@@ -11,7 +11,6 @@ import java.net.URLDecoder;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /** Pure URL routing and request validation for the reserved source proxy endpoint. */

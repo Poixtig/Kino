@@ -263,7 +263,7 @@ final class TvHistoryPage {
             root.postDelayed(
                     () -> {
                         if (!a.isFinishing()
-                                && !(android.os.Build.VERSION.SDK_INT >= 17 && a.isDestroyed())) {
+                                && !a.isDestroyed()) {
                             attachHeaderActions.run();
                         }
                     },
@@ -418,9 +418,7 @@ final class TvHistoryPage {
                                                     @Override
                                                     public void run() {
                                                         if (a.isFinishing()
-                                                                || (android.os.Build.VERSION.SDK_INT
-                                                                                >= 17
-                                                                        && a.isDestroyed())
+                                                                || a.isDestroyed()
                                                                 || a.privateMode
                                                                 || a.tvHistoryHostCache != null) {
                                                             return;
@@ -784,7 +782,7 @@ final class TvHistoryPage {
                     @Override
                     public void run() {
                         if (a.isFinishing()
-                                || (android.os.Build.VERSION.SDK_INT >= 17 && a.isDestroyed())
+                                || a.isDestroyed()
                                 || a.generation != homeGen
                                 || a.player != null
                                 || a.sourceDialog != null
@@ -839,8 +837,7 @@ final class TvHistoryPage {
                                         @Override
                                         public void run() {
                                             if (a.isFinishing()
-                                                    || (android.os.Build.VERSION.SDK_INT >= 17
-                                                            && a.isDestroyed())
+                                                    || a.isDestroyed()
                                                     || a.player != null
                                                     || a.sourceDialog != null
                                                     || a.current == null
@@ -869,9 +866,7 @@ final class TvHistoryPage {
                                             a.ui.postDelayed(
                                                     () -> {
                                                         if (a.isFinishing()
-                                                                || (android.os.Build.VERSION.SDK_INT
-                                                                                >= 17
-                                                                        && a.isDestroyed())
+                                                                || a.isDestroyed()
                                                                 || a.player != null
                                                                 || a.sourceDialog != null
                                                                 || a.current == null
@@ -1517,8 +1512,7 @@ final class TvHistoryPage {
                                 a.ui.post(
                                         () -> {
                                             if (a.isFinishing()
-                                                    || (android.os.Build.VERSION.SDK_INT >= 17
-                                                            && a.isDestroyed())) {
+                                                    || a.isDestroyed()) {
                                                 return;
                                             }
                                             TvHistoryPageHost host =
@@ -1876,9 +1870,7 @@ final class TvHistoryPage {
             setFocusableInTouchMode(true);
             setClickable(true);
             UiCompat.setDefaultFocusHighlightEnabled(this, false);
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
-                setOutlineProvider(null);
-            }
+            setOutlineProvider(null);
 
             float halfStroke = t.focusRingPaint.getStrokeWidth() * 0.5f;
             cardRect.set(0f, 0f, t.cardW, t.cardH);
@@ -2026,11 +2018,9 @@ final class TvHistoryPage {
             float s = 1f + (HISTORY_FOCUS_SCALE - 1f) * currentFocusP;
             setScaleX(s);
             setScaleY(s);
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
-                float wantZ = t.liftZPx * currentFocusP;
-                if (Math.abs(getTranslationZ() - wantZ) > 0.05f) {
-                    setTranslationZ(wantZ);
-                }
+            float wantZ = t.liftZPx * currentFocusP;
+            if (Math.abs(getTranslationZ() - wantZ) > 0.05f) {
+                setTranslationZ(wantZ);
             }
             if (redraw && hasDrawnOnce) {
                 invalidate();

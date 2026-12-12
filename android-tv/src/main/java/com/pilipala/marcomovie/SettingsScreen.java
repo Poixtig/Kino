@@ -1,10 +1,8 @@
 package com.pilipala.marcomovie;
 
 import android.content.Intent;
-import android.database.Cursor;
 import android.graphics.*;
 import android.net.Uri;
-import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;

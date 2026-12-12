@@ -7,7 +7,6 @@ import android.graphics.Typeface;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;

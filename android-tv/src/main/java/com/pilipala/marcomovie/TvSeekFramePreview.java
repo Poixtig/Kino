@@ -25,8 +25,6 @@ import java.io.IOException;
 import java.net.URL;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** One playback session. Only this passive overlay and its worker read preview frames. */
 final class TvSeekFramePreview {

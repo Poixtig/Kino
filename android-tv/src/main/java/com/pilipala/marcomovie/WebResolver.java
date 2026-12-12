@@ -54,34 +54,6 @@ public final class WebResolver {
     boolean scriptExecuted;
     boolean stopped;
 
-    private final class LegacyClient extends WebViewClient {
-        @Override
-        @SuppressWarnings("deprecation")
-        public WebResourceResponse shouldInterceptRequest(WebView web, String url) {
-            if (url != null) {
-                if (isBlockedAdUrl(url, ads)) return emptyResponse();
-                if (isMedia(url, origin, rules)) found(url, Collections.<String, String>emptyMap());
-            }
-            return null;
-        }
-
-        @Override
-        public void onPageFinished(WebView web, String url) {
-            runPageScripts(url);
-            scan();
-        }
-
-        @Override
-        @SuppressWarnings("deprecation")
-        public boolean shouldOverrideUrlLoading(WebView web, String url) {
-            if (url != null && isDirectStreamScheme(url)) {
-                found(url, Collections.<String, String>emptyMap());
-                return true;
-            }
-            return url == null || !Cms.isHttp(url);
-        }
-    }
-
     private class Api21Client extends WebViewClient {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView web, WebResourceRequest request) {
@@ -154,12 +126,8 @@ public final class WebResolver {
             settings.setDatabaseEnabled(true);
             settings.setAllowFileAccess(false);
             settings.setAllowContentAccess(false);
-            if (Build.VERSION.SDK_INT >= 17) {
-                settings.setMediaPlaybackRequiresUserGesture(false);
-            }
-            if (Build.VERSION.SDK_INT >= 21) {
-                settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-            }
+            settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
             String customUa = headerIgnoreCase(headers, "User-Agent");
             if (customUa != null && !customUa.isEmpty()) {
                 settings.setUserAgentString(customUa);
@@ -167,25 +135,19 @@ public final class WebResolver {
             try {
                 CookieManager cm = CookieManager.getInstance();
                 cm.setAcceptCookie(true);
-                if (Build.VERSION.SDK_INT >= 21) {
-                    cm.setAcceptThirdPartyCookies(created, true);
-                }
+                cm.setAcceptThirdPartyCookies(created, true);
                 String initialCookie = headerIgnoreCase(headers, "Cookie");
                 if (initialCookie != null && !initialCookie.isEmpty()) {
                     for (String piece : initialCookie.split(";")) {
                         String trimmed = piece.trim();
                         if (!trimmed.isEmpty()) cm.setCookie(address, trimmed);
                     }
-                    if (Build.VERSION.SDK_INT >= 21) cm.flush();
+                    cm.flush();
                 }
             } catch (Throwable ignored) {
             }
             created.setWebViewClient(
-                    Build.VERSION.SDK_INT >= 26
-                            ? new Api26Client()
-                            : (Build.VERSION.SDK_INT >= 21
-                                    ? new Api21Client()
-                                    : new LegacyClient()));
+                    Build.VERSION.SDK_INT >= 26 ? new Api26Client() : new Api21Client());
         } catch (Throwable unavailable) {
             AppLog.w("WebResolver", "System WebView unavailable", unavailable);
             if (created != null) {
@@ -313,7 +275,7 @@ public final class WebResolver {
     }
 
     void runPageScripts(String pageUrl) {
-        if (stopped || view == null || scriptExecuted || Build.VERSION.SDK_INT < 19) return;
+        if (stopped || view == null || scriptExecuted) return;
         StringBuilder combined = new StringBuilder();
         if (!clickScript.isEmpty()) {
             combined.append(clickScript).append(";\n");

@@ -5,7 +5,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 
-import com.pilipala.marcomovie.hud.PlayerHudPrefs;
 
 /**
  * TV player toolbar button ordering and visibility customizer dialog extracted from

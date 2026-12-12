@@ -521,11 +521,16 @@ final class TvEpisodeFocusCard extends LinearLayout {
         if (media.getVisibility() != visibility) media.setVisibility(visibility);
         boolean noText =
                 compact
-                        && lookedUp
-                        && !info.temporarilyUnavailable
+                        && info.overview.isEmpty()
                         && info.broadcastFacts.isEmpty();
         summary.setVisibility(noText ? GONE : VISIBLE);
-        int minHeight = compact ? host.dp(42) : 0;
+        int padH = compact ? host.dp(10) : host.dp(4);
+        int padV = compact ? host.dp(10) : host.dp(4);
+        int padBottom = compact ? host.dp(10) : host.dp(6);
+        if (getPaddingLeft() != padH || getPaddingTop() != padV || getPaddingBottom() != padBottom) {
+            setPadding(padH, padV, padH, padBottom);
+        }
+        int minHeight = compact ? host.dp(54) : 0;
         if (getMinimumHeight() != minHeight) setMinimumHeight(minHeight);
     }
 
@@ -654,42 +659,6 @@ final class TvEpisodeFocusCard extends LinearLayout {
             } else {
                 requestFrame(id);
             }
-        } else if (frameUnavailable && video != null) {
-            String seriesFallback = "";
-            if (video.backdrop != null
-                    && Cms.isHttp(video.backdrop.trim())
-                    && !failedImages.contains(video.backdrop.trim())) {
-                seriesFallback = video.backdrop.trim();
-            } else if (video.poster != null
-                    && Cms.isHttp(video.poster.trim())
-                    && !failedImages.contains(video.poster.trim())) {
-                seriesFallback = video.poster.trim();
-            }
-            if (!seriesFallback.isEmpty()) {
-                requestedImage = seriesFallback;
-                final String fbUrl = seriesFallback;
-                imageTimeout = () -> imageResult(id, fbUrl, null);
-                clock.postDelayed(imageTimeout, IMAGE_WAIT_MS);
-                ImageLoader.loadPosterBitmap(
-                        host,
-                        fbUrl,
-                        320,
-                        180,
-                        ticket,
-                        0,
-                        stillOwner,
-                        new ImageLoader.BitmapFallbackCallback() {
-                            @Override
-                            public void onBitmap(Bitmap bitmap) {
-                                imageResult(id, fbUrl, bitmap);
-                            }
-
-                            @Override
-                            public void onUnavailable() {
-                                imageResult(id, fbUrl, null);
-                            }
-                        });
-            }
         }
     }
 
@@ -718,7 +687,6 @@ final class TvEpisodeFocusCard extends LinearLayout {
         if (job == null) {
             frameUnavailable = true;
             updateArtHint();
-            bindStill(id);
             return;
         }
         frameJob = job;

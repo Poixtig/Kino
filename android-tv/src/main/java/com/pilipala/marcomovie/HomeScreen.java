@@ -949,6 +949,9 @@ final class HomeScreen {
      */
     void switchSiteInPlace(Cms.Site nextSite, int anchorRelTopPx, int fallbackScrollY) {
         if (!active() || nextSite == null) return;
+        if (sourceLibraryHost != null && sourceLibraryHost.getVisibility() != View.VISIBLE) {
+            sourceLibraryHost.setVisibility(View.VISIBLE);
+        }
         if (libraryAction != null) libraryAction.setVisibility(View.GONE);
         detachPendingAnchorLayoutListener();
         cancelGrid();

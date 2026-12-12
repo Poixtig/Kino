@@ -1678,9 +1678,13 @@ final class SourcePicker {
 
                                 @Override
                                 public void onClick(SiteRow row) {
-                                    final boolean[] ho = {handingOff};
-                                    handleSiteCardSelected(a, dialog, origin, ho, row, activeGroup);
-                                    handingOff = ho[0];
+                                    handleSiteCardSelected(
+                                            a,
+                                            dialog,
+                                            origin,
+                                            () -> handingOff = true,
+                                            row,
+                                            activeGroup);
                                 }
 
                                 @Override
@@ -2840,7 +2844,7 @@ final class SourcePicker {
             final MainActivity a,
             final Dialog dialog,
             final Origin origin,
-            final boolean[] handingOff,
+            final Runnable markHandingOff,
             final SiteRow row,
             final String activeGroup) {
         final Cms.Site site = row.site;
@@ -2852,14 +2856,14 @@ final class SourcePicker {
                     .setPositiveButton(
                             "编辑线路",
                             (d2, w2) -> {
-                                handingOff[0] = true;
+                                if (markHandingOff != null) markHandingOff.run();
                                 dialog.dismiss();
                                 SourceSiteManager.showEditSiteDialog(a, a.config, site, activeGroup);
                             })
                     .setNegativeButton(
                             "删除线路",
                             (d2, w2) -> {
-                                handingOff[0] = true;
+                                if (markHandingOff != null) markHandingOff.run();
                                 dialog.dismiss();
                                 new AppDialog.Builder(a)
                                         .wrapChoices()
@@ -2875,11 +2879,22 @@ final class SourcePicker {
             return;
         }
         String selected = a.prefs != null ? a.prefs.getString(Prefs.SELECTED_SITE, "") : "";
+        HomeScreen currentRetained =
+                a.current != null && a.current.home ? a.current.retainedHome : null;
+        String activeDisplayedKey =
+                (currentRetained != null && currentRetained.site != null)
+                        ? currentRetained.site.key
+                        : selected;
+        boolean stuckEmptySameSite =
+                currentRetained != null
+                        && site.key.equals(activeDisplayedKey)
+                        && (currentRetained.snapshot == null
+                                || currentRetained.snapshot.videos.isEmpty());
         int action =
                 HomeSourceSwitchAnchor.decideSiteSelectionAction(
-                        selected,
+                        stuckEmptySameSite ? "" : activeDisplayedKey,
                         site.key,
-                        origin.fromRetainedHome,
+                        origin != null && origin.fromRetainedHome,
                         a.current != null && a.current.home);
         if (action == HomeSourceSwitchAnchor.ACTION_DISMISS_ONLY) {
             dialog.dismiss();
@@ -2893,27 +2908,18 @@ final class SourcePicker {
             a.toast("已切换默认片源：" + site.name);
             return;
         }
-        final long persistSeq = SourceSiteManager.SITE_PERSIST_SEQ.incrementAndGet();
+        SourceSiteManager.SITE_PERSIST_SEQ.incrementAndGet();
         if (action == HomeSourceSwitchAnchor.ACTION_IN_PLACE_HOME_SWITCH
-                && a.current != null
-                && a.current.retainedHome != null) {
-            final HomeScreen retained = a.current.retainedHome;
-            handingOff[0] = true;
+                && currentRetained != null
+                && currentRetained.active()) {
+            if (markHandingOff != null) markHandingOff.run();
             if (a.activePickerOrigin == origin) a.activePickerOrigin = null;
-            dialog.dismiss();
             SourceSiteManager.saveSelectedSiteOnly(a, site.key);
-            SourceSiteManager.SITE_PERSIST_EXECUTOR.execute(
-                    () -> {
-                        if (SourceSiteManager.SITE_PERSIST_SEQ.get() != persistSeq) return;
-                        a.ui.post(
-                                () -> {
-                                    if (SourceSiteManager.SITE_PERSIST_SEQ.get() != persistSeq || a.isFinishing()) {
-                                        return;
-                                    }
-                                    retained.switchSiteInPlace(
-                                            site, origin.sourceRelTopPx, origin.scrollY);
-                                });
-                    });
+            dialog.dismiss();
+            currentRetained.switchSiteInPlace(
+                    site,
+                    origin != null ? origin.sourceRelTopPx : 0,
+                    origin != null ? origin.scrollY : 0);
             return;
         }
         if (HomeScreen.deferPluginLibrary(a.isTvDevice() && !a.privateMode, false, site)) {
@@ -2923,7 +2929,7 @@ final class SourcePicker {
         } else {
             SourceSiteManager.commitSelectedSiteForCrashGuard(a, site.key);
         }
-        handingOff[0] = true;
+        if (markHandingOff != null) markHandingOff.run();
         if (a.activePickerOrigin == origin) a.activePickerOrigin = null;
         dialog.dismiss();
         MainActivity.Screen home = new MainActivity.Screen(a::home);

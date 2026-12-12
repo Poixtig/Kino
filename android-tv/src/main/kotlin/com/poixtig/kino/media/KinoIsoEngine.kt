@@ -172,12 +172,86 @@ object KinoIsoEngine {
         return false
     }
 
+    private fun readRawSegments(
+        reader: IsoReader,
+        segments: List<Segment>,
+        rawOffset: Long,
+        dst: ByteArray,
+        wantLen: Int
+    ): Int {
+        var cursor = rawOffset
+        var dstPos = 0
+        var left = wantLen.toLong()
+        for (seg in segments) {
+            if (left <= 0L) break
+            if (cursor >= seg.virtualEnd) continue
+            val inSegOffset = max(0L, cursor - seg.virtualStart)
+            var toRead = min(left, seg.length - inSegOffset)
+            var isoPos = seg.isoOffset + inSegOffset
+            while (toRead > 0L) {
+                val want = min(toRead, (dst.size - dstPos).toLong()).toInt()
+                if (want <= 0) break
+                val got = reader.readAt(isoPos, dst, dstPos, want)
+                if (got <= 0) return dstPos
+                isoPos += got
+                cursor += got
+                dstPos += got
+                left -= got
+                toRead -= got
+            }
+        }
+        return dstPos
+    }
+
+    private fun probeBdav192(reader: IsoReader, segments: List<Segment>): Boolean {
+        val sample = ByteArray(192 * 4)
+        val got = readRawSegments(reader, segments, 0L, sample, sample.size)
+        if (got < 192 * 3 + 5) return false
+        val sync0 = sample[0].toInt() == 0x47 && sample[188].toInt() == 0x47 && sample[376].toInt() == 0x47
+        if (sync0) return false
+        return sample[4].toInt() == 0x47 &&
+            sample[4 + 192].toInt() == 0x47 &&
+            sample[4 + 384].toInt() == 0x47
+    }
+
     private fun streamVirtualRange(
         session: IsoSession,
         virtualOffset: Long,
         remaining: Long,
         out: OutputStream
     ) {
+        if (session.plan.bdav192) {
+            val packetCount = session.plan.rawTotalLength / 192L
+            val batchPackets = 512
+            val rawBuf = ByteArray(batchPackets * 192)
+            val tsBuf = ByteArray(batchPackets * 188)
+            var pktIdx = virtualOffset / 188L
+            var inPktOff = (virtualOffset % 188L).toInt()
+            var left = remaining
+            while (left > 0L && pktIdx < packetCount) {
+                val pktsToRead = min(batchPackets.toLong(), packetCount - pktIdx).toInt()
+                val gotRaw = readRawSegments(
+                    session.reader,
+                    session.plan.segments,
+                    pktIdx * 192L,
+                    rawBuf,
+                    pktsToRead * 192
+                )
+                val gotPkts = gotRaw / 192
+                if (gotPkts <= 0) return
+                for (i in 0 until gotPkts) {
+                    System.arraycopy(rawBuf, i * 192 + 4, tsBuf, i * 188, 188)
+                }
+                val avail = gotPkts * 188 - inPktOff
+                if (avail <= 0) return
+                val emit = min(left, avail.toLong()).toInt()
+                out.write(tsBuf, inPktOff, emit)
+                inPktOff = 0
+                pktIdx += gotPkts
+                left -= emit
+            }
+            return
+        }
         val buf = ByteArray(STREAM_CHUNK)
         var cursor = virtualOffset
         var left = remaining
@@ -241,7 +315,7 @@ object KinoIsoEngine {
         for (p in playlists) {
             if (p.isDir || !p.name.uppercase(Locale.ROOT).endsWith(".MPLS")) continue
             if (p.size <= 0L || p.size > 4L * 1024L * 1024L) continue
-            val mpls = readEntryBytes(reader, p)
+            val mpls = fs.readFile(p)
             val info = parseMpls(mpls) ?: continue
             if (info.clips.isNotEmpty() &&
                 info.durationTicks > bestTicks &&
@@ -263,7 +337,34 @@ object KinoIsoEngine {
                 ?.let { chosen.add(it) }
         }
         if (chosen.isEmpty()) return null
-        return buildPlan("BDMV", "main.m2ts", "video/mp2t", chosen)
+        val rawPlan = buildPlan("BDMV", "main.m2ts", "video/mp2t", chosen)
+        if (rawPlan.segments.isEmpty() || rawPlan.totalLength <= 0L) return null
+        val isBdav = probeBdav192(reader, rawPlan.segments)
+        if (!isBdav) return rawPlan
+        val alignedSegments = mutableListOf<Segment>()
+        var cursor = 0L
+        for (entry in chosen) {
+            var left = (entry.size / 192L) * 192L
+            for (ext in entry.extents) {
+                if (left <= 0L) break
+                val take = min(left, ext.length)
+                if (take <= 0L) continue
+                alignedSegments.add(Segment(cursor, cursor + take, ext.isoOffset, take))
+                cursor += take
+                left -= take
+            }
+        }
+        val packetCount = cursor / 192L
+        if (packetCount <= 0L) return rawPlan
+        return MountPlan(
+            kind = "BDMV-TS",
+            virtualName = "main.ts",
+            mimeType = "video/mp2t",
+            segments = alignedSegments,
+            totalLength = packetCount * 188L,
+            bdav192 = true,
+            rawTotalLength = packetCount * 192L
+        )
     }
 
     private fun buildDvdPlan(fs: IsoFs): MountPlan? {
@@ -304,16 +405,21 @@ object KinoIsoEngine {
         return MountPlan(kind, virtualName, mime, segments, cursor)
     }
 
-    private fun readEntryBytes(reader: IsoReader, entry: FsEntry): ByteArray {
+    private fun readEntryBytes(
+        physicalReader: IsoReader,
+        metaReader: IsoReader?,
+        entry: FsEntry
+    ): ByteArray {
         entry.inlineData?.let { return it }
         val out = ByteArray(entry.size.toInt())
         var pos = 0
         for (ext in entry.extents) {
             if (pos >= out.size) break
+            val src = if (ext.inMetaPartition && metaReader != null) metaReader else physicalReader
             val want = min((out.size - pos).toLong(), ext.length).toInt()
             var got = 0
             while (got < want) {
-                val n = reader.readAt(ext.isoOffset + got, out, pos + got, want - got)
+                val n = src.readAt(ext.isoOffset + got, out, pos + got, want - got)
                 if (n <= 0) break
                 got += n
             }
@@ -395,10 +501,14 @@ object KinoIsoEngine {
             if (partStart < 0L || fsdBlock < 0) return null
 
             var metaReader: IsoReader? = null
-            if (metaPartIndex >= 0 && (fsdPartRef == metaPartIndex || metaFileLoc >= 0L)) {
-                val loc = if (metaFileLoc >= 0L) metaFileLoc else metaMirrorLoc
+            if (metaPartIndex >= 0 && (fsdPartRef == metaPartIndex || metaFileLoc in 0L until 0xFFFFFFFFL)) {
+                val loc = when {
+                    metaFileLoc in 0L until 0xFFFFFFFFL -> metaFileLoc
+                    metaMirrorLoc in 0L until 0xFFFFFFFFL -> metaMirrorLoc
+                    else -> -1L
+                }
                 if (loc >= 0L) {
-                    val metaEntry = parseUdfFileEntry(reader, partStart, "meta", false, loc.toInt(), usePhysicalOffset = true)
+                    val metaEntry = parseUdfFileEntry(reader, partStart, -1, "meta", false, loc.toInt(), usePhysicalOffset = true)
                     if (metaEntry != null && metaEntry.extents.isNotEmpty()) {
                         metaReader = ExtentIsoReader(reader, metaEntry.extents)
                     }
@@ -420,7 +530,7 @@ object KinoIsoEngine {
                 return null
             }
             val rootIcb = u32le(fsd, 404).toInt()
-            UdfFs(reader, metaReader, partStart, rootIcb)
+            UdfFs(reader, metaReader, partStart, metaPartIndex, rootIcb)
         } catch (t: Throwable) {
             android.util.Log.w("KinoIsoEngine", "tryMountUdf error: ${t.message}")
             null
@@ -430,6 +540,7 @@ object KinoIsoEngine {
     private fun parseUdfFileEntry(
         secReader: IsoReader,
         partStart: Long,
+        metaPartIndex: Int,
         name: String,
         isDir: Boolean,
         icbBlock: Int,
@@ -458,10 +569,19 @@ object KinoIsoEngine {
         if (step > 0) {
             var p = adOff
             while (p + step <= adOff + lAd) {
-                val len = u32le(sec, p) and 0x3FFFFFFFL
+                val rawLen = u32le(sec, p)
+                val extType = (rawLen ushr 30).toInt() and 0x03
+                val len = rawLen and 0x3FFFFFFFL
                 val loc = u32le(sec, p + 4)
-                val baseOffset = if (isDir && !usePhysicalOffset) 0L else partStart
-                if (len > 0L) extents.add(Extent((baseOffset + loc) * SECTOR_SIZE, len))
+                val inMeta = when {
+                    usePhysicalOffset || metaPartIndex < 0 -> false
+                    adType == 1 -> u16le(sec, p + 8) == metaPartIndex
+                    else -> isDir
+                }
+                val baseOffset = if (inMeta) 0L else partStart
+                if (len > 0L && extType == 0) {
+                    extents.add(Extent((baseOffset + loc) * SECTOR_SIZE, len, inMeta))
+                }
                 p += step
             }
         }
@@ -492,9 +612,13 @@ object KinoIsoEngine {
         private val physicalReader: IsoReader,
         private val metaReader: IsoReader?,
         private val partStart: Long,
+        private val metaPartIndex: Int,
         private val rootIcb: Int
     ) : IsoFs {
         private val icbReader: IsoReader = metaReader ?: physicalReader
+
+        override fun readFile(entry: FsEntry): ByteArray =
+            readEntryBytes(physicalReader, metaReader, entry)
 
         override fun listDir(path: String): List<FsEntry>? {
             var icb = rootIcb
@@ -508,9 +632,9 @@ object KinoIsoEngine {
         }
 
         private fun readDir(dirIcb: Int): List<FsEntry> {
-            val dirEntry = parseUdfFileEntry(icbReader, partStart, "dir", true, dirIcb, usePhysicalOffset = metaReader == null)
+            val dirEntry = parseUdfFileEntry(icbReader, partStart, metaPartIndex, "dir", true, dirIcb, usePhysicalOffset = metaReader == null)
                 ?: return emptyList()
-            val dirBytes = readEntryBytes(icbReader, dirEntry)
+            val dirBytes = readEntryBytes(physicalReader, metaReader, dirEntry)
             val out = mutableListOf<FsEntry>()
             var off = 0
             while (off + 38 <= dirBytes.size) {
@@ -527,7 +651,7 @@ object KinoIsoEngine {
                 if (!isParent && !isDeleted && lFi > 0) {
                     val name = decodeOstaCs0(dirBytes, nameOff, lFi)
                     if (name.isNotEmpty()) {
-                        parseUdfFileEntry(icbReader, partStart, name, isDir, childIcb, usePhysicalOffset = metaReader == null)
+                        parseUdfFileEntry(icbReader, partStart, metaPartIndex, name, isDir, childIcb, usePhysicalOffset = metaReader == null)
                             ?.let { out.add(it) }
                     }
                 }
@@ -565,6 +689,7 @@ object KinoIsoEngine {
         private val rootLba: Long,
         private val rootSize: Long
     ) : IsoFs {
+        override fun readFile(entry: FsEntry): ByteArray = readEntryBytes(reader, null, entry)
         override fun listDir(path: String): List<FsEntry>? {
             var lba = rootLba
             var size = rootSize
@@ -719,10 +844,15 @@ object KinoIsoEngine {
 
         private fun fetchRange(start: Long, count: Int): ByteArray {
             val reqBuilder = Request.Builder().url(url)
+            var hasUa = false
             for ((k, v) in reqHeaders) {
                 if (!k.equals("range", ignoreCase = true) && !k.equals("host", ignoreCase = true)) {
+                    if (k.equals("user-agent", ignoreCase = true)) hasUa = true
                     reqBuilder.header(k, v)
                 }
+            }
+            if (!hasUa) {
+                reqBuilder.header("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
             }
             reqBuilder.header("Range", "bytes=$start-${start + count - 1}")
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
@@ -759,9 +889,12 @@ object KinoIsoEngine {
     private interface IsoFs {
         @Throws(IOException::class)
         fun listDir(path: String): List<FsEntry>?
+
+        @Throws(IOException::class)
+        fun readFile(entry: FsEntry): ByteArray
     }
 
-    private data class Extent(val isoOffset: Long, val length: Long)
+    private data class Extent(val isoOffset: Long, val length: Long, val inMetaPartition: Boolean = false)
 
     private class FsEntry(
         val name: String,
@@ -784,7 +917,9 @@ object KinoIsoEngine {
         val virtualName: String,
         val mimeType: String,
         val segments: List<Segment>,
-        val totalLength: Long
+        val totalLength: Long,
+        val bdav192: Boolean = false,
+        val rawTotalLength: Long = totalLength
     )
 
     private data class MplsInfo(val clips: List<String>, val durationTicks: Long)

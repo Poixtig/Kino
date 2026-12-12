@@ -1,17 +1,14 @@
-# Kino v0.0.30（Android TV 专版）
+# Kino v0.0.31（Android TV 专版）
 
-面向大屏 Android TV（`armeabi-v7a`）的纯净高码率影音播放器。本版本开启**方案 K 第一阶段（Phase K1：拆解即 Kotlin 化 + 协程收口）**，将 `GlobalSearchScreen.java` 中的左侧 TV 键盘交互、拼音候选栏、片名实时联想与自适应布局度量直接以 Kotlin + 协程形态抽离重构。
+面向大屏 Android TV（`armeabi-v7a`）的纯净高码率影音播放器。本版本完成**方案 K 第二阶段（Phase K2）**，将 `MainActivity.java` 中的页面导航栈、详情转播放过渡、引导遮罩、TV 焦点恢复、遥控器按键路由、启动崩溃保护、观看历史缓存与内存压力回调直接以 Kotlin 形态抽离重构。
 
 ## 本次更新内容
-- **TV 搜索键盘与片名联想 Kotlin 控制器（`KinoSearchKeyboardController.kt`）**：
-  - 将 `GlobalSearchScreen.java` 中的左侧键盘模式栏与键位网格构建（`modeButton`、`keyButtonFixedWidth`、`rebuildKeys`、`modeLabel`）、拼音输入状态栏（`syncTvPinyinBarVisibility`）、TV 拼音分页候选条（`addTvCandidateButton`、`renderCandidates`）以及左侧/顶部片名联想胶囊（`renderTvLeftSuggestionPills`、`populateTvDefaultLeftSuggestions`、`updateTitleSuggestions`、`cancelSuggestions`）完整以 Kotlin 重写抽离。
-- **搜索联想与词典预热协程收口（`KinoSearchAggregator.kt`）**：
-  - 移除 `GlobalSearchScreen.java` 中残留的 `java.util.concurrent.Future<?>`（`suggestionWork`）与原始线程池提交（`a.phoneticWork.submit` / `a.worker.execute`），统一收敛至 `KinoSearchAggregator` 的结构化 Kotlin Coroutines `Dispatchers.IO` 作用域，支持过时请求自动取消与无锁主线程派发。
-- **纯 Kotlin 自适应键盘布局算法（`KinoSearchUiSupport.kt`）**：
-  - 将 4 档自适应左侧键盘度量算法（`computeKinoTvLeftKeyboardMetrics`）与搜索海报墙列数计算（`computeTvSearchColumns`）迁入 `KinoTvLeftKeyboardMetrics.Companion`，彻底消除 Java/Kotlin 双端重复逻辑。
-- **主文件大幅瘦身**：`GlobalSearchScreen.java` 行数由 `6,446` 行缩减至 `5,157` 行（净减 **1,289 行**，缩减 **20.0%**；较最初 7,414 行累计缩减 **30.4%**），原类保留轻量转发代理确保全仓调用方与测试零改动。
-- **零回归保障**：保持全部 Android TV D-Pad 焦点链路、拼音/字母/123 键盘切换、片名联想、多源并发搜索、蓝光/DVD ISO 原盘直放、CatPaw Open 低内存优化与多镜像自动更新完整可用。
+- **导航栈与遥控器按键路由 Kotlin 控制器（`KinoMainNavigationController.kt`）**：
+  - 将 `MainActivity.java` 中的页面切换与返回栈（`openScreenNow`、`open`、`renderReturn`、`handleBackPressed`）、详情页转播放器过渡选卡（`resolveDetailPortalSelection`、`extractDetailPosterBitmap`）、引导页遮罩与焦点隔离（`showOnboarding`、`dismissOnboarding`）以及 TV 焦点精确恢复（`capture`、`restore`、`findVisibleFocusableByTag`、`jumpHomeTop`）完整以 Kotlin 重写抽离。
+  - 将遥控器全局按键分发（`dispatchKeyEventBeforeSuper`、`isMenuShortPress`）、启动防崩保护与异常缓存清理（`recordStartupBootGuard`、`clearStartupBootGuard`、`purgeVolatileCrashCaches`、`clearRecoveredCrashSite`）、观看历史缓存读写协调（`watchHistory`、`prewarmWatchHistoryCacheAsync`、`clearWatchHistory`、`removeWatchHistory`、`overwriteWatchHistory`）及系统内存回调（`onTrimMemory`、`onLowMemory`）一并迁入 Kotlin。
+- **主文件大幅瘦身**：`MainActivity.java` 行数由 `4,688` 行缩减至 `3,929` 行（净减 **759 行**，缩减 **16.2%**），正式压降至 4,000 行以内，原类保留轻量转发代理确保全仓调用方与测试零改动。
+- **零回归保障**：保持全部 Android TV 遥控器方向键/菜单键/返回键交互、页面焦点恢复、蓝光/DVD ISO 原盘直放、CatPaw Open 低内存优化与多镜像自动更新完整可用。
 
 ## 下载与校验
-- 安装包：`Kino-v0.0.30-armeabi-v7a-tv.apk`（支持直接覆盖或应用内自动更新）
-- 校验文件：`Kino-v0.0.30-armeabi-v7a-tv.apk.sha256`
+- 安装包：`Kino-v0.0.31-armeabi-v7a-tv.apk`（支持直接覆盖或应用内自动更新）
+- 校验文件：`Kino-v0.0.31-armeabi-v7a-tv.apk.sha256`

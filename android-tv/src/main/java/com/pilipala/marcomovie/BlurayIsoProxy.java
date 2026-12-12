@@ -22,6 +22,15 @@ final class BlurayIsoProxy {
 
     static String mount(Uri uri, Map<String, String> requestHeaders) throws IOException {
         installRouteHandler();
-        return KinoIsoEngine.mount(uri, requestHeaders, ProxyAddress.port, ProxyAddress.token);
+        try {
+            String url =
+                    KinoIsoEngine.mount(
+                            uri, requestHeaders, ProxyAddress.port, ProxyAddress.token);
+            AppLog.i("BlurayIsoProxy", "Mounted ISO -> " + (url.contains("main.ts") ? "BDAV-188TS" : url.contains("main.vob") ? "DVD-VOB" : "M2TS"));
+            return url;
+        } catch (IOException err) {
+            AppLog.w("BlurayIsoProxy", "ISO mount error: " + err.getMessage(), null);
+            throw err;
+        }
     }
 }

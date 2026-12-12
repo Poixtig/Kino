@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie;
 
-import java.io.ByteArrayOutputStream;
+import com.poixtig.kino.core.KinoLanServerRuntime;
+
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,7 +11,6 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Locale;
@@ -286,69 +286,16 @@ final class TvRemoteConfigServer implements Closeable {
     }
 
     private static String readExact(InputStream in, int length) throws IOException {
-        if (length <= 0) return "";
-        ByteArrayOutputStream out = new ByteArrayOutputStream(length);
-        byte[] buf = new byte[Math.min(4096, length)];
-        int remaining = length;
-        while (remaining > 0) {
-            int n = in.read(buf, 0, Math.min(buf.length, remaining));
-            if (n < 0) break;
-            out.write(buf, 0, n);
-            remaining -= n;
-        }
-        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        return KinoLanServerRuntime.readExactUtf8(in, length);
     }
 
     private static void writeHtml(OutputStream out, int code, String html) throws IOException {
-        byte[] data = html.getBytes(StandardCharsets.UTF_8);
-        String head =
-                "HTTP/1.1 "
-                        + code
-                        + " OK\r\n"
-                        + "Content-Type: text/html; charset=utf-8\r\n"
-                        + "Content-Length: "
-                        + data.length
-                        + "\r\n"
-                        + "Cache-Control: no-store\r\n"
-                        + "Content-Security-Policy: "
-                        + CSP
-                        + "\r\n"
-                        + "Connection: close\r\n\r\n";
-        out.write(head.getBytes(StandardCharsets.US_ASCII));
-        out.write(data);
-        out.flush();
+        KinoLanServerRuntime.writeResponse(
+                out, code, "text/html", html, "Content-Security-Policy: " + CSP + "\r\n");
     }
 
     private static void writeJson(OutputStream out, int code, String json) throws IOException {
-        byte[] data = json.getBytes(StandardCharsets.UTF_8);
-        String status =
-                code == 200
-                        ? "OK"
-                        : code == 403
-                                ? "Forbidden"
-                                : code == 404
-                                        ? "Not Found"
-                                        : code == 410
-                                                ? "Gone"
-                                                : code == 413 ? "Payload Too Large" : "Bad Request";
-        String head =
-                "HTTP/1.1 "
-                        + code
-                        + " "
-                        + status
-                        + "\r\n"
-                        + "Content-Type: application/json; charset=utf-8\r\n"
-                        + "Content-Length: "
-                        + data.length
-                        + "\r\n"
-                        + "Cache-Control: no-store\r\n"
-                        + "Content-Security-Policy: "
-                        + CSP
-                        + "\r\n"
-                        + "Connection: close\r\n\r\n";
-        out.write(head.getBytes(StandardCharsets.US_ASCII));
-        out.write(data);
-        out.flush();
+        KinoLanServerRuntime.writeResponse(out, code, "application/json", json, null);
     }
 
     static String buildConsoleHtml(String basePath) {
@@ -753,10 +700,6 @@ final class TvRemoteConfigServer implements Closeable {
     @Override
     public void close() {
         closed = true;
-        try {
-            socket.close();
-        } catch (IOException ignored) {
-        }
-        workers.close();
+        KinoLanServerRuntime.closeQuietly(socket, requests);
     }
 }

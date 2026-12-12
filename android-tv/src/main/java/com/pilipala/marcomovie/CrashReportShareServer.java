@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import com.poixtig.kino.core.KinoLanServerRuntime;
+
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
@@ -8,7 +10,6 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.List;
@@ -207,62 +208,26 @@ final class CrashReportShareServer implements Closeable {
     }
 
     private static String escapeHtml(String s) {
-        if (s == null) return "";
-        return s.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&#39;");
+        return KinoLanServerRuntime.escapeHtml(s);
     }
 
     private static void reply(
             OutputStream out, int code, String contentType, String body, String contentDisposition)
             throws IOException {
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        StringBuilder head =
-                new StringBuilder()
-                        .append("HTTP/1.1 ")
-                        .append(code)
-                        .append(" ")
-                        .append(code == 200 ? "OK" : "Error")
-                        .append("\r\nContent-Type: ")
-                        .append(contentType)
-                        .append("\r\nContent-Length: ")
-                        .append(bytes.length)
-                        .append(
-                                "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n");
-        if (contentDisposition != null && !contentDisposition.isEmpty()) {
-            head.append("Content-Disposition: ").append(contentDisposition).append("\r\n");
-        }
-        head.append("Connection: close\r\n\r\n");
-        out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
-        out.write(bytes);
-        out.flush();
+        String extra =
+                contentDisposition != null && !contentDisposition.isEmpty()
+                        ? "Content-Disposition: " + contentDisposition + "\r\n"
+                        : null;
+        KinoLanServerRuntime.writeResponse(out, code, contentType, body, extra);
     }
 
     private static String readLine(InputStream in, int maxLen) throws IOException {
-        StringBuilder sb = new StringBuilder();
-        int prev = -1;
-        for (int i = 0; i < maxLen; i++) {
-            int c = in.read();
-            if (c < 0) break;
-            if (c == '\n') {
-                if (prev == '\r' && sb.length() > 0) sb.setLength(sb.length() - 1);
-                break;
-            }
-            sb.append((char) c);
-            prev = c;
-        }
-        return sb.toString();
+        return KinoLanServerRuntime.readLine(in, maxLen);
     }
 
     @Override
     public void close() {
         closed = true;
-        try {
-            socket.close();
-        } catch (IOException ignored) {
-        }
-        requests.close();
+        KinoLanServerRuntime.closeQuietly(socket, requests);
     }
 }

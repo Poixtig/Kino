@@ -1,6 +1,7 @@
 package com.pilipala.marcomovie;
 
-import java.io.ByteArrayOutputStream;
+import com.poixtig.kino.core.KinoLanServerRuntime;
+
 import java.io.Closeable;
 import java.io.EOFException;
 import java.io.IOException;
@@ -398,77 +399,17 @@ final class SearchInputServer implements Closeable {
     }
 
     static String escapeHtml(String s) {
-        if (s == null || s.isEmpty()) return "";
-        StringBuilder out = new StringBuilder(s.length() + 16);
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '&':
-                    out.append("&amp;");
-                    break;
-                case '<':
-                    out.append("&lt;");
-                    break;
-                case '>':
-                    out.append("&gt;");
-                    break;
-                case '"':
-                    out.append("&quot;");
-                    break;
-                case '\'':
-                    out.append("&#39;");
-                    break;
-                default:
-                    out.append(c);
-                    break;
-            }
-        }
-        return out.toString();
+        return KinoLanServerRuntime.escapeHtml(s);
     }
 
     private static void reply(OutputStream out, int code, String type, String body)
             throws IOException {
-        byte[] bytes = body.getBytes("UTF-8");
-        ByteArrayOutputStream head = new ByteArrayOutputStream(256);
-        String status =
-                code == 200
-                        ? "OK"
-                        : code == 400
-                                ? "Bad Request"
-                                : code == 403
-                                        ? "Forbidden"
-                                        : code == 404
-                                                ? "Not Found"
-                                                : code == 405
-                                                        ? "Method Not Allowed"
-                                                        : code == 410
-                                                                ? "Gone"
-                                                                : code == 413
-                                                                        ? "Payload Too Large"
-                                                                        : "Unsupported Media Type";
-        head.write(
-                ("HTTP/1.1 "
-                                + code
-                                + " "
-                                + status
-                                + "\r\nContent-Type: "
-                                + type
-                                + "; charset=utf-8\r\nContent-Length: "
-                                + bytes.length
-                                + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n")
-                        .getBytes("US-ASCII"));
-        out.write(head.toByteArray());
-        out.write(bytes);
-        out.flush();
+        KinoLanServerRuntime.writeResponse(out, code, type, body, null);
     }
 
     @Override
     public void close() {
         closed = true;
-        try {
-            socket.close();
-        } catch (IOException ignored) {
-        }
-        requests.close();
+        KinoLanServerRuntime.closeQuietly(socket, requests);
     }
 }

@@ -1,3 +1,7 @@
+## v0.0.47
+
+- **重构精简第三批**：将 7 个局域网扫码服务（配置传输、远程配置、扫码搜索、远程输入、导航自定义、壁纸上传、崩溃日志分享）中重复实现的 HTTP 响应头组装、状态码映射、UTF-8 精确读取、HTML 转义与 Socket 关闭逻辑统一收敛至 `KinoLanServerRuntime.kt`，消除 7 份重复样板代码。
+
 ## v0.0.46
 
 - **重构精简第二批**：折叠 `MainActivity`、`PlayerChrome`、`PlaybackControls`、`HomeScreen` 中恒定的非 TV 死分支与移动端布局代码（移除 `PlayerChrome` 移动端竖向工具栏/锁屏布局、`MainActivity` 导航栏高度测量与竖横屏切换死路径及 17 处不可达 `else` 分支），保留播放艺术标题与全部 TV 交互逻辑不变。

@@ -28,8 +28,8 @@ public final class SystemPlayer extends MoviePlayer {
     private final AudioManager audio;
     private final List<File> captionFiles = new ArrayList<>();
     private final Set<Integer> externalTracks = new HashSet<>();
-    private static final ExecutorService RELEASE_WORKER =
-            Executors.newSingleThreadExecutor(r -> new Thread(r, "TV-MediaPlayer-release"));
+    private static final java.util.concurrent.Executor RELEASE_WORKER =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-mediaplayer-release", 1, 32);
     private MediaPlayer nativePlayer;
     private OnPreparedListener preparedListener;
     private OnCompletionListener completionListener;

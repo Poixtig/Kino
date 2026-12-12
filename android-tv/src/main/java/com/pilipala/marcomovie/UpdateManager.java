@@ -30,7 +30,8 @@ final class UpdateManager {
 
     final Context context;
     final SharedPreferences prefs;
-    final ExecutorService worker = Executors.newSingleThreadExecutor();
+    final java.util.concurrent.Executor worker =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-updater", 1, 16);
     final Handler main = new Handler(Looper.getMainLooper());
     volatile Release available;
     volatile String message = "尚未检查更新";

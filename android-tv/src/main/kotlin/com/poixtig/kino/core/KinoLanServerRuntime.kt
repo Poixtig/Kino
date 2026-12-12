@@ -11,6 +11,7 @@ import java.io.Closeable
 import java.util.ArrayList
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
@@ -59,7 +60,7 @@ object KinoLanServerRuntime {
         private val name: String,
         maxConcurrency: Int,
         maxPending: Int,
-    ) : Closeable {
+    ) : Closeable, Executor {
         private val closed = AtomicBoolean(false)
         private val inFlight = AtomicInteger(0)
         private val maxTotal = maxConcurrency + maxPending
@@ -69,7 +70,7 @@ object KinoLanServerRuntime {
         private val pendingTasks: MutableSet<Runnable> =
             Collections.newSetFromMap(ConcurrentHashMap<Runnable, Boolean>())
 
-        fun execute(task: Runnable) {
+        override fun execute(task: Runnable) {
             if (closed.get()) {
                 throw RejectedExecutionException("$name session is closed")
             }

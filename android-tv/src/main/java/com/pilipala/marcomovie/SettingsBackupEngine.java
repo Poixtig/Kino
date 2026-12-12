@@ -1066,13 +1066,8 @@ final class SettingsBackupEngine {
                 });
     }
 
-    private static final java.util.concurrent.ExecutorService BACKUP_RESTORE_EXECUTOR =
-            java.util.concurrent.Executors.newSingleThreadExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "marco-backup-restore");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    private static final java.util.concurrent.Executor BACKUP_RESTORE_EXECUTOR =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-backup-restore", 1, 16);
     private static final java.util.concurrent.atomic.AtomicBoolean BACKUP_RESTORE_IN_FLIGHT =
             new java.util.concurrent.atomic.AtomicBoolean(false);
 

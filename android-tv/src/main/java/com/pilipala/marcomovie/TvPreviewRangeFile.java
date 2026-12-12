@@ -56,12 +56,7 @@ final class TvPreviewRangeFile implements Closeable {
 
     static final class Budget {
         private static final java.util.concurrent.Executor DISCONNECT =
-                java.util.concurrent.Executors.newSingleThreadExecutor(
-                        task -> {
-                            Thread thread = new Thread(task, "tv-preview-disconnect");
-                            thread.setDaemon(true);
-                            return thread;
-                        });
+                com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-preview-disconnect", 1, 32);
         final String userAgent;
         final boolean seekHls;
         private volatile int available = 4 * 1024 * 1024;

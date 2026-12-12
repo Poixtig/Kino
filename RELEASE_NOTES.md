@@ -1,3 +1,8 @@
+## v0.0.56 (versionCode 65)
+- Added `KinoExecutors` (`com.poixtig.kino.core`) providing shared bounded IO/cleanup pools and bounded thread-pool factories with idle core-thread timeout to reclaim native thread stacks.
+- Replaced all 3 unbounded `Executors.newCachedThreadPool()` instances in `Spider` (DoH resolver, DoH HTTP dispatcher, shared spider HTTP dispatcher) with bounded pools (`8` / `16` / `32` max threads).
+- Converged ad-hoc one-shot `new Thread()` spawns in `SpiderGatewayServer`, `CastService`, `UpdateManager`, `MoviePlayer` (ISO mount & MIME sniff), and `TvPlatformCodecList` onto `KinoExecutors`.
+
 ## v0.0.55 (versionCode 64)
 - Eliminated remaining per-frame `onDraw` allocations in `TvSpecBadgeView` (cached vertical and horizontal `LinearGradient` shaders), `TvArtisticTitleView` (hoisted static glow offset vectors), and `VideoOutput` (cached backdrop draw `Rect`).
 - Added API 30+ seamless adaptive frame-rate matching via reflection (`Surface.setFrameRate` with `CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS` on API 31+) in `VideoOutput`, wired to `MoviePlayer.getVideoFrameRate()` and `PlaybackController` with automatic reset on surface teardown.

@@ -63,16 +63,8 @@ public class Spider {
     private static final ConcurrentHashMap<String, DnsCacheEntry> DNS_CACHE =
             new ConcurrentHashMap<>();
 
-    private static final AtomicInteger DOH_THREAD_ID = new AtomicInteger(1);
     private static final ExecutorService DOH_EXECUTOR =
-            Executors.newCachedThreadPool(
-                    r -> {
-                        Thread t =
-                                new Thread(
-                                        r, "marco-spider-doh-" + DOH_THREAD_ID.getAndIncrement());
-                        t.setDaemon(true);
-                        return t;
-                    });
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("marco-spider-doh", 8, 30L);
 
     private static final Dns SAFE_DNS = Spider::resolveSafeDns;
 
@@ -108,12 +100,8 @@ public class Spider {
         private static OkHttpClient buildDohClient() {
             Dispatcher dispatcher =
                     new Dispatcher(
-                            Executors.newCachedThreadPool(
-                                    r -> {
-                                        Thread t = new Thread(r, "marco-doh-http");
-                                        t.setDaemon(true);
-                                        return t;
-                                    }));
+                            com.poixtig.kino.core.KinoExecutors.newBoundedPool(
+                                    "marco-doh-http", 16, 30L));
             dispatcher.setMaxRequests(32);
             dispatcher.setMaxRequestsPerHost(8);
             return new OkHttpClient.Builder()
@@ -135,12 +123,8 @@ public class Spider {
         private static OkHttpClient buildSharedClient() {
             Dispatcher dispatcher =
                     new Dispatcher(
-                            Executors.newCachedThreadPool(
-                                    r -> {
-                                        Thread t = new Thread(r, "marco-spider-http");
-                                        t.setDaemon(true);
-                                        return t;
-                                    }));
+                            com.poixtig.kino.core.KinoExecutors.newBoundedPool(
+                                    "marco-spider-http", 32, 30L));
             dispatcher.setMaxRequests(64);
             dispatcher.setMaxRequestsPerHost(16);
             OkHttpClient.Builder builder =

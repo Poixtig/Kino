@@ -21,10 +21,7 @@ final class TvPlatformCodecList {
         if (Build.VERSION.SDK_INT != 28 || !started.compareAndSet(false, true)) return;
         try {
             Context application = context.getApplicationContext();
-            Thread worker =
-                    new Thread(() -> readPlatformList(application), "tv-requested-codec-list");
-            worker.setDaemon(true);
-            worker.start();
+            com.poixtig.kino.core.KinoExecutors.executeIo(() -> readPlatformList(application));
         } catch (RuntimeException | OutOfMemoryError ignored) {
             // A saturated process can continue preparing playback on its existing threads.
         }

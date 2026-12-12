@@ -1334,9 +1334,8 @@ public class MoviePlayer {
                                     && declared == null;
                     if (!isLive
                             && BlurayIsoProxy.isIsoSource(address, epName, fileName, declared)) {
-                        Thread isoMount =
-                                new Thread(
-                                        () -> {
+                        com.poixtig.kino.core.KinoExecutors.executeIo(
+                                () -> {
                                             try {
                                                 String mountedUrl =
                                                         BlurayIsoProxy.mount(
@@ -1375,10 +1374,7 @@ public class MoviePlayer {
                                                             return null;
                                                         });
                                             }
-                                        },
-                                        "kino-iso-mount");
-                        isoMount.setDaemon(true);
-                        isoMount.start();
+                                });
                         return null;
                     }
                     if (!disguised
@@ -1402,9 +1398,8 @@ public class MoviePlayer {
 
                     // Signed URLs, aliases and opaque SAF IDs can hide the actual container.
                     // Read a bounded prefix off the UI thread before selecting a media source.
-                    Thread sniff =
-                            new Thread(
-                                    () -> {
+                    com.poixtig.kino.core.KinoExecutors.executeIo(
+                            () -> {
                                         String mime = null;
                                         try {
                                             mime =
@@ -1429,10 +1424,7 @@ public class MoviePlayer {
                                                                 resolvedMime,
                                                                 probed,
                                                                 ticket));
-                                    },
-                                    "media-type-probe");
-                    sniff.setDaemon(true);
-                    sniff.start();
+                            });
                     return null;
                 });
     }

@@ -27,14 +27,6 @@ final class SourceController {
     private static final java.util.Map<SourceEngine, Boolean> pendingAccountReload =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
-    private static final java.util.concurrent.ExecutorService CLOSE_EXECUTOR =
-            java.util.concurrent.Executors.newSingleThreadExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "close-source-engines");
-                        t.setDaemon(true);
-                        return t;
-                    });
-
     private SourceController() {}
 
     static int maxCachedEngines(boolean tvDevice) {
@@ -43,7 +35,7 @@ final class SourceController {
 
     private static void closeEnginesAsync(final List<SourceEngine> toClose) {
         if (toClose == null || toClose.isEmpty()) return;
-        CLOSE_EXECUTOR.execute(
+        com.poixtig.kino.core.KinoSourceRuntime.closeAsync(
                 () -> {
                     for (SourceEngine e : toClose) {
                         if (e == null) continue;
@@ -752,6 +744,11 @@ final class SourceController {
                                 Cms.Listing listing = Cms.listing(raw);
                                 if (listing.videos.isEmpty()) throw new IOException("来源没有返回影片详情");
                                 timing.parsed = SystemClock.elapsedRealtime();
+                                if (!timing.cached && site != null) {
+                                    com.poixtig.kino.core.KinoSiteHealthTracker.recordSuccess(
+                                            site.key,
+                                            Math.max(1L, timing.returned - timing.dispatched));
+                                }
                                 Cms.Video video = listing.videos.get(0);
                                 if ((video.id == null || video.id.trim().isEmpty()) && id != null) {
                                     video.id = id.trim();
@@ -782,6 +779,10 @@ final class SourceController {
                                         });
                             } catch (Throwable error) {
                                 if (Thread.currentThread().isInterrupted()) return;
+                                if (site != null) {
+                                    com.poixtig.kino.core.KinoSiteHealthTracker.recordFailure(
+                                            site.key, error.getMessage());
+                                }
                                 a.ui.post(
                                         () -> {
                                             if (a.isFinishing()
@@ -823,29 +824,25 @@ final class SourceController {
         final int ticket = a.generation;
         TextView loading = a.text(label, 17, MainActivity.MUTED);
         a.body.addView(loading);
-        a.submitPage(
-                () -> {
+        com.poixtig.kino.core.KinoSourceRuntime.launchPage(
+                ticket,
+                null,
+                25_000L,
+                task::run,
+                value -> {
+                    if (a.isFinishing() || ticket != a.generation) return;
+                    a.body.removeView(loading);
                     try {
-                        T value = task.run();
-                        a.ui.post(
-                                () -> {
-                                    if (a.isFinishing() || ticket != a.generation) return;
-                                    a.body.removeView(loading);
-                                    try {
-                                        done.accept(value);
-                                    } catch (Throwable e) {
-                                        a.notice("数据格式不符合此版本支持的格式。");
-                                    }
-                                });
+                        done.accept(value);
                     } catch (Throwable e) {
-                        a.ui.post(
-                                () -> {
-                                    if (a.isFinishing() || ticket != a.generation) return;
-                                    a.body.removeView(loading);
-                                    a.paragraph(a.message(e));
-                                    a.addButton(a.body, a.button("重试", "primary", a::refresh));
-                                });
+                        a.notice("数据格式不符合此版本支持的格式。");
                     }
+                },
+                e -> {
+                    if (a.isFinishing() || ticket != a.generation) return;
+                    a.body.removeView(loading);
+                    a.paragraph(a.message(e));
+                    a.addButton(a.body, a.button("重试", "primary", a::refresh));
                 });
     }
 

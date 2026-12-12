@@ -5,7 +5,7 @@ import kotlin.math.min
 
 /**
  * Hardware-aware playback buffer & heap-budget engine tuned for 32-bit Android TV devices
- * (armeabi-v7a, 192 MB Dalvik heap, 4K HDR10/Dolby Vision, 120Hz).
+ * (32-bit armeabi-v7a Android TV devices).
  */
 object KinoTvPlaybackTuning {
 

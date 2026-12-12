@@ -5,7 +5,7 @@ import kotlin.math.min
 
 /**
  * Hardware-bounded search pool & timeout coordinator for TV multi-site aggregation.
- * Caps concurrent threads on 192 MB Dalvik heap TVs so parallel source probing never causes GC spikes.
+ * Caps concurrent threads on 32-bit Android TV devices so parallel source probing never causes GC spikes.
  */
 object KinoSearchDispatcher {
 

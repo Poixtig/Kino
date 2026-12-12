@@ -13,7 +13,6 @@ import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.Util;
-import androidx.media3.decoder.av1.Libgav1VideoRenderer;
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary;
 import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
@@ -892,17 +891,6 @@ final class DecoderRenderersFactory extends DefaultRenderersFactory {
         for (int i = 0; i < out.size(); i++) {
             if (out.get(i) instanceof MediaCodecVideoRenderer) {
                 out.set(i, doviFallbackRenderer);
-                // Media3 1.10 discovers libdav1d by name. The TV APK ships libgav1 instead.
-                if (effectiveMode != EXTENSION_RENDERER_MODE_OFF) {
-                    int av1Index = effectiveMode == EXTENSION_RENDERER_MODE_PREFER ? i : out.size();
-                    out.add(
-                            av1Index,
-                            new Libgav1VideoRenderer(
-                                    joiningMs,
-                                    handler,
-                                    listener,
-                                    MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY));
-                }
                 break;
             }
         }

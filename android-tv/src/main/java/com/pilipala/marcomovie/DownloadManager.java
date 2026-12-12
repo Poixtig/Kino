@@ -409,7 +409,7 @@ final class DownloadManager {
         if (run != null) stop(run);
         if (!active) {
             final Task gone = t;
-            new Thread(() -> cleanup(gone), "movie-download-clean").start();
+            teardownSession.execute(() -> cleanup(gone));
         }
         save();
     }
@@ -449,7 +449,7 @@ final class DownloadManager {
         Future<?> future = run.future;
         if (future != null) future.cancel(true);
         pool.purge();
-        new Thread(() -> abort(run), "movie-download-stop").start();
+        teardownSession.execute(() -> abort(run));
     }
 
     /** Network teardown runs off the main thread: closing TLS sockets may write to the network. */

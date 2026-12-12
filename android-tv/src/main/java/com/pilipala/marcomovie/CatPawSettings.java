@@ -364,6 +364,8 @@ final class CatPawSettings {
         final int targetPort;
         final int port;
         private final ServerSocket serverSocket;
+        private final com.poixtig.kino.core.KinoLanServerRuntime.Session workers =
+                com.poixtig.kino.core.KinoLanServerRuntime.openSession("catpaw-lan-relay", 4, 16);
         private volatile boolean closed;
 
         LanCatPawRelay(String lanIp, int targetPort) throws IOException {
@@ -386,9 +388,11 @@ final class CatPawSettings {
                         safeClose(client);
                         continue;
                     }
-                    Thread worker = new Thread(() -> handleClient(client), "catpaw-lan-req");
-                    worker.setDaemon(true);
-                    worker.start();
+                    try {
+                        workers.execute(() -> handleClient(client));
+                    } catch (Throwable rejected) {
+                        safeClose(client);
+                    }
                 } catch (IOException ignored) {
                     if (closed) break;
                 }
@@ -695,7 +699,7 @@ final class CatPawSettings {
         @Override
         public void close() {
             closed = true;
-            safeClose(serverSocket);
+            com.poixtig.kino.core.KinoLanServerRuntime.closeQuietly(serverSocket, workers);
         }
     }
 }

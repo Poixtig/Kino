@@ -3289,6 +3289,13 @@ final class ImmersivePoster extends FrameLayout {
             soften(b);
         }
 
+        private final PorterDuffXfermode dstInMode =
+                new PorterDuffXfermode(PorterDuff.Mode.DST_IN);
+        private LinearGradient cachedHorizGrad;
+        private LinearGradient cachedVertGrad;
+        private int cachedGradW;
+        private int cachedGradH;
+
         @Override
         protected void onDraw(Canvas canvas) {
             if (immersiveMode || getDrawable() == null) return;
@@ -3296,29 +3303,37 @@ final class ImmersivePoster extends FrameLayout {
                 super.onDraw(canvas);
                 return;
             }
-            int save = canvas.saveLayer(0, 0, getWidth(), getHeight(), null);
+            int w = getWidth();
+            int h = getHeight();
+            if (w != cachedGradW || h != cachedGradH || cachedHorizGrad == null || cachedVertGrad == null) {
+                cachedGradW = w;
+                cachedGradH = h;
+                cachedHorizGrad =
+                        new LinearGradient(
+                                0,
+                                0,
+                                w,
+                                0,
+                                new int[] {0x00ffffff, 0xffffffff, 0xffffffff, 0x00ffffff},
+                                new float[] {0, .07f, .78f, 1},
+                                Shader.TileMode.CLAMP);
+                cachedVertGrad =
+                        new LinearGradient(
+                                0,
+                                0,
+                                0,
+                                h,
+                                new int[] {0x00ffffff, 0xffffffff, 0xffffffff, 0x00ffffff},
+                                new float[] {0, .06f, .86f, 1},
+                                Shader.TileMode.CLAMP);
+            }
+            int save = canvas.saveLayer(0, 0, w, h, null);
             super.onDraw(canvas);
-            mask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-            mask.setShader(
-                    new LinearGradient(
-                            0,
-                            0,
-                            getWidth(),
-                            0,
-                            new int[] {0x00ffffff, 0xffffffff, 0xffffffff, 0x00ffffff},
-                            new float[] {0, .07f, .78f, 1},
-                            Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, getWidth(), getHeight(), mask);
-            mask.setShader(
-                    new LinearGradient(
-                            0,
-                            0,
-                            0,
-                            getHeight(),
-                            new int[] {0x00ffffff, 0xffffffff, 0xffffffff, 0x00ffffff},
-                            new float[] {0, .06f, .86f, 1},
-                            Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, getWidth(), getHeight(), mask);
+            mask.setXfermode(dstInMode);
+            mask.setShader(cachedHorizGrad);
+            canvas.drawRect(0, 0, w, h, mask);
+            mask.setShader(cachedVertGrad);
+            canvas.drawRect(0, 0, w, h, mask);
             mask.setXfermode(null);
             mask.setShader(null);
             canvas.restoreToCount(save);
@@ -3429,6 +3444,8 @@ final class ImmersivePoster extends FrameLayout {
             }
         }
 
+        private final RectF nonImmersiveDst = new RectF();
+
         @Override
         protected void onDraw(Canvas c) {
             int w = getWidth();
@@ -3441,8 +3458,8 @@ final class ImmersivePoster extends FrameLayout {
             if (!immersiveMode) {
                 if (bitmap == null) return;
                 paint.setAlpha(135);
-                c.drawBitmap(
-                        bitmap, null, new RectF(-w * .05f, -h * .15f, w * 1.05f, h * 1.15f), paint);
+                nonImmersiveDst.set(-w * .05f, -h * .15f, w * 1.05f, h * 1.15f);
+                c.drawBitmap(bitmap, null, nonImmersiveDst, paint);
                 paint.setAlpha(255);
                 return;
             }

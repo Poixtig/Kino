@@ -1,3 +1,9 @@
+## v0.0.49
+
+- **重构精简第四批（渲染与线程性能专项）**：
+  - 消除 5 个高频自定义视图绘制期（`onDraw`）的瞬时对象分配：`ImmersivePoster` 缓存渐变着色器与 `DST_IN` 混合模式、`ImageLoader` 复用壁纸目标矩形、`PlayerChrome.StateGlyph` / `MobileShell.IosSwitchView` / `PlayerBubble` 复用 `RectF` 与 `Path`，降低滚动与播控动画期间的 GC 抖动。
+  - 将 `CatPawSettings` 局域网中继的每请求裸线程以及 `DownloadManager` 清理/中止裸线程统一收敛至 `KinoLanServerRuntime` 有界并发会话，避免突发请求导致线程暴涨。
+
 ## v0.0.48
 
 - **重构精简第三批**：将 7 个局域网扫码服务（配置传输、远程配置、扫码搜索、远程输入、导航自定义、壁纸上传、崩溃日志分享）中重复实现的 HTTP 响应头组装、状态码映射、UTF-8 精确读取、HTML 转义与 Socket 关闭逻辑统一收敛至 `KinoLanServerRuntime.kt`，消除 7 份重复样板代码。

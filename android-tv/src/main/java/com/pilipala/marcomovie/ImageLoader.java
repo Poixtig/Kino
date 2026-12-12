@@ -2062,6 +2062,8 @@ final class ImageLoader {
                     });
         }
 
+        private final RectF wallpaperDst = new RectF();
+
         @Override
         protected void onDraw(Canvas canvas) {
             canvas.drawColor(MainActivity.DARK);
@@ -2071,15 +2073,12 @@ final class ImageLoader {
                                 (float) getWidth() / wallpaper.getWidth(),
                                 (float) getHeight() / wallpaper.getHeight());
                 float w = wallpaper.getWidth() * scale, h = wallpaper.getHeight() * scale;
-                canvas.drawBitmap(
-                        wallpaper,
-                        null,
-                        new RectF(
-                                (getWidth() - w) / 2,
-                                (getHeight() - h) / 2,
-                                (getWidth() + w) / 2,
-                                (getHeight() + h) / 2),
-                        paint);
+                wallpaperDst.set(
+                        (getWidth() - w) / 2,
+                        (getHeight() - h) / 2,
+                        (getWidth() + w) / 2,
+                        (getHeight() + h) / 2);
+                canvas.drawBitmap(wallpaper, null, wallpaperDst, paint);
                 int dim = Prefs.clampWallpaperDim(a.prefs.getInt(Prefs.WALLPAPER_DIM, 60));
                 canvas.drawColor(Color.argb(Math.round(255 * dim / 100f), 0, 0, 0));
             }

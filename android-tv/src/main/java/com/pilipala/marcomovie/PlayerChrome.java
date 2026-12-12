@@ -2696,6 +2696,8 @@ final class PlayerChrome {
 
     final class StateGlyph extends View {
         final Paint paint = new Paint(3);
+        private final RectF barRect = new RectF();
+        private final Path playPath = new Path();
 
         StateGlyph() {
             super(a);
@@ -2715,18 +2717,13 @@ final class PlayerChrome {
                 return;
             }
             if (a.playing) {
-                canvas.drawRoundRect(
-                        new RectF(cx - a.dp(10), cy - a.dp(13), cx - a.dp(3), cy + a.dp(13)),
-                        a.dp(2),
-                        a.dp(2),
-                        paint);
-                canvas.drawRoundRect(
-                        new RectF(cx + a.dp(3), cy - a.dp(13), cx + a.dp(10), cy + a.dp(13)),
-                        a.dp(2),
-                        a.dp(2),
-                        paint);
+                barRect.set(cx - a.dp(10), cy - a.dp(13), cx - a.dp(3), cy + a.dp(13));
+                canvas.drawRoundRect(barRect, a.dp(2), a.dp(2), paint);
+                barRect.set(cx + a.dp(3), cy - a.dp(13), cx + a.dp(10), cy + a.dp(13));
+                canvas.drawRoundRect(barRect, a.dp(2), a.dp(2), paint);
             } else {
-                Path p = new Path();
+                Path p = playPath;
+                p.rewind();
                 p.moveTo(cx - a.dp(8), cy - a.dp(14));
                 p.lineTo(cx + a.dp(15), cy);
                 p.lineTo(cx - a.dp(8), cy + a.dp(14));

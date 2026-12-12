@@ -1,3 +1,7 @@
+## v0.0.46
+
+- **重构精简第二批**：折叠 `MainActivity`、`PlayerChrome`、`PlaybackControls`、`HomeScreen` 中恒定的非 TV 死分支与移动端布局代码（移除 `PlayerChrome` 移动端竖向工具栏/锁屏布局、`MainActivity` 导航栏高度测量与竖横屏切换死路径及 17 处不可达 `else` 分支），保留播放艺术标题与全部 TV 交互逻辑不变。
+
 ## v0.0.45
 
 - **重构精简第一批**：清理全库 180+ 处未使用 Java `import`；移除 `minSdkVersion=23` 下永不触发的旧版系统兼容分支（`UiCompat`、`WebResolver`、`PluginDialogStyler`、`TvHistoryPage`、`MainActivity`）以及 `WebResolver.LegacyClient` 死类与遗留字段。

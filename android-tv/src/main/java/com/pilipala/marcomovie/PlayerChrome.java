@@ -642,7 +642,7 @@ final class PlayerChrome {
         chromeVideo = video;
         artworkSiteKey = siteKey;
         isLiveStream = live;
-        modernTv = a.isTvDevice() && a.prefs.getInt(Prefs.TV_PLAYER_STYLE, 0) == 0;
+        modernTv = a.prefs.getInt(Prefs.TV_PLAYER_STYLE, 0) == 0;
         overlay = new FrameLayout(a);
         overlay.setTag("player-chrome");
         overlay.setMotionEventSplittingEnabled(false);
@@ -653,33 +653,27 @@ final class PlayerChrome {
                     if (l != ol || t != ot || r != or || b != ob) scheduleLayout();
                 });
         topShade = new View(a);
-        if (a.isTvDevice()) {
-            topShade.setBackground(
-                    new GradientDrawable(
-                            GradientDrawable.Orientation.TOP_BOTTOM,
-                            new int[] {0xa6000000, 0x52000000, 0x00000000}));
-        } else {
-            topShade.setBackgroundColor(Color.TRANSPARENT);
-        }
+        topShade.setBackground(
+                new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {0xa6000000, 0x52000000, 0x00000000}));
+    
         float u = modernUnit(a);
         overlay.addView(
                 topShade,
                 new FrameLayout.LayoutParams(
-                        -1, a.isTvDevice() ? vp(a, 128) : a.dp(140), Gravity.TOP));
+                        -1, vp(a, 128), Gravity.TOP));
         bottomShade = new View(a);
-        if (a.isTvDevice()) {
-            bottomShade.setBackground(
-                    new GradientDrawable(
-                            GradientDrawable.Orientation.BOTTOM_TOP,
-                            new int[] {0xc4000000, 0x86000000, 0x36000000, 0x00000000}));
-        } else {
-            bottomShade.setBackgroundColor(Color.TRANSPARENT);
-        }
+        bottomShade.setBackground(
+                new GradientDrawable(
+                        GradientDrawable.Orientation.BOTTOM_TOP,
+                        new int[] {0xc4000000, 0x86000000, 0x36000000, 0x00000000}));
+    
         overlay.addView(
                 bottomShade,
                 new FrameLayout.LayoutParams(
                         -1,
-                        a.isTvDevice() ? vp(a, modernTv ? 286 : 228) : a.dp(200),
+                        vp(a, modernTv ? 286 : 228),
                         Gravity.BOTTOM));
         heading = a.vertical();
         heading.setTag("player-heading");
@@ -704,27 +698,22 @@ final class PlayerChrome {
         LinearLayout titleRow = a.row();
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleView = a.text(initialHeaderTitle, a.isPortrait() ? 20 : 26, MainActivity.WHITE);
-        if (a.isTvDevice()) {
-            titleView.setTextSize(
-                    android.util.TypedValue.COMPLEX_UNIT_PX, u * (modernTv ? 20.5f : 21.0f));
-            titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            titleView.setIncludeFontPadding(false);
-            UiCompat.setShadowLayer(titleView, u * 3.2f, 0, u * 1.2f, 0xba000000);
-            if (modernTv) {
-                titleView.setVisibility(View.GONE);
-            }
-        } else {
-            titleView.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-            titleView.getPaint().setFakeBoldText(true);
-            UiCompat.setShadowLayer(titleView, a.dp(4), 0, a.dp(2), 0xdd000000);
+        titleView.setTextSize(
+                android.util.TypedValue.COMPLEX_UNIT_PX, u * (modernTv ? 20.5f : 21.0f));
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        titleView.setIncludeFontPadding(false);
+        UiCompat.setShadowLayer(titleView, u * 3.2f, 0, u * 1.2f, 0xba000000);
+        if (modernTv) {
+            titleView.setVisibility(View.GONE);
         }
+    
         titleView.setSingleLine();
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleLp =
                 a.isTvDevice()
                         ? new LinearLayout.LayoutParams(0, -2, 1f)
                         : new LinearLayout.LayoutParams(-2, -2);
-        titleLp.rightMargin = a.isTvDevice() ? vp(a, 16) : a.dp(10);
+        titleLp.rightMargin = vp(a, 16);
         titleRow.addView(titleView, titleLp);
         resolution = a.text("分辨率读取中", 11, 0xffeeeef2);
         resolution.setTag("player-resolution");
@@ -732,38 +721,32 @@ final class PlayerChrome {
         resolution.setEllipsize(android.text.TextUtils.TruncateAt.END);
         resolution.setPadding(a.dp(9), a.dp(3), a.dp(9), a.dp(3));
         resolution.setBackground(chromeSurface(0xb824242c, 10, 0x28ffffff));
-        if (a.isTvDevice()) resolution.setVisibility(View.GONE);
+        resolution.setVisibility(View.GONE);
         titleRow.addView(resolution, new LinearLayout.LayoutParams(-2, -2));
         if (modernTv) {
             titleRow.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
         }
-        if (a.isTvDevice()) {
-            lastWallClock = formatWallTime();
-            wallClock = a.text("", 15f, 0xcaf0f4fb);
-            wallClock.setTag("player-wall-clock");
-            wallClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, u * 15.0f);
-            wallClock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-            wallClock.setFontFeatureSettings("tnum");
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
-                wallClock.setLetterSpacing(0.055f);
-            }
-            wallClock.setIncludeFontPadding(false);
-            wallClock.setSingleLine();
-            UiCompat.setShadowLayer(wallClock, u * 2.2f, 0, u * .8f, 0x88000000);
-            wallClock.setText(styledWallTime(lastWallClock));
-            titleRow.addView(wallClock, new LinearLayout.LayoutParams(-2, -2));
-        } else {
-            wallClock = null;
+        lastWallClock = formatWallTime();
+        wallClock = a.text("", 15f, 0xcaf0f4fb);
+        wallClock.setTag("player-wall-clock");
+        wallClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, u * 15.0f);
+        wallClock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        wallClock.setFontFeatureSettings("tnum");
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            wallClock.setLetterSpacing(0.055f);
         }
+        wallClock.setIncludeFontPadding(false);
+        wallClock.setSingleLine();
+        UiCompat.setShadowLayer(wallClock, u * 2.2f, 0, u * .8f, 0x88000000);
+        wallClock.setText(styledWallTime(lastWallClock));
+        titleRow.addView(wallClock, new LinearLayout.LayoutParams(-2, -2));
+    
         heading.addView(titleRow, new LinearLayout.LayoutParams(-1, -2));
-        if (a.isTvDevice()) {
-            badgeRow = a.row();
-            badgeRow.setTag("player-badges");
-            badgeRow.setGravity(Gravity.CENTER_VERTICAL);
-        } else {
-            badgeRow = null;
-        }
-        if (a.isTvDevice() && !modernTv) {
+        badgeRow = a.row();
+        badgeRow.setTag("player-badges");
+        badgeRow.setGravity(Gravity.CENTER_VERTICAL);
+    
+        if (!modernTv) {
             style1ResolutionSubline = a.text("", 11f, 0xa8e2e8f2);
             style1ResolutionSubline.setTag("player-resolution-subline");
             style1ResolutionSubline.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, u * 11.2f);
@@ -797,16 +780,13 @@ final class PlayerChrome {
         episodeLabel.setSingleLine();
         episodeLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         episodeLabel.setPadding(0, a.dp(6), 0, 0);
-        if (a.isTvDevice()) episodeLabel.setVisibility(View.GONE);
+        episodeLabel.setVisibility(View.GONE);
         heading.addView(episodeLabel);
         a.playStatus = a.text("正在加载所选剧集…", 12, MainActivity.MUTED);
-        if (a.isTvDevice()) {
-            a.playStatus.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, u * 11.5f);
-            a.playStatus.setPadding(0, vp(a, 5), 0, 0);
-            UiCompat.setShadowLayer(a.playStatus, u * 2.4f, 0, u * 1.0f, 0x99000000);
-        } else {
-            a.playStatus.setPadding(0, a.dp(6), 0, 0);
-        }
+        a.playStatus.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, u * 11.5f);
+        a.playStatus.setPadding(0, vp(a, 5), 0, 0);
+        UiCompat.setShadowLayer(a.playStatus, u * 2.4f, 0, u * 1.0f, 0x99000000);
+    
         heading.addView(a.playStatus);
         FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
         int width = a.windowWidth();
@@ -818,7 +798,7 @@ final class PlayerChrome {
         top.setMargins(sideMargin, modernTv ? vp(a, 22) : a.dp(24), sideMargin, 0);
         overlay.addView(heading, top);
 
-        boolean mobileLandscape = !a.isTvDevice() && !a.isPortrait();
+        boolean mobileLandscape = false;
         if (modernTv) {
             fsBtn = null;
             dock = a.vertical();
@@ -967,7 +947,7 @@ final class PlayerChrome {
                 UiCompat.setShadowLayer(a.playClock, u * 2.4f, 0, u * 1f, 0xaa000000);
             }
             a.playClock.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-            a.playClock.setPadding(a.dp(6), 0, a.dp(12), a.isTvDevice() ? vp(a, 5) : 0);
+            a.playClock.setPadding(a.dp(6), 0, a.dp(12), vp(a, 5));
             clockRow.addView(a.playClock, new LinearLayout.LayoutParams(0, -2, 1));
             seekHint = a.text("", 12, 0xffe5e7eb);
             seekHint.setTag("player-seek-hint");
@@ -977,7 +957,7 @@ final class PlayerChrome {
                 UiCompat.setShadowLayer(seekHint, u * 2.4f, 0, u * 1f, 0xaa000000);
             }
             seekHint.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-            seekHint.setPadding(a.dp(8), 0, a.dp(6), a.isTvDevice() ? vp(a, 5) : 0);
+            seekHint.setPadding(a.dp(8), 0, a.dp(6), vp(a, 5));
             seekHint.setVisibility(View.GONE);
             clockRow.addView(seekHint, new LinearLayout.LayoutParams(-2, -2));
             {
@@ -1038,7 +1018,7 @@ final class PlayerChrome {
             overlay.addView(
                     state, new FrameLayout.LayoutParams(a.dp(72), a.dp(72), Gravity.CENTER));
         }
-        if (a.isTvDevice() && !live) {
+        if (!live) {
             persistentTitleLogo = new TvArtisticTitleView(a);
             persistentTitleLogo.setTag("player-persistent-title-logo");
             persistentTitleLogo.setImportantForAccessibility(
@@ -1067,7 +1047,7 @@ final class PlayerChrome {
         loadingPill.setPadding(a.dp(28), a.dp(22), a.dp(28), a.dp(20));
         loadingPill.setBackground(TvGlassTier.framelessLoadingScrim(a));
         UiCompat.setElevation(loadingPill, 0);
-        int logoSize = a.dp(a.isTvDevice() ? 42 : 34);
+        int logoSize = a.dp(42);
         loadingIndicatorSlot = new FrameLayout(a);
         loadingIndicatorSlot.setTag("player-loading-indicator-slot");
         brandLoader = new BrandLogoLoaderView(a);
@@ -1207,7 +1187,7 @@ final class PlayerChrome {
         errorCard.setVisibility(View.GONE);
         overlay.addView(errorCard, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
-        if (a.isTvDevice()) {
+        {
             tvMinimalPauseBadge = new MinimalPauseBadge();
             tvMinimalPauseBadge.setTag("player-minimal-pause");
             tvMinimalPauseBadge.setFocusable(false);
@@ -1218,8 +1198,6 @@ final class PlayerChrome {
             a.playbackLayer.addView(
                     tvMinimalPauseBadge,
                     new FrameLayout.LayoutParams(badgeSize, badgeSize, Gravity.CENTER));
-        } else {
-            tvMinimalPauseBadge = null;
         }
 
         String initialPersistentTime = formatWallTime();
@@ -1370,7 +1348,7 @@ final class PlayerChrome {
                 new FrameLayout.LayoutParams(
                         -1, SlimProgressBar.preferredHeightPx(a, a.isTvDevice()), Gravity.BOTTOM));
 
-        if (a.isTvDevice()) {
+        {
             tvScrubCapsule = new FastForwardScrubCapsule(a);
             tvScrubCapsule.setReducedTransparency(reducedTransparency);
             FrameLayout.LayoutParams scrubLp =
@@ -1399,9 +1377,6 @@ final class PlayerChrome {
                             EpisodeHoldSwitchOverlay.preferredWidthPx(a),
                             EpisodeHoldSwitchOverlay.preferredHeightPx(a),
                             Gravity.CENTER));
-        } else {
-            tvScrubCapsule = null;
-            episodeHoldOverlay = null;
         }
 
         firstPlayGestureHintSlot = new FrameLayout(a);
@@ -1633,7 +1608,7 @@ final class PlayerChrome {
     }
 
     void focusPrimaryErrorAction() {
-        if (!a.isTvDevice() || errorCard == null || !terminalError || a.miniMode) return;
+        if (errorCard == null || !terminalError || a.miniMode) return;
         syncErrorPanel();
         if (errorRetryBtn != null && errorRetryBtn.getVisibility() == View.VISIBLE) {
             errorRetryBtn.requestFocus();
@@ -1731,8 +1706,8 @@ final class PlayerChrome {
             a.playbackControls.updateSafeTop(safe.top);
         }
         int width = safe.width(), height = safe.height();
-        boolean mobileLandscape = !a.isTvDevice() && !portrait;
-        boolean compact = !a.isTvDevice() && (mobileLandscape || height < a.dp(440));
+        boolean mobileLandscape = false;
+        boolean compact = false;
         if (topActions != null && backBtn != null) {
             topActions.setPadding(0, 0, 0, a.dp(compact ? 4 : 8));
             ViewGroup.LayoutParams backLp = backBtn.getLayoutParams();
@@ -1743,17 +1718,14 @@ final class PlayerChrome {
             }
         }
         if (titleView != null) {
-            if (a.isTvDevice()) {
-                titleView.setTextSize(
-                        android.util.TypedValue.COMPLEX_UNIT_PX,
-                        modernUnit(a) * (modernTv ? 20.5f : 21.0f));
-            } else {
-                titleView.setTextSize(compact ? 17 : (portrait ? 20 : 26));
-            }
+            titleView.setTextSize(
+                    android.util.TypedValue.COMPLEX_UNIT_PX,
+                    modernUnit(a) * (modernTv ? 20.5f : 21.0f));
+        
         }
-        boolean ultraShort = !a.isTvDevice() && height < a.dp(325);
+        boolean ultraShort = false;
         episodeLabel.setTextSize(compact ? 12f : 13.5f);
-        episodeLabel.setVisibility(a.isTvDevice() || ultraShort ? View.GONE : View.VISIBLE);
+        episodeLabel.setVisibility(View.GONE);
         if (a.playStatus != null) {
             boolean showStatusOnCompact = !a.prepared && !loading;
             a.playStatus.setVisibility(
@@ -1816,7 +1788,7 @@ final class PlayerChrome {
                     vp(a, 22));
             int side = Math.max(vp(a, 24), (width - cardWidth) / 2);
             place(heading, -1, -2, Gravity.TOP, side, Math.min(vp(a, 22), height / 8), side, 0);
-        } else if (a.isTvDevice()) {
+        } else {
             float u = modernUnit(a);
             if (wallClock != null) {
                 wallClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, u * 15.0f);
@@ -1838,60 +1810,6 @@ final class PlayerChrome {
             bottom = Math.max(0, Math.min(bottom, height - progressHeight));
             place(progress, trackWidth, -2, Gravity.BOTTOM | Gravity.LEFT, left, 0, left, bottom);
             place(heading, -1, -2, Gravity.TOP, left, Math.min(vp(a, 22), height / 8), left, 0);
-        } else {
-            int sideMargin = Math.min(a.dp(compact ? 20 : 22), Math.max(a.dp(12), width / 16));
-            int trackWidth = Math.max(a.dp(120), width - sideMargin * 2);
-            int progressHeight = Math.max(progress.getMeasuredHeight(), a.dp(compact ? 46 : 56));
-            int bottom = Math.min(a.dp(compact ? 10 : 18), Math.max(0, height - progressHeight));
-            place(
-                    progress,
-                    trackWidth,
-                    -2,
-                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL,
-                    sideMargin,
-                    0,
-                    sideMargin,
-                    bottom);
-            dock.setPadding(a.dp(3), a.dp(compact ? 4 : 6), a.dp(3), a.dp(compact ? 4 : 6));
-            int dockWidth = a.dp(compact ? 48 : 52);
-            int dockRight = Math.min(a.dp(10), Math.max(a.dp(6), width / 24));
-            int dockBottom = bottom + progressHeight + a.dp(8);
-            int dockTop = a.dp(compact ? 12 : 52);
-            int availDockH = Math.max(a.dp(96), height - dockBottom - dockTop);
-            int dockHeight = Math.min(a.dp(compact ? 286 : 368), availDockH);
-            place(
-                    dock,
-                    dockWidth,
-                    dockHeight,
-                    Gravity.RIGHT | Gravity.BOTTOM,
-                    0,
-                    0,
-                    dockRight,
-                    dockBottom);
-            int side = sideMargin;
-            int headingRight = Math.max(side, dockWidth + dockRight + a.dp(12));
-            place(
-                    heading,
-                    -1,
-                    -2,
-                    Gravity.TOP,
-                    side,
-                    Math.min(a.dp(compact ? 8 : 22), height / 8),
-                    headingRight,
-                    0);
-            if (lockBtn != null) {
-                int lockSz = a.dp(compact ? 42 : 44);
-                int lockBottomOffset = width < a.dp(420) ? a.dp(74) : 0;
-                place(
-                        lockBtn,
-                        lockSz,
-                        lockSz,
-                        Gravity.LEFT | Gravity.CENTER_VERTICAL,
-                        sideMargin,
-                        0,
-                        0,
-                        lockBottomOffset);
-            }
         }
         syncStartSpecBannerSafeLayout(safe);
         if (a.playbackControls != null) {
@@ -2198,7 +2116,7 @@ final class PlayerChrome {
                 a.activeLine != null && a.activeLine.name != null ? a.activeLine.name : "";
         String epName =
                 a.activeEpisode != null && a.activeEpisode.name != null ? a.activeEpisode.name : "";
-        if (a.isTvDevice() && badgeRow != null) {
+        if (badgeRow != null) {
             renderBadgePills(
                     buildHudBadgeLabels(
                             trackBadges,
@@ -2341,7 +2259,7 @@ final class PlayerChrome {
             style1ResolutionSubline.setVisibility(View.GONE);
         }
         episodeLabel.setText(epName + (lineName.isEmpty() ? "" : "  ·  " + lineName));
-        if (a.isTvDevice() && !modernTv && titleView != null) {
+        if (!modernTv && titleView != null) {
             titleView.setText(
                     formatStyle1HeaderTitle(
                             chromeVideo != null ? chromeVideo.title : "",
@@ -2353,7 +2271,7 @@ final class PlayerChrome {
             cardTitleView.setText(formatCardTitle(chromeVideo, episode));
         }
         bindPlaybackArtisticTitle(chromeVideo, episode);
-        if (a.isTvDevice() && badgeRow != null) {
+        if (badgeRow != null) {
             renderBadgePills(buildHudBadgeLabels(null, 0, 0, lineName, epName, isLiveStream));
         }
         resolution.setText("分辨率读取中");
@@ -2412,7 +2330,7 @@ final class PlayerChrome {
             if (lockBtn != null) lockBtn.setVisibility(otherVis);
         }
         seekHint.setVisibility(resolved ? View.VISIBLE : View.GONE);
-        if (!modernTv && a.isTvDevice()) {
+        if (!modernTv) {
             scheduleLayout();
         }
         update();
@@ -2441,8 +2359,7 @@ final class PlayerChrome {
                 syncSlimProgressVisibility(durationMs, live);
             }
         }
-        boolean hudEnabled =
-                a.isTvDevice() && a.prefs.getBoolean(Prefs.TV_PLAYER_TOP_RIGHT_HUD, true);
+        boolean hudEnabled = a.prefs.getBoolean(Prefs.TV_PLAYER_TOP_RIGHT_HUD, true);
         if (tvTopRightHud == null
                 || hudProgressView == null
                 || !shouldShowTvTopRightHud(true, hudEnabled, a.miniMode, a.controlsVisible))
@@ -2673,9 +2590,7 @@ final class PlayerChrome {
             brandLoader.setActive(showSpinner);
         }
         if (tvMinimalPauseBadge != null) {
-            boolean showMinimalPause =
-                    a.isTvDevice()
-                            && a.prepared
+            boolean showMinimalPause = a.prepared
                             && !a.playing
                             && !a.controlsVisible
                             && !showSpinner
@@ -2692,7 +2607,7 @@ final class PlayerChrome {
             if (!res.contentEquals(resolution.getText())) {
                 resolution.setText(res);
             }
-            if (a.isTvDevice() && badgeRow != null) {
+            if (badgeRow != null) {
                 String lineName =
                         a.activeLine != null && a.activeLine.name != null ? a.activeLine.name : "";
                 String epName =
@@ -2709,7 +2624,7 @@ final class PlayerChrome {
                                 isLiveStream));
             }
         }
-        if (a.isTvDevice() && !modernTv && titleView != null && a.activeEpisode != null) {
+        if (!modernTv && titleView != null && a.activeEpisode != null) {
             String lineName =
                     a.activeLine != null && a.activeLine.name != null ? a.activeLine.name : "";
             String siteName = activeSiteName();
@@ -2724,18 +2639,11 @@ final class PlayerChrome {
             }
         }
         if (a.playStatus != null) {
-            if (a.isTvDevice()) {
-                a.playStatus.setVisibility(
-                        overlayState.shouldShowTvStatus(a.prepared, a.playing)
-                                ? View.VISIBLE
-                                : View.GONE);
-            } else {
-                boolean compact = !a.isPortrait() || a.windowHeight() < a.dp(440);
-                a.playStatus.setVisibility(
-                        terminalError || (!a.prepared && !loading) || !compact
-                                ? View.VISIBLE
-                                : View.GONE);
-            }
+            a.playStatus.setVisibility(
+                    overlayState.shouldShowTvStatus(a.prepared, a.playing)
+                            ? View.VISIBLE
+                            : View.GONE);
+        
         }
         if (a.playbackControls != null) {
             a.playbackControls.refreshPlayPauseGlyph();

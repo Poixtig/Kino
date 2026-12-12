@@ -651,7 +651,45 @@ final class TvEpisodeFocusCard extends LinearLayout {
             if (!lookedUp && now < sourceFrameAfter) {
                 waitingForFrameSlot = true;
                 clock.postAtTime(retryFrame, sourceFrameAfter);
-            } else requestFrame(id);
+            } else {
+                requestFrame(id);
+            }
+        } else if (frameUnavailable && video != null) {
+            String seriesFallback = "";
+            if (video.backdrop != null
+                    && Cms.isHttp(video.backdrop.trim())
+                    && !failedImages.contains(video.backdrop.trim())) {
+                seriesFallback = video.backdrop.trim();
+            } else if (video.poster != null
+                    && Cms.isHttp(video.poster.trim())
+                    && !failedImages.contains(video.poster.trim())) {
+                seriesFallback = video.poster.trim();
+            }
+            if (!seriesFallback.isEmpty()) {
+                requestedImage = seriesFallback;
+                final String fbUrl = seriesFallback;
+                imageTimeout = () -> imageResult(id, fbUrl, null);
+                clock.postDelayed(imageTimeout, IMAGE_WAIT_MS);
+                ImageLoader.loadPosterBitmap(
+                        host,
+                        fbUrl,
+                        320,
+                        180,
+                        ticket,
+                        0,
+                        stillOwner,
+                        new ImageLoader.BitmapFallbackCallback() {
+                            @Override
+                            public void onBitmap(Bitmap bitmap) {
+                                imageResult(id, fbUrl, bitmap);
+                            }
+
+                            @Override
+                            public void onUnavailable() {
+                                imageResult(id, fbUrl, null);
+                            }
+                        });
+            }
         }
     }
 
@@ -680,6 +718,7 @@ final class TvEpisodeFocusCard extends LinearLayout {
         if (job == null) {
             frameUnavailable = true;
             updateArtHint();
+            bindStill(id);
             return;
         }
         frameJob = job;

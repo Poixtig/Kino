@@ -1009,7 +1009,9 @@ final class HomeScreen {
         alignSwitchAnchorIfActive(false);
 
         Snapshot saved = a.homeData.get(nextSite.key);
-        if (saved != null && System.currentTimeMillis() - saved.time < 300000) {
+        if (saved != null
+                && !saved.videos.isEmpty()
+                && System.currentTimeMillis() - saved.time < 300000) {
             snapshot = saved;
             renderSnapshot();
             return;

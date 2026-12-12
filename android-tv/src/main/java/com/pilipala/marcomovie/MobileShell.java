@@ -292,6 +292,25 @@ final class MobileShell {
             return kind;
         }
 
+        private final RectF tmpRect = new RectF();
+        private final Path tmpPath = new Path();
+        private final Path tmpPath2 = new Path();
+
+        private RectF rect(float left, float top, float right, float bottom) {
+            tmpRect.set(left, top, right, bottom);
+            return tmpRect;
+        }
+
+        private Path path1() {
+            tmpPath.rewind();
+            return tmpPath;
+        }
+
+        private Path path2() {
+            tmpPath2.rewind();
+            return tmpPath2;
+        }
+
         @Override
         protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
@@ -375,7 +394,7 @@ final class MobileShell {
             }
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(badgeBg);
-            c.drawRoundRect(new RectF(0, 0, w, h), a.dp(10), a.dp(10), paint);
+            c.drawRoundRect(rect(0, 0, w, h), a.dp(10), a.dp(10), paint);
 
             paint.setStyle(Paint.Style.STROKE);
             paint.setColor(strokeColor);
@@ -387,7 +406,7 @@ final class MobileShell {
                 case ICON_SOURCES:
                     {
                         // 3D stacked layers
-                        Path top = new Path();
+                        Path top = path1();
                         top.moveTo(cx, cy - a.dp(8f));
                         top.lineTo(cx + a.dp(8f), cy - a.dp(3.2f));
                         top.lineTo(cx, cy + a.dp(1.6f));
@@ -404,14 +423,14 @@ final class MobileShell {
                     {
                         // Cloud drive with upward sync arrow
                         RectF base =
-                                new RectF(
+                                rect(
                                         cx - a.dp(8.2f),
                                         cy - a.dp(1.5f),
                                         cx + a.dp(8.2f),
                                         cy + a.dp(6.8f));
                         c.drawRoundRect(base, a.dp(4.2f), a.dp(4.2f), paint);
                         c.drawArc(
-                                new RectF(
+                                rect(
                                         cx - a.dp(5.2f),
                                         cy - a.dp(7.5f),
                                         cx + a.dp(5.2f),
@@ -429,14 +448,14 @@ final class MobileShell {
                     {
                         // Cinema play screen
                         RectF scr =
-                                new RectF(
+                                rect(
                                         cx - a.dp(8.5f),
                                         cy - a.dp(6.5f),
                                         cx + a.dp(8.5f),
                                         cy + a.dp(6.5f));
                         c.drawRoundRect(scr, a.dp(2.8f), a.dp(2.8f), paint);
                         paint.setStyle(Paint.Style.FILL);
-                        Path tri = new Path();
+                        Path tri = path1();
                         tri.moveTo(cx - a.dp(2.2f), cy - a.dp(3.2f));
                         tri.lineTo(cx + a.dp(3.4f), cy);
                         tri.lineTo(cx - a.dp(2.2f), cy + a.dp(3.2f));
@@ -459,14 +478,14 @@ final class MobileShell {
                     {
                         // Clipboard with top clip & lines
                         RectF board =
-                                new RectF(
+                                rect(
                                         cx - a.dp(6.8f),
                                         cy - a.dp(6.2f),
                                         cx + a.dp(6.8f),
                                         cy + a.dp(8.2f));
                         c.drawRoundRect(board, a.dp(2.2f), a.dp(2.2f), paint);
                         RectF clip =
-                                new RectF(
+                                rect(
                                         cx - a.dp(3.2f),
                                         cy - a.dp(8.4f),
                                         cx + a.dp(3.2f),
@@ -506,7 +525,7 @@ final class MobileShell {
                 case ICON_FOLDER_FILE:
                     {
                         // Folder with top tab
-                        Path folder = new Path();
+                        Path folder = path1();
                         folder.moveTo(cx - a.dp(8.2f), cy - a.dp(6.8f));
                         folder.lineTo(cx - a.dp(2.2f), cy - a.dp(6.8f));
                         folder.lineTo(cx + a.dp(0.2f), cy - a.dp(4.2f));
@@ -527,7 +546,7 @@ final class MobileShell {
                     {
                         // TV monitor with dual antenna rabbit ears & live dot
                         RectF tv =
-                                new RectF(
+                                rect(
                                         cx - a.dp(8f),
                                         cy - a.dp(3.8f),
                                         cx + a.dp(8f),
@@ -557,23 +576,23 @@ final class MobileShell {
                         // 2x2 modular plugin grid with popped top-right module
                         float s = a.dp(5.6f), g = a.dp(1.4f);
                         c.drawRoundRect(
-                                new RectF(cx - g - s, cy - g - s, cx - g, cy - g),
+                                rect(cx - g - s, cy - g - s, cx - g, cy - g),
                                 a.dp(1.5f),
                                 a.dp(1.5f),
                                 paint);
                         c.drawRoundRect(
-                                new RectF(cx - g - s, cy + g, cx - g, cy + g + s),
+                                rect(cx - g - s, cy + g, cx - g, cy + g + s),
                                 a.dp(1.5f),
                                 a.dp(1.5f),
                                 paint);
                         c.drawRoundRect(
-                                new RectF(cx + g, cy + g, cx + g + s, cy + g + s),
+                                rect(cx + g, cy + g, cx + g + s, cy + g + s),
                                 a.dp(1.5f),
                                 a.dp(1.5f),
                                 paint);
                         paint.setStyle(Paint.Style.FILL);
                         c.drawRoundRect(
-                                new RectF(
+                                rect(
                                         cx + g + a.dp(0.8f),
                                         cy - g - s - a.dp(0.8f),
                                         cx + g + s + a.dp(0.8f),
@@ -588,7 +607,7 @@ final class MobileShell {
                         // Play circle core
                         c.drawCircle(cx, cy, a.dp(8.5f), paint);
                         paint.setStyle(Paint.Style.FILL);
-                        Path tri = new Path();
+                        Path tri = path1();
                         tri.moveTo(cx - a.dp(2.2f), cy - a.dp(3.4f));
                         tri.lineTo(cx + a.dp(3.6f), cy);
                         tri.lineTo(cx - a.dp(2.2f), cy + a.dp(3.4f));
@@ -600,7 +619,7 @@ final class MobileShell {
                     {
                         // Hardware CPU/GPU decoder chip with pins
                         RectF chip =
-                                new RectF(
+                                rect(
                                         cx - a.dp(5.5f),
                                         cy - a.dp(5.5f),
                                         cx + a.dp(5.5f),
@@ -617,7 +636,7 @@ final class MobileShell {
                         c.drawLine(cx + in, cy + p, cx + out, cy + p, paint);
                         paint.setStyle(Paint.Style.FILL);
                         c.drawRoundRect(
-                                new RectF(
+                                rect(
                                         cx - a.dp(2.2f),
                                         cy - a.dp(2.2f),
                                         cx + a.dp(2.2f),
@@ -631,7 +650,7 @@ final class MobileShell {
                     {
                         // HDR display with sun & rays
                         RectF scr =
-                                new RectF(
+                                rect(
                                         cx - a.dp(8.5f),
                                         cy - a.dp(6.5f),
                                         cx + a.dp(8.5f),
@@ -648,13 +667,13 @@ final class MobileShell {
                     {
                         // Fast-forward double-triangle + vertical bar (⏭)
                         paint.setStyle(Paint.Style.FILL);
-                        Path t1 = new Path();
+                        Path t1 = path1();
                         t1.moveTo(cx - a.dp(7.5f), cy - a.dp(4.5f));
                         t1.lineTo(cx - a.dp(1.2f), cy);
                         t1.lineTo(cx - a.dp(7.5f), cy + a.dp(4.5f));
                         t1.close();
                         c.drawPath(t1, paint);
-                        Path t2 = new Path();
+                        Path t2 = path2();
                         t2.moveTo(cx - a.dp(1.2f), cy - a.dp(4.5f));
                         t2.lineTo(cx + a.dp(5.2f), cy);
                         t2.lineTo(cx - a.dp(1.2f), cy + a.dp(4.5f));
@@ -687,7 +706,7 @@ final class MobileShell {
                                 cy + a.dp(7.2f),
                                 paint);
                         c.drawArc(
-                                new RectF(
+                                rect(
                                         cx - a.dp(6.5f),
                                         cy - a.dp(6.5f),
                                         cx + a.dp(6.5f),
@@ -714,7 +733,7 @@ final class MobileShell {
                     {
                         // Subtitle caption frame with bottom caption bars
                         RectF box =
-                                new RectF(
+                                rect(
                                         cx - a.dp(8.5f),
                                         cy - a.dp(6.5f),
                                         cx + a.dp(8.5f),
@@ -738,7 +757,7 @@ final class MobileShell {
                     {
                         // Featured showcase card with left poster thumbnail & right title lines
                         RectF card =
-                                new RectF(
+                                rect(
                                         cx - a.dp(8.5f),
                                         cy - a.dp(6.5f),
                                         cx + a.dp(8.5f),
@@ -746,7 +765,7 @@ final class MobileShell {
                         c.drawRoundRect(card, a.dp(2.4f), a.dp(2.4f), paint);
                         paint.setStyle(Paint.Style.FILL);
                         c.drawRoundRect(
-                                new RectF(
+                                rect(
                                         cx - a.dp(6f),
                                         cy - a.dp(4f),
                                         cx - a.dp(1.2f),
@@ -846,7 +865,7 @@ final class MobileShell {
                 case ICON_MOTION_SPARK:
                     {
                         // Lightning flash / dynamic animation
-                        Path bolt = new Path();
+                        Path bolt = path1();
                         bolt.moveTo(cx + a.dp(1.2f), cy - a.dp(8.2f));
                         bolt.lineTo(cx - a.dp(5.2f), cy + a.dp(0.6f));
                         bolt.lineTo(cx + a.dp(0.2f), cy + a.dp(0.6f));
@@ -873,7 +892,7 @@ final class MobileShell {
                                 cy - a.dp(7.5f),
                                 paint);
                         RectF bin =
-                                new RectF(
+                                rect(
                                         cx - a.dp(5.2f),
                                         cy - a.dp(5.2f),
                                         cx + a.dp(5.2f),
@@ -897,13 +916,13 @@ final class MobileShell {
                     {
                         // Diagnostic pulse monitor
                         RectF box =
-                                new RectF(
+                                rect(
                                         cx - a.dp(8.5f),
                                         cy - a.dp(6.8f),
                                         cx + a.dp(8.5f),
                                         cy + a.dp(6.8f));
                         c.drawRoundRect(box, a.dp(2.4f), a.dp(2.4f), paint);
-                        Path pulse = new Path();
+                        Path pulse = path1();
                         pulse.moveTo(cx - a.dp(5.8f), cy + a.dp(0.5f));
                         pulse.lineTo(cx - a.dp(2.6f), cy + a.dp(0.5f));
                         pulse.lineTo(cx - a.dp(1f), cy - a.dp(3.8f));
@@ -917,14 +936,14 @@ final class MobileShell {
                     {
                         // Archive / backup box
                         RectF lid =
-                                new RectF(
+                                rect(
                                         cx - a.dp(8.2f),
                                         cy - a.dp(6.5f),
                                         cx + a.dp(8.2f),
                                         cy - a.dp(2.2f));
                         c.drawRoundRect(lid, a.dp(1.5f), a.dp(1.5f), paint);
                         RectF body =
-                                new RectF(
+                                rect(
                                         cx - a.dp(7f),
                                         cy - a.dp(2.2f),
                                         cx + a.dp(7f),
@@ -942,7 +961,7 @@ final class MobileShell {
                     {
                         // Landscape image frame with sun & mountains
                         RectF frame =
-                                new RectF(
+                                rect(
                                         cx - a.dp(8.5f),
                                         cy - a.dp(6.5f),
                                         cx + a.dp(8.5f),
@@ -951,7 +970,7 @@ final class MobileShell {
                         paint.setStyle(Paint.Style.FILL);
                         c.drawCircle(cx - a.dp(3.8f), cy - a.dp(2.2f), a.dp(1.6f), paint);
                         paint.setStyle(Paint.Style.STROKE);
-                        Path mtn = new Path();
+                        Path mtn = path1();
                         mtn.moveTo(cx - a.dp(6.5f), cy + a.dp(5.2f));
                         mtn.lineTo(cx - a.dp(1.5f), cy + a.dp(0.2f));
                         mtn.lineTo(cx + a.dp(1.8f), cy + a.dp(3.2f));
@@ -965,22 +984,22 @@ final class MobileShell {
                         // 2x2 poster grid
                         float s = a.dp(5.8f), g = a.dp(1.4f);
                         c.drawRoundRect(
-                                new RectF(cx - g - s, cy - g - s, cx - g, cy - g),
+                                rect(cx - g - s, cy - g - s, cx - g, cy - g),
                                 a.dp(1.4f),
                                 a.dp(1.4f),
                                 paint);
                         c.drawRoundRect(
-                                new RectF(cx + g, cy - g - s, cx + g + s, cy - g),
+                                rect(cx + g, cy - g - s, cx + g + s, cy - g),
                                 a.dp(1.4f),
                                 a.dp(1.4f),
                                 paint);
                         c.drawRoundRect(
-                                new RectF(cx - g - s, cy + g, cx - g, cy + g + s),
+                                rect(cx - g - s, cy + g, cx - g, cy + g + s),
                                 a.dp(1.4f),
                                 a.dp(1.4f),
                                 paint);
                         c.drawRoundRect(
-                                new RectF(cx + g, cy + g, cx + g + s, cy + g + s),
+                                rect(cx + g, cy + g, cx + g + s, cy + g + s),
                                 a.dp(1.4f),
                                 a.dp(1.4f),
                                 paint);
@@ -1020,7 +1039,7 @@ final class MobileShell {
                     {
                         // 16:9 frame with inner corner brackets
                         RectF frame =
-                                new RectF(
+                                rect(
                                         cx - a.dp(8.8f),
                                         cy - a.dp(6f),
                                         cx + a.dp(8.8f),
@@ -1056,7 +1075,7 @@ final class MobileShell {
                     {
                         // Speedometer gauge
                         c.drawArc(
-                                new RectF(
+                                rect(
                                         cx - a.dp(8f),
                                         cy - a.dp(6.5f),
                                         cx + a.dp(8f),
@@ -1074,7 +1093,7 @@ final class MobileShell {
                     {
                         // Circular history / repeat arrow
                         c.drawArc(
-                                new RectF(
+                                rect(
                                         cx - a.dp(7.5f),
                                         cy - a.dp(7.5f),
                                         cx + a.dp(7.5f),
@@ -1105,7 +1124,7 @@ final class MobileShell {
                     {
                         // Circular update ring + arrow
                         c.drawArc(
-                                new RectF(a.dp(9.5f), a.dp(9.5f), w - a.dp(9.5f), h - a.dp(9.5f)),
+                                rect(a.dp(9.5f), a.dp(9.5f), w - a.dp(9.5f), h - a.dp(9.5f)),
                                 -30,
                                 300,
                                 false,

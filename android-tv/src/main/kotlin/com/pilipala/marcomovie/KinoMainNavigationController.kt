@@ -218,7 +218,7 @@ object KinoMainNavigationController {
                     host.pendingPlayerTransition = false
                     if (serial != host.transitionSerial ||
                         host.isFinishing ||
-                        (Build.VERSION.SDK_INT >= 17 && host.isDestroyed)
+                        host.isDestroyed
                     ) {
                         return@Runnable
                     }
@@ -233,7 +233,7 @@ object KinoMainNavigationController {
 
     @JvmStatic
     fun showOnboarding(host: MainActivity, isReplay: Boolean) {
-        if (host.isFinishing || (Build.VERSION.SDK_INT >= 17 && host.isDestroyed)) return
+        if (host.isFinishing || host.isDestroyed) return
         if (host.root == null) return
         if (host.current != null && host.current.player && !host.miniMode) return
         dismissOnboarding(host)
@@ -254,7 +254,7 @@ object KinoMainNavigationController {
                         host.activeOnboarding?.controller?.complete(false)
                         dismissOnboarding(host)
                         val alive =
-                            !host.isFinishing && (Build.VERSION.SDK_INT < 17 || !host.isDestroyed)
+                            !host.isFinishing && !host.isDestroyed
                         if (finishCoordinator.beginFollowUpAction(alive)) {
                             host.importDialog()
                         }
@@ -264,7 +264,7 @@ object KinoMainNavigationController {
                         host.activeOnboarding?.controller?.complete(false)
                         dismissOnboarding(host)
                         val alive =
-                            !host.isFinishing && (Build.VERSION.SDK_INT < 17 || !host.isDestroyed)
+                            !host.isFinishing && !host.isDestroyed
                         if (finishCoordinator.beginFollowUpAction(alive) && !host.privateMode) {
                             CloudSyncDialog.show(host, Runnable { host.refresh() })
                         }
@@ -296,7 +296,7 @@ object KinoMainNavigationController {
                                 host.ui.post {
                                     val alive =
                                         !host.isFinishing &&
-                                            (Build.VERSION.SDK_INT < 17 || !host.isDestroyed)
+                                            !host.isDestroyed
                                     finishCoordinator.runDeferredRecreateIfStillNeeded(
                                         alive,
                                         Runnable { host.recreate() },

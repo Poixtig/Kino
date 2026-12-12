@@ -463,17 +463,6 @@ final class LocalDriveScanner {
         }
     }
 
-    static void removePersistedTreeUri(Context context, String uriStr) {
-        if (context == null || uriStr == null) return;
-        List<String> cur = loadPersistedTreeUris(context);
-        if (cur.remove(uriStr.trim())) {
-            JSONArray arr = new JSONArray();
-            for (String u : cur) arr.put(u);
-            SharedPreferences sp = context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE);
-            sp.edit().putString(PREF_CUSTOM_TREES, arr.toString()).apply();
-        }
-    }
-
     private static String extractTreeLabel(String treeUriStr) {
         try {
             Uri uri = Uri.parse(treeUriStr);

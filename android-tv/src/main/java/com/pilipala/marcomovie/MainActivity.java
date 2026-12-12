@@ -2183,13 +2183,6 @@ public final class MainActivity extends Activity {
      */
     void presentRoot(FrameLayout nextRoot, boolean preserveRetainedHome) {
         if (nextRoot == null) return;
-        if (!isTvDevice()) {
-            if (nextRoot.getParent() instanceof ViewGroup) {
-                ((ViewGroup) nextRoot.getParent()).removeView(nextRoot);
-            }
-            setContentView(nextRoot);
-            return;
-        }
         if (tvStage == null) {
             tvStage = new TvStageLayout(this);
             tvStage.setBackgroundColor(TvV17Theme.BACKGROUND);
@@ -2385,12 +2378,7 @@ public final class MainActivity extends Activity {
                         : vertical();
         body.setClipChildren(false);
         body.setClipToPadding(false);
-        if (!isTvDevice()) {
-            int sidePad = isPortrait() ? dp(18) : dp(28);
-            body.setPadding(sidePad, statusBarHeight() + dp(16), sidePad, dp(48));
-        } else {
-            body.setPadding(dp(46), dp(26), dp(46), dp(44));
-        }
+        body.setPadding(dp(46), dp(26), dp(46), dp(44));
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         presentRoot(root, isTvDevice() && !navigation && hasRetainedHomeInBackStack());
@@ -3001,9 +2989,6 @@ public final class MainActivity extends Activity {
 
     void home() {
         if (current != null) current.home = true;
-        if (!isTvDevice()) {
-            return;
-        }
         PlaybackControls.resetTvSessionSpeed();
         Cms.Site selected = null;
         String selectedKey = prefs.getString(Prefs.SELECTED_SITE, "");
@@ -3018,9 +3003,6 @@ public final class MainActivity extends Activity {
     }
 
     void contentHome(Cms.Site site) {
-        if (!isTvDevice()) {
-            return;
-        }
         PlaybackControls.resetTvSessionSpeed();
         new HomeScreen(this, site).show();
     }
@@ -3119,9 +3101,6 @@ public final class MainActivity extends Activity {
     }
 
     void importDialog() {
-        if (!isTvDevice()) {
-            return;
-        }
         if (phoneConfig != null) phoneConfig.close();
         phoneConfig = new PhoneConfigDialog(this);
         phoneConfig.show();
@@ -3186,10 +3165,6 @@ public final class MainActivity extends Activity {
     }
 
     void liveSources() {
-        if (!isTvDevice()) {
-            open(new Screen(this::home), false);
-            return;
-        }
         LiveController.liveSources(this);
     }
 
@@ -3388,9 +3363,6 @@ public final class MainActivity extends Activity {
         ensurePhoneticInitialized();
         if (config == null) {
             importDialog();
-            return;
-        }
-        if (!isTvDevice()) {
             return;
         }
         PlaybackControls.resetTvSessionSpeed();

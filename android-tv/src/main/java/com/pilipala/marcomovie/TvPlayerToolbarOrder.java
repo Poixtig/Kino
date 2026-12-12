@@ -206,20 +206,6 @@ final class TvPlayerToolbarOrder {
         return result;
     }
 
-    static List<String> unusedOptionalKeys(List<String> activeOrder, boolean modernTv) {
-        Set<String> active =
-                activeOrder == null
-                        ? Collections.<String>emptySet()
-                        : new LinkedHashSet<>(activeOrder);
-        List<String> out = new ArrayList<>();
-        for (String key : availableKeys(modernTv)) {
-            if (!active.contains(key)) {
-                out.add(key);
-            }
-        }
-        return out;
-    }
-
     static boolean isPinnedKey(String key) {
         return KEY_MORE.equals(key);
     }

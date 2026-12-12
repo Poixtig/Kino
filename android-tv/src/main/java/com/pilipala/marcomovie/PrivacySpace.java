@@ -22,22 +22,6 @@ final class PrivacySpace {
         taps = 0;
     }
 
-    static void logoTap(MainActivity a) {
-        long now = SystemClock.elapsedRealtime();
-        if (now < lastTap || now - lastTap > 2500) {
-            taps = 0;
-        }
-        lastTap = now;
-        if (++taps < 5) return;
-        taps = 0;
-        if (a.privateMode) {
-            switchSpace(a, false);
-            return;
-        }
-        if (dialogOpen) return;
-        prompt(a);
-    }
-
     static void openTv(MainActivity a) {
         if (!a.isTvDevice() || !a.foreground || a.switchingPrivacy || a.isFinishing() || dialogOpen)
             return;

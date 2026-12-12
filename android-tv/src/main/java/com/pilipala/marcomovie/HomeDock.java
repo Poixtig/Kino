@@ -761,32 +761,6 @@ final class HomeDock {
         return false;
     }
 
-    private LinearLayout buildTopBrandPill() {
-        LinearLayout pill = a.row();
-        pill.setTag("home-brand");
-        pill.setFocusable(false);
-        pill.setClickable(false);
-        pill.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setBackground(null);
-        pill.setElevation(0);
-        pill.setPivotX(0f);
-        pill.setPivotY(0f);
-
-        ImageView mark = new ImageView(a);
-        mark.setTag("home-brand-mark");
-        mark.setContentDescription("Kino");
-        mark.setImageResource(R.drawable.mm_brand_horizontal);
-        mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        mark.setAdjustViewBounds(true);
-        // Official 720x125 (5.76:1) horizontal brand lockup PNG (ribbon M + geometric MarcoMovie)
-        pill.addView(
-                mark,
-                new LinearLayout.LayoutParams(
-                        a.dp(Math.round(154 * fitScale)), a.dp(Math.round(27 * fitScale))));
-        return pill;
-    }
-
     /** Runtime safety guard: if OEM font metrics still push rail near brand, scale both cleanly. */
     private void reconcileTopOverflow() {
         if (!tvTopLabeled || topBrandPill == null || a.root == null) return;
@@ -1006,13 +980,6 @@ final class HomeDock {
         items[homeIndex].requestFocus();
     }
 
-    void selectSection(boolean library) {
-        if (!tvLeft && !tvTopLabeled) return;
-        items[homeIndex].setSelected(true);
-        items[homeIndex].invalidate();
-        if (!contains(a.getCurrentFocus())) selectLens(items[homeIndex]);
-    }
-
     void setExpanded(boolean value) {
         if (!tvLeft || expanded == value) return;
         expanded = value;
@@ -1125,44 +1092,6 @@ final class HomeDock {
                 a.dp(Math.round(4 * fitScale)));
         warehouseStatusView.setVisibility(View.GONE);
         rail.addView(warehouseStatusView, new LinearLayout.LayoutParams(-1, -2));
-    }
-
-    private void addBrand() {
-        FrameLayout brand = new FrameLayout(a);
-        brand.setTag("home-brand");
-        brand.setFocusable(false);
-        brand.setClickable(false);
-        brand.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        brand.setContentDescription("Kino");
-        LinearLayout.LayoutParams header =
-                new LinearLayout.LayoutParams(-1, a.dp(Math.round(44 * fitScale)));
-        header.bottomMargin = a.dp(Math.round(8 * fitScale));
-        rail.addView(brand, header);
-        ImageView mark = new ImageView(a);
-        brandMark = mark;
-        mark.setTag("home-brand-mark");
-        mark.setImageResource(R.drawable.logo_mark);
-        mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int side = a.dp(26 * fitScale);
-        FrameLayout.LayoutParams icon =
-                new FrameLayout.LayoutParams(side, side, Gravity.LEFT | Gravity.CENTER_VERTICAL);
-        // The header fills the rail. Its left edge/padding never changes when expanded.
-        icon.leftMargin = (a.dp(crossDp) - side) / 2 - rail.getPaddingLeft();
-        brand.addView(mark, icon);
-        ImageView wordmark = new ImageView(a);
-        wordmark.setTag("home-brand-word");
-        wordmark.setContentDescription("Kino");
-        wordmark.setImageResource(R.drawable.mm_brand_horizontal);
-        wordmark.setScaleType(ImageView.ScaleType.FIT_START);
-        wordmark.setVisibility(View.INVISIBLE);
-        brandText = wordmark;
-        FrameLayout.LayoutParams label =
-                new FrameLayout.LayoutParams(
-                        a.dp(Math.round(146 * fitScale)),
-                        a.dp(Math.round(26 * fitScale)),
-                        Gravity.LEFT | Gravity.CENTER_VERTICAL);
-        label.leftMargin = (a.dp(crossDp) - side) / 2 - rail.getPaddingLeft();
-        brand.addView(wordmark, label);
     }
 
     boolean contains(View view) {

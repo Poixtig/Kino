@@ -192,24 +192,6 @@ final class UpdateManager {
         changed();
     }
 
-    synchronized boolean setChannel(String value) {
-        if (busy || !Arrays.asList("stable", "preview").contains(value)) return false;
-        prefs.edit()
-                .putString("channel", value)
-                .remove("metadata")
-                .remove("download_sha")
-                .remove("last_attempt")
-                .apply();
-        available = null;
-        apk().delete();
-        new File(folder(), "release.part").delete();
-        prefs.edit().remove("partial_sha").apply();
-        noticedCode = 0;
-        message = "渠道已切换，请检查更新";
-        changed();
-        return true;
-    }
-
     void automatic() {
         if (!"off".equals(mode())
                 && System.currentTimeMillis() - prefs.getLong("last_attempt", 0)

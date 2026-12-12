@@ -18,14 +18,6 @@ final class TvFocusFrame {
         FocusMotion.state(view).focusFrameGroup = group;
     }
 
-    static String groupOf(View view) {
-        if (view == null) return null;
-        Object obj = view.getTag(R.id.focus_motion);
-        return (obj instanceof FocusMotion.State)
-                ? ((FocusMotion.State) obj).focusFrameGroup
-                : null;
-    }
-
     static boolean isManagedByActiveGlidingFrame(MainActivity a, View card) {
         return false;
     }

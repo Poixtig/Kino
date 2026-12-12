@@ -518,22 +518,6 @@ final class AccountPanel {
         return resolveEffectiveLoginState(obs, hasFile, live);
     }
 
-    static boolean isDriveEnabled(MainActivity a, String driveKey) {
-        if (a == null || a.prefs == null || driveKey == null) return false;
-        String key = driveKey.trim().toLowerCase(Locale.ROOT);
-        String scope = configScopePrefix(a);
-        return a.prefs.getInt(PREF_ENABLED_PREFIX + scope + key, 0) == 1
-                || a.prefs.getInt(PREF_ENABLED_PREFIX + "global_" + key, 0) == 1;
-    }
-
-    static int loggedDriveCount(MainActivity a) {
-        int count = 0;
-        for (DriveSpec d : DRIVES) {
-            if (isDriveLoggedIn(a, d.key)) count++;
-        }
-        return count;
-    }
-
     private static String[] driveFileNames(String driveKey) {
         if (driveKey == null) return new String[0];
         switch (driveKey.toLowerCase(Locale.ROOT)) {
@@ -2088,21 +2072,6 @@ final class AccountPanel {
                         })
                 .setNegativeButton("返回", (d, w) -> show(a, anchor))
                 .show();
-    }
-
-    private static void runSafeAccountAction(final MainActivity a, final String action) {
-        a.ensureStoragePermissionForNetdisk(
-                () -> {
-                    try {
-                        CspEngine.syncAllPluginActivities(a);
-                        PluginDialogStyler.clearDirectDriveForward();
-                        PluginDialogStyler.watch(a);
-                        new SettingsScreen(a).accountAction(action, findConfigCenterSite(a));
-                    } catch (Throwable t) {
-                        AppLog.w("AccountPanel", "accountAction failed: " + action, t);
-                        a.notice(a.message(t));
-                    }
-                });
     }
 
     /**

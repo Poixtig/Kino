@@ -269,31 +269,6 @@ final class MediaBadgeView {
         return tv;
     }
 
-    static void applyFocusHighlight(
-            MainActivity a,
-            TextView pill,
-            MediaBadges.Badge badge,
-            boolean focused,
-            boolean compact,
-            boolean tvStyle) {
-        if (pill == null || badge == null) return;
-        float radiusDp = compact ? 5f : (tvStyle ? 7f : 6f);
-        if (focused) {
-            pill.setTextColor(FOCUSED_TEXT_ARGB);
-            UiCompat.setBackground(
-                    pill, pillDrawable(a, FOCUSED_FILL_ARGB, FOCUSED_STROKE_ARGB, radiusDp, 2.0f));
-            return;
-        }
-        int[] palette = colorsForStyle(badge.style);
-        boolean reduceTransparency =
-                a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false);
-        int fill = reduceTransparency ? palette[3] : palette[1];
-        int stroke = reduceTransparency ? ensureMinAlpha(palette[2], 0x73) : palette[2];
-        float strokeDp = tvStyle ? 1.5f : 1.0f;
-        pill.setTextColor(palette[0]);
-        UiCompat.setBackground(pill, pillDrawable(a, fill, stroke, radiusDp, strokeDp));
-    }
-
     private static GradientDrawable pillDrawable(
             MainActivity a, int fillColor, int strokeColor, float radiusDp, float strokeDp) {
         GradientDrawable gd = new GradientDrawable();

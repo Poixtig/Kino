@@ -51,14 +51,6 @@ final class UpdatePolicy {
         return feeds(channel);
     }
 
-    static boolean isMirroredUrl(String url) {
-        if (url == null) return false;
-        for (String prefix : MIRROR_PREFIXES) {
-            if (url.startsWith(prefix)) return true;
-        }
-        return false;
-    }
-
     static String stripMirrorPrefix(String url) {
         if (url == null) return "";
         for (String prefix : MIRROR_PREFIXES) {

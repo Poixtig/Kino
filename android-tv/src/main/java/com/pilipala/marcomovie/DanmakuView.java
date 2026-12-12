@@ -308,41 +308,6 @@ final class DanmakuView extends View implements AutoCloseable {
         postInvalidate();
     }
 
-    List<String> snapshotActiveTexts() {
-        List<String> out = new ArrayList<>();
-        ActiveSlot[] slots = layoutEngine.getSlots();
-        for (int i = 0; i < slots.length; i++) {
-            ActiveSlot s = slots[i];
-            if (s != null && s.active && s.text != null && !s.text.isEmpty()) {
-                out.add(s.text);
-            }
-        }
-        return out;
-    }
-
-    List<String> snapshotLoadedTexts(int max) {
-        List<String> out = new ArrayList<>();
-        int cap = Math.max(1, max);
-        DanmuSegmentCache cache = segmentCache;
-        if (cache != null) {
-            DanmuProvider.EpisodeSession sess = cache.getCurrentSession();
-            if (sess != null && !sess.preloadComments.isEmpty()) {
-                for (int i = 0; i < sess.preloadComments.size() && out.size() < cap; i++) {
-                    out.add(sess.preloadComments.get(i).text);
-                }
-                return out;
-            }
-            for (int i = 0; i < frameItems.size() && out.size() < cap; i++) {
-                out.add(frameItems.get(i).text);
-            }
-            return out;
-        }
-        for (int i = 0; i < legacyItems.size() && out.size() < cap; i++) {
-            out.add(legacyItems.get(i).text);
-        }
-        return out;
-    }
-
     void onSeekInitiated() {
         layoutEngine.reset();
         if (segmentCache != null) {

@@ -217,15 +217,6 @@ final class SearchVariants {
         return PUNCT_CANON.matcher(s.toLowerCase(Locale.ROOT)).replaceAll("");
     }
 
-    static int scoreVideo(String query, Cms.Video v, String siteName, boolean preferredSite) {
-        return scoreVideoPrecomputed(
-                canonicalSearchKey(query),
-                wantsComicOrShortDrama(query),
-                v,
-                siteName,
-                preferredSite);
-    }
-
     private static int scoreVideoPrecomputed(
             String qKey, boolean allowComic, Cms.Video v, String siteName, boolean preferredSite) {
         if (v == null) return Integer.MIN_VALUE / 2;

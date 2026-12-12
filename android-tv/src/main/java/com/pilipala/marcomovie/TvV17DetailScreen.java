@@ -2465,14 +2465,6 @@ final class TvV17DetailScreen {
         wireWorkbenchFocusLinks();
     }
 
-    void setSourceSwitchAction(String label, Runnable action) {
-        this.switchSourceAction = action;
-        // Popup switchSourceBtn remains hidden on TvV17DetailScreen; Tier 1 inline rail owns source
-        // switching.
-        switchSourceBtn.setVisibility(View.GONE);
-        wireWorkbenchFocusLinks();
-    }
-
     int getActiveInlineLineIndex() {
         return activeInlineLineIdx;
     }

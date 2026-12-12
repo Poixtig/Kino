@@ -1660,11 +1660,6 @@ final class PlayerChrome {
                 });
     }
 
-    void safeInsets(int left, int top, int right, int bottom) {
-        windowInsets.set(left, top, right, bottom);
-        relayout();
-    }
-
     void relayout() {
         // A rotation request is not a measurement. OEM bars, multi-window and
         // embedded playback can all leave this layer smaller than the display.

@@ -236,15 +236,6 @@ public final class LiveCatalog {
         return out;
     }
 
-    public static String unwrapProxyExtUrl(String url) {
-        try {
-            String dirUrl = liveDirectoryUrl(url, "");
-            if (dirUrl != null && !dirUrl.equals(url) && Cms.isHttp(dirUrl)) return dirUrl;
-        } catch (Exception ignored) {
-        }
-        return "";
-    }
-
     public static Catalog load(Source source) throws Exception {
         return load(source, null);
     }

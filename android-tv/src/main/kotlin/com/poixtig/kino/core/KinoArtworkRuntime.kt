@@ -24,6 +24,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Unified Kotlin Coroutines runtime for Android TV artwork, ClearLogo resolution, episode
@@ -89,6 +90,26 @@ object KinoArtworkRuntime {
     private val logoFetchExecutor: ExecutorService =
         DispatcherExecutorService(scope, logoFetchDispatcher)
 
+    // Deadlock-free Dispatchers.IO lanes for ImmersivePoster / ImmersiveMetadataScraper
+    // (total bounded concurrency 32 << Dispatchers.IO 64-thread cap; zero dedicated pools)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
+    private val heroActiveExecutor: ExecutorService =
+        DispatcherExecutorService(ioScope, Dispatchers.IO.limitedParallelism(4))
+    private val hdBackdropExecutor: ExecutorService =
+        DispatcherExecutorService(ioScope, Dispatchers.IO.limitedParallelism(4))
+    private val heroPrewarmExecutor: ExecutorService =
+        DispatcherExecutorService(ioScope, Dispatchers.IO.limitedParallelism(2))
+    private val raceProbeExecutor: ExecutorService =
+        DispatcherExecutorService(ioScope, Dispatchers.IO.limitedParallelism(8))
+    private val subProbeExecutor: ExecutorService =
+        DispatcherExecutorService(ioScope, Dispatchers.IO.limitedParallelism(8))
+    private val ratingResolveExecutor: ExecutorService =
+        DispatcherExecutorService(ioScope, Dispatchers.IO.limitedParallelism(3))
+    private val curatedPortraitExecutor: ExecutorService =
+        DispatcherExecutorService(ioScope, Dispatchers.IO.limitedParallelism(2))
+    private val heroPhotoReviewDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val pendingHeroPhotoReview = AtomicReference<Job?>(null)
+
     private val httpClientExecutor: ThreadPoolExecutor by lazy {
         ThreadPoolExecutor(
             0,
@@ -131,6 +152,39 @@ object KinoArtworkRuntime {
 
     @JvmStatic
     fun logoFetchPool(): ExecutorService = logoFetchExecutor
+
+    @JvmStatic
+    fun heroPool(): ExecutorService = heroActiveExecutor
+
+    @JvmStatic
+    fun hdBackdropPool(): ExecutorService = hdBackdropExecutor
+
+    @JvmStatic
+    fun heroPrewarmPool(): ExecutorService = heroPrewarmExecutor
+
+    @JvmStatic
+    fun raceProbePool(): ExecutorService = raceProbeExecutor
+
+    @JvmStatic
+    fun subProbePool(): ExecutorService = subProbeExecutor
+
+    @JvmStatic
+    fun ratingPool(): ExecutorService = ratingResolveExecutor
+
+    @JvmStatic
+    fun curatedPortraitPool(): ExecutorService = curatedPortraitExecutor
+
+    @JvmStatic
+    fun submitLatestHeroPhotoReview(task: Runnable) {
+        val job =
+            ioScope.launch(heroPhotoReviewDispatcher) {
+                task.run()
+            }
+        val prev = pendingHeroPhotoReview.getAndSet(job)
+        if (prev != null && prev !== job) {
+            prev.cancel()
+        }
+    }
 
     @JvmStatic
     fun submitEpisodeLookup(task: Runnable): Future<*> {

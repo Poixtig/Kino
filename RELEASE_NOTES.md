@@ -1,3 +1,9 @@
+## v0.0.43 (2026-12-13)
+
+### 精简重构完整发布版
+- **累计精简超 1,590 行冗余与不可达代码**：移除未引用死类 `SpeedLockCapsule`、清理 `AccountPanel` 约 617 行手机端云盘二级页、`MobileShell` 已废弃底部抽屉选择器、`HomeScreen` 122 行手机端历史卡片，以及 12 个核心类中的不可达手机分支与零引用死方法。
+- **修复 Kotlin 属性桥接编译问题**：恢复 `OnboardingScreen.getController()` 供 `KinoMainNavigationController.kt` 属性访问，确保双线 CI 编译通过并发布正式安装包。
+
 ## v0.0.42 (2026-12-13)
 
 ### 深度精简重构与构建修复

@@ -341,6 +341,10 @@ public final class OnboardingScreen extends FrameLayout {
     }
 
     private final Controller controller;
+
+    Controller getController() {
+        return controller;
+    }
     private final boolean tvMode;
     private final boolean zh;
     private final Callbacks callbacks;

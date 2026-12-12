@@ -24,9 +24,6 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.common.BitMatrix;
-import com.google.zxing.qrcode.QRCodeWriter;
 
 import org.json.*;
 
@@ -38,7 +35,7 @@ import java.util.*;
  */
 public final class GlobalSearchScreen implements AutoCloseable {
     // Apple TV dark static palette (zero runtime blur, sculpted glass hairlines for 3m viewing)
-    private static final int BG_PAGE = TvV17Theme.BACKGROUND;
+    static final int BG_PAGE = TvV17Theme.BACKGROUND;
     private static final int BG_PAGE_BOTTOM = 0xff090b10;
     private static final int BG_PANEL = 0xff161c26;
     private static final int BG_PANEL_BOTTOM = 0xff0e121a;
@@ -48,15 +45,15 @@ public final class GlobalSearchScreen implements AutoCloseable {
     private static final int BG_PILL_SELECTED = 0xfff5f5f7;
     private static final int BG_KEY = 0xff1e2531;
     private static final int BG_KEY_SELECTED = 0x34ffffff;
-    private static final int BG_FILTER = 0xff181e29;
+    static final int BG_FILTER = 0xff181e29;
     private static final int BG_FILTER_SELECTED = 0x34ffffff;
     private static final int BORDER_FILTER_SELECTED = 0x58f5f5f7;
-    private static final int BG_HOT_CARD = 0xff161c26;
+    static final int BG_HOT_CARD = 0xff161c26;
     private static final int BORDER_HOT_CARD = 0x12ffffff;
-    private static final int TEXT_PRIMARY = TvV17Theme.TEXT;
-    private static final int TEXT_SECONDARY = 0xffa4b5cc;
-    private static final int TEXT_MUTED = 0xff7b8ca3;
-    private static final int TEXT_ON_LIGHT = TvV17Theme.FOCUS_TEXT;
+    static final int TEXT_PRIMARY = TvV17Theme.TEXT;
+    static final int TEXT_SECONDARY = 0xffa4b5cc;
+    static final int TEXT_MUTED = 0xff7b8ca3;
+    static final int TEXT_ON_LIGHT = TvV17Theme.FOCUS_TEXT;
 
     final MainActivity a;
     final String initial;
@@ -1537,7 +1534,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
                     }
                 });
         tvResultRecycler.setLayoutManager(tvResultLayout);
-        tvResultAdapter = new TvSearchPosterAdapter();
+        tvResultAdapter = new TvSearchPosterAdapter(this);
         tvResultRecycler.setAdapter(tvResultAdapter);
         tvResultRecycler.setVisibility(View.GONE);
         resultBody.addView(tvResultRecycler, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -1863,7 +1860,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return field;
     }
 
-    private Button makeTvActionPill(
+    Button makeTvActionPill(
             String label, final String tag, final boolean primary, final Runnable action) {
         final Button b = new Button(a);
         b.setText(label);
@@ -2338,7 +2335,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         if (groupScopeBtn != null && groupScopeBtn.isShown()) groupScopeBtn.requestFocus();
     }
 
-    private boolean focusActiveFilterPill() {
+    boolean focusActiveFilterPill() {
         if (!current()) return false;
         Button tab = filterButtons.get(activeFilter);
         if (tab == null || !tab.isShown()) tab = filterButtons.get("");
@@ -2555,7 +2552,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return false;
     }
 
-    private boolean restoreLeftFocus() {
+    boolean restoreLeftFocus() {
         if (!current() || a.root == null) return false;
         if (a.isTvDevice() && tvLeftCollapsed) {
             expandLeftPanel(true);
@@ -2564,7 +2561,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return focusLeftPanelTarget();
     }
 
-    private static View findFirstFocusable(View root) {
+    static View findFirstFocusable(View root) {
         if (root == null || root.getVisibility() != View.VISIBLE) return null;
         if (root.isFocusable()) return root;
         if (root instanceof ViewGroup) {
@@ -2606,7 +2603,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         if (activity.searchScreen != null) activity.searchScreen.discardContext();
     }
 
-    private void deferPendingPhoneticLearn() {
+    void deferPendingPhoneticLearn() {
         if (a.isTvDevice() && a.ui != null && !a.pendingTitles.isEmpty()) {
             a.ui.removeCallbacks(a.learnPendingTitles);
             a.ui.postDelayed(a.learnPendingTitles, 3000L);
@@ -3534,7 +3531,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
     }
 
-    private void populateTvDefaultLeftSuggestions() {
+    void populateTvDefaultLeftSuggestions() {
         if (!a.isTvDevice() || tvReservedSuggestZone == null || tvLeftSuggestions == null) return;
         if (a.privateMode || imeDraft.composing()) {
             renderTvLeftSuggestionGuide(imeDraft.composing() ? "输入法组词中，确认后联想…" : "输入首字母实时联想片名…");
@@ -5820,7 +5817,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return true;
     }
 
-    private void renderTvResults() {
+    void renderTvResults() {
         if (tvResultRecycler == null || tvResultAdapter == null) return;
         long renderStart = android.os.SystemClock.elapsedRealtime();
         if (submitted.isEmpty()) {
@@ -6040,7 +6037,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
 
 
-    private String formatCardMeta(Cms.Video video, Cms.Site site) {
+    String formatCardMeta(Cms.Video video, Cms.Site site) {
         String sourceName = clean(site == null ? "" : site.name);
         String year = video == null || video.year == null ? "" : video.year.trim();
         String rawRemarks = video == null || video.remarks == null ? "" : video.remarks.trim();
@@ -6090,7 +6087,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return sb.toString();
     }
 
-    private String formatNetdiskSpecLine(Cms.Video video) {
+    String formatNetdiskSpecLine(Cms.Video video) {
         if (video == null) return "";
         LinkedHashSet<String> tags = new LinkedHashSet<>();
         String remarks = video.remarks == null ? "" : video.remarks.trim();
@@ -6135,543 +6132,6 @@ public final class GlobalSearchScreen implements AutoCloseable {
      */
 
     /** Lightweight DiffUtil-backed RecyclerView adapter for TV 2:3 Apple TV poster wall. */
-    private final class TvSearchPosterAdapter
-            extends RecyclerView.Adapter<TvSearchPosterAdapter.CardHolder> {
-        static final int VIEW_TYPE_POSTER = 0;
-        static final int VIEW_TYPE_NETDISK_WIDE = 1;
-        private final List<TvSearchMatcher.Hit> items = new ArrayList<>();
-        private KinoTvSearchArtTheme artTheme;
-        private KinoTvSearchArtTheme netdiskThumbTheme;
-
-        private KinoTvSearchArtTheme ensureArtTheme() {
-            if (artTheme == null
-                    || artTheme.artW != tvCardPosterWidthPx
-                    || artTheme.artH != tvCardPosterHeightPx) {
-                artTheme = new KinoTvSearchArtTheme(tvCardPosterWidthPx, tvCardPosterHeightPx, a.getResources().getDisplayMetrics().density, a.getResources().getDisplayMetrics().scaledDensity, BG_PAGE);
-            }
-            return artTheme;
-        }
-
-        private KinoTvSearchArtTheme ensureNetdiskThumbTheme() {
-            if (netdiskThumbTheme == null) {
-                netdiskThumbTheme = new KinoTvSearchArtTheme(a.dp(74), a.dp(106), a.getResources().getDisplayMetrics().density, a.getResources().getDisplayMetrics().scaledDensity, BG_PAGE);
-            }
-            return netdiskThumbTheme;
-        }
-
-        @Override
-        public int getItemViewType(int position) {
-            return VIEW_TYPE_POSTER;
-        }
-
-        void refreshThemeAndSizes(RecyclerView rv) {
-            KinoTvSearchArtTheme theme = ensureArtTheme();
-            if (rv == null) return;
-            for (int i = 0; i < rv.getChildCount(); i++) {
-                View child = rv.getChildAt(i);
-                RecyclerView.ViewHolder vh = rv.getChildViewHolder(child);
-                if (vh instanceof CardHolder) {
-                    CardHolder h = (CardHolder) vh;
-                    if (h.isWide) continue;
-                    h.posterArt.updateTheme(theme);
-                    ViewGroup.LayoutParams pLp = h.posterArt.getLayoutParams();
-                    if (pLp != null) {
-                        pLp.width = tvCardPosterWidthPx;
-                        pLp.height = tvCardPosterHeightPx;
-                        h.posterArt.setLayoutParams(pLp);
-                    }
-                    ViewGroup.LayoutParams tLp = h.title.getLayoutParams();
-                    if (tLp != null) {
-                        tLp.width = tvCardPosterWidthPx;
-                        h.title.setLayoutParams(tLp);
-                    }
-                    ViewGroup.LayoutParams mLp = h.meta.getLayoutParams();
-                    if (mLp != null) {
-                        mLp.width = tvCardPosterWidthPx;
-                        h.meta.setLayoutParams(mLp);
-                    }
-                }
-            }
-            rv.requestLayout();
-        }
-
-        void clearAll() {
-            int n = items.size();
-            if (n == 0) return;
-            items.clear();
-            notifyItemRangeRemoved(0, n);
-        }
-
-        void submitList(final List<TvSearchMatcher.Hit> next) {
-            final List<TvSearchMatcher.Hit> oldList = new ArrayList<>(items);
-            final List<TvSearchMatcher.Hit> newList = next == null ? Collections.emptyList() : next;
-            DiffUtil.DiffResult diff =
-                    DiffUtil.calculateDiff(
-                            new DiffUtil.Callback() {
-                                @Override
-                                public int getOldListSize() {
-                                    return oldList.size();
-                                }
-
-                                @Override
-                                public int getNewListSize() {
-                                    return newList.size();
-                                }
-
-                                @Override
-                                public boolean areItemsTheSame(int oldPos, int newPos) {
-                                    return oldList.get(oldPos)
-                                            .hitId()
-                                            .equals(newList.get(newPos).hitId());
-                                }
-
-                                @Override
-                                public boolean areContentsTheSame(int oldPos, int newPos) {
-                                    TvSearchMatcher.Hit o = oldList.get(oldPos);
-                                    TvSearchMatcher.Hit n = newList.get(newPos);
-                                    return TextUtils.equals(o.video.title, n.video.title)
-                                            && TextUtils.equals(o.video.year, n.video.year)
-                                            && TextUtils.equals(o.video.remarks, n.video.remarks)
-                                            && TextUtils.equals(o.video.tag, n.video.tag)
-                                            && TextUtils.equals(o.video.poster, n.video.poster)
-                                            && TextUtils.equals(o.site.name, n.site.name);
-                                }
-                            },
-                            true);
-            items.clear();
-            items.addAll(newList);
-            diff.dispatchUpdatesTo(this);
-        }
-
-        int indexOfTag(String fullTag) {
-            if (fullTag == null) return -1;
-            for (int i = 0; i < items.size(); i++) {
-                if (("global-result:" + items.get(i).stableKey()).equals(fullTag)) return i;
-            }
-            return -1;
-        }
-
-        @Override
-        public int getItemCount() {
-            return items.size();
-        }
-
-        @Override
-        public CardHolder onCreateViewHolder(ViewGroup parent, int viewType) {
-            if (viewType == VIEW_TYPE_NETDISK_WIDE) {
-                LinearLayout card = a.row();
-                card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setClipChildren(true);
-                card.setClipToPadding(false);
-                card.setPadding(a.dp(10), a.dp(10), a.dp(12), a.dp(10));
-                GradientDrawable wideBg = new GradientDrawable();
-                wideBg.setCornerRadius(a.dp(10));
-                wideBg.setColor(0xaa161c26);
-                card.setBackground(wideBg);
-                card.setFocusable(true);
-                card.setFocusableInTouchMode(true);
-                card.setClickable(true);
-                UiCompat.setDefaultFocusHighlightEnabled(card, false);
-
-                KinoTvSearchArtTheme thumbTheme = ensureNetdiskThumbTheme();
-                KinoTvSearchPosterArtView posterArt = new KinoTvSearchPosterArtView(a, thumbTheme);
-                LinearLayout.LayoutParams posterLp =
-                        new LinearLayout.LayoutParams(thumbTheme.artW, thumbTheme.artH);
-                card.addView(posterArt, posterLp);
-
-                LinearLayout infoCol = a.vertical();
-                LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, -2, 1f);
-                colLp.leftMargin = a.dp(12);
-                card.addView(infoCol, colLp);
-
-                TextView title = a.text("", 14f, 0xffeef4fc);
-                title.setTypeface(null, Typeface.BOLD);
-                title.setMaxLines(3);
-                title.setEllipsize(TextUtils.TruncateAt.END);
-                title.setLineSpacing(a.dp(1.5f), 1f);
-                title.setIncludeFontPadding(false);
-                infoCol.addView(title, new LinearLayout.LayoutParams(-1, -2));
-
-                TextView specs = a.text("", 12f, 0xfffbbf24);
-                specs.setTypeface(null, Typeface.BOLD);
-                specs.setMaxLines(2);
-                specs.setEllipsize(TextUtils.TruncateAt.END);
-                specs.setIncludeFontPadding(false);
-                LinearLayout.LayoutParams specsLp = new LinearLayout.LayoutParams(-1, -2);
-                specsLp.topMargin = a.dp(5);
-                infoCol.addView(specs, specsLp);
-
-                TextView meta = a.text("", 11.5f, TEXT_MUTED);
-                meta.setSingleLine(true);
-                meta.setEllipsize(TextUtils.TruncateAt.END);
-                meta.setIncludeFontPadding(false);
-                LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-1, -2);
-                metaLp.topMargin = a.dp(4);
-                infoCol.addView(meta, metaLp);
-
-                RecyclerView.LayoutParams cellLp =
-                        new RecyclerView.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT);
-                cellLp.setMargins(a.dp(3), a.dp(2), a.dp(3), a.dp(6));
-                card.setLayoutParams(cellLp);
-
-                return new CardHolder(card, wideBg, posterArt, title, specs, meta, true);
-            }
-
-            LinearLayout card = a.vertical();
-            card.setGravity(Gravity.CENTER_HORIZONTAL);
-            card.setClipChildren(false);
-            card.setClipToPadding(false);
-            card.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(7));
-            card.setFocusable(true);
-            card.setFocusableInTouchMode(true);
-            card.setClickable(true);
-            UiCompat.setDefaultFocusHighlightEnabled(card, false);
-
-            final KinoTvSearchArtTheme artTheme = ensureArtTheme();
-            KinoTvSearchPosterArtView posterArt = new KinoTvSearchPosterArtView(a, artTheme);
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
-                posterArt.setOutlineProvider(
-                        new android.view.ViewOutlineProvider() {
-                            @Override
-                            public void getOutline(View view, android.graphics.Outline outline) {
-                                int w = Math.max(1, view.getWidth());
-                                int h = Math.max(1, view.getHeight());
-                                outline.setRoundRect(0, 0, w, h, artTheme.cornerSizePx);
-                                outline.setAlpha(0.74f);
-                            }
-                        });
-                if (android.os.Build.VERSION.SDK_INT >= 28) {
-                    posterArt.setOutlineAmbientShadowColor(0x99000000);
-                    posterArt.setOutlineSpotShadowColor(0xc4000000);
-                }
-            }
-            LinearLayout.LayoutParams posterLp =
-                    new LinearLayout.LayoutParams(tvCardPosterWidthPx, tvCardPosterHeightPx);
-            posterLp.gravity = Gravity.CENTER_HORIZONTAL;
-            card.addView(posterArt, posterLp);
-
-            TextView title = a.text("", 13.5f, 0xffd7e0ec);
-            title.setTypeface(null, Typeface.BOLD);
-            title.setMaxLines(2);
-            title.setEllipsize(TextUtils.TruncateAt.END);
-            title.setLineSpacing(a.dp(1.5f), 1f);
-            title.setIncludeFontPadding(false);
-            LinearLayout.LayoutParams titleLp =
-                    new LinearLayout.LayoutParams(tvCardPosterWidthPx, -2);
-            titleLp.topMargin = a.dp(7);
-            card.addView(title, titleLp);
-
-            TextView meta = a.text("", 11.5f, TEXT_MUTED);
-            meta.setSingleLine(true);
-            meta.setEllipsize(TextUtils.TruncateAt.END);
-            meta.setIncludeFontPadding(false);
-            LinearLayout.LayoutParams metaLp =
-                    new LinearLayout.LayoutParams(tvCardPosterWidthPx, -2);
-            metaLp.topMargin = a.dp(3);
-            card.addView(meta, metaLp);
-
-            RecyclerView.LayoutParams cellLp =
-                    new RecyclerView.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT);
-            cellLp.setMargins(0, 0, 0, a.dp(3));
-            card.setLayoutParams(cellLp);
-
-            return new CardHolder(card, null, posterArt, title, null, meta, false);
-        }
-
-        @Override
-        public void onBindViewHolder(final CardHolder holder, int position) {
-            final TvSearchMatcher.Hit hit = items.get(position);
-            final Cms.Site site = hit.site;
-            final Cms.Video video = hit.video;
-            final String cardTag = "global-result:" + hit.stableKey();
-
-            holder.boundKey = hit.stableKey();
-            final int seq = ++holder.bindSeq;
-            holder.itemView.setTag(cardTag);
-            holder.title.setText(video.title == null ? "" : video.title);
-            holder.meta.setText(formatCardMeta(video, site));
-            if (holder.specs != null) {
-                holder.specs.setText(formatNetdiskSpecLine(video));
-            }
-            holder.itemView.setContentDescription(
-                    (video.title == null ? "" : video.title) + " " + formatCardMeta(video, site));
-
-            final int artW = holder.isWide ? ensureNetdiskThumbTheme().artW : tvCardPosterWidthPx;
-            final int artH = holder.isWide ? ensureNetdiskThumbTheme().artH : tvCardPosterHeightPx;
-            final int scope = searchArtworkScope;
-            ImageLoader.unbindBitmapTarget(holder.posterArt);
-            Bitmap cached = ImageLoader.cachedPosterBitmap(a, video.poster, artW, artH);
-            holder.posterArt.setPosterBitmap(cached);
-            if (cached == null && video.poster != null && !video.poster.isEmpty()) {
-                ImageLoader.loadPosterBitmap(
-                        a,
-                        video.poster,
-                        artW,
-                        artH,
-                        pageTicket,
-                        scope,
-                        holder.posterArt,
-                        bmp -> {
-                            if (current()
-                                    && holder.bindSeq == seq
-                                    && scope == searchArtworkScope
-                                    && !ImageLoader.isScopeCancelled(scope)) {
-                                holder.posterArt.setPosterBitmap(bmp);
-                            }
-                        });
-            }
-
-            // Show immediate / RAM-cached Douban rating with zero background HTTP thread storm
-            // during active TV remote browsing.
-            String badgeLabel = "";
-            if (!SourceController.isConfigOrNetdiskActionCard(site, video)) {
-                double score = DoubanScoreRepository.extractImmediateScore(video);
-                if (score < 2.0 && !a.privateMode) {
-                    String lookupKey =
-                            DoubanScoreRepository.normalizeLookupKey(video.title, video.year);
-                    DoubanScoreRepository.CacheEntry entry =
-                            DoubanScoreRepository.getCached(a, lookupKey);
-                    if (entry != null && entry.score >= 2.0) {
-                        score = entry.score;
-                    }
-                }
-                if (score >= 2.0) {
-                    badgeLabel = DoubanScoreRepository.formatBadgeText(score);
-                }
-            }
-            holder.posterArt.setBadgeText(badgeLabel);
-
-            holder.applyFocusVisual(holder.itemView.hasFocus(), false);
-
-            final String query = submitted;
-            holder.itemView.setOnClickListener(
-                    v -> {
-                        if (!current()) return;
-                        if (!a.isSiteEnabledInMultiSource(site.key)) {
-                            a.toast("该片源所属订阅已停用，请先重新启用来源");
-                            return;
-                        }
-                        sourceFocus.put(activeFilter, cardTag);
-                        rememberSourcePosition();
-                        saveHistory(query);
-                        a.openListing(site, video);
-                    });
-            holder.itemView.setOnFocusChangeListener(
-                    (v, focused) -> {
-                        if (holder.pendingPrefetch != null) {
-                            v.removeCallbacks(holder.pendingPrefetch);
-                            holder.pendingPrefetch = null;
-                        }
-                        if (focused) {
-                            sourceFocus.put(activeFilter, cardTag);
-                            deferPendingPhoneticLearn();
-                            if (!a.reduced && a.isSiteEnabledInMultiSource(site.key)) {
-                                Runnable prefetchTask =
-                                        () -> {
-                                            holder.pendingPrefetch = null;
-                                            if (current()
-                                                    && v.hasFocus()
-                                                    && holder.bindSeq == seq
-                                                    && a.isSiteEnabledInMultiSource(site.key)) {
-                                                SourceController.prefetchDetail(a, site, video);
-                                            }
-                                        };
-                                holder.pendingPrefetch = prefetchTask;
-                                v.postDelayed(prefetchTask, 260);
-                            }
-                        } else if (deferredRerankPending && tvResultRecycler != null) {
-                            tvResultRecycler.post(
-                                    () -> {
-                                        if (current()
-                                                && deferredRerankPending
-                                                && focusedTag(tvResultRecycler) == null) {
-                                            renderTvResults();
-                                        }
-                                    });
-                        }
-                        holder.applyFocusVisual(focused, !a.reduced);
-                    });
-            holder.itemView.setOnKeyListener(
-                    (v, keyCode, event) -> {
-                        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-                        int pos = holder.getBindingAdapterPosition();
-                        if (pos == RecyclerView.NO_POSITION) return false;
-                        GridLayoutManager.SpanSizeLookup ssl =
-                                tvResultLayout != null ? tvResultLayout.getSpanSizeLookup() : null;
-                        int spanIdx =
-                                ssl != null ? ssl.getSpanIndex(pos, columns) : (pos % columns);
-                        int spanSize = ssl != null ? ssl.getSpanSize(pos) : 1;
-                        int groupIdx =
-                                ssl != null ? ssl.getSpanGroupIndex(pos, columns) : (pos / columns);
-                        if (keyCode == KeyEvent.KEYCODE_DPAD_UP && groupIdx == 0) {
-                            if (sourceFilters != null
-                                    && sourceFilters.isShown()
-                                    && focusActiveFilterPill()) return true;
-                            if (suggestionScroll != null
-                                    && suggestionScroll.getVisibility() == View.VISIBLE
-                                    && titleSuggestions != null) {
-                                View firstSug = findFirstFocusable(titleSuggestions);
-                                if (firstSug != null) {
-                                    firstSug.requestFocus();
-                                    return true;
-                                }
-                            }
-                            return focusActiveFilterPill();
-                        } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && spanIdx == 0) {
-                            return restoreLeftFocus();
-                        } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                                && (spanIdx + spanSize >= columns || pos == items.size() - 1)) {
-                            return true;
-                        } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                            int lastGroup =
-                                    ssl != null
-                                            ? ssl.getSpanGroupIndex(items.size() - 1, columns)
-                                            : ((items.size() - 1) / columns);
-                            if (groupIdx >= lastGroup
-                                    && moreResults != null
-                                    && moreResults.getVisibility() == View.VISIBLE) {
-                                moreResults.requestFocus();
-                                return true;
-                            }
-                        }
-                        return false;
-                    });
-        }
-
-        @Override
-        public void onViewRecycled(CardHolder holder) {
-            super.onViewRecycled(holder);
-            holder.bindSeq++;
-            if (holder.pendingPrefetch != null) {
-                holder.itemView.removeCallbacks(holder.pendingPrefetch);
-                holder.pendingPrefetch = null;
-            }
-            holder.stopFocusSpring();
-            ImageLoader.unbindBitmapTarget(holder.posterArt);
-            holder.posterArt.clearPoster();
-            holder.itemView.setOnClickListener(null);
-            holder.itemView.setOnFocusChangeListener(null);
-            holder.itemView.setOnKeyListener(null);
-        }
-
-        final class CardHolder extends RecyclerView.ViewHolder {
-            final GradientDrawable wideBg;
-            final KinoTvSearchPosterArtView posterArt;
-            final TextView title;
-            final TextView specs;
-            final TextView meta;
-            final boolean isWide;
-            final MotionSpring liftProgress = new MotionSpring(0f, 17.5f, 0.002f);
-            MotionLoop.Step liftStep;
-            String boundKey = "";
-            int bindSeq;
-            Runnable pendingPrefetch;
-
-            CardHolder(
-                    View itemView,
-                    GradientDrawable wideBg,
-                    KinoTvSearchPosterArtView posterArt,
-                    TextView title,
-                    TextView specs,
-                    TextView meta,
-                    boolean isWide) {
-                super(itemView);
-                this.wideBg = wideBg;
-                this.posterArt = posterArt;
-                this.title = title;
-                this.specs = specs;
-                this.meta = meta;
-                this.isWide = isWide;
-            }
-
-            void stopFocusSpring() {
-                if (liftStep != null) {
-                    MotionLoop.remove(liftStep);
-                    liftStep = null;
-                }
-            }
-
-            void applyLiftProgress(float p) {
-                float clamped = Math.max(0f, Math.min(1f, p));
-                float scale = 1f + 0.062f * clamped;
-                posterArt.setScaleX(scale);
-                posterArt.setScaleY(scale);
-                if (android.os.Build.VERSION.SDK_INT >= 21) {
-                    float tz = a.dp(4) * clamped;
-                    if (Math.abs(posterArt.getTranslationZ() - tz) > 0.05f) {
-                        posterArt.setTranslationZ(tz);
-                    }
-                    if (Math.abs(itemView.getTranslationZ() - tz) > 0.05f) {
-                        itemView.setTranslationZ(tz);
-                    }
-                }
-                posterArt.setFocusProgress(clamped);
-                title.setTextColor(FocusMotion.lerpColor(0xff9aa5b5, 0xfff5f5f7, clamped));
-                meta.setTextColor(FocusMotion.lerpColor(TEXT_MUTED, 0xffc6d4e6, clamped));
-                float ty = a.dp(4f) * clamped;
-                title.setTranslationY(ty);
-                meta.setTranslationY(ty);
-            }
-
-            void applyFocusVisual(boolean focused, boolean animate) {
-                if (wideBg != null) {
-                    stopFocusSpring();
-                    posterArt.setArtFocused(focused);
-                    wideBg.setColor(focused ? 0xff1e2634 : 0xaa161c26);
-                    wideBg.setStroke(
-                            focused ? Math.max(2, a.dp(1.8f)) : 0,
-                            focused ? TvV17Theme.FOCUS : Color.TRANSPARENT);
-                    title.setTextColor(focused ? 0xfff5f5f7 : 0xff9aa5b5);
-                    if (specs != null) {
-                        specs.setTextColor(focused ? 0xfffde68a : 0xfffbbf24);
-                    }
-                    meta.setTextColor(focused ? 0xffc6d4e6 : TEXT_MUTED);
-                    return;
-                }
-                boolean reduced = a.reduced;
-                float targetP = (!reduced && focused) ? 1f : 0f;
-                posterArt.animate().cancel();
-                title.animate().cancel();
-                meta.animate().cancel();
-                if (!animate || reduced || !posterArt.isAttachedToWindow()) {
-                    stopFocusSpring();
-                    liftProgress.snap(targetP);
-                    applyLiftProgress(targetP);
-                    if (reduced && focused) {
-                        posterArt.setFocusProgress(1f);
-                        title.setTextColor(0xfff5f5f7);
-                        meta.setTextColor(0xffc6d4e6);
-                    }
-                } else {
-                    liftProgress.target(targetP);
-                    if (!liftProgress.step(0f)) {
-                        stopFocusSpring();
-                        applyLiftProgress(liftProgress.value);
-                    } else {
-                        applyLiftProgress(liftProgress.value);
-                        if (liftStep == null) {
-                            liftStep =
-                                    dt -> {
-                                        if (!posterArt.isAttachedToWindow()) {
-                                            liftStep = null;
-                                            return false;
-                                        }
-                                        boolean moving = liftProgress.step(dt);
-                                        applyLiftProgress(liftProgress.value);
-                                        if (!moving) liftStep = null;
-                                        return moving;
-                                    };
-                            MotionLoop.add(liftStep);
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     LinearLayout makeCard(final Cms.Site site, final Cms.Video video) {
         LinearLayout card = a.vertical();
@@ -6759,462 +6219,26 @@ public final class GlobalSearchScreen implements AutoCloseable {
                 : title.replaceAll("[\\p{So}\\p{Cs}]", "").replace('┃', ' ').trim();
     }
 
-    private final Object qrLock = new Object();
-    private static String cachedQrKey = "";
-    private static Bitmap cachedQrBitmap;
+    final Object qrLock = new Object();
 
     String ensureQrServer(boolean forceRefresh) throws Exception {
-        synchronized (qrLock) {
-            if (!forceRefresh
-                    && qrServer != null
-                    && !qrServer.expired()
-                    && qrAddress != null
-                    && !qrAddress.isEmpty()) {
-                return qrAddress;
-            }
-            closeQrServer();
-            String ip = PhoneConfigDialog.lanAddress();
-            final int generation = qrGeneration;
-            qrServer =
-                    new SearchInputServer(
-                            new SearchInputServer.Listener() {
-                                @Override
-                                public void onKeyword(String keyword, boolean submitNow) {
-                                    a.ui.post(
-                                            () -> {
-                                                if (!current()
-                                                        || keyboard == null
-                                                        || generation != qrGeneration
-                                                        || qrServer == null
-                                                        || qrServer.expired()) return;
-                                                if (submitNow) {
-                                                    if (qrDialog != null && qrDialog.isShowing()) {
-                                                        qrDialog.dismiss();
-                                                    }
-                                                    TvQrInputHelper.dismissActive();
-                                                }
-                                                imeDraft.clear();
-                                                keyboard.set(keyword == null ? "" : keyword);
-                                                changed();
-                                                if (submitNow
-                                                        && keyword != null
-                                                        && !keyword.isEmpty()) {
-                                                    submit(true);
-                                                    a.toast("已接收手机输入：" + keyword);
-                                                } else if (keyword == null || keyword.isEmpty()) {
-                                                    a.toast("已清空电视搜索框");
-                                                } else {
-                                                    a.toast("已同步文字：" + keyword);
-                                                }
-                                            });
-                                }
-
-                                @Override
-                                public List<String> recentKeywords() {
-                                    return !current() || generation != qrGeneration || a.privateMode
-                                            ? Collections.emptyList()
-                                            : history();
-                                }
-
-                                @Override
-                                public String currentKeyword() {
-                                    return !current()
-                                                    || generation != qrGeneration
-                                                    || keyboard == null
-                                            ? ""
-                                            : keyboard.query().trim();
-                                }
-                            });
-            qrAddress = qrServer.address(ip);
-            return qrAddress;
-        }
+        return TvSearchDiscoverySupport.ensureQrServer(this, forceRefresh);
     }
 
     Bitmap createQrBitmap(String content, int sizePx) throws Exception {
-        int px = Math.max(96, sizePx);
-        String key = content + "|" + px;
-        synchronized (qrLock) {
-            if (key.equals(cachedQrKey) && cachedQrBitmap != null && !cachedQrBitmap.isRecycled()) {
-                return cachedQrBitmap;
-            }
-        }
-        BitMatrix matrix = new QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, px, px);
-        int[] pixels = new int[px * px];
-        for (int y = 0; y < px; y++) {
-            for (int x = 0; x < px; x++) {
-                pixels[y * px + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
-            }
-        }
-        Bitmap bmp = Bitmap.createBitmap(pixels, px, px, Bitmap.Config.ARGB_8888);
-        synchronized (qrLock) {
-            cachedQrKey = key;
-            cachedQrBitmap = bmp;
-        }
-        return bmp;
+        return TvSearchDiscoverySupport.createQrBitmap(this, content, sizePx);
     }
 
     void showQrDialog(boolean forceRefresh) {
-        if (!current()) return;
-        if (qrDialog != null && qrDialog.isShowing()) {
-            qrDialog.dismiss();
-            qrDialog = null;
-        }
-        try {
-            String address = ensureQrServer(forceRefresh);
-            LinearLayout panel = a.vertical();
-            panel.setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView note =
-                    a.text(
-                            "手机与电视连接同一局域网，用手机相机或浏览器扫码即可直接输入中文、英文或拼音并推送到电视全站搜索。",
-                            14,
-                            MainActivity.MUTED);
-            note.setLineSpacing(a.dp(4), 1f);
-            panel.addView(note);
-            a.gap(panel, 12);
-            int qrSize = a.dp(186);
-            ImageView qr = new ImageView(a);
-            qr.setTag("search-qr-dialog-image");
-            qr.setContentDescription("手机扫码输入搜索词二维码");
-            qr.setImageBitmap(createQrBitmap(address, qrSize));
-            qr.setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8));
-            qr.setBackground(a.bg(Color.WHITE, 12));
-            panel.addView(qr, new LinearLayout.LayoutParams(qrSize + a.dp(16), qrSize + a.dp(16)));
-            TextView url = a.text(address, 12, 0xff7cb8ff);
-            url.setTag("search-qr-dialog-address");
-            url.setGravity(Gravity.CENTER);
-            url.setPadding(0, a.dp(10), 0, a.dp(4));
-            panel.addView(url);
-            panel.addView(a.text("二维码 10 分钟内有效 · 退出搜索页后自动停止监听", 12, MainActivity.MUTED));
-            qrDialog =
-                    new AppDialog.Builder(a)
-                            .setTitle("手机扫码输入搜索词")
-                            .setView(panel)
-                            .setPositiveButton("刷新二维码", (d, w) -> showQrDialog(true))
-                            .setNegativeButton("关闭", null)
-                            .create();
-            qrDialog.show();
-            if (qrDialog.getButton(-2) != null) qrDialog.getButton(-2).requestFocus();
-        } catch (Exception error) {
-            a.toast("未检测到局域网连接，请确认电视已连接 Wi-Fi 或有线网络");
-        }
+        TvSearchDiscoverySupport.showQrDialog(this, forceRefresh);
     }
 
     void closeQrServer() {
-        synchronized (qrLock) {
-            qrGeneration++;
-            if (qrServer != null) {
-                qrServer.close();
-                qrServer = null;
-            }
-            qrAddress = "";
-        }
+        TvSearchDiscoverySupport.closeQrServer(this);
     }
 
     void showHistory() {
-        showTvHistory();
-    }
-
-    private List<Cms.Video> collectTvHotRecommendations() {
-        TvCuratedHome.Catalog catalog = TvCuratedHome.peekOrSeed(a.privateMode ? null : a);
-        List<Cms.Video> merged = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        if (catalog != null) {
-            List<Cms.Video>[] pools =
-                    new List[] {
-                        catalog.hotDramas, catalog.hotMovies, catalog.hotAnime, catalog.hotVariety
-                    };
-            for (int round = 0; round < 3 && merged.size() < 8; round++) {
-                for (List<Cms.Video> pool : pools) {
-                    if (merged.size() >= 8) break;
-                    if (pool == null || round >= pool.size()) continue;
-                    Cms.Video v = pool.get(round);
-                    if (v != null && v.title != null && !v.title.trim().isEmpty()) {
-                        String key = TvSearchMatcher.normalizeStrict(v.title);
-                        if (!key.isEmpty() && seen.add(key)) merged.add(v);
-                    }
-                }
-            }
-            for (List<Cms.Video> pool : pools) {
-                if (pool == null) continue;
-                for (Cms.Video v : pool) {
-                    if (merged.size() >= 8) break;
-                    if (v != null && v.title != null && !v.title.trim().isEmpty()) {
-                        String key = TvSearchMatcher.normalizeStrict(v.title);
-                        if (!key.isEmpty() && seen.add(key)) merged.add(v);
-                    }
-                }
-            }
-        }
-        return merged;
-    }
-
-    private void showTvHistory() {
-        if (tvRecentContainer == null) return;
-        if (tvResultRecycler != null) tvResultRecycler.setVisibility(View.GONE);
-        if (tvStateContainer != null) tvStateContainer.setVisibility(View.GONE);
-        if (tvFooterRow != null) tvFooterRow.setVisibility(View.GONE);
-        if (filterScrollView != null) filterScrollView.setVisibility(View.GONE);
-        if (tvRecentScroll != null) {
-            tvRecentScroll.setVisibility(View.VISIBLE);
-            tvRecentScroll.scrollTo(0, 0);
-        }
-        tvRecentContainer.removeAllViews();
-        tvRecentContainer.setVisibility(View.VISIBLE);
-        updateResultHeader();
-
-        if (a.privateMode) {
-            TextView priv = a.text("隐私模式已开启 · 不记录也不展示历史搜索词，仍可从下方热门推荐快速查找。", 13, TEXT_SECONDARY);
-            priv.setLineSpacing(a.dp(4), 1f);
-            LinearLayout.LayoutParams privLp = new LinearLayout.LayoutParams(-1, -2);
-            privLp.bottomMargin = a.dp(12);
-            tvRecentContainer.addView(priv, privLp);
-        } else {
-            List<String> history = history();
-            if (!history.isEmpty()) {
-                LinearLayout recentHead = a.row();
-                recentHead.setGravity(Gravity.CENTER_VERTICAL);
-                recentHead.setClipChildren(false);
-                recentHead.setClipToPadding(false);
-                TextView recTitle = a.text("最近搜索", 14.5f, TEXT_PRIMARY);
-                recTitle.setTypeface(null, Typeface.BOLD);
-                recTitle.setIncludeFontPadding(false);
-                recentHead.addView(recTitle, new LinearLayout.LayoutParams(0, -2, 1));
-
-                Button clearBtn =
-                        makeTvActionPill(
-                                "清除记录",
-                                "search-clear-history",
-                                false,
-                                () -> {
-                                    if (!current()) return;
-                                    a.prefs.edit().remove(Prefs.GLOBAL_SEARCH_HISTORY).apply();
-                                    showHistory();
-                                    if (keyboard != null
-                                            && TvSearchMatcher.isBlankQuery(keyboard.query())) {
-                                        populateTvDefaultLeftSuggestions();
-                                    }
-                                });
-                clearBtn.setTextSize(11.5f);
-                clearBtn.setPadding(a.dp(12), 0, a.dp(12), 0);
-                recentHead.addView(clearBtn, new LinearLayout.LayoutParams(-2, a.dp(30)));
-                LinearLayout.LayoutParams rhLp = new LinearLayout.LayoutParams(-1, -2);
-                rhLp.bottomMargin = a.dp(8);
-                tvRecentContainer.addView(recentHead, rhLp);
-
-                int perRow = columns >= 4 ? 4 : 3;
-                LinearLayout chipRow = null;
-                for (int i = 0; i < history.size(); i++) {
-                    final String value = history.get(i);
-                    final boolean isRowStart = (i % perRow == 0);
-                    if (isRowStart) {
-                        chipRow = a.row();
-                        chipRow.setClipChildren(false);
-                        chipRow.setClipToPadding(false);
-                        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
-                        rLp.bottomMargin = a.dp(8);
-                        tvRecentContainer.addView(chipRow, rLp);
-                    }
-                    final Button chip = new Button(a);
-                    chip.setText(value);
-                    chip.setTag("search-history:" + value);
-                    chip.setAllCaps(false);
-                    chip.setIncludeFontPadding(false);
-                    chip.setStateListAnimator(null);
-                    chip.setOutlineProvider(null);
-                    chip.setSingleLine(true);
-                    chip.setEllipsize(TextUtils.TruncateAt.END);
-                    chip.setMaxWidth(a.dp(180));
-                    chip.setMinWidth(a.dp(66));
-                    chip.setMinimumWidth(a.dp(66));
-                    chip.setMinHeight(0);
-                    chip.setMinimumHeight(0);
-                    chip.setTextSize(13f);
-                    chip.setPadding(a.dp(15), 0, a.dp(15), 0);
-                    final GradientDrawable bg = new GradientDrawable();
-                    bg.setColor(BG_FILTER);
-                    bg.setCornerRadius(a.dp(17));
-                    chip.setBackground(bg);
-                    chip.setTextColor(TEXT_PRIMARY);
-                    UiCompat.setDefaultFocusHighlightEnabled(chip, false);
-                    chip.setFocusable(true);
-                    chip.setFocusableInTouchMode(true);
-                    chip.setOnClickListener(
-                            v -> {
-                                if (!current()) return;
-                                imeDraft.clear();
-                                keyboard.set(value);
-                                changed();
-                                submit();
-                            });
-                    final FocusMotion.SpringHandle chipSpring =
-                            FocusMotion.bindCustomSpring(
-                                    a,
-                                    chip,
-                                    1.04f,
-                                    p -> {
-                                        bg.setColor(
-                                                FocusMotion.lerpColor(
-                                                        BG_FILTER, TvV17Theme.FOCUS, p));
-                                        chip.setTextColor(
-                                                FocusMotion.lerpColor(
-                                                        TEXT_PRIMARY, TEXT_ON_LIGHT, p));
-                                    });
-                    chip.setOnFocusChangeListener((v, focused) -> chipSpring.setFocused(focused));
-                    if (isRowStart) {
-                        chip.setOnKeyListener(
-                                (v, keyCode, event) -> {
-                                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                                            && event.getAction() == KeyEvent.ACTION_DOWN) {
-                                        return restoreLeftFocus();
-                                    }
-                                    return false;
-                                });
-                    }
-                    LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(-2, a.dp(34));
-                    cLp.rightMargin = a.dp(9);
-                    chipRow.addView(chip, cLp);
-                }
-            }
-        }
-
-        // Apple TV Trending / Hot Shows Discovery Grid (zero CMS source calls on blank search!)
-        List<Cms.Video> hotList = collectTvHotRecommendations();
-        if (!hotList.isEmpty()) {
-            LinearLayout hotHead = a.row();
-            hotHead.setGravity(Gravity.CENTER_VERTICAL);
-            TextView hotTitle = a.text("热门推荐", 15f, TEXT_PRIMARY);
-            hotTitle.setTypeface(null, Typeface.BOLD);
-            hotTitle.setIncludeFontPadding(false);
-            hotHead.addView(hotTitle, new LinearLayout.LayoutParams(-2, -2));
-            TextView hotSub = a.text("  ·  热门剧集与电影，确认即搜", 11.5f, TEXT_MUTED);
-            hotSub.setSingleLine(true);
-            hotSub.setEllipsize(TextUtils.TruncateAt.END);
-            hotSub.setIncludeFontPadding(false);
-            hotHead.addView(hotSub, new LinearLayout.LayoutParams(0, -2, 1));
-            LinearLayout.LayoutParams hhLp = new LinearLayout.LayoutParams(-1, -2);
-            hhLp.topMargin = a.dp(8);
-            hhLp.bottomMargin = a.dp(10);
-            tvRecentContainer.addView(hotHead, hhLp);
-
-            final int hotCols = 2;
-            LinearLayout row = null;
-            for (int i = 0; i < hotList.size(); i++) {
-                final Cms.Video item = hotList.get(i);
-                final String hotQuery = item.title.trim();
-                final boolean rowStart = (i % hotCols == 0);
-                if (rowStart) {
-                    row = a.row();
-                    row.setClipChildren(false);
-                    row.setClipToPadding(false);
-                    LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
-                    rl.bottomMargin = a.dp(9);
-                    tvRecentContainer.addView(row, rl);
-                }
-                final LinearLayout tile = a.row();
-                tile.setTag("search-hot:" + hotQuery);
-                tile.setGravity(Gravity.CENTER_VERTICAL);
-                tile.setPadding(a.dp(13), a.dp(10), a.dp(13), a.dp(10));
-                tile.setFocusable(true);
-                tile.setFocusableInTouchMode(true);
-                tile.setClickable(true);
-                UiCompat.setDefaultFocusHighlightEnabled(tile, false);
-                final GradientDrawable tileBg = new GradientDrawable();
-                tileBg.setColor(BG_HOT_CARD);
-                tileBg.setCornerRadius(a.dp(13));
-                tile.setBackground(tileBg);
-
-                final int rankNum = i + 1;
-                final int rankIdleColor = rankNum <= 3 ? 0xfff5c16c : TEXT_MUTED;
-                final TextView rankView =
-                        a.text(String.format(Locale.ROOT, "%02d", rankNum), 14f, rankIdleColor);
-                rankView.setTypeface(null, Typeface.BOLD);
-                rankView.setIncludeFontPadding(false);
-                LinearLayout.LayoutParams rkLp = new LinearLayout.LayoutParams(a.dp(28), -2);
-                rkLp.rightMargin = a.dp(8);
-                tile.addView(rankView, rkLp);
-
-                LinearLayout textCol = a.vertical();
-                final TextView nameView = a.text(hotQuery, 13.5f, TEXT_PRIMARY);
-                nameView.setTypeface(null, Typeface.BOLD);
-                nameView.setSingleLine(true);
-                nameView.setEllipsize(TextUtils.TruncateAt.END);
-                nameView.setIncludeFontPadding(false);
-                textCol.addView(nameView, new LinearLayout.LayoutParams(-1, -2));
-
-                StringBuilder metaSb = new StringBuilder();
-                if (item.year != null && !item.year.trim().isEmpty()) {
-                    metaSb.append(item.year.trim());
-                }
-                if (item.genre != null && !item.genre.trim().isEmpty()) {
-                    if (metaSb.length() > 0) metaSb.append(" · ");
-                    metaSb.append(item.genre.trim());
-                }
-                if (item.doubanScore != null && !item.doubanScore.trim().isEmpty()) {
-                    if (metaSb.length() > 0) metaSb.append(" · ");
-                    metaSb.append("豆 ").append(item.doubanScore.trim());
-                }
-                final TextView subView =
-                        a.text(metaSb.length() > 0 ? metaSb.toString() : "热门推荐", 11f, TEXT_MUTED);
-                subView.setSingleLine(true);
-                subView.setEllipsize(TextUtils.TruncateAt.END);
-                subView.setIncludeFontPadding(false);
-                LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
-                subLp.topMargin = a.dp(3);
-                textCol.addView(subView, subLp);
-                tile.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1));
-
-                final TextView chevron = a.text("›", 16f, TEXT_MUTED);
-                chevron.setIncludeFontPadding(false);
-                LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(-2, -2);
-                chevLp.leftMargin = a.dp(8);
-                tile.addView(chevron, chevLp);
-
-                tile.setContentDescription(hotQuery + " " + subView.getText());
-                tile.setOnClickListener(
-                        v -> {
-                            if (!current()) return;
-                            imeDraft.clear();
-                            keyboard.set(hotQuery);
-                            changed();
-                            submit();
-                        });
-                final FocusMotion.SpringHandle tileSpring =
-                        FocusMotion.bindCustomSpring(
-                                a,
-                                tile,
-                                1.026f,
-                                p -> {
-                                    tileBg.setColor(
-                                            FocusMotion.lerpColor(
-                                                    BG_HOT_CARD, TvV17Theme.FOCUS, p));
-                                    rankView.setTextColor(
-                                            FocusMotion.lerpColor(rankIdleColor, 0xffb4690e, p));
-                                    nameView.setTextColor(
-                                            FocusMotion.lerpColor(TEXT_PRIMARY, TEXT_ON_LIGHT, p));
-                                    subView.setTextColor(
-                                            FocusMotion.lerpColor(TEXT_MUTED, 0xff465568, p));
-                                    chevron.setTextColor(
-                                            FocusMotion.lerpColor(TEXT_MUTED, TEXT_ON_LIGHT, p));
-                                });
-                tile.setOnFocusChangeListener((v, focused) -> tileSpring.setFocused(focused));
-                if (rowStart) {
-                    tile.setOnKeyListener(
-                            (v, keyCode, event) -> {
-                                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                                        && event.getAction() == KeyEvent.ACTION_DOWN) {
-                                    return restoreLeftFocus();
-                                }
-                                return false;
-                            });
-                }
-                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, -2, 1f);
-                if (rowStart) tLp.rightMargin = a.dp(10);
-                row.addView(tile, tLp);
-            }
-            if (hotList.size() % hotCols != 0 && row != null) {
-                row.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
-            }
-        }
+        TvSearchDiscoverySupport.showTvHistory(this);
     }
 
     List<String> history() {

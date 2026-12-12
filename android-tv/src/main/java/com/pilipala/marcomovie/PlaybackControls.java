@@ -45,6 +45,8 @@ final class PlaybackControls {
     static final int ICON_ASPECT = 16;
 
     final MainActivity a;
+    final PlaybackDanmuController danmuController;
+    final PlaybackTrackController trackController;
     private TvSeekFramePreview seekFramePreview;
     private TvSeekPreviewAnchor seekPreviewAnchor;
     private final TvSeekPreviewPreference seekPreviewPreference;
@@ -63,13 +65,13 @@ final class PlaybackControls {
     final DanmuOwnership.RequestContext danmuOwner;
     final DanmuOwnership.EpisodeStatus danmuStatus = new DanmuOwnership.EpisodeStatus();
     boolean danmakuLoaded;
-    private DanmuSegmentCache danmuSegmentCache;
-    private DanmuProvider.CancellationToken danmuMatchToken;
-    private DanmuProvider.Candidate activeDanmuCandidate;
-    private int danmuSessionSerial;
-    private int danmuLoadSerial;
-    private String activeDanmuServerSignature = "";
-    private String lastObservedDanmuServerSignature = "";
+    DanmuSegmentCache danmuSegmentCache;
+    DanmuProvider.CancellationToken danmuMatchToken;
+    DanmuProvider.Candidate activeDanmuCandidate;
+    int danmuSessionSerial;
+    int danmuLoadSerial;
+    String activeDanmuServerSignature = "";
+    String lastObservedDanmuServerSignature = "";
     private boolean lastDanmuTvSeeking;
     private boolean lastDanmuPlaying;
     private float lastDanmuSpeed = 1f;
@@ -350,8 +352,8 @@ final class PlaybackControls {
         hideFirstPlayGestureHint();
     }
 
-    private boolean subtitlePrefAppliedForEpisode = false;
-    private boolean audioPrefAppliedForEpisode = false;
+    boolean subtitlePrefAppliedForEpisode = false;
+    boolean audioPrefAppliedForEpisode = false;
     private boolean tvMuteHintShownForEpisode = false;
 
     private void cancelSourceWarmup() {
@@ -383,7 +385,7 @@ final class PlaybackControls {
         return idx >= 0 ? ("第 " + (idx + 1) + " 集") : "当前剧集";
     }
 
-    private boolean isDanmuOwnerStillActive(DanmuOwnership.RequestContext ownerSnap) {
+    boolean isDanmuOwnerStillActive(DanmuOwnership.RequestContext ownerSnap) {
         return ownerSnap != null
                 && DanmuOwnership.GLOBAL.isCurrentOwner(ownerSnap)
                 && a.playbackControls == this
@@ -745,6 +747,8 @@ final class PlaybackControls {
             Cms.Video v,
             Cms.Episode ep) {
         a = host;
+        danmuController = new PlaybackDanmuController(this);
+        trackController = new PlaybackTrackController(this);
         if (a != null && a.isTvDevice()) {
             if (s != null && "live".equals(s.key)) {
                 TV_DRAMA_SPEED_SESSION.reset();
@@ -3370,83 +3374,13 @@ final class PlaybackControls {
                 onCancelBack);
     }
 
-    private DanmuProvider.MatchQuery buildDanmuMatchQuery() {
-        String rawTitle = video != null && video.title != null ? video.title.trim() : "";
-        String siteKey = site != null && site.key != null ? site.key : "";
-        String videoId = video != null && video.id != null ? video.id : "";
-        SeriesScrapeStore.OverrideRecord ov = SeriesScrapeStore.load(a, siteKey, videoId, rawTitle);
-
-        String effectiveTitle =
-                ov != null && !ov.danmuTitleOverride.isEmpty()
-                        ? ov.danmuTitleOverride
-                        : (ov != null && !ov.matchedTitle.isEmpty()
-                                ? ov.matchedTitle
-                                : TvSeriesScraper.cleanWorkTitle(rawTitle));
-        Cms.Episode ep = a.activeEpisode != null ? a.activeEpisode : resolved;
-        String epTitle = ep != null && ep.name != null ? ep.name.trim() : "";
-        List<Cms.Episode> eps =
-                a.activeLine != null && a.activeLine.episodes != null
-                        ? a.activeLine.episodes
-                        : Collections.<Cms.Episode>emptyList();
-        int rawIdx = episodeIndex();
-        boolean movie =
-                eps.size() <= 1
-                        && (rawIdx >= 0
-                                ? TvSeriesScraper.isSingleMovieLine(effectiveTitle, eps, rawIdx)
-                                : (HistoryResumeMatcher.looksLikeMovieEpisode(epTitle)
-                                        && TvSeriesScraper.extractEpisodeNumber(epTitle) <= 0))
-                        && (ov == null
-                                || (ov.episodeOffset == 0 && ov.episodeNumberOverrides.isEmpty()));
-        int epNum;
-        if (movie) {
-            epNum = 0;
-        } else if (rawIdx >= 0 && rawIdx < eps.size()) {
-            epNum = TvSeriesScraper.resolveDanmuEpisodeNumber(effectiveTitle, eps, rawIdx, ov);
-        } else {
-            int parsedEp = DandanplayProvider.extractEpisodeNum(epTitle);
-            if (parsedEp <= 0) parsedEp = TvSeriesScraper.extractEpisodeNumber(epTitle);
-            int offset = ov != null ? ov.episodeOffset : 0;
-            epNum = parsedEp > 0 ? Math.max(1, parsedEp + offset) : 0;
-        }
-        int seasonNum;
-        if (movie) {
-            seasonNum = -1;
-        } else if (rawIdx >= 0 && rawIdx < eps.size()) {
-            seasonNum = TvSeriesScraper.resolveDanmuSeasonNumber(effectiveTitle, eps, rawIdx, ov);
-        } else {
-            int parsedSeason = DandanplayProvider.extractSeasonNum(epTitle);
-            if (parsedSeason <= 0)
-                parsedSeason = DandanplayProvider.extractSeasonNum(effectiveTitle);
-            seasonNum = parsedSeason;
-        }
-        String boundAnimeId = ov != null ? ov.danmuAnimeId : "";
-        String boundOrigin = ov != null ? ov.danmuOrigin : "";
-        long durSec =
-                (a.player != null && a.prepared && a.player.getDuration() > 0)
-                        ? (a.player.getDuration() / 1000L)
-                        : 0L;
-        return new DanmuProvider.MatchQuery(
-                effectiveTitle,
-                epTitle,
-                epNum,
-                durSec,
-                seasonNum,
-                movie,
-                boundAnimeId,
-                boundOrigin);
-    }
-
     static String danmuServerSignature(DanmuSettingsPanel.DanmuConfig cfg) {
-        if (cfg == null) return "";
-        return cfg.serverUrls + "|" + cfg.appId + "|" + cfg.appSecret;
+        return PlaybackDanmuController.danmuServerSignature(cfg);
     }
 
     static boolean shouldApplyAsyncMatchResult(
             DanmuSettingsPanel.DanmuConfig requestCfg, DanmuSettingsPanel.DanmuConfig latestCfg) {
-        if (requestCfg == null || latestCfg == null || !latestCfg.enabled) {
-            return false;
-        }
-        return danmuServerSignature(requestCfg).equals(danmuServerSignature(latestCfg));
+        return PlaybackDanmuController.shouldApplyAsyncMatchResult(requestCfg, latestCfg);
     }
 
     static boolean shouldStartSegmentedSessionOnConfigUpdate(
@@ -3456,580 +3390,52 @@ final class PlaybackControls {
             boolean hasLegacyLoadedDanmaku,
             String previousServerSignature,
             String nextServerSignature) {
-        if (!enabled || serverUrls == null || serverUrls.trim().isEmpty()) {
-            return false;
-        }
-        String prev = previousServerSignature == null ? "" : previousServerSignature;
-        String next = nextServerSignature == null ? "" : nextServerSignature;
-        boolean serverChanged = !prev.equals(next);
-        if (hasLegacyLoadedDanmaku) {
-            return serverChanged;
-        }
-        return !hasActiveSegmentedSession || serverChanged;
+        return PlaybackDanmuController.shouldStartSegmentedSessionOnConfigUpdate(
+                enabled,
+                serverUrls,
+                hasActiveSegmentedSession,
+                hasLegacyLoadedDanmaku,
+                previousServerSignature,
+                nextServerSignature);
     }
 
     private void startSegmentedDanmuSession(
-            final DanmuSettingsPanel.DanmuConfig cfg, final boolean showFeedback) {
-        closeSegmentedDanmuSession();
-        if (cfg == null || !cfg.enabled) {
-            danmaku.enabled(false);
-            danmuStatus.markDisabled();
-            return;
-        }
-        danmaku.applyConfig(cfg);
-        final DandanplayProvider provider = cfg.createProvider();
-        if (provider.getConfiguredOrigins().isEmpty()) {
-            if (showFeedback) {
-                a.toast("未配置自定义弹幕服务源，请在弹幕设置中填写服务地址或导入本地文件");
-            }
-            return;
-        }
-        final int serial = ++danmuSessionSerial;
-        final int loadSer = ++danmuLoadSerial;
-        final DanmuOwnership.RequestContext ownerSnap = danmuOwner;
-        final DanmuProvider.CancellationToken token = new DanmuProvider.CancellationToken();
-        danmuMatchToken = token;
-        String sig = danmuServerSignature(cfg);
-        activeDanmuServerSignature = sig;
-        lastObservedDanmuServerSignature = sig;
-        danmuStatus.markLoading(DanmuOwnership.SourceKind.CUSTOM_SERVICE);
-        final DanmuProvider.MatchQuery query = buildDanmuMatchQuery();
-        final String siteKeySnap = site != null && site.key != null ? site.key : "";
-        final String videoIdSnap = video != null && video.id != null ? video.id : "";
-        final String rawTitleSnap = video != null && video.title != null ? video.title : "";
-        final int rawEpIdxSnap = episodeIndex();
-        final String epDisplaySnap = currentEpisodeDisplayLabel();
-        a.worker.execute(
-                () -> {
-                    try {
-                        DanmuProvider.Candidate manualHit = null;
-                        SeriesScrapeStore.OverrideRecord ov =
-                                SeriesScrapeStore.load(a, siteKeySnap, videoIdSnap, rawTitleSnap);
-                        String manualBoundId =
-                                (ov != null && rawEpIdxSnap >= 0)
-                                        ? ov.danmuEpisodeIdOverrides.get(rawEpIdxSnap)
-                                        : null;
-                        if (manualBoundId != null && !manualBoundId.trim().isEmpty()) {
-                            try {
-                                DandanplayProvider.BoundEpisode decoded =
-                                        DandanplayProvider.decodeBoundEpisodeId(
-                                                manualBoundId, provider.getConfiguredOrigins());
-                                manualHit =
-                                        new DanmuProvider.Candidate(
-                                                decoded.origin,
-                                                ov.danmuAnimeId,
-                                                ov.danmuTitleOverride.isEmpty()
-                                                        ? query.title
-                                                        : ov.danmuTitleOverride,
-                                                manualBoundId,
-                                                epDisplaySnap,
-                                                1.0);
-                            } catch (Exception ignored) {
-                            }
-                        }
-                        List<DanmuProvider.Candidate> candidates =
-                                manualHit != null
-                                        ? Collections.singletonList(manualHit)
-                                        : provider.matchOrSearch(query, token);
-                        final DanmuProvider.Candidate best =
-                                (candidates != null && !candidates.isEmpty())
-                                        ? candidates.get(0)
-                                        : null;
-                        String rawCid = "";
-                        if (best != null
-                                && best.boundEpisodeId != null
-                                && !best.boundEpisodeId.isEmpty()) {
-                            try {
-                                rawCid =
-                                        DandanplayProvider.decodeBoundEpisodeId(
-                                                        best.boundEpisodeId,
-                                                        provider.getConfiguredOrigins())
-                                                .rawEpisodeId;
-                            } catch (Exception ignored) {
-                            }
-                        }
-                        final String resolvedCommentId = rawCid;
-                        AppLog.i(
-                                "PlaybackControls",
-                                DanmuProvider.FailureInfo.sanitizedDiagnostic(
-                                        "match",
-                                        200,
-                                        ownerSnap != null ? ownerSnap.anonId() : "-",
-                                        candidates == null ? 0 : candidates.size()));
-                        a.ui.post(
-                                () -> {
-                                    if (token.isCancelled()
-                                            || serial != danmuSessionSerial
-                                            || loadSer != danmuLoadSerial
-                                            || !isDanmuOwnerStillActive(ownerSnap)) {
-                                        return;
-                                    }
-                                    danmuMatchToken = null;
-                                    DanmuSettingsPanel.DanmuConfig latestCfg =
-                                            playbackDanmuConfig();
-                                    if (!shouldApplyAsyncMatchResult(cfg, latestCfg)) {
-                                        return;
-                                    }
-                                    if (best == null
-                                            || best.boundEpisodeId == null
-                                            || best.boundEpisodeId.isEmpty()) {
-                                        danmuStatus.markNoMatch();
-                                        if (showFeedback) {
-                                            a.toast("未匹配到本集弹幕，可在弹幕菜单「手动搜索弹幕」");
-                                        }
-                                        return;
-                                    }
-                                    final String matchLabel =
-                                            best.animeTitle
-                                                    + (best.episodeTitle.isEmpty()
-                                                            ? ""
-                                                            : " · " + best.episodeTitle);
-                                    DanmuSegmentCache cache = new DanmuSegmentCache(provider);
-                                    danmuSegmentCache = cache;
-                                    danmakuLoaded = false;
-                                    activeDanmuCandidate = best;
-                                    danmaku.applyConfig(latestCfg);
-                                    danmaku.attachSegmentCache(
-                                            cache,
-                                            new DanmakuView.SegmentEventListener() {
-                                                @Override
-                                                public void onSessionReady(
-                                                        final boolean segmented,
-                                                        final int knownTotalCount) {
-                                                    a.ui.post(
-                                                            () -> {
-                                                                if (serial != danmuSessionSerial
-                                                                        || !isDanmuOwnerStillActive(
-                                                                                ownerSnap)) {
-                                                                    return;
-                                                                }
-                                                                DanmuOwnership.GLOBAL
-                                                                        .markConfirmedDanmuMounted(
-                                                                                ownerSnap);
-                                                                if (!segmented
-                                                                        && knownTotalCount == 0) {
-                                                                    danmuStatus.markNoComments(
-                                                                            DanmuOwnership
-                                                                                    .SourceKind
-                                                                                    .CUSTOM_SERVICE,
-                                                                            matchLabel,
-                                                                            resolvedCommentId);
-                                                                } else {
-                                                                    danmuStatus.markLoaded(
-                                                                            DanmuOwnership
-                                                                                    .SourceKind
-                                                                                    .CUSTOM_SERVICE,
-                                                                            segmented
-                                                                                    ? -1
-                                                                                    : knownTotalCount,
-                                                                            matchLabel,
-                                                                            resolvedCommentId);
-                                                                }
-                                                                AppLog.i(
-                                                                        "PlaybackControls",
-                                                                        DanmuProvider.FailureInfo
-                                                                                .sanitizedDiagnostic(
-                                                                                        "open_session",
-                                                                                        200,
-                                                                                        ownerSnap
-                                                                                                .anonId(),
-                                                                                        knownTotalCount));
-                                                            });
-                                                }
-
-                                                @Override
-                                                public void onWindowReady(
-                                                        int windowIndex, int count) {
-                                                    a.ui.post(
-                                                            () -> {
-                                                                if (serial != danmuSessionSerial
-                                                                        || !isDanmuOwnerStillActive(
-                                                                                ownerSnap)) {
-                                                                    return;
-                                                                }
-                                                                if (danmuStatus.state
-                                                                        == DanmuOwnership.State
-                                                                                .LOADING) {
-                                                                    DanmuOwnership.GLOBAL
-                                                                            .markConfirmedDanmuMounted(
-                                                                                    ownerSnap);
-                                                                    danmuStatus.markLoaded(
-                                                                            DanmuOwnership
-                                                                                    .SourceKind
-                                                                                    .CUSTOM_SERVICE,
-                                                                            -1,
-                                                                            matchLabel,
-                                                                            resolvedCommentId);
-                                                                }
-                                                            });
-                                                }
-
-                                                @Override
-                                                public void onError(
-                                                        final String stage,
-                                                        final Throwable error,
-                                                        final String fallbackMessage) {
-                                                    final DanmuProvider.FailureInfo fi =
-                                                            DanmuProvider.FailureInfo.classify(
-                                                                    error);
-                                                    AppLog.w(
-                                                            "PlaybackControls",
-                                                            DanmuProvider.FailureInfo
-                                                                    .sanitizedDiagnostic(
-                                                                            stage,
-                                                                            fi.httpStatus,
-                                                                            ownerSnap.anonId(),
-                                                                            0),
-                                                            null);
-                                                    a.ui.post(
-                                                            () -> {
-                                                                if (serial != danmuSessionSerial
-                                                                        || !isDanmuOwnerStillActive(
-                                                                                ownerSnap)) {
-                                                                    return;
-                                                                }
-                                                                danmuStatus.markFailure(
-                                                                        DanmuOwnership.SourceKind
-                                                                                .CUSTOM_SERVICE,
-                                                                        fi);
-                                                                refreshDanmuBadgeIcon();
-                                                                String toastKey =
-                                                                        stage
-                                                                                + ":"
-                                                                                + fi.kind
-                                                                                + ":"
-                                                                                + fi.httpStatus;
-                                                                if (showFeedback
-                                                                        || danmuStatus
-                                                                                .shouldEmitAutoToast(
-                                                                                        toastKey)) {
-                                                                    a.toast(
-                                                                            "本集弹幕加载失败："
-                                                                                    + fi.shortReason);
-                                                                }
-                                                            });
-                                                }
-                                            });
-                                    danmaku.enabled(true);
-                                    cache.bindSession(best.boundEpisodeId);
-                                    if (a.player != null && a.prepared) {
-                                        danmaku.setPlaySpeed(a.player.getSpeed());
-                                        cache.onPlaybackTick(
-                                                a.player.getCurrentPosition(),
-                                                a.player.isPlaying());
-                                    }
-                                    if (showFeedback) {
-                                        a.toast("已匹配本集弹幕：" + matchLabel);
-                                    }
-                                });
-                    } catch (DanmuProvider.CancelledException ignored) {
-                    } catch (Exception error) {
-                        final DanmuProvider.FailureInfo fi =
-                                DanmuProvider.FailureInfo.classify(error);
-                        AppLog.w(
-                                "PlaybackControls",
-                                DanmuProvider.FailureInfo.sanitizedDiagnostic(
-                                        "match",
-                                        fi.httpStatus,
-                                        ownerSnap != null ? ownerSnap.anonId() : "-",
-                                        0),
-                                null);
-                        a.ui.post(
-                                () -> {
-                                    if (token.isCancelled()
-                                            || serial != danmuSessionSerial
-                                            || loadSer != danmuLoadSerial
-                                            || !isDanmuOwnerStillActive(ownerSnap)) {
-                                        return;
-                                    }
-                                    danmuMatchToken = null;
-                                    danmuStatus.markFailure(
-                                            DanmuOwnership.SourceKind.CUSTOM_SERVICE, fi);
-                                    refreshDanmuBadgeIcon();
-                                    String toastKey = "match:" + fi.kind + ":" + fi.httpStatus;
-                                    if (showFeedback || danmuStatus.shouldEmitAutoToast(toastKey)) {
-                                        a.toast("本集弹幕加载失败：" + fi.shortReason);
-                                    }
-                                });
-                    }
-                });
+            final DanmuSettingsPanel.DanmuConfig config, final boolean showUserFeedback) {
+        danmuController.startSegmentedDanmuSession(config, showUserFeedback);
     }
 
     private void onDanmuConfigUpdated(DanmuSettingsPanel.DanmuConfig config) {
-        if (config == null || danmaku.closed || a.playbackControls != this) return;
-        danmaku.applyConfig(config);
-        syncModernActionVisibility();
-        if (!modernTv && a.playerChrome != null) a.playerChrome.scheduleLayout();
-        refreshDanmuBadgeIcon();
-        String prevSig = lastObservedDanmuServerSignature;
-        String nextSig = danmuServerSignature(config);
-        lastObservedDanmuServerSignature = nextSig;
-        if (!config.enabled) {
-            ++danmuLoadSerial;
-            danmuStatus.markDisabled();
-            closeSegmentedDanmuSession();
-            return;
-        }
-        if (a.isLive() || a.isCast()) return;
-        if (!danmakuLoaded && a.prefs.getBoolean(Prefs.DANMAKU_DEFAULT, true)
-                && !collectResolvedDanmakuUrls().isEmpty()) {
-            loadDanmakuCandidateChain(collectResolvedDanmakuUrls(), 0, false);
-            return;
-        }
-        if (config.serverUrls.isEmpty()) {
-            if (danmuSegmentCache != null) {
-                closeSegmentedDanmuSession();
-            }
-            return;
-        }
-        if (shouldStartSegmentedSessionOnConfigUpdate(
-                config.enabled,
-                config.serverUrls,
-                danmuSegmentCache != null || danmuMatchToken != null,
-                danmakuLoaded,
-                prevSig,
-                nextSig)) {
-            startSegmentedDanmuSession(config, false);
-        }
-    }
-
-    private String danmuSeriesKey() {
-        return VideoSkipStore.recordKey(site == null ? "" : site.key,
-                VideoSkipStore.videoKeyFrom(video, null));
+        danmuController.onDanmuConfigUpdated(config);
     }
 
     private DanmuSettingsPanel.DanmuConfig playbackDanmuConfig() {
-        return DanmuSettingsPanel.loadConfig(a, a.isTvDevice(), danmuSeriesKey());
+        return danmuController.playbackDanmuConfig();
     }
 
     void openDanmuSettingsPanel() {
-        if (activeDialog != null) {
-            activeDialog.dismiss();
-            activeDialog = null;
-        }
-        if (skipCountdownPill != null) {
-            skipCountdownPill.dismissSilently();
-        }
-        lastObservedDanmuServerSignature =
-                danmuServerSignature(playbackDanmuConfig());
-        dialogOpen = true;
-        hideButtonTooltip(true);
-        if (a.hideControls != null) a.ui.removeCallbacks(a.hideControls);
-        activeDialog =
-                DanmuSettingsPanel.showAppDialog(
-                        a,
-                        a.isTvDevice(),
-                        danmuSeriesKey(),
-                        this::onDanmuConfigUpdated,
-                        dialog -> {
-                            if (activeDialog != dialog) return;
-                            activeDialog = null;
-                            dialogOpen = false;
-                            if (a.isFinishing()
-                                    || (android.os.Build.VERSION.SDK_INT >= 17
-                                            && a.isDestroyed())) {
-                                return;
-                            }
-                            a.scheduleHide();
-                            if (a.isTvDevice() && a.controlsVisible) {
-                                restoreToolbarFocusAfterSubmenu();
-                            }
-                            if (a.ui != null) {
-                                a.ui.post(
-                                        () -> {
-                                            if (a.playbackControls == this && !dialogOpen) {
-                                                refreshTooltipForCurrentFocus();
-                                            }
-                                        });
-                            }
-                        });
+        danmuController.openDanmuSettingsPanel();
     }
 
     private void refreshDanmuBadgeIcon() {
-        Button dmBtn = buttons.get(TvPlayerToolbarOrder.KEY_DANMAKU);
-        if (dmBtn != null) dmBtn.invalidate();
+        danmuController.refreshDanmuBadgeIcon();
     }
 
     void openManualDanmuSearchDialog(final Runnable onCancelBack) {
-        DanmuSettingsPanel.DanmuConfig cfg = playbackDanmuConfig();
-        DandanplayProvider provider = cfg.createProvider();
-        String rawTitle = video != null && video.title != null ? video.title.trim() : "";
-        Cms.Episode ep = a.activeEpisode != null ? a.activeEpisode : resolved;
-        String epName = ep != null && ep.name != null ? ep.name.trim() : "";
-        List<Cms.Episode> eps =
-                a.activeLine != null && a.activeLine.episodes != null
-                        ? a.activeLine.episodes
-                        : Collections.<Cms.Episode>emptyList();
-        int rawIdx = episodeIndex();
-        int epNum =
-                (rawIdx >= 0 && rawIdx < eps.size())
-                        ? TvSeriesScraper.resolveDanmuEpisodeNumber(rawTitle, eps, rawIdx, null)
-                        : DandanplayProvider.extractEpisodeNum(epName);
-        if (activeDialog != null && activeDialog.isShowing()) {
-            try {
-                activeDialog.dismiss();
-            } catch (Exception ignored) {
-            }
-        }
-        final boolean[] selectedRef = {false};
-        Dialog dlg =
-                TvDanmuSearchDialog.show(
-                        a,
-                        provider,
-                        rawTitle,
-                        epName,
-                        epNum,
-                        cand -> {
-                            selectedRef[0] = true;
-                            dialogOpen = false;
-                            activeDialog = null;
-                            bindManualDanmuCandidate(cand);
-                        });
-        if (dlg == null) return;
-        activeDialog = dlg;
-        dialogOpen = true;
-        dlg.setOnDismissListener(
-                d -> {
-                    if (activeDialog == dlg) {
-                        activeDialog = null;
-                        dialogOpen = false;
-                        TvQrInputHelper.dismissActive();
-                        if (!a.isFinishing()
-                                && (android.os.Build.VERSION.SDK_INT < 17 || !a.isDestroyed())) {
-                            a.scheduleHide();
-                            if (a.isTvDevice() && a.controlsVisible) {
-                                restoreToolbarFocusAfterSubmenu();
-                            }
-                            if (!selectedRef[0] && onCancelBack != null) {
-                                onCancelBack.run();
-                            }
-                        }
-                    }
-                });
+        danmuController.openManualDanmuSearchDialog(onCancelBack);
     }
 
     void bindManualDanmuCandidate(DanmuProvider.Candidate cand) {
-        if (cand == null || cand.boundEpisodeId == null || cand.boundEpisodeId.isEmpty()) return;
-        String siteKey = site != null && site.key != null ? site.key : "";
-        String videoId = video != null && video.id != null ? video.id : "";
-        String rawTitle = video != null && video.title != null ? video.title.trim() : "";
-        SeriesScrapeStore.OverrideRecord existing =
-                SeriesScrapeStore.load(a, siteKey, videoId, rawTitle);
-        SeriesScrapeStore.OverrideRecord rec =
-                existing != null ? existing : new SeriesScrapeStore.OverrideRecord();
-        if (!cand.animeId.isEmpty()) rec.danmuAnimeId = cand.animeId;
-        if (!cand.sourceOrigin.isEmpty()) rec.danmuOrigin = cand.sourceOrigin;
-        if (!cand.animeTitle.isEmpty()) rec.danmuTitleOverride = cand.animeTitle;
-        int rawIdx = episodeIndex();
-        if (rawIdx >= 0) {
-            rec.danmuEpisodeIdOverrides.put(rawIdx, cand.boundEpisodeId);
-        }
-        SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, rec);
-
-        DanmuSettingsPanel.DanmuConfig refreshed = playbackDanmuConfig();
-        if (!refreshed.enabled) {
-            DanmuSettingsPanel.setEnabled(a, danmuSeriesKey(), true);
-            refreshed = playbackDanmuConfig();
-        }
-        danmaku.applyConfig(refreshed);
-        startSegmentedDanmuSession(refreshed, true);
-        syncModernActionVisibility();
-        if (!modernTv && a.playerChrome != null) a.playerChrome.scheduleLayout();
-        updateLabels();
-        a.toast(
-                "已绑定弹幕："
-                        + (cand.animeTitle.isEmpty() ? "所选剧目" : cand.animeTitle)
-                        + (cand.episodeTitle.isEmpty() ? "" : " · " + cand.episodeTitle));
+        danmuController.bindManualDanmuCandidate(cand);
     }
 
     void danmaku() {
-        danmaku(null);
+        danmuController.danmaku();
     }
 
     void danmaku(Runnable onCancelBack) {
-        danmuStatus.episodeLabel = currentEpisodeDisplayLabel();
-        String statusHeadline = danmuStatus.statusHeadline();
-        DanmuSettingsPanel.DanmuConfig dmCur = playbackDanmuConfig();
-        boolean autoLoad = a.prefs.getBoolean(Prefs.DANMAKU_DEFAULT, true);
-        boolean currentlyShown = dmCur.enabled;
-
-        List<PlayerBubble.Row> rows = new ArrayList<>();
-        rows.add(
-                PlayerBubble.Row.item(0, currentlyShown ? "关闭弹幕…" : "开启弹幕…", currentlyShown));
-        rows.add(PlayerBubble.Row.item(1, "重试本集（本集）", false));
-        rows.add(PlayerBubble.Row.item(2, "🔍 手动搜索弹幕（适合网盘加长文件名）", false));
-        rows.add(PlayerBubble.Row.item(3, "校正集数 / 更换匹配（本剧）", false));
-        rows.add(PlayerBubble.Row.item(4, "导入本地弹幕文件（本集）", false));
-        rows.add(
-                PlayerBubble.Row.item(
-                        5, "自动加载片源弹幕：" + (autoLoad ? "开启" : "关闭") + "（以后播放沿用）", autoLoad));
-        rows.add(
-                PlayerBubble.Row.item(
-                        6,
-                        "弹幕偏好（" + DanmuSettingsPanel.formatCompactStatus(dmCur) + " · 以后播放沿用）",
-                        false));
-
-        String rec = danmuStatus.recommendedInitialFocusAction();
-        int initialFocus = "retry".equals(rec) ? 1 : ("correct".equals(rec) ? 2 : 0);
-
-        showStructuredBubble(
-                "弹幕",
-                statusHeadline,
-                rows,
-                initialFocus,
-                i -> {
-                    if (i == 0) {
-                        String series = danmuSeriesKey();
-                        String[] scopes = series.isEmpty() ? new String[] {"全局"} : new String[] {"本剧集", "全局"};
-                        choose(currentlyShown ? "关闭弹幕" : "开启弹幕", scopes, 0, index -> {
-                            DanmuSettingsPanel.setEnabled(a, index == 0 ? series : "", !currentlyShown);
-                            onDanmuConfigUpdated(playbackDanmuConfig());
-                            refreshDanmuBadgeIcon();
-                        }, () -> danmaku(onCancelBack));
-                        return;
-                    }
-                    if (i == 1) {
-                        retryCurrentEpisodeDanmu(true);
-                        return;
-                    }
-                    if (i == 2) {
-                        openManualDanmuSearchDialog(() -> danmaku(onCancelBack));
-                        return;
-                    }
-                    if (i == 3) {
-                        TvSeriesScrapeDialog.show(
-                                a,
-                                site,
-                                video,
-                                a.activeLine,
-                                () -> {
-                                    DanmuSettingsPanel.DanmuConfig refreshed =
-                                            playbackDanmuConfig();
-                                    if (refreshed.enabled && !refreshed.serverUrls.isEmpty()) {
-                                        startSegmentedDanmuSession(refreshed, true);
-                                    }
-                                    updateLabels();
-                                });
-                        return;
-                    }
-                    if (i == 4) {
-                        a.pickDanmaku();
-                        return;
-                    }
-                    if (i == 5) {
-                        boolean nextAuto = !autoLoad;
-                        a.prefs.edit().putBoolean(Prefs.DANMAKU_DEFAULT, nextAuto).apply();
-                        a.toast(nextAuto ? "以后播放将自动加载片源弹幕" : "已关闭以后播放自动加载片源弹幕");
-                        return;
-                    }
-                    if (i == 6) {
-                        openDanmuSettingsPanel();
-                    }
-                },
-                "",
-                true,
-                onCancelBack);
+        danmuController.danmaku(onCancelBack);
     }
+
 
     void soundEffect() {
         soundEffect(null);
@@ -4221,290 +3627,21 @@ final class PlaybackControls {
     }
 
     void tracksCombinedMenu() {
-        tracksCombinedMenu(0, null);
+        trackController.tracksCombinedMenu();
     }
 
     void tracksCombinedMenu(int initialFocusIndex, Runnable onCancelBack) {
-        List<String> rawSubs =
-                (a.player != null && a.prepared)
-                        ? a.player.trackLabels(3)
-                        : Collections.emptyList();
-        List<String> rawAudios =
-                (a.player != null && a.prepared)
-                        ? a.player.trackLabels(1)
-                        : Collections.emptyList();
-
-        List<PlayerBubble.Row> rows = new ArrayList<>();
-        final List<String> subCleanLabels = new ArrayList<>();
-        int nextIdx = 0;
-
-        // Section 1: Subtitles
-        rows.add(PlayerBubble.Row.header("字幕（本剧记忆）"));
-        boolean anySubChecked = false;
-        for (String raw : rawSubs) {
-            if (raw != null && raw.startsWith("✓")) {
-                anySubChecked = true;
-                break;
-            }
-        }
-        final int subOffIdx = nextIdx++;
-        rows.add(PlayerBubble.Row.item(subOffIdx, "关闭字幕", !anySubChecked));
-        final int subTrackStart = nextIdx;
-        int activeSubIdx = subOffIdx;
-        for (int k = 0; k < rawSubs.size(); k++) {
-            String raw = rawSubs.get(k);
-            boolean checked = raw != null && raw.startsWith("✓");
-            String clean = raw == null ? "" : raw.replaceFirst("^✓\\s*", "");
-            subCleanLabels.add(clean);
-            if (checked) activeSubIdx = nextIdx;
-            rows.add(PlayerBubble.Row.item(nextIdx++, clean, checked));
-        }
-        final int subTrackEnd = nextIdx;
-        final int subAdjustIdx = nextIdx++;
-        rows.add(PlayerBubble.Row.item(subAdjustIdx, "字幕大小与位置（播放中预览 · 以后播放沿用）", false));
-        final int subStyleIdx = nextIdx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        subStyleIdx, "字幕样式 · " + subtitleStyleLabel() + "（以后播放沿用）", false));
-        final int subImportIdx = nextIdx++;
-        rows.add(PlayerBubble.Row.item(subImportIdx, "导入字幕文件…（本集）", false));
-
-        // Section 2: Audio tracks
-        rows.add(PlayerBubble.Row.header("音轨（本剧记忆）"));
-        final List<String> audioCleanLabels = new ArrayList<>();
-        final int audioAutoIdx;
-        final int audioTrackStart;
-        final int audioTrackEnd;
-        final boolean singleAudioOnly = rawAudios.size() == 1;
-        if (rawAudios.isEmpty()) {
-            audioAutoIdx = -1;
-            audioTrackStart = nextIdx;
-            audioTrackEnd = nextIdx;
-            rows.add(
-                    PlayerBubble.Row.item(
-                            nextIdx++,
-                            (a.player != null && a.prepared) ? "当前音轨 · 默认音轨" : "等待视频就绪后读取音轨",
-                            true));
-        } else if (singleAudioOnly) {
-            audioAutoIdx = -1;
-            String clean =
-                    rawAudios.get(0) == null ? "默认音轨" : rawAudios.get(0).replaceFirst("^✓\\s*", "");
-            audioCleanLabels.add(clean);
-            audioTrackStart = nextIdx;
-            rows.add(PlayerBubble.Row.item(nextIdx++, "当前音轨 · " + clean, true));
-            audioTrackEnd = nextIdx;
-        } else {
-            boolean anyAudioChecked = false;
-            for (String raw : rawAudios) {
-                if (raw != null && raw.startsWith("✓")) {
-                    anyAudioChecked = true;
-                    break;
-                }
-            }
-            audioAutoIdx = nextIdx++;
-            rows.add(PlayerBubble.Row.item(audioAutoIdx, "自动选择默认音轨", !anyAudioChecked));
-            audioTrackStart = nextIdx;
-            for (int k = 0; k < rawAudios.size(); k++) {
-                String raw = rawAudios.get(k);
-                boolean checked = raw != null && raw.startsWith("✓");
-                String clean = raw == null ? "" : raw.replaceFirst("^✓\\s*", "");
-                audioCleanLabels.add(clean);
-                rows.add(PlayerBubble.Row.item(nextIdx++, clean, checked));
-            }
-            audioTrackEnd = nextIdx;
-        }
-        int audioPref = a.prefs.getInt(Prefs.AUDIO_TRACK_PREFERENCE, 0);
-        String audioPrefText =
-                audioPref == SubtitlePreferenceStore.AUDIO_PREF_CHINESE
-                        ? "优先中文 / 国语"
-                        : audioPref == SubtitlePreferenceStore.AUDIO_PREF_ORIGINAL
-                                ? "优先原声 / 默认"
-                                : "智能默认";
-        final int audioPrefIdx = nextIdx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        audioPrefIdx, "自动选轨策略 · " + audioPrefText + "（以后播放沿用）", false));
-
-        int focusTarget = initialFocusIndex > 0 ? initialFocusIndex : activeSubIdx;
-        showStructuredBubble(
-                "字幕 / 音轨",
-                a.player instanceof MpvPlayer && !((MpvPlayer) a.player).hasTrackSnapshot()
-                        ? "正在读取轨道，稍后可重新打开"
-                        : "",
-                rows,
-                focusTarget,
-                i -> {
-                    if (i == subOffIdx) {
-                        selectAndRememberSubtitle(-2, null);
-                    } else if (i >= subTrackStart && i < subTrackEnd) {
-                        int k = i - subTrackStart;
-                        selectAndRememberSubtitle(k, subCleanLabels.get(k));
-                    } else if (i == subAdjustIdx) {
-                        showSubtitleAdjuster(a, subtitle, this::applySubtitleStyle);
-                    } else if (i == subStyleIdx) {
-                        int cur = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0));
-                        choose(
-                                "字幕样式（以后播放沿用）",
-                                SubtitleOverlayView.STYLE_LABELS,
-                                cur,
-                                sIdx -> {
-                                    a.prefs.edit().putInt(Prefs.SUBTITLE_STYLE, sIdx).apply();
-                                    applySubtitleStyle();
-                                },
-                                () -> tracksCombinedMenu(subStyleIdx, onCancelBack));
-                    } else if (i == subImportIdx) {
-                        a.pickSubtitle();
-                    } else if (audioAutoIdx >= 0 && i == audioAutoIdx) {
-                        selectAndRememberAudio(-1, null);
-                    } else if (i >= audioTrackStart && i < audioTrackEnd) {
-                        if (!singleAudioOnly) {
-                            int k = i - audioTrackStart;
-                            selectAndRememberAudio(k, audioCleanLabels.get(k));
-                        }
-                    } else if (i == audioPrefIdx) {
-                        int nextPref = (audioPref + 1) % 3;
-                        a.prefs.edit().putInt(Prefs.AUDIO_TRACK_PREFERENCE, nextPref).apply();
-                        String nextName =
-                                nextPref == SubtitlePreferenceStore.AUDIO_PREF_CHINESE
-                                        ? "优先中文 / 国语"
-                                        : nextPref == SubtitlePreferenceStore.AUDIO_PREF_ORIGINAL
-                                                ? "优先原声 / 默认"
-                                                : "智能默认";
-                        a.toast("自动选轨策略已切换为：" + nextName + "（以后播放沿用）");
-                        audioPrefAppliedForEpisode = false;
-                        applyPreferredAudioIfNeeded();
-                    }
-                },
-                "",
-                true,
-                onCancelBack);
+        trackController.tracksCombinedMenu(initialFocusIndex, onCancelBack);
     }
 
     void subtitleQuickMenu() {
-        List<String> rawTracks =
-                (a.player != null && a.prepared)
-                        ? a.player.trackLabels(3)
-                        : Collections.emptyList();
-        List<String> labels = new ArrayList<>();
-        labels.add("关闭字幕");
-        int selectedIdx = 0;
-        for (int k = 0; k < rawTracks.size(); k++) {
-            String raw = rawTracks.get(k);
-            if (raw != null && raw.startsWith("✓")) {
-                selectedIdx = 1 + k;
-                raw = raw.replaceFirst("^✓\\s*", "");
-            }
-            labels.add(raw);
-        }
-        final int trackEnd = labels.size();
-        labels.add("字幕大小与位置（播放中预览 · 以后播放沿用）");
-        labels.add("字幕颜色与样式 · " + subtitleStyleLabel() + "（以后播放沿用）");
-        labels.add("导入字幕文件…（本集）");
-        choose(
-                "字幕（本剧记忆）",
-                labels.toArray(new String[0]),
-                selectedIdx,
-                i -> {
-                    if (i == 0) {
-                        selectAndRememberSubtitle(-2, null);
-                    } else if (i < trackEnd) {
-                        selectAndRememberSubtitle(i - 1, labels.get(i));
-                    } else if (i == trackEnd) {
-                        showSubtitleAdjuster(a, subtitle, this::applySubtitleStyle);
-                    } else if (i == trackEnd + 1) {
-                        int cur = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0));
-                        choose(
-                                "字幕颜色与样式（以后播放沿用）",
-                                SubtitleOverlayView.STYLE_LABELS,
-                                cur,
-                                sIdx -> {
-                                    a.prefs.edit().putInt(Prefs.SUBTITLE_STYLE, sIdx).apply();
-                                    applySubtitleStyle();
-                                },
-                                this::subtitleQuickMenu);
-                    } else {
-                        a.pickSubtitle();
-                    }
-                });
+        trackController.subtitleQuickMenu();
     }
 
     void tracks(int type) {
-        if (type == 3) {
-            subtitleQuickMenu();
-            return;
-        }
-        if (a.player == null || !a.prepared) {
-            message("请等待视频开始播放。");
-            return;
-        }
-        List<String> tracks = a.player.trackLabels(type);
-        List<String> labels = new ArrayList<>();
-        int selectedIdx = 0;
-        final boolean singleAudioOnly = type == 1 && tracks.size() == 1;
-        if (singleAudioOnly) {
-            String clean =
-                    tracks.get(0) == null ? "默认音轨" : tracks.get(0).replaceFirst("^✓\\s*", "");
-            labels.add("当前音轨 · " + clean);
-            selectedIdx = 0;
-        } else {
-            labels.add("自动选择默认音轨");
-            for (int k = 0; k < tracks.size(); k++) {
-                String raw = tracks.get(k);
-                if (raw != null && raw.startsWith("✓")) {
-                    selectedIdx = 1 + k;
-                    raw = raw.replaceFirst("^✓\\s*", "");
-                }
-                labels.add(raw);
-            }
-        }
-        final int trackOptionCount = labels.size();
-        int audioPref = a.prefs.getInt(Prefs.AUDIO_TRACK_PREFERENCE, 0);
-        String audioPrefText =
-                audioPref == SubtitlePreferenceStore.AUDIO_PREF_CHINESE
-                        ? "优先中文 / 国语"
-                        : audioPref == SubtitlePreferenceStore.AUDIO_PREF_ORIGINAL
-                                ? "优先原声 / 默认"
-                                : "智能默认";
-        labels.add("自动选轨策略：" + audioPrefText + "（以后播放沿用）");
-        boolean swAudio = a.prefs.getBoolean(Prefs.SOFTWARE_AUDIO, false);
-        labels.add("兼容音频解码：" + (swAudio ? "已开启" : "关闭") + "（以后播放沿用）");
-        labels.add("音效模式 · 设置（以后播放沿用）");
-        choose(
-                "音轨（本剧记忆）",
-                labels.toArray(new String[0]),
-                selectedIdx,
-                i -> {
-                    if (i < trackOptionCount) {
-                        if (singleAudioOnly) return;
-                        if (type == 1) {
-                            if (i == 0) {
-                                selectAndRememberAudio(-1, null);
-                            } else {
-                                selectAndRememberAudio(i - 1, labels.get(i));
-                            }
-                        } else if (a.player != null) {
-                            a.player.selectTrack(type, i == 0 ? -1 : i - 1);
-                        }
-                    } else if (i == trackOptionCount) {
-                        int nextPref = (audioPref + 1) % 3;
-                        a.prefs.edit().putInt(Prefs.AUDIO_TRACK_PREFERENCE, nextPref).apply();
-                        String nextName =
-                                nextPref == SubtitlePreferenceStore.AUDIO_PREF_CHINESE
-                                        ? "优先中文 / 国语"
-                                        : nextPref == SubtitlePreferenceStore.AUDIO_PREF_ORIGINAL
-                                                ? "优先原声 / 默认"
-                                                : "智能默认";
-                        a.toast("自动选轨策略已切换为：" + nextName);
-                        audioPrefAppliedForEpisode = false;
-                        applyPreferredAudioIfNeeded();
-                    } else if (i == trackOptionCount + 1) {
-                        a.prefs.edit().putBoolean(Prefs.SOFTWARE_AUDIO, !swAudio).apply();
-                        reload(true);
-                    } else {
-                        soundEffect(() -> tracks(type));
-                    }
-                });
+        trackController.tracks(type);
     }
+
 
     static int getVideoIntro(MainActivity a, Cms.Site site, Cms.Video video) {
         return PlaybackDialogs.getVideoIntro(a, site, video);
@@ -5310,424 +4447,50 @@ final class PlaybackControls {
     }
 
     void applyExternalDanmaku(String rawUrl) {
-        applyExternalDanmaku(rawUrl, danmuOwner);
+        danmuController.applyExternalDanmaku(rawUrl);
     }
 
     void applyExternalDanmaku(String rawUrl, DanmuOwnership.RequestContext pushOwner) {
-        if (rawUrl == null || rawUrl.trim().isEmpty()) return;
-        if (pushOwner == null
-                || !pushOwner.matches(danmuOwner)
-                || !isDanmuOwnerStillActive(danmuOwner)) {
-            return;
-        }
-        String candidate = rawUrl.trim();
-        if (candidate.startsWith("[") || candidate.startsWith("{")) {
-            try {
-                org.json.JSONObject wrapper = new org.json.JSONObject().put("danmaku", candidate);
-                String extracted = MediaOptions.extractDanmakuUrl(wrapper);
-                if (!extracted.isEmpty()) candidate = extracted;
-            } catch (Exception ignored) {
-            }
-        }
-        String rewritten = LocalProxy.rewrite(candidate);
-        if (rewritten == null || rewritten.isEmpty()) return;
-        String previous = resolved.media.optString("danmaku");
-        try {
-            resolved.media.put("danmaku", rewritten);
-            resolved.media.put("_danmakuSource", "plugin");
-        } catch (Exception ignored) {
-        }
-        if (playbackDanmuConfig().enabled && a.prefs.getBoolean(Prefs.DANMAKU_DEFAULT, true)
-                && (!danmakuLoaded || !rewritten.equals(previous))) {
-            final int loadSer = ++danmuLoadSerial;
-            final DanmuOwnership.RequestContext ownerSnap = danmuOwner;
-            closeSegmentedDanmuSession();
-            danmuStatus.markLoading(DanmuOwnership.SourceKind.PLUGIN_PUSH);
-            danmaku.enabled(true);
-            danmaku.load(
-                    rewritten,
-                    DanmakuView.sanitizeDanmakuHeaders(rewritten, resolved.url, resolved.headers),
-                    new DanmakuView.Listener() {
-                        public void loaded(int count) {
-                            if (loadSer != danmuLoadSerial || !isDanmuOwnerStillActive(ownerSnap)) {
-                                return;
-                            }
-                            danmakuLoaded = count > 0;
-                            if (count > 0) {
-                                DanmuOwnership.GLOBAL.markConfirmedDanmuMounted(ownerSnap);
-                                danmuStatus.markLoaded(
-                                        DanmuOwnership.SourceKind.PLUGIN_PUSH, count, "", "");
-                                a.toast("已加载 " + count + " 条弹幕");
-                            } else {
-                                danmuStatus.markNoComments(
-                                        DanmuOwnership.SourceKind.PLUGIN_PUSH, "", "");
-                            }
-                        }
-
-                        public void error(String message) {
-                            if (loadSer != danmuLoadSerial || !isDanmuOwnerStillActive(ownerSnap)) {
-                                return;
-                            }
-                            danmakuLoaded = false;
-                            danmuStatus.markFailure(
-                                    DanmuOwnership.SourceKind.PLUGIN_PUSH,
-                                    new DanmuProvider.FailureInfo(
-                                            DanmuProvider.FailureKind.NETWORK_ERROR,
-                                            0,
-                                            0L,
-                                            message));
-                            if (!a.isLive() && !a.isCast()) {
-                                DanmuSettingsPanel.DanmuConfig dmCfg =
-                                        playbackDanmuConfig();
-                                if (dmCfg.enabled && !dmCfg.serverUrls.isEmpty()) {
-                                    startSegmentedDanmuSession(dmCfg, false);
-                                }
-                            }
-                        }
-                    });
-        }
+        danmuController.applyExternalDanmaku(rawUrl, pushOwner);
     }
 
     private List<String> collectResolvedDanmakuUrls() {
-        LinkedHashSet<String> out = new LinkedHashSet<>();
-        if (resolved != null && resolved.media != null) {
-            org.json.JSONArray list = resolved.media.optJSONArray("danmakuList");
-            if (list != null) {
-                for (int i = 0; i < list.length(); i++) {
-                    String u = list.optString(i, "").trim();
-                    if (!u.isEmpty()) out.add(u);
-                }
-            }
-            String primary = resolved.media.optString("danmaku", "").trim();
-            if (!primary.isEmpty()) out.add(primary);
-        }
-        return new ArrayList<>(out);
-    }
-
-    private DanmuOwnership.SourceKind resolvedDanmakuSourceKind() {
-        if (resolved != null
-                && resolved.media != null
-                && "plugin".equals(resolved.media.optString("_danmakuSource", ""))) {
-            return DanmuOwnership.SourceKind.PLUGIN_PUSH;
-        }
-        return DanmuOwnership.SourceKind.SOURCE_BUNDLED;
+        return danmuController.collectResolvedDanmakuUrls();
     }
 
     private void loadDanmakuCandidateChain(
             final List<String> candidates, final int index, final boolean showUserError) {
-        final int loadSer = ++danmuLoadSerial;
-        loadDanmakuCandidateChain(
-                candidates,
-                index,
-                showUserError,
-                resolvedDanmakuSourceKind(),
-                loadSer,
-                danmuOwner,
-                null);
-    }
-
-    private void loadDanmakuCandidateChain(
-            final List<String> candidates,
-            final int index,
-            final boolean showUserError,
-            final DanmuOwnership.SourceKind sourceKind,
-            final int loadSer,
-            final DanmuOwnership.RequestContext ownerSnap,
-            final String lastErrorMsg) {
-        if (loadSer != danmuLoadSerial || !isDanmuOwnerStillActive(ownerSnap)) {
-            return;
-        }
-        if (candidates == null || index >= candidates.size()) {
-            danmakuLoaded = false;
-            if (!a.isLive() && !a.isCast()) {
-                DanmuSettingsPanel.DanmuConfig dmCfg =
-                        playbackDanmuConfig();
-                danmaku.applyConfig(dmCfg);
-                if (dmCfg.enabled && !dmCfg.serverUrls.isEmpty()) {
-                    startSegmentedDanmuSession(dmCfg, showUserError);
-                    return;
-                }
-            }
-            if (lastErrorMsg != null && !lastErrorMsg.isEmpty()) {
-                danmuStatus.markFailure(
-                        sourceKind,
-                        new DanmuProvider.FailureInfo(
-                                DanmuProvider.FailureKind.NETWORK_ERROR, 0, 0L, lastErrorMsg));
-            } else {
-                danmuStatus.markNoMatch();
-            }
-            if (showUserError) {
-                message("当前片源暂未返回可用弹幕，可在「弹幕偏好」配置自定义弹幕服务或导入本地 XML / JSON 文件。");
-            }
-            return;
-        }
-        if (index == 0) {
-            danmuStatus.markLoading(sourceKind);
-        }
-        String dmUrl = candidates.get(index);
-        danmaku.enabled(true);
-        danmaku.load(
-                dmUrl,
-                DanmakuView.sanitizeDanmakuHeaders(dmUrl, resolved.url, resolved.headers),
-                new DanmakuView.Listener() {
-                    public void loaded(int count) {
-                        if (loadSer != danmuLoadSerial || !isDanmuOwnerStillActive(ownerSnap)) {
-                            return;
-                        }
-                        if (count > 0) {
-                            danmakuLoaded = true;
-                            DanmuOwnership.GLOBAL.markConfirmedDanmuMounted(ownerSnap);
-                            danmuStatus.markLoaded(sourceKind, count, "", "");
-                            refreshDanmuBadgeIcon();
-                            AppLog.i(
-                                    "PlaybackControls",
-                                    DanmuProvider.FailureInfo.sanitizedDiagnostic(
-                                            "direct_load", 200, ownerSnap.anonId(), count));
-                            a.toast("已加载 " + count + " 条弹幕");
-                        } else {
-                            loadDanmakuCandidateChain(
-                                    candidates,
-                                    index + 1,
-                                    showUserError,
-                                    sourceKind,
-                                    loadSer,
-                                    ownerSnap,
-                                    lastErrorMsg);
-                        }
-                    }
-
-                    public void error(String message) {
-                        if (loadSer != danmuLoadSerial || !isDanmuOwnerStillActive(ownerSnap)) {
-                            return;
-                        }
-                        loadDanmakuCandidateChain(
-                                candidates,
-                                index + 1,
-                                showUserError,
-                                sourceKind,
-                                loadSer,
-                                ownerSnap,
-                                message);
-                    }
-                });
+        danmuController.loadDanmakuCandidateChain(candidates, index, showUserError);
     }
 
     void retryCurrentEpisodeDanmu(boolean showFeedback) {
-        danmuStatus.reset(currentEpisodeDisplayLabel());
-        List<String> dmCandidates = collectResolvedDanmakuUrls();
-        if (dmCandidates.isEmpty()) {
-            String recentDm = CspEngine.consumeRecentPluginDanmaku(danmuOwner, 120000L);
-            if (!recentDm.isEmpty()) {
-                String rewritten = LocalProxy.rewrite(recentDm);
-                try {
-                    resolved.media.put("danmaku", rewritten);
-                    resolved.media.put("_danmakuSource", "plugin");
-                } catch (Exception ignored) {
-                }
-                if (rewritten != null && !rewritten.isEmpty()) {
-                    dmCandidates = Collections.singletonList(rewritten);
-                }
-            }
-        }
-        if (!dmCandidates.isEmpty()) {
-            closeSegmentedDanmuSession();
-            loadDanmakuCandidateChain(dmCandidates, 0, showFeedback);
-            return;
-        }
-        DanmuSettingsPanel.DanmuConfig cur = playbackDanmuConfig();
-        DanmuSettingsPanel.DanmuConfig.Builder b = cur.toBuilder();
-        b.enabled = true;
-        DanmuSettingsPanel.DanmuConfig enabledCfg = b.build();
-        // A one-off retry must not change another series' preference.
-        if (!enabledCfg.serverUrls.isEmpty()) {
-            startSegmentedDanmuSession(enabledCfg, showFeedback);
-        } else {
-            danmuStatus.markNoMatch();
-            if (showFeedback) {
-                openDanmuSettingsPanel();
-                a.toast("请先填写自定义弹幕服务地址，或导入本地 XML / JSON");
-            }
-        }
-    }
-
-    private SubtitlePreferenceStore.Selection readSeriesSubtitlePreference() {
-        if (site == null || "live".equals(site.key)) return null;
-        String videoKey = VideoSkipStore.videoKeyFrom(video, a.activeEpisode);
-        if (videoKey.isEmpty()) return null;
-        if (a.privateMode) {
-            return SubtitlePreferenceStore.getPrivate(site.key, videoKey);
-        }
-        if (a.prefs == null) return null;
-        return SubtitlePreferenceStore.read(
-                a.prefs.getString(Prefs.VIDEO_SUBTITLE_RECORDS, "[]"), site.key, videoKey);
-    }
-
-    private void saveSeriesSubtitlePreference(int trackIndex, String rawLabel) {
-        if (site == null || "live".equals(site.key)) return;
-        String videoKey = VideoSkipStore.videoKeyFrom(video, a.activeEpisode);
-        if (videoKey.isEmpty()) return;
-        SubtitlePreferenceStore.Selection sel =
-                trackIndex == -2
-                        ? new SubtitlePreferenceStore.Selection(true, -2, "")
-                        : new SubtitlePreferenceStore.Selection(false, trackIndex, rawLabel);
-        if (a.privateMode) {
-            SubtitlePreferenceStore.setPrivate(site.key, videoKey, sel);
-            return;
-        }
-        if (a.prefs == null) return;
-        String updated =
-                SubtitlePreferenceStore.write(
-                        a.prefs.getString(Prefs.VIDEO_SUBTITLE_RECORDS, "[]"),
-                        site.key,
-                        videoKey,
-                        sel);
-        a.prefs.edit().putString(Prefs.VIDEO_SUBTITLE_RECORDS, updated).apply();
+        danmuController.retryCurrentEpisodeDanmu(showFeedback);
     }
 
     void selectAndRememberSubtitle(int trackIndex, String rawLabel) {
-        subtitlePrefAppliedForEpisode = true;
-        if (a.player != null && a.prepared) {
-            a.player.selectTrack(3, trackIndex);
-        }
-        saveSeriesSubtitlePreference(trackIndex, rawLabel);
-    }
-
-    private SubtitlePreferenceStore.Selection readSeriesAudioPreference() {
-        if (site == null || "live".equals(site.key)) return null;
-        String videoKey = VideoSkipStore.videoKeyFrom(video, a.activeEpisode);
-        if (videoKey.isEmpty()) return null;
-        if (a.privateMode) {
-            return SubtitlePreferenceStore.getPrivateAudio(site.key, videoKey);
-        }
-        if (a.prefs == null) return null;
-        return SubtitlePreferenceStore.read(
-                a.prefs.getString(Prefs.VIDEO_AUDIO_RECORDS, "[]"), site.key, videoKey);
-    }
-
-    private void saveSeriesAudioPreference(int trackIndex, String rawLabel) {
-        if (site == null || "live".equals(site.key)) return;
-        String videoKey = VideoSkipStore.videoKeyFrom(video, a.activeEpisode);
-        if (videoKey.isEmpty()) return;
-        if (trackIndex < 0) {
-            if (a.privateMode) {
-                SubtitlePreferenceStore.removePrivateAudio(site.key, videoKey);
-            } else if (a.prefs != null) {
-                String updated =
-                        SubtitlePreferenceStore.remove(
-                                a.prefs.getString(Prefs.VIDEO_AUDIO_RECORDS, "[]"),
-                                site.key,
-                                videoKey);
-                a.prefs.edit().putString(Prefs.VIDEO_AUDIO_RECORDS, updated).apply();
-            }
-            return;
-        }
-        SubtitlePreferenceStore.Selection sel =
-                new SubtitlePreferenceStore.Selection(false, trackIndex, rawLabel);
-        if (a.privateMode) {
-            SubtitlePreferenceStore.setPrivateAudio(site.key, videoKey, sel);
-            return;
-        }
-        if (a.prefs == null) return;
-        String updated =
-                SubtitlePreferenceStore.write(
-                        a.prefs.getString(Prefs.VIDEO_AUDIO_RECORDS, "[]"),
-                        site.key,
-                        videoKey,
-                        sel);
-        a.prefs.edit().putString(Prefs.VIDEO_AUDIO_RECORDS, updated).apply();
+        trackController.selectAndRememberSubtitle(trackIndex, rawLabel);
     }
 
     void selectAndRememberAudio(int trackIndex, String rawLabel) {
-        audioPrefAppliedForEpisode = true;
-        saveSeriesAudioPreference(trackIndex, rawLabel);
-        if (a.player != null && a.prepared) {
-            a.player.selectTrack(1, trackIndex);
-            if (trackIndex < 0) {
-                audioPrefAppliedForEpisode = false;
-                applyPreferredAudioIfNeeded();
-            }
-        }
+        trackController.selectAndRememberAudio(trackIndex, rawLabel);
     }
 
     void onPlayerTextTracksChanged() {
-        applyRememberedSubtitleIfNeeded();
+        trackController.onPlayerTextTracksChanged();
     }
 
     void onPlayerAudioTracksChanged() {
-        applyPreferredAudioIfNeeded();
+        trackController.onPlayerAudioTracksChanged();
     }
 
     private void applyRememberedSubtitleIfNeeded() {
-        if (subtitlePrefAppliedForEpisode
-                || a.player == null
-                || !a.prepared
-                || site == null
-                || "live".equals(site.key)) return;
-        SubtitlePreferenceStore.Selection saved = readSeriesSubtitlePreference();
-        if (saved != null && saved.disabled) {
-            subtitlePrefAppliedForEpisode = true;
-            a.player.selectTrack(3, -2);
-            return;
-        }
-        List<String> labels = a.player.trackLabels(3);
-        if (labels == null || labels.isEmpty()) {
-            // Tracks may arrive asynchronously after onPrepared (e.g. MKV parse / external SRT).
-            return;
-        }
-        if (saved != null) {
-            int matched = SubtitlePreferenceStore.matchTrackIndex(saved, labels);
-            if (matched >= 0) {
-                subtitlePrefAppliedForEpisode = true;
-                String current = labels.get(matched);
-                if (current == null || !current.trim().startsWith("✓")) {
-                    a.player.selectTrack(3, matched);
-                }
-            }
-            return;
-        }
-        // First open of a series without saved preference: automatically pick the best Chinese
-        // subtitle so multi-language MKV / Web-DL releases do not require manual switching.
-        subtitlePrefAppliedForEpisode = true;
-        int autoSub = SubtitlePreferenceStore.pickBestSubtitleTrack(labels);
-        if (autoSub >= 0) {
-            a.player.selectTrack(3, autoSub);
-        }
+        trackController.applyRememberedSubtitleIfNeeded();
     }
 
     private void applyPreferredAudioIfNeeded() {
-        if (audioPrefAppliedForEpisode
-                || a.player == null
-                || !a.prepared
-                || site == null
-                || "live".equals(site.key)) return;
-        List<String> labels = a.player.trackLabels(1);
-        if (labels == null || labels.isEmpty()) {
-            return;
-        }
-        SubtitlePreferenceStore.Selection saved = readSeriesAudioPreference();
-        if (saved != null && !saved.disabled) {
-            int matched = SubtitlePreferenceStore.matchTrackIndex(saved, labels);
-            if (matched >= 0) {
-                audioPrefAppliedForEpisode = true;
-                String current = labels.get(matched);
-                if (current == null || !current.trim().startsWith("✓")) {
-                    a.player.selectTrack(1, matched);
-                }
-                return;
-            }
-        }
-        audioPrefAppliedForEpisode = true;
-        int prefMode =
-                a.prefs != null
-                        ? a.prefs.getInt(
-                                Prefs.AUDIO_TRACK_PREFERENCE,
-                                SubtitlePreferenceStore.AUDIO_PREF_SMART)
-                        : SubtitlePreferenceStore.AUDIO_PREF_SMART;
-        int autoAudio = SubtitlePreferenceStore.pickBestAudioTrack(labels, prefMode);
-        if (autoAudio >= 0) {
-            a.player.selectTrack(1, autoAudio);
-        }
+        trackController.applyPreferredAudioIfNeeded();
     }
+
 
     void prepared() {
         resetEpisodeTransientState();

@@ -2893,7 +2893,7 @@ final class SourcePicker {
             a.toast("已切换默认片源：" + site.name);
             return;
         }
-        final long persistSeq = SITE_PERSIST_SEQ.incrementAndGet();
+        final long persistSeq = SourceSiteManager.SITE_PERSIST_SEQ.incrementAndGet();
         if (action == HomeSourceSwitchAnchor.ACTION_IN_PLACE_HOME_SWITCH
                 && a.current != null
                 && a.current.retainedHome != null) {
@@ -2902,12 +2902,12 @@ final class SourcePicker {
             if (a.activePickerOrigin == origin) a.activePickerOrigin = null;
             dialog.dismiss();
             SourceSiteManager.saveSelectedSiteOnly(a, site.key);
-            SITE_PERSIST_EXECUTOR.execute(
+            SourceSiteManager.SITE_PERSIST_EXECUTOR.execute(
                     () -> {
-                        if (SITE_PERSIST_SEQ.get() != persistSeq) return;
+                        if (SourceSiteManager.SITE_PERSIST_SEQ.get() != persistSeq) return;
                         a.ui.post(
                                 () -> {
-                                    if (SITE_PERSIST_SEQ.get() != persistSeq || a.isFinishing()) {
+                                    if (SourceSiteManager.SITE_PERSIST_SEQ.get() != persistSeq || a.isFinishing()) {
                                         return;
                                     }
                                     retained.switchSiteInPlace(
@@ -3191,7 +3191,7 @@ final class SourcePicker {
             final ThrowingTask mutation,
             final String baseToast,
             final Runnable onStateChanged) {
-        SITE_PERSIST_EXECUTOR.execute(
+        SourceSiteManager.SITE_PERSIST_EXECUTOR.execute(
                 () -> {
                     try {
                         String prevSub = store.readState().currentSubscriptionId;
@@ -3249,7 +3249,7 @@ final class SourcePicker {
             final Origin origin,
             final TvMultiSourceStore.SubscriptionRecord rec,
             final Runnable onStateChanged) {
-        SITE_PERSIST_EXECUTOR.execute(
+        SourceSiteManager.SITE_PERSIST_EXECUTOR.execute(
                 () -> {
                     try {
                         java.util.List<Cms.Site> sites = store.listSitesInSubscription(lib, rec);

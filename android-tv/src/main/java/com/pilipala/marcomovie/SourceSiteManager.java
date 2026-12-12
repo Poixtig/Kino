@@ -1196,14 +1196,9 @@ final class SourceSiteManager {
                 .commit();
     }
 
-    private static final java.util.concurrent.ExecutorService SITE_PERSIST_EXECUTOR =
-            java.util.concurrent.Executors.newSingleThreadExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "tv-site-persist");
-                        t.setDaemon(true);
-                        return t;
-                    });
-    private static final java.util.concurrent.atomic.AtomicLong SITE_PERSIST_SEQ =
+    static final com.poixtig.kino.core.KinoLanServerRuntime.Session SITE_PERSIST_EXECUTOR =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-site-persist", 1, 64);
+    static final java.util.concurrent.atomic.AtomicLong SITE_PERSIST_SEQ =
             new java.util.concurrent.atomic.AtomicLong(0L);
 
     static void saveSelectedSiteOnly(MainActivity a, String siteKey) {

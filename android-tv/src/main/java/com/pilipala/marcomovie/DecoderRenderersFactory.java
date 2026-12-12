@@ -774,9 +774,9 @@ final class DecoderRenderersFactory extends DefaultRenderersFactory {
 
                     @Override
                     protected DecoderReuseEvaluation canReuseCodec(
-                            MediaCodecInfo codecInfo, Format oldFormat, Format newFormat) {
+                            Format oldFormat, Format newFormat) {
                         DecoderReuseEvaluation eval =
-                                super.canReuseCodec(codecInfo, oldFormat, newFormat);
+                                super.canReuseCodec(oldFormat, newFormat);
                         if (eval.result == DecoderReuseEvaluation.REUSE_RESULT_NO
                                 && (eval.discardReasons
                                                 & ~DecoderReuseEvaluation
@@ -789,7 +789,7 @@ final class DecoderRenderersFactory extends DefaultRenderersFactory {
                                 && oldFormat.colorInfo.colorTransfer
                                         == newFormat.colorInfo.colorTransfer) {
                             return new DecoderReuseEvaluation(
-                                    codecInfo.name,
+                                    eval.decoderName,
                                     oldFormat,
                                     newFormat,
                                     DecoderReuseEvaluation.REUSE_RESULT_YES_WITHOUT_RECONFIGURATION,

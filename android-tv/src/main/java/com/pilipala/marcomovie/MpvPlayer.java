@@ -195,12 +195,7 @@ public final class MpvPlayer extends MoviePlayer {
     private static final NativeLifecycleCoordinator LIFECYCLE =
             new NativeLifecycleCoordinator(MPV_NATIVE_LOCK);
     private static final java.util.concurrent.ExecutorService MPV_DESTROY_POOL =
-            java.util.concurrent.Executors.newSingleThreadExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "mpv-native-destroy");
-                        t.setDaemon(true);
-                        return t;
-                    });
+            com.poixtig.kino.media.KinoPlaybackSession.serialNativeExecutor();
     private static volatile java.util.concurrent.Future<?> pendingNativeDestroy;
 
     private static void awaitPendingDestroy(long timeoutMs) {
@@ -822,13 +817,17 @@ public final class MpvPlayer extends MoviePlayer {
                 mpv.setOptionString("hwdec", configuredHwdec);
                 mpv.setOptionString("hwdec-codecs", "all");
                 mpv.setOptionString("vd-lavc-threads", is64Bit ? "0" : "4");
+                mpv.setOptionString("vd-lavc-dr", "yes");
                 mpv.setOptionString("cache", "yes");
                 mpv.setOptionString("cache-pause", "yes");
                 mpv.setOptionString("cache-pause-wait", "1");
                 mpv.setOptionString("demuxer-max-bytes", String.valueOf(maxBytes));
                 mpv.setOptionString("demuxer-max-back-bytes", String.valueOf(backBytes));
+                mpv.setOptionString("demuxer-donate-buffer", "yes");
                 mpv.setOptionString("demuxer-readahead-secs", String.valueOf(bufferSeconds));
                 mpv.setOptionString("network-timeout", "20");
+                mpv.setOptionString(
+                        "stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=4");
                 mpv.setOptionString("hls-bitrate", "max");
                 mpv.setOptionString("deinterlace", "auto");
                 mpv.setOptionString("hr-seek", "yes");

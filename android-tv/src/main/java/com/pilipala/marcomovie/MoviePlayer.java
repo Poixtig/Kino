@@ -654,11 +654,13 @@ public class MoviePlayer {
                                     memoryClassMb, lowRamDevice, userBufferSec, this.ijkMode);
                     loadControl = new TvExoLoadControl(loadProfile, memoryClassMb, lowRamDevice);
                     exo =
-                            new ExoPlayer.Builder(this.context, renderers)
-                                    .setVideoChangeFrameRateStrategy(
-                                            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
-                                    .setLoadControl(loadControl)
-                                    .setLooper(Looper.getMainLooper())
+                            com.poixtig.kino.media.KinoMedia3Tuning.applyTvPlaybackTuning(
+                                            new ExoPlayer.Builder(this.context, renderers)
+                                                    .setVideoChangeFrameRateStrategy(
+                                                            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+                                                    .setLoadControl(loadControl)
+                                                    .setLooper(Looper.getMainLooper()),
+                                            this.ijkMode)
                                     .build();
                     androidx.media3.exoplayer.trackselection.DefaultTrackSelector.Parameters.Builder
                             trackParams =

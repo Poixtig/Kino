@@ -30,24 +30,7 @@ import java.util.concurrent.Future;
  */
 final class PlaybackController {
     static final ExecutorService PLAYER_RESOLVE =
-            createBoundedDaemonPool(6, "player-resolve");
-
-    private static ExecutorService createBoundedDaemonPool(int maxThreads, final String name) {
-        java.util.concurrent.ThreadPoolExecutor pool =
-                new java.util.concurrent.ThreadPoolExecutor(
-                        maxThreads,
-                        maxThreads,
-                        25L,
-                        java.util.concurrent.TimeUnit.SECONDS,
-                        new java.util.concurrent.LinkedBlockingQueue<Runnable>(),
-                        r -> {
-                            Thread t = new Thread(r, name);
-                            t.setDaemon(true);
-                            return t;
-                        });
-        pool.allowCoreThreadTimeOut(true);
-        return pool;
-    }
+            com.poixtig.kino.media.KinoPlaybackSession.resolveExecutor();
 
     static final ExecutorService STORAGE_EXECUTOR = WatchHistory.STORAGE_EXECUTOR;
     private static final long DISK_SAVE_INTERVAL_MS = 15000L;

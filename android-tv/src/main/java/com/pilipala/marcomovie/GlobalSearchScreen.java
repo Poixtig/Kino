@@ -1764,6 +1764,10 @@ public final class GlobalSearchScreen implements AutoCloseable {
         KinoSearchPaneController.observePaneFocus(this, split, left, right);
     }
 
+    private void layoutPaneProgress(float progress) {
+        KinoSearchPaneController.layoutPaneProgress(this, progress);
+    }
+
     private void finishPaneMotion() {
         KinoSearchPaneController.finishPaneMotion(this);
     }

@@ -1,7 +1,7 @@
 [
   {
     "name": "jlibtorrent",
-    "version": "2.0.12.9",
+    "version": "2.1.3.3",
     "license": "MIT wrapper; BSD-3-Clause libtorrent; bundled native dependency notices required",
     "url": "https://dl.frostwire.com/maven/com/frostwire/jlibtorrent/2.1.3.3/jlibtorrent-2.1.3.3.jar",
     "sha256": "bc8a28a0cbc61034d49f8845b6ff5e5f7c7b203cb4d38edec000e6fa294aaf94",
@@ -10,23 +10,23 @@
   },
   {
     "name": "jlibtorrent-android-arm",
-    "version": "2.0.12.9",
+    "version": "2.1.3.3",
     "license": "MIT wrapper; BSD-3-Clause libtorrent; bundled native dependency notices required",
     "url": "https://dl.frostwire.com/maven/com/frostwire/jlibtorrent-android-arm/2.1.3.3/jlibtorrent-android-arm-2.1.3.3.jar",
     "sha256": "ff933c073cb3acfc494f73bdc3eaee09e51ea9e16a1d3f0821de967032534b0d",
     "native_members": [
-      "lib/armeabi-v7a/libjlibtorrent-2.0.12.9.so"
+      "lib/armeabi-v7a/libjlibtorrent.so"
     ],
     "java_classes": false
   },
   {
     "name": "jlibtorrent-android-arm64",
-    "version": "2.0.12.9",
+    "version": "2.1.3.3",
     "license": "MIT wrapper; BSD-3-Clause libtorrent; bundled native dependency notices required",
     "url": "https://dl.frostwire.com/maven/com/frostwire/jlibtorrent-android-arm64/2.1.3.3/jlibtorrent-android-arm64-2.1.3.3.jar",
     "sha256": "17b15c39da0b92ea0e5570a460457bceee7071417776b52eeb13bb8594aded4c",
     "native_members": [
-      "lib/arm64-v8a/libjlibtorrent-2.0.12.9.so"
+      "lib/arm64-v8a/libjlibtorrent.so"
     ],
     "java_classes": false
   }

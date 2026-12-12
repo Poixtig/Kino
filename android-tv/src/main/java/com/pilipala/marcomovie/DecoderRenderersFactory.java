@@ -774,9 +774,13 @@ final class DecoderRenderersFactory extends DefaultRenderersFactory {
 
                     @Override
                     protected DecoderReuseEvaluation canReuseCodec(
-                            Format oldFormat, Format newFormat) {
+                            MediaCodecInfo codecInfo,
+                            Format oldFormat,
+                            Format newFormat,
+                            boolean codecOperatingRateChanged) {
                         DecoderReuseEvaluation eval =
-                                super.canReuseCodec(oldFormat, newFormat);
+                                super.canReuseCodec(
+                                        codecInfo, oldFormat, newFormat, codecOperatingRateChanged);
                         if (eval.result == DecoderReuseEvaluation.REUSE_RESULT_NO
                                 && (eval.discardReasons
                                                 & ~DecoderReuseEvaluation

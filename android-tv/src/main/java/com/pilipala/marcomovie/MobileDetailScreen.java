@@ -77,10 +77,6 @@ final class MobileDetailScreen {
         return gd;
     }
 
-    static int getStatusBarHeight(MainActivity a) {
-        return a.statusBarHeight();
-    }
-
     static int defaultAmbientForTitle(String title) {
         return com.poixtig.kino.ui.KinoAmbientExtractor.defaultAmbientForTitle(title);
     }
@@ -167,8 +163,6 @@ final class MobileDetailScreen {
             super(context);
         }
     }
-
-    static void show(MainActivity a, Cms.Site s, Cms.Video listing, Cms.Video ready) {}
 
     static final class SeasonMeta {
         final String baseTitle;

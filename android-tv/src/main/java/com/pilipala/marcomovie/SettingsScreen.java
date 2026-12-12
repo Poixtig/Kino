@@ -22,26 +22,12 @@ final class SettingsScreen {
     }
 
     void page(String title, String note) {
-        if (a.isTvDevice()) {
-            // Fast TV split-pane host: avoids creating & immediately discarding an outer
-            // TvScrollView and skips full-screen HomeAmbient shader overdraw on Settings.
-            a.renderDirectTvPage();
-            if (HomeAmbient.effectiveBgMode(a) == Prefs.BG_MODE_WALLPAPER && a.root != null) {
-                a.root.addView(
-                        ImageLoader.createAtmosphere(a), 0, new FrameLayout.LayoutParams(-1, -1));
-            }
-            tvPage(title, note);
-            return;
+        a.renderDirectTvPage();
+        if (HomeAmbient.effectiveBgMode(a) == Prefs.BG_MODE_WALLPAPER && a.root != null) {
+            a.root.addView(
+                    ImageLoader.createAtmosphere(a), 0, new FrameLayout.LayoutParams(-1, -1));
         }
-        a.renderPage("", "");
-        {
-            a.body.addView(a.text(title, 28, MainActivity.WHITE));
-            a.gap(a.body, 10);
-        }
-        if (!note.isEmpty()) {
-            a.paragraph(note);
-            a.gap(a.body, 6);
-        }
+        tvPage(title, note);
     }
 
     /**
@@ -1675,15 +1661,11 @@ final class SettingsScreen {
 
     void showAccountActionPicker(
             String title, String subtitle, String[] labels, AccountChoice handleChoice) {
-        if (!a.isTvDevice()) {
-            MobileShell.showDrawerPicker(a, title, subtitle, labels, -1, handleChoice::accept);
-        } else {
-            new AppDialog.Builder(a)
-                    .setTitle(title)
-                    .setItems(labels, (d, which) -> handleChoice.accept(which))
-                    .setNegativeButton("关闭", null)
-                    .show();
-        }
+        new AppDialog.Builder(a)
+                .setTitle(title)
+                .setItems(labels, (d, which) -> handleChoice.accept(which))
+                .setNegativeButton("关闭", null)
+                .show();
     }
 
     static Cms.Video findSortCard(java.util.List<Cms.Video> videos) {

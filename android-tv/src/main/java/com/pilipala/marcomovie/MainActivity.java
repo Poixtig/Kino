@@ -1105,39 +1105,6 @@ public final class MainActivity extends Activity {
         return isTvDevice() && prefs.getInt(Prefs.TV_NAVIGATION_MODE, 0) == 1;
     }
 
-    void applyMobileSystemBars(boolean fullscreenPlayer) {
-        if (isTvDevice()) return;
-        try {
-            Window w = getWindow();
-            if (w == null) return;
-            WindowManager.LayoutParams lp = w.getAttributes();
-            try {
-                java.lang.reflect.Field f = lp.getClass().getField("layoutInDisplayCutoutMode");
-                // 1 == WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                if (f.getInt(lp) != 1) {
-                    f.setInt(lp, 1);
-                    w.setAttributes(lp);
-                }
-            } catch (Throwable ignored) {
-            }
-            if (fullscreenPlayer) {
-                w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                w.getDecorView().setSystemUiVisibility(5894);
-            } else {
-                w.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
-                w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-                w.getDecorView()
-                        .setSystemUiVisibility(
-                                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
-                w.setStatusBarColor(Color.TRANSPARENT);
-                w.setNavigationBarColor(0xff060a08);
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
     int navigationBarHeight() {
         if (isTvDevice()) return 0;
         try {
@@ -1165,17 +1132,6 @@ public final class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         return 0;
-    }
-
-    void togglePlayerOrientation() {
-        if (isTvDevice() || playerLocked) return;
-        if (isPortrait()) {
-            setRequestedOrientation(
-                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-        } else {
-            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-        }
-        if (playerChrome != null) playerChrome.relayout();
     }
 
     int windowWidth() {
@@ -2396,9 +2352,6 @@ public final class MainActivity extends Activity {
         releasePlayer();
         if (navigation) pendingHistoryMigration = null;
         else pauseOccludedHomeAnimations();
-        if (!isTvDevice()) {
-            applyMobileSystemBars(false);
-        }
         generation++;
     }
 
@@ -2544,21 +2497,6 @@ public final class MainActivity extends Activity {
 
     void closeEngines() {
         SourceController.closeEngines(this);
-    }
-
-    void capturePendingDetailOrigin(View sourceCard) {
-        if (isTvDevice()
-                || reduced
-                || root == null
-                || sourceCard == null
-                || sourceCard.getWidth() <= 0
-                || sourceCard.getHeight() <= 0) {
-            pendingDetailOrigin = null;
-            return;
-        }
-        Rect rect = new Rect();
-        PlayerTransitionHelper.resolveDescendantRectInRoot(root, sourceCard, rect);
-        pendingDetailOrigin = rect.width() > 0 && rect.height() > 0 ? rect : null;
     }
 
     Rect consumePendingDetailOrigin() {
@@ -3242,10 +3180,6 @@ public final class MainActivity extends Activity {
     }
 
     void detail(Cms.Site s, Cms.Video listing, Cms.Video ready) {
-        if (!isTvDevice()) {
-            MobileDetailScreen.show(this, s, listing, ready);
-            return;
-        }
         DetailScreen.show(this, s, listing, ready);
         if (root != null && android.os.Build.VERSION.SDK_INT > 23) {
             activeTransition = PlayerTransitionHelper.animateTvPageFade(root, true, reduced, null);

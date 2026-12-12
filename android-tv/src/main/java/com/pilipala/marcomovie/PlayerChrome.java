@@ -1649,37 +1649,6 @@ final class PlayerChrome {
         }
     }
 
-    TextView buildSeekCircle(String label, int deltaMs) {
-        TextView btn = a.text(label, 12, MainActivity.WHITE);
-        btn.setGravity(Gravity.CENTER);
-        btn.setTypeface(null, Typeface.BOLD);
-        GradientDrawable bg = a.bg(0x99303034, 29);
-        bg.setStroke(a.dp(1), 0x33ffffff);
-        btn.setBackground(bg);
-        btn.setOnClickListener(
-                v -> {
-                    cancelActiveTouchGesture();
-                    if (a.player != null && a.prepared) {
-                        int dur = Math.max(1, a.player.getDuration());
-                        int cur =
-                                a.playbackControls != null
-                                        ? a.playbackControls.displayPosition(
-                                                a.player.getCurrentPosition())
-                                        : a.player.getCurrentPosition();
-                        int next = Math.max(0, Math.min(dur, cur + deltaMs));
-                        if (a.playbackControls != null) a.playbackControls.recordUserSeek(next);
-                        a.player.seekTo(next);
-                        if (a.playClock != null && dur > 1) {
-                            a.playClock.setText(
-                                    PlaybackController.formatTime(next)
-                                            + " / "
-                                            + PlaybackController.formatTime(dur));
-                        }
-                    }
-                    a.showControls(true);
-                });
-        return btn;
-    }
 
     void scheduleLayout() {
         if (layoutPending) return;

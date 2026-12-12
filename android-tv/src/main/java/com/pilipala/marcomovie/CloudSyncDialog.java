@@ -1580,32 +1580,6 @@ final class CloudSyncDialog {
                 TvQrInputHelper.wrap(a, peerInput, "对方局域网同步地址"),
                 new LinearLayout.LayoutParams(-1, -2));
 
-        if (!a.isTvDevice()) {
-            a.gap(panel, 8);
-            TextView pasteBtn = a.text("从剪贴板粘贴对方局域网地址", 13, Color.WHITE);
-            pasteBtn.setTypeface(null, Typeface.BOLD);
-            pasteBtn.setGravity(Gravity.CENTER);
-            pasteBtn.setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10));
-            pasteBtn.setBackground(a.bg(0xff1e2623, 999));
-            MobileDetailScreen.bindTouchFeedback(pasteBtn);
-            pasteBtn.setOnClickListener(
-                    v -> {
-                        ClipboardManager cm =
-                                (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
-                        if (cm != null && cm.hasPrimaryClip()) {
-                            ClipData clip = cm.getPrimaryClip();
-                            if (clip != null
-                                    && clip.getItemCount() > 0
-                                    && clip.getItemAt(0).getText() != null) {
-                                String txt = clip.getItemAt(0).getText().toString().trim();
-                                peerInput.setText(txt);
-                                peerInput.setSelection(txt.length());
-                            }
-                        }
-                    });
-            panel.addView(pasteBtn, new LinearLayout.LayoutParams(-1, -2));
-        }
-
         AppDialog lanDialog =
                 new AppDialog.Builder(a)
                         .setTitle("连接局域网其他设备")

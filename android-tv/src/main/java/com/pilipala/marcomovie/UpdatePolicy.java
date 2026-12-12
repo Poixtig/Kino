@@ -15,9 +15,11 @@ final class UpdatePolicy {
 
     static final String[] MIRROR_PREFIXES =
             new String[] {
+                "https://gh-proxy.org/",
                 "https://ghfast.top/",
                 "https://gh-proxy.com/",
-                "https://mirror.ghproxy.com/"
+                "https://hk.gh-proxy.com/",
+                "https://ghproxy.net/"
             };
 
     /** Legacy primary mirror constant kept for UI/source checks. */
@@ -62,13 +64,19 @@ final class UpdatePolicy {
         for (String prefix : MIRROR_PREFIXES) {
             if (url.startsWith(prefix)) return url.substring(prefix.length());
         }
+        if (url.startsWith("https://mirror.ghproxy.com/")) {
+            return url.substring("https://mirror.ghproxy.com/".length());
+        }
         return url;
     }
 
     static String mirrorLabel(String url) {
         if (url == null) return "未知线路";
+        if (url.startsWith("https://gh-proxy.org/")) return "镜像 gh-proxy.org";
         if (url.startsWith("https://ghfast.top/")) return "镜像 ghfast.top";
         if (url.startsWith("https://gh-proxy.com/")) return "镜像 gh-proxy.com";
+        if (url.startsWith("https://hk.gh-proxy.com/")) return "镜像 hk.gh-proxy.com";
+        if (url.startsWith("https://ghproxy.net/")) return "镜像 ghproxy.net";
         if (url.startsWith("https://mirror.ghproxy.com/")) return "镜像 mirror.ghproxy.com";
         if (url.startsWith("https://raw.githubusercontent.com/")) return "GitHub Raw";
         return "GitHub 直连";
@@ -161,10 +169,14 @@ final class UpdatePolicy {
             return "https".equals(u.getScheme())
                     && u.getUserInfo() == null
                     && u.getPort() == -1
-                    && ("ghfast.top".equals(h)
+                    && ("gh-proxy.org".equals(h)
+                            || h.endsWith(".gh-proxy.org")
+                            || "ghfast.top".equals(h)
                             || h.endsWith(".ghfast.top")
                             || "gh-proxy.com".equals(h)
                             || h.endsWith(".gh-proxy.com")
+                            || "ghproxy.net".equals(h)
+                            || h.endsWith(".ghproxy.net")
                             || "mirror.ghproxy.com".equals(h)
                             || h.endsWith(".ghproxy.com")
                             || "raw.githubusercontent.com".equals(h)

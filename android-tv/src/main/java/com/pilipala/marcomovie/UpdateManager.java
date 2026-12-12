@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie;
 
+import com.poixtig.kino.core.KinoUpdateAccelerator;
+
 import android.content.*;
 import android.content.pm.*;
 import android.os.*;
@@ -337,7 +339,9 @@ final class UpdateManager {
         try {
             Exception failure = null;
             boolean valid = false;
-            String[] sources = r.downloads;
+            message = "正在并发测速优选最快镜像…";
+            changed();
+            String[] sources = KinoUpdateAccelerator.rankMirrorsBySpeed(r.downloads);
             for (int source = 0; source < sources.length && !valid; source++) {
                 String label = UpdatePolicy.mirrorLabel(sources[source]);
                 for (int attempt = 0; attempt < 2 && part.length() < r.size; attempt++) {
@@ -453,6 +457,8 @@ final class UpdateManager {
                             new BufferedOutputStream(
                                     new FileOutputStream(part, start > 0), 128 * 1024)) {
                 byte[] bytes = new byte[128 * 1024];
+                KinoUpdateAccelerator.SlowMirrorGuard speedGuard =
+                        new KinoUpdateAccelerator.SlowMirrorGuard();
                 long total = start;
                 int n, last = -1;
                 while ((n = in.read(bytes)) != -1) {
@@ -460,10 +466,20 @@ final class UpdateManager {
                     total += n;
                     if (total > r.size) throw new IOException("limit");
                     out.write(bytes, 0, n);
+                    if (speedGuard.recordBytes(n)) {
+                        out.flush();
+                        throw new IOException("slow mirror (" + speedGuard.lastMeasuredKbps + " KB/s)");
+                    }
                     int now = (int) (total * 100 / r.size);
                     if (now != last) {
                         last = now;
                         percent = now;
+                        if (speedGuard.lastMeasuredKbps > 0) {
+                            String rateStr = speedGuard.lastMeasuredKbps >= 1024
+                                    ? String.format(java.util.Locale.US, "%.1f MB/s", speedGuard.lastMeasuredKbps / 1024.0)
+                                    : (speedGuard.lastMeasuredKbps + " KB/s");
+                            message = "正在通过 " + label + " 下载 " + r.version + "（" + rateStr + "）";
+                        }
                         changed();
                     }
                 }
@@ -550,8 +566,8 @@ final class UpdateManager {
             if (!UpdatePolicy.transferUrl(address)) throw new IOException("untrusted host");
             HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
             c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(20000);
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(12000);
             if (offset > 0) c.setRequestProperty("Range", "bytes=" + offset + "-");
             c.setRequestProperty("User-Agent", "Kino-Updater/1.0");
             c.setRequestProperty("Accept-Encoding", "identity");

@@ -3370,6 +3370,7 @@ public final class MainActivity extends Activity {
             spiderGatewayStarting = false;
             spiderGatewayEpoch++;
             stopSpiderGateway();
+        KinoCompanionServer.stop();
             return;
         }
         if ((spiderGateway != null && !spiderGateway.closed) || spiderGatewayStarting) return;
@@ -3410,6 +3411,7 @@ public final class MainActivity extends Activity {
         spiderGatewayEpoch++;
         stopSpiderGateway();
         syncSpiderGateway();
+        if (isTvDevice()) KinoCompanionServer.start(this);
     }
 
     synchronized void stopSpiderGateway() {
@@ -3737,6 +3739,7 @@ public final class MainActivity extends Activity {
                     tvBackgroundServiceDeferCount = 0;
                     syncCastService();
                     syncSpiderGateway();
+            if (isTvDevice()) KinoCompanionServer.start(this);
                 }
             };
 

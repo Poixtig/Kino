@@ -1,0 +1,627 @@
+package com.pilipala.marcomovie
+
+import android.app.Dialog
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.Window
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import com.poixtig.kino.core.KinoLanServerRuntime
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.lang.ref.WeakReference
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+
+/**
+ * Persistent fixed-port LAN companion server for Kino Android TV.
+ * Starts with MainActivity on port 9978 (fallback 9979..9985) so a phone can scan once,
+ * bookmark the page, and seamlessly sync search, remote D-Pad, focused input text,
+ * VOD config URLs, live stream subscriptions, and crash logs across the entire TV session.
+ */
+object KinoCompanionServer {
+
+    private const val BASE_PORT = 9978
+    private const val MAX_PORT = 9985
+    private const val MAX_BODY_BYTES = 128 * 1024
+
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+
+    @Volatile
+    private var boundPort: Int = 0
+
+    @Volatile
+    private var running: Boolean = false
+
+    @Volatile
+    private var activityRef: WeakReference<MainActivity>? = null
+
+    @Volatile
+    private var lanSession: KinoLanServerRuntime.Session? = null
+
+    @JvmStatic
+    @Synchronized
+    fun start(activity: MainActivity) {
+        activityRef = WeakReference(activity)
+        if (running && serverSocket != null && !serverSocket!!.isClosed) {
+            return
+        }
+        var bound: ServerSocket? = null
+        for (port in BASE_PORT..MAX_PORT) {
+            try {
+                val ss = ServerSocket()
+                ss.reuseAddress = true
+                ss.bind(InetSocketAddress("0.0.0.0", port), 16)
+                bound = ss
+                boundPort = port
+                break
+            } catch (_: Throwable) {
+            }
+        }
+        if (bound == null) {
+            AppLog.w("KinoCompanion", "Unable to bind persistent companion port $BASE_PORT..$MAX_PORT")
+            return
+        }
+        serverSocket = bound
+        running = true
+        val socketRef = bound
+        val session = KinoLanServerRuntime.openSession("KinoCompanion", 6, 32)
+        lanSession = session
+        session.execute(Runnable { acceptLoop(socketRef) })
+        AppLog.i("KinoCompanion", "Persistent companion server listening on port $boundPort")
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun stop() {
+        running = false
+        val ss = serverSocket
+        serverSocket = null
+        boundPort = 0
+        val session = lanSession
+        lanSession = null
+        if (session != null) {
+            try { session.close() } catch (_: Throwable) {}
+        }
+        if (ss != null) {
+            try {
+                ss.close()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    @JvmStatic
+    fun currentUrl(): String {
+        val port = boundPort
+        if (port <= 0) return ""
+        val ip = TvLanConfigBridge.findSiteLocalIpv4()
+        if (ip.isNullOrBlank()) return ""
+        return "http://$ip:$port/"
+    }
+
+    @JvmStatic
+    fun showQrDialog(a: MainActivity) {
+        start(a)
+        val url = currentUrl()
+        val dialog = Dialog(a)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val root = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            val pad = a.dp(24f)
+            setPadding(pad, a.dp(20f), pad, a.dp(20f))
+            background = GradientDrawable().apply {
+                setColor(0xff141821.toInt())
+                cornerRadius = a.dp(18f).toFloat()
+                setStroke(a.dp(1f), 0x33ffffff)
+            }
+        }
+
+        val title = TextView(a).apply {
+            text = "Kino 手机全局伴侣"
+            setTextColor(0xfff5f7fb.toInt())
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        root.addView(title)
+
+        val subtitle = TextView(a).apply {
+            text = "扫码一次并收藏书签，以后在电视任何页面免重扫：搜索、遥控、推送影视/直播源、焦点输入框填字全通用"
+            setTextColor(0xffa7b2c6.toInt())
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(0, a.dp(8f), 0, a.dp(14f))
+        }
+        root.addView(subtitle)
+
+        if (url.isNotEmpty()) {
+            val qrSize = a.dp(210f)
+            val qrBmp = generateQrBitmap(url, qrSize)
+            if (qrBmp != null) {
+                val img = ImageView(a).apply {
+                    setImageBitmap(qrBmp)
+                    val p = a.dp(10f)
+                    setPadding(p, p, p, p)
+                    background = GradientDrawable().apply {
+                        setColor(Color.WHITE)
+                        cornerRadius = a.dp(12f).toFloat()
+                    }
+                }
+                val lp = LinearLayout.LayoutParams(qrSize, qrSize).apply {
+                    bottomMargin = a.dp(12f)
+                }
+                root.addView(img, lp)
+            }
+            val urlView = TextView(a).apply {
+                text = url
+                setTextColor(0xff6ee7b7.toInt())
+                textSize = 16f
+                typeface = Typeface.MONOSPACE
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, a.dp(14f))
+            }
+            root.addView(urlView)
+        } else {
+            val err = TextView(a).apply {
+                text = "未检测到局域网 Wi-Fi / 有线 IP，请确认电视与手机在同一网络后重试。"
+                setTextColor(0xfff87171.toInt())
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(0, a.dp(12f), 0, a.dp(16f))
+            }
+            root.addView(err)
+        }
+
+        val closeBtn = Button(a).apply {
+            text = "关闭（服务保持后台运行）"
+            setTextColor(0xff14161b.toInt())
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            isFocusable = true
+            background = GradientDrawable().apply {
+                setColor(0xfff5f7fb.toInt())
+                cornerRadius = a.dp(10f).toFloat()
+            }
+            setPadding(a.dp(22f), a.dp(10f), a.dp(22f), a.dp(10f))
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(closeBtn)
+
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        closeBtn.requestFocus()
+    }
+
+    private fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {
+        return try {
+            val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+            val w = matrix.width
+            val h = matrix.height
+            val pixels = IntArray(w * h)
+            for (y in 0 until h) {
+                val offset = y * w
+                for (x in 0 until w) {
+                    pixels[offset + x] = if (matrix.get(x, y)) Color.BLACK else Color.WHITE
+                }
+            }
+            Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).apply {
+                setPixels(pixels, 0, w, 0, 0, w, h)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun acceptLoop(ss: ServerSocket) {
+        while (running && !ss.isClosed) {
+            val client = try {
+                ss.accept()
+            } catch (_: Throwable) {
+                if (!running || ss.isClosed) break
+                continue
+            }
+            val s = lanSession
+            if (s != null && !s.isClosed()) {
+                s.execute(Runnable { handleClient(client) })
+            } else {
+                try { client.close() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    private fun handleClient(socket: Socket) {
+        try {
+            socket.soTimeout = 10_000
+            val input = BufferedInputStream(socket.getInputStream())
+            val output = socket.getOutputStream()
+            val req = readHttpRequest(input) ?: return
+            when {
+                req.method == "OPTIONS" -> writeResponse(output, 204, "text/plain", ByteArray(0))
+                req.method == "GET" && (req.path == "/" || req.path == "/index.html") ->
+                    writeResponse(output, 200, "text/html; charset=utf-8", COMPANION_HTML.toByteArray(StandardCharsets.UTF_8))
+                req.method == "GET" && req.path == "/api/state" ->
+                    writeJson(output, 200, buildStateJson())
+                req.method == "GET" && req.path == "/api/crash" ->
+                    writeJson(output, 200, buildCrashJson())
+                req.method == "POST" && req.path == "/api/search" ->
+                    writeJson(output, 200, handleSearchPost(req.body))
+                req.method == "POST" && req.path == "/api/text" ->
+                    writeJson(output, 200, handleTextPost(req.body))
+                req.method == "POST" && req.path == "/api/key" ->
+                    writeJson(output, 200, handleKeyPost(req.body))
+                req.method == "POST" && req.path == "/api/config" ->
+                    writeJson(output, 200, handleConfigPost(req.body))
+                req.method == "POST" && req.path == "/api/live" ->
+                    writeJson(output, 200, handleLivePost(req.body))
+                else ->
+                    writeJson(output, 404, JSONObject().put("ok", false).put("error", "not_found"))
+            }
+        } catch (_: Throwable) {
+        } finally {
+            try {
+                socket.close()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun buildStateJson(): JSONObject {
+        val obj = JSONObject()
+        val a = activityRef?.get()
+        if (a == null || a.isFinishing) {
+            return obj.put("ok", false).put("screen", "offline")
+        }
+        val screenName = when {
+            a.player != null -> "播放器"
+            a.searchScreen != null -> "全局搜索"
+            else -> "浏览 / 首页"
+        }
+        val focusedInput = try {
+            a.currentFocus is EditText
+        } catch (_: Throwable) {
+            false
+        }
+        val vodOrigin = try {
+            a.configOrigin ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        val liveUrl = try {
+            a.prefs?.getString(Prefs.LIVE_URL, "") ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        val playingTitle = try {
+            a.playbackControls?.video?.title ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        obj.put("ok", true)
+        obj.put("version", UpdateManager.installedVersion(a))
+        obj.put("screen", screenName)
+        obj.put("focusedInput", focusedInput)
+        obj.put("playingTitle", playingTitle)
+        obj.put("vodOrigin", vodOrigin)
+        obj.put("liveUrl", liveUrl)
+        obj.put("port", boundPort)
+        return obj
+    }
+
+    private fun buildCrashJson(): JSONObject {
+        val a = activityRef?.get() ?: return JSONObject().put("ok", false).put("report", "")
+        val report = try {
+            val reports = CrashReportStore.loadUnsubmittedReports(a.filesDir)
+            if (reports == null || reports.isEmpty()) {
+                "当前无待排查崩溃记录。"
+            } else {
+                CrashReportStore.formatIssueMarkdown(reports)
+            }
+        } catch (t: Throwable) {
+            "读取崩溃日志失败: ${t.message}"
+        }
+        return JSONObject().put("ok", true).put("report", report)
+    }
+
+    private fun handleSearchPost(body: String): JSONObject {
+        val a = activityRef?.get() ?: return JSONObject().put("ok", false).put("error", "tv_offline")
+        val kw = try {
+            SearchInputServer.sanitizeKeyword(JSONObject(body).optString("query", ""))
+        } catch (_: Throwable) {
+            ""
+        }
+        if (kw.isEmpty()) return JSONObject().put("ok", false).put("error", "empty_query")
+        a.runOnUiThread {
+            if (!a.isFinishing) {
+                a.openSearch(kw)
+                Toast.makeText(a, "手机推送搜索：$kw", Toast.LENGTH_SHORT).show()
+            }
+        }
+        return JSONObject().put("ok", true).put("message", "已推送到电视搜索：$kw")
+    }
+
+    private fun handleTextPost(body: String): JSONObject {
+        val a = activityRef?.get() ?: return JSONObject().put("ok", false).put("error", "tv_offline")
+        val text = try {
+            JSONObject(body).optString("text", "").trim()
+        } catch (_: Throwable) {
+            ""
+        }
+        if (text.isEmpty()) return JSONObject().put("ok", false).put("error", "empty_text")
+        a.runOnUiThread {
+            if (a.isFinishing) return@runOnUiThread
+            val focused = a.currentFocus
+            if (focused is EditText) {
+                focused.setText(text)
+                focused.setSelection(text.length)
+                Toast.makeText(a, "已同步填入电视输入框", Toast.LENGTH_SHORT).show()
+            } else {
+                a.openSearch(text)
+                Toast.makeText(a, "当前无焦点输入框，已转为搜索：$text", Toast.LENGTH_SHORT).show()
+            }
+        }
+        return JSONObject().put("ok", true).put("message", "已同步发送至电视")
+    }
+
+    private fun handleKeyPost(body: String): JSONObject {
+        val a = activityRef?.get() ?: return JSONObject().put("ok", false).put("error", "tv_offline")
+        val action = try {
+            JSONObject(body).optString("key", "").lowercase(Locale.ROOT)
+        } catch (_: Throwable) {
+            ""
+        }
+        val keyCode = when (action) {
+            "up" -> KeyEvent.KEYCODE_DPAD_UP
+            "down" -> KeyEvent.KEYCODE_DPAD_DOWN
+            "left" -> KeyEvent.KEYCODE_DPAD_LEFT
+            "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
+            "ok", "center" -> KeyEvent.KEYCODE_DPAD_CENTER
+            "back" -> KeyEvent.KEYCODE_BACK
+            "menu" -> KeyEvent.KEYCODE_MENU
+            "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            else -> 0
+        }
+        if (keyCode == 0) return JSONObject().put("ok", false).put("error", "unknown_key")
+        a.runOnUiThread {
+            if (!a.isFinishing) {
+                a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+                a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            }
+        }
+        return JSONObject().put("ok", true)
+    }
+
+    private fun handleConfigPost(body: String): JSONObject {
+        val a = activityRef?.get() ?: return JSONObject().put("ok", false).put("error", "tv_offline")
+        val url = try {
+            JSONObject(body).optString("url", "").trim()
+        } catch (_: Throwable) {
+            ""
+        }
+        if (url.isEmpty() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            return JSONObject().put("ok", false).put("error", "请输入有效的 http/https 影视配置源地址")
+        }
+        a.runOnUiThread {
+            if (a.isFinishing) return@runOnUiThread
+            Toast.makeText(a, "正在加载手机推送的影视源…", Toast.LENGTH_SHORT).show()
+            a.load(
+                "连接手机推送的影视配置源…",
+                {
+                    val raw = SourceController.fetchImport(a, url)
+                    Cms.parseConfig(raw, SourceController.importOrigin(url))
+                },
+                { cfg ->
+                    a.saveConfig(cfg, SourceController.importOrigin(url))
+                    Toast.makeText(a, "影视源已更新并生效", Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+        return JSONObject().put("ok", true).put("message", "已推送影视源到电视，正在加载生效")
+    }
+
+    private fun handleLivePost(body: String): JSONObject {
+        val a = activityRef?.get() ?: return JSONObject().put("ok", false).put("error", "tv_offline")
+        val raw = try {
+            JSONObject(body).optString("url", "").trim()
+        } catch (_: Throwable) {
+            ""
+        }
+        if (raw.isEmpty()) {
+            return JSONObject().put("ok", false).put("error", "请输入直播订阅链接或频道内容")
+        }
+        a.runOnUiThread {
+            if (!a.isFinishing) {
+                Toast.makeText(a, "正在导入手机推送的直播源…", Toast.LENGTH_SHORT).show()
+                SourceController.importLiveTextOrUrl(a, raw)
+            }
+        }
+        return JSONObject().put("ok", true).put("message", "已推送直播源到电视，正在解析导入")
+    }
+
+    private data class HttpRequest(val method: String, val path: String, val body: String)
+
+    private fun readHttpRequest(input: InputStream): HttpRequest? {
+        val headerBuf = ByteArrayOutputStream()
+        var prev3 = 0
+        var prev2 = 0
+        var prev1 = 0
+        var b: Int
+        var headerBytes = 0
+        while (headerBytes < 16 * 1024) {
+            b = input.read()
+            if (b == -1) break
+            headerBuf.write(b)
+            headerBytes++
+            if (prev3 == '\r'.code && prev2 == '\n'.code && prev1 == '\r'.code && b == '\n'.code) {
+                break
+            }
+            prev3 = prev2
+            prev2 = prev1
+            prev1 = b
+        }
+        val headerStr = headerBuf.toString("UTF-8")
+        if (headerStr.isEmpty()) return null
+        val lines = headerStr.split("\r\n")
+        if (lines.isEmpty()) return null
+        val parts = lines[0].split(" ")
+        if (parts.size < 2) return null
+        val method = parts[0].uppercase(Locale.ROOT)
+        val rawPath = parts[1]
+        val path = rawPath.substringBefore('?')
+        var contentLength = 0
+        for (i in 1 until lines.size) {
+            val line = lines[i]
+            val idx = line.indexOf(':')
+            if (idx > 0 && line.substring(0, idx).trim().equals("Content-Length", ignoreCase = true)) {
+                contentLength = line.substring(idx + 1).trim().toIntOrNull() ?: 0
+            }
+        }
+        var body = ""
+        if (contentLength > 0 && contentLength <= MAX_BODY_BYTES) {
+            val bodyBytes = ByteArray(contentLength)
+            var read = 0
+            while (read < contentLength) {
+                val n = input.read(bodyBytes, read, contentLength - read)
+                if (n <= 0) break
+                read += n
+            }
+            body = String(bodyBytes, 0, read, StandardCharsets.UTF_8)
+        }
+        return HttpRequest(method, path, body)
+    }
+
+    private fun writeJson(output: OutputStream, status: Int, json: JSONObject) {
+        writeResponse(output, status, "application/json; charset=utf-8", json.toString().toByteArray(StandardCharsets.UTF_8))
+    }
+
+    private fun writeResponse(output: OutputStream, status: Int, contentType: String, body: ByteArray) {
+        val reason = when (status) {
+            200 -> "OK"
+            204 -> "No Content"
+            else -> "Not Found"
+        }
+        val headers = buildString {
+            append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")
+            append("Content-Type: ").append(contentType).append("\r\n")
+            append("Content-Length: ").append(body.size).append("\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Access-Control-Allow-Origin: *\r\n")
+            append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+            append("Access-Control-Allow-Headers: Content-Type\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        output.write(headers.toByteArray(StandardCharsets.US_ASCII))
+        if (body.isNotEmpty()) output.write(body)
+        output.flush()
+    }
+
+    private const val COMPANION_HTML = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Kino TV 手机伴侣</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#0d1117;color:#f0f4fa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:16px;max-width:520px;margin:0 auto}
+.hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.brand{font-size:20px;font-weight:700;letter-spacing:.4px}
+.badge{font-size:12px;padding:4px 10px;border-radius:999px;background:#1c2536;color:#6ee7b7;border:1px solid #2b3a55}
+.state{background:#141a24;border:1px solid #232d40;border-radius:14px;padding:12px 14px;font-size:13px;color:#a8b6cc;margin-bottom:14px;line-height:1.5}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px}
+.tab{padding:10px 4px;border-radius:10px;border:1px solid #232d40;background:#141a24;color:#9eb0ca;font-size:13px;font-weight:600;cursor:pointer;text-align:center}
+.tab.active{background:#f0f4fa;color:#0d1117;border-color:#f0f4fa}
+.panel{display:none;background:#141a24;border:1px solid #232d40;border-radius:16px;padding:16px}
+.panel.active{display:block}
+label{display:block;font-size:13px;color:#9eb0ca;margin-bottom:6px;margin-top:10px}
+label:first-child{margin-top:0}
+input,textarea{width:100%;background:#0d1117;color:#f0f4fa;border:1px solid #2c384e;border-radius:10px;padding:11px 12px;font-size:15px;outline:none}
+input:focus,textarea:focus{border-color:#6ee7b7}
+button.primary{width:100%;margin-top:10px;padding:12px;border-radius:10px;border:0;background:#6ee7b7;color:#0a1512;font-size:15px;font-weight:700;cursor:pointer}
+.dpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px;max-width:260px;margin-left:auto;margin-right:auto}
+.kbtn{padding:14px 0;border-radius:12px;border:1px solid #2c384e;background:#1a2232;color:#f0f4fa;font-size:15px;font-weight:600;cursor:pointer}
+.kbtn:active{background:#6ee7b7;color:#0a1512}
+.row2{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1f2937;color:#f9fafb;padding:10px 18px;border-radius:999px;font-size:13px;border:1px solid #374151;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+pre{background:#0b0e14;border:1px solid #232d40;border-radius:10px;padding:10px;font-size:12px;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#cbd5e1}
+</style>
+</head>
+<body>
+<div class="hdr"><div class="brand">Kino TV 伴侣</div><div class="badge" id="ver">连接中…</div></div>
+<div class="state" id="tvState">正在同步电视状态…（可收藏本页书签，以后免重扫）</div>
+<div class="tabs">
+  <button class="tab active" onclick="sw(0)">搜索遥控</button>
+  <button class="tab" onclick="sw(1)">影视/直播</button>
+  <button class="tab" onclick="sw(2)">焦点输入</button>
+  <button class="tab" onclick="sw(3)">状态日志</button>
+</div>
+<div class="panel active" id="p0">
+  <label>推送影片名到电视全局搜索</label>
+  <input id="q" placeholder="输入片名、演员或关键词" onkeydown="if(event.key==='Enter')sendSearch()">
+  <button class="primary" onclick="sendSearch()">立即在电视搜索</button>
+  <div class="dpad">
+    <div></div><button class="kbtn" onclick="sendKey('up')">▲</button><div></div>
+    <button class="kbtn" onclick="sendKey('left')">◀</button><button class="kbtn" onclick="sendKey('ok')">确认</button><button class="kbtn" onclick="sendKey('right')">▶</button>
+    <div></div><button class="kbtn" onclick="sendKey('down')">▼</button><div></div>
+  </div>
+  <div class="row2">
+    <button class="kbtn" onclick="sendKey('back')">返回</button>
+    <button class="kbtn" onclick="sendKey('play_pause')">播放/暂停</button>
+    <button class="kbtn" onclick="sendKey('menu')">菜单</button>
+  </div>
+</div>
+<div class="panel" id="p1">
+  <label>影视配置源地址（JSON / 多仓链接）</label>
+  <input id="vodUrl" placeholder="https://...">
+  <button class="primary" onclick="sendConfig()">推送并加载影视源</button>
+  <label style="margin-top:16px">直播订阅源地址（JSON / M3U / TXT）</label>
+  <input id="liveUrl" placeholder="https://...">
+  <button class="primary" onclick="sendLive()">推送并导入直播源</button>
+</div>
+<div class="panel" id="p2">
+  <label>向电视当前聚焦的输入框同步填字</label>
+  <textarea id="txt" rows="4" placeholder="粘贴网盘 Cookie、代理地址、EPG 或任意文字…"></textarea>
+  <button class="primary" onclick="sendText()">同步上屏</button>
+</div>
+<div class="panel" id="p3">
+  <button class="primary" style="margin-top:0;margin-bottom:10px" onclick="loadCrash()">刷新脱敏崩溃日志</button>
+  <pre id="crashBox">点击上方按钮获取最新日志…</pre>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+function sw(i){document.querySelectorAll('.tab').forEach((t,idx)=>t.classList.toggle('active',idx===i));document.querySelectorAll('.panel').forEach((p,idx)=>p.classList.toggle('active',idx===i));if(i===3)loadCrash();}
+function msg(s){const el=document.getElementById('toast');el.textContent=s;el.classList.add('show');clearTimeout(window._t);window._t=setTimeout(()=>el.classList.remove('show'),2400);}
+async function post(u,d){try{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});const j=await r.json();msg(j.ok?(j.message||'已发送到电视'):(j.error||'操作失败'));}catch(e){msg('连接电视失败，请确认同一 Wi-Fi');}}
+function sendSearch(){const v=document.getElementById('q').value.trim();if(!v)return msg('请输入关键词');post('/api/search',{query:v});}
+function sendText(){const v=document.getElementById('txt').value.trim();if(!v)return msg('请输入内容');post('/api/text',{text:v});}
+function sendKey(k){post('/api/key',{key:k});}
+function sendConfig(){const v=document.getElementById('vodUrl').value.trim();if(!v)return msg('请输入影视源地址');post('/api/config',{url:v});}
+function sendLive(){const v=document.getElementById('liveUrl').value.trim();if(!v)return msg('请输入直播源地址');post('/api/live',{url:v});}
+async function loadCrash(){try{const r=await fetch('/api/crash');const j=await r.json();document.getElementById('crashBox').textContent=j.report||'无记录';}catch(e){document.getElementById('crashBox').textContent='拉取失败';}}
+async function poll(){try{const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;document.getElementById('ver').textContent='v'+s.version+' · 在线';let h='📺 当前页面：'+s.screen;if(s.playingTitle)h+=' ｜ 正在播放：'+s.playingTitle;if(s.focusedInput)h+=' ｜ ⌨️ 电视输入框已就绪';document.getElementById('tvState').textContent=h;const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;}catch(e){document.getElementById('ver').textContent='已断开';}}
+poll();setInterval(poll,2500);
+</script>
+</body>
+</html>"""
+}

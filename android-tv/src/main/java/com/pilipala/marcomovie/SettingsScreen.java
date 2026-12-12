@@ -930,6 +930,11 @@ final class SettingsScreen {
                 "settings-source-check",
                 () -> TvSourceCheckDialog.show(a));
         link(
+                "手机全局伴侣（常驻固定端口 · 扫码一次全程通用）",
+                "收藏书签免重扫：搜索、遥控、推送影视/直播源、焦点输入框填字与崩溃日志一站同步",
+                "settings-companion-hub",
+                () -> KinoCompanionServer.showQrDialog(a));
+        link(
                 "手机扫码全能配置（导航 / 多仓 / 源管理 / 核验清理 / 全部设置）",
                 "同一 Wi-Fi 下手机扫码打开控制台，一站配置电视端全部板块与设置",
                 "settings-qr-remote-console",

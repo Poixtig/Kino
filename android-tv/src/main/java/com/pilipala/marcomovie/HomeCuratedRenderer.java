@@ -216,7 +216,7 @@ final class HomeCuratedRenderer {
         if (host.pendingColdMovieShelf == null
                 || !host.active()
                 || a.current == null
-                || a.current.retainedHome != this
+                || a.current.retainedHome != host
                 || !a.current.home) return;
         Runnable fill = host.pendingColdMovieShelf;
         host.pendingColdMovieShelf = null;
@@ -1891,7 +1891,7 @@ final class HomeCuratedRenderer {
                                 || !hsv.isAttachedToWindow()
                                 || a.current == null
                                 || !a.current.home
-                                || a.current.retainedHome != this) return;
+                                || a.current.retainedHome != host) return;
                         for (int i = initialCount; i < count; i++) cardBuilder.append(i);
                         host.wireNavigation();
                     };
@@ -1901,7 +1901,7 @@ final class HomeCuratedRenderer {
                         if (hsv.isAttachedToWindow()
                                 && host.active()
                                 && a.current != null
-                                && a.current.retainedHome == this) hsv.completePendingCards();
+                                && a.current.retainedHome == host) hsv.completePendingCards();
                     });
         }
         hsv.addOnLayoutChangeListener(

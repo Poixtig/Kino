@@ -454,7 +454,7 @@ final class HomeCuratedRenderer {
                             0xff252c35, radiusPx, android.graphics.Color.TRANSPARENT, 0));
             artWrap.setClipToOutline(true);
 
-            ImageView art = host.new HomeScreen.AmbientPoster();
+            ImageView art = host.new AmbientPoster();
             TvV17PosterCard.artwork(a, art);
             artWrap.addView(art, new FrameLayout.LayoutParams(a.dp(cardW), cardH));
             a.poster(entry.poster, art);
@@ -1756,7 +1756,7 @@ final class HomeCuratedRenderer {
                     card.setClipToPadding(false);
 
                     FrameLayout artWrap = new FrameLayout(a);
-                    HomeScreen.AmbientPoster art = host.new HomeScreen.AmbientPoster();
+                    HomeScreen.AmbientPoster art = host.new AmbientPoster();
                     art.curatedItem = item;
                     TvV17PosterCard.artwork(a, art);
                     artWrap.addView(art, new FrameLayout.LayoutParams(cardWPx, cardHPx));

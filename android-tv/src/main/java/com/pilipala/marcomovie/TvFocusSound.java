@@ -31,13 +31,8 @@ final class TvFocusSound {
     private static volatile boolean ready;
     private static long lastTickUptimeMs;
 
-    private static final ExecutorService INIT_POOL =
-            Executors.newSingleThreadExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "tv-focus-sound");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    private static final java.util.concurrent.Executor INIT_POOL =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-focus-sound", 1, 8);
 
     private TvFocusSound() {}
 

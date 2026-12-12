@@ -1770,7 +1770,7 @@ final class TvLiveChannelDrawer {
         private final List<String> currentKeys;
         private final List<String> currentNames;
         private final Listener listener;
-        private final ExecutorService workers;
+        private final com.poixtig.kino.core.KinoLanServerRuntime.Session workers;
         private volatile boolean closed;
 
         LiveOrderServer(
@@ -1819,17 +1819,7 @@ final class TvLiveChannelDrawer {
             this.socket = new ServerSocket(0, 8, InetAddress.getByName("0.0.0.0"));
             this.port = this.socket.getLocalPort();
             this.workers =
-                    new ThreadPoolExecutor(
-                            0,
-                            3,
-                            10L,
-                            TimeUnit.SECONDS,
-                            new SynchronousQueue<>(),
-                            r -> {
-                                Thread t = new Thread(r, "live-order-http");
-                                t.setDaemon(true);
-                                return t;
-                            });
+                    com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-live-order-http", 3, 0);
             Thread accept =
                     new Thread(
                             () -> {
@@ -2141,7 +2131,7 @@ final class TvLiveChannelDrawer {
                 socket.close();
             } catch (IOException ignored) {
             }
-            workers.shutdownNow();
+            workers.close();
         }
     }
 }

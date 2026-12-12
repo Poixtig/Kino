@@ -53,6 +53,8 @@ import org.json.JSONObject;
  * storage, so no runtime permission is required. The TV interface never opens this manager.
  */
 final class DownloadManager {
+    private final com.poixtig.kino.core.KinoLanServerRuntime.Session teardownSession =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("download-teardown", 2, 32);
     static final int WAITING = 0;
     static final int RUNNING = 1;
     static final int PAUSED = 2;

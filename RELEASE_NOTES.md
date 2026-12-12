@@ -1,4 +1,4 @@
-## v0.0.49
+## v0.0.50
 
 - **重构精简第四批（渲染与线程性能专项）**：
   - 消除 5 个高频自定义视图绘制期（`onDraw`）的瞬时对象分配：`ImmersivePoster` 缓存渐变着色器与 `DST_IN` 混合模式、`ImageLoader` 复用壁纸目标矩形、`PlayerChrome.StateGlyph` / `MobileShell.IosSwitchView` / `PlayerBubble` 复用 `RectF` 与 `Path`，降低滚动与播控动画期间的 GC 抖动。

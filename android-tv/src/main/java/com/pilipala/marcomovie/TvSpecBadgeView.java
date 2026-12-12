@@ -461,17 +461,51 @@ final class TvSpecBadgeView extends View {
         }
     }
 
+    private static final float[] VERT_STOPS = new float[] {0f, 0.52f, 1f};
+    private int vgH0, vgTop0, vgMid0, vgBot0;
+    private LinearGradient vg0;
+    private int vgH1, vgTop1, vgMid1, vgBot1;
+    private LinearGradient vg1;
+    private boolean vgSlotToggle;
+    private float hdrBeamX = Float.NaN, hdrBeamW = Float.NaN;
+    private LinearGradient hdrBeamShader;
+    private float hdBarX = Float.NaN, hdBarW = Float.NaN;
+    private boolean hdBarHiRes;
+    private LinearGradient hdBarShader;
+
     private LinearGradient verticalGradient(int h, int top, int mid, int bot) {
+        if (vg0 != null && vgH0 == h && vgTop0 == top && vgMid0 == mid && vgBot0 == bot) {
+            return vg0;
+        }
+        if (vg1 != null && vgH1 == h && vgTop1 == top && vgMid1 == mid && vgBot1 == bot) {
+            return vg1;
+        }
         float t = h * 0.16f;
         float b = h * 0.86f;
-        return new LinearGradient(
-                0f,
-                t,
-                0f,
-                b,
-                new int[] {top, mid, bot},
-                new float[] {0f, 0.52f, 1f},
-                Shader.TileMode.CLAMP);
+        LinearGradient grad =
+                new LinearGradient(
+                        0f,
+                        t,
+                        0f,
+                        b,
+                        new int[] {top, mid, bot},
+                        VERT_STOPS,
+                        Shader.TileMode.CLAMP);
+        if (!vgSlotToggle) {
+            vgH0 = h;
+            vgTop0 = top;
+            vgMid0 = mid;
+            vgBot0 = bot;
+            vg0 = grad;
+        } else {
+            vgH1 = h;
+            vgTop1 = top;
+            vgMid1 = mid;
+            vgBot1 = bot;
+            vg1 = grad;
+        }
+        vgSlotToggle = !vgSlotToggle;
+        return grad;
     }
 
     private void drawSculptedText(
@@ -755,15 +789,20 @@ final class TvSpecBadgeView extends View {
         }
         // Subtle luminous horizon beam underline
         ringPaint.setStrokeWidth(Math.max(1f, u * 1.0f));
-        ringPaint.setShader(
-                new LinearGradient(
-                        x,
-                        0f,
-                        x + totalW,
-                        0f,
-                        new int[] {0x0038bdf8, 0xcc7dd3fc, 0xddfbbf24, 0x00fbbf24},
-                        null,
-                        Shader.TileMode.CLAMP));
+        if (hdrBeamShader == null || hdrBeamX != x || hdrBeamW != totalW) {
+            hdrBeamX = x;
+            hdrBeamW = totalW;
+            hdrBeamShader =
+                    new LinearGradient(
+                            x,
+                            0f,
+                            x + totalW,
+                            0f,
+                            new int[] {0x0038bdf8, 0xcc7dd3fc, 0xddfbbf24, 0x00fbbf24},
+                            null,
+                            Shader.TileMode.CLAMP);
+        }
+        ringPaint.setShader(hdrBeamShader);
         c.drawLine(x, cy + u * 7.8f, x + totalW, cy + u * 7.8f, ringPaint);
         ringPaint.setShader(null);
     }
@@ -791,19 +830,25 @@ final class TvSpecBadgeView extends View {
         float tw = mainPaint.measureText(token);
         // Whisper-thin gleaming bottom accent bar floating cleanly below baseline
         ringPaint.setStrokeWidth(Math.max(1f, u * 1.05f));
-        ringPaint.setShader(
-                new LinearGradient(
-                        x,
-                        0f,
-                        x + tw,
-                        0f,
-                        new int[] {
-                            hiRes ? 0xcc38bdf8 : 0x8894a3b8,
-                            hiRes ? 0xeeffffff : 0xaacbd5e1,
-                            0x0038bdf8
-                        },
-                        null,
-                        Shader.TileMode.CLAMP));
+        if (hdBarShader == null || hdBarX != x || hdBarW != tw || hdBarHiRes != hiRes) {
+            hdBarX = x;
+            hdBarW = tw;
+            hdBarHiRes = hiRes;
+            hdBarShader =
+                    new LinearGradient(
+                            x,
+                            0f,
+                            x + tw,
+                            0f,
+                            new int[] {
+                                hiRes ? 0xcc38bdf8 : 0x8894a3b8,
+                                hiRes ? 0xeeffffff : 0xaacbd5e1,
+                                0x0038bdf8
+                            },
+                            null,
+                            Shader.TileMode.CLAMP);
+        }
+        ringPaint.setShader(hdBarShader);
         c.drawLine(x, cy + u * 8.6f, x + tw, cy + u * 8.6f, ringPaint);
         ringPaint.setShader(null);
     }

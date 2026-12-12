@@ -1147,6 +1147,16 @@ public class MoviePlayer {
                 });
     }
 
+    public float getVideoFrameRate() {
+        if (exo == null) return 0f;
+        try {
+            androidx.media3.common.Format vf = exo.getVideoFormat();
+            return (vf != null && vf.frameRate > 0f) ? vf.frameRate : 0f;
+        } catch (Throwable ignored) {
+            return 0f;
+        }
+    }
+
     public boolean isHdrVideo() {
         if (exo == null) return false;
         return onMain(

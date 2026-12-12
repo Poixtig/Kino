@@ -39,6 +39,12 @@ final class VideoOutput extends FrameLayout
     private int frameGeneration;
     private final java.util.ArrayList<Runnable> frameWaiters = new java.util.ArrayList<>();
     private final Paint glassPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Rect glassDstRect = new Rect();
+    private float desiredFrameRate;
+    private float appliedFrameRate = -1f;
+    private static volatile boolean frameRateMethodResolved;
+    private static java.lang.reflect.Method surfaceSetFrameRate31;
+    private static java.lang.reflect.Method surfaceSetFrameRate30;
 
     static boolean detectTvContext(Context context) {
         if (context instanceof MainActivity) {
@@ -190,6 +196,10 @@ final class VideoOutput extends FrameLayout
 
     private void ready(Surface value) {
         current = value;
+        appliedFrameRate = -1f;
+        if (desiredFrameRate > 0f) {
+            applySurfaceFrameRate(value, desiredFrameRate);
+        }
         if (listener != null) listener.available(value);
     }
 
@@ -200,8 +210,61 @@ final class VideoOutput extends FrameLayout
         finishGlassFrame();
         Surface old = current;
         current = null;
+        appliedFrameRate = -1f;
+        if (old != null && old.isValid()) {
+            applySurfaceFrameRate(old, 0f);
+        }
         if (listener != null) listener.destroyed();
         if (texture != null && old != null) old.release();
+    }
+
+    void setFrameRate(float frameRate) {
+        float normalized =
+                (Float.isNaN(frameRate) || Float.isInfinite(frameRate) || frameRate <= 0f || frameRate > 240f)
+                        ? 0f
+                        : frameRate;
+        desiredFrameRate = normalized;
+        Surface surface = current;
+        if (surface == null || !surface.isValid()) return;
+        applySurfaceFrameRate(surface, normalized);
+    }
+
+    private void applySurfaceFrameRate(Surface surface, float fps) {
+        if (Build.VERSION.SDK_INT < 30 || surface == null || !surface.isValid()) return;
+        if (appliedFrameRate >= 0f && Math.abs(appliedFrameRate - fps) < 0.01f) return;
+        resolveFrameRateMethods();
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && surfaceSetFrameRate31 != null) {
+                int compatibility = fps > 0f ? 1 /* FRAME_RATE_COMPATIBILITY_FIXED_SOURCE */ : 0;
+                int strategy = 0 /* CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS */;
+                surfaceSetFrameRate31.invoke(surface, fps, compatibility, strategy);
+                appliedFrameRate = fps;
+            } else if (surfaceSetFrameRate30 != null) {
+                int compatibility = fps > 0f ? 1 /* FRAME_RATE_COMPATIBILITY_FIXED_SOURCE */ : 0;
+                surfaceSetFrameRate30.invoke(surface, fps, compatibility);
+                appliedFrameRate = fps;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void resolveFrameRateMethods() {
+        if (frameRateMethodResolved) return;
+        frameRateMethodResolved = true;
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                surfaceSetFrameRate31 =
+                        Surface.class.getMethod("setFrameRate", float.class, int.class, int.class);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                surfaceSetFrameRate30 =
+                        Surface.class.getMethod("setFrameRate", float.class, int.class);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     boolean supportsPicture() {
@@ -397,9 +460,10 @@ final class VideoOutput extends FrameLayout
     @Override
     public void draw(Canvas canvas) {
         if (com.pilipala.glass.GlassworkSurface.isCapturingBackdrop()) {
-            if (glassFrame != null && !glassFrame.isRecycled())
-                canvas.drawBitmap(
-                        glassFrame, null, new Rect(0, 0, getWidth(), getHeight()), glassPaint);
+            if (glassFrame != null && !glassFrame.isRecycled()) {
+                glassDstRect.set(0, 0, getWidth(), getHeight());
+                canvas.drawBitmap(glassFrame, null, glassDstRect, glassPaint);
+            }
             else canvas.drawColor(com.pilipala.glass.GlassworkMaterial.DARK_TINT);
             return;
         }

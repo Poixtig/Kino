@@ -36,13 +36,30 @@ jobs:
           echo "KOTLINC=/tmp/kotlinc-dist/kotlinc/bin/kotlinc" >> "$GITHUB_ENV"
 
       - name: Build Kino Android TV APK
+        env:
+          KINO_SIGNING_KEY_B64: ${{ secrets.KINO_SIGNING_KEY_B64 }}
+          KINO_KEY_PASSWORD: ${{ secrets.KINO_KEY_PASSWORD }}
+          KINO_SIGNER_SHA256: ${{ secrets.KINO_SIGNER_SHA256 }}
         run: |
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           export MARCOMOVIE_BUILD_TOOLS="$BUILD_TOOLS"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          SIGNING_KEY_FILE=""
+          if [ -n "$KINO_SIGNING_KEY_B64" ]; then
+            SIGNING_KEY_FILE="/tmp/kino-release-signing.p12"
+            printf '%s' "$KINO_SIGNING_KEY_B64" | base64 -d > "$SIGNING_KEY_FILE"
+            chmod 600 "$SIGNING_KEY_FILE"
+            export MARCOMOVIE_SIGNING_KEY="$SIGNING_KEY_FILE"
+            export MARCOMOVIE_KEY_PASSWORD="$KINO_KEY_PASSWORD"
+            export MARCOMOVIE_EXPECTED_SIGNER_SHA256="$KINO_SIGNER_SHA256"
+            export MARCOMOVIE_RELEASE=1
+          fi
           set +e
           python scripts/build_android_tv.py > /tmp/kino_build.log 2>&1
           RC=$?
+          if [ -n "$SIGNING_KEY_FILE" ] && [ -f "$SIGNING_KEY_FILE" ]; then
+            rm -f "$SIGNING_KEY_FILE"
+          fi
           cat /tmp/kino_build.log
           if [ "$RC" -ne 0 ]; then
             ERR=$(tail -n 30 /tmp/kino_build.log | tr '\n' ' | ' | cut -c1-1200)

@@ -287,6 +287,24 @@ def main():
         '@' + str(argfile),
     )
 
+    # Verify critical runtime classes required by AndroidX RecyclerView 1.4.0 & Core 1.13.1
+    required_runtime_classes = {
+        'androidx/core/view/DifferentialMotionFlingTarget.class',
+        'androidx/core/view/DifferentialMotionFlingController.class',
+        'androidx/recyclerview/widget/RecyclerView.class',
+        'androidx/collection/LongSparseArray.class',
+        'androidx/interpolator/view/animation/FastOutSlowInInterpolator.class',
+    }
+    found_runtime_classes = set()
+    for dep_jar in dependencies:
+        with zipfile.ZipFile(dep_jar) as dz:
+            for member in dz.namelist():
+                if member in required_runtime_classes:
+                    found_runtime_classes.add(member)
+    missing_runtime_classes = sorted(required_runtime_classes - found_runtime_classes)
+    if missing_runtime_classes:
+        raise RuntimeError(f'Missing critical runtime classes in dependencies: {missing_runtime_classes}')
+
     with zipfile.ZipFile(BUILD / 'classes.jar', 'w', zipfile.ZIP_DEFLATED) as z:
         for p in (BUILD / 'classes').rglob('*.class'):
             z.write(p, p.relative_to(BUILD / 'classes').as_posix())

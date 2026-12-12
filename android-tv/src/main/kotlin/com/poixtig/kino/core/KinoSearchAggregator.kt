@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference
  * - Coroutine-backed deadline & control scheduling (replaces dedicated timer thread in SearchCoordinator)
  * - Health-aware dispatch ordering (moves degraded sites behind healthy sites via KinoSiteHealthTracker)
  * - Structured title suggestion lookup with automatic stale-ticket cancellation
+ * - Lightweight IO dispatch for search dictionary prewarm
  * - Search outcome telemetry feedback into KinoSiteHealthTracker
  */
 object KinoSearchAggregator {
@@ -66,6 +67,18 @@ object KinoSearchAggregator {
         controlScope.launch {
             try {
                 action.run()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    @JvmStatic
+    fun launchIo(action: Runnable) {
+        ioScope.launch {
+            try {
+                action.run()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Throwable) {
             }
         }

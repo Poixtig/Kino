@@ -261,7 +261,7 @@ final class TvAppearanceStudioSupport {
                             "tv-glow-custom-tuner",
                             mode == Prefs.BG_MODE_GRADIENT
                                     && currentPreset == HomeAmbient.PRESET_CUSTOM,
-                            this::showCustomGlowTunerDialog);
+                            () -> showCustomGlowTunerDialog(host));
             themeHead.addView(customBtn, new LinearLayout.LayoutParams(-2, a.dp(38)));
             themeCard.addView(themeHead, new LinearLayout.LayoutParams(-1, -2));
             a.gap(themeCard, 16);
@@ -560,7 +560,7 @@ final class TvAppearanceStudioSupport {
         final MainActivity a = host.a;
         host.page("首页壁纸", "支持手机扫码上传本地高清图片、Apple TV 柔光渐变主题、自定义双色调节与剧集封面色调自适应。");
         if (a.isTvDevice()) {
-            addTvBackgroundStudioInline(false);
+            addTvBackgroundStudioInline(host, false);
             host.link(
                     "手机扫码上传替换壁纸",
                     "同一 Wi-Fi 下手机扫码，直接从相册选图传到电视",
@@ -568,7 +568,7 @@ final class TvAppearanceStudioSupport {
                     () -> new WallpaperUploadDialog(a, a::refresh).show());
         }
         host.link("选择本地图片", "JPG、PNG、WebP", "wallpaper-file", () -> host.pick(44, "image/*", false));
-        host.link("从图片地址导入", "输入你自己的 HTTP / HTTPS 图片地址", "wallpaper-url", this::wallpaperUrl);
+        host.link("从图片地址导入", "输入你自己的 HTTP / HTTPS 图片地址", "wallpaper-url", host::wallpaperUrl);
         host.ints(
                 "壁纸压暗",
                 Prefs.WALLPAPER_DIM,

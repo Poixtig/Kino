@@ -404,7 +404,7 @@ object KinoSearchResultsController {
     }
 
     @JvmStatic
-    internal fun collectCurrentRankedHits(s: GlobalSearchScreen): List<TvSearchMatcher.Hit> {
+    fun collectCurrentRankedHits(s: GlobalSearchScreen): List<TvSearchMatcher.Hit> {
         return collectRankedHitsForFilter(s, s.activeFilter)
     }
 

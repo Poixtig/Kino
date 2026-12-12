@@ -4,23 +4,8 @@ package com.pilipala.marcomovie;
 final class ImageDecodePolicy {
     static int sample(
             int width, int height, int boxWidth, int boxHeight, boolean crop, boolean detail) {
-        if (width <= 0 || height <= 0) return 1;
-        double scale =
-                crop
-                        ? Math.max((double) boxWidth / width, (double) boxHeight / height)
-                        : Math.min((double) boxWidth / width, (double) boxHeight / height);
-        scale = Math.min(1, Math.max(0, scale));
-        int desiredWidth = Math.max(1, (int) Math.ceil(width * scale)),
-                desiredHeight = Math.max(1, (int) Math.ceil(height * scale)),
-                sample = 1;
-        while (sample <= 16384
-                && width / (sample * 2) >= desiredWidth
-                && height / (sample * 2) >= desiredHeight) sample *= 2;
-        long maxPixels = detail ? 2L * 1024 * 1024 : 800L * 1024;
-        while (sample <= 16384
-                && (long) Math.max(1, width / sample) * (long) Math.max(1, height / sample)
-                        > maxPixels) sample *= 2;
-        return sample;
+        return com.poixtig.kino.core.KinoImageBudget.computeSampleSize(
+                width, height, boxWidth, boxHeight, crop, detail);
     }
 
     static int targetWidth(int viewWidth, boolean detail) {
@@ -46,8 +31,7 @@ final class ImageDecodePolicy {
     }
 
     static int cacheBytes(int memoryClassMb) {
-        int mb = Math.max(10, Math.min(32, memoryClassMb / 8));
-        return mb * 1024 * 1024;
+        return com.poixtig.kino.core.KinoImageBudget.computeCacheBytes(memoryClassMb);
     }
 
     static int sampleTransparent(int width, int height, int maxW, int maxH) {

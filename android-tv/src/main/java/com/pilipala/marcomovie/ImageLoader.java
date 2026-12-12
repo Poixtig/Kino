@@ -145,7 +145,7 @@ final class ImageLoader {
         if (!posterDiskIndexScheduled.compareAndSet(false, true)) return;
         final Context appCtx = context.getApplicationContext();
         try {
-            DISK_DECODE_POOL.execute(
+            com.poixtig.kino.core.KinoPosterPipeline.launchDiskIndexPrewarm(
                     () -> {
                         try {
                             File dir = new File(appCtx.getCacheDir(), "posters_v2");
@@ -359,6 +359,7 @@ final class ImageLoader {
 
     static void cancelScope(MainActivity a, int scopeToken) {
         if (scopeToken == 0) return;
+        com.poixtig.kino.core.KinoPosterPipeline.cancelScope(scopeToken);
         if (CANCELLED_SCOPES.size() > 128) CANCELLED_SCOPES.clear();
         CANCELLED_SCOPES.add(Integer.valueOf(scopeToken));
         java.util.List<Future<?>> toCancel = new java.util.ArrayList<>();
@@ -397,6 +398,7 @@ final class ImageLoader {
     }
 
     static void cancel(MainActivity a) {
+        com.poixtig.kino.core.KinoPosterPipeline.cancelAll();
         synchronized (IN_FLIGHT) {
             IN_FLIGHT.clear();
             OWNER_BIND_TOKENS.clear();
@@ -410,11 +412,13 @@ final class ImageLoader {
 
     static void trimMemory(MainActivity a, int level) {
         if (a.images == null) return;
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level >= 15) {
+        int target =
+                com.poixtig.kino.core.KinoImageBudget.trimTargetBytes(a.images.maxSize(), level);
+        if (target == 0) {
             a.images.evictAll();
             LAST_CACHE_KEY_BY_URL.clear();
-        } else if (level >= 10) {
-            UiCompat.trimCache(a.images, a.images.maxSize() / 2);
+        } else if (target > 0) {
+            UiCompat.trimCache(a.images, target);
         }
     }
 
@@ -1311,9 +1315,9 @@ final class ImageLoader {
                                                 height,
                                                 crop,
                                                 detail);
-                                if (!detail && a.isTvDevice()) {
-                                    options.inPreferredConfig = Bitmap.Config.RGB_565;
-                                }
+                                options.inPreferredConfig =
+                                        com.poixtig.kino.core.KinoImageBudget.preferredBitmapConfig(
+                                                detail, a.isTvDevice());
                                 options.inJustDecodeBounds = false;
                                 RequestScope.current().check();
                                 Bitmap decoded =

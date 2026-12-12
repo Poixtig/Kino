@@ -12,6 +12,7 @@ object KinoMemoryGuardian {
 
     @JvmStatic
     fun onTrimMemory(level: Int) {
+        KinoImageBudget.dispatchTrim(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             KinoHlsPrefetcher.clear()
             KinoEpisodePrefetcher.cancelPending()
@@ -22,11 +23,14 @@ object KinoMemoryGuardian {
             KinoNetworkDns.clear()
             KinoCmsHttpClient.clearCaches()
             KinoSiteHealthTracker.clear()
+            KinoPosterPipeline.cancelAll()
         }
     }
 
     @JvmStatic
     fun onLowMemory() {
+        KinoImageBudget.dispatchTrim(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        KinoPosterPipeline.cancelAll()
         KinoHlsPrefetcher.clear()
         KinoEpisodePrefetcher.cancelPending()
         KinoCatPawCache.clear()
@@ -39,10 +43,8 @@ object KinoMemoryGuardian {
 
     @JvmStatic
     fun onPrepareHeavyPlayback() {
-        val runtime = Runtime.getRuntime()
-        val used = runtime.totalMemory() - runtime.freeMemory()
-        val maxMem = runtime.maxMemory()
-        if (maxMem > 0L && (used.toDouble() / maxMem.toDouble()) > 0.72) {
+        if (KinoImageBudget.isUnderMemoryPressure()) {
+            KinoImageBudget.dispatchTrim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
             KinoHlsPrefetcher.clear()
             KinoCatPawCache.clear()
         }

@@ -1513,6 +1513,8 @@ public final class MainActivity extends Activity {
             if (am != null) {
                 int memClass = am.getMemoryClass();
                 images.resize(ImageDecodePolicy.cacheBytes(memClass));
+                com.poixtig.kino.core.KinoImageBudget.registerTrimHandler(
+                        level -> ImageLoader.trimMemory(this, level));
                 ImmersivePoster.applyMemoryBudget(memClass);
                 if (isTvDevice() && artwork instanceof ThreadPoolExecutor) {
                     boolean lowRam =

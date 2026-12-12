@@ -471,6 +471,7 @@ public final class MpvPlayer extends MoviePlayer {
     private final AudioManager audio;
     private final long lifecycleGen;
     private boolean nativeCreated;
+    private volatile MPVLib mpv;
     private boolean initialized;
     private boolean surfaceAttached;
     private volatile Surface attachedSurface;
@@ -551,8 +552,6 @@ public final class MpvPlayer extends MoviePlayer {
                             });
                 }
             };
-
-    private volatile MPVLib mpv;
 
     private final MPVLib.EventObserver observer =
             new MPVLib.EventObserver() {

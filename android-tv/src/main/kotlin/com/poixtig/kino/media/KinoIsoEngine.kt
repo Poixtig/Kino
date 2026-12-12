@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
+import com.pilipala.marcomovie.AppLog
+
 import android.net.Uri
 import java.io.Closeable
 import java.io.EOFException

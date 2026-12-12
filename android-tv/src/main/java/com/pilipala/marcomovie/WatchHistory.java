@@ -9,7 +9,7 @@ import java.util.concurrent.Future;
 import org.json.*;
 
 /** Device-local bookmarks. Resolve fresh media URLs; never persist signed playback URLs. */
-final class WatchHistory {
+public final class WatchHistory {
     static final int LIMIT = 60;
     static final String CORRUPTED_PREF = "watch_history_corrupted";
     static volatile boolean historyCorrupted = false;

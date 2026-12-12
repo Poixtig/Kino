@@ -101,6 +101,9 @@ final class MobileShell {
             return (oa << 24) | (or << 16) | (og << 8) | ob;
         }
 
+        private final RectF trackRect = new RectF();
+        private final RectF strokeRect = new RectF();
+
         @Override
         protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
@@ -109,7 +112,7 @@ final class MobileShell {
             int trackColor = blendColor(0x58787880, 0xff30d158, progress);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(trackColor);
-            RectF trackRect = new RectF(0, 0, w, h);
+            trackRect.set(0, 0, w, h);
             c.drawRoundRect(trackRect, radius, radius, paint);
 
             if (progress < 0.95f) {
@@ -117,8 +120,8 @@ final class MobileShell {
                 paint.setStrokeWidth(Math.max(1f, a.dp(0.8f)));
                 paint.setColor(blendColor(0x2effffff, 0x00ffffff, progress));
                 float inset = paint.getStrokeWidth() / 2f;
-                c.drawRoundRect(
-                        new RectF(inset, inset, w - inset, h - inset), radius, radius, paint);
+                strokeRect.set(inset, inset, w - inset, h - inset);
+                c.drawRoundRect(strokeRect, radius, radius, paint);
             }
 
             float pad = a.dp(2f);

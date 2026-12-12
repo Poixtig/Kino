@@ -437,14 +437,17 @@ final class PlayerBubble {
             View arrow =
                     new View(a) {
                         final Paint p = new Paint(3);
+                        final Path path = new Path();
 
-                        protected void onDraw(Canvas c) {
+                        {
                             p.setColor(0xfa29292e);
-                            Path path = new Path();
                             path.moveTo(tip - a.dp(10), 0);
                             path.lineTo(tip + a.dp(10), 0);
                             path.lineTo(tip, a.dp(9));
                             path.close();
+                        }
+
+                        protected void onDraw(Canvas c) {
                             c.drawPath(path, p);
                         }
                     };

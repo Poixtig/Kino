@@ -23,6 +23,10 @@ public final class TvSearchMatcher {
      *       ({@code 第一季}/{@code 第二季}), sequel numerals, editions, and subtitles</li>
      * </ul>
      */
+    public static String normalizeStrictPublic(String raw) {
+        return normalizeStrict(raw);
+    }
+
     static String normalizeStrict(String raw) {
         if (raw == null || raw.isEmpty()) return "";
         String nfkc = Normalizer.normalize(raw, Normalizer.Form.NFKC);

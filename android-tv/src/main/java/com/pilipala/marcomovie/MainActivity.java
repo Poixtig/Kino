@@ -3171,11 +3171,15 @@ public final class MainActivity extends Activity {
                     }
                 }
             }
-            if (nextSite != null
-                    && keepCatalogAnchor
-                    && current.retainedHome != null
-                    && !nextSiteKey.equals(prevSelected)) {
-                current.retainedHome.switchSiteInPlace(nextSite, anchorRelTopPx, fallbackScrollY);
+            if (nextSite != null && current.retainedHome != null) {
+                boolean sameSiteStuck =
+                        nextSiteKey.equals(prevSelected)
+                                && (current.retainedHome.snapshot == null
+                                        || current.retainedHome.snapshot.videos.isEmpty());
+                if (!nextSiteKey.equals(prevSelected) || !keepCatalogAnchor || sameSiteStuck) {
+                    current.retainedHome.switchSiteInPlace(
+                            nextSite, anchorRelTopPx, fallbackScrollY);
+                }
             } else if (nextSite != null && current.retainedHome == null) {
                 open(new Screen(this::home), false);
             }

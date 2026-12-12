@@ -518,6 +518,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         moreResults = null;
         retryAllBtn = null;
         groupScopeBtn = null;
+        matchModeBtn = null;
         groupScopeSpring = null;
         tvResultRecycler = null;
         tvResultLayout = null;
@@ -1036,6 +1037,26 @@ public final class GlobalSearchScreen implements AutoCloseable {
         tvHeaderTitle.setEllipsize(TextUtils.TruncateAt.END);
         tvHeaderTitle.setIncludeFontPadding(false);
         rightHeader.addView(tvHeaderTitle, new LinearLayout.LayoutParams(0, -2, 1));
+
+        matchModeBtn =
+                makeTvActionPill(
+                        "模糊搜索",
+                        "search-match-mode",
+                        false,
+                        () -> {
+                            exactMatchMode = !exactMatchMode;
+                            if (matchModeBtn != null) {
+                                matchModeBtn.setText(exactMatchMode ? "精确搜索" : "模糊搜索");
+                            }
+                            lastAllCountKey = "";
+                            renderTvResults();
+                            updateFilterLabels();
+                            updateResultHeader();
+                        });
+        LinearLayout.LayoutParams mmLp =
+                new LinearLayout.LayoutParams(-2, a.dp(fontScale > 1.15f ? 32 : 36));
+        mmLp.rightMargin = a.dp(8);
+        rightHeader.addView(matchModeBtn, mmLp);
 
         groupScopeBtn =
                 makeTvActionPill("全部分组 ▾", "search-group-scope", false, this::chooseSearchGroup);

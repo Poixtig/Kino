@@ -413,9 +413,28 @@ object KinoSearchResultsController {
         filterKey: String?,
     ): List<TvSearchMatcher.Hit> {
         if (s.submitted.isEmpty() || s.results.isEmpty()) return emptyList()
-        val hits = TvSearchMatcher.sourceHits(s.results.values, filterKey)
+        var hits = TvSearchMatcher.sourceHits(s.results.values, filterKey)
+        if (s.exactMatchMode) {
+            val q = TvSearchMatcher.normalizeStrictPublic(s.submitted)
+            if (q.isNotEmpty()) {
+                val exactHits = ArrayList<TvSearchMatcher.Hit>()
+                val containHits = ArrayList<TvSearchMatcher.Hit>()
+                for (h in hits) {
+                    val t = TvSearchMatcher.normalizeStrictPublic(h.video?.title ?: "")
+                    if (t == q) {
+                        exactHits.add(h)
+                    } else if (t.contains(q)) {
+                        containHits.add(h)
+                    }
+                }
+                val filtered = ArrayList<TvSearchMatcher.Hit>(exactHits.size + containHits.size)
+                filtered.addAll(exactHits)
+                filtered.addAll(containHits)
+                hits = filtered
+            }
+        }
         if (filterKey.isNullOrEmpty()) {
-            s.lastAllCountKey = "${s.searchSerial}|${s.searchSourceArrivals}|${s.results.size}"
+            s.lastAllCountKey = "${s.searchSerial}|${s.searchSourceArrivals}|${s.results.size}|${s.exactMatchMode}"
             s.lastAllCountValue = hits.size
         }
         return hits
@@ -424,7 +443,7 @@ object KinoSearchResultsController {
     @JvmStatic
     fun updateFilterLabels(s: GlobalSearchScreen) {
         var totalVideos = -1
-        val expectedCountKey = "${s.searchSerial}|${s.searchSourceArrivals}|${s.results.size}"
+        val expectedCountKey = "${s.searchSerial}|${s.searchSourceArrivals}|${s.results.size}|${s.exactMatchMode}"
         val a = s.a
         for ((key, b) in s.filterButtons) {
             if (a.isTvDevice()) {

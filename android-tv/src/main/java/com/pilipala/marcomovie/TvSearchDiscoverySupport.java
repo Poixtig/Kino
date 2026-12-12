@@ -138,7 +138,7 @@ final class TvSearchDiscoverySupport {
             ImageView qr = new ImageView(a);
             qr.setTag("search-qr-dialog-image");
             qr.setContentDescription("手机扫码输入搜索词二维码");
-            qr.setImageBitmap(createQrBitmap(address, qrSize));
+            qr.setImageBitmap(createQrBitmap(host, address, qrSize));
             qr.setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8));
             qr.setBackground(a.bg(Color.WHITE, 12));
             panel.addView(qr, new LinearLayout.LayoutParams(qrSize + a.dp(16), qrSize + a.dp(16)));

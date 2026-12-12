@@ -146,7 +146,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
     int tvRightChromePx;
     int tvCardChromePx;
     int tvCellOuterMarginPx;
-    Button moreResults, retryAllBtn, groupScopeBtn;
+    Button moreResults, retryAllBtn, groupScopeBtn, matchModeBtn;
+    boolean exactMatchMode = false;
     FocusMotion.SpringHandle groupScopeSpring;
     FocusMotion.SpringHandle tvInputCapsuleSpring;
     float tvSearchGlyphFocusProgress;

@@ -72,8 +72,8 @@ public final class DanmuSegmentCache implements AutoCloseable {
 
     private final DanmuProvider provider;
     private final long seekDebounceMs;
-    private final ExecutorService workerPool;
-    private final ScheduledExecutorService scheduler;
+    private final com.poixtig.kino.media.KinoDanmuRuntime runtime;
+    private final Runnable trimHook = this::trimNonPinnedWindows;
     private final Object lock = new Object();
 
     // Access-order LRU map of windowIndex -> raw + pre-filtered DanmuItem lists
@@ -99,7 +99,7 @@ public final class DanmuSegmentCache implements AutoCloseable {
     private int totalCachedItems = 0;
     private boolean seeking = false;
     private long seekSequence = 0L;
-    private ScheduledFuture<?> pendingSeekFuture;
+    private com.poixtig.kino.media.KinoDanmuRuntime.SeekHandle pendingSeekFuture;
     private BlockFilter blockFilter = BlockFilter.EMPTY;
     private int filterGeneration = 0;
     private int fastWindowIndex = -1;
@@ -119,37 +119,8 @@ public final class DanmuSegmentCache implements AutoCloseable {
         if (provider == null) throw new IllegalArgumentException("provider required");
         this.provider = provider;
         this.seekDebounceMs = Math.max(0L, seekDebounceMs);
-        java.util.concurrent.ThreadPoolExecutor wp =
-                new java.util.concurrent.ThreadPoolExecutor(
-                        2,
-                        2,
-                        15L,
-                        TimeUnit.SECONDS,
-                        new java.util.concurrent.LinkedBlockingQueue<Runnable>(),
-                        new java.util.concurrent.ThreadFactory() {
-                            @Override
-                            public Thread newThread(Runnable r) {
-                                Thread t = new Thread(r, "danmu-seg-worker");
-                                t.setDaemon(true);
-                                return t;
-                            }
-                        });
-        wp.allowCoreThreadTimeOut(true);
-        this.workerPool = wp;
-        java.util.concurrent.ScheduledThreadPoolExecutor sp =
-                new java.util.concurrent.ScheduledThreadPoolExecutor(
-                        1,
-                        new java.util.concurrent.ThreadFactory() {
-                            @Override
-                            public Thread newThread(Runnable r) {
-                                Thread t = new Thread(r, "danmu-seg-sched");
-                                t.setDaemon(true);
-                                return t;
-                            }
-                        });
-        sp.setKeepAliveTime(15L, TimeUnit.SECONDS);
-        sp.allowCoreThreadTimeOut(true);
-        this.scheduler = sp;
+        this.runtime = new com.poixtig.kino.media.KinoDanmuRuntime();
+        com.poixtig.kino.media.KinoDanmuRuntime.registerTrimHook(this.trimHook);
     }
 
     public static long computeEffectiveMs(long rawPositionMs, long offsetMs) {
@@ -270,7 +241,7 @@ public final class DanmuSegmentCache implements AutoCloseable {
             this.openSessionInFlight = true;
         }
         activeTasks.incrementAndGet();
-        workerPool.execute(
+        runtime.launchSegmentWork(
                 new Runnable() {
                     @Override
                     public void run() {
@@ -402,7 +373,7 @@ public final class DanmuSegmentCache implements AutoCloseable {
                 settleTask.run();
             } else {
                 pendingSeekFuture =
-                        scheduler.schedule(settleTask, seekDebounceMs, TimeUnit.MILLISECONDS);
+                        runtime.scheduleSeekDebounce(seekDebounceMs, settleTask);
             }
         }
     }
@@ -497,7 +468,7 @@ public final class DanmuSegmentCache implements AutoCloseable {
             activePrefetchWindow = windowIndex;
         }
         activeTasks.incrementAndGet();
-        workerPool.execute(
+        runtime.launchSegmentWork(
                 new Runnable() {
                     @Override
                     public void run() {
@@ -689,6 +660,21 @@ public final class DanmuSegmentCache implements AutoCloseable {
                 || windowIndex == currentPinnedWindow + 1;
     }
 
+    public void trimNonPinnedWindows() {
+        synchronized (lock) {
+            if (closed) return;
+            Iterator<Map.Entry<Integer, WindowEntry>> it = windowCache.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<Integer, WindowEntry> entry = it.next();
+                if (!isPinnedLocked(entry.getKey())) {
+                    totalCachedItems -= entry.getValue().rawItems.size();
+                    it.remove();
+                    invalidateFastWindowLocked();
+                }
+            }
+        }
+    }
+
     private void evictIfNeededLocked() {
         while (windowCache.size() > MAX_CACHED_WINDOWS || totalCachedItems > MAX_TOTAL_ITEMS) {
             boolean evicted = false;
@@ -709,7 +695,7 @@ public final class DanmuSegmentCache implements AutoCloseable {
 
     private void cancelInFlightLocked(boolean cancelOpenSession) {
         if (pendingSeekFuture != null) {
-            pendingSeekFuture.cancel(false);
+            pendingSeekFuture.cancel();
             pendingSeekFuture = null;
         }
         for (CancellationToken token : inFlightWindows.values()) {
@@ -796,8 +782,7 @@ public final class DanmuSegmentCache implements AutoCloseable {
             invalidateFastWindowLocked();
             totalCachedItems = 0;
         }
-        scheduler.shutdownNow();
-        workerPool.shutdownNow();
+        runtime.close();
     }
 
     // -------------------------------------------------------------------------

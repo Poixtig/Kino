@@ -3295,6 +3295,15 @@ final class ImmersivePoster extends FrameLayout {
         return ImmersiveMetadataScraper.formatOfficialFactLine(v, official);
     }
 
+    static java.util.List<CastMember> parseCastNamesFallback(String director, String actor) {
+        return ImmersiveMetadataScraper.parseCastNamesFallback(director, actor);
+    }
+
+    static java.util.List<String> buildOfficialFactBadges(
+            Cms.Video v, SubjectDetails official, int detectedSeasonCount) {
+        return ImmersiveMetadataScraper.buildOfficialFactBadges(v, official, detectedSeasonCount);
+    }
+
     static void resolveSubjectDetails(
             final MainActivity a,
             final Cms.Video v,

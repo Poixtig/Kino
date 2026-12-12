@@ -135,9 +135,9 @@ public final class GlobalSearchScreen implements AutoCloseable {
     View tvSearchGlyph;
     Runnable pendingHideCollapseBubble;
     boolean tvLeftCollapsed;
-    private android.animation.ValueAnimator splitMotion;
-    private float splitProgress;
-    private int leftFocusMode;
+    android.animation.ValueAnimator splitMotion;
+    float splitProgress;
+    int leftFocusMode;
     float tvContentWidthDp;
     float tvFontScale = 1f;
     int tvExpandedLeftWidthDp;
@@ -1741,532 +1741,71 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     private static boolean isSameRowRightNeighbor(ViewGroup container, View focused, View cand) {
-        if (container == null || focused == null || cand == null || cand == focused) return false;
-        if (!isFocusInside(container, cand)) return false;
-        android.graphics.Rect aRect = new android.graphics.Rect();
-        android.graphics.Rect bRect = new android.graphics.Rect();
-        focused.getDrawingRect(aRect);
-        cand.getDrawingRect(bRect);
-        try {
-            container.offsetDescendantRectToMyCoords(focused, aRect);
-            container.offsetDescendantRectToMyCoords(cand, bRect);
-        } catch (IllegalArgumentException ignored) {
-            return false;
-        }
-        return bRect.left >= aRect.left
-                && rectanglesShareRow(aRect.top, aRect.bottom, bRect.top, bRect.bottom);
+        return KinoSearchPaneController.isSameRowRightNeighbor(container, focused, cand);
     }
 
     private static boolean isSameRowLeftNeighbor(ViewGroup container, View focused, View cand) {
-        if (container == null || focused == null || cand == null || cand == focused) return false;
-        if (!isFocusInside(container, cand)) return false;
-        android.graphics.Rect aRect = new android.graphics.Rect();
-        android.graphics.Rect bRect = new android.graphics.Rect();
-        focused.getDrawingRect(aRect);
-        cand.getDrawingRect(bRect);
-        try {
-            container.offsetDescendantRectToMyCoords(focused, aRect);
-            container.offsetDescendantRectToMyCoords(cand, bRect);
-        } catch (IllegalArgumentException ignored) {
-            return false;
-        }
-        return bRect.right <= aRect.right
-                && rectanglesShareRow(aRect.top, aRect.bottom, bRect.top, bRect.bottom);
+        return KinoSearchPaneController.isSameRowLeftNeighbor(container, focused, cand);
     }
 
     private void syncSearchInputEllipsize() {
-        if (!a.isTvDevice() || input == null) return;
-        android.text.Editable text = input.getText();
-        TextUtils.TruncateAt desired =
-                (text == null || text.length() == 0)
-                        ? TextUtils.TruncateAt.END
-                        : TextUtils.TruncateAt.START;
-        if (input.getEllipsize() != desired) {
-            input.setEllipsize(desired);
-        }
+        KinoSearchPaneController.syncSearchInputEllipsize(this);
     }
 
     private void recomputeTvPosterWallMetrics(float activeRightWidthDp) {
-        if (!a.isTvDevice() || activeRightWidthDp <= 0f || tvSplitHeightPx <= 0) return;
-        int nextColumns = computeTvSearchColumns(activeRightWidthDp, tvFontScale);
-        int rightWidthPx = a.dp(Math.round(activeRightWidthDp));
-        tvResultColumnWidthPx =
-                Math.max(a.dp(92), (rightWidthPx - a.dp(8)) / Math.max(1, nextColumns));
-        int maxPosterH = Math.max(a.dp(108), tvSplitHeightPx - tvRightChromePx - tvCardChromePx);
-        int rawPosterW = Math.max(a.dp(76), tvResultColumnWidthPx - tvCellOuterMarginPx - a.dp(6));
-        int cappedPosterW = Math.max(a.dp(72), Math.round(maxPosterH / 1.5f));
-        int nextPosterW = Math.min(rawPosterW, cappedPosterW);
-        int nextPosterH = Math.round(nextPosterW * 1.5f);
-        boolean spanChanged = nextColumns != columns;
-        boolean sizeChanged =
-                nextPosterW != tvCardPosterWidthPx || nextPosterH != tvCardPosterHeightPx;
-        columns = nextColumns;
-        tvCardPosterWidthPx = nextPosterW;
-        tvCardPosterHeightPx = nextPosterH;
-        if (tvResultLayout != null && spanChanged) {
-            tvResultLayout.setSpanCount(columns);
-        }
-        if (tvResultAdapter != null && (spanChanged || sizeChanged)) {
-            tvResultAdapter.refreshThemeAndSizes(tvResultRecycler);
-        }
+        KinoSearchPaneController.recomputeTvPosterWallMetrics(this, activeRightWidthDp);
     }
 
     static boolean isFocusInside(ViewGroup group, View focus) {
-        if (group == null || focus == null) return false;
-        ViewParent p = focus == group ? group : focus.getParent();
-        if (focus == group) return true;
-        while (p != null) {
-            if (p == group) return true;
-            p = p.getParent();
-        }
-        return false;
+        return KinoSearchPaneController.isFocusInside(group, focus);
     }
 
     private void observePaneFocus(FrameLayout split, ViewGroup left, ViewGroup right) {
-        android.view.ViewTreeObserver.OnGlobalFocusChangeListener splitFocusCollapseSync =
-                (oldView, next) -> {
-                    if (suppressGlobalCollapseSync
-                            || !current()
-                            || !shouldAutoCollapseOnFocusLeaveKeyboard(
-                                    a.isTvDevice(),
-                                    tvLeftCollapsed,
-                                    isFocusInside(left, oldView),
-                                    isFocusInside(right, next))) return;
-                    if (oldView.getTag() instanceof String)
-                        lastLeftFocusTag = (String) oldView.getTag();
-                    // Defer layout until the focus traversal (including RecyclerView focus search)
-                    // ends.
-                    split.post(
-                            () -> {
-                                if (current()
-                                        && tvLeftPanel == left
-                                        && !tvLeftCollapsed
-                                        && isFocusInside(right, a.getCurrentFocus()))
-                                    collapseLeftPanel();
-                            });
-                };
-        split.addOnAttachStateChangeListener(
-                new View.OnAttachStateChangeListener() {
-                    @Override
-                    public void onViewAttachedToWindow(View v) {
-                        v.getViewTreeObserver()
-                                .addOnGlobalFocusChangeListener(splitFocusCollapseSync);
-                    }
-
-                    @Override
-                    public void onViewDetachedFromWindow(View v) {
-                        if (v.getViewTreeObserver().isAlive())
-                            v.getViewTreeObserver()
-                                    .removeOnGlobalFocusChangeListener(splitFocusCollapseSync);
-                    }
-                });
-        if (split.isAttachedToWindow())
-            split.getViewTreeObserver().addOnGlobalFocusChangeListener(splitFocusCollapseSync);
-    }
-
-    private void layoutPaneProgress(float progress) {
-        splitProgress = progress;
-        int offset = a.dp(tvExpandedLeftWidthDp) + a.dp(tvExpandedSplitGapDp);
-        tvLeftPanel.setTranslationX(-offset * progress);
-        tvRightPanel.setTranslationX(offset * (1f - progress));
+        KinoSearchPaneController.observePaneFocus(this, split, left, right);
     }
 
     private void finishPaneMotion() {
-        if (splitMotion != null) {
-            splitMotion.removeAllListeners();
-            splitMotion.cancel();
-            splitMotion = null;
-        }
-        if (tvLeftPanel == null || tvRightPanel == null) return;
-        layoutPaneProgress(tvLeftCollapsed ? 1f : 0f);
-        tvLeftPanel.setVisibility(tvLeftCollapsed ? View.GONE : View.VISIBLE);
-        float width =
-                tvLeftCollapsed
-                        ? tvContentWidthDp
-                        : tvContentWidthDp - tvExpandedLeftWidthDp - tvExpandedSplitGapDp;
-        setPaneWidth(tvLeftCollapsed ? ViewGroup.LayoutParams.MATCH_PARENT : a.dp(width));
-        recomputeTvPosterWallMetrics(width);
-    }
-
-    private void setPaneWidth(int width) {
-        ViewGroup.LayoutParams lp = tvRightPanel.getLayoutParams();
-        if (lp.width != width) {
-            lp.width = width;
-            tvRightPanel.setLayoutParams(lp);
-        }
-    }
-
-    private void animatePanes() {
-        if (splitMotion != null) {
-            splitMotion.removeAllListeners();
-            splitMotion.cancel();
-            splitMotion = null;
-        }
-        tvLeftPanel.setVisibility(View.VISIBLE);
-        tvLeftPanel.setDescendantFocusability(
-                tvLeftCollapsed ? ViewGroup.FOCUS_BLOCK_DESCENDANTS : leftFocusMode);
-        tvLeftPanel.setImportantForAccessibility(
-                tvLeftCollapsed
-                        ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                        : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-        float target = tvLeftCollapsed ? 1f : 0f;
-        if (a.reduced || !tvLeftPanel.isLaidOut() || target == splitProgress) {
-            finishPaneMotion();
-            return;
-        }
-        // The parent clips the sliding viewport. Measure the full wall only at the boundary,
-        // so remote motion doesn't trigger RecyclerView layout and artwork binding every frame.
-        setPaneWidth(ViewGroup.LayoutParams.MATCH_PARENT);
-        splitMotion = android.animation.ValueAnimator.ofFloat(splitProgress, target);
-        splitMotion.setDuration(Math.max(1L, Math.round(235f * Math.abs(target - splitProgress))));
-        splitMotion.setInterpolator(
-                new android.view.animation.PathInterpolator(.22f, .68f, .2f, 1f));
-        splitMotion.addUpdateListener(v -> layoutPaneProgress((float) v.getAnimatedValue()));
-        splitMotion.addListener(
-                new android.animation.AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(android.animation.Animator animation) {
-                        splitMotion = null;
-                        finishPaneMotion();
-                    }
-                });
-        splitMotion.start();
+        KinoSearchPaneController.finishPaneMotion(this);
     }
 
     private void collapseLeftPanel() {
-        if (!a.isTvDevice() || tvLeftPanel == null || tvRightPanel == null) return;
-        if (tvLeftCollapsed) return;
-        if (imeActive && input != null) {
-            finishSystemIme(false);
-            hideSystemIme();
-            input.setCursorVisible(false);
-            input.setShowSoftInputOnFocus(false);
-        }
-        TvQrInputHelper.dismissActive();
-        tvLeftCollapsed = true;
-        animatePanes();
-        if (tvTopHint != null) {
-            tvTopHint.setText("一直按左键 / 菜单键拉起搜索  ·  确认选择  ·  返回退出");
-        }
-        showCollapseReminderBubble();
+        KinoSearchPaneController.collapseLeftPanel(this);
     }
 
     private void expandLeftPanel(boolean restoreFocus) {
-        hideCollapseReminderBubble(false);
-        if (!a.isTvDevice() || tvLeftPanel == null || tvRightPanel == null) return;
-        if (tvLeftCollapsed) {
-            tvLeftCollapsed = false;
-            animatePanes();
-            if (tvTopHint != null) {
-                tvTopHint.setText("↑↓←→ 移动  ·  确认选择  ·  返回退出");
-            }
-            if (filterScrollView != null) {
-                filterScrollView.post(
-                        () -> {
-                            if (filterScrollView != null && sourceFilters != null) {
-                                int maxScroll =
-                                        Math.max(
-                                                0,
-                                                sourceFilters.getWidth()
-                                                        - filterScrollView.getWidth());
-                                if (filterScrollView.getScrollX() > maxScroll) {
-                                    filterScrollView.scrollTo(maxScroll, 0);
-                                }
-                            }
-                        });
-            }
-            if (suggestionScroll != null) {
-                suggestionScroll.post(
-                        () -> {
-                            if (suggestionScroll != null && titleSuggestions != null) {
-                                int maxScroll =
-                                        Math.max(
-                                                0,
-                                                titleSuggestions.getWidth()
-                                                        - suggestionScroll.getWidth());
-                                if (suggestionScroll.getScrollX() > maxScroll) {
-                                    suggestionScroll.scrollTo(maxScroll, 0);
-                                }
-                            }
-                        });
-            }
-        }
-        if (restoreFocus) {
-            focusNewResults = false;
-            focusLeftPanelTarget();
-            final TvScrollView panel = tvLeftPanel;
-            panel.post(
-                    () -> {
-                        if (current()
-                                && !tvLeftCollapsed
-                                && panel == tvLeftPanel
-                                && !isFocusInside(panel, a.getCurrentFocus())) {
-                            focusLeftPanelTarget();
-                        }
-                    });
-        }
+        KinoSearchPaneController.expandLeftPanel(this, restoreFocus);
     }
 
     private void focusRightPaneForSearch() {
-        if (!current()) return;
-        if (focusSelectedResultsInternal()) return;
-        if (submitted.isEmpty()
-                && tvRecentContainer != null
-                && tvRecentContainer.getVisibility() == View.VISIBLE) {
-            View preferred = findFirstDiscoverCard(tvRecentContainer);
-            if (preferred == null) preferred = findFirstFocusable(tvRecentContainer);
-            if (preferred != null && preferred.requestFocus()) return;
-        }
-        Button tab = filterButtons.get(activeFilter);
-        if (tab == null) tab = filterButtons.get("");
-        if (tab != null && tab.isShown()) {
-            suppressFilterFocusTrack = true;
-            try {
-                if (tab.requestFocus()) return;
-            } finally {
-                suppressFilterFocusTrack = false;
-            }
-        }
-        if (groupScopeBtn != null && groupScopeBtn.isShown()) groupScopeBtn.requestFocus();
+        KinoSearchPaneController.focusRightPaneForSearch(this);
     }
 
     boolean focusActiveFilterPill() {
-        if (!current()) return false;
-        Button tab = filterButtons.get(activeFilter);
-        if (tab == null || !tab.isShown()) tab = filterButtons.get("");
-        if (tab != null && tab.isShown()) {
-            tab.requestFocus();
-            scrollFilterPillIntoView(tab);
-            return true;
-        }
-        return false;
+        return KinoSearchPaneController.focusActiveFilterPill(this);
     }
 
     void scrollFilterPillIntoView(final Button tab) {
-        if (filterScrollView == null || tab == null) return;
-        filterScrollView.post(
-                () -> {
-                    if (filterScrollView == null || tab.getParent() == null) return;
-                    int scrollW = filterScrollView.getWidth();
-                    if (scrollW <= 0) return;
-                    int targetX = Math.max(0, tab.getLeft() - (scrollW - tab.getWidth()) / 2);
-                    filterScrollView.smoothScrollTo(targetX, 0);
-                });
-    }
-
-    private void showCollapseReminderBubble() {
-        if (!current() || !a.isTvDevice() || a.root == null) return;
-        if (tvCollapseBubble == null) {
-            TextView bubble = a.text("‹  已收起搜索框 · 一直按左键或按菜单键拉起", 13f, TEXT_PRIMARY);
-            bubble.setTag("search-collapse-bubble");
-            bubble.setTypeface(null, Typeface.BOLD);
-            bubble.setSingleLine(true);
-            bubble.setEllipsize(TextUtils.TruncateAt.END);
-            bubble.setIncludeFontPadding(false);
-            bubble.setFocusable(false);
-            bubble.setClickable(false);
-            if (android.os.Build.VERSION.SDK_INT >= 16) {
-                bubble.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            }
-            bubble.setPadding(a.dp(15), a.dp(8), a.dp(16), a.dp(8));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xeb161c26);
-            bg.setCornerRadius(a.dp(18));
-            bg.setStroke(Math.max(1, a.dp(1)), 0x36ffffff);
-            bubble.setBackground(bg);
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
-                bubble.setElevation(a.dp(8));
-            }
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2);
-            lp.gravity = Gravity.BOTTOM | Gravity.START;
-            lp.leftMargin = a.dp(26);
-            lp.rightMargin = a.dp(26);
-            lp.bottomMargin = a.dp(46);
-            a.root.addView(bubble, lp);
-            tvCollapseBubble = bubble;
-        }
-        if (pendingHideCollapseBubble != null) {
-            a.ui.removeCallbacks(pendingHideCollapseBubble);
-            pendingHideCollapseBubble = null;
-        }
-        tvCollapseBubble.animate().cancel();
-        tvCollapseBubble.setVisibility(View.VISIBLE);
-        tvCollapseBubble.bringToFront();
-        if (a.reduced) {
-            tvCollapseBubble.setAlpha(1f);
-            tvCollapseBubble.setTranslationY(0f);
-        } else {
-            tvCollapseBubble.setAlpha(0f);
-            tvCollapseBubble.setTranslationY(a.dp(8));
-            tvCollapseBubble.animate().alpha(1f).translationY(0f).setDuration(180L).start();
-        }
-        pendingHideCollapseBubble =
-                () -> {
-                    pendingHideCollapseBubble = null;
-                    hideCollapseReminderBubble(!a.reduced);
-                };
-        a.ui.postDelayed(pendingHideCollapseBubble, 4200L);
+        KinoSearchPaneController.scrollFilterPillIntoView(this, tab);
     }
 
     private void hideCollapseReminderBubble(boolean animate) {
-        if (pendingHideCollapseBubble != null && a.ui != null) {
-            a.ui.removeCallbacks(pendingHideCollapseBubble);
-            pendingHideCollapseBubble = null;
-        }
-        final TextView bubble = tvCollapseBubble;
-        if (bubble == null || bubble.getVisibility() != View.VISIBLE) return;
-        bubble.animate().cancel();
-        if (animate && !a.reduced) {
-            bubble.animate()
-                    .alpha(0f)
-                    .translationY(a.dp(6))
-                    .setDuration(180L)
-                    .withEndAction(() -> bubble.setVisibility(View.GONE))
-                    .start();
-        } else {
-            bubble.setAlpha(0f);
-            bubble.setVisibility(View.GONE);
-        }
+        KinoSearchPaneController.hideCollapseReminderBubble(this, animate);
     }
 
     boolean focusRightFromLeft() {
-        if (!current()) return false;
-        View cur = a.getCurrentFocus();
-        if (cur != null
-                && tvLeftPanel != null
-                && isFocusInside(tvLeftPanel, cur)
-                && cur.getTag() instanceof String) {
-            lastLeftFocusTag = (String) cur.getTag();
-        }
-        boolean moved = false;
-        suppressGlobalCollapseSync = true;
-        try {
-            if (!submitted.isEmpty()) {
-                if (focusSelectedResultsInternal()) {
-                    moved = true;
-                }
-                if (!moved) {
-                    Button tab = filterButtons.get(activeFilter);
-                    if (tab == null) tab = filterButtons.get("");
-                    if (tab != null && tab.isShown() && tab.requestFocus()) {
-                        moved = true;
-                    }
-                }
-                if (!moved
-                        && suggestionScroll != null
-                        && suggestionScroll.isShown()
-                        && titleSuggestions != null) {
-                    View first = findFirstFocusable(titleSuggestions);
-                    if (first != null && first.requestFocus()) {
-                        moved = true;
-                    }
-                }
-                if (!moved && tvStateContainer != null && tvStateContainer.isShown()) {
-                    View target = findFirstFocusable(tvStateContainer);
-                    if (target != null && target.requestFocus()) {
-                        moved = true;
-                    }
-                }
-            } else {
-                if (suggestionScroll != null
-                        && suggestionScroll.isShown()
-                        && titleSuggestions != null) {
-                    View first = findFirstFocusable(titleSuggestions);
-                    if (first != null && first.requestFocus()) {
-                        moved = true;
-                    }
-                }
-                if (!moved && tvRecentContainer != null && tvRecentContainer.isShown()) {
-                    View target = findFirstDiscoverCard(tvRecentContainer);
-                    if (target == null) target = findFirstFocusable(tvRecentContainer);
-                    if (target != null && target.requestFocus()) {
-                        moved = true;
-                    }
-                }
-            }
-            if (!moved && groupScopeBtn != null && groupScopeBtn.isShown()) {
-                moved = groupScopeBtn.requestFocus();
-            }
-            if (!moved && tvRightPanel != null) {
-                View anyRight = findFirstFocusable(tvRightPanel);
-                if (anyRight != null && anyRight.requestFocus()) {
-                    moved = true;
-                }
-            }
-        } finally {
-            suppressGlobalCollapseSync = false;
-        }
-        if (moved && a.isTvDevice() && !tvLeftCollapsed) {
-            collapseLeftPanel();
-            final LinearLayout rightPane = tvRightPanel;
-            if (rightPane != null) {
-                rightPane.post(
-                        () -> {
-                            if (current()
-                                    && tvRightPanel == rightPane
-                                    && !isFocusInside(rightPane, a.getCurrentFocus())) {
-                                focusRightPaneForSearch();
-                            }
-                        });
-            }
-        }
-        return moved;
+        return KinoSearchPaneController.focusRightFromLeft(this);
     }
 
     static View findFirstDiscoverCard(View root) {
-        if (root == null || root.getVisibility() != View.VISIBLE) return null;
-        if (root.isFocusable() && root.getTag() instanceof String) {
-            String t = (String) root.getTag();
-            if (t.startsWith("search-history:") || t.startsWith("search-hot:")) {
-                return root;
-            }
-        }
-        if (root instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) root;
-            for (int i = 0; i < g.getChildCount(); i++) {
-                View found = findFirstDiscoverCard(g.getChildAt(i));
-                if (found != null) return found;
-            }
-        }
-        return null;
-    }
-
-    private boolean focusLeftPanelTarget() {
-        if (!current() || a.root == null) return false;
-        if (lastLeftFocusTag != null && !lastLeftFocusTag.isEmpty()) {
-            View v = a.root.findViewWithTag(lastLeftFocusTag);
-            if (v != null && v.isShown() && v.isFocusable()) {
-                v.requestFocus();
-                return true;
-            }
-        }
-        if (input != null && input.isShown()) {
-            input.requestFocus();
-            return true;
-        }
-        return false;
+        return KinoSearchPaneController.findFirstDiscoverCard(root);
     }
 
     boolean restoreLeftFocus() {
-        if (!current() || a.root == null) return false;
-        if (a.isTvDevice() && tvLeftCollapsed) {
-            expandLeftPanel(true);
-            return true;
-        }
-        return focusLeftPanelTarget();
+        return KinoSearchPaneController.restoreLeftFocus(this);
     }
 
     static View findFirstFocusable(View root) {
-        if (root == null || root.getVisibility() != View.VISIBLE) return null;
-        if (root.isFocusable()) return root;
-        if (root instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) root;
-            for (int i = 0; i < g.getChildCount(); i++) {
-                View found = findFirstFocusable(g.getChildAt(i));
-                if (found != null) return found;
-            }
-        }
-        return null;
+        return KinoSearchPaneController.findFirstFocusable(root);
     }
 
     boolean contextMatches() {

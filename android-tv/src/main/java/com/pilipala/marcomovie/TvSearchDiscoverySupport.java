@@ -21,6 +21,7 @@ import java.util.*;
 final class TvSearchDiscoverySupport {
     private static String cachedQrKey = "";
     private static Bitmap cachedQrBitmap;
+    private static String activeCompanionSearchToken = "";
 
     private TvSearchDiscoverySupport() {}
 
@@ -35,8 +36,43 @@ final class TvSearchDiscoverySupport {
                 return host.qrAddress;
             }
             closeQrServer(host);
-            String ip = PhoneConfigDialog.lanAddress();
             final int generation = host.qrGeneration;
+            String companionUrl =
+                    KinoCompanionServer.isRunning() ? KinoCompanionServer.currentUrl() : "";
+            if (!companionUrl.isEmpty()) {
+                String curKw = host.keyboard == null ? "" : host.keyboard.query().trim();
+                activeCompanionSearchToken =
+                        KinoCompanionServer.registerActivePrompt(
+                                "全局搜索",
+                                "输入片名、演员或拼音首字母",
+                                curKw,
+                                (text, clear) ->
+                                        a.ui.post(
+                                                () -> {
+                                                    if (!host.current()
+                                                            || host.keyboard == null
+                                                            || generation != host.qrGeneration) return;
+                                                    String kw = clear || text == null ? "" : text.trim();
+                                                    if (!clear && !kw.isEmpty()) {
+                                                        if (host.qrDialog != null && host.qrDialog.isShowing()) {
+                                                            host.qrDialog.dismiss();
+                                                        }
+                                                        TvQrInputHelper.dismissActive();
+                                                    }
+                                                    host.imeDraft.clear();
+                                                    host.keyboard.set(kw);
+                                                    host.changed();
+                                                    if (!clear && !kw.isEmpty()) {
+                                                        host.submit(true);
+                                                        a.toast("已接收手机同步搜索：" + kw);
+                                                    } else {
+                                                        a.toast("已清空电视搜索框");
+                                                    }
+                                                }));
+                host.qrAddress = companionUrl;
+                return companionUrl;
+            }
+            String ip = PhoneConfigDialog.lanAddress();
             host.qrServer =
                     new SearchInputServer(
                             new SearchInputServer.Listener() {
@@ -165,6 +201,10 @@ final class TvSearchDiscoverySupport {
     static void closeQrServer(final GlobalSearchScreen host) {
         synchronized (host.qrLock) {
             host.qrGeneration++;
+            if (!activeCompanionSearchToken.isEmpty()) {
+                KinoCompanionServer.clearActivePrompt(activeCompanionSearchToken);
+                activeCompanionSearchToken = "";
+            }
             if (host.qrServer != null) {
                 host.qrServer.close();
                 host.qrServer = null;

@@ -77,6 +77,7 @@ final class TvQrInputHelper {
         final RemoteInputServer server;
         final View anchor;
         final View.OnAttachStateChangeListener detachListener;
+        String companionToken;
         boolean dismissed;
 
         ActiveBubble(
@@ -99,6 +100,10 @@ final class TvQrInputHelper {
                     anchor.removeOnAttachStateChangeListener(detachListener);
                 } catch (Throwable ignored) {
                 }
+            }
+            if (companionToken != null && !companionToken.isEmpty()) {
+                KinoCompanionServer.clearActivePrompt(companionToken);
+                companionToken = null;
             }
             if (server != null) {
                 try {
@@ -649,36 +654,61 @@ final class TvQrInputHelper {
                                         });
                                 return resultMsg;
                             };
+            KinoCompanionServer.PromptHandler textDelivery =
+                    (text, clear) ->
+                            a.ui.post(
+                                    () -> {
+                                        if (a.isFinishing()) return;
+                                        String next = clear || text == null ? "" : text;
+                                        targetInput.setText(next);
+                                        targetInput.setSelection(next.length());
+                                        if (statusHolder[0] != null) {
+                                            statusHolder[0].setText(
+                                                    clear ? "✓ 已清空" : "✓ 已填入输入框");
+                                            statusHolder[0].setTextColor(0xff34d399);
+                                        }
+                                        a.toast(clear ? "已清空输入内容" : "已接收手机同步输入");
+                                        if (onSubmitted != null) {
+                                            onSubmitted.run();
+                                        }
+                                        if (!clear) {
+                                            a.ui.postDelayed(
+                                                    () -> {
+                                                        if (bubbleRef[0] != null) {
+                                                            bubbleRef[0].close();
+                                                        }
+                                                        targetInput.requestFocus();
+                                                    },
+                                                    350L);
+                                        }
+                                    });
+            String companionUrl =
+                    fileListener == null && KinoCompanionServer.isRunning()
+                            ? KinoCompanionServer.currentUrl()
+                            : "";
+            if (!companionUrl.isEmpty()) {
+                String token =
+                        KinoCompanionServer.registerActivePrompt(
+                                label, spec.hint, spec.initialValue, textDelivery);
+                showAnchoredBubble(
+                        a,
+                        anchor,
+                        label,
+                        companionUrl,
+                        "手机伴侣页自动同步 · 无需重复扫码",
+                        false,
+                        null,
+                        statusHolder,
+                        bubbleRef);
+                if (bubbleRef[0] != null) {
+                    bubbleRef[0].companionToken = token;
+                }
+                return;
+            }
             RemoteInputServer server =
                     new RemoteInputServer(
                             spec,
-                            (text, clear) ->
-                                    a.ui.post(
-                                            () -> {
-                                                if (a.isFinishing()) return;
-                                                String next = clear || text == null ? "" : text;
-                                                targetInput.setText(next);
-                                                targetInput.setSelection(next.length());
-                                                if (statusHolder[0] != null) {
-                                                    statusHolder[0].setText(
-                                                            clear ? "✓ 已清空" : "✓ 已填入输入框");
-                                                    statusHolder[0].setTextColor(0xff34d399);
-                                                }
-                                                a.toast(clear ? "已清空输入内容" : "已接收手机扫码输入");
-                                                if (onSubmitted != null) {
-                                                    onSubmitted.run();
-                                                }
-                                                if (!clear) {
-                                                    a.ui.postDelayed(
-                                                            () -> {
-                                                                if (bubbleRef[0] != null) {
-                                                                    bubbleRef[0].close();
-                                                                }
-                                                                targetInput.requestFocus();
-                                                            },
-                                                            350L);
-                                                }
-                                            }),
+                            textDelivery::onText,
                             wrappedFileHandler);
             String url = server.address(ip);
             String bubbleHint =

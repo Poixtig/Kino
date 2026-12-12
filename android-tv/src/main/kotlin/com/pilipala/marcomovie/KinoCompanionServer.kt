@@ -29,6 +29,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Persistent fixed-port LAN companion server for Kino Android TV.
@@ -56,6 +57,52 @@ object KinoCompanionServer {
 
     @Volatile
     private var lanSession: KinoLanServerRuntime.Session? = null
+
+    fun interface PromptHandler {
+        fun onText(text: String, clear: Boolean)
+    }
+
+    private class ActivePrompt(
+        val token: String,
+        val title: String,
+        val hint: String,
+        val initialValue: String,
+        val handler: PromptHandler,
+    )
+
+    @Volatile
+    private var activePrompt: ActivePrompt? = null
+
+    @JvmStatic
+    fun isRunning(): Boolean = running && boundPort > 0
+
+    @JvmStatic
+    fun registerActivePrompt(
+        title: String?,
+        hint: String?,
+        initialValue: String?,
+        handler: PromptHandler?,
+    ): String {
+        if (handler == null) return ""
+        val token = UUID.randomUUID().toString()
+        activePrompt = ActivePrompt(
+            token = token,
+            title = title?.trim().orEmpty().ifEmpty { "电视输入框" },
+            hint = hint?.trim().orEmpty(),
+            initialValue = initialValue.orEmpty(),
+            handler = handler,
+        )
+        return token
+    }
+
+    @JvmStatic
+    fun clearActivePrompt(token: String?) {
+        if (token.isNullOrEmpty()) return
+        val cur = activePrompt
+        if (cur != null && cur.token == token) {
+            activePrompt = null
+        }
+    }
 
     @JvmStatic
     @Synchronized
@@ -93,6 +140,7 @@ object KinoCompanionServer {
     @Synchronized
     fun stop() {
         running = false
+        activePrompt = null
         val ss = serverSocket
         serverSocket = null
         boundPort = 0
@@ -325,6 +373,15 @@ object KinoCompanionServer {
         obj.put("vodOrigin", vodOrigin)
         obj.put("liveUrl", liveUrl)
         obj.put("port", boundPort)
+        val prompt = activePrompt
+        if (prompt != null) {
+            val pObj = JSONObject()
+            pObj.put("token", prompt.token)
+            pObj.put("title", prompt.title)
+            pObj.put("hint", prompt.hint)
+            pObj.put("value", prompt.initialValue)
+            obj.put("activePrompt", pObj)
+        }
         return obj
     }
 
@@ -362,12 +419,24 @@ object KinoCompanionServer {
 
     private fun handleTextPost(body: String): JSONObject {
         val a = activityRef?.get() ?: return JSONObject().put("ok", false).put("error", "tv_offline")
-        val text = try {
-            JSONObject(body).optString("text", "").trim()
+        val req = try {
+            JSONObject(body)
         } catch (_: Throwable) {
-            ""
+            JSONObject()
         }
-        if (text.isEmpty()) return JSONObject().put("ok", false).put("error", "empty_text")
+        val clear = req.optBoolean("clear", false)
+        val text = if (clear) "" else req.optString("text", "").trim()
+        if (!clear && text.isEmpty()) return JSONObject().put("ok", false).put("error", "empty_text")
+        val prompt = activePrompt
+        if (prompt != null) {
+            a.runOnUiThread {
+                if (!a.isFinishing) {
+                    prompt.handler.onText(text, clear)
+                }
+            }
+            return JSONObject().put("ok", true).put("message", if (clear) "已清空电视输入框" else "已同步填入：${prompt.title}")
+        }
+        if (clear) return JSONObject().put("ok", false).put("error", "no_active_prompt")
         a.runOnUiThread {
             if (a.isFinishing) return@runOnUiThread
             val focused = a.currentFocus
@@ -570,6 +639,14 @@ pre{background:#0b0e14;border:1px solid #232d40;border-radius:10px;padding:10px;
 <body>
 <div class="hdr"><div class="brand">Kino TV 伴侣</div><div class="badge" id="ver">连接中…</div></div>
 <div class="state" id="tvState">正在同步电视状态…（可收藏本页书签，以后免重扫）</div>
+<div id="promptCard" style="display:none;background:#10221c;border:1px solid #2e6b54;border-radius:16px;padding:14px;margin-bottom:14px">
+  <div style="font-size:13px;font-weight:700;color:#6ee7b7;margin-bottom:6px" id="promptTitle">⌨️ 电视正在等待输入</div>
+  <input id="promptInput" placeholder="在此输入或粘贴内容…" onkeydown="if(event.key==='Enter')sendPrompt(false)">
+  <div style="display:grid;grid-template-columns:3fr 1fr;gap:8px;margin-top:8px">
+    <button class="primary" style="margin-top:0" onclick="sendPrompt(false)">发送到当前电视框</button>
+    <button class="kbtn" style="padding:10px 0" onclick="sendPrompt(true)">清空</button>
+  </div>
+</div>
 <div class="tabs">
   <button class="tab active" onclick="sw(0)">搜索遥控</button>
   <button class="tab" onclick="sw(1)">影视/直播</button>
@@ -619,7 +696,9 @@ function sendKey(k){post('/api/key',{key:k});}
 function sendConfig(){const v=document.getElementById('vodUrl').value.trim();if(!v)return msg('请输入影视源地址');post('/api/config',{url:v});}
 function sendLive(){const v=document.getElementById('liveUrl').value.trim();if(!v)return msg('请输入直播源地址');post('/api/live',{url:v});}
 async function loadCrash(){try{const r=await fetch('/api/crash');const j=await r.json();document.getElementById('crashBox').textContent=j.report||'无记录';}catch(e){document.getElementById('crashBox').textContent='拉取失败';}}
-async function poll(){try{const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;document.getElementById('ver').textContent='v'+s.version+' · 在线';let h='📺 当前页面：'+s.screen;if(s.playingTitle)h+=' ｜ 正在播放：'+s.playingTitle;if(s.focusedInput)h+=' ｜ ⌨️ 电视输入框已就绪';document.getElementById('tvState').textContent=h;const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;}catch(e){document.getElementById('ver').textContent='已断开';}}
+let lastPromptToken='';
+function sendPrompt(clr){const el=document.getElementById('promptInput');const v=clr?'':el.value.trim();if(!clr&&!v)return msg('请输入内容');post('/api/text',{text:v,clear:clr});if(clr)el.value='';}
+async function poll(){try{const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;document.getElementById('ver').textContent='v'+s.version+' · 在线';let h='📺 当前页面：'+s.screen;if(s.playingTitle)h+=' ｜ 正在播放：'+s.playingTitle;if(s.focusedInput)h+=' ｜ ⌨️ 电视输入框已就绪';document.getElementById('tvState').textContent=h;const pc=document.getElementById('promptCard');const pi=document.getElementById('promptInput');if(s.activePrompt){pc.style.display='block';document.getElementById('promptTitle').textContent='⌨️ 同步输入：'+s.activePrompt.title;pi.placeholder=s.activePrompt.hint||'在此输入或粘贴内容…';if(s.activePrompt.token!==lastPromptToken){lastPromptToken=s.activePrompt.token;if(s.activePrompt.value&&document.activeElement!==pi)pi.value=s.activePrompt.value;}}else{pc.style.display='none';lastPromptToken='';}const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;}catch(e){document.getElementById('ver').textContent='已断开';}}
 poll();setInterval(poll,2500);
 </script>
 </body>

@@ -1,3 +1,8 @@
+## v0.0.53 (versionCode 62)
+- Removed bundled Node.js / CatPaw native runtime (`libnode.so` and `assets/catpaw/`) from the Android TV package while retaining native Python 3.11 spider support, QuickJS, and libtorrent magnet playback.
+- Removed redundant ExoPlayer software video decoders (`libgav1JNI.so`, `libvpxV2JNI.so`) and corresponding `Libgav1VideoRenderer` registration, relying on hardware MediaCodec decoding with MPV/FFmpeg fallback.
+- Ensured NDK `libc++_shared.so` is explicitly packaged and fixed `llvm-strip --strip-unneeded` path resolution in the TV build script to further shrink native libraries.
+
 ## v0.0.52
 
 - **第五阶段第 2 批（设置页零绘制分配与焦点/导航路径精简）**：

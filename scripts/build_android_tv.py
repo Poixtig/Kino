@@ -22,7 +22,7 @@ from android_build_common import (
 )
 from prepare_android_tv_platform import prepare as tv_compile_sdk
 from android_package_names import compatibility_alias, package_name
-from build_catpaw_android import assets_for_package, build as build_catpaw, toolchain
+from build_catpaw_android import toolchain
 from build_python_android import TARGETS as PYTHON_TARGETS, build_for_module as build_python_module
 from build_quickjs_deadline import build as build_quickjs_deadline
 
@@ -152,23 +152,26 @@ def main():
                         if name.startswith('lib/armeabi-v7a/'):
                             native_files[name] = z.read(name)
 
-    import sys
-    sys.path.insert(0, str(MODULE))
-    from build_media3_video_jni import build as build_video_jni
-    native_files.update(build_video_jni(toolchain(), native_files))
-
     deadline_files = build_quickjs_deadline(module_dir=MODULE, abis=ABIS)
     native_files.update(deadline_files)
 
-    catpaw_files, catpaw_assets = build_catpaw(module_dir=MODULE, abis=ABIS)
-    native_files.update(catpaw_files)
-    catpaw_tv_assets = assets_for_package(catpaw_assets, native_files, BUILD / 'catpaw/assets-tv')
+    ndk_dir = toolchain()
+    abi_triples = {
+        'armeabi-v7a': 'arm-linux-androideabi',
+        'arm64-v8a': 'aarch64-linux-android',
+    }
+    for abi in ABIS:
+        cpp_key = f'lib/{abi}/libc++_shared.so'
+        if cpp_key not in native_files:
+            cpp_src = ndk_dir / 'sysroot/usr/lib' / abi_triples[abi] / 'libc++_shared.so'
+            if not cpp_src.is_file():
+                raise RuntimeError(f'Missing NDK libc++_shared.so: {cpp_src}')
+            native_files[cpp_key] = cpp_src.read_bytes()
 
     python_tv_libs, python_tv_assets = build_tv_python_runtime()
     native_files.update(python_tv_libs)
 
-    ndk_dir = toolchain()
-    strip_candidates = sorted((ndk_dir / 'toolchains/llvm/prebuilt').glob('*/bin/llvm-strip*'))
+    strip_candidates = sorted((ndk_dir / 'bin').glob('llvm-strip*'))
     if strip_candidates:
         strip_bin = strip_candidates[0]
         strip_dir = BUILD / 'stripped-so'
@@ -247,7 +250,6 @@ def main():
         '--custom-package', 'com.pilipala.marcomovie',
         '-I', android_jar,
         '-A', SRC / 'assets',
-        '-A', catpaw_tv_assets,
         '-A', python_tv_assets,
         *ui_spec_asset_args,
         '--java', generated,

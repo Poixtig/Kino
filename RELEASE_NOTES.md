@@ -1,3 +1,9 @@
+## v0.0.51
+
+- **第五阶段精简与渲染优化**：
+  - `MiniDetails` 缓存顶部/底部渐变着色器（仅在高度变化时重建），消除详情页滚动期间的每帧 `LinearGradient` 分配。
+  - 清理 `GlobalSearchScreen`、`PlaybackController`、`SettingsScreen`、`AppDialog`、`SourceController` 5 个高频界面控制器中的不可达非 TV 分支与移动端遗留逻辑。
+
 ## v0.0.50
 
 - **重构精简第四批（渲染与线程性能专项）**：

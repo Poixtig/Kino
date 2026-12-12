@@ -524,37 +524,47 @@ final class MiniDetails {
             }
         }
 
+        private LinearGradient cachedTopGrad;
+        private LinearGradient cachedBottomGrad;
+        private int cachedGradH;
+
         @Override
         protected void onDraw(Canvas c) {
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
 
+            if (h != cachedGradH || cachedTopGrad == null || cachedBottomGrad == null) {
+                cachedGradH = h;
+                cachedTopGrad =
+                        new LinearGradient(
+                                0,
+                                0,
+                                0,
+                                h * 0.16f,
+                                new int[] {0x7c000000, 0x28000000, 0x00000000},
+                                new float[] {0f, 0.55f, 1f},
+                                Shader.TileMode.CLAMP);
+                cachedBottomGrad =
+                        new LinearGradient(
+                                0,
+                                h * 0.28f,
+                                0,
+                                h,
+                                new int[] {0x00090c14, 0x48090c14, 0xb8090c14, 0xe8090c14, 0xf8090c14},
+                                new float[] {0f, 0.28f, 0.56f, 0.80f, 1f},
+                                Shader.TileMode.CLAMP);
+            }
+
             float winH = h * 0.78f;
 
             // 1. Top floating bar subtle legibility scrim
-            paint.setShader(
-                    new LinearGradient(
-                            0,
-                            0,
-                            0,
-                            h * 0.16f,
-                            new int[] {0x7c000000, 0x28000000, 0x00000000},
-                            new float[] {0f, 0.55f, 1f},
-                            Shader.TileMode.CLAMP));
+            paint.setShader(cachedTopGrad);
             c.drawRect(0, 0, w, h * 0.16f, paint);
             paint.setShader(null);
 
             // 2. Smooth feather gradient from transparent live video into sleek dark hero stage
-            paint.setShader(
-                    new LinearGradient(
-                            0,
-                            h * 0.28f,
-                            0,
-                            h,
-                            new int[] {0x00090c14, 0x48090c14, 0xb8090c14, 0xe8090c14, 0xf8090c14},
-                            new float[] {0f, 0.28f, 0.56f, 0.80f, 1f},
-                            Shader.TileMode.CLAMP));
+            paint.setShader(cachedBottomGrad);
             c.drawRect(0, h * 0.28f, w, h, paint);
             paint.setShader(null);
 

@@ -525,7 +525,7 @@ final class SettingsScreen {
     }
 
     void registerTvRightControl(final View control) {
-        if (!a.isTvDevice() || control == null) return;
+        if (control == null) return;
         if (control.getId() == View.NO_ID) control.setId(View.generateViewId());
         final int targetCat = tvBuildingCategory >= 0 ? tvBuildingCategory : tvSelectedCategory;
         View catBtn =
@@ -715,7 +715,7 @@ final class SettingsScreen {
     }
 
     void link(String title, String detail, String key, Runnable action) {
-        boolean tv = a.isTvDevice();
+        boolean tv = true;
         LinearLayout row = a.row();
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(
@@ -1000,9 +1000,7 @@ final class SettingsScreen {
                     toggle("直播优先最高画质与 IPv6", Prefs.LIVE_HIGH_QUALITY, true, null);
                     toggle("跨源同名频道智能聚合", Prefs.LIVE_MERGE_SOURCES, true, null);
                 };
-        boolean deferOffscreen =
-                a.isTvDevice()
-                        && a.ui != null
+        boolean deferOffscreen = a.ui != null
                         && !tvDirectEntryMode
                         && (a.current == null
                                 || a.current.focus == null
@@ -2270,11 +2268,7 @@ final class SettingsScreen {
                             .show();
                 });
         toggle("遥控焦点轻触音效", Prefs.TV_FOCUS_SOUND, true, null);
-        if (!a.isTvDevice()) {
-            toggle("首页推荐卡片", Prefs.SHOW_HERO_BANNER, true, null);
-            toggle("海报配色柔光", Prefs.HOME_AMBIENT, true, null);
-        }
-        toggle(
+                toggle(
                 "减少透明效果",
                 Prefs.REDUCED_TRANSPARENCY,
                 false,
@@ -2460,11 +2454,8 @@ final class SettingsScreen {
                             .show();
                 });
         toggle("自动播放下一集", Prefs.AUTO_NEXT, true, null);
-        if (a.isTvDevice()) {
-            toggle("播放中右上角显示进度与时间", Prefs.TV_PLAYER_TOP_RIGHT_HUD, true, null);
-        } else {
-            toggle("播放页常显时间", Prefs.PLAYER_ALWAYS_SHOW_CLOCK, false, null);
-        }
+        toggle("播放中右上角显示进度与时间", Prefs.TV_PLAYER_TOP_RIGHT_HUD, true, null);
+    
         link(
                 "起播画质规格提示",
                 PlayerHudPrefs.isStartSpecHudEnabled(a) ? "开启" : "关闭",
@@ -2835,7 +2826,7 @@ final class SettingsScreen {
 
     void toggle(
             String title, String subtitleNote, String key, boolean defaultValue, Runnable after) {
-        boolean tv = a.isTvDevice();
+        boolean tv = true;
         boolean initial = a.prefs.getBoolean(key, defaultValue);
         LinearLayout row = a.row();
         row.setGravity(Gravity.CENTER_VERTICAL);

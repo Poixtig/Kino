@@ -722,7 +722,7 @@ public final class MainActivity extends Activity {
                 }
             };
 
-    static final class Screen {
+    public static final class Screen {
         Runnable render;
         String focus, homeReturnFocus;
         int scroll;
@@ -2578,7 +2578,7 @@ public final class MainActivity extends Activity {
         glassFreezeController.forceUnfreeze();
     }
 
-    static final class DetailPortalSelection {
+    public static final class DetailPortalSelection {
         final View ambientPosterView;
         final View portalCardView;
         final RectF posterOriginPx;

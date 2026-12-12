@@ -306,7 +306,7 @@ final class UpdateManager {
     }
 
     private void workerCancel(HttpURLConnection active) {
-        new Thread(active::disconnect, "Kino-cancel-update").start();
+        com.poixtig.kino.core.KinoExecutors.executeCleanup(active::disconnect);
     }
 
     private void downloadFile(Release r) throws Exception {

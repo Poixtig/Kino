@@ -819,15 +819,13 @@ final class SpiderGatewayServer implements Closeable {
                         if (size() > MAX_CACHED_REMOTE_ENGINES) {
                             final SourceEngine evict = eldest.getValue();
                             if (evict != null) {
-                                new Thread(
-                                                () -> {
-                                                    try {
-                                                        evict.close();
-                                                    } catch (Throwable ignored) {
-                                                    }
-                                                },
-                                                "gw-evict-engine")
-                                        .start();
+                                com.poixtig.kino.core.KinoExecutors.executeCleanup(
+                                        () -> {
+                                            try {
+                                                evict.close();
+                                            } catch (Throwable ignored) {
+                                            }
+                                        });
                             }
                             return true;
                         }
@@ -1039,17 +1037,15 @@ final class SpiderGatewayServer implements Closeable {
                 remoteCache.clear();
             }
             if (!toClose.isEmpty()) {
-                new Thread(
-                                () -> {
-                                    for (SourceEngine e : toClose) {
-                                        try {
-                                            e.close();
-                                        } catch (Throwable ignored) {
-                                        }
-                                    }
-                                },
-                                "gw-close-engines")
-                        .start();
+                com.poixtig.kino.core.KinoExecutors.executeCleanup(
+                        () -> {
+                            for (SourceEngine e : toClose) {
+                                try {
+                                    e.close();
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        });
             }
         }
     }

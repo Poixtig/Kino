@@ -1802,9 +1802,8 @@ final class CastService implements Closeable {
         }
         // Never send SSDP UDP multicast packets or close sockets synchronously on the Android UI
         // thread during Activity.onStop()/onDestroy() (prevents NetworkOnMainThread / ANR).
-        Thread closer =
-                new Thread(
-                        () -> {
+        com.poixtig.kino.core.KinoExecutors.executeCleanup(
+                () -> {
                             if (unstarted != null) {
                                 for (Runnable pending : unstarted) {
                                     if (pending instanceof AutoCloseable) {
@@ -1839,10 +1838,7 @@ final class CastService implements Closeable {
                                 } catch (Exception ignored) {
                                 }
                             }
-                        },
-                        "cast-service-close");
-        closer.setDaemon(true);
-        closer.start();
+                });
     }
 
     /** Creates and starts a live {@link CastService} bound to an active TV {@link MainActivity}. */

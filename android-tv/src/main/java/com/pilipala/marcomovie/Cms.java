@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import com.poixtig.kino.core.KinoSourceResilience;
+
 import org.json.*;
 import com.pilipala.source.Json;
 import com.pilipala.source.Warehouse;
@@ -2040,6 +2042,33 @@ public final class Cms {
     }
 
     public static String fetchImport(String address) throws Exception {
+        if (!isHttp(address)) throw new IOException("只支持 HTTP(S) 地址");
+        List<String> candidates = KinoSourceResilience.expandGithubProxyCandidates(address);
+        Exception lastErr = null;
+        for (String cand : candidates) {
+            try {
+                String raw = fetchImportSingle(cand);
+                if (raw != null && raw.startsWith("\uFEFF")) {
+                    raw = raw.substring(1);
+                }
+                if (raw != null && !raw.trim().isEmpty()) {
+                    KinoSourceResilience.saveSourceCache(address, raw);
+                    return raw;
+                }
+            } catch (Exception e) {
+                lastErr = e;
+            }
+        }
+        String cached = KinoSourceResilience.readSourceCache(address);
+        if (cached != null && !cached.trim().isEmpty()) {
+            AppLog.w("CmsImport", "使用本地热缓存配置兜底: " + address);
+            return cached;
+        }
+        if (lastErr != null) throw lastErr;
+        throw new IOException("无法读取配置源");
+    }
+
+    private static String fetchImportSingle(String address) throws Exception {
         if (!isHttp(address)) throw new IOException("只支持 HTTP(S) 地址");
         URL initialUrl = new URL(normalizeHttp(address));
         Map<String, String> headers = new LinkedHashMap<>();

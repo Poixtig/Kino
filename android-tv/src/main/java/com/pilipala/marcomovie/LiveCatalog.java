@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import com.poixtig.kino.core.KinoSourceResilience;
+
 import java.io.*;
 import java.net.*;
 import java.nio.charset.Charset;
@@ -262,9 +264,35 @@ public final class LiveCatalog {
             }
         }
         if (!Cms.isHttp(sourceUrl)) throw new IOException("直播列表地址不是 HTTP(S)");
+        List<String> candidates = KinoSourceResilience.expandGithubProxyCandidates(sourceUrl);
+        Exception lastErr = null;
+        for (String cand : candidates) {
+            try {
+                String payload = fetchHttpPayload(cand, source.timeoutMs, source.headers);
+                if (payload != null && !payload.trim().isEmpty()) {
+                    KinoSourceResilience.saveSourceCache(sourceUrl, payload);
+                    return parse(payload, sourceUrl, source.headers);
+                }
+            } catch (Exception e) {
+                lastErr = e;
+            }
+        }
+        String cached = KinoSourceResilience.readSourceCache(sourceUrl);
+        if (cached != null && !cached.trim().isEmpty()) {
+            AppLog.w("LiveCatalog", "使用本地热缓存直播表兜底: " + sourceUrl);
+            return parse(cached, sourceUrl, source.headers);
+        }
+        if (lastErr != null) throw lastErr;
+        throw new IOException("无法加载直播列表");
+    }
+
+    private static String fetchHttpPayload(
+            String sourceUrl, long timeoutMs, Map<String, String> sourceHeaders)
+            throws Exception {
         URL next = new URL(Cms.normalizeHttp(sourceUrl));
-        long deadline = System.nanoTime() + source.timeoutMs * 1000000L;
-        Map<String, String> requestHeaders = new LinkedHashMap<>(source.headers);
+        long deadline = System.nanoTime() + timeoutMs * 1000000L;
+        Map<String, String> requestHeaders = new LinkedHashMap<>(sourceHeaders);
+
         boolean forceDirect = false;
         for (int hop = 0; hop < 6; hop++) {
             long remaining = (deadline - System.nanoTime()) / 1000000L;
@@ -344,10 +372,7 @@ public final class LiveCatalog {
                     if (m.find()) explicitCharset = m.group(1);
                 }
                 try {
-                    return parse(
-                            decodePayloadBytes(bytes, explicitCharset),
-                            next.toString(),
-                            requestHeaders);
+                    return decodePayloadBytes(bytes, explicitCharset);
                 } catch (java.nio.charset.UnsupportedCharsetException e) {
                     throw new IOException("直播列表字符编码不受支持", e);
                 }

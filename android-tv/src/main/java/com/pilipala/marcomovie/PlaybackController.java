@@ -735,8 +735,7 @@ final class PlaybackController {
 
     static void suspendStoppedPlayback(MainActivity a) {
         PlaybackControls controls = a.playbackControls;
-        if (!a.isTvDevice()
-                || a.isFinishing()
+        if (a.isFinishing()
                 || a.current == null
                 || !a.current.player
                 || controls == null
@@ -2461,9 +2460,9 @@ final class PlaybackController {
             }
         }
         if (visible) {
-            if (a.playerChrome != null && a.playerChrome.terminalError && a.isTvDevice()) {
+            if (a.playerChrome != null && a.playerChrome.terminalError) {
                 a.playerChrome.focusPrimaryErrorAction();
-            } else if (changed && a.playbackControls != null && a.isTvDevice()) {
+            } else if (changed && a.playbackControls != null) {
                 a.playbackControls.timeline.requestFocus();
             }
             scheduleHide(a);
@@ -2909,7 +2908,7 @@ final class PlaybackController {
                 direction, position, a.player.getDuration(), SystemClock.uptimeMillis());
         if (!a.seekLightCapsuleMode) {
             showControls(a, true, a.isTvDevice() && !a.controlsVisible);
-            if (a.playbackControls != null && a.isTvDevice()) {
+            if (a.playbackControls != null) {
                 a.playbackControls.timeline.requestFocus();
             }
         }
@@ -3364,9 +3363,7 @@ final class PlaybackController {
             }
             if (EpisodeHoldSwitchOverlay.isEpisodeHoldKey(key)) {
                 int action = event.getAction();
-                boolean eligibleHold =
-                        a.isTvDevice()
-                                && !a.isLive()
+                boolean eligibleHold = !a.isLive()
                                 && !a.isCast()
                                 && a.prepared
                                 && a.markerHost == null
@@ -3420,8 +3417,7 @@ final class PlaybackController {
         if (a.playerChrome != null && a.playerChrome.isErrorCardFocused(focus)) {
             return false;
         }
-        if (a.isTvDevice()
-                && key == KeyEvent.KEYCODE_DPAD_UP
+        if (key == KeyEvent.KEYCODE_DPAD_UP
                 && a.playbackControls != null
                 && a.playbackControls.markers().open(event)) return true;
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;

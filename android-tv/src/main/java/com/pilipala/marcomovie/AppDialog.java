@@ -35,8 +35,7 @@ final class AppDialog extends TvRemoteDialog {
     }
 
     private boolean useLiquidGlassButtons() {
-        return a.isTvDevice()
-                && (a.prefs == null || !a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false));
+        return (a.prefs == null || !a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false));
     }
 
     private GradientDrawable liquidButtonBg(boolean focused) {
@@ -90,7 +89,6 @@ final class AppDialog extends TvRemoteDialog {
     }
 
     private void styleCompoundButton(CompoundButton cb) {
-        if (!a.isTvDevice()) return;
         UiCompat.setDefaultFocusHighlightEnabled(cb, false);
         cb.setFocusable(true);
         cb.setFocusableInTouchMode(false);
@@ -117,7 +115,6 @@ final class AppDialog extends TvRemoteDialog {
     }
 
     private void styleEditTextForTv(EditText edit) {
-        if (!a.isTvDevice()) return;
         if (Boolean.TRUE.equals(edit.getTag(TAG_EDIT_STYLED))) return;
         boolean alreadyWrapped =
                 edit.getParent() instanceof View
@@ -147,8 +144,7 @@ final class AppDialog extends TvRemoteDialog {
         }
         if (view instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) view;
-            if (a.isTvDevice()
-                    && !(vg instanceof ScrollView)
+            if (!(vg instanceof ScrollView)
                     && !(vg instanceof HorizontalScrollView)
                     && !(vg instanceof AdapterView)) {
                 vg.setClipChildren(false);
@@ -249,7 +245,7 @@ final class AppDialog extends TvRemoteDialog {
         int padTop = a.dp(a.isTvDevice() ? 20 : 20);
         int padBottom = a.dp(16);
         panel.setPadding(padH, padTop, padH, padBottom);
-        if (a.isTvDevice()) {
+        {
             int glassTier = TvGlassTier.currentTier(a);
             panel.setBackground(TvGlassTier.createLiquidPanel(a, a.dp(24), glassTier));
             if (glassTier == TvGlassTier.TIER_CINEMA
@@ -262,8 +258,6 @@ final class AppDialog extends TvRemoteDialog {
                         a.dp(24),
                         () -> TvGlassTier.currentTier(a) == TvGlassTier.TIER_MINIMAL);
             }
-        } else {
-            a.glass(panel, 28);
         }
         TextView titleView = null;
         if (spec.title != null) {
@@ -524,7 +518,7 @@ final class AppDialog extends TvRemoteDialog {
             setContentView(panel);
         }
         setOnCancelListener(spec.cancel);
-        if (a.isTvDevice() && !NetdiskQrBubble.isBubblePopupShowing()) {
+        if (!NetdiskQrBubble.isBubblePopupShowing()) {
             AccountPanel.setTvOverlaySuspended(a, true);
         }
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, this, null, null);
@@ -540,7 +534,7 @@ final class AppDialog extends TvRemoteDialog {
         WindowManager.LayoutParams attrs = w.getAttributes();
         attrs.dimAmount = a.isTvDevice() ? .5f : .62f;
         w.setAttributes(attrs);
-        if (a.isTvDevice()) {
+        {
             w.getDecorView().setSystemUiVisibility(5894);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
             ArrayList<View> focusableContent = new ArrayList<>();
@@ -601,10 +595,6 @@ final class AppDialog extends TvRemoteDialog {
             } else {
                 TvDialogFocusCoordinator.ensureDialogInitialFocus(this, null);
             }
-        } else {
-            w.setSoftInputMode(
-                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                            | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         }
         if (!a.reduced) {
             panel.setAlpha(0.02f);

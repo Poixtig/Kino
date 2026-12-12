@@ -1267,7 +1267,7 @@ final class SourceController {
                         && TvLanConfigBridge.isLocalProxyConfigUrl(
                                 result.optString("url", "").trim()))) {
             String targetUrl = result.optString("url", "").trim();
-            if (a.isTvDevice() && TvLanConfigBridge.isLocalProxyConfigUrl(targetUrl)) {
+            if (TvLanConfigBridge.isLocalProxyConfigUrl(targetUrl)) {
                 a.showLanProxyConfigQr(targetUrl, title);
                 return true;
             }
@@ -1277,8 +1277,7 @@ final class SourceController {
         if ("qrcode".equals(type) || !result.optString("imageUrl", "").trim().isEmpty()) {
             String qrImgUrl = result.optString("imageUrl", "").trim();
             String qrText = result.optString("url", result.optString("qrcode", "")).trim();
-            if (a.isTvDevice()
-                    && !qrText.isEmpty()
+            if (!qrText.isEmpty()
                     && TvLanConfigBridge.isLocalProxyConfigUrl(qrText)) {
                 a.showLanProxyConfigQr(qrText, title);
                 return true;
@@ -1555,9 +1554,7 @@ final class SourceController {
                                                                 : "请输入 HTTP(S) 配置地址");
                                                 return;
                                             }
-                                            boolean useTvMultiSource =
-                                                    a.isTvDevice()
-                                                            && !a.privateMode
+                                            boolean useTvMultiSource = !a.privateMode
                                                             && a.multiSourceStore != null
                                                             && a.multiSourceStore.readState()
                                                                     .initialized;
@@ -1785,9 +1782,7 @@ final class SourceController {
             }
             batchPool.shutdownNow();
         }
-        boolean useTvMultiSource =
-                a.isTvDevice()
-                        && !a.privateMode
+        boolean useTvMultiSource = !a.privateMode
                         && a.multiSourceStore != null
                         && a.multiSourceStore.readState().initialized;
         if (useTvMultiSource) {
@@ -1917,8 +1912,7 @@ final class SourceController {
                     } catch (Exception ignored) {
                     }
                 }
-                if (a.isTvDevice()
-                        && !a.privateMode
+                if (!a.privateMode
                         && a.multiSourceStore != null
                         && a.multiSourceStore.readState().initialized) {
                     try {
@@ -2065,8 +2059,7 @@ final class SourceController {
         a.worker.execute(
                 () -> {
                     try {
-                        if (a.isTvDevice()
-                                && a.multiSourceStore != null
+                        if (a.multiSourceStore != null
                                 && a.multiSourceStore.readState().initialized) {
                             TvMultiSourceStore.State msSnap = a.multiSourceStore.readState();
                             int checked = 0;
@@ -2946,8 +2939,7 @@ final class SourceController {
                 && incoming.sites.get(0).api != null) {
             resolvedOrigin = incoming.sites.get(0).api.trim();
         }
-        if (a.isTvDevice()
-                && !a.privateMode
+        if (!a.privateMode
                 && a.multiSourceStore != null
                 && a.configStore != null) {
             ConfigLibrary library = new ConfigLibrary(a.configStore.directory);
@@ -3072,8 +3064,7 @@ final class SourceController {
                         || SubscriptionManager.isMergedOrigin(origin);
         if (a.isTvDevice() || !isLocalFile) {
             try {
-                if (a.isTvDevice()
-                        && !a.privateMode
+                if (!a.privateMode
                         && a.multiSourceStore != null
                         && !incomingIsEffectiveRuntime
                         && !a.multiSourceStore.readState().initialized) {
@@ -3098,8 +3089,7 @@ final class SourceController {
                             if (id.equals(entry.id)) selected = entry.selected;
                         }
                     }
-                    if (a.isTvDevice()
-                            && !a.privateMode
+                    if (!a.privateMode
                             && a.multiSourceStore != null
                             && a.multiSourceStore.readState().initialized) {
                         // Validate byte limit, stage candidate content, read back & verify BEFORE

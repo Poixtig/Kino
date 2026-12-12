@@ -314,8 +314,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     public void resumeOrShow() {
-        if (a.isTvDevice()
-                && retainedRoot != null
+        if (retainedRoot != null
                 && retainedBody != null
                 && a.tvStage != null
                 && retainedRoot.getParent() == a.tvStage
@@ -475,11 +474,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
                         && resultPrivateMode == a.privateMode
                         && System.currentTimeMillis() - resultTime >= 0
                         && System.currentTimeMillis() - resultTime < 7200000L;
-        if (a.isTvDevice()) {
-            a.renderDirectTvPage();
-        } else {
-            a.renderPage("", "");
-        }
+        a.renderDirectTvPage();
+    
         retainedRoot = a.isTvDevice() ? a.root : null;
         retainedBody = a.isTvDevice() ? a.body : null;
         closed = false;
@@ -551,10 +547,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         // Mali-450 during RecyclerView scroll frames and matches KinoTvSearchPosterArtView corner
         // masks.
         a.root.setBackgroundColor(BG_PAGE);
-        if (!a.isTvDevice()) {
-            if (a.root.getChildAt(0) instanceof ImageLoader.Atmosphere) a.root.removeViewAt(0);
-        }
-        try {
+                try {
             if (!PinyinKeyboardModel.hasWarmSharedDictionary()) {
                 PinyinKeyboardModel.warmSharedDictionary(
                         a.getAssets().open("search/pinyin-characters.tsv"));
@@ -712,8 +705,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
                 new FrameLayout(a) {
                     @Override
                     public boolean dispatchKeyEvent(KeyEvent event) {
-                        if (a.isTvDevice()
-                                && !tvLeftCollapsed
+                        if (!tvLeftCollapsed
                                 && tvLeftPanel != null
                                 && event != null
                                 && event.getAction() == KeyEvent.ACTION_DOWN
@@ -991,8 +983,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
                     @Override
                     public boolean dispatchKeyEvent(KeyEvent event) {
                         if (super.dispatchKeyEvent(event)) return true;
-                        if (a.isTvDevice()
-                                && tvLeftCollapsed
+                        if (tvLeftCollapsed
                                 && event != null
                                 && event.getAction() == KeyEvent.ACTION_DOWN
                                 && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT) {
@@ -1857,7 +1848,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     void deferPendingPhoneticLearn() {
-        if (a.isTvDevice() && a.ui != null && !a.pendingTitles.isEmpty()) {
+        if (a.ui != null && !a.pendingTitles.isEmpty()) {
             a.ui.removeCallbacks(a.learnPendingTitles);
             a.ui.postDelayed(a.learnPendingTitles, 3000L);
         }
@@ -2284,7 +2275,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
     private String effectiveSearchTerm() {
         if (keyboard == null) return "";
-        if (!a.isTvDevice() || keyboard.composition().isEmpty()) return keyboard.query().trim();
+        if (keyboard.composition().isEmpty()) return keyboard.query().trim();
         if (!predictedTitle.isEmpty() && keyboard.query().trim().equals(predictedFor))
             return predictedTitle;
         List<PinyinKeyboardModel.Candidate> choices = keyboard.candidates();
@@ -2521,8 +2512,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             return;
         }
         final String query = rawQuery.trim();
-        if (a.isTvDevice()
-                && remember
+        if (remember
                 && coordinator != null
                 && query.equals(submitted)
                 && revision == searchMultiSourceRev
@@ -2610,17 +2600,14 @@ public final class GlobalSearchScreen implements AutoCloseable {
             }
         }
 
-        if (a.isTvDevice()) {
-            if (tvRecentScroll != null) tvRecentScroll.setVisibility(View.GONE);
-            if (tvRecentContainer != null) tvRecentContainer.setVisibility(View.GONE);
-            if (tvResultAdapter != null) tvResultAdapter.clearAll();
-            if (tvResultRecycler != null) tvResultRecycler.setVisibility(View.GONE);
-            if (filterScrollView != null) {
-                filterScrollView.setVisibility(total > 0 ? View.VISIBLE : View.GONE);
-            }
-        } else {
-            resetGrid();
+        if (tvRecentScroll != null) tvRecentScroll.setVisibility(View.GONE);
+        if (tvRecentContainer != null) tvRecentContainer.setVisibility(View.GONE);
+        if (tvResultAdapter != null) tvResultAdapter.clearAll();
+        if (tvResultRecycler != null) tvResultRecycler.setVisibility(View.GONE);
+        if (filterScrollView != null) {
+            filterScrollView.setVisibility(total > 0 ? View.VISIBLE : View.GONE);
         }
+    
         updateResultHeader();
         renderFilters();
         if (total == 0) {
@@ -2900,13 +2887,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             TvSearchBudget.BatchHandoff batches,
             int maxRetained)
             throws Exception {
-        if (!a.isTvDevice()) {
-            List<Cms.Video> raw = searchSource(site, query);
-            if (raw.size() <= maxRetained) return raw;
-            return Collections.unmodifiableList(
-                    new ArrayList<>(raw.subList(0, Math.max(0, maxRetained))));
-        }
-        TvSearchPages pages =
+                TvSearchPages pages =
                 TvSearchPages.firstVideos(
                         query,
                         Collections.singletonList(query),

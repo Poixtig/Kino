@@ -3411,7 +3411,7 @@ public final class MainActivity extends Activity {
         spiderGatewayEpoch++;
         stopSpiderGateway();
         syncSpiderGateway();
-        if (isTvDevice()) KinoCompanionServer.start(this);
+        if (isTvDevice()) KinoCompanionServer.start(MainActivity.this);
     }
 
     synchronized void stopSpiderGateway() {
@@ -3739,7 +3739,7 @@ public final class MainActivity extends Activity {
                     tvBackgroundServiceDeferCount = 0;
                     syncCastService();
                     syncSpiderGateway();
-            if (isTvDevice()) KinoCompanionServer.start(this);
+            if (isTvDevice()) KinoCompanionServer.start(MainActivity.this);
                 }
             };
 

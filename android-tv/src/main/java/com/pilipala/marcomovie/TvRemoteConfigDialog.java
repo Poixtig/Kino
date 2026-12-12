@@ -78,7 +78,13 @@ final class TvRemoteConfigDialog {
             return;
         }
 
-        final String url = server.url();
+        final String companionToken =
+                KinoCompanionServer.registerActiveRoute("remote", "电视全能配置", server.port());
+        final String companionUrl =
+                KinoCompanionServer.isRunning()
+                        ? KinoCompanionServer.currentRouteUrl("remote")
+                        : "";
+        final String url = !companionUrl.isEmpty() ? companionUrl : server.url();
         int qrSize = Math.min(a.dp(176), Math.max(a.dp(132), Math.round(a.windowHeight() * 0.30f)));
         Bitmap qrBmp = null;
         try {

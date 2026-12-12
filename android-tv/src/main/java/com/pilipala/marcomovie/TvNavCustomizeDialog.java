@@ -435,6 +435,7 @@ final class TvNavCustomizeDialog {
 
         // Start LAN QR Server
         final NavCustomizeServer[] serverRef = new NavCustomizeServer[1];
+        final String[] companionTokenRef = new String[] { "" };
         try {
             String ip = PhoneConfigDialog.lanAddress();
             if (ip != null && !ip.isEmpty()) {
@@ -471,7 +472,14 @@ final class TvNavCustomizeDialog {
                                                 });
                                     }
                                 });
-                String url = serverRef[0].url();
+                companionTokenRef[0] =
+                        KinoCompanionServer.registerActiveRoute(
+                                "nav", "导航栏自定义排序", serverRef[0].port());
+                String companionUrl =
+                        KinoCompanionServer.isRunning()
+                                ? KinoCompanionServer.currentRouteUrl("nav")
+                                : "";
+                String url = !companionUrl.isEmpty() ? companionUrl : serverRef[0].url();
                 Bitmap qr = TvQrInputHelper.renderQrBitmap(url, qrPx);
                 if (qr != null) qrImg.setImageBitmap(qr);
                 qrUrlTv.setText(url);

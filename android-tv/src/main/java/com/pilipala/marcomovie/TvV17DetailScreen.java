@@ -852,7 +852,7 @@ final class TvV17DetailScreen {
         scrapeBtn =
                 DetailScreen.glassNavButton(
                         a,
-                        "⚙ 片头片尾 / 刮削",
+                        "⚙ 片头片尾 / 纠偏",
                         "detail-scrape-trigger",
                         false,
                         () -> {
@@ -2054,7 +2054,7 @@ final class TvV17DetailScreen {
         Button scrapeEpBtn =
                 DetailScreen.makeCompactShelfAction(
                         host,
-                        "✨ 剧集刮削",
+                        "🎯 匹配纠偏",
                         "episodes-scrape",
                         scrapeOverride != null,
                         () ->

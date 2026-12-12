@@ -9,8 +9,9 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.io.RandomAccessFile
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
@@ -355,29 +356,145 @@ object KinoIsoEngine {
             val sectors = min(64, max(1, mvdsLen / SECTOR_SIZE))
             var partStart = -1L
             var fsdBlock = -1
+            var fsdPartRef = 0
+            var metaFileLoc = -1L
+            var metaMirrorLoc = -1L
+            var metaPartIndex = -1
+
             for (i in 0 until sectors) {
                 val sec = reader.readSector((mvdsLoc + i).toLong()) ?: break
                 when (u16le(sec, 0)) {
                     8 -> break
                     5 -> partStart = u32le(sec, 188)
-                    6 -> fsdBlock = u32le(sec, 252).toInt()
+                    6 -> {
+                        fsdBlock = u32le(sec, 252).toInt()
+                        fsdPartRef = u16le(sec, 256)
+                        val mtLen = u32le(sec, 264).toInt()
+                        val nPm = u32le(sec, 268).toInt()
+                        var off = 440
+                        var pmIdx = 0
+                        while (pmIdx < nPm && off + 2 <= min(sec.size, 440 + mtLen)) {
+                            val mapType = sec[off].toInt() and 0xFF
+                            val mapLen = sec[off + 1].toInt() and 0xFF
+                            if (mapLen <= 0 || off + mapLen > sec.size) break
+                            if (mapType == 2 && mapLen >= 64) {
+                                val id = String(sec, off + 5, 22, StandardCharsets.US_ASCII)
+                                if (id.contains("UDF Metadata")) {
+                                    metaPartIndex = pmIdx
+                                    metaFileLoc = u32le(sec, off + 40)
+                                    metaMirrorLoc = u32le(sec, off + 44)
+                                }
+                            }
+                            off += mapLen
+                            pmIdx++
+                        }
+                    }
                 }
             }
             if (partStart < 0L || fsdBlock < 0) return null
-            val fsd = reader.readSector(partStart + fsdBlock) ?: return null
-            if (u16le(fsd, 0) != 256) return null
+
+            var metaReader: IsoReader? = null
+            if (metaPartIndex >= 0 && (fsdPartRef == metaPartIndex || metaFileLoc >= 0L)) {
+                val loc = if (metaFileLoc >= 0L) metaFileLoc else metaMirrorLoc
+                if (loc >= 0L) {
+                    val metaEntry = parseUdfFileEntry(reader, partStart, "meta", false, loc.toInt(), usePhysicalOffset = true)
+                    if (metaEntry != null && metaEntry.extents.isNotEmpty()) {
+                        metaReader = ExtentIsoReader(reader, metaEntry.extents)
+                    }
+                }
+            }
+
+            val activeMetaReader = metaReader ?: reader
+            val fsdSectorIdx = if (metaReader != null && fsdPartRef == metaPartIndex) fsdBlock.toLong() else (partStart + fsdBlock)
+            var fsd = activeMetaReader.readSector(fsdSectorIdx)
+            if ((fsd == null || u16le(fsd, 0) != 256) && metaReader != null) {
+                // Fallback to physical partition if FSD wasn't in metadata partition
+                fsd = reader.readSector(partStart + fsdBlock)
+                if (fsd != null && u16le(fsd, 0) == 256) {
+                    metaReader = null
+                }
+            }
+            if (fsd == null || u16le(fsd, 0) != 256) {
+                AppLog.w("KinoIsoEngine", "UDF FSD tag mismatch (partStart=$partStart, fsdBlock=$fsdBlock, meta=${metaReader != null})")
+                return null
+            }
             val rootIcb = u32le(fsd, 404).toInt()
-            UdfFs(reader, partStart, rootIcb)
-        } catch (_: IOException) {
+            UdfFs(reader, metaReader, partStart, rootIcb)
+        } catch (t: Throwable) {
+            AppLog.w("KinoIsoEngine", "tryMountUdf error: ${t.message}")
             null
         }
     }
 
+    private fun parseUdfFileEntry(
+        secReader: IsoReader,
+        partStart: Long,
+        name: String,
+        isDir: Boolean,
+        icbBlock: Int,
+        usePhysicalOffset: Boolean
+    ): FsEntry? {
+        val sectorNum = if (usePhysicalOffset) partStart + icbBlock else icbBlock.toLong()
+        val sec = secReader.readSector(sectorNum) ?: return null
+        val extended = when (u16le(sec, 0)) {
+            261 -> false
+            266 -> true
+            else -> return null
+        }
+        val adType = u16le(sec, 34) and 0x07
+        val infoLen = u64le(sec, 56)
+        val lEa = u32le(sec, if (extended) 208 else 168).toInt()
+        var lAd = u32le(sec, if (extended) 212 else 172).toInt()
+        val adOff = (if (extended) 216 else 176) + lEa
+        if (adOff + lAd > sec.size) lAd = max(0, sec.size - adOff)
+
+        if (adType == 3) {
+            val inline = sec.copyOfRange(adOff, adOff + min(infoLen.toInt(), lAd))
+            return FsEntry(name, isDir, inline.size.toLong(), emptyList(), inline, icbBlock)
+        }
+        val extents = mutableListOf<Extent>()
+        val step = if (adType == 0) 8 else if (adType == 1) 16 else 0
+        if (step > 0) {
+            var p = adOff
+            while (p + step <= adOff + lAd) {
+                val len = u32le(sec, p) and 0x3FFFFFFFL
+                val loc = u32le(sec, p + 4)
+                val baseOffset = if (isDir && !usePhysicalOffset) 0L else partStart
+                if (len > 0L) extents.add(Extent((baseOffset + loc) * SECTOR_SIZE, len))
+                p += step
+            }
+        }
+        return FsEntry(name, isDir, infoLen, extents, null, icbBlock)
+    }
+
+    private class ExtentIsoReader(
+        private val backing: IsoReader,
+        private val extents: List<Extent>
+    ) : IsoReader {
+        override fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int {
+            var cursor = 0L
+            for (ext in extents) {
+                if (offset < cursor + ext.length) {
+                    val inExt = offset - cursor
+                    val toRead = min(len.toLong(), ext.length - inExt).toInt()
+                    return backing.readAt(ext.isoOffset + inExt, dst, dstOff, toRead)
+                }
+                cursor += ext.length
+            }
+            return -1
+        }
+
+        override fun close() {}
+    }
+
     private class UdfFs(
-        private val reader: IsoReader,
+        private val physicalReader: IsoReader,
+        private val metaReader: IsoReader?,
         private val partStart: Long,
         private val rootIcb: Int
     ) : IsoFs {
+        private val icbReader: IsoReader = metaReader ?: physicalReader
+
         override fun listDir(path: String): List<FsEntry>? {
             var icb = rootIcb
             for (part in path.split('/')) {
@@ -390,8 +507,9 @@ object KinoIsoEngine {
         }
 
         private fun readDir(dirIcb: Int): List<FsEntry> {
-            val dirEntry = readFileEntry("dir", true, dirIcb) ?: return emptyList()
-            val dirBytes = readEntryBytes(reader, dirEntry)
+            val dirEntry = parseUdfFileEntry(icbReader, partStart, "dir", true, dirIcb, usePhysicalOffset = metaReader == null)
+                ?: return emptyList()
+            val dirBytes = readEntryBytes(icbReader, dirEntry)
             val out = mutableListOf<FsEntry>()
             var off = 0
             while (off + 38 <= dirBytes.size) {
@@ -408,7 +526,8 @@ object KinoIsoEngine {
                 if (!isParent && !isDeleted && lFi > 0) {
                     val name = decodeOstaCs0(dirBytes, nameOff, lFi)
                     if (name.isNotEmpty()) {
-                        readFileEntry(name, isDir, childIcb)?.let { out.add(it) }
+                        parseUdfFileEntry(icbReader, partStart, name, isDir, childIcb, usePhysicalOffset = metaReader == null)
+                            ?.let { out.add(it) }
                     }
                 }
                 val recLen = ((38 + lIu + lFi) + 3) and 3.inv()
@@ -416,38 +535,6 @@ object KinoIsoEngine {
                 off += recLen
             }
             return out
-        }
-
-        private fun readFileEntry(name: String, isDir: Boolean, icbBlock: Int): FsEntry? {
-            val sec = reader.readSector(partStart + icbBlock) ?: return null
-            val extended = when (u16le(sec, 0)) {
-                261 -> false
-                266 -> true
-                else -> return null
-            }
-            val adType = u16le(sec, 34) and 0x07
-            val infoLen = u64le(sec, 56)
-            val lEa = u32le(sec, if (extended) 208 else 168).toInt()
-            var lAd = u32le(sec, if (extended) 212 else 172).toInt()
-            val adOff = (if (extended) 216 else 176) + lEa
-            if (adOff + lAd > sec.size) lAd = max(0, sec.size - adOff)
-
-            if (adType == 3) {
-                val inline = sec.copyOfRange(adOff, adOff + min(infoLen.toInt(), lAd))
-                return FsEntry(name, isDir, inline.size.toLong(), emptyList(), inline, icbBlock)
-            }
-            val extents = mutableListOf<Extent>()
-            val step = if (adType == 0) 8 else if (adType == 1) 16 else 0
-            if (step > 0) {
-                var p = adOff
-                while (p + step <= adOff + lAd) {
-                    val len = u32le(sec, p) and 0x3FFFFFFFL
-                    val loc = u32le(sec, p + 4)
-                    if (len > 0L) extents.add(Extent((partStart + loc) * SECTOR_SIZE, len))
-                    p += step
-                }
-            }
-            return FsEntry(name, isDir, infoLen, extents, null, icbBlock)
         }
 
         private fun decodeOstaCs0(data: ByteArray, off: Int, len: Int): String {
@@ -621,35 +708,45 @@ object KinoIsoEngine {
             }
         }
 
+        private val httpClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+
         private fun fetchRange(start: Long, count: Int): ByteArray {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 15_000
-            conn.instanceFollowRedirects = true
+            val reqBuilder = Request.Builder().url(url)
             for ((k, v) in reqHeaders) {
-                if (!k.equals("range", ignoreCase = true)) conn.setRequestProperty(k, v)
-            }
-            conn.setRequestProperty("Range", "bytes=$start-${start + count - 1}")
-            val code = conn.responseCode
-            if (code != 206 && code != 200) {
-                conn.disconnect()
-                throw IOException("ISO HTTP Range failed: HTTP $code")
-            }
-            return try {
-                conn.inputStream.use { input ->
-                    val out = ByteArray(count)
-                    var pos = 0
-                    while (pos < count) {
-                        val n = input.read(out, pos, count - pos)
-                        if (n < 0) break
-                        pos += n
-                    }
-                    if (pos == count) out else out.copyOf(pos)
+                if (!k.equals("range", ignoreCase = true) && !k.equals("host", ignoreCase = true)) {
+                    reqBuilder.header(k, v)
                 }
-            } catch (_: EOFException) {
-                ByteArray(0)
-            } finally {
-                conn.disconnect()
+            }
+            reqBuilder.header("Range", "bytes=$start-${start + count - 1}")
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val code = resp.code
+                if (code != 206 && code != 200) {
+                    throw IOException("ISO HTTP Range failed: HTTP $code")
+                }
+                if (code == 200 && start > 0L) {
+                    throw IOException("ISO server ignored Range header (HTTP 200 at offset $start)")
+                }
+                val body = resp.body ?: return ByteArray(0)
+                return try {
+                    body.byteStream().use { input ->
+                        val out = ByteArray(count)
+                        var pos = 0
+                        while (pos < count) {
+                            val n = input.read(out, pos, count - pos)
+                            if (n < 0) break
+                            pos += n
+                        }
+                        if (pos == count) out else out.copyOf(pos)
+                    }
+                } catch (_: EOFException) {
+                    ByteArray(0)
+                }
             }
         }
 

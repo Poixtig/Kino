@@ -258,8 +258,8 @@ final class TvArtisticTitleView extends FrameLayout {
     void updateLogoUrl(String rawLogoUrl) {
         String nextLogo = rawLogoUrl == null ? "" : rawLogoUrl.trim();
         if (nextLogo.equals(this.logoUrl)
-                && (nextLogo.isEmpty()
-                        || showingClearLogo
+                && ((nextLogo.isEmpty() && !showingClearLogo)
+                        || (!nextLogo.isEmpty() && showingClearLogo)
                         || (logoLoading && host != null && logoGeneration == host.generation))) {
             return;
         }
@@ -552,17 +552,15 @@ final class TvArtisticTitleView extends FrameLayout {
         }
         Typeface chosen = null;
         String[] cjkDisplayPaths = {
-            "/system/fonts/NotoSerifCJK-Bold.ttc",
-            "/system/fonts/NotoSerifCJK-SemiBold.ttc",
-            "/system/fonts/NotoSerifCJK-Regular.ttc",
-            "/system/fonts/SourceHanSerifCN-Bold.otf",
-            "/system/fonts/Songti.ttf",
-            "/system/fonts/FZSongS.ttf",
-            "/system/fonts/FZXBSJW.ttf",
-            "/system/fonts/FZKTJW.ttf",
-            "/system/fonts/FZLTYS_GBK.ttf",
+            "/system/fonts/MiSans-Heavy.ttf",
+            "/system/fonts/MiSans-Bold.ttf",
+            "/system/fonts/MILanPro_Bold.ttf",
             "/system/fonts/MILanPro_SemiBold.ttf",
-            "/system/fonts/MILanTingBold.ttf"
+            "/system/fonts/MILanTingBold.ttf",
+            "/system/fonts/NotoSansCJK-Black.ttc",
+            "/system/fonts/NotoSansCJK-Bold.ttc",
+            "/system/fonts/SourceHanSansCN-Bold.otf",
+            "/system/fonts/NotoSansSC-Bold.otf"
         };
         for (String path : cjkDisplayPaths) {
             try {
@@ -578,7 +576,13 @@ final class TvArtisticTitleView extends FrameLayout {
             }
         }
         if (chosen == null) {
-            chosen = Typeface.create(Typeface.SERIF, Typeface.BOLD);
+            try {
+                chosen = Typeface.create("sans-serif-black", Typeface.BOLD);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (chosen == null) {
+            chosen = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
         }
         cachedArtisticTypeface = chosen;
         artisticTypefaceResolved = true;
@@ -611,20 +615,20 @@ final class TvArtisticTitleView extends FrameLayout {
             Typeface serif = resolveArtisticTypeface();
             fillPaint.setTypeface(serif);
             fillPaint.setFakeBoldText(true);
-            fillPaint.setLetterSpacing(0.06f);
+            fillPaint.setLetterSpacing(0.02f);
             strokePaint.setTypeface(serif);
             strokePaint.setFakeBoldText(true);
-            strokePaint.setLetterSpacing(0.06f);
+            strokePaint.setLetterSpacing(0.02f);
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setStrokeJoin(Paint.Join.ROUND);
-            strokePaint.setColor(0x88080b12);
+            strokePaint.setColor(0x44080b12);
             shadowPaint.setTypeface(serif);
             shadowPaint.setFakeBoldText(true);
-            shadowPaint.setLetterSpacing(0.06f);
-            shadowPaint.setColor(0xb8000000);
+            shadowPaint.setLetterSpacing(0.02f);
+            shadowPaint.setColor(0xa6000000);
 
-            sealTextPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
-            sealTextPaint.setLetterSpacing(0.06f);
+            sealTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            sealTextPaint.setLetterSpacing(0.02f);
             sealFillPaint.setStyle(Paint.Style.FILL);
             sealStrokePaint.setStyle(Paint.Style.STROKE);
             ornamentPaint.setStyle(Paint.Style.FILL);
@@ -776,10 +780,7 @@ final class TvArtisticTitleView extends FrameLayout {
             if (cachedShaderH != h || cachedVariant != styleVariant) {
                 cachedShaderH = h;
                 cachedVariant = styleVariant;
-                int[] colors =
-                        styleVariant == STYLE_WARM_JADE
-                                ? new int[] {0xfff7fcf9, 0xffd7efe5, 0xff9ec7b7}
-                                : new int[] {0xfffff8e1, 0xfff5dc9b, 0xffd4a94d};
+                int[] colors = new int[] {0xffffffff, 0xfff4f7fb, 0xffe3e9f2};
                 fillPaint.setShader(
                         new LinearGradient(
                                 0f,
@@ -787,74 +788,20 @@ final class TvArtisticTitleView extends FrameLayout {
                                 0f,
                                 h,
                                 colors,
-                                new float[] {0f, 0.54f, 1f},
+                                new float[] {0f, 0.58f, 1f},
                                 Shader.TileMode.CLAMP));
             }
 
             Paint.FontMetrics fm = fillPaint.getFontMetrics();
             float padX = 2f * density;
             float baseline = -fm.ascent + 1.5f * density;
-            float lastBaseline = baseline;
-            float lastLineW = 0f;
 
             for (int i = 0; i < cachedLines.length; i++) {
                 String line = cachedLines[i];
                 float y = baseline + i * cachedLineHeight;
-                lastBaseline = y;
-                lastLineW = fillPaint.measureText(line);
-                canvas.drawText(line, padX + 1.5f * density, y + 3.0f * density, shadowPaint);
+                canvas.drawText(line, padX + 1.5f * density, y + 2.8f * density, shadowPaint);
                 canvas.drawText(line, padX, y, strokePaint);
                 canvas.drawText(line, padX, y, fillPaint);
-            }
-
-            // Subtle cinema-poster gold/jade hairline ornament under fallback title
-            float barW =
-                    Math.min(Math.max(54f * density, lastLineW * 0.44f), getWidth() - padX * 2f);
-            float barY = lastBaseline + Math.max(2f * density, fm.descent * 0.52f);
-            if (barW > 20f && barY + 2f * density < getHeight()) {
-                int barStart = styleVariant == STYLE_WARM_JADE ? 0xc8a7d8c5 : 0xd8f2d282;
-                int barEnd = styleVariant == STYLE_WARM_JADE ? 0x00a7d8c5 : 0x00d4a94d;
-                ornamentPaint.setShader(
-                        new LinearGradient(
-                                padX,
-                                barY,
-                                padX + barW,
-                                barY,
-                                new int[] {barStart, barEnd},
-                                new float[] {0f, 1f},
-                                Shader.TileMode.CLAMP));
-                canvas.drawRect(
-                        padX,
-                        barY,
-                        padX + barW,
-                        barY + Math.max(1.5f, 1.6f * density),
-                        ornamentPaint);
-            }
-
-            if (!cachedSeal.isEmpty()) {
-                float sealW = sealTextPaint.measureText(cachedSeal) + 14f * density;
-                float sealH = cachedSealH > 0f ? cachedSealH : 20f * density;
-                float sealGap = cachedSealGap > 0f ? cachedSealGap : 4f * density;
-                float sx = cachedSealOnNewLine ? padX : (padX + lastLineW + 10f * density);
-                float sy =
-                        cachedSealOnNewLine
-                                ? (lastBaseline + fm.descent + sealGap)
-                                : (lastBaseline - sealH * 0.82f);
-                sealRect.set(sx, sy, sx + sealW, sy + sealH);
-                int accent = styleVariant == STYLE_WARM_JADE ? 0xffa7d8c5 : 0xffe8c674;
-                sealFillPaint.setColor(0x9610141c);
-                sealStrokePaint.setColor(
-                        Color.argb(
-                                175, Color.red(accent), Color.green(accent), Color.blue(accent)));
-                sealStrokePaint.setStrokeWidth(Math.max(1f, 1.1f * density));
-                float corner = 4f * density;
-                canvas.drawRoundRect(sealRect, corner, corner, sealFillPaint);
-                canvas.drawRoundRect(sealRect, corner, corner, sealStrokePaint);
-
-                sealTextPaint.setColor(accent);
-                Paint.FontMetrics sfm = sealTextPaint.getFontMetrics();
-                float textY = sealRect.centerY() - (sfm.ascent + sfm.descent) * 0.5f;
-                canvas.drawText(cachedSeal, sx + 7f * density, textY, sealTextPaint);
             }
         }
     }

@@ -582,9 +582,11 @@ final class TvSeriesScrapeDialog {
         final String videoId = video.id != null ? video.id : "";
         final String rawTitle = video.title != null ? video.title.trim() : "";
 
+        final boolean preferAnime = isAnimeHint(site, video);
         a.worker.execute(
                 () -> {
-                    final List<MediaCandidate> candidates = searchDoubanAndBangumi(query);
+                    final List<MediaCandidate> candidates =
+                            searchAllCandidates(a, query, preferAnime);
                     a.ui.post(
                             () -> {
                                 if (a.isFinishing() || ticket != a.generation) return;
@@ -592,27 +594,15 @@ final class TvSeriesScrapeDialog {
                                     a.toast("未检索到匹配作品，可缩短剧名关键词重试");
                                     return;
                                 }
-                                String[] labels = new String[candidates.size()];
-                                for (int i = 0; i < candidates.size(); i++) {
-                                    labels[i] = candidates.get(i).displayLabel();
-                                }
-                                new AppDialog.Builder(a)
-                                        .setTitle("选择正确匹配作品（" + candidates.size() + "）")
-                                        .setWide(true)
-                                        .setItems(
-                                                labels,
-                                                (d, idx) ->
-                                                        applyCandidateAsync(
-                                                                a,
-                                                                siteKey,
-                                                                videoId,
-                                                                rawTitle,
-                                                                video,
-                                                                candidates.get(idx),
-                                                                record,
-                                                                onUpdated))
-                                        .setNegativeButton("取消", null)
-                                        .show();
+                                showVisualCandidatePicker(
+                                        a,
+                                        siteKey,
+                                        videoId,
+                                        rawTitle,
+                                        video,
+                                        candidates,
+                                        record,
+                                        onUpdated);
                             });
                 });
     }
@@ -866,45 +856,264 @@ final class TvSeriesScrapeDialog {
                 .show();
     }
 
+    static boolean isAnimeHint(Cms.Site site, Cms.Video video) {
+        StringBuilder sb = new StringBuilder();
+        if (site != null && site.name != null) sb.append(site.name).append(' ');
+        if (video != null) {
+            if (video.genre != null) sb.append(video.genre).append(' ');
+            if (video.tag != null) sb.append(video.tag).append(' ');
+            if (video.remarks != null) sb.append(video.remarks).append(' ');
+            if (video.title != null) sb.append(video.title);
+        }
+        String text = sb.toString().toLowerCase(java.util.Locale.ROOT);
+        return text.contains("动漫")
+                || text.contains("番剧")
+                || text.contains("动画")
+                || text.contains("日漫")
+                || text.contains("国漫")
+                || text.contains("anime")
+                || text.contains("bangumi")
+                || text.contains("ova");
+    }
+
+    private static void showVisualCandidatePicker(
+            final MainActivity a,
+            final String siteKey,
+            final String videoId,
+            final String rawTitle,
+            final Cms.Video video,
+            final List<MediaCandidate> candidates,
+            final SeriesScrapeStore.OverrideRecord record,
+            final Runnable onUpdated) {
+        android.widget.ScrollView scroll = new android.widget.ScrollView(a);
+        scroll.setVerticalScrollBarEnabled(true);
+        LinearLayout list = a.vertical();
+        list.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4));
+        scroll.addView(list);
+
+        final AppDialog[] dlgRef = new AppDialog[1];
+        for (int i = 0; i < candidates.size(); i++) {
+            final MediaCandidate cand = candidates.get(i);
+            LinearLayout row = a.row();
+            row.setFocusable(true);
+            row.setClickable(true);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            int pad = a.dp(10);
+            row.setPadding(pad, a.dp(8), pad, a.dp(8));
+            android.graphics.drawable.GradientDrawable cardBg =
+                    new android.graphics.drawable.GradientDrawable();
+            cardBg.setColor(0x18ffffff);
+            cardBg.setCornerRadius(a.dp(10));
+            cardBg.setStroke(a.dp(1), 0x26ffffff);
+            row.setBackground(cardBg);
+            row.setOnFocusChangeListener(
+                    (v, hasFocus) -> {
+                        cardBg.setColor(hasFocus ? 0x33ff3b30 : 0x18ffffff);
+                        cardBg.setStroke(
+                                a.dp(hasFocus ? 2 : 1), hasFocus ? 0xffff3b30 : 0x26ffffff);
+                        v.setScaleX(hasFocus ? 1.015f : 1f);
+                        v.setScaleY(hasFocus ? 1.015f : 1f);
+                    });
+
+            ImageView posterView = new ImageView(a);
+            posterView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            android.graphics.drawable.GradientDrawable posterBg =
+                    new android.graphics.drawable.GradientDrawable();
+            posterBg.setColor(0xff181c26);
+            posterBg.setCornerRadius(a.dp(6));
+            posterView.setBackground(posterBg);
+            posterView.setClipToOutline(true);
+            LinearLayout.LayoutParams pLp =
+                    new LinearLayout.LayoutParams(a.dp(54), a.dp(76));
+            pLp.rightMargin = a.dp(14);
+            row.addView(posterView, pLp);
+            if (cand.posterUrl != null && !cand.posterUrl.isEmpty()) {
+                ImageLoader.loadPosterBitmap(
+                        a,
+                        cand.posterUrl,
+                        a.dp(54),
+                        a.dp(76),
+                        a.generation,
+                        bmp -> {
+                            if (bmp != null && !bmp.isRecycled()) {
+                                posterView.setImageBitmap(bmp);
+                            }
+                        });
+            }
+
+            LinearLayout infoCol = a.vertical();
+            TextView titleTv = a.text(cand.title, 15.5f, 0xffffffff);
+            titleTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            titleTv.setMaxLines(1);
+            titleTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            infoCol.addView(titleTv);
+
+            String srcLabel =
+                    "tmdb".equals(cand.source)
+                            ? "TMDB"
+                            : ("bangumi".equals(cand.source) ? "Bangumi 番剧" : "豆瓣");
+            String kindLabel =
+                    "movie".equals(cand.kind)
+                            ? "电影"
+                            : ("anime".equals(cand.kind) ? "动漫" : "剧集");
+            StringBuilder meta = new StringBuilder(srcLabel).append(" · ").append(kindLabel);
+            if (!cand.year.isEmpty()) meta.append(" · ").append(cand.year);
+            if (cand.totalEpisodes > 0) meta.append(" · ").append(cand.totalEpisodes).append("集");
+            if (cand.score > 0) {
+                meta.append(" · ★ ").append(String.format(java.util.Locale.US, "%.1f", cand.score));
+            }
+            TextView metaTv = a.text(meta.toString(), 12.5f, 0xff9fb0c8);
+            metaTv.setPadding(0, a.dp(4), 0, 0);
+            infoCol.addView(metaTv);
+
+            if (cand.synopsis != null && !cand.synopsis.isEmpty()) {
+                TextView synTv = a.text(cand.synopsis, 11.5f, 0x99cbd5e1);
+                synTv.setMaxLines(2);
+                synTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                synTv.setPadding(0, a.dp(3), 0, 0);
+                infoCol.addView(synTv);
+            }
+            row.addView(infoCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            row.setOnClickListener(
+                    v -> {
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        applyCandidateAsync(
+                                a,
+                                siteKey,
+                                videoId,
+                                rawTitle,
+                                video,
+                                cand,
+                                record,
+                                onUpdated);
+                    });
+
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
+            rLp.bottomMargin = a.dp(8);
+            list.addView(row, rLp);
+        }
+
+        dlgRef[0] =
+                new AppDialog.Builder(a)
+                        .setTitle("选择正确匹配作品（" + candidates.size() + "，可看海报区分同名动漫/剧集）")
+                        .setWide(true)
+                        .setView(scroll)
+                        .setNegativeButton("取消", null)
+                        .create();
+        dlgRef[0].show();
+    }
+
     static List<MediaCandidate> searchDoubanAndBangumi(String query) {
+        return searchAllCandidates(MainActivity.activeActivity, query, false);
+    }
+
+    static List<MediaCandidate> searchAllCandidates(
+            MainActivity a, String query, boolean preferAnime) {
         List<MediaCandidate> merged = new ArrayList<>();
         String clean = TvSeriesScraper.cleanWorkTitle(query);
         if (clean.isEmpty()) return merged;
+        if (a != null && TvTmdbArtworkClient.hasValidApiKey(a)) {
+            merged.addAll(searchTmdb(a, clean));
+        }
         merged.addAll(searchDouban(clean));
         merged.addAll(searchBangumi(clean));
         final String targetYear = extractOptionalYear(query);
         if (merged.size() > 1) {
             java.util.Collections.sort(
                     merged,
-                    (a, b) -> {
+                    (c1, c2) -> {
                         int sa =
                                 TvSeriesScraper.scoreMetadataCandidate(
                                         query,
                                         targetYear,
                                         true,
                                         0,
-                                        a.title,
-                                        a.year,
-                                        a.kind,
-                                        a.totalEpisodes,
-                                        a.posterUrl,
-                                        a.score);
+                                        c1.title,
+                                        c1.year,
+                                        c1.kind,
+                                        c1.totalEpisodes,
+                                        c1.posterUrl,
+                                        c1.score);
                         int sb =
                                 TvSeriesScraper.scoreMetadataCandidate(
                                         query,
                                         targetYear,
                                         true,
                                         0,
-                                        b.title,
-                                        b.year,
-                                        b.kind,
-                                        b.totalEpisodes,
-                                        b.posterUrl,
-                                        b.score);
+                                        c2.title,
+                                        c2.year,
+                                        c2.kind,
+                                        c2.totalEpisodes,
+                                        c2.posterUrl,
+                                        c2.score);
+                        if (preferAnime) {
+                            if ("bangumi".equals(c1.source) || "anime".equals(c1.kind)) sa += 35;
+                            if ("bangumi".equals(c2.source) || "anime".equals(c2.kind)) sb += 35;
+                        }
+                        if ("tmdb".equals(c1.source) && !c1.posterUrl.isEmpty()) sa += 8;
+                        if ("tmdb".equals(c2.source) && !c2.posterUrl.isEmpty()) sb += 8;
                         return Integer.compare(sb, sa);
                     });
         }
         return merged;
+    }
+
+    private static List<MediaCandidate> searchTmdb(MainActivity a, String query) {
+        List<MediaCandidate> out = new ArrayList<>();
+        try {
+            String key = TvTmdbArtworkClient.getApiKey(a);
+            if (key == null || key.isEmpty()) return out;
+            String url =
+                    "https://api.themoviedb.org/3/search/multi?api_key="
+                            + java.net.URLEncoder.encode(key, "UTF-8")
+                            + "&language=zh-CN&include_adult=false&query="
+                            + java.net.URLEncoder.encode(query, "UTF-8");
+            String body = httpGet(url, "https://www.themoviedb.org/");
+            if (body == null || body.isEmpty()) return out;
+            JSONObject root = new JSONObject(body);
+            JSONArray results = root.optJSONArray("results");
+            if (results == null) return out;
+            int limit = Math.min(results.length(), 8);
+            for (int i = 0; i < limit; i++) {
+                JSONObject obj = results.optJSONObject(i);
+                if (obj == null) continue;
+                String mediaType = obj.optString("media_type", "");
+                if (!"tv".equals(mediaType) && !"movie".equals(mediaType)) continue;
+                String title =
+                        "movie".equals(mediaType)
+                                ? obj.optString("title", "").trim()
+                                : obj.optString("name", "").trim();
+                if (title.isEmpty()) continue;
+                String dateStr =
+                        "movie".equals(mediaType)
+                                ? obj.optString("release_date", "")
+                                : obj.optString("first_air_date", "");
+                String year = dateStr.length() >= 4 ? dateStr.substring(0, 4) : "";
+                String posterPath = obj.optString("poster_path", "").trim();
+                String poster =
+                        posterPath.startsWith("/")
+                                ? ("https://image.tmdb.org/t/p/w342" + posterPath)
+                                : "";
+                boolean isAnimation = false;
+                JSONArray genres = obj.optJSONArray("genre_ids");
+                if (genres != null) {
+                    for (int g = 0; g < genres.length(); g++) {
+                        if (genres.optInt(g) == 16) {
+                            isAnimation = true;
+                            break;
+                        }
+                    }
+                }
+                String kind = isAnimation ? "anime" : ("movie".equals(mediaType) ? "movie" : "tv");
+                double score = obj.optDouble("vote_average", 0.0);
+                String overview = obj.optString("overview", "").trim();
+                String id = String.valueOf(obj.optInt("id"));
+                out.add(new MediaCandidate("tmdb", id, kind, title, year, score, 0, poster, overview));
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
     }
 
     private static String extractOptionalYear(String raw) {

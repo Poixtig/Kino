@@ -425,6 +425,10 @@ final class PlayerChrome {
                 (!isLiveStream && !cleanTitle.isEmpty())
                         ? ImmersivePoster.peekResolvedLogoUrl(a, artworkSiteKey, video)
                         : "";
+        if (!isLiveStream && cachedLogo.isEmpty() && !cleanTitle.isEmpty()) {
+            String mem = TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear);
+            if (mem != null && !mem.isEmpty()) cachedLogo = mem;
+        }
         target.setTitleContent(displayTitle, "", cleanYear, cachedLogo);
         if (!isLiveStream && cachedLogo.isEmpty() && !cleanTitle.isEmpty()) {
             final int ticket = a.generation;

@@ -29,11 +29,14 @@ import java.util.concurrent.TimeUnit;
 final class CrashReportDialog {
     private static boolean promptedThisSession;
     private static CrashReportShareServer activeShareServer;
+    private static String activeShareCompanionToken = "";
     private static AppDialog activeShareDialog;
 
     private CrashReportDialog() {}
 
     static void closeActiveShareSession() {
+        KinoCompanionServer.clearActiveRoute(activeShareCompanionToken);
+        activeShareCompanionToken = "";
         CrashReportShareServer srv = activeShareServer;
         activeShareServer = null;
         if (srv != null) srv.close();
@@ -342,7 +345,13 @@ final class CrashReportDialog {
         try {
             String ip = PhoneConfigDialog.lanAddress();
             server = new CrashReportShareServer(chosen);
-            qrTargetUrl = server.address(ip);
+            activeShareCompanionToken =
+                    KinoCompanionServer.registerActiveRoute("crash", "崩溃日志分享", server.port());
+            String companionUrl =
+                    KinoCompanionServer.isRunning()
+                            ? KinoCompanionServer.currentRouteUrl("crash")
+                            : "";
+            qrTargetUrl = !companionUrl.isEmpty() ? companionUrl : server.address(ip);
             lanMode = true;
             activeShareServer = server;
         } catch (Exception ignored) {

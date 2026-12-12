@@ -280,7 +280,7 @@ final class DownloadManager {
     final File store;
     final List<Task> tasks = new ArrayList<>();
     final ThreadPoolExecutor pool;
-    final ExecutorService saver;
+    final com.poixtig.kino.core.KinoLanServerRuntime.Session saver;
 
     static synchronized DownloadManager get(Context context) {
         if (instance == null) instance = new DownloadManager(context.getApplicationContext());
@@ -293,7 +293,7 @@ final class DownloadManager {
         LinkedBlockingQueue<Runnable> queue = new LinkedBlockingQueue<>();
         pool = new ThreadPoolExecutor(PARALLEL, PARALLEL, 30, TimeUnit.SECONDS, queue, THREADS);
         pool.allowCoreThreadTimeOut(true);
-        saver = Executors.newSingleThreadExecutor(THREADS);
+        saver = com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-download-saver", 1, 64);
         load();
     }
 

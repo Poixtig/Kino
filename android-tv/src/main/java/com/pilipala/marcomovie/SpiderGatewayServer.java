@@ -82,18 +82,8 @@ final class SpiderGatewayServer implements Closeable {
     volatile String lastActivity = "等待局域网设备连接…";
     volatile boolean closed;
 
-    private final ThreadPoolExecutor httpPool =
-            new ThreadPoolExecutor(
-                    2,
-                    8,
-                    30,
-                    TimeUnit.SECONDS,
-                    new LinkedBlockingQueue<Runnable>(32),
-                    r -> {
-                        Thread t = new Thread(r, "marco-spider-gw-http");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    private final com.poixtig.kino.core.KinoLanServerRuntime.Session httpPool =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-spider-gw-http", 6, 32);
 
     SpiderGatewayServer(
             int requestedHttpPort,
@@ -815,7 +805,7 @@ final class SpiderGatewayServer implements Closeable {
             }
         }
         releaseMulticastLock(multicastLock);
-        httpPool.shutdownNow();
+        httpPool.close();
         try {
             dispatcher.close();
         } catch (Throwable ignored) {

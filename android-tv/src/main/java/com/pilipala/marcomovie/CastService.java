@@ -132,30 +132,8 @@ final class CastService implements Closeable {
         }
     }
 
-    final ThreadPoolExecutor httpPool = createHttpPool();
-
-    private static ThreadPoolExecutor createHttpPool() {
-        ThreadPoolExecutor pool =
-                new ThreadPoolExecutor(
-                        2,
-                        2,
-                        15,
-                        TimeUnit.SECONDS,
-                        new LinkedBlockingQueue<>(16),
-                        r -> {
-                            Thread t =
-                                    new Thread(
-                                            () -> {
-                                                setBackgroundPriority();
-                                                r.run();
-                                            },
-                                            "movie-cast-http");
-                            t.setDaemon(true);
-                            return t;
-                        });
-        pool.allowCoreThreadTimeOut(true);
-        return pool;
-    }
+    final com.poixtig.kino.core.KinoLanServerRuntime.Session httpPool =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-cast-http", 2, 16);
 
     private static final byte[] SCPD_AV_TRANSPORT_BYTES = utf8Bytes(buildAvTransportScpd());
     private static final byte[] SCPD_RENDERING_CONTROL_BYTES =
@@ -1819,7 +1797,7 @@ final class CastService implements Closeable {
         ssdpSocket = null;
         final DatagramSocket oldNotify = notifySocket;
         notifySocket = null;
-        final List<Runnable> unstarted = httpPool.shutdownNow();
+        final List<Runnable> unstarted = httpPool.closeAndDrain();
         try {
             bridge.onClosed();
         } catch (Exception ignored) {

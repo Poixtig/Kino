@@ -114,75 +114,7 @@ final class DoubanScoreRepository {
         }
     }
 
-    private static final ExecutorService DISK_IO_POOL =
-            new ThreadPoolExecutor(
-                    1,
-                    1,
-                    30L,
-                    TimeUnit.SECONDS,
-                    new LinkedBlockingQueue<Runnable>(8),
-                    r -> {
-                        Thread t =
-                                new Thread(
-                                        () -> {
-                                            try {
-                                                android.os.Process.setThreadPriority(
-                                                        android.os.Process
-                                                                .THREAD_PRIORITY_BACKGROUND);
-                                            } catch (Throwable ignored) {
-                                            }
-                                            r.run();
-                                        },
-                                        "douban-card-disk");
-                        t.setDaemon(true);
-                        return t;
-                    },
-                    (r, exec) -> DISK_SAVE_SCHEDULED.set(false));
-
-    private static final ExecutorService FETCH_POOL =
-            new ThreadPoolExecutor(
-                    2,
-                    2,
-                    30L,
-                    TimeUnit.SECONDS,
-                    new LinkedBlockingQueue<Runnable>(MAX_PENDING_TASKS),
-                    r -> {
-                        Thread t =
-                                new Thread(
-                                        () -> {
-                                            try {
-                                                android.os.Process.setThreadPriority(
-                                                        android.os.Process
-                                                                .THREAD_PRIORITY_BACKGROUND);
-                                            } catch (Throwable ignored) {
-                                            }
-                                            r.run();
-                                        },
-                                        "douban-card-score");
-                        t.setDaemon(true);
-                        return t;
-                    },
-                    (r, executor) -> {
-                        if (executor.isShutdown()) {
-                            if (r instanceof FetchTask) INFLIGHT.remove(((FetchTask) r).key);
-                            return;
-                        }
-                        Runnable dropped = executor.getQueue().poll();
-                        if (dropped instanceof FetchTask) {
-                            INFLIGHT.remove(((FetchTask) dropped).key);
-                        }
-                        if (!executor.getQueue().offer(r) && r instanceof FetchTask) {
-                            INFLIGHT.remove(((FetchTask) r).key);
-                        }
-                    });
-
-    static {
-        try {
-            ((ThreadPoolExecutor) DISK_IO_POOL).allowCoreThreadTimeOut(true);
-            ((ThreadPoolExecutor) FETCH_POOL).allowCoreThreadTimeOut(true);
-        } catch (Throwable ignored) {
-        }
-    }
+    // Disk IO and remote score fetch lanes are unified under KinoArtworkRuntime.
 
     private DoubanScoreRepository() {}
 
@@ -474,7 +406,8 @@ final class DoubanScoreRepository {
             INFLIGHT.remove(key, created);
             return;
         }
-        FETCH_POOL.execute(task);
+        com.poixtig.kino.core.KinoArtworkRuntime.submitScoreFetch(
+                task.key, task, droppedKey -> INFLIGHT.remove(droppedKey));
     }
 
     private static double fetchRemoteDoubanScore(String cleanTitle, String year, String doubanId) {
@@ -638,7 +571,7 @@ final class DoubanScoreRepository {
         if (context == null || !DISK_LOAD_STARTED.compareAndSet(false, true)) return;
         final Context appCtx = context.getApplicationContext();
         if (appCtx == null) return;
-        DISK_IO_POOL.execute(
+        com.poixtig.kino.core.KinoArtworkRuntime.submitScoreDiskIo(
                 () -> {
                     try {
                         File f = new File(appCtx.getFilesDir(), CACHE_FILE);
@@ -662,7 +595,8 @@ final class DoubanScoreRepository {
                         }
                     } catch (Throwable ignored) {
                     }
-                });
+                },
+                null);
     }
 
     static void parseCacheJsonInto(String raw, Map<String, CacheEntry> target) {
@@ -714,7 +648,7 @@ final class DoubanScoreRepository {
             DISK_SAVE_SCHEDULED.set(false);
             return;
         }
-        DISK_IO_POOL.execute(
+        com.poixtig.kino.core.KinoArtworkRuntime.submitScoreDiskIo(
                 () -> {
                     try {
                         Map<String, CacheEntry> snapshot;
@@ -740,6 +674,7 @@ final class DoubanScoreRepository {
                     } finally {
                         DISK_SAVE_SCHEDULED.set(false);
                     }
-                });
+                },
+                () -> DISK_SAVE_SCHEDULED.set(false));
     }
 }

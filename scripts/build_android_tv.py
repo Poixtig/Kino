@@ -83,7 +83,30 @@ def main():
         jar = ROOT / 'tools/java-dependencies' / item['url'].rsplit('/', 1)[1]
         jar.parent.mkdir(parents=True, exist_ok=True)
         if not jar.exists():
-            jar.write_bytes(urllib.request.urlopen(item['url'], timeout=30).read())
+            last_err = None
+            tmp_jar = jar.with_suffix(jar.suffix + '.tmp')
+            for attempt in range(4):
+                try:
+                    req = urllib.request.Request(
+                        item['url'],
+                        headers={'User-Agent': 'Kino-Android-TV-Builder/1.0'},
+                    )
+                    data = urllib.request.urlopen(req, timeout=45).read()
+                    if hashlib.sha256(data).hexdigest() != item['sha256']:
+                        raise RuntimeError('Dependency digest mismatch: ' + item['name'])
+                    tmp_jar.write_bytes(data)
+                    tmp_jar.replace(jar)
+                    last_err = None
+                    break
+                except Exception as exc:
+                    last_err = exc
+                    if tmp_jar.exists():
+                        tmp_jar.unlink()
+                    if attempt < 3:
+                        import time
+                        time.sleep(2 ** (attempt + 1))
+            if last_err is not None:
+                raise last_err
         if hashlib.sha256(jar.read_bytes()).hexdigest() != item['sha256']:
             raise RuntimeError('Dependency digest mismatch: ' + item['name'])
         if jar.suffix == '.aar':

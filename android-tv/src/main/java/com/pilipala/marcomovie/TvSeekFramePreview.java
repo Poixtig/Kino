@@ -30,13 +30,7 @@ import java.util.concurrent.Executors;
 
 /** One playback session. Only this passive overlay and its worker read preview frames. */
 final class TvSeekFramePreview {
-    private static final ExecutorService WORKER =
-            Executors.newSingleThreadExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "tv-preview-frame");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    // Serial preview frame reads are dispatched via KinoArtworkRuntime.launchSeekPreview.
     private final Context app;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final FrameLayout layer;
@@ -335,7 +329,7 @@ final class TvSeekFramePreview {
         transientFailure = false;
         busy = true;
         if (index) {
-            WORKER.execute(
+            com.poixtig.kino.core.KinoArtworkRuntime.launchSeekPreview(
                     () -> {
                         List<TvSeekStoryboard.Cue> parsed = null;
                         try {
@@ -383,7 +377,7 @@ final class TvSeekFramePreview {
         }
         final long started = now;
         nextRead = now + (network && storyboard == null ? 650 : 130);
-        WORKER.execute(
+        com.poixtig.kino.core.KinoArtworkRuntime.launchSeekPreview(
                 () -> {
                     Bitmap frame = null;
                     if (token == gesture) frame = extract(key, currentBudget);

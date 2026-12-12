@@ -25,20 +25,7 @@ import java.util.concurrent.TimeoutException;
 
 /** A one-shot, read-only decoder for metadata explicitly attached to the current episode. */
 final class TvEpisodeStillFrame {
-    // A vendor codec can ignore interruption. Never queue other cards or grow the native thread
-    // count.
-    private static final ThreadPoolExecutor DECODER =
-            new ThreadPoolExecutor(
-                    0,
-                    1,
-                    15,
-                    TimeUnit.SECONDS,
-                    new SynchronousQueue<>(),
-                    r -> {
-                        Thread thread = new Thread(r, "tv-episode-still-decoder");
-                        thread.setDaemon(true);
-                        return thread;
-                    });
+    // Single-slot non-queueing decode gate delegated to KinoArtworkRuntime.
     private final Context app;
     private final Source source;
     private final TvPreviewRangeFile.Budget budget = new TvPreviewRangeFile.Budget(Cms.USER_AGENT);
@@ -195,7 +182,7 @@ final class TvEpisodeStillFrame {
     Bitmap read() {
         if (work.isCancelled() || Thread.currentThread().isInterrupted()) return null;
         try {
-            DECODER.execute(work);
+            com.poixtig.kino.core.KinoArtworkRuntime.tryExecuteStillDecode(work);
             return work.get(4, TimeUnit.SECONDS);
         } catch (InterruptedException interrupted) {
             cancel();

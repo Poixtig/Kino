@@ -30,26 +30,14 @@ final class TvArtworkHttp {
         if (existing != null) return existing;
         synchronized (TvArtworkHttp.class) {
             if (sharedClient != null) return sharedClient;
-            ThreadPoolExecutor exec =
-                    new ThreadPoolExecutor(
-                            8,
-                            32,
-                            45L,
-                            TimeUnit.SECONDS,
-                            new LinkedBlockingQueue<Runnable>(),
-                            r -> {
-                                Thread t = new Thread(r, "tv-art-http");
-                                t.setDaemon(true);
-                                return t;
-                            });
-            exec.allowCoreThreadTimeOut(true);
-            Dispatcher dispatcher = new Dispatcher(exec);
-            dispatcher.setMaxRequests(48);
-            dispatcher.setMaxRequestsPerHost(12);
+            Dispatcher dispatcher =
+                    new Dispatcher(com.poixtig.kino.core.KinoArtworkRuntime.httpExecutor());
+            dispatcher.setMaxRequests(24);
+            dispatcher.setMaxRequestsPerHost(8);
             sharedClient =
                     new OkHttpClient.Builder()
                             .dns(com.poixtig.kino.core.KinoNetworkDns.INSTANCE)
-                            .connectionPool(new ConnectionPool(24, 5, TimeUnit.MINUTES))
+                            .connectionPool(new ConnectionPool(16, 5, TimeUnit.MINUTES))
                             .dispatcher(dispatcher)
                             .connectTimeout(2200, TimeUnit.MILLISECONDS)
                             .readTimeout(2800, TimeUnit.MILLISECONDS)

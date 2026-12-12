@@ -9,8 +9,6 @@ import android.os.SystemClock;
 import android.view.View;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Subtle matte Apple TV-style acoustic tick on D-pad navigation and confirm actions. Synthesized in

@@ -2,10 +2,7 @@ package com.pilipala.marcomovie;
 
 import android.app.Dialog;
 import android.graphics.Color;
-import android.graphics.drawable.ClipDrawable;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;

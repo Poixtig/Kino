@@ -1,3 +1,7 @@
+## v0.0.45
+
+- **重构精简第一批**：清理全库 180+ 处未使用 Java `import`；移除 `minSdkVersion=23` 下永不触发的旧版系统兼容分支（`UiCompat`、`WebResolver`、`PluginDialogStyler`、`TvHistoryPage`、`MainActivity`）以及 `WebResolver.LegacyClient` 死类与遗留字段。
+
 ## v0.0.44
 
 - **第四阶段冗余代码清理**：移除 54 个零调用死方法（涵盖历史直播旧路径、旧版 TLS 兼容层、冗余媒体缓存与配置队列接口、废弃手势/弹幕快照/旧版顶栏与筛选工具函数）以及主界面残留的不可达非 TV 分支，净精简逾千行代码，进一步缩减 DEX 与安装包体积。

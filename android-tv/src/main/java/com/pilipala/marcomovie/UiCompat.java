@@ -10,30 +10,12 @@ import android.util.LruCache;
 import android.util.StateSet;
 import android.view.View;
 import android.view.ViewPropertyAnimator;
-import android.view.Window;
 import android.widget.EditText;
 import android.widget.SeekBar;
 import android.widget.TextView;
-import java.io.IOException;
-import java.net.InetAddress;
-import java.net.Socket;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
 
-/**
- * Android 4.0+ (API 14+) runtime compatibility helpers shared by the standard and Lite builds.
- * Guards View, Window, LruCache, and TLS calls introduced after API 14.
- */
+/** Runtime UI helpers (minSdkVersion = 23). */
 final class UiCompat {
-    static final boolean IS_LEGACY_ANDROID = Build.VERSION.SDK_INT < 21;
-    private static final AtomicInteger NEXT_VIEW_ID = new AtomicInteger(0x00100000);
-    private static volatile boolean tlsInitialized;
-
     private UiCompat() {}
 
     static boolean equals(Object a, Object b) {
@@ -41,29 +23,21 @@ final class UiCompat {
     }
 
     static boolean isAttached(View view) {
-        if (view == null) return false;
-        if (Build.VERSION.SDK_INT >= 19) return view.isAttachedToWindow();
-        return view.getWindowToken() != null;
+        return view != null && view.isAttachedToWindow();
     }
 
     static boolean isLaidOut(View view) {
-        if (view == null) return false;
-        if (Build.VERSION.SDK_INT >= 19) return view.isLaidOut();
-        return view.getWidth() > 0 || view.getHeight() > 0;
+        return view != null && view.isLaidOut();
     }
 
-    @SuppressWarnings("deprecation")
     static void setBackground(View view, Drawable drawable) {
-        if (view == null) return;
-        if (Build.VERSION.SDK_INT >= 16) {
+        if (view != null) {
             view.setBackground(drawable);
-        } else {
-            view.setBackgroundDrawable(drawable);
         }
     }
 
     static void setClipToOutline(View view, boolean clipToOutline) {
-        if (view != null && Build.VERSION.SDK_INT >= 21) {
+        if (view != null) {
             view.setClipToOutline(clipToOutline);
         }
     }
@@ -97,10 +71,8 @@ final class UiCompat {
     }
 
     static void setElevation(View view, float elevation) {
-        if (view != null && Build.VERSION.SDK_INT >= 21) {
-            if (view.getElevation() != elevation) {
-                view.setElevation(elevation);
-            }
+        if (view != null && view.getElevation() != elevation) {
+            view.setElevation(elevation);
         }
     }
 
@@ -126,71 +98,44 @@ final class UiCompat {
     }
 
     static int generateViewId() {
-        if (Build.VERSION.SDK_INT >= 17) {
-            return View.generateViewId();
-        }
-        for (; ; ) {
-            int result = NEXT_VIEW_ID.get();
-            int nextValue = result + 1;
-            if (nextValue > 0x00FFFFFF) nextValue = 0x00100000;
-            if (NEXT_VIEW_ID.compareAndSet(result, nextValue)) {
-                return result;
-            }
-        }
+        return View.generateViewId();
     }
 
     static void setShowSoftInputOnFocus(EditText input, boolean show) {
-        if (input != null && Build.VERSION.SDK_INT >= 21) {
+        if (input != null) {
             input.setShowSoftInputOnFocus(show);
         }
     }
 
     static void tintSeekBar(SeekBar bar, int progressColor, int thumbColor) {
-        if (bar != null && Build.VERSION.SDK_INT >= 21) {
+        if (bar != null) {
             bar.setProgressTintList(ColorStateList.valueOf(progressColor));
             bar.setThumbTintList(ColorStateList.valueOf(thumbColor));
         }
     }
 
     static void postOnAnimation(View view, Runnable action) {
-        if (view == null || action == null) return;
-        if (Build.VERSION.SDK_INT >= 16) {
+        if (view != null && action != null) {
             view.postOnAnimation(action);
-        } else {
-            view.postDelayed(action, 16);
         }
     }
 
     static void startWithEndAction(
             ViewPropertyAnimator animator, View hostView, long durationMs, Runnable endAction) {
-        if (animator == null) return;
-        if (Build.VERSION.SDK_INT >= 16) {
+        if (animator != null) {
             animator.withEndAction(endAction).start();
-        } else {
-            animator.start();
-            if (hostView != null && endAction != null) {
-                hostView.postDelayed(endAction, Math.max(0L, durationMs));
-            }
         }
     }
 
     static void setLayerPaint(View view, Paint paint) {
-        if (view == null) return;
-        if (Build.VERSION.SDK_INT >= 17) {
+        if (view != null) {
             view.setLayerPaint(paint);
-        } else {
-            view.setLayerType(
-                    paint == null ? View.LAYER_TYPE_NONE : View.LAYER_TYPE_HARDWARE, paint);
         }
     }
 
     static <K, V> void trimCache(LruCache<K, V> cache, int maxSize) {
-        if (cache == null) return;
-        if (Build.VERSION.SDK_INT >= 17) {
+        if (cache != null) {
             cache.trimToSize(maxSize);
-        } else {
-            cache.evictAll();
         }
     }
-
 }

@@ -1,7 +1,5 @@
 package com.pilipala.marcomovie;
 
-import android.net.Uri;
-import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

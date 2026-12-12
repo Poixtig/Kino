@@ -914,10 +914,8 @@ final class PluginDialogStyler {
         if (mlp == null) return;
         zeroRelativeMargins(mlp);
         mlp.setMargins(left, top, right, bottom);
-        if (Build.VERSION.SDK_INT >= 17) {
-            mlp.setMarginStart(left);
-            mlp.setMarginEnd(right);
-        }
+        mlp.setMarginStart(left);
+        mlp.setMarginEnd(right);
     }
 
     private static void stylePluginDecor(
@@ -1245,9 +1243,7 @@ final class PluginDialogStyler {
         cardRoot.setMinimumHeight(0);
         cardRoot.setClipToPadding(true);
         cardRoot.setClipChildren(true);
-        if (Build.VERSION.SDK_INT >= 21) {
-            cardRoot.setClipToOutline(true);
-        }
+        cardRoot.setClipToOutline(true);
         cardRoot.setTag("plugin-dialog-card");
 
         qrIv.setTranslationX(0f);
@@ -1459,9 +1455,7 @@ final class PluginDialogStyler {
             cardRoot.setMinimumWidth(0);
             cardRoot.setClipToPadding(true);
             cardRoot.setClipChildren(true);
-            if (Build.VERSION.SDK_INT >= 21) {
-                cardRoot.setClipToOutline(true);
-            }
+            cardRoot.setClipToOutline(true);
             if (cardRoot.getTag() == null) {
                 cardRoot.setTag("plugin-dialog-card");
             }
@@ -1512,10 +1506,8 @@ final class PluginDialogStyler {
     }
 
     private static void zeroRelativeMargins(ViewGroup.MarginLayoutParams mlp) {
-        if (Build.VERSION.SDK_INT >= 17) {
-            mlp.setMarginStart(0);
-            mlp.setMarginEnd(0);
-        }
+        mlp.setMarginStart(0);
+        mlp.setMarginEnd(0);
     }
 
     private static void styleSubtree(
@@ -1771,8 +1763,7 @@ final class PluginDialogStyler {
                 int[] rules = rlp.getRules();
                 boolean alignedRight =
                         rules[RelativeLayout.ALIGN_PARENT_RIGHT] != 0
-                                || (Build.VERSION.SDK_INT >= 17
-                                        && rules[RelativeLayout.ALIGN_PARENT_END] != 0)
+                                || rules[RelativeLayout.ALIGN_PARENT_END] != 0
                                 || (childCount == 2
                                         && i == 1
                                         && (isPluginToggleWidget(c) || c instanceof Button));
@@ -1806,13 +1797,11 @@ final class PluginDialogStyler {
                 int[] rules = rlp.getRules();
                 boolean alignedRight =
                         rules[RelativeLayout.ALIGN_PARENT_RIGHT] != 0
-                                || (Build.VERSION.SDK_INT >= 17
-                                        && rules[RelativeLayout.ALIGN_PARENT_END] != 0);
+                                || rules[RelativeLayout.ALIGN_PARENT_END] != 0;
                 if (!alignedRight) {
                     if (rightAnchor != null
                             && rules[RelativeLayout.LEFT_OF] == 0
-                            && (Build.VERSION.SDK_INT < 17
-                                    || rules[RelativeLayout.START_OF] == 0)) {
+                            && rules[RelativeLayout.START_OF] == 0) {
                         rlp.addRule(RelativeLayout.LEFT_OF, rightAnchor.getId());
                     }
                     if (rlp.width > leftBudget) {
@@ -2668,10 +2657,8 @@ final class PluginDialogStyler {
                 cb.setBackground(new TvToggleCapsuleDrawable(a, cb, hasLabel));
             }
             UiCompat.setDefaultFocusHighlightEnabled(cb, false);
-            if (Build.VERSION.SDK_INT >= 21) {
-                cb.setStateListAnimator(null);
-                cb.setElevation(0f);
-            }
+            cb.setStateListAnimator(null);
+            cb.setElevation(0f);
             cb.setFocusable(true);
             cb.setFocusableInTouchMode(false);
             return;
@@ -2731,10 +2718,8 @@ final class PluginDialogStyler {
                 v.setBackground(new TvToggleCapsuleDrawable(a, v, hasLabel));
             }
             UiCompat.setDefaultFocusHighlightEnabled(v, false);
-            if (Build.VERSION.SDK_INT >= 21) {
-                v.setStateListAnimator(null);
-                v.setElevation(0f);
-            }
+            v.setStateListAnimator(null);
+            v.setElevation(0f);
             v.setFocusable(true);
             v.setFocusableInTouchMode(false);
         }
@@ -2807,8 +2792,7 @@ final class PluginDialogStyler {
             boolean bottom = (g & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.BOTTOM;
             boolean right =
                     (g & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT
-                            || (Build.VERSION.SDK_INT >= 17
-                                    && (g & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.END);
+                            || (g & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.END;
             bottomRightGravity = bottom && right;
         }
         if (largeOval || offsetOval || negMargin || bottomRightGravity) {
@@ -2895,10 +2879,8 @@ final class PluginDialogStyler {
         btn.setTextSize(13.5f);
         btn.setTextColor(loggedIn ? 0xffffffff : 0xe6f5f5f7);
         UiCompat.setDefaultFocusHighlightEnabled(btn, false);
-        if (Build.VERSION.SDK_INT >= 21) {
-            btn.setStateListAnimator(null);
-            btn.setElevation(0f);
-        }
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
         if (statefulBg) {
             Drawable bg =
                     buildStatefulPill(
@@ -2950,10 +2932,8 @@ final class PluginDialogStyler {
         btn.setTextSize(a.isTvDevice() ? 12.5f : 11.8f);
         btn.setTextColor(enabled ? 0xff4ade80 : 0xd9f5f5f7);
         UiCompat.setDefaultFocusHighlightEnabled(btn, false);
-        if (Build.VERSION.SDK_INT >= 21) {
-            btn.setStateListAnimator(null);
-            btn.setElevation(0f);
-        }
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
         btn.setBackground(bg);
     }
 
@@ -3026,10 +3006,8 @@ final class PluginDialogStyler {
         btn.setTextSize(13f);
         btn.setTextColor(textCol);
         UiCompat.setDefaultFocusHighlightEnabled(btn, false);
-        if (Build.VERSION.SDK_INT >= 21) {
-            btn.setStateListAnimator(null);
-            btn.setElevation(0f);
-        }
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
         btn.setBackground(bg);
     }
 
@@ -3140,10 +3118,8 @@ final class PluginDialogStyler {
             b.setMinimumWidth(0);
             b.setPadding(a.dp(multi ? 10 : 18), a.dp(6), a.dp(multi ? 10 : 18), a.dp(6));
             UiCompat.setDefaultFocusHighlightEnabled(b, false);
-            if (Build.VERSION.SDK_INT >= 21) {
-                b.setStateListAnimator(null);
-                b.setElevation(0f);
-            }
+            b.setStateListAnimator(null);
+            b.setElevation(0f);
             b.setBackground(pill);
             ViewGroup.LayoutParams lp = b.getLayoutParams();
             if (lp instanceof LinearLayout.LayoutParams) {

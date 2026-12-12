@@ -1,8 +1,6 @@
 package com.pilipala.marcomovie;
 
 import android.app.Dialog;
-import android.graphics.Color;
-import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
 

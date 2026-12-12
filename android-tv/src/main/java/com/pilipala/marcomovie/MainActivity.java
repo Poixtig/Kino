@@ -470,13 +470,6 @@ public final class MainActivity extends Activity {
 
     void requestRuntimeStoragePermission(Runnable onAfter) {
         pendingStorageAction = onAfter;
-        if (Build.VERSION.SDK_INT < 23) {
-            CspEngine.prepareHostStorage(getApplication());
-            Runnable next = pendingStorageAction;
-            pendingStorageAction = null;
-            if (next != null) next.run();
-            return;
-        }
         if (super.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
                         == android.content.pm.PackageManager.PERMISSION_GRANTED
                 && super.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -1111,11 +1104,7 @@ public final class MainActivity extends Activity {
             Window w = getWindow();
             if (w == null || root == null) return 0;
             android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
-            if (android.os.Build.VERSION.SDK_INT >= 17) {
-                getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-            } else {
-                getWindowManager().getDefaultDisplay().getMetrics(dm);
-            }
+            getWindowManager().getDefaultDisplay().getRealMetrics(dm);
             int[] loc = new int[2];
             root.getLocationOnScreen(loc);
             int rootBottom = loc[1] + root.getHeight();
@@ -1211,7 +1200,7 @@ public final class MainActivity extends Activity {
 
                         @Override
                         public void run() {
-                            if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) {
+                            if (isFinishing() || isDestroyed()) {
                                 return;
                             }
                             if (isOwnModalDialogShowing()
@@ -3625,7 +3614,7 @@ public final class MainActivity extends Activity {
             new Runnable() {
                 @Override
                 public void run() {
-                    if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
+                    if (isFinishing() || isDestroyed()) return;
                     if (!foreground) return;
                     if (!layoutReady || isOwnModalDialogShowing()) {
                         ui.postDelayed(this, 1500L);

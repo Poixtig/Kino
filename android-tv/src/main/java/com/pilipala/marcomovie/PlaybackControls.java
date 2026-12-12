@@ -4,17 +4,7 @@ import com.poixtig.kino.ui.KinoDramaSpeedSession;
 import com.poixtig.kino.ui.KinoTooltipBubbleDrawable;
 
 import android.app.Dialog;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.Rect;
-import android.graphics.RectF;
-import android.graphics.drawable.ClipDrawable;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
-import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
 import com.pilipala.marcomovie.hud.PlaybackStateProbe;

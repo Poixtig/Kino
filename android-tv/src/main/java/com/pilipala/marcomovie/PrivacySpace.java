@@ -2,7 +2,6 @@ package com.pilipala.marcomovie;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.SystemClock;
 import android.text.InputType;
 import android.util.Base64;
 import android.widget.EditText;

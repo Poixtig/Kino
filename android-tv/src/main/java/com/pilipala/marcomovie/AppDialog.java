@@ -1,6 +1,5 @@
 package com.pilipala.marcomovie;
 
-import android.app.Dialog;
 import android.content.DialogInterface;
 import android.graphics.Canvas;
 import android.graphics.Typeface;

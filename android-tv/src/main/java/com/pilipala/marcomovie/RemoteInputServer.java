@@ -1,6 +1,7 @@
 package com.pilipala.marcomovie;
 
-import java.io.ByteArrayOutputStream;
+import com.poixtig.kino.core.KinoLanServerRuntime;
+
 import java.io.Closeable;
 import java.io.EOFException;
 import java.io.IOException;
@@ -590,49 +591,12 @@ final class RemoteInputServer implements Closeable {
 
     private static void reply(OutputStream out, int code, String contentType, String body)
             throws IOException {
-        byte[] bytes = body.getBytes("UTF-8");
-        String status =
-                code == 200
-                        ? "OK"
-                        : code == 400
-                                ? "Bad Request"
-                                : code == 403
-                                        ? "Forbidden"
-                                        : code == 404
-                                                ? "Not Found"
-                                                : code == 405
-                                                        ? "Method Not Allowed"
-                                                        : code == 410
-                                                                ? "Gone"
-                                                                : code == 413
-                                                                        ? "Payload Too Large"
-                                                                        : code == 415
-                                                                                ? "Unsupported Media Type"
-                                                                                : "Error";
-        ByteArrayOutputStream header = new ByteArrayOutputStream();
-        header.write(
-                ("HTTP/1.1 "
-                                + code
-                                + " "
-                                + status
-                                + "\r\nContent-Type: "
-                                + contentType
-                                + "; charset=utf-8\r\nContent-Length: "
-                                + bytes.length
-                                + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
-                        .getBytes("ISO-8859-1"));
-        out.write(header.toByteArray());
-        out.write(bytes);
-        out.flush();
+        KinoLanServerRuntime.writeResponse(out, code, contentType, body, null);
     }
 
     @Override
     public void close() {
         closed = true;
-        try {
-            socket.close();
-        } catch (IOException ignored) {
-        }
-        requests.close();
+        KinoLanServerRuntime.closeQuietly(socket, requests);
     }
 }

@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import com.poixtig.kino.core.KinoLanServerRuntime;
+
 import java.io.*;
 import java.net.*;
 import java.security.SecureRandom;
@@ -208,18 +210,12 @@ final class WallpaperUploadServer implements Closeable {
     }
 
     static void reply(OutputStream out, int code, String type, String text) throws IOException {
-        byte[] body = text.getBytes("UTF-8");
-        String head =
-                "HTTP/1.1 "
-                        + code
-                        + " Response\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: same-origin\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data:; connect-src 'self'; frame-ancestors 'none'\r\nContent-Type: "
-                        + type
-                        + "; charset=utf-8\r\nContent-Length: "
-                        + body.length
-                        + "\r\n\r\n";
-        out.write(head.getBytes("US-ASCII"));
-        out.write(body);
-        out.flush();
+        KinoLanServerRuntime.writeResponse(
+                out,
+                code,
+                type,
+                text,
+                "Referrer-Policy: same-origin\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data:; connect-src 'self'; frame-ancestors 'none'\r\n");
     }
 
     static String uploadHtmlPage() {
@@ -257,10 +253,6 @@ final class WallpaperUploadServer implements Closeable {
     @Override
     public void close() {
         closed = true;
-        try {
-            socket.close();
-        } catch (IOException ignored) {
-        }
-        requests.close();
+        KinoLanServerRuntime.closeQuietly(socket, requests);
     }
 }

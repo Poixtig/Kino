@@ -122,7 +122,7 @@
   {
     "name": "media3-common",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-common/1.11.1/media3-common-1.11.1.aar",
     "sha256": "50813cf219c7c93ed8a32a750891ca6d1280729ecf7a90c49567adacd67ef31b"
@@ -130,7 +130,7 @@
   {
     "name": "media3-container",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-container/1.11.1/media3-container-1.11.1.aar",
     "sha256": "930fca2f018f06f1d08c12599f8c97f31eddbd728edee5de06eb53a882f8fc54"
@@ -138,7 +138,7 @@
   {
     "name": "media3-database",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-database/1.11.1/media3-database-1.11.1.aar",
     "sha256": "520e6f814e42a7d428db187ac073b453c0fcba0f4f5f4edd1cf33fafd2cfb740"
@@ -146,7 +146,7 @@
   {
     "name": "media3-datasource",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-datasource/1.11.1/media3-datasource-1.11.1.aar",
     "sha256": "490fd23c7562a6a1183d63bf854b291ae3a77dce5a151450aa1937148c80c60b"
@@ -154,7 +154,7 @@
   {
     "name": "media3-datasource-okhttp",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-datasource-okhttp/1.11.1/media3-datasource-okhttp-1.11.1.aar",
     "sha256": "e34237025865cc24168fcc9653d52ce66ad92d2cfdd2068e751a919846b76908"
@@ -162,7 +162,7 @@
   {
     "name": "libmpv",
     "group": "dev.jdtech.mpv",
-    "version": "0.4.1",
+    "version": "1.1.0",
     "license": "MIT; LGPL-2.1-or-later; GPL-2.0-or-later",
     "url": "https://repo.maven.apache.org/maven2/dev/jdtech/mpv/libmpv/1.1.0/libmpv-1.1.0.aar",
     "sha256": "20fd972e70d8e73bf8900d911f3ae0eeae354606baeb0fe58caa1a6380e196aa"
@@ -170,7 +170,7 @@
   {
     "name": "media3-decoder",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-decoder/1.11.1/media3-decoder-1.11.1.aar",
     "sha256": "c3bcd704959026e0d644b0260f9e682a2e26e7357c2cf82d990bcb323f800d49"
@@ -178,7 +178,7 @@
   {
     "name": "media3-exoplayer",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer/1.11.1/media3-exoplayer-1.11.1.aar",
     "sha256": "588592baec110837c33ce0c82bb76464203e6b0621177bbe5d88779001a6f1ed"
@@ -186,7 +186,7 @@
   {
     "name": "media3-exoplayer-dash",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer-dash/1.11.1/media3-exoplayer-dash-1.11.1.aar",
     "sha256": "eda5ca5879d1016b2f6cb7a79fd8bef864017a3e62e8ece8c25b3a595373920c"
@@ -194,7 +194,7 @@
   {
     "name": "media3-exoplayer-hls",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer-hls/1.11.1/media3-exoplayer-hls-1.11.1.aar",
     "sha256": "bd7aeac8dc60b3ee926eddbe05e29f27dc53c81514cae3271b2edab693f34262"
@@ -202,7 +202,7 @@
   {
     "name": "media3-exoplayer-rtsp",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer-rtsp/1.11.1/media3-exoplayer-rtsp-1.11.1.aar",
     "sha256": "d7585ab89e958041f803caf4cbd466077289eb7cd3a6d92ddc64f6a727872575"
@@ -210,7 +210,7 @@
   {
     "name": "media3-extractor",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-extractor/1.11.1/media3-extractor-1.11.1.aar",
     "sha256": "6b2d58d23a0c53425249d8b7c945600019d61a8b404c8fb8cd9ca860c5738508"
@@ -218,7 +218,7 @@
   {
     "name": "media3-ui",
     "group": "androidx.media3",
-    "version": "1.10.0",
+    "version": "1.11.1",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar",
     "sha256": "bbd94f6d0e504931235d87275c3c5bf4f0a48e0008d8d12efc79f96fc8a3011f"
@@ -226,7 +226,7 @@
   {
     "name": "recyclerview",
     "group": "androidx.recyclerview",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "license": "The Apache Software License, Version 2.0",
     "url": "https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.4.0/recyclerview-1.4.0.aar",
     "sha256": "0f32ccaffcda74c3f87f0b4cfe6ae78e8aa4eb3ad7dda4f2edf06eedc947a5cf"
@@ -250,7 +250,7 @@
   {
     "name": "guava",
     "group": "com.google.guava",
-    "version": "33.3.1-android",
+    "version": "33.8.0-android",
     "license": "Apache License, Version 2.0",
     "url": "https://repo.maven.apache.org/maven2/com/google/guava/guava/33.8.0-android/guava-33.8.0-android.jar",
     "sha256": "c88b3bd93382316b00a387b629d2cc2620119e16c46554b07fa14e9aa07f990e"
@@ -274,7 +274,7 @@
   {
     "name": "kotlin-stdlib",
     "group": "org.jetbrains.kotlin",
-    "version": "2.1.20",
+    "version": "2.5.0",
     "license": "The Apache License, Version 2.0",
     "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.jar",
     "sha256": "6163cdd7e635d01bf9f0329f9b4e7f67bb46454497c235e82d129fee470183a7"

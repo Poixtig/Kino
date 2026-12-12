@@ -1,28 +1,28 @@
 [
   {
     "name": "OkHttp",
-    "version": "4.12.0",
+    "version": "4.12.1",
     "license": "Apache-2.0",
     "url": "https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/4.12.1/okhttp-4.12.1.jar",
     "sha256": "86706f20171c58167b4acca46a66a4039d6b7927543b5ed944b7311c3cb52de0"
   },
   {
     "name": "Okio",
-    "version": "3.6.0",
+    "version": "3.18.2",
     "license": "Apache-2.0",
     "url": "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.18.2/okio-jvm-3.18.2.jar",
     "sha256": "681fed549d1d2c63710f42c9eab433d642c71af778babd67035c50f8c425aaff"
   },
   {
     "name": "Gson",
-    "version": "2.10.1",
+    "version": "2.15.0",
     "license": "Apache-2.0",
     "url": "https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.15.0/gson-2.15.0.jar",
     "sha256": "96d3dd843dc2911de01cdabcd50064cb9e860353102a0a78c96fd833d396fc7d"
   },
   {
     "name": "jsoup",
-    "version": "1.15.4",
+    "version": "1.24.1",
     "license": "MIT",
     "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.24.1/jsoup-1.24.1.jar",
     "sha256": "fabbb4aaf7fb5340aed0613826ecd110427999d765d8e0367cedde2950d7097c"
@@ -43,21 +43,21 @@
   },
   {
     "name": "ZXing core",
-    "version": "3.5.3",
+    "version": "3.5.4",
     "license": "Apache-2.0",
     "url": "https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.4/core-3.5.4.jar",
     "sha256": "71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13"
   },
   {
     "name": "Kotlinx Coroutines Core",
-    "version": "1.10.1",
+    "version": "1.11.0",
     "license": "Apache-2.0",
     "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.11.0/kotlinx-coroutines-core-jvm-1.11.0.jar",
     "sha256": "d1d75aa01dffbb4d1c520e67e4c4e7f5f6174718e7cb4632412503f2f0e604fa"
   },
   {
     "name": "Kotlinx Coroutines Android",
-    "version": "1.10.1",
+    "version": "1.11.0",
     "license": "Apache-2.0",
     "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.11.0/kotlinx-coroutines-android-1.11.0.jar",
     "sha256": "c2cb206d27017c7d1bf5ff179787397543d13748dbabb0d7237e1585e0b29044"

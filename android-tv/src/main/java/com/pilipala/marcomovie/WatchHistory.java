@@ -37,7 +37,7 @@ final class WatchHistory {
         void writeHistoryState(String historyJson, boolean corrupted);
     }
 
-    interface Persistence {
+    public interface Persistence {
         String readRaw();
 
         boolean readCorruptedPref();
@@ -656,7 +656,7 @@ final class WatchHistory {
         }
     }
 
-    static final class Entry {
+    public static final class Entry {
         String site, id, title, poster, line, episode;
         String shareUrl = "";
         int index, position, duration;

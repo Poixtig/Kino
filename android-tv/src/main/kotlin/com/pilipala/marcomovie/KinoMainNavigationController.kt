@@ -76,8 +76,8 @@ object KinoMainNavigationController {
             val candidateRect = RectF(cardRect)
             if (PlayerTransitionHelper.isBoundedPosterCardRect(
                     candidateRect,
-                    detailLayer.width,
-                    detailLayer.height,
+                    detailLayer.width.toFloat(),
+                    detailLayer.height.toFloat(),
                 )
             ) {
                 val extracted = extractDetailPosterBitmap(portalCard)

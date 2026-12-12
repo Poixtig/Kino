@@ -15,7 +15,10 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.view.ViewGroup;
 import android.widget.TextView;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.List;
 
@@ -25,8 +28,8 @@ import java.util.List;
  * progress indicators, and a full Favorites poster rail.
  */
 final class TvV17MineScreen {
-    private static final int MAX_HISTORY_SHELF = 6;
-    private static final int MAX_FAVORITES_SHELF = 8;
+    private static final int MAX_HISTORY_SHELF = 16;
+    private static final int MAX_FAVORITES_SHELF = 24;
 
     private static final int ICON_HISTORY = 0;
     private static final int ICON_FAVORITE = 1;
@@ -365,156 +368,204 @@ final class TvV17MineScreen {
             return;
         }
 
-        HorizontalScrollView scroll = new HorizontalScrollView(a);
-        scroll.setFocusable(false);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setHorizontalFadingEdgeEnabled(true);
-        scroll.setFadingEdgeLength(a.dp(28));
-        scroll.setClipChildren(false);
-        scroll.setClipToPadding(false);
-        scroll.setPadding(a.dp(10), a.dp(6), a.dp(24), a.dp(10));
-
-        LinearLayout shelf = a.row();
-        shelf.setClipChildren(false);
-        shelf.setClipToPadding(false);
-        int count = Math.min(MAX_HISTORY_SHELF, history.size());
-        View[] cards = new View[count];
-        for (int i = 0; i < count; i++) {
-            final WatchHistory.Entry entry = history.get(i);
-            final LinearLayout card = buildContinueCard(entry);
-            card.setId(View.generateViewId());
-            cards[i] = card;
-            final View.OnFocusChangeListener prev = card.getOnFocusChangeListener();
-            card.setOnFocusChangeListener(
-                    (v, focused) -> {
-                        if (prev != null) prev.onFocusChange(v, focused);
-                        if (focused) {
-                            scroll.post(
-                                    () -> {
-                                        if (!card.hasFocus() || !scroll.isAttachedToWindow()) {
-                                            return;
-                                        }
-                                        Rect rect =
-                                                new Rect(
-                                                        card.getLeft() - a.dp(20),
-                                                        0,
-                                                        card.getRight() + a.dp(24),
-                                                        shelf.getHeight());
-                                        scroll.requestChildRectangleOnScreen(shelf, rect, false);
-                                    });
-                        }
-                    });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(246), -2);
-            if (i + 1 < count) lp.rightMargin = a.dp(16);
-            shelf.addView(card, lp);
-        }
-        for (int i = 0; i < count; i++) {
-            if (i > 0) cards[i].setNextFocusLeftId(cards[i - 1].getId());
-            if (i + 1 < count) cards[i].setNextFocusRightId(cards[i + 1].getId());
-        }
-        scroll.addView(shelf, new HorizontalScrollView.LayoutParams(-2, -2));
-        a.body.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        final int count = Math.min(MAX_HISTORY_SHELF, history.size());
+        final List<WatchHistory.Entry> slice = history.subList(0, count);
+        final RecyclerView rv = createHorizontalShelfRecycler(a.dp(16));
+        rv.setTag("mine-history-rail");
+        rv.setAdapter(new ContinueShelfAdapter(slice));
+        a.body.addView(rv, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private LinearLayout buildContinueCard(final WatchHistory.Entry entry) {
-        LinearLayout card = a.vertical();
-        card.setTag("mine-history:" + entry.key());
-        card.setFocusable(true);
-        card.setFocusableInTouchMode(true);
-        card.setClickable(true);
-        card.setClipChildren(false);
-        card.setClipToPadding(false);
-        UiCompat.setDefaultFocusHighlightEnabled(card, false);
-        card.setPadding(a.dp(5), a.dp(5), a.dp(5), a.dp(8));
+    private RecyclerView createHorizontalShelfRecycler(final int gapPx) {
+        final RecyclerView rv = new RecyclerView(a);
+        rv.setFocusable(false);
+        rv.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        rv.setPreserveFocusAfterLayout(true);
+        rv.setHasFixedSize(true);
+        rv.setItemViewCacheSize(4);
+        rv.setItemAnimator(null);
+        rv.setHorizontalScrollBarEnabled(false);
+        rv.setHorizontalFadingEdgeEnabled(true);
+        rv.setFadingEdgeLength(a.dp(28));
+        rv.setClipChildren(false);
+        rv.setClipToPadding(false);
+        rv.setPadding(a.dp(10), a.dp(6), a.dp(24), a.dp(10));
+        LinearLayoutManager lm = new LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false);
+        lm.setInitialPrefetchItemCount(4);
+        rv.setLayoutManager(lm);
+        rv.addItemDecoration(
+                new RecyclerView.ItemDecoration() {
+                    @Override
+                    public void getItemOffsets(
+                            Rect outRect, View view, RecyclerView parent, RecyclerView.State state) {
+                        int pos = parent.getChildAdapterPosition(view);
+                        int total = state.getItemCount();
+                        outRect.right = (pos >= 0 && pos + 1 < total) ? gapPx : 0;
+                    }
+                });
+        return rv;
+    }
 
-        FrameLayout frame = new FrameLayout(a);
-        frame.setBackground(TvV17Surface.rounded(0xff181d28, a.dp(14), 0x22ffffff, a.dp(1)));
-        if (android.os.Build.VERSION.SDK_INT >= 21) {
-            frame.setClipToOutline(true);
-            frame.setOutlineProvider(
-                    new android.view.ViewOutlineProvider() {
-                        @Override
-                        public void getOutline(View view, android.graphics.Outline outline) {
-                            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), a.dp(14));
-                        }
-                    });
+    private final class ContinueHolder extends RecyclerView.ViewHolder {
+        final LinearLayout card;
+        final ImageView art;
+        final TextView badge;
+        final FrameLayout progressTrack;
+        final View progressFill;
+        final TextView name;
+        final TextView detail;
+
+        ContinueHolder(
+                LinearLayout card,
+                ImageView art,
+                TextView badge,
+                FrameLayout progressTrack,
+                View progressFill,
+                TextView name,
+                TextView detail) {
+            super(card);
+            this.card = card;
+            this.art = art;
+            this.badge = badge;
+            this.progressTrack = progressTrack;
+            this.progressFill = progressFill;
+            this.name = name;
+            this.detail = detail;
+        }
+    }
+
+    private final class ContinueShelfAdapter extends RecyclerView.Adapter<ContinueHolder> {
+        private final List<WatchHistory.Entry> items;
+        private final android.view.ViewOutlineProvider roundedOutline =
+                new android.view.ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, android.graphics.Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), a.dp(14));
+                    }
+                };
+
+        ContinueShelfAdapter(List<WatchHistory.Entry> items) {
+            this.items = items;
         }
 
-        ImageView art = new ImageView(a);
-        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        a.poster(entry.poster, art);
-        frame.addView(art, new FrameLayout.LayoutParams(-1, -1));
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
 
-        // Cinematic bottom gradient scrim
-        View scrim = new View(a);
-        GradientDrawable grad =
-                new GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[] {0x00000000, 0x33000000, 0xcc090c12});
-        scrim.setBackground(grad);
-        frame.addView(scrim, new FrameLayout.LayoutParams(-1, a.dp(68), Gravity.BOTTOM));
+        @Override
+        public ContinueHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            LinearLayout card = a.vertical();
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(true);
+            card.setClickable(true);
+            card.setClipChildren(false);
+            card.setClipToPadding(false);
+            UiCompat.setDefaultFocusHighlightEnabled(card, false);
+            card.setPadding(a.dp(5), a.dp(5), a.dp(5), a.dp(8));
+            card.setLayoutParams(new RecyclerView.LayoutParams(a.dp(246), -2));
 
-        // Episode / progress pill badge
-        float ratio = computeHistoryProgress(entry.position, entry.duration);
-        String badgeText =
-                entry.episode != null && !entry.episode.trim().isEmpty()
-                        ? entry.episode.trim()
-                        : (ratio > 0f ? "已看 " + Math.round(ratio * 100f) + "%" : "继续播放");
-        if (badgeText.length() > 14) badgeText = badgeText.substring(0, 13) + "…";
-        TextView badge = a.text(badgeText, 10.5f, 0xf2ffffff);
-        badge.setTypeface(null, Typeface.BOLD);
-        badge.setSingleLine(true);
-        badge.setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(3));
-        badge.setBackground(TvV17Surface.rounded(0xb810141c, a.dp(999), 0x30ffffff, a.dp(1)));
-        FrameLayout.LayoutParams bLp =
-                new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
-        bLp.leftMargin = a.dp(10);
-        bLp.bottomMargin = a.dp(12);
-        frame.addView(badge, bLp);
+            FrameLayout frame = new FrameLayout(a);
+            frame.setBackground(TvV17Surface.rounded(0xff181d28, a.dp(14), 0x22ffffff, a.dp(1)));
+            frame.setClipToOutline(true);
+            frame.setOutlineProvider(roundedOutline);
 
-        // Playback progress bar along bottom edge
-        if (ratio > 0f) {
+            ImageView art = new ImageView(a);
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            frame.addView(art, new FrameLayout.LayoutParams(-1, -1));
+
+            View scrim = new View(a);
+            GradientDrawable grad =
+                    new GradientDrawable(
+                            GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[] {0x00000000, 0x33000000, 0xcc090c12});
+            scrim.setBackground(grad);
+            frame.addView(scrim, new FrameLayout.LayoutParams(-1, a.dp(68), Gravity.BOTTOM));
+
+            TextView badge = a.text("", 10.5f, 0xf2ffffff);
+            badge.setTypeface(null, Typeface.BOLD);
+            badge.setSingleLine(true);
+            badge.setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(3));
+            badge.setBackground(TvV17Surface.rounded(0xb810141c, a.dp(999), 0x30ffffff, a.dp(1)));
+            FrameLayout.LayoutParams bLp =
+                    new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
+            bLp.leftMargin = a.dp(10);
+            bLp.bottomMargin = a.dp(12);
+            frame.addView(badge, bLp);
+
             FrameLayout track = new FrameLayout(a);
             track.setBackground(TvV17Surface.rounded(0x40ffffff, a.dp(999), 0, 0));
             View fill = new View(a);
             fill.setBackground(TvV17Surface.rounded(0xf8ffffff, a.dp(999), 0, 0));
-            int fillW = Math.max(a.dp(8), Math.round(a.dp(216) * ratio));
-            track.addView(fill, new FrameLayout.LayoutParams(fillW, -1));
+            track.addView(fill, new FrameLayout.LayoutParams(a.dp(8), -1));
             FrameLayout.LayoutParams tLp =
                     new FrameLayout.LayoutParams(-1, a.dp(3.5f), Gravity.BOTTOM);
             tLp.leftMargin = a.dp(10);
             tLp.rightMargin = a.dp(10);
             tLp.bottomMargin = a.dp(5);
             frame.addView(track, tLp);
+
+            card.addView(frame, new LinearLayout.LayoutParams(-1, a.dp(134)));
+
+            TextView name = a.text("", 15, TvV17Theme.TEXT);
+            name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setPadding(a.dp(4), a.dp(8), a.dp(4), 0);
+            card.addView(name);
+
+            TextView detail = a.text("", 11.5f, TvV17Theme.MUTED);
+            detail.setSingleLine(true);
+            detail.setEllipsize(TextUtils.TruncateAt.END);
+            detail.setPadding(a.dp(4), a.dp(2), a.dp(4), 0);
+            card.addView(detail);
+
+            a.pressFeedback(card);
+            TvV17PosterCard.focus(a, card, name, false, 14);
+            card.setOnFocusChangeListener(
+                    (v, focused) -> TvV17PosterCard.focus(a, card, name, focused, 14));
+            return new ContinueHolder(card, art, badge, track, fill, name, detail);
         }
 
-        card.addView(frame, new LinearLayout.LayoutParams(-1, a.dp(134)));
+        @Override
+        public void onBindViewHolder(ContinueHolder h, int position) {
+            final WatchHistory.Entry entry = items.get(position);
+            h.card.setTag("mine-history:" + entry.key());
+            h.art.setImageDrawable(null);
+            a.poster(entry.poster, h.art);
 
-        TextView name = a.text(entry.title == null ? "" : entry.title, 15, TvV17Theme.TEXT);
-        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        name.setPadding(a.dp(4), a.dp(8), a.dp(4), 0);
-        card.addView(name);
+            float ratio = computeHistoryProgress(entry.position, entry.duration);
+            String badgeText =
+                    entry.episode != null && !entry.episode.trim().isEmpty()
+                            ? entry.episode.trim()
+                            : (ratio > 0f ? "已看 " + Math.round(ratio * 100f) + "%" : "继续播放");
+            if (badgeText.length() > 14) badgeText = badgeText.substring(0, 13) + "…";
+            h.badge.setText(badgeText);
 
-        TextView detail = a.text(CatalogScreen.historyLabel(entry), 11.5f, TvV17Theme.MUTED);
-        detail.setSingleLine(true);
-        detail.setEllipsize(TextUtils.TruncateAt.END);
-        detail.setPadding(a.dp(4), a.dp(2), a.dp(4), 0);
-        card.addView(detail);
+            if (ratio > 0f) {
+                h.progressTrack.setVisibility(View.VISIBLE);
+                ViewGroup.LayoutParams flp = h.progressFill.getLayoutParams();
+                int fillW = Math.max(a.dp(8), Math.round(a.dp(216) * ratio));
+                if (flp.width != fillW) {
+                    flp.width = fillW;
+                    h.progressFill.setLayoutParams(flp);
+                }
+            } else {
+                h.progressTrack.setVisibility(View.GONE);
+            }
 
-        a.pressFeedback(card);
-        card.setOnClickListener(v -> a.resumeHistory(entry));
-        card.setOnLongClickListener(
-                v -> {
-                    openHistory();
-                    return true;
-                });
-        TvMenuAction.bind(card, this::openHistory);
-        TvV17PosterCard.focus(a, card, name, false, 14);
-        card.setOnFocusChangeListener(
-                (v, focused) -> TvV17PosterCard.focus(a, card, name, focused, 14));
-        return card;
+            h.name.setText(entry.title == null ? "" : entry.title);
+            h.detail.setText(CatalogScreen.historyLabel(entry));
+            TvV17PosterCard.focus(a, h.card, h.name, h.card.hasFocus(), 14);
+
+            h.card.setOnClickListener(v -> a.resumeHistory(entry));
+            h.card.setOnLongClickListener(
+                    v -> {
+                        openHistory();
+                        return true;
+                    });
+            TvMenuAction.bind(h.card, TvV17MineScreen.this::openHistory);
+        }
     }
 
     private void renderFavoritesShelf(List<Favorites.Entry> favorites) {
@@ -531,94 +582,88 @@ final class TvV17MineScreen {
             return;
         }
 
-        HorizontalScrollView scroll = new HorizontalScrollView(a);
-        scroll.setFocusable(false);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setHorizontalFadingEdgeEnabled(true);
-        scroll.setFadingEdgeLength(a.dp(28));
-        scroll.setClipChildren(false);
-        scroll.setClipToPadding(false);
-        scroll.setPadding(a.dp(10), a.dp(6), a.dp(24), a.dp(10));
-
-        LinearLayout shelf = a.row();
-        shelf.setClipChildren(false);
-        shelf.setClipToPadding(false);
-        FavoritesScreen handler = new FavoritesScreen(a);
-        int count = Math.min(MAX_FAVORITES_SHELF, favorites.size());
-        View[] cards = new View[count];
-        for (int i = 0; i < count; i++) {
-            final Favorites.Entry entry = favorites.get(i);
-            final LinearLayout card = buildFavoriteCard(entry, handler);
-            card.setId(View.generateViewId());
-            cards[i] = card;
-            final View.OnFocusChangeListener prev = card.getOnFocusChangeListener();
-            card.setOnFocusChangeListener(
-                    (v, focused) -> {
-                        if (prev != null) prev.onFocusChange(v, focused);
-                        if (focused) {
-                            scroll.post(
-                                    () -> {
-                                        if (!card.hasFocus() || !scroll.isAttachedToWindow()) {
-                                            return;
-                                        }
-                                        Rect rect =
-                                                new Rect(
-                                                        card.getLeft() - a.dp(20),
-                                                        0,
-                                                        card.getRight() + a.dp(24),
-                                                        shelf.getHeight());
-                                        scroll.requestChildRectangleOnScreen(shelf, rect, false);
-                                    });
-                        }
-                    });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(146), -2);
-            if (i + 1 < count) lp.rightMargin = a.dp(15);
-            shelf.addView(card, lp);
-        }
-        for (int i = 0; i < count; i++) {
-            if (i > 0) cards[i].setNextFocusLeftId(cards[i - 1].getId());
-            if (i + 1 < count) cards[i].setNextFocusRightId(cards[i + 1].getId());
-        }
-        scroll.addView(shelf, new HorizontalScrollView.LayoutParams(-2, -2));
-        a.body.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        final int count = Math.min(MAX_FAVORITES_SHELF, favorites.size());
+        final List<Favorites.Entry> slice = favorites.subList(0, count);
+        final RecyclerView rv = createHorizontalShelfRecycler(a.dp(15));
+        rv.setTag("mine-favorites-rail");
+        rv.setAdapter(new FavoritesShelfAdapter(slice, new FavoritesScreen(a)));
+        a.body.addView(rv, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private LinearLayout buildFavoriteCard(
-            final Favorites.Entry entry, final FavoritesScreen handler) {
-        LinearLayout card = a.vertical();
-        card.setTag("mine-favorite:" + entry.key());
-        card.setFocusable(true);
-        card.setFocusableInTouchMode(true);
-        card.setClickable(true);
-        card.setClipChildren(false);
-        card.setClipToPadding(false);
-        UiCompat.setDefaultFocusHighlightEnabled(card, false);
-        card.setPadding(a.dp(5), a.dp(5), a.dp(5), a.dp(8));
+    private final class FavoriteHolder extends RecyclerView.ViewHolder {
+        final LinearLayout card;
+        final ImageView art;
+        final TextView name;
 
-        ImageView art = new ImageView(a);
-        TvV17PosterCard.artwork(a, art);
-        card.addView(art, new LinearLayout.LayoutParams(-1, a.dp(202)));
-        a.poster(entry.poster, art);
+        FavoriteHolder(LinearLayout card, ImageView art, TextView name) {
+            super(card);
+            this.card = card;
+            this.art = art;
+            this.name = name;
+        }
+    }
 
-        TextView name = a.text(entry.title == null ? "" : entry.title, 14.5f, TvV17Theme.TEXT);
-        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        name.setPadding(a.dp(3), a.dp(7), a.dp(3), 0);
-        card.addView(name);
+    private final class FavoritesShelfAdapter extends RecyclerView.Adapter<FavoriteHolder> {
+        private final List<Favorites.Entry> items;
+        private final FavoritesScreen handler;
 
-        a.pressFeedback(card);
-        card.setOnClickListener(v -> handler.open(entry));
-        card.setOnLongClickListener(
-                v -> {
-                    handler.manage(entry);
-                    return true;
-                });
-        TvMenuAction.bind(card, () -> handler.manage(entry));
-        TvV17PosterCard.focus(a, card, name, false, 12);
-        card.setOnFocusChangeListener(
-                (v, focused) -> TvV17PosterCard.focus(a, card, name, focused, 12));
-        return card;
+        FavoritesShelfAdapter(List<Favorites.Entry> items, FavoritesScreen handler) {
+            this.items = items;
+            this.handler = handler;
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+
+        @Override
+        public FavoriteHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            LinearLayout card = a.vertical();
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(true);
+            card.setClickable(true);
+            card.setClipChildren(false);
+            card.setClipToPadding(false);
+            UiCompat.setDefaultFocusHighlightEnabled(card, false);
+            card.setPadding(a.dp(5), a.dp(5), a.dp(5), a.dp(8));
+            card.setLayoutParams(new RecyclerView.LayoutParams(a.dp(146), -2));
+
+            ImageView art = new ImageView(a);
+            TvV17PosterCard.artwork(a, art);
+            card.addView(art, new LinearLayout.LayoutParams(-1, a.dp(202)));
+
+            TextView name = a.text("", 14.5f, TvV17Theme.TEXT);
+            name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setPadding(a.dp(3), a.dp(7), a.dp(3), 0);
+            card.addView(name);
+
+            a.pressFeedback(card);
+            TvV17PosterCard.focus(a, card, name, false, 12);
+            card.setOnFocusChangeListener(
+                    (v, focused) -> TvV17PosterCard.focus(a, card, name, focused, 12));
+            return new FavoriteHolder(card, art, name);
+        }
+
+        @Override
+        public void onBindViewHolder(FavoriteHolder h, int position) {
+            final Favorites.Entry entry = items.get(position);
+            h.card.setTag("mine-favorite:" + entry.key());
+            h.art.setImageDrawable(null);
+            a.poster(entry.poster, h.art);
+            h.name.setText(entry.title == null ? "" : entry.title);
+            TvV17PosterCard.focus(a, h.card, h.name, h.card.hasFocus(), 12);
+
+            h.card.setOnClickListener(v -> handler.open(entry));
+            h.card.setOnLongClickListener(
+                    v -> {
+                        handler.manage(entry);
+                        return true;
+                    });
+            TvMenuAction.bind(h.card, () -> handler.manage(entry));
+        }
     }
 
     private void renderSectionHeader(

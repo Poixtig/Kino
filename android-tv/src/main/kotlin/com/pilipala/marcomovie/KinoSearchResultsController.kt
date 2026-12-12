@@ -404,7 +404,7 @@ object KinoSearchResultsController {
     }
 
     @JvmStatic
-    fun collectCurrentRankedHits(s: GlobalSearchScreen): List<TvSearchMatcher.Hit> {
+    internal fun collectCurrentRankedHits(s: GlobalSearchScreen): List<TvSearchMatcher.Hit> {
         return collectRankedHitsForFilter(s, s.activeFilter)
     }
 
@@ -504,7 +504,7 @@ object KinoSearchResultsController {
         val ranked = collectRankedHitsForFilter(s, s.activeFilter)
         val available = ranked.size
         val showCount = kotlin.math.min(available, s.shownLimit)
-        val visible = GlobalSearchScreen.projectVisibleHits(
+        val visible = projectVisibleHits(
             ranked,
             s.shownLimit,
             ArrayList(s.displayed),
@@ -614,6 +614,44 @@ object KinoSearchResultsController {
         val renderElapsed = SystemClock.elapsedRealtime() - renderStart
         s.totalRenderUiMs += renderElapsed
         if (renderElapsed > s.maxRenderUiMs) s.maxRenderUiMs = renderElapsed
+    }
+
+    private fun projectVisibleHits(
+        ranked: List<TvSearchMatcher.Hit>,
+        shownLimit: Int,
+        prevDisplayedKeys: List<String>,
+        currentWallFocusKey: String,
+        preserveFocusedPosition: Boolean,
+    ): List<TvSearchMatcher.Hit> {
+        val limit = kotlin.math.min(ranked.size, kotlin.math.max(0, shownLimit))
+        if (limit == 0) return emptyList()
+        if (!preserveFocusedPosition || prevDisplayedKeys.isEmpty() || currentWallFocusKey.isEmpty()) {
+            return ArrayList(ranked.subList(0, limit))
+        }
+        val byKey = LinkedHashMap<String, TvSearchMatcher.Hit>(ranked.size)
+        for (hit in ranked) {
+            byKey[hit.stableKey()] = hit
+        }
+        if (!byKey.containsKey(currentWallFocusKey)) {
+            return ArrayList(ranked.subList(0, limit))
+        }
+        val out = ArrayList<TvSearchMatcher.Hit>(limit)
+        val seen = HashSet<String>(limit)
+        for (key in prevDisplayedKeys) {
+            if (out.size >= limit) break
+            val hit = byKey[key]
+            if (hit != null && seen.add(key)) {
+                out.add(hit)
+            }
+        }
+        for (hit in ranked) {
+            if (out.size >= limit) break
+            val key = hit.stableKey()
+            if (seen.add(key)) {
+                out.add(hit)
+            }
+        }
+        return out
     }
 
     private fun sameHitOrder(

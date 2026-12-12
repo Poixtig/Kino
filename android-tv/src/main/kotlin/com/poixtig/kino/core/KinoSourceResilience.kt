@@ -1,6 +1,10 @@
 package com.poixtig.kino.core
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -25,6 +29,8 @@ object KinoSourceResilience {
     private const val CACHE_DIR_NAME = "kino_source_cache"
     private const val CACHE_TTL_MS = 7L * 24L * 3600L * 1000L
     private const val MAX_CACHE_ENTRIES = 32
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var appContext: Context? = null
@@ -86,7 +92,7 @@ object KinoSourceResilience {
         val ctx = appContext ?: return
         val keyUrl = url?.trim().orEmpty()
         if (keyUrl.isEmpty() || payload.isNullOrBlank()) return
-        KinoStorageRuntime.io().execute {
+        ioScope.launch {
             try {
                 val dir = File(ctx.cacheDir, CACHE_DIR_NAME)
                 if (!dir.exists()) dir.mkdirs()

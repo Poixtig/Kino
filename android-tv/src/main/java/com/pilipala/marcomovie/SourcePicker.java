@@ -15,1005 +15,56 @@ import androidx.recyclerview.widget.RecyclerView;
 final class SourcePicker {
     static final String DEFAULT_GROUP = "默认分组";
 
-    private static String profile(String origin) {
-        return "source-picker:" + (origin == null ? "" : origin);
-    }
+
+    // --- Site override, management & programmatic CRUD delegates (SourceSiteManager) ---
 
     static String siteGroup(Cms.Site site) {
-        if (site == null || site.group == null || site.group.trim().isEmpty()) {
-            return DEFAULT_GROUP;
-        }
-        return site.group.trim();
+        return SourceSiteManager.siteGroup(site);
     }
 
     static void applySiteOverride(Cms.Site site, org.json.JSONObject ov) {
-        if (site == null || ov == null) return;
-        if (ov.has("name")) {
-            String n = ov.optString("name", "").trim();
-            if (!n.isEmpty()) site.name = n;
-        }
-        if (ov.has("group")) {
-            String g = ov.optString("group", "").trim();
-            if (!g.isEmpty()) site.group = g;
-        }
-        if (ov.has("api")) {
-            String nextApi = ov.optString("api", "").trim();
-            if (!nextApi.isEmpty()) {
-                site.api = nextApi;
-                String lower = nextApi.toLowerCase(java.util.Locale.ROOT);
-                if ((lower.startsWith("http://") || lower.startsWith("https://"))
-                        && !lower.endsWith(".js")
-                        && !lower.endsWith(".mjs")
-                        && !lower.endsWith(".py")
-                        && !lower.endsWith(".jar")
-                        && site.type != 0
-                        && site.type != 1
-                        && site.type != 4) {
-                    site.type = lower.contains("xml") ? 0 : 1;
-                }
-            }
-        }
-        if (ov.has("playUrl")) {
-            site.playUrl = ov.optString("playUrl", "").trim();
-            site.requiresParser = !site.playUrl.isEmpty();
-        }
-        if (ov.has("ext")) {
-            String extStr = ov.optString("ext", "");
-            String trimmed = extStr.trim();
-            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-                try {
-                    site.ext = new org.json.JSONObject(trimmed);
-                } catch (org.json.JSONException ignored) {
-                    site.ext = extStr;
-                }
-            } else {
-                site.ext = extStr;
-            }
-            site.extTooLarge = extStr.length() > Cms.Site.MAX_EXT_SIZE;
-        }
-        if (ov.has("searchable")) {
-            site.searchable = ov.optBoolean("searchable", site.searchable);
-        }
+        SourceSiteManager.applySiteOverride(site, ov);
     }
 
     static void applyEditsToConfig(Cms.Config config, org.json.JSONObject saved) {
-        if (config == null || saved == null) return;
-        org.json.JSONObject overrides = saved.optJSONObject("overrides");
-        org.json.JSONArray order = saved.optJSONArray("order"),
-                removed = saved.optJSONArray("removed");
-        java.util.Map<String, Cms.Site> byKey = new java.util.LinkedHashMap<>();
-        for (Cms.Site site : config.sites) {
-            String id = site.siteId();
-            if (overrides != null) {
-                org.json.JSONObject ov = overrides.optJSONObject(id);
-                if (ov == null && !id.equals(site.key)) ov = overrides.optJSONObject(site.key);
-                if (ov != null) applySiteOverride(site, ov);
-            }
-            byKey.put(id, site);
-        }
-        if (removed != null) {
-            for (int i = 0; i < removed.length(); i++) {
-                byKey.remove(removed.optString(i));
-            }
-        }
-        config.sites.clear();
-        if (order != null) {
-            for (int i = 0; i < order.length(); i++) {
-                Cms.Site site = byKey.remove(order.optString(i));
-                if (site != null) config.sites.add(site);
-            }
-        }
-        config.sites.addAll(byKey.values());
+        SourceSiteManager.applyEditsToConfig(config, saved);
     }
 
     static void applyEdits(MainActivity a, Cms.Config config, String origin) {
-        String legacyProfile = profile(origin);
-        if (!config.origin.isEmpty()) origin = config.origin;
-        String currentProfile = profile(origin);
-        if (!currentProfile.equals(legacyProfile)
-                && !a.prefs.contains(currentProfile)
-                && a.prefs.contains(legacyProfile)) {
-            String old = a.prefs.getString(legacyProfile, "{}");
-            a.prefs.edit().putString(currentProfile, old).remove(legacyProfile).apply();
-        }
-        try {
-            org.json.JSONObject saved =
-                    new org.json.JSONObject(a.prefs.getString(currentProfile, "{}"));
-            applyEditsToConfig(config, saved);
-        } catch (org.json.JSONException ignored) {
-            /* Keep the imported order. */
-        }
-    }
-
-    private static String activeProfileKey(MainActivity a, Cms.Config config) {
-        String origin =
-                (config != null && !config.origin.isEmpty()) ? config.origin : a.configOrigin;
-        return profile(origin);
-    }
-
-    private static org.json.JSONObject loadSavedProfile(MainActivity a, Cms.Config config) {
-        try {
-            return new org.json.JSONObject(a.prefs.getString(activeProfileKey(a, config), "{}"));
-        } catch (org.json.JSONException ignored) {
-            return new org.json.JSONObject();
-        }
-    }
-
-    private static boolean hasSiteOverride(MainActivity a, Cms.Config config, Cms.Site site) {
-        org.json.JSONObject overrides = loadSavedProfile(a, config).optJSONObject("overrides");
-        return overrides != null && (overrides.has(site.siteId()) || overrides.has(site.key));
-    }
-
-    private static java.util.List<String> collectGroups(Cms.Config config, boolean includePresets) {
-        java.util.List<String> groups = new java.util.ArrayList<>();
-        groups.add(DEFAULT_GROUP);
-        if (config != null) {
-            for (Cms.Site s : config.sites) {
-                String g = siteGroup(s);
-                if (!groups.contains(g)) groups.add(g);
-            }
-        }
-        if (includePresets) {
-            for (String preset : new String[] {"常用秒播", "4K网盘", "备用线路"}) {
-                if (!groups.contains(preset)) groups.add(preset);
-            }
-        }
-        return groups;
-    }
-
-    private static void reloadAndReopen(MainActivity a, Cms.Config config, String reopenGroup) {
-        String origin =
-                (config != null && !config.origin.isEmpty()) ? config.origin : a.configOrigin;
-        if (config != null && config.raw != null && !config.raw.isEmpty()) {
-            try {
-                Cms.Config fresh = Cms.parseConfig(config.raw, origin);
-                applyEdits(a, fresh, origin);
-                a.closeEngines();
-                a.config = fresh;
-                ensureValidSelectedSite(a, fresh);
-                a.back.clear();
-                a.open(new MainActivity.Screen(a::home), false);
-                if (reopenGroup != null) show(a, reopenGroup);
-                return;
-            } catch (Exception ignored) {
-            }
-        }
-        a.closeEngines();
-        if (a.config != null) ensureValidSelectedSite(a, a.config);
-        a.back.clear();
-        a.open(new MainActivity.Screen(a::home), false);
-        if (reopenGroup != null) show(a, reopenGroup);
-    }
-
-    private static void ensureValidSelectedSite(MainActivity a, Cms.Config cfg) {
-        String sel = a.prefs.getString(Prefs.SELECTED_SITE, "");
-        for (Cms.Site s : cfg.sites) {
-            if (s.key.equals(sel) && a.available(s)) return;
-        }
-        android.content.SharedPreferences.Editor ed = a.prefs.edit().remove(Prefs.SELECTED_SITE);
-        for (Cms.Site s : cfg.sites) {
-            if (a.available(s)) {
-                ed.putString(Prefs.SELECTED_SITE, s.key);
-                break;
-            }
-        }
-        ed.apply();
+        SourceSiteManager.applyEdits(a, config, origin);
     }
 
     static void manage(MainActivity a) {
-        Cms.Config config = a.config;
-        if (config == null) {
-            a.notice("暂无可管理的线路");
-            return;
-        }
-        org.json.JSONObject saved = loadSavedProfile(a, config);
-        org.json.JSONArray removedArr = saved.optJSONArray("removed");
-        final int removedCount = removedArr != null ? removedArr.length() : 0;
-        if (config.sites.isEmpty() && removedCount == 0) {
-            a.notice("暂无可管理的线路");
-            return;
-        }
-        java.util.List<String> labels = new java.util.ArrayList<>();
-        final int actionBatchGroup = config.sites.isEmpty() ? -1 : labels.size();
-        if (!config.sites.isEmpty()) labels.add("▸ 批量移动线路到分组…");
-        final int actionBatchDelete = config.sites.isEmpty() ? -1 : labels.size();
-        if (!config.sites.isEmpty()) labels.add("▸ 批量删除多条线路…");
-        final int actionRestore = removedCount > 0 ? labels.size() : -1;
-        if (removedCount > 0) labels.add("↺ 恢复已删除的线路（" + removedCount + " 条）");
-        final int headerCount = labels.size();
-        for (int i = 0; i < config.sites.size(); i++) {
-            Cms.Site s = config.sites.get(i);
-            labels.add("[" + siteGroup(s) + "] " + s.name);
-        }
-        new AppDialog.Builder(a)
-                .wrapChoices()
-                .setTitle("管理线路")
-                .setItems(
-                        labels.toArray(new String[0]),
-                        (d, index) -> {
-                            if (index == actionBatchGroup) {
-                                showBatchGroupDialog(a, config);
-                            } else if (index == actionBatchDelete) {
-                                showBatchDeleteDialog(a, config);
-                            } else if (index == actionRestore) {
-                                showRestoreRemovedDialog(a, config);
-                            } else if (index >= headerCount) {
-                                Cms.Site site = config.sites.get(index - headerCount);
-                                showSiteActionMenu(a, config, site, null);
-                            }
-                        })
-                .setNegativeButton(
-                        "返回",
-                        (d, w) -> {
-                            if (!refreshVisibleShellInPlace(a)) show(a);
-                        })
-                .show();
-    }
-
-    private static void showSiteActionMenu(
-            MainActivity a, Cms.Config config, Cms.Site site, String returnGroup) {
-        if (a.config != config) return;
-        int index = config.sites.indexOf(site);
-        boolean avail = a.available(site);
-        boolean isPref = avail && SourcePreferences.isPreferred(a, site);
-        boolean overridden = hasSiteOverride(a, config, site);
-        java.util.List<String> items = new java.util.ArrayList<>();
-        java.util.List<String> codes = new java.util.ArrayList<>();
-        items.add("修改分组（当前：" + siteGroup(site) + "）");
-        codes.add("group");
-        items.add("编辑线路信息");
-        codes.add("edit");
-        if (avail) {
-            items.add(isPref ? "取消默认偏好源" : "设为默认偏好源");
-            codes.add("pref");
-        }
-        if (overridden) {
-            items.add("恢复原始配置");
-            codes.add("reset");
-        }
-        if (index >= 0) {
-            items.add("移到首位");
-            codes.add("top");
-            items.add("上移");
-            codes.add("up");
-            items.add("下移");
-            codes.add("down");
-        }
-        items.add("删除这条线路");
-        codes.add("delete");
-
-        new AppDialog.Builder(a)
-                .wrapChoices()
-                .setTitle(site.name)
-                .setItems(
-                        items.toArray(new String[0]),
-                        (action, choice) -> {
-                            String code = codes.get(choice);
-                            if ("group".equals(code)) {
-                                showGroupPickerDialog(
-                                        a,
-                                        config,
-                                        java.util.Collections.singletonList(site),
-                                        returnGroup);
-                            } else if ("edit".equals(code)) {
-                                showEditSiteDialog(a, config, site, returnGroup);
-                            } else if ("pref".equals(code)) {
-                                a.prefs
-                                        .edit()
-                                        .putString(
-                                                Prefs.PREFERRED_SITE,
-                                                isPref ? "" : SourcePreferences.identity(site))
-                                        .apply();
-                                a.toast(isPref ? "已取消默认偏好源" : "已设为默认偏好源");
-                                if (returnGroup != null) show(a, returnGroup);
-                                else manage(a);
-                            } else if ("reset".equals(code)) {
-                                clearSiteOverride(a, config, site, returnGroup);
-                            } else if ("top".equals(code)) {
-                                edit(a, config, site, 0, returnGroup);
-                            } else if ("up".equals(code)) {
-                                edit(a, config, site, Math.max(0, index - 1), returnGroup);
-                            } else if ("down".equals(code)) {
-                                edit(
-                                        a,
-                                        config,
-                                        site,
-                                        Math.min(config.sites.size() - 1, index + 1),
-                                        returnGroup);
-                            } else if ("delete".equals(code)) {
-                                new AppDialog.Builder(a)
-                                        .wrapChoices()
-                                        .setTitle("删除「" + site.name + "」？")
-                                        .setMessage("删除后该线路不会在刷新订阅时重现；可在「管理线路 → 恢复已删除的线路」中找回。")
-                                        .setNegativeButton(
-                                                "取消",
-                                                (c, w) -> {
-                                                    if (returnGroup != null) {
-                                                        if (!refreshVisibleShellInPlace(a))
-                                                            show(a, returnGroup);
-                                                    } else manage(a);
-                                                })
-                                        .setPositiveButton(
-                                                "删除",
-                                                (ok, which) ->
-                                                        edit(a, config, site, -1, returnGroup))
-                                        .show();
-                            }
-                        })
-                .setNegativeButton(
-                        "返回",
-                        (d, w) -> {
-                            if (returnGroup != null) {
-                                if (!refreshVisibleShellInPlace(a)) show(a, returnGroup);
-                            } else manage(a);
-                        })
-                .show();
-    }
-
-    private static void showGroupPickerDialog(
-            MainActivity a,
-            Cms.Config config,
-            java.util.List<Cms.Site> targetSites,
-            String returnGroup) {
-        if (targetSites == null || targetSites.isEmpty()) return;
-        java.util.List<String> groups = collectGroups(config, true);
-        String[] labels = new String[groups.size() + 1];
-        for (int i = 0; i < groups.size(); i++) labels[i] = groups.get(i);
-        labels[groups.size()] = "+ 新建自定义分组…";
-        String title =
-                targetSites.size() == 1
-                        ? "修改分组 · " + targetSites.get(0).name
-                        : "批量移动 " + targetSites.size() + " 条线路到分组";
-        new AppDialog.Builder(a)
-                .wrapChoices()
-                .setTitle(title)
-                .setItems(
-                        labels,
-                        (d, idx) -> {
-                            if (idx < groups.size()) {
-                                saveBatchGroupOverride(
-                                        a, config, targetSites, groups.get(idx), returnGroup);
-                            } else {
-                                showCustomGroupInputDialog(a, config, targetSites, returnGroup);
-                            }
-                        })
-                .setNegativeButton(
-                        "取消",
-                        (d, w) -> {
-                            if (returnGroup != null) {
-                                if (!refreshVisibleShellInPlace(a)) show(a, returnGroup);
-                            } else manage(a);
-                        })
-                .show();
-    }
-
-    private static void showCustomGroupInputDialog(
-            MainActivity a,
-            Cms.Config config,
-            java.util.List<Cms.Site> targetSites,
-            String returnGroup) {
-        LinearLayout box = a.vertical();
-        box.setPadding(a.dp(18), a.dp(10), a.dp(18), a.dp(6));
-        EditText input = new EditText(a);
-        input.setSingleLine(true);
-        input.setHint("输入新分组名称（如：主力秒播）");
-        input.setTextColor(Color.WHITE);
-        input.setHintTextColor(0xff8e8e93);
-        input.setBackground(a.bg(0x33ffffff, 10));
-        input.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
-        box.addView(TvQrInputHelper.wrap(a, input, "新分组名称"), new LinearLayout.LayoutParams(-1, -2));
-        new AppDialog.Builder(a)
-                .setTitle("新建分组")
-                .setView(box)
-                .setNegativeButton(
-                        "取消", (d, w) -> showGroupPickerDialog(a, config, targetSites, returnGroup))
-                .setPositiveButton(
-                        "确定",
-                        (d, w) -> {
-                            String g = input.getText().toString().trim();
-                            if (g.isEmpty()) {
-                                a.notice("分组名称不能为空");
-                                return;
-                            }
-                            saveBatchGroupOverride(a, config, targetSites, g, returnGroup);
-                        })
-                .show();
-    }
-
-    private static void saveBatchGroupOverride(
-            MainActivity a,
-            Cms.Config config,
-            java.util.List<Cms.Site> targetSites,
-            String newGroup,
-            String returnGroup) {
-        if (a.config != config) return;
-        String clean = newGroup == null ? "" : newGroup.trim();
-        if (clean.isEmpty()) return;
-        try {
-            String key = activeProfileKey(a, config);
-            org.json.JSONObject saved = loadSavedProfile(a, config);
-            org.json.JSONObject overrides = saved.optJSONObject("overrides");
-            if (overrides == null) overrides = new org.json.JSONObject();
-            for (Cms.Site s : targetSites) {
-                String id = s.siteId();
-                org.json.JSONObject ov = overrides.optJSONObject(id);
-                if (ov == null) ov = new org.json.JSONObject();
-                ov.put("group", clean);
-                overrides.put(id, ov);
-                s.group = clean;
-            }
-            saved.put("overrides", overrides);
-            a.prefs.edit().putString(key, saved.toString()).apply();
-            a.toast("已移至分组：" + clean);
-            if (returnGroup != null) {
-                if (!refreshVisibleShellInPlace(a)) show(a, clean);
-            } else manage(a);
-        } catch (org.json.JSONException e) {
-            a.notice("分组未能保存");
-        }
-    }
-
-    private static void clearSiteOverride(
-            MainActivity a, Cms.Config config, Cms.Site site, String returnGroup) {
-        if (a.config != config) return;
-        String key = activeProfileKey(a, config);
-        org.json.JSONObject saved = loadSavedProfile(a, config);
-        org.json.JSONObject overrides = saved.optJSONObject("overrides");
-        if (overrides != null) {
-            overrides.remove(site.siteId());
-            overrides.remove(site.key);
-        }
-        a.prefs.edit().putString(key, saved.toString()).apply();
-        a.toast("已恢复原始线路配置");
-        reloadAndReopen(a, config, returnGroup != null ? returnGroup : "全部");
-    }
-
-    private static void showEditSiteDialog(
-            MainActivity a, Cms.Config config, Cms.Site site, String returnGroup) {
-        if (a.config != config) return;
-        ScrollView scroll = new TvScrollView(a);
-        LinearLayout form = a.vertical();
-        form.setPadding(a.dp(18), a.dp(8), a.dp(18), a.dp(8));
-        scroll.addView(form);
-
-        EditText nameInput = addLabeledInput(a, form, "线路名称", site.name, "输入线路显示名称");
-        EditText groupInput = addLabeledInput(a, form, "所属分组", siteGroup(site), DEFAULT_GROUP);
-        HorizontalScrollView grpScroll = new HorizontalScrollView(a);
-        grpScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout grpRow = a.row();
-        grpScroll.addView(grpRow);
-        for (String g : collectGroups(config, true)) {
-            Button chip =
-                    a.button(
-                            g,
-                            null,
-                            () -> {
-                                groupInput.setText(g);
-                                groupInput.setSelection(g.length());
-                            });
-            chip.setTextSize(11.5f);
-            chip.setPadding(a.dp(10), a.dp(2), a.dp(10), a.dp(2));
-            chip.setMinHeight(a.dp(28));
-            chip.setMinimumHeight(a.dp(28));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, a.dp(28));
-            clp.setMargins(0, a.dp(4), a.dp(6), a.dp(4));
-            grpRow.addView(chip, clp);
-        }
-        form.addView(grpScroll, new LinearLayout.LayoutParams(-1, -2));
-
-        EditText apiInput =
-                addLabeledInput(a, form, "接口地址 / Spider API", site.api, "https://… 或 csp_…");
-        EditText playUrlInput =
-                addLabeledInput(
-                        a,
-                        form,
-                        "解析地址 PlayUrl（可选）",
-                        site.playUrl == null ? "" : site.playUrl,
-                        "留空使用直连或全局解析");
-        String extInitial = site.ext == null ? "" : String.valueOf(site.ext);
-        EditText extInput =
-                addLabeledInput(a, form, "扩展参数 Ext（可选）", extInitial, "自定义扩展参数或规则地址", true);
-
-        CheckBox searchableCheck = new CheckBox(a);
-        searchableCheck.setText("允许参与全站聚合搜索");
-        searchableCheck.setTextColor(Color.WHITE);
-        searchableCheck.setChecked(site.searchable);
-        LinearLayout.LayoutParams chkLp = new LinearLayout.LayoutParams(-1, -2);
-        chkLp.topMargin = a.dp(8);
-        form.addView(searchableCheck, chkLp);
-
-        AppDialog.Builder builder =
-                new AppDialog.Builder(a)
-                        .setTitle("编辑线路 · " + site.name)
-                        .setView(scroll)
-                        .setOnCancelListener(
-                                d -> {
-                                    if (returnGroup != null) show(a, returnGroup);
-                                    else manage(a);
-                                })
-                        .setNegativeButton(
-                                "取消",
-                                (d, w) -> {
-                                    if (returnGroup != null) show(a, returnGroup);
-                                    else manage(a);
-                                })
-                        .setPositiveButton(
-                                "保存修改",
-                                (d, w) -> {
-                                    String newName = nameInput.getText().toString().trim();
-                                    String newGroup = groupInput.getText().toString().trim();
-                                    if (newGroup.isEmpty()) newGroup = DEFAULT_GROUP;
-                                    String newApi = apiInput.getText().toString().trim();
-                                    String newPlayUrl = playUrlInput.getText().toString().trim();
-                                    String newExt = extInput.getText().toString();
-                                    boolean newSearchable = searchableCheck.isChecked();
-                                    if (newName.isEmpty() || newApi.isEmpty()) {
-                                        a.notice("线路名称与接口地址不能为空");
-                                        return;
-                                    }
-                                    try {
-                                        String key = activeProfileKey(a, config);
-                                        org.json.JSONObject saved = loadSavedProfile(a, config);
-                                        org.json.JSONObject overrides =
-                                                saved.optJSONObject("overrides");
-                                        if (overrides == null)
-                                            overrides = new org.json.JSONObject();
-                                        org.json.JSONObject ov = new org.json.JSONObject();
-                                        ov.put("name", newName);
-                                        ov.put("group", newGroup);
-                                        ov.put("api", newApi);
-                                        ov.put("playUrl", newPlayUrl);
-                                        ov.put("ext", newExt);
-                                        ov.put("searchable", newSearchable);
-                                        overrides.put(site.siteId(), ov);
-                                        saved.put("overrides", overrides);
-                                        a.prefs.edit().putString(key, saved.toString()).apply();
-                                        applySiteOverride(site, ov);
-                                        synchronized (a) {
-                                            SourceEngine old = a.engines.remove(site.key);
-                                            if (old != null) {
-                                                a.worker.execute(
-                                                        () -> {
-                                                            try {
-                                                                old.close();
-                                                            } catch (Exception ignored) {
-                                                            }
-                                                        });
-                                            }
-                                        }
-                                        a.toast("已保存线路修改");
-                                        reloadAndReopen(
-                                                a,
-                                                config,
-                                                returnGroup != null ? returnGroup : null);
-                                        if (returnGroup == null) manage(a);
-                                    } catch (org.json.JSONException e) {
-                                        a.notice("无法保存线路修改");
-                                    }
-                                });
-        if (hasSiteOverride(a, config, site)) {
-            builder.setNeutralButton(
-                    "恢复原始", (d, w) -> clearSiteOverride(a, config, site, returnGroup));
-        }
-        builder.show();
-    }
-
-    private static EditText addLabeledInput(
-            MainActivity a, LinearLayout parent, String label, String value, String hint) {
-        return addLabeledInput(a, parent, label, value, hint, false);
-    }
-
-    private static EditText addLabeledInput(
-            MainActivity a,
-            LinearLayout parent,
-            String label,
-            String value,
-            String hint,
-            boolean multiline) {
-        TextView tv = a.text(label, 12, MainActivity.MUTED);
-        tv.setPadding(0, a.dp(8), 0, a.dp(4));
-        parent.addView(tv);
-        EditText input = new EditText(a);
-        if (multiline) {
-            input.setSingleLine(false);
-            input.setMaxLines(3);
-        } else {
-            input.setSingleLine(true);
-        }
-        input.setText(value == null ? "" : value);
-        input.setHint(hint);
-        input.setTextColor(Color.WHITE);
-        input.setHintTextColor(0xff8e8e93);
-        input.setTextSize(13.5f);
-        input.setBackground(a.bg(0x2effffff, 10));
-        input.setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8));
-        parent.addView(
-                TvQrInputHelper.wrap(a, input, label, multiline, false, false, null),
-                new LinearLayout.LayoutParams(-1, -2));
-        return input;
-    }
-
-    private static View buildMultiSelectListView(
-            MainActivity a, String[] labels, boolean[] checked) {
-        LinearLayout listBox = a.vertical();
-        Button[] rowButtons = new Button[labels.length];
-        LinearLayout quickOps = new LinearLayout(a);
-        quickOps.setOrientation(LinearLayout.HORIZONTAL);
-        Button selectAll =
-                a.button(
-                        "全选",
-                        "batch-select-all",
-                        () -> {
-                            for (int i = 0; i < checked.length; i++) {
-                                checked[i] = true;
-                                if (rowButtons[i] != null) {
-                                    rowButtons[i].setText("☑  " + labels[i]);
-                                }
-                            }
-                        });
-        Button clearAll =
-                a.button(
-                        "清空",
-                        "batch-clear-all",
-                        () -> {
-                            for (int i = 0; i < checked.length; i++) {
-                                checked[i] = false;
-                                if (rowButtons[i] != null) {
-                                    rowButtons[i].setText("☐  " + labels[i]);
-                                }
-                            }
-                        });
-        LinearLayout.LayoutParams qlp1 = new LinearLayout.LayoutParams(0, a.dp(38), 1f);
-        qlp1.rightMargin = a.dp(8);
-        quickOps.addView(selectAll, qlp1);
-        quickOps.addView(clearAll, new LinearLayout.LayoutParams(0, a.dp(38), 1f));
-        listBox.addView(quickOps, new LinearLayout.LayoutParams(-1, -2));
-        a.gap(listBox, 8);
-        for (int i = 0; i < labels.length; i++) {
-            final int idx = i;
-            final Button itemBtn =
-                    a.button(
-                            (checked[idx] ? "☑  " : "☐  ") + labels[idx],
-                            "batch-option:" + idx,
-                            null);
-            itemBtn.setOnClickListener(
-                    v -> {
-                        checked[idx] = !checked[idx];
-                        itemBtn.setText((checked[idx] ? "☑  " : "☐  ") + labels[idx]);
-                    });
-            itemBtn.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            itemBtn.setPadding(a.dp(14), a.dp(8), a.dp(14), a.dp(8));
-            itemBtn.setTextSize(14f);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(44));
-            lp.bottomMargin = a.dp(6);
-            rowButtons[idx] = itemBtn;
-            listBox.addView(itemBtn, lp);
-        }
-        return listBox;
-    }
-
-    private static void showBatchGroupDialog(MainActivity a, Cms.Config config) {
-        showBatchGroupDialog(a, config, null);
-    }
-
-    private static void showBatchGroupDialog(
-            MainActivity a, Cms.Config config, String returnGroup) {
-        if (config.sites.isEmpty()) return;
-        String[] labels = new String[config.sites.size()];
-        final boolean[] checked = new boolean[config.sites.size()];
-        for (int i = 0; i < config.sites.size(); i++) {
-            Cms.Site s = config.sites.get(i);
-            labels[i] = "[" + siteGroup(s) + "] " + s.name;
-        }
-        new AppDialog.Builder(a)
-                .setTitle("勾选要分组的线路")
-                .setView(buildMultiSelectListView(a, labels, checked))
-                .setNegativeButton(
-                        "取消",
-                        (d, w) -> {
-                            if (returnGroup != null) {
-                                if (!refreshVisibleShellInPlace(a)) show(a, returnGroup);
-                            } else manage(a);
-                        })
-                .setPositiveButton(
-                        "选择分组",
-                        (d, w) -> {
-                            java.util.List<Cms.Site> chosen = new java.util.ArrayList<>();
-                            for (int i = 0; i < checked.length; i++) {
-                                if (checked[i]) chosen.add(config.sites.get(i));
-                            }
-                            if (chosen.isEmpty()) {
-                                a.notice("请至少勾选一条线路");
-                                return;
-                            }
-                            showGroupPickerDialog(a, config, chosen, returnGroup);
-                        })
-                .show();
-    }
-
-    private static void showBatchDeleteDialog(MainActivity a, Cms.Config config) {
-        if (config.sites.isEmpty()) return;
-        String[] labels = new String[config.sites.size()];
-        final boolean[] checked = new boolean[config.sites.size()];
-        for (int i = 0; i < config.sites.size(); i++) {
-            Cms.Site s = config.sites.get(i);
-            labels[i] = "[" + siteGroup(s) + "] " + s.name;
-        }
-        new AppDialog.Builder(a)
-                .setTitle("勾选要删除的线路")
-                .setView(buildMultiSelectListView(a, labels, checked))
-                .setNegativeButton("取消", (d, w) -> manage(a))
-                .setPositiveButton(
-                        "删除所选",
-                        (d, w) -> {
-                            java.util.List<Cms.Site> chosen = new java.util.ArrayList<>();
-                            for (int i = 0; i < checked.length; i++) {
-                                if (checked[i]) chosen.add(config.sites.get(i));
-                            }
-                            if (chosen.isEmpty()) {
-                                a.notice("请至少勾选一条线路");
-                                return;
-                            }
-                            removeSitesBatch(a, config, chosen);
-                        })
-                .show();
-    }
-
-    private static void removeSitesBatch(
-            MainActivity a, Cms.Config config, java.util.List<Cms.Site> toRemove) {
-        if (a.config != config || toRemove.isEmpty()) return;
-        try {
-            String key = activeProfileKey(a, config);
-            org.json.JSONObject saved = loadSavedProfile(a, config);
-            org.json.JSONArray hidden = saved.optJSONArray("removed");
-            if (hidden == null) hidden = new org.json.JSONArray();
-            java.util.Set<String> hiddenSet = new java.util.LinkedHashSet<>();
-            for (int i = 0; i < hidden.length(); i++) hiddenSet.add(hidden.optString(i));
-            GlobalSearchScreen.invalidateContext(a);
-            for (Cms.Site s : toRemove) {
-                hiddenSet.add(s.siteId());
-                config.sites.remove(s);
-            }
-            org.json.JSONArray nextHidden = new org.json.JSONArray();
-            for (String id : hiddenSet) nextHidden.put(id);
-            saved.put("removed", nextHidden);
-            org.json.JSONArray order = new org.json.JSONArray();
-            for (Cms.Site s : config.sites) order.put(s.siteId());
-            saved.put("order", order);
-            a.prefs.edit().putString(key, saved.toString()).apply();
-            ensureValidSelectedSite(a, config);
-            a.back.clear();
-            a.open(new MainActivity.Screen(a::home), false);
-            a.toast("已删除 " + toRemove.size() + " 条线路");
-            manage(a);
-        } catch (org.json.JSONException e) {
-            a.notice("无法保存删除操作");
-        }
-    }
-
-    private static void showRestoreRemovedDialog(MainActivity a, Cms.Config config) {
-        org.json.JSONObject saved = loadSavedProfile(a, config);
-        org.json.JSONArray removed = saved.optJSONArray("removed");
-        if (removed == null || removed.length() == 0) {
-            a.notice("没有已删除的线路");
-            return;
-        }
-        java.util.Map<String, String> nameById = new java.util.LinkedHashMap<>();
-        if (config.raw != null && !config.raw.isEmpty()) {
-            try {
-                String origin = !config.origin.isEmpty() ? config.origin : a.configOrigin;
-                Cms.Config rawParsed = Cms.parseConfig(config.raw, origin);
-                for (Cms.Site s : rawParsed.sites) nameById.put(s.siteId(), s.name);
-            } catch (Exception ignored) {
-            }
-        }
-        final java.util.List<String> ids = new java.util.ArrayList<>();
-        for (int i = 0; i < removed.length(); i++) {
-            String id = removed.optString(i);
-            if (!id.isEmpty()) ids.add(id);
-        }
-        String[] labels = new String[ids.size() + 1];
-        labels[0] = "↺ 全部恢复（共 " + ids.size() + " 条）";
-        for (int i = 0; i < ids.size(); i++) {
-            String id = ids.get(i);
-            String title = nameById.containsKey(id) ? nameById.get(id) : id;
-            labels[i + 1] = "恢复 · " + title;
-        }
-        new AppDialog.Builder(a)
-                .wrapChoices()
-                .setTitle("恢复已删除的线路")
-                .setItems(
-                        labels,
-                        (d, idx) -> {
-                            String key = activeProfileKey(a, config);
-                            if (idx == 0) {
-                                saved.remove("removed");
-                            } else {
-                                String restoreId = ids.get(idx - 1);
-                                org.json.JSONArray next = new org.json.JSONArray();
-                                for (String id : ids) {
-                                    if (!id.equals(restoreId)) next.put(id);
-                                }
-                                try {
-                                    saved.put("removed", next);
-                                } catch (org.json.JSONException ignored) {
-                                }
-                            }
-                            a.prefs.edit().putString(key, saved.toString()).apply();
-                            a.toast("已恢复线路");
-                            reloadAndReopen(a, config, "全部");
-                        })
-                .setNegativeButton("返回", (d, w) -> manage(a))
-                .show();
-    }
-
-    private static void edit(
-            MainActivity a, Cms.Config config, Cms.Site site, int target, String reopenGroup) {
-        if (a.config != config) return;
-        try {
-            String key = activeProfileKey(a, config);
-            org.json.JSONObject saved = loadSavedProfile(a, config);
-            java.util.List<Cms.Site> sites = new java.util.ArrayList<>(config.sites);
-            sites.remove(site);
-            if (target >= 0) sites.add(target, site);
-            else {
-                org.json.JSONArray hidden = saved.optJSONArray("removed");
-                if (hidden == null) hidden = new org.json.JSONArray();
-                saved.put("removed", hidden.put(site.siteId()));
-            }
-            org.json.JSONArray order = new org.json.JSONArray();
-            for (Cms.Site s : sites) order.put(s.siteId());
-            saved.put("order", order);
-            android.content.SharedPreferences.Editor editor =
-                    a.prefs.edit().putString(key, saved.toString());
-            if (target < 0 && site.key.equals(a.prefs.getString(Prefs.SELECTED_SITE, ""))) {
-                editor.remove(Prefs.SELECTED_SITE);
-                for (Cms.Site s : sites)
-                    if (a.available(s)) {
-                        editor.putString(Prefs.SELECTED_SITE, s.key);
-                        break;
-                    }
-            }
-            editor.apply();
-            GlobalSearchScreen.invalidateContext(a);
-            config.sites.clear();
-            config.sites.addAll(sites);
-            a.back.clear();
-            a.open(new MainActivity.Screen(a::home), false);
-            if (reopenGroup != null) show(a, reopenGroup);
-            else manage(a);
-        } catch (org.json.JSONException e) {
-            a.notice("无法保存线路顺序");
-        }
+        SourceSiteManager.manage(a);
     }
 
     static boolean isSiteOverridden(MainActivity a, Cms.Config config, Cms.Site site) {
-        return a != null && config != null && site != null && hasSiteOverride(a, config, site);
+        return SourceSiteManager.isSiteOverridden(a, config, site);
     }
 
     static java.util.Set<String> overriddenSiteIds(MainActivity a, Cms.Config config) {
-        java.util.Set<String> out = new java.util.HashSet<>();
-        if (a == null || config == null) return out;
-        try {
-            org.json.JSONObject overrides = loadSavedProfile(a, config).optJSONObject("overrides");
-            if (overrides != null) {
-                java.util.Iterator<String> keys = overrides.keys();
-                while (keys.hasNext()) {
-                    out.add(keys.next());
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return out;
+        return SourceSiteManager.overriddenSiteIds(a, config);
     }
 
     static java.util.List<String> collectGroupsForAdmin(Cms.Config config) {
-        return collectGroups(config, true);
-    }
-
-    private static Cms.Site findSiteByKeyOrId(Cms.Config config, String keyOrId) {
-        if (config == null || config.sites == null || keyOrId == null || keyOrId.trim().isEmpty()) {
-            return null;
-        }
-        String clean = keyOrId.trim();
-        for (Cms.Site s : config.sites) {
-            if (s != null && (clean.equals(s.key) || clean.equals(s.siteId()))) {
-                return s;
-            }
-        }
-        return null;
+        return SourceSiteManager.collectGroupsForAdmin(config);
     }
 
     static boolean selectSiteProgrammatic(MainActivity a, String siteKey) {
-        if (a == null || a.config == null) return false;
-        Cms.Site site = findSiteByKeyOrId(a.config, siteKey);
-        if (site == null || !a.available(site)) return false;
-        invalidatePickerCache();
-        saveSelectedSiteOnly(a, site.key);
-        if (a.current != null && a.current.home && a.current.retainedHome != null) {
-            int sy = a.scroll != null ? a.scroll.getScrollY() : 0;
-            a.current.retainedHome.switchSiteInPlace(site, 0, sy);
-        }
-        return true;
+        return SourceSiteManager.selectSiteProgrammatic(a, siteKey);
     }
 
     static boolean togglePreferredSiteProgrammatic(MainActivity a, String siteKey) {
-        if (a == null || a.config == null || a.prefs == null) return false;
-        Cms.Site site = findSiteByKeyOrId(a.config, siteKey);
-        if (site == null || !a.available(site)) return false;
-        boolean wasPref = SourcePreferences.isPreferred(a, site);
-        a.prefs
-                .edit()
-                .putString(Prefs.PREFERRED_SITE, wasPref ? "" : SourcePreferences.identity(site))
-                .apply();
-        invalidatePickerCache();
-        return !wasPref;
+        return SourceSiteManager.togglePreferredSiteProgrammatic(a, siteKey);
     }
 
     static boolean moveSiteProgrammatic(MainActivity a, String siteKey, String direction) {
-        if (a == null || a.config == null || a.prefs == null) return false;
-        Cms.Config config = a.config;
-        Cms.Site site = findSiteByKeyOrId(config, siteKey);
-        if (site == null) return false;
-        int index = config.sites.indexOf(site);
-        if (index < 0) return false;
-        int target = index;
-        if ("top".equals(direction)) target = 0;
-        else if ("up".equals(direction)) target = Math.max(0, index - 1);
-        else if ("down".equals(direction)) target = Math.min(config.sites.size() - 1, index + 1);
-        if (target == index) return true;
-        try {
-            String key = activeProfileKey(a, config);
-            org.json.JSONObject saved = loadSavedProfile(a, config);
-            java.util.List<Cms.Site> sites = new java.util.ArrayList<>(config.sites);
-            sites.remove(site);
-            sites.add(target, site);
-            org.json.JSONArray order = new org.json.JSONArray();
-            for (Cms.Site s : sites) order.put(s.siteId());
-            saved.put("order", order);
-            a.prefs.edit().putString(key, saved.toString()).apply();
-            config.sites.clear();
-            config.sites.addAll(sites);
-            invalidatePickerCache();
-            GlobalSearchScreen.invalidateContext(a);
-            return true;
-        } catch (org.json.JSONException ignored) {
-            return false;
-        }
+        return SourceSiteManager.moveSiteProgrammatic(a, siteKey, direction);
     }
 
     static int setSiteGroupProgrammatic(
             MainActivity a, java.util.List<String> siteKeys, String newGroup) {
-        if (a == null || a.config == null || a.prefs == null || siteKeys == null) return 0;
-        String clean = newGroup == null ? "" : newGroup.trim();
-        if (clean.isEmpty()) clean = DEFAULT_GROUP;
-        Cms.Config config = a.config;
-        try {
-            String key = activeProfileKey(a, config);
-            org.json.JSONObject saved = loadSavedProfile(a, config);
-            org.json.JSONObject overrides = saved.optJSONObject("overrides");
-            if (overrides == null) overrides = new org.json.JSONObject();
-            int updated = 0;
-            for (String sk : siteKeys) {
-                Cms.Site s = findSiteByKeyOrId(config, sk);
-                if (s == null) continue;
-                String id = s.siteId();
-                org.json.JSONObject ov = overrides.optJSONObject(id);
-                if (ov == null) ov = new org.json.JSONObject();
-                ov.put("group", clean);
-                overrides.put(id, ov);
-                s.group = clean;
-                updated++;
-            }
-            if (updated > 0) {
-                saved.put("overrides", overrides);
-                a.prefs.edit().putString(key, saved.toString()).apply();
-                invalidatePickerCache();
-            }
-            return updated;
-        } catch (org.json.JSONException ignored) {
-            return 0;
-        }
+        return SourceSiteManager.setSiteGroupProgrammatic(a, siteKeys, newGroup);
     }
 
     static boolean editSiteProgrammatic(
@@ -1025,207 +76,20 @@ final class SourcePicker {
             String newPlayUrl,
             String newExt,
             boolean searchable) {
-        if (a == null || a.config == null || a.prefs == null) return false;
-        Cms.Config config = a.config;
-        Cms.Site site = findSiteByKeyOrId(config, siteKey);
-        if (site == null) return false;
-        String cleanName = newName == null ? "" : newName.trim();
-        String cleanApi = newApi == null ? "" : newApi.trim();
-        String cleanGroup =
-                newGroup == null || newGroup.trim().isEmpty() ? DEFAULT_GROUP : newGroup.trim();
-        if (cleanName.isEmpty() || cleanApi.isEmpty()) return false;
-        try {
-            String key = activeProfileKey(a, config);
-            org.json.JSONObject saved = loadSavedProfile(a, config);
-            org.json.JSONObject overrides = saved.optJSONObject("overrides");
-            if (overrides == null) overrides = new org.json.JSONObject();
-            org.json.JSONObject ov = new org.json.JSONObject();
-            ov.put("name", cleanName);
-            ov.put("group", cleanGroup);
-            ov.put("api", cleanApi);
-            ov.put("playUrl", newPlayUrl == null ? "" : newPlayUrl.trim());
-            ov.put("ext", newExt == null ? "" : newExt);
-            ov.put("searchable", searchable);
-            overrides.put(site.siteId(), ov);
-            saved.put("overrides", overrides);
-            a.prefs.edit().putString(key, saved.toString()).apply();
-            applySiteOverride(site, ov);
-            synchronized (a) {
-                SourceEngine old = a.engines.remove(site.key);
-                if (old != null) {
-                    a.worker.execute(
-                            () -> {
-                                try {
-                                    old.close();
-                                } catch (Exception ignored) {
-                                }
-                            });
-                }
-            }
-            invalidatePickerCache();
-            GlobalSearchScreen.invalidateContext(a);
-            return true;
-        } catch (org.json.JSONException ignored) {
-            return false;
-        }
+        return SourceSiteManager.editSiteProgrammatic(
+                a, siteKey, newName, newGroup, newApi, newPlayUrl, newExt, searchable);
     }
 
     static int removeSitesProgrammatic(MainActivity a, java.util.List<String> siteKeys) {
-        if (a == null
-                || a.config == null
-                || a.prefs == null
-                || siteKeys == null
-                || siteKeys.isEmpty()) {
-            return 0;
-        }
-        Cms.Config config = a.config;
-        java.util.List<Cms.Site> toRemove = new java.util.ArrayList<>();
-        for (String sk : siteKeys) {
-            Cms.Site s = findSiteByKeyOrId(config, sk);
-            if (s != null && !toRemove.contains(s)) toRemove.add(s);
-        }
-        if (toRemove.isEmpty()) return 0;
-        try {
-            String key = activeProfileKey(a, config);
-            org.json.JSONObject saved = loadSavedProfile(a, config);
-            org.json.JSONArray hidden = saved.optJSONArray("removed");
-            if (hidden == null) hidden = new org.json.JSONArray();
-            java.util.Set<String> hiddenSet = new java.util.LinkedHashSet<>();
-            for (int i = 0; i < hidden.length(); i++) {
-                String v = hidden.optString(i);
-                if (!v.isEmpty()) hiddenSet.add(v);
-            }
-            for (Cms.Site s : toRemove) {
-                hiddenSet.add(s.siteId());
-                config.sites.remove(s);
-            }
-            org.json.JSONArray nextHidden = new org.json.JSONArray();
-            for (String id : hiddenSet) nextHidden.put(id);
-            saved.put("removed", nextHidden);
-            org.json.JSONArray order = new org.json.JSONArray();
-            for (Cms.Site s : config.sites) order.put(s.siteId());
-            saved.put("order", order);
-            a.prefs.edit().putString(key, saved.toString()).apply();
-            ensureValidSelectedSite(a, config);
-            invalidatePickerCache();
-            GlobalSearchScreen.invalidateContext(a);
-            return toRemove.size();
-        } catch (org.json.JSONException ignored) {
-            return 0;
-        }
+        return SourceSiteManager.removeSitesProgrammatic(a, siteKeys);
     }
 
     static java.util.List<String[]> listRemovedSitesProgrammatic(MainActivity a) {
-        java.util.List<String[]> out = new java.util.ArrayList<>();
-        if (a == null || a.config == null || a.prefs == null) return out;
-        Cms.Config config = a.config;
-        org.json.JSONObject saved = loadSavedProfile(a, config);
-        org.json.JSONArray removed = saved.optJSONArray("removed");
-        if (removed == null || removed.length() == 0) return out;
-        java.util.Map<String, String> nameById = new java.util.LinkedHashMap<>();
-        if (config.raw != null && !config.raw.isEmpty()) {
-            try {
-                String origin = !config.origin.isEmpty() ? config.origin : a.configOrigin;
-                Cms.Config rawParsed = Cms.parseConfig(config.raw, origin);
-                for (Cms.Site s : rawParsed.sites) nameById.put(s.siteId(), s.name);
-            } catch (Exception ignored) {
-            }
-        }
-        for (int i = 0; i < removed.length(); i++) {
-            String id = removed.optString(i, "").trim();
-            if (id.isEmpty()) continue;
-            String title = nameById.containsKey(id) ? nameById.get(id) : id;
-            out.add(new String[] {id, title});
-        }
-        return out;
+        return SourceSiteManager.listRemovedSitesProgrammatic(a);
     }
 
     static int restoreSitesProgrammatic(MainActivity a, String siteIdOrNullForAll) {
-        if (a == null || a.config == null || a.prefs == null) return 0;
-        Cms.Config config = a.config;
-        org.json.JSONObject saved = loadSavedProfile(a, config);
-        org.json.JSONArray removed = saved.optJSONArray("removed");
-        if (removed == null || removed.length() == 0) return 0;
-        String key = activeProfileKey(a, config);
-        int restoredCount = 0;
-        if (siteIdOrNullForAll == null || siteIdOrNullForAll.trim().isEmpty()) {
-            restoredCount = removed.length();
-            saved.remove("removed");
-        } else {
-            String target = siteIdOrNullForAll.trim();
-            org.json.JSONArray next = new org.json.JSONArray();
-            for (int i = 0; i < removed.length(); i++) {
-                String id = removed.optString(i, "").trim();
-                if (id.isEmpty()) continue;
-                if (id.equals(target)) restoredCount++;
-                else next.put(id);
-            }
-            try {
-                saved.put("removed", next);
-            } catch (org.json.JSONException ignored) {
-            }
-        }
-        if (restoredCount <= 0) return 0;
-        a.prefs.edit().putString(key, saved.toString()).apply();
-        String origin = !config.origin.isEmpty() ? config.origin : a.configOrigin;
-        if (config.raw != null && !config.raw.isEmpty()) {
-            try {
-                Cms.Config fresh = Cms.parseConfig(config.raw, origin);
-                applyEdits(a, fresh, origin);
-                a.closeEngines();
-                a.config = fresh;
-                ensureValidSelectedSite(a, fresh);
-            } catch (Exception ignored) {
-            }
-        }
-        invalidatePickerCache();
-        GlobalSearchScreen.invalidateContext(a);
-        return restoredCount;
-    }
-
-    private static void commitSelectedSiteForCrashGuard(MainActivity a, String siteKey) {
-        if (a == null || a.prefs == null) return;
-        a.prefs
-                .edit()
-                .putString(Prefs.SELECTED_SITE, siteKey)
-                .putString(Prefs.LOADING_SITE, siteKey)
-                .commit();
-    }
-
-    private static final java.util.concurrent.ExecutorService SITE_PERSIST_EXECUTOR =
-            java.util.concurrent.Executors.newSingleThreadExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "tv-site-persist");
-                        t.setDaemon(true);
-                        return t;
-                    });
-    private static final java.util.concurrent.atomic.AtomicLong SITE_PERSIST_SEQ =
-            new java.util.concurrent.atomic.AtomicLong(0L);
-
-    private static void saveSelectedSiteOnly(MainActivity a, String siteKey) {
-        if (a == null || a.prefs == null) return;
-        String clean = siteKey == null ? "" : siteKey;
-        a.prefs.edit().putString(Prefs.SELECTED_SITE, clean).apply();
-        if (a.multiSourceStore != null && a.multiSourceStore.readState().initialized) {
-            final TvMultiSourceStore store = a.multiSourceStore;
-            SITE_PERSIST_EXECUTOR.execute(
-                    () -> {
-                        try {
-                            String raw = TvMultiSourceStore.extractRawKeyFromStable(clean);
-                            String shortId = TvMultiSourceStore.extractShortSubIdFromStable(clean);
-                            String subId = "";
-                            for (TvMultiSourceStore.SubscriptionRecord r :
-                                    store.readState().subscriptions) {
-                                if (TvMultiSourceStore.stableShortId(r.id).equals(shortId)) {
-                                    subId = r.id;
-                                    break;
-                                }
-                            }
-                            store.setCurrentSite(clean, subId, raw);
-                        } catch (Throwable ignored) {
-                        }
-                    });
-        }
+        return SourceSiteManager.restoreSitesProgrammatic(a, siteIdOrNullForAll);
     }
 
     static final int TAB_LINES = 0;
@@ -2821,7 +1685,7 @@ final class SourcePicker {
 
                                 @Override
                                 public void onMenu(SiteRow row) {
-                                    showSiteActionMenu(a, a.config, row.site, activeGroup);
+                                    SourceSiteManager.showSiteActionMenu(a, a.config, row.site, activeGroup);
                                 }
 
                                 @Override
@@ -3041,7 +1905,7 @@ final class SourcePicker {
                                                     });
                                     groupPillSprings.put(batchBtn, batchSpring);
                                     batchBtn.setOnClickListener(
-                                            v -> showBatchGroupDialog(a, a.config, activeGroup));
+                                            v -> SourceSiteManager.showBatchGroupDialog(a, a.config, activeGroup));
                                     batchBtn.setOnFocusChangeListener(
                                             (v, f) -> batchSpring.setFocused(f));
                                     LinearLayout.LayoutParams blp =
@@ -3990,7 +2854,7 @@ final class SourcePicker {
                             (d2, w2) -> {
                                 handingOff[0] = true;
                                 dialog.dismiss();
-                                showEditSiteDialog(a, a.config, site, activeGroup);
+                                SourceSiteManager.showEditSiteDialog(a, a.config, site, activeGroup);
                             })
                     .setNegativeButton(
                             "删除线路",
@@ -4004,7 +2868,7 @@ final class SourcePicker {
                                         .setPositiveButton(
                                                 "删除",
                                                 (ok, w3) ->
-                                                        edit(a, a.config, site, -1, activeGroup))
+                                                        SourceSiteManager.edit(a, a.config, site, -1, activeGroup))
                                         .show();
                             })
                     .show();
@@ -4023,7 +2887,7 @@ final class SourcePicker {
         }
         invalidatePickerCache();
         if (action == HomeSourceSwitchAnchor.ACTION_SETTINGS_COMMIT_STAY) {
-            saveSelectedSiteOnly(a, site.key);
+            SourceSiteManager.saveSelectedSiteOnly(a, site.key);
             if (a.activePickerOrigin == origin) a.activePickerOrigin = null;
             dialog.dismiss();
             a.toast("已切换默认片源：" + site.name);
@@ -4037,7 +2901,7 @@ final class SourcePicker {
             handingOff[0] = true;
             if (a.activePickerOrigin == origin) a.activePickerOrigin = null;
             dialog.dismiss();
-            saveSelectedSiteOnly(a, site.key);
+            SourceSiteManager.saveSelectedSiteOnly(a, site.key);
             SITE_PERSIST_EXECUTOR.execute(
                     () -> {
                         if (SITE_PERSIST_SEQ.get() != persistSeq) return;
@@ -4055,9 +2919,9 @@ final class SourcePicker {
         if (HomeScreen.deferPluginLibrary(a.isTvDevice() && !a.privateMode, false, site)) {
             // Cached listings need no crash marker. The loader claims one before calling the
             // plugin.
-            saveSelectedSiteOnly(a, site.key);
+            SourceSiteManager.saveSelectedSiteOnly(a, site.key);
         } else {
-            commitSelectedSiteForCrashGuard(a, site.key);
+            SourceSiteManager.commitSelectedSiteForCrashGuard(a, site.key);
         }
         handingOff[0] = true;
         if (a.activePickerOrigin == origin) a.activePickerOrigin = null;
@@ -4660,7 +3524,7 @@ final class SourcePicker {
         }
         new AppDialog.Builder(a)
                 .setTitle("勾选要合并自动分组的订阅源")
-                .setView(buildMultiSelectListView(a, labels, checked))
+                .setView(SourceSiteManager.buildMultiSelectListView(a, labels, checked))
                 .setNegativeButton("返回", (d, w) -> showSavedConfigs(a))
                 .setPositiveButton(
                         "合并并自动分组",
@@ -4892,7 +3756,7 @@ final class SourcePicker {
         }
         new AppDialog.Builder(a)
                 .setTitle("勾选要合并自动分组的子仓库")
-                .setView(buildMultiSelectListView(a, labels, checked))
+                .setView(SourceSiteManager.buildMultiSelectListView(a, labels, checked))
                 .setNegativeButton("取消", null)
                 .setPositiveButton(
                         "合并并自动分组",

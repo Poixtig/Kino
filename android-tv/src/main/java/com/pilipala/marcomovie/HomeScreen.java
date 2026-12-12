@@ -1,5 +1,11 @@
 package com.pilipala.marcomovie;
 
+import com.poixtig.kino.ui.KinoKinoHeroAmbientPlaceholderView;
+import com.poixtig.kino.ui.KinoKinoHeroBackdropStageView;
+import com.poixtig.kino.ui.KinoKinoHeroCoverImageView;
+import com.poixtig.kino.ui.KinoKinoHeroFeatherScrimView;
+import com.poixtig.kino.ui.KinoSourceChevronDrawable;
+
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -25,8 +31,8 @@ final class HomeScreen {
     private long navigationUntil;
     private boolean navigationBusy, viewportPostersDeferred;
     private Runnable deferredFocusWork;
-    static final float[] BOTTOM_FEATHER_POSITIONS = HeroBackdropStageView.BOTTOM_FEATHER_POSITIONS;
-    static final float[] BOTTOM_FEATHER_ALPHAS = HeroBackdropStageView.BOTTOM_FEATHER_ALPHAS;
+    static final float[] BOTTOM_FEATHER_POSITIONS = KinoHeroBackdropStageView.BOTTOM_FEATHER_POSITIONS;
+    static final float[] BOTTOM_FEATHER_ALPHAS = KinoHeroBackdropStageView.BOTTOM_FEATHER_ALPHAS;
     final MainActivity a;
     Cms.Site site;
     final int COLUMNS;
@@ -40,10 +46,10 @@ final class HomeScreen {
     LinearLayout curatedHost;
     View curatedHeroBtn;
     int curatedHeroHeightPx;
-    HeroBackdropStageView heroBackdropStage;
-    HeroAmbientPlaceholderView heroAmbientPlaceholder;
-    HeroCoverImageView heroArt;
-    HeroFeatherScrimView heroFeatherScrim;
+    KinoHeroBackdropStageView heroBackdropStage;
+    KinoHeroAmbientPlaceholderView heroAmbientPlaceholder;
+    KinoHeroCoverImageView heroArt;
+    KinoHeroFeatherScrimView heroFeatherScrim;
     int heroBackdropStageHeightPx;
     private TextView heroEyebrowView;
     private TvArtisticTitleView heroArtisticTitle;
@@ -473,7 +479,7 @@ final class HomeScreen {
         source = pill(site.name, "source-switcher", a::chooseSources);
         source.setPadding(a.dp(Math.round(14 * navScale)), 0, a.dp(Math.round(14 * navScale)), 0);
         source.setCompoundDrawablePadding(a.dp(9));
-        source.setCompoundDrawables(null, null, new SourceChevron(a), null);
+        source.setCompoundDrawables(null, null, new KinoSourceChevronDrawable(a.dp(1.4f), a.dp(10)), null);
         source.setOnFocusChangeListener((v, f) -> styleSource(f));
         styleSource(false);
         source.setMaxWidth(a.dp(Math.round(220 * Math.max(1f, navScale))));
@@ -2314,7 +2320,7 @@ final class HomeScreen {
     }
 
     static float computeBottomFeatherAlpha(float yNorm) {
-        return HeroBackdropStageView.computeBottomFeatherAlpha(yNorm);
+        return KinoHeroBackdropStageView.computeBottomFeatherAlpha(yNorm);
     }
 
     /**
@@ -2482,18 +2488,18 @@ final class HomeScreen {
         }
         detachBackdropStageFromRoot();
         heroBackdropStageHeightPx = Math.max(0, stageHeightPx);
-        HeroBackdropStageView stage = new HeroBackdropStageView(a, true);
+        KinoHeroBackdropStageView stage = new KinoHeroBackdropStageView(a, true);
         stage.setTag("home-immersive-backdrop-stage");
 
-        HeroAmbientPlaceholderView placeholder = new HeroAmbientPlaceholderView(a);
+        KinoHeroAmbientPlaceholderView placeholder = new KinoHeroAmbientPlaceholderView(a);
         stage.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
 
-        HeroCoverImageView cover = new HeroCoverImageView(a, a.reduced);
+        KinoHeroCoverImageView cover = new KinoKinoHeroCoverImageView(a, a.reduced, HERO_CROSSFADE_DURATION_MS, MotionTokens.createDecelerateInterpolator());
         cover.setTag("home-hero-cover");
         cover.setBitmapListener(bm -> fadeOutHeroPlaceholder());
         stage.addView(cover, new FrameLayout.LayoutParams(-1, -1));
 
-        HeroFeatherScrimView scrim = new HeroFeatherScrimView(a);
+        KinoHeroFeatherScrimView scrim = new KinoHeroFeatherScrimView(a);
         stage.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 
         FrameLayout.LayoutParams stageLp =
@@ -2512,7 +2518,7 @@ final class HomeScreen {
     }
 
     private void fadeOutHeroPlaceholder() {
-        final HeroAmbientPlaceholderView placeholder = heroAmbientPlaceholder;
+        final KinoHeroAmbientPlaceholderView placeholder = heroAmbientPlaceholder;
         if (placeholder == null || placeholder.getVisibility() != View.VISIBLE) return;
         if (a.reduced || !placeholder.isShown()) {
             placeholder.animate().cancel();
@@ -2678,7 +2684,8 @@ final class HomeScreen {
         String heroSub = TvArtisticTitleView.extractEnglishSubtitle(item);
         ImmersivePoster.ArtworkBundle cachedArt = ImmersivePoster.peekMemoryArtwork(item);
         if (heroAmbientPlaceholder != null) {
-            heroAmbientPlaceholder.setPaletteForTitle(item.title);
+            int heroBase = MobileDetailScreen.defaultAmbientForTitle(item.title);
+            heroAmbientPlaceholder.setColors(heroBase, HomeAmbient.harmonizeSecondary(heroBase, 0xff283548));
             if (cachedArt != null && cachedArt.leftColor != 0) {
                 heroAmbientPlaceholder.setColors(cachedArt.leftColor, cachedArt.rightColor);
             }
@@ -2756,8 +2763,8 @@ final class HomeScreen {
             a.ui.removeCallbacks(pendingHeroPrewarm);
             pendingHeroPrewarm = null;
         }
-        final HeroCoverImageView targetArt = heroArt;
-        final HeroAmbientPlaceholderView targetPlaceholder = heroAmbientPlaceholder;
+        final KinoHeroCoverImageView targetArt = heroArt;
+        final KinoHeroAmbientPlaceholderView targetPlaceholder = heroAmbientPlaceholder;
         final TvArtisticTitleView targetTitle = heroArtisticTitle;
         final Runnable loadHeroNow =
                 () -> {
@@ -2894,19 +2901,19 @@ final class HomeScreen {
             fallbackBg.setCornerRadius(a.dp(20));
             hero.setBackground(fallbackBg);
 
-            HeroBackdropStageView artLayer = new HeroBackdropStageView(a, false);
+            KinoHeroBackdropStageView artLayer = new KinoHeroBackdropStageView(a, false);
             artLayer.setClipToOutline(true);
             hero.addView(artLayer, new FrameLayout.LayoutParams(-1, -1));
 
-            HeroAmbientPlaceholderView placeholder = new HeroAmbientPlaceholderView(a);
+            KinoHeroAmbientPlaceholderView placeholder = new KinoHeroAmbientPlaceholderView(a);
             artLayer.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
 
-            HeroCoverImageView cover = new HeroCoverImageView(a, a.reduced);
+            KinoHeroCoverImageView cover = new KinoKinoHeroCoverImageView(a, a.reduced, HERO_CROSSFADE_DURATION_MS, MotionTokens.createDecelerateInterpolator());
             cover.setTag("home-hero-cover");
             cover.setBitmapListener(bm -> fadeOutHeroPlaceholder());
             artLayer.addView(cover, new FrameLayout.LayoutParams(-1, -1));
 
-            HeroFeatherScrimView scrim = new HeroFeatherScrimView(a);
+            KinoHeroFeatherScrimView scrim = new KinoHeroFeatherScrimView(a);
             artLayer.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 
             heroAmbientPlaceholder = placeholder;
@@ -5628,468 +5635,13 @@ final class HomeScreen {
 
     /**
      * Independent full-bleed backdrop composite container. Renders {@link
-     * HeroAmbientPlaceholderView}, {@link HeroCoverImageView}, and {@link HeroFeatherScrimView}
+     * KinoHeroAmbientPlaceholderView}, {@link KinoHeroCoverImageView}, and {@link KinoHeroFeatherScrimView}
      * into an isolated hardware compositing layer (or {@code saveLayer} fallback on software
      * canvases) and applies a true {@link android.graphics.PorterDuff.Mode#DST_IN} vertical alpha
      * erasure gradient mask after {@code super.dispatchDraw(canvas)}, dissolving BOTH artwork and
      * readability scrim cleanly to alpha {@code 0.00} at {@code 98%} height ({@code ΔRGB = 0}
      * against {@link HomeAmbient} underneath).
      */
-    static final class HeroBackdropStageView extends FrameLayout {
-        static final float[] BOTTOM_FEATHER_POSITIONS = {
-            0f, 0.58f, 0.66f, 0.74f, 0.82f, 0.90f, 0.98f, 1f
-        };
-        static final float[] BOTTOM_FEATHER_ALPHAS = {
-            1.00f, 1.00f, 0.90f, 0.68f, 0.38f, 0.12f, 0.00f, 0.00f
-        };
-
-        private final boolean enableBottomFeatherMask;
-        private final android.graphics.Paint featherMaskPaint =
-                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.RectF layerBounds = new android.graphics.RectF();
-        private int cachedMaskH = -1;
-        private android.graphics.LinearGradient featherMaskShader;
-
-        static float computeBottomFeatherAlpha(float yNorm) {
-            if (Float.isNaN(yNorm) || yNorm <= BOTTOM_FEATHER_POSITIONS[0]) {
-                return BOTTOM_FEATHER_ALPHAS[0];
-            }
-            int last = BOTTOM_FEATHER_POSITIONS.length - 1;
-            if (yNorm >= BOTTOM_FEATHER_POSITIONS[last]) {
-                return BOTTOM_FEATHER_ALPHAS[last];
-            }
-            for (int i = 0; i < last; i++) {
-                float p0 = BOTTOM_FEATHER_POSITIONS[i];
-                float p1 = BOTTOM_FEATHER_POSITIONS[i + 1];
-                if (yNorm <= p1) {
-                    float span = p1 - p0;
-                    float t = span <= 0f ? 0f : (yNorm - p0) / span;
-                    return BOTTOM_FEATHER_ALPHAS[i]
-                            + (BOTTOM_FEATHER_ALPHAS[i + 1] - BOTTOM_FEATHER_ALPHAS[i]) * t;
-                }
-            }
-            return BOTTOM_FEATHER_ALPHAS[last];
-        }
-
-        HeroBackdropStageView(android.content.Context context, boolean enableBottomFeatherMask) {
-            super(context);
-            this.enableBottomFeatherMask = enableBottomFeatherMask;
-            setBackground(null);
-            setClipChildren(true);
-            setClipToPadding(true);
-            setFocusable(false);
-            setFocusableInTouchMode(false);
-            setClickable(false);
-            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-            featherMaskPaint.setXfermode(
-                    new android.graphics.PorterDuffXfermode(
-                            android.graphics.PorterDuff.Mode.DST_IN));
-            if (enableBottomFeatherMask) {
-                setLayerType(View.LAYER_TYPE_HARDWARE, null);
-            }
-        }
-
-        @Override
-        protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            if (enableBottomFeatherMask) {
-                int targetLayer =
-                        isHardwareAccelerated() ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE;
-                if (getLayerType() != targetLayer) {
-                    setLayerType(targetLayer, null);
-                }
-            }
-        }
-
-        private void ensureFeatherShader(int h) {
-            if (featherMaskShader != null && cachedMaskH == h) return;
-            cachedMaskH = h;
-            int[] maskColors = new int[BOTTOM_FEATHER_ALPHAS.length];
-            for (int i = 0; i < BOTTOM_FEATHER_ALPHAS.length; i++) {
-                int alpha = Math.max(0, Math.min(255, Math.round(BOTTOM_FEATHER_ALPHAS[i] * 255f)));
-                maskColors[i] = Color.argb(alpha, 255, 255, 255);
-            }
-            featherMaskShader =
-                    new android.graphics.LinearGradient(
-                            0f,
-                            0f,
-                            0f,
-                            h,
-                            maskColors,
-                            BOTTOM_FEATHER_POSITIONS,
-                            android.graphics.Shader.TileMode.CLAMP);
-            featherMaskPaint.setShader(featherMaskShader);
-        }
-
-        @Override
-        protected void dispatchDraw(android.graphics.Canvas canvas) {
-            if (!enableBottomFeatherMask) {
-                super.dispatchDraw(canvas);
-                return;
-            }
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) {
-                super.dispatchDraw(canvas);
-                return;
-            }
-            ensureFeatherShader(h);
-            boolean hasDedicatedLayer =
-                    getLayerType() == View.LAYER_TYPE_SOFTWARE
-                            || (getLayerType() == View.LAYER_TYPE_HARDWARE
-                                    && canvas.isHardwareAccelerated());
-            int save = -1;
-            if (!hasDedicatedLayer) {
-                layerBounds.set(0f, 0f, w, h);
-                save = canvas.saveLayer(layerBounds, null);
-            }
-            super.dispatchDraw(canvas);
-            float fadeStartY =
-                    Math.max(0f, (float) Math.floor(h * BOTTOM_FEATHER_POSITIONS[1]) - 1f);
-            canvas.drawRect(0f, fadeStartY, w, h, featherMaskPaint);
-            if (save >= 0) {
-                canvas.restoreToCount(save);
-            }
-        }
-    }
-
-    static final class HeroCrossfadeDrawable extends android.graphics.drawable.Drawable {
-        private final android.graphics.Paint steadyPaint =
-                new android.graphics.Paint(
-                        android.graphics.Paint.ANTI_ALIAS_FLAG
-                                | android.graphics.Paint.FILTER_BITMAP_FLAG);
-        private final android.graphics.Paint prevPaint =
-                new android.graphics.Paint(
-                        android.graphics.Paint.ANTI_ALIAS_FLAG
-                                | android.graphics.Paint.FILTER_BITMAP_FLAG);
-        private final android.graphics.Paint currPaint =
-                new android.graphics.Paint(
-                        android.graphics.Paint.ANTI_ALIAS_FLAG
-                                | android.graphics.Paint.FILTER_BITMAP_FLAG);
-        private final android.graphics.RectF dstRectF = new android.graphics.RectF();
-        android.graphics.Bitmap prevBmp;
-        android.graphics.Bitmap currBmp;
-        float progress = 1f;
-        private int drawableAlpha = 255;
-
-        HeroCrossfadeDrawable() {
-            // Normal SRC_OVER alpha compositing: previous bitmap stays at full alpha underneath
-            // while the incoming bitmap smoothly fades over it with zero overexposure flash.
-            prevPaint.setXfermode(null);
-            currPaint.setXfermode(null);
-        }
-
-        void snap(android.graphics.Bitmap next) {
-            prevBmp = null;
-            currBmp = next;
-            progress = 1f;
-            invalidateSelf();
-        }
-
-        void transitionTo(android.graphics.Bitmap next) {
-            prevBmp = (currBmp != null && !currBmp.isRecycled()) ? currBmp : null;
-            currBmp = next;
-            progress = prevBmp == null ? 1f : 0f;
-            invalidateSelf();
-        }
-
-        void finishTransition() {
-            if (prevBmp != null || progress < 1f) {
-                prevBmp = null;
-                progress = 1f;
-                invalidateSelf();
-            }
-        }
-
-        void setProgress(float p) {
-            progress = Math.max(0f, Math.min(1f, p));
-            if (progress >= 0.999f) {
-                progress = 1f;
-                prevBmp = null;
-            }
-            invalidateSelf();
-        }
-
-        private void drawCenterCropped(
-                android.graphics.Canvas canvas,
-                android.graphics.Bitmap bmp,
-                Rect bounds,
-                android.graphics.Paint paint) {
-            int bw = bmp.getWidth();
-            int bh = bmp.getHeight();
-            if (bw <= 0 || bh <= 0) return;
-            float scale = Math.max(bounds.width() / (float) bw, bounds.height() / (float) bh);
-            float dw = bw * scale;
-            float dh = bh * scale;
-            // Bias horizontal crop slightly right (away from left text column) and preserve
-            // headroom.
-            float dx = bounds.left + (bounds.width() - dw) * 0.36f;
-            float dy = bounds.top + (bounds.height() - dh) * 0.16f;
-            dstRectF.set(dx, dy, dx + dw, dy + dh);
-            canvas.save();
-            canvas.clipRect(bounds);
-            canvas.drawBitmap(bmp, null, dstRectF, paint);
-            canvas.restore();
-        }
-
-        @Override
-        public void draw(android.graphics.Canvas canvas) {
-            android.graphics.Bitmap cur =
-                    (currBmp != null && !currBmp.isRecycled()) ? currBmp : null;
-            if (cur == null) return;
-            Rect bounds = getBounds();
-            if (bounds.isEmpty()) return;
-            android.graphics.Bitmap prev =
-                    (prevBmp != null && !prevBmp.isRecycled()) ? prevBmp : null;
-            if (prev == null || progress >= 0.999f) {
-                steadyPaint.setAlpha(drawableAlpha);
-                drawCenterCropped(canvas, cur, bounds, steadyPaint);
-                return;
-            }
-            prevPaint.setAlpha(drawableAlpha);
-            int currAlpha =
-                    Math.max(0, Math.min(drawableAlpha, Math.round(drawableAlpha * progress)));
-            currPaint.setAlpha(currAlpha);
-            drawCenterCropped(canvas, prev, bounds, prevPaint);
-            drawCenterCropped(canvas, cur, bounds, currPaint);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            drawableAlpha = Math.max(0, Math.min(255, alpha));
-            steadyPaint.setAlpha(drawableAlpha);
-            invalidateSelf();
-        }
-
-        @Override
-        public void setColorFilter(android.graphics.ColorFilter colorFilter) {
-            steadyPaint.setColorFilter(colorFilter);
-            prevPaint.setColorFilter(colorFilter);
-            currPaint.setColorFilter(colorFilter);
-            invalidateSelf();
-        }
-
-        @Override
-        public int getOpacity() {
-            return android.graphics.PixelFormat.TRANSLUCENT;
-        }
-    }
-
-    static final class HeroCoverImageView extends ImageView {
-        interface BitmapListener {
-            void onBitmapApplied(android.graphics.Bitmap bitmap);
-        }
-
-        private final HeroCrossfadeDrawable crossfade = new HeroCrossfadeDrawable();
-        private final boolean reduceMotion;
-        private android.animation.ValueAnimator animator;
-        private BitmapListener bitmapListener;
-
-        HeroCoverImageView(android.content.Context context, boolean reduceMotion) {
-            super(context);
-            this.reduceMotion = reduceMotion;
-            setScaleType(ScaleType.CENTER_CROP);
-            setBackground(null);
-            setImageDrawable(crossfade);
-        }
-
-        void setBitmapListener(BitmapListener listener) {
-            bitmapListener = listener;
-        }
-
-        android.graphics.Bitmap currentBitmap() {
-            return (crossfade.currBmp != null && !crossfade.currBmp.isRecycled())
-                    ? crossfade.currBmp
-                    : null;
-        }
-
-        @Override
-        public void setImageBitmap(android.graphics.Bitmap bm) {
-            if (bm == null || bm.isRecycled()) return;
-            if (bm == crossfade.currBmp && crossfade.progress >= 0.999f) {
-                if (getAlpha() < 1f) setAlpha(1f);
-                if (bitmapListener != null) bitmapListener.onBitmapApplied(bm);
-                return;
-            }
-            if (animator != null) {
-                animator.cancel();
-                animator = null;
-            }
-            boolean canAnimate = !reduceMotion && isShown() && isAttachedToWindow();
-            if (crossfade.currBmp == null || !canAnimate) {
-                crossfade.snap(bm);
-                if (canAnimate) {
-                    animate().cancel();
-                    setAlpha(0f);
-                    animate().alpha(1f).setDuration(240L).start();
-                } else {
-                    setAlpha(1f);
-                }
-                if (bitmapListener != null) bitmapListener.onBitmapApplied(bm);
-                return;
-            }
-            setAlpha(1f);
-            crossfade.transitionTo(bm);
-            android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
-            anim.setDuration(HERO_CROSSFADE_DURATION_MS);
-            anim.setInterpolator(MotionTokens.createDecelerateInterpolator());
-            anim.addUpdateListener(a -> crossfade.setProgress((Float) a.getAnimatedValue()));
-            animator = anim;
-            anim.start();
-            if (bitmapListener != null) bitmapListener.onBitmapApplied(bm);
-        }
-
-        @Override
-        protected void onDetachedFromWindow() {
-            if (animator != null) {
-                animator.cancel();
-                animator = null;
-            }
-            crossfade.finishTransition();
-            super.onDetachedFromWindow();
-        }
-    }
-
-    static final class HeroAmbientPlaceholderView extends View {
-        private final android.graphics.Paint paint =
-                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private int c0 = 0xff162032;
-        private int c1 = 0xff1f1930;
-        private int cachedW = -1;
-        private int cachedH = -1;
-        private int cachedC0 = 0;
-        private int cachedC1 = 0;
-        private android.graphics.Shader glowShader;
-
-        HeroAmbientPlaceholderView(android.content.Context context) {
-            super(context);
-            setBackground(null);
-            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        }
-
-        void setPaletteForTitle(String title) {
-            int base = MobileDetailScreen.defaultAmbientForTitle(title);
-            int sec = HomeAmbient.harmonizeSecondary(base, 0xff283548);
-            setColors(base, sec);
-        }
-
-        void setColors(int primary, int secondary) {
-            if (primary == c0 && secondary == c1) return;
-            c0 = primary;
-            c1 = secondary;
-            glowShader = null;
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            if (glowShader == null
-                    || cachedW != w
-                    || cachedH != h
-                    || cachedC0 != c0
-                    || cachedC1 != c1) {
-                cachedW = w;
-                cachedH = h;
-                cachedC0 = c0;
-                cachedC1 = c1;
-                int core =
-                        Color.argb(
-                                132,
-                                Math.min(255, Color.red(c0) + 28),
-                                Math.min(255, Color.green(c0) + 34),
-                                Math.min(255, Color.blue(c0) + 46));
-                int mid =
-                        Color.argb(
-                                68,
-                                Math.min(255, Color.red(c1) + 14),
-                                Math.min(255, Color.green(c1) + 18),
-                                Math.min(255, Color.blue(c1) + 26));
-                int edge = Color.argb(0, Color.red(c1), Color.green(c1), Color.blue(c1));
-                glowShader =
-                        new android.graphics.RadialGradient(
-                                w * 0.70f,
-                                h * 0.34f,
-                                Math.max(w, h) * 0.68f,
-                                new int[] {core, mid, edge},
-                                new float[] {0f, 0.48f, 1f},
-                                android.graphics.Shader.TileMode.CLAMP);
-            }
-            paint.setShader(glowShader);
-            canvas.drawRect(0f, 0f, w, h, paint);
-            paint.setShader(null);
-        }
-    }
-
-    static final class HeroFeatherScrimView extends View {
-        static final float LEFT_SCRIM_WIDTH_RATIO = 0.48f;
-        static final int LEFT_SCRIM_MAX_COLOR = 0xbe0b0e14;
-        static final int TOP_SCRIM_MAX_DP = 64;
-
-        private final android.graphics.Paint scrimPaint =
-                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private int cachedW = -1;
-        private int cachedH = -1;
-        private float cachedLeftW;
-        private float cachedTopH;
-        private android.graphics.LinearGradient leftScrim;
-        private android.graphics.LinearGradient topScrim;
-
-        HeroFeatherScrimView(android.content.Context context) {
-            super(context);
-            setBackground(null);
-            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            if (w != cachedW || h != cachedH || leftScrim == null) {
-                cachedW = w;
-                cachedH = h;
-                cachedLeftW = w * LEFT_SCRIM_WIDTH_RATIO;
-                float density =
-                        getResources() != null ? getResources().getDisplayMetrics().density : 2f;
-                float topScrimPx = TOP_SCRIM_MAX_DP * Math.max(0.5f, density);
-                cachedTopH = Math.min(topScrimPx, h * 0.18f);
-                leftScrim =
-                        new android.graphics.LinearGradient(
-                                0f,
-                                0f,
-                                cachedLeftW,
-                                0f,
-                                new int[] {
-                                    LEFT_SCRIM_MAX_COLOR,
-                                    0x990b0e14,
-                                    0x5c0b0e14,
-                                    0x240b0e14,
-                                    0x000b0e14
-                                },
-                                new float[] {0f, 0.28f, 0.56f, 0.80f, 1f},
-                                android.graphics.Shader.TileMode.CLAMP);
-                topScrim =
-                        new android.graphics.LinearGradient(
-                                0f,
-                                0f,
-                                0f,
-                                Math.max(1f, cachedTopH),
-                                new int[] {0x5c0b0e14, 0x240b0e14, 0x000b0e14},
-                                new float[] {0f, 0.55f, 1f},
-                                android.graphics.Shader.TileMode.CLAMP);
-            }
-            scrimPaint.setShader(leftScrim);
-            canvas.drawRect(0f, 0f, cachedLeftW, h, scrimPaint);
-            scrimPaint.setShader(topScrim);
-            canvas.drawRect(0f, 0f, w, cachedTopH, scrimPaint);
-            scrimPaint.setShader(null);
-        }
-    }
-
     final class AmbientPoster extends ImageView implements ImageLoader.FocusSizedPoster {
         public boolean reservesFocusPixels() {
             return curatedItem != null;
@@ -6152,46 +5704,6 @@ final class HomeScreen {
         public void setImageBitmap(android.graphics.Bitmap bitmap) {
             super.setImageBitmap(bitmap);
             if (ambient != null) ambient.posterReady(this);
-        }
-    }
-
-    static final class SourceChevron extends android.graphics.drawable.Drawable {
-        final android.graphics.Paint paint = new android.graphics.Paint(3);
-        final android.graphics.Path path = new android.graphics.Path();
-        final MainActivity a;
-
-        SourceChevron(MainActivity a) {
-            this.a = a;
-            paint.setColor(0xffd7e2ed);
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
-            paint.setStrokeWidth(a.dp(1.4f));
-            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-            setBounds(0, 0, a.dp(10), a.dp(10));
-        }
-
-        @Override
-        protected void onBoundsChange(android.graphics.Rect b) {
-            path.rewind();
-            path.moveTo(b.left + b.width() * .15f, b.top + b.height() * .35f);
-            path.lineTo(b.exactCenterX(), b.top + b.height() * .65f);
-            path.lineTo(b.left + b.width() * .85f, b.top + b.height() * .35f);
-        }
-
-        public void draw(android.graphics.Canvas canvas) {
-            canvas.drawPath(path, paint);
-        }
-
-        public void setAlpha(int value) {
-            paint.setAlpha(value);
-        }
-
-        public void setColorFilter(android.graphics.ColorFilter value) {
-            paint.setColorFilter(value);
-        }
-
-        public int getOpacity() {
-            return android.graphics.PixelFormat.TRANSLUCENT;
         }
     }
 

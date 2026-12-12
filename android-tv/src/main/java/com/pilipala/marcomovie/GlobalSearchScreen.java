@@ -1,5 +1,8 @@
 package com.pilipala.marcomovie;
 
+import com.poixtig.kino.ui.KinoTvLeftKeyboardMetrics;
+import com.poixtig.kino.ui.KinoTvSearchArtTheme;
+
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -113,7 +116,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     FrameLayout tvPinyinSlot;
     TextView tvPinyinIdleHint;
     GradientDrawable tvCompositionBadgeBg;
-    TvLeftKeyboardMetrics tvLeftMetrics;
+    KinoTvLeftKeyboardMetrics tvLeftMetrics;
     HorizontalScrollView filterScrollView;
     final Map<String, Button> filterButtons = new LinkedHashMap<>();
     final Map<String, GradientDrawable> filterBgs = new HashMap<>();
@@ -264,96 +267,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
      * keyboard below has strictly 0px vertical jitter, while gracefully scaling down for compact
      * viewports (720p, 120% TV scale, and 1.3x fontScale).
      */
-    static final class TvLeftKeyboardMetrics {
-        final int outerHPadDp;
-        final float contentWidthDp;
-        final int leftWidthDp;
-        final int splitGapDp;
-        final int leftPadHDp;
-        final int leftPadVDp;
-        final int inputRowHDp;
-        final int inputGapDp;
-        final int suggestSlotHDp;
-        final int reservedInnerGapDp;
-        final int pinyinSlotHDp;
-        final int reservedSuggestZoneHDp;
-        final int reservedZoneGapDp;
-        final int kbdModeRowHDp;
-        final int kbdModeGapDp;
-        final int keyRows;
-        final int keyHeightDp;
-        final int keyMarginHDp;
-        final int keyMarginVDp;
-        final int cmdTopGapDp;
-        final int cmdBtnHDp;
-        final int cmdGapHDp;
-
-        TvLeftKeyboardMetrics(
-                int outerHPadDp,
-                float contentWidthDp,
-                int leftWidthDp,
-                int splitGapDp,
-                int leftPadHDp,
-                int leftPadVDp,
-                int inputRowHDp,
-                int inputGapDp,
-                int suggestSlotHDp,
-                int reservedInnerGapDp,
-                int pinyinSlotHDp,
-                int reservedZoneGapDp,
-                int kbdModeRowHDp,
-                int kbdModeGapDp,
-                int keyRows,
-                int keyHeightDp,
-                int keyMarginHDp,
-                int keyMarginVDp,
-                int cmdTopGapDp,
-                int cmdBtnHDp,
-                int cmdGapHDp) {
-            this.outerHPadDp = outerHPadDp;
-            this.contentWidthDp = contentWidthDp;
-            this.leftWidthDp = leftWidthDp;
-            this.splitGapDp = splitGapDp;
-            this.leftPadHDp = leftPadHDp;
-            this.leftPadVDp = leftPadVDp;
-            this.inputRowHDp = inputRowHDp;
-            this.inputGapDp = inputGapDp;
-            this.suggestSlotHDp = suggestSlotHDp;
-            this.reservedInnerGapDp = reservedInnerGapDp;
-            this.pinyinSlotHDp = pinyinSlotHDp;
-            this.reservedSuggestZoneHDp = suggestSlotHDp + reservedInnerGapDp + pinyinSlotHDp;
-            this.reservedZoneGapDp = reservedZoneGapDp;
-            this.kbdModeRowHDp = kbdModeRowHDp;
-            this.kbdModeGapDp = kbdModeGapDp;
-            this.keyRows = keyRows;
-            this.keyHeightDp = keyHeightDp;
-            this.keyMarginHDp = keyMarginHDp;
-            this.keyMarginVDp = keyMarginVDp;
-            this.cmdTopGapDp = cmdTopGapDp;
-            this.cmdBtnHDp = cmdBtnHDp;
-            this.cmdGapHDp = cmdGapHDp;
-        }
-
-        int keyboardTopOffsetDp() {
-            return leftPadVDp
-                    + inputRowHDp
-                    + inputGapDp
-                    + reservedSuggestZoneHDp
-                    + reservedZoneGapDp;
-        }
-
-        int totalHeightDp() {
-            return keyboardTopOffsetDp()
-                    + kbdModeRowHDp
-                    + kbdModeGapDp
-                    + keyRows * (keyHeightDp + keyMarginVDp * 2)
-                    + cmdTopGapDp
-                    + cmdBtnHDp
-                    + leftPadVDp;
-        }
-    }
-
-    static TvLeftKeyboardMetrics computeTvLeftKeyboardMetrics(
+    static KinoTvLeftKeyboardMetrics computeKinoTvLeftKeyboardMetrics(
             float windowWidthDp, float windowHeightDp, float fontScale, int splitHeightDp) {
         float safeWinW = Math.max(640f, windowWidthDp);
         float safeWinH = Math.max(360f, windowHeightDp);
@@ -609,7 +523,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             if (!shrunk) break;
         }
 
-        return new TvLeftKeyboardMetrics(
+        return new KinoTvLeftKeyboardMetrics(
                 outerHPadDp,
                 contentWidthDp,
                 leftWidthDp,
@@ -1051,8 +965,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
                         a.dp(300),
                         a.windowHeight() - a.dp(outerTopDp + outerBottomDp) - topBarH - topBarGap);
         int splitHeightDp = Math.max(300, (int) Math.floor(splitHeightPx / density));
-        TvLeftKeyboardMetrics leftMetrics =
-                computeTvLeftKeyboardMetrics(
+        KinoTvLeftKeyboardMetrics leftMetrics =
+                computeKinoTvLeftKeyboardMetrics(
                         windowWidthDp, windowHeightDp, fontScale, splitHeightDp);
         tvLeftMetrics = leftMetrics;
 
@@ -6213,90 +6127,11 @@ public final class GlobalSearchScreen implements AutoCloseable {
      * tessellation, and full-poster bilinear scaling on Mali-450 GPUs while keeping crisp rounded
      * corners and Apple TV focus rings.
      */
-    private static final class TvSearchArtTheme {
-        final int artW, artH;
-        final int cornerSizePx;
-        final float strokePx;
-        final Rect cornerSrcTl = new Rect();
-        final Rect cornerSrcTr = new Rect();
-        final Rect cornerSrcBl = new Rect();
-        final Rect cornerSrcBr = new Rect();
-        final Paint placeholderPaint = new Paint();
-        final Paint idleRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final Paint focusRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final Paint badgeBgPaint = new Paint();
-        final Paint badgeTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final float badgePadH, badgePadV, badgeMargin, badgeBoxH, badgeBaseline;
-        final float artCornerRadiusPx;
-        final Bitmap normalCornerAtlas;
-
-        TvSearchArtTheme(MainActivity a, int artW, int artH) {
-            this.artW = Math.max(1, artW);
-            this.artH = Math.max(1, artH);
-            int radius = Math.max(4, Math.min(a.dp(10), Math.min(this.artW, this.artH) / 3));
-            this.cornerSizePx = radius;
-            this.artCornerRadiusPx = radius;
-            this.strokePx = Math.max(2f, a.dp(1.9f));
-
-            cornerSrcTl.set(0, 0, radius, radius);
-            cornerSrcTr.set(radius, 0, radius * 2, radius);
-            cornerSrcBl.set(0, radius, radius, radius * 2);
-            cornerSrcBr.set(radius, radius, radius * 2, radius * 2);
-
-            placeholderPaint.setStyle(Paint.Style.FILL);
-            placeholderPaint.setColor(0xff252c35);
-
-            idleRimPaint.setStyle(Paint.Style.STROKE);
-            idleRimPaint.setStrokeWidth(Math.max(1f, a.dp(0.8f)));
-            idleRimPaint.setColor(0x1cffffff);
-
-            focusRimPaint.setStyle(Paint.Style.STROKE);
-            focusRimPaint.setStrokeWidth(this.strokePx);
-            focusRimPaint.setColor(0xfff5f5f7);
-
-            badgeBgPaint.setStyle(Paint.Style.FILL);
-            badgeBgPaint.setColor(0xd010141c);
-
-            float scaledDensity = a.getResources().getDisplayMetrics().scaledDensity;
-            badgeTextPaint.setColor(0xfffbbf24);
-            badgeTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
-            badgeTextPaint.setTextSize(10.5f * scaledDensity);
-            Paint.FontMetrics fm = badgeTextPaint.getFontMetrics();
-            this.badgePadH = a.dp(6);
-            this.badgePadV = a.dp(2.5f);
-            this.badgeMargin = a.dp(6);
-            this.badgeBaseline = -fm.ascent;
-            this.badgeBoxH = (fm.descent - fm.ascent) + badgePadV * 2f;
-
-            this.normalCornerAtlas = buildCornerAtlas(radius, false);
-        }
-
-        private Bitmap buildCornerAtlas(int r, boolean withFocusRing) {
-            int full = r * 2;
-            Bitmap bmp = Bitmap.createBitmap(full, full, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(bmp);
-            c.drawColor(BG_PAGE);
-            Paint clearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
-            c.drawRoundRect(new RectF(0f, 0f, full, full), r, r, clearPaint);
-            if (withFocusRing) {
-                Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                ringPaint.setStyle(Paint.Style.STROKE);
-                ringPaint.setStrokeWidth(strokePx);
-                ringPaint.setColor(0xfff5f5f7);
-                float hs = strokePx * 0.5f;
-                float innerR = Math.max(1f, r - hs);
-                c.drawRoundRect(new RectF(hs, hs, full - hs, full - hs), innerR, innerR, ringPaint);
-            }
-            return bmp;
-        }
-    }
-
     /**
      * Single leaf View replacing 5 nested poster/badge/clip/focus-ring Views per TV search card.
      */
     private static final class TvSearchPosterArtView extends View {
-        TvSearchArtTheme t;
+        KinoTvSearchArtTheme t;
         final Paint posterPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
         final Rect srcRect = new Rect();
         final RectF dstRect = new RectF();
@@ -6311,7 +6146,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         float focusProgress;
         String badgeText = "";
 
-        TvSearchPosterArtView(MainActivity a, TvSearchArtTheme theme) {
+        TvSearchPosterArtView(MainActivity a, KinoTvSearchArtTheme theme) {
             super(a);
             if (android.os.Build.VERSION.SDK_INT >= 21) {
                 setOutlineProvider(null);
@@ -6319,7 +6154,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             applyThemeBounds(theme);
         }
 
-        private void applyThemeBounds(TvSearchArtTheme theme) {
+        private void applyThemeBounds(KinoTvSearchArtTheme theme) {
             this.t = theme;
             dstRect.set(0f, 0f, t.artW, t.artH);
             float hs = t.strokePx * 0.5f;
@@ -6343,7 +6178,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             }
         }
 
-        void updateTheme(TvSearchArtTheme theme) {
+        void updateTheme(KinoTvSearchArtTheme theme) {
             if (theme == null || theme == this.t) return;
             applyThemeBounds(theme);
             requestLayout();
@@ -6478,21 +6313,21 @@ public final class GlobalSearchScreen implements AutoCloseable {
         static final int VIEW_TYPE_POSTER = 0;
         static final int VIEW_TYPE_NETDISK_WIDE = 1;
         private final List<TvSearchMatcher.Hit> items = new ArrayList<>();
-        private TvSearchArtTheme artTheme;
-        private TvSearchArtTheme netdiskThumbTheme;
+        private KinoTvSearchArtTheme artTheme;
+        private KinoTvSearchArtTheme netdiskThumbTheme;
 
-        private TvSearchArtTheme ensureArtTheme() {
+        private KinoTvSearchArtTheme ensureArtTheme() {
             if (artTheme == null
                     || artTheme.artW != tvCardPosterWidthPx
                     || artTheme.artH != tvCardPosterHeightPx) {
-                artTheme = new TvSearchArtTheme(a, tvCardPosterWidthPx, tvCardPosterHeightPx);
+                artTheme = new KinoKinoTvSearchArtTheme(tvCardPosterWidthPx, tvCardPosterHeightPx, a.getResources().getDisplayMetrics().density, a.getResources().getDisplayMetrics().scaledDensity, BG_PAGE);
             }
             return artTheme;
         }
 
-        private TvSearchArtTheme ensureNetdiskThumbTheme() {
+        private KinoTvSearchArtTheme ensureNetdiskThumbTheme() {
             if (netdiskThumbTheme == null) {
-                netdiskThumbTheme = new TvSearchArtTheme(a, a.dp(74), a.dp(106));
+                netdiskThumbTheme = new KinoKinoTvSearchArtTheme(a.dp(74), a.dp(106), a.getResources().getDisplayMetrics().density, a.getResources().getDisplayMetrics().scaledDensity, BG_PAGE);
             }
             return netdiskThumbTheme;
         }
@@ -6503,7 +6338,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
 
         void refreshThemeAndSizes(RecyclerView rv) {
-            TvSearchArtTheme theme = ensureArtTheme();
+            KinoTvSearchArtTheme theme = ensureArtTheme();
             if (rv == null) return;
             for (int i = 0; i < rv.getChildCount(); i++) {
                 View child = rv.getChildAt(i);
@@ -6611,7 +6446,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
                 card.setClickable(true);
                 UiCompat.setDefaultFocusHighlightEnabled(card, false);
 
-                TvSearchArtTheme thumbTheme = ensureNetdiskThumbTheme();
+                KinoTvSearchArtTheme thumbTheme = ensureNetdiskThumbTheme();
                 TvSearchPosterArtView posterArt = new TvSearchPosterArtView(a, thumbTheme);
                 LinearLayout.LayoutParams posterLp =
                         new LinearLayout.LayoutParams(thumbTheme.artW, thumbTheme.artH);
@@ -6667,7 +6502,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             card.setClickable(true);
             UiCompat.setDefaultFocusHighlightEnabled(card, false);
 
-            final TvSearchArtTheme artTheme = ensureArtTheme();
+            final KinoTvSearchArtTheme artTheme = ensureArtTheme();
             TvSearchPosterArtView posterArt = new TvSearchPosterArtView(a, artTheme);
             if (android.os.Build.VERSION.SDK_INT >= 21) {
                 posterArt.setOutlineProvider(

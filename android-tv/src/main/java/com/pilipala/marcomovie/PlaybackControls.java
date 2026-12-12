@@ -1,5 +1,8 @@
 package com.pilipala.marcomovie;
 
+import com.poixtig.kino.ui.KinoDramaSpeedSession;
+import com.poixtig.kino.ui.KinoTooltipBubbleDrawable;
+
 import android.app.Dialog;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -81,7 +84,7 @@ final class PlaybackControls {
     private final List<String> classicDividerBeforeKey = new ArrayList<>();
     private final List<String> classicDividerAfterKey = new ArrayList<>();
     TextView buttonTooltip;
-    private TooltipBubbleDrawable buttonTooltipBg;
+    private KinoTooltipBubbleDrawable buttonTooltipBg;
     private Button activeTooltipButton;
     private String activeTooltipKey;
     private Runnable pendingTooltipHide;
@@ -117,68 +120,47 @@ final class PlaybackControls {
     static final TvDramaSpeedSession TV_DRAMA_SPEED_SESSION = new TvDramaSpeedSession();
 
     static final class TvDramaSpeedSession {
-        private String activeDramaKey = "";
-        private float speed = 1.0f;
+        private final KinoDramaSpeedSession delegate = new KinoDramaSpeedSession();
 
-        static String buildDramaKey(Cms.Site site, Cms.Video video) {
-            if (video == null) return "";
-            String siteKey = site != null && site.key != null ? site.key.trim() : "";
-            if ("live".equals(siteKey)) return "";
-            String id = video.id != null ? video.id.trim() : "";
-            boolean placeholderId = id.isEmpty() || "0".equals(id) || "1".equals(id);
-            String rawTitle = video.title != null ? video.title.trim() : "";
-            String cleanTitle = HistoryResumeMatcher.cleanSearchTitle(rawTitle);
-            String titleSeed =
-                    (cleanTitle != null && !cleanTitle.isEmpty()) ? cleanTitle : rawTitle;
-            String normTitle =
-                    titleSeed
-                            .toLowerCase(Locale.ROOT)
-                            .replaceAll("[\\s·•:：,，.。!！?？\\-_—()（）\\[\\]【】《》]+", "");
-            if (placeholderId && normTitle.isEmpty()) return "";
-            return siteKey + "|" + (placeholderId ? "" : id) + "|" + normTitle;
+        private static String cleanTitle(Cms.Video video) {
+            return video == null ? "" : HistoryResumeMatcher.cleanSearchTitle(video.title);
         }
 
-        synchronized float onEnterDramaPlayback(Cms.Site site, Cms.Video video) {
-            String key = buildDramaKey(site, video);
-            if (key.isEmpty() || !key.equals(activeDramaKey)) {
-                activeDramaKey = key;
-                speed = 1.0f;
-            }
-            return speed;
+        float onEnterDramaPlayback(Cms.Site site, Cms.Video video) {
+            return delegate.onEnterDramaPlayback(
+                    site == null ? null : site.key,
+                    video == null ? null : video.id,
+                    video == null ? null : video.title,
+                    cleanTitle(video));
         }
 
-        synchronized void onEnterDetailPage(Cms.Site site, Cms.Video video) {
-            String key = buildDramaKey(site, video);
-            if (key.isEmpty() || !key.equals(activeDramaKey)) {
-                activeDramaKey = "";
-                speed = 1.0f;
-            }
+        void onEnterDetailPage(Cms.Site site, Cms.Video video) {
+            delegate.onEnterDetailPage(
+                    site == null ? null : site.key,
+                    video == null ? null : video.id,
+                    video == null ? null : video.title,
+                    cleanTitle(video));
         }
 
-        synchronized void setSpeedForDrama(Cms.Site site, Cms.Video video, float newSpeed) {
-            float clamped =
-                    Float.isNaN(newSpeed) || Float.isInfinite(newSpeed) || newSpeed <= 0f
-                            ? 1.0f
-                            : Math.max(0.5f, Math.min(2.0f, newSpeed));
-            String key = buildDramaKey(site, video);
-            if (key.isEmpty()) {
-                activeDramaKey = "";
-                speed = 1.0f;
-                return;
-            }
-            activeDramaKey = key;
-            speed = clamped;
+        void setSpeedForDrama(Cms.Site site, Cms.Video video, float newSpeed) {
+            delegate.setSpeedForDrama(
+                    site == null ? null : site.key,
+                    video == null ? null : video.id,
+                    video == null ? null : video.title,
+                    cleanTitle(video),
+                    newSpeed);
         }
 
-        synchronized float getSpeedForDrama(Cms.Site site, Cms.Video video) {
-            String key = buildDramaKey(site, video);
-            if (key.isEmpty() || !key.equals(activeDramaKey)) return 1.0f;
-            return speed;
+        float getSpeedForDrama(Cms.Site site, Cms.Video video) {
+            return delegate.getSpeedForDrama(
+                    site == null ? null : site.key,
+                    video == null ? null : video.id,
+                    video == null ? null : video.title,
+                    cleanTitle(video));
         }
 
-        synchronized void reset() {
-            activeDramaKey = "";
-            speed = 1.0f;
+        void reset() {
+            delegate.reset();
         }
     }
 
@@ -1251,7 +1233,7 @@ final class PlaybackControls {
         float strokeW = Math.max(1f, modernTv ? u * 0.75f : a.dp(0.8f));
         int fillColor = reducedTrans ? 0xf61d212a : 0xec1b1f29;
         buttonTooltipBg =
-                new TooltipBubbleDrawable(
+                new KinoTooltipBubbleDrawable(
                         fillColor, 0x3dffffff, strokeW, cornerRadius, arrowH, arrowHalfW);
         TextView tip = a.text("", 12f, 0xfff5f7fb);
         tip.setTag("player-button-tooltip");
@@ -1534,104 +1516,6 @@ final class PlaybackControls {
         hideButtonTooltip(true);
     }
 
-    static final class TooltipBubbleDrawable extends Drawable {
-        final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final Path path = new Path();
-        final RectF arcBox = new RectF();
-        final float cornerRadius;
-        final float arrowHeight;
-        final float arrowHalfWidth;
-        final float strokeWidth;
-        float arrowCenterX = -1f;
-
-        TooltipBubbleDrawable(
-                int fillColor,
-                int strokeColor,
-                float strokeWidth,
-                float cornerRadius,
-                float arrowHeight,
-                float arrowHalfWidth) {
-            this.strokeWidth = strokeWidth;
-            this.cornerRadius = cornerRadius;
-            this.arrowHeight = arrowHeight;
-            this.arrowHalfWidth = arrowHalfWidth;
-            fillPaint.setStyle(Paint.Style.FILL);
-            fillPaint.setColor(fillColor);
-            strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setColor(strokeColor);
-            strokePaint.setStrokeWidth(strokeWidth);
-            strokePaint.setStrokeJoin(Paint.Join.ROUND);
-        }
-
-        void setArrowCenterX(float x) {
-            if (Math.abs(arrowCenterX - x) > 0.25f) {
-                arrowCenterX = x;
-                invalidateSelf();
-            }
-        }
-
-        @Override
-        public void draw(Canvas c) {
-            Rect b = getBounds();
-            if (b.width() <= 0 || b.height() <= 0) return;
-            float halfStroke = strokeWidth * 0.5f;
-            float l = b.left + halfStroke;
-            float t = b.top + halfStroke;
-            float r = b.right - halfStroke;
-            float pb = b.bottom - arrowHeight - halfStroke;
-            float tipY = b.bottom - halfStroke;
-            if (r <= l || pb <= t) return;
-            float rad = Math.min(cornerRadius, Math.min((r - l) * 0.5f, (pb - t) * 0.5f));
-            float minArrowX = l + rad + arrowHalfWidth;
-            float maxArrowX = r - rad - arrowHalfWidth;
-            float cx = arrowCenterX >= 0f ? arrowCenterX : (l + r) * 0.5f;
-
-            path.reset();
-            path.moveTo(l + rad, t);
-            path.lineTo(r - rad, t);
-            arcBox.set(r - 2f * rad, t, r, t + 2f * rad);
-            path.arcTo(arcBox, -90f, 90f, false);
-            path.lineTo(r, pb - rad);
-            arcBox.set(r - 2f * rad, pb - 2f * rad, r, pb);
-            path.arcTo(arcBox, 0f, 90f, false);
-            if (minArrowX <= maxArrowX && arrowHeight > 0f) {
-                float ax = Math.max(minArrowX, Math.min(maxArrowX, cx));
-                path.lineTo(ax + arrowHalfWidth, pb);
-                path.lineTo(ax, tipY);
-                path.lineTo(ax - arrowHalfWidth, pb);
-            }
-            path.lineTo(l + rad, pb);
-            arcBox.set(l, pb - 2f * rad, l + 2f * rad, pb);
-            path.arcTo(arcBox, 90f, 90f, false);
-            path.lineTo(l, t + rad);
-            arcBox.set(l, t, l + 2f * rad, t + 2f * rad);
-            path.arcTo(arcBox, 180f, 90f, false);
-            path.close();
-
-            c.drawPath(path, fillPaint);
-            if (strokeWidth > 0f) {
-                c.drawPath(path, strokePaint);
-            }
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            fillPaint.setAlpha(alpha);
-            strokePaint.setAlpha(alpha);
-        }
-
-        @Override
-        public void setColorFilter(android.graphics.ColorFilter colorFilter) {
-            fillPaint.setColorFilter(colorFilter);
-            strokePaint.setColorFilter(colorFilter);
-        }
-
-        @Override
-        public int getOpacity() {
-            return android.graphics.PixelFormat.TRANSLUCENT;
-        }
-    }
 
     private void setSeekPreviewEnabled(boolean enabled) {
         if (enabled) {

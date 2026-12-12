@@ -1,7 +1,10 @@
 package com.pilipala.marcomovie;
 
 import com.poixtig.kino.ui.KinoTvLeftKeyboardMetrics;
+import com.poixtig.kino.ui.KinoTvQrGlyphView;
 import com.poixtig.kino.ui.KinoTvSearchArtTheme;
+import com.poixtig.kino.ui.KinoTvSearchGlyphView;
+import com.poixtig.kino.ui.KinoTvSearchPosterArtView;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -858,7 +861,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
         pageContext = new TvSearchContext(a.config, a.privateMode, a.engineEpoch);
         // Solid opaque BG_PAGE avoids 1920x1080 full-screen GradientDrawable shader overdraw on
-        // Mali-450 during RecyclerView scroll frames and matches TvSearchPosterArtView corner
+        // Mali-450 during RecyclerView scroll frames and matches KinoTvSearchPosterArtView corner
         // masks.
         a.root.setBackgroundColor(BG_PAGE);
         if (!a.isTvDevice()) {
@@ -5204,8 +5207,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
                 View child = tvResultRecycler.getChildAt(i);
                 if (child instanceof ViewGroup && ((ViewGroup) child).getChildCount() > 0) {
                     View art = ((ViewGroup) child).getChildAt(0);
-                    if (art instanceof TvSearchPosterArtView) {
-                        ((TvSearchPosterArtView) art).clearPoster();
+                    if (art instanceof KinoTvSearchPosterArtView) {
+                        ((KinoTvSearchPosterArtView) art).clearPoster();
                     }
                 }
                 TvV17PosterCard.unbindCard(child);
@@ -6130,182 +6133,6 @@ public final class GlobalSearchScreen implements AutoCloseable {
     /**
      * Single leaf View replacing 5 nested poster/badge/clip/focus-ring Views per TV search card.
      */
-    private static final class TvSearchPosterArtView extends View {
-        KinoTvSearchArtTheme t;
-        final Paint posterPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-        final Rect srcRect = new Rect();
-        final RectF dstRect = new RectF();
-        final RectF dstTl = new RectF();
-        final RectF dstTr = new RectF();
-        final RectF dstBl = new RectF();
-        final RectF dstBr = new RectF();
-        final RectF rimRect = new RectF();
-        final RectF badgeRect = new RectF();
-        Bitmap posterBitmap;
-        boolean hasSrcRect;
-        float focusProgress;
-        String badgeText = "";
-
-        TvSearchPosterArtView(MainActivity a, KinoTvSearchArtTheme theme) {
-            super(a);
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
-                setOutlineProvider(null);
-            }
-            applyThemeBounds(theme);
-        }
-
-        private void applyThemeBounds(KinoTvSearchArtTheme theme) {
-            this.t = theme;
-            dstRect.set(0f, 0f, t.artW, t.artH);
-            float hs = t.strokePx * 0.5f;
-            rimRect.set(hs, hs, t.artW - hs, t.artH - hs);
-            float cs = t.cornerSizePx;
-            dstTl.set(0f, 0f, cs, cs);
-            dstTr.set(t.artW - cs, 0f, t.artW, cs);
-            dstBl.set(0f, t.artH - cs, cs, t.artH);
-            dstBr.set(t.artW - cs, t.artH - cs, t.artW, t.artH);
-            if (!badgeText.isEmpty()) {
-                float tw = t.badgeTextPaint.measureText(badgeText);
-                float bw = tw + t.badgePadH * 2f;
-                badgeRect.set(
-                        t.artW - t.badgeMargin - bw,
-                        t.badgeMargin,
-                        t.artW - t.badgeMargin,
-                        t.badgeMargin + t.badgeBoxH);
-            }
-            if (posterBitmap != null && !posterBitmap.isRecycled()) {
-                recomputeSrcRect(posterBitmap);
-            }
-        }
-
-        void updateTheme(KinoTvSearchArtTheme theme) {
-            if (theme == null || theme == this.t) return;
-            applyThemeBounds(theme);
-            requestLayout();
-            invalidate();
-        }
-
-        private void recomputeSrcRect(Bitmap bmp) {
-            int bw = bmp.getWidth();
-            int bh = bmp.getHeight();
-            if (bw <= 0 || bh <= 0) {
-                hasSrcRect = false;
-                return;
-            }
-            float targetRatio = (float) t.artW / (float) Math.max(1, t.artH);
-            float bmpRatio = (float) bw / (float) bh;
-            if (bmpRatio > targetRatio) {
-                int cropW = Math.max(1, Math.min(bw, Math.round(bh * targetRatio)));
-                int left = (bw - cropW) / 2;
-                srcRect.set(left, 0, left + cropW, bh);
-            } else {
-                int cropH =
-                        Math.max(1, Math.min(bh, Math.round(bw / Math.max(0.01f, targetRatio))));
-                int top = (bh - cropH) / 2;
-                srcRect.set(0, top, bw, top + cropH);
-            }
-            hasSrcRect = true;
-        }
-
-        void clearPoster() {
-            posterBitmap = null;
-            hasSrcRect = false;
-            badgeText = "";
-            focusProgress = 0f;
-        }
-
-        void setBadgeText(String text) {
-            String next = text == null ? "" : text;
-            if (next.equals(badgeText)) return;
-            badgeText = next;
-            if (!badgeText.isEmpty()) {
-                float tw = t.badgeTextPaint.measureText(badgeText);
-                float bw = tw + t.badgePadH * 2f;
-                badgeRect.set(
-                        t.artW - t.badgeMargin - bw,
-                        t.badgeMargin,
-                        t.artW - t.badgeMargin,
-                        t.badgeMargin + t.badgeBoxH);
-            }
-            invalidate();
-        }
-
-        void setFocusProgress(float p) {
-            float clamped = Math.max(0f, Math.min(1f, p));
-            if (Math.abs(clamped - this.focusProgress) < 0.002f) return;
-            this.focusProgress = clamped;
-            invalidate();
-        }
-
-        void setArtFocused(boolean focused) {
-            setFocusProgress(focused ? 1f : 0f);
-        }
-
-        void setPosterBitmap(Bitmap bmp) {
-            if (this.posterBitmap == bmp) return;
-            if (bmp == null || bmp.isRecycled() || bmp.getWidth() <= 0 || bmp.getHeight() <= 0) {
-                this.posterBitmap = null;
-                this.hasSrcRect = false;
-                invalidate();
-                return;
-            }
-            this.posterBitmap = bmp;
-            int bw = bmp.getWidth();
-            int bh = bmp.getHeight();
-            float targetRatio = (float) t.artW / (float) Math.max(1, t.artH);
-            float bmpRatio = (float) bw / (float) bh;
-            if (bmpRatio > targetRatio) {
-                int cropW = Math.max(1, Math.min(bw, Math.round(bh * targetRatio)));
-                int left = (bw - cropW) / 2;
-                srcRect.set(left, 0, left + cropW, bh);
-            } else {
-                int cropH =
-                        Math.max(1, Math.min(bh, Math.round(bw / Math.max(0.01f, targetRatio))));
-                int top = (bh - cropH) / 2;
-                srcRect.set(0, top, bw, top + cropH);
-            }
-            this.hasSrcRect = true;
-            invalidate();
-        }
-
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            setMeasuredDimension(t.artW, t.artH);
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            if (posterBitmap != null && !posterBitmap.isRecycled() && hasSrcRect) {
-                canvas.drawBitmap(posterBitmap, srcRect, dstRect, posterPaint);
-            } else {
-                canvas.drawRect(dstRect, t.placeholderPaint);
-            }
-            if (!badgeText.isEmpty()) {
-                canvas.drawRect(badgeRect, t.badgeBgPaint);
-                canvas.drawText(
-                        badgeText,
-                        badgeRect.left + t.badgePadH,
-                        badgeRect.top + t.badgePadV + t.badgeBaseline,
-                        t.badgeTextPaint);
-            }
-            Bitmap corners = t.normalCornerAtlas;
-            if (corners != null && !corners.isRecycled()) {
-                canvas.drawBitmap(corners, t.cornerSrcTl, dstTl, null);
-                canvas.drawBitmap(corners, t.cornerSrcTr, dstTr, null);
-                canvas.drawBitmap(corners, t.cornerSrcBl, dstBl, null);
-                canvas.drawBitmap(corners, t.cornerSrcBr, dstBr, null);
-            }
-            float rimRadius = Math.max(1f, t.artCornerRadiusPx - t.strokePx * 0.5f);
-            if (focusProgress < 0.995f) {
-                t.idleRimPaint.setAlpha(Math.round(0x1c * (1f - focusProgress * 0.7f)));
-                canvas.drawRoundRect(rimRect, rimRadius, rimRadius, t.idleRimPaint);
-            }
-            if (focusProgress > 0.005f) {
-                t.focusRimPaint.setAlpha(Math.round(246f * focusProgress));
-                canvas.drawRoundRect(rimRect, rimRadius, rimRadius, t.focusRimPaint);
-            }
-        }
-    }
 
     /** Lightweight DiffUtil-backed RecyclerView adapter for TV 2:3 Apple TV poster wall. */
     private final class TvSearchPosterAdapter
@@ -6447,7 +6274,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
                 UiCompat.setDefaultFocusHighlightEnabled(card, false);
 
                 KinoTvSearchArtTheme thumbTheme = ensureNetdiskThumbTheme();
-                TvSearchPosterArtView posterArt = new TvSearchPosterArtView(a, thumbTheme);
+                KinoTvSearchPosterArtView posterArt = new KinoTvSearchPosterArtView(a, thumbTheme);
                 LinearLayout.LayoutParams posterLp =
                         new LinearLayout.LayoutParams(thumbTheme.artW, thumbTheme.artH);
                 card.addView(posterArt, posterLp);
@@ -6503,7 +6330,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             UiCompat.setDefaultFocusHighlightEnabled(card, false);
 
             final KinoTvSearchArtTheme artTheme = ensureArtTheme();
-            TvSearchPosterArtView posterArt = new TvSearchPosterArtView(a, artTheme);
+            KinoTvSearchPosterArtView posterArt = new KinoTvSearchPosterArtView(a, artTheme);
             if (android.os.Build.VERSION.SDK_INT >= 21) {
                 posterArt.setOutlineProvider(
                         new android.view.ViewOutlineProvider() {
@@ -6733,7 +6560,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
         final class CardHolder extends RecyclerView.ViewHolder {
             final GradientDrawable wideBg;
-            final TvSearchPosterArtView posterArt;
+            final KinoTvSearchPosterArtView posterArt;
             final TextView title;
             final TextView specs;
             final TextView meta;
@@ -6747,7 +6574,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             CardHolder(
                     View itemView,
                     GradientDrawable wideBg,
-                    TvSearchPosterArtView posterArt,
+                    KinoTvSearchPosterArtView posterArt,
                     TextView title,
                     TextView specs,
                     TextView meta,
@@ -7417,30 +7244,11 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
     private View buildTvSearchGlyph() {
         View glyph =
-                new View(a) {
-                    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-                    @Override
-                    protected void onDraw(Canvas canvas) {
-                        super.onDraw(canvas);
-                        int w = getWidth();
-                        int h = getHeight();
-                        if (w <= 0 || h <= 0) return;
-                        float s = Math.min(w, h) * 0.62f;
-                        float cx = w * 0.48f;
-                        float cy = h * 0.45f;
-                        float r = s * 0.36f;
-                        p.setStyle(Paint.Style.STROKE);
-                        p.setStrokeWidth(Math.max(1.8f, s * 0.12f));
-                        p.setStrokeCap(Paint.Cap.ROUND);
-                        p.setColor(
+                new KinoTvSearchGlyphView(
+                        a,
+                        () ->
                                 FocusMotion.lerpColor(
                                         TEXT_MUTED, TEXT_PRIMARY, tvSearchGlyphFocusProgress));
-                        canvas.drawCircle(cx, cy, r, p);
-                        float d = r * 0.72f;
-                        canvas.drawLine(cx + d, cy + d, cx + r * 1.42f, cy + r * 1.42f, p);
-                    }
-                };
         glyph.setFocusable(false);
         glyph.setClickable(false);
         return glyph;
@@ -7449,61 +7257,11 @@ public final class GlobalSearchScreen implements AutoCloseable {
     private View buildTvQrIconButton() {
         final float[] qrFocusProgress = {0f};
         final View iconBtn =
-                new View(a) {
-                    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                    private final RectF box = new RectF();
-
-                    @Override
-                    protected void onDraw(Canvas canvas) {
-                        super.onDraw(canvas);
-                        int w = getWidth();
-                        int h = getHeight();
-                        if (w <= 0 || h <= 0) return;
-                        int tint =
+                new KinoTvQrGlyphView(
+                        a,
+                        () ->
                                 FocusMotion.lerpColor(
-                                        0xffe6edf7, TEXT_ON_LIGHT, qrFocusProgress[0]);
-                        float s = Math.min(w, h) * 0.56f;
-                        float ox = (w - s) * 0.5f;
-                        float oy = (h - s) * 0.5f;
-                        float unit = s / 7f;
-                        float sw = Math.max(1.5f, unit * 0.62f);
-                        float cr = unit * 0.35f;
-
-                        strokePaint.setStyle(Paint.Style.STROKE);
-                        strokePaint.setStrokeWidth(sw);
-                        strokePaint.setColor(tint);
-                        fillPaint.setStyle(Paint.Style.FILL);
-                        fillPaint.setColor(tint);
-
-                        drawFinder(canvas, ox, oy, unit * 3f, cr);
-                        drawFinder(canvas, ox + unit * 4f, oy, unit * 3f, cr);
-                        drawFinder(canvas, ox, oy + unit * 4f, unit * 3f, cr);
-
-                        drawDot(canvas, ox + unit * 4.0f, oy + unit * 4.0f, unit * 1.1f);
-                        drawDot(canvas, ox + unit * 5.9f, oy + unit * 4.0f, unit * 1.1f);
-                        drawDot(canvas, ox + unit * 4.95f, oy + unit * 4.95f, unit * 1.1f);
-                        drawDot(canvas, ox + unit * 4.0f, oy + unit * 5.9f, unit * 1.1f);
-                        drawDot(canvas, ox + unit * 5.9f, oy + unit * 5.9f, unit * 1.1f);
-                    }
-
-                    private void drawFinder(
-                            Canvas canvas, float x, float y, float size, float radius) {
-                        float inset = strokePaint.getStrokeWidth() * 0.5f;
-                        box.set(x + inset, y + inset, x + size - inset, y + size - inset);
-                        canvas.drawRoundRect(box, radius, radius, strokePaint);
-                        float pip = size * 0.34f;
-                        float px = x + (size - pip) * 0.5f;
-                        float py = y + (size - pip) * 0.5f;
-                        box.set(px, py, px + pip, py + pip);
-                        canvas.drawRoundRect(box, radius * 0.5f, radius * 0.5f, fillPaint);
-                    }
-
-                    private void drawDot(Canvas canvas, float x, float y, float size) {
-                        box.set(x, y, x + size, y + size);
-                        canvas.drawRoundRect(box, size * 0.25f, size * 0.25f, fillPaint);
-                    }
-                };
+                                        0xffe6edf7, TEXT_ON_LIGHT, qrFocusProgress[0]));
         iconBtn.setTag("search-qr-button");
         iconBtn.setContentDescription("手机扫码输入");
         iconBtn.setFocusable(true);

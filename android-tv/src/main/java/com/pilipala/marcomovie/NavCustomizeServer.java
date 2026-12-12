@@ -49,7 +49,7 @@ final class NavCustomizeServer implements Closeable {
     private final String token;
     private final long expiresAtNanos;
     private final Listener listener;
-    private final ExecutorService workers;
+    private final com.poixtig.kino.core.KinoLanServerRuntime.Session workers;
     private volatile boolean closed;
 
     NavCustomizeServer(String lanHost, Listener listener) throws IOException {
@@ -64,17 +64,7 @@ final class NavCustomizeServer implements Closeable {
         this.socket = new ServerSocket(0, 8, InetAddress.getByName("0.0.0.0"));
         this.port = this.socket.getLocalPort();
         this.workers =
-                new ThreadPoolExecutor(
-                        0,
-                        3,
-                        10L,
-                        TimeUnit.SECONDS,
-                        new SynchronousQueue<Runnable>(),
-                        r -> {
-                            Thread t = new Thread(r, "nav-customize-http");
-                            t.setDaemon(true);
-                            return t;
-                        });
+                com.poixtig.kino.core.KinoLanServerRuntime.openSession("nav-customize-http", 3, 0);
         Thread accept =
                 new Thread(
                         () -> {
@@ -391,6 +381,6 @@ final class NavCustomizeServer implements Closeable {
             socket.close();
         } catch (IOException ignored) {
         }
-        workers.shutdownNow();
+        workers.close();
     }
 }

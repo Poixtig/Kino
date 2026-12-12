@@ -66,7 +66,7 @@ final class TvRemoteConfigServer implements Closeable {
     private final String token;
     private volatile long expiresAtNanos;
     private final AdminDelegate delegate;
-    private final ExecutorService workers;
+    private final com.poixtig.kino.core.KinoLanServerRuntime.Session workers;
     private volatile boolean closed;
 
     TvRemoteConfigServer(String lanHost, AdminDelegate delegate) throws IOException {
@@ -81,17 +81,7 @@ final class TvRemoteConfigServer implements Closeable {
         this.socket = new ServerSocket(0, 16, InetAddress.getByName("0.0.0.0"));
         this.port = this.socket.getLocalPort();
         this.workers =
-                new ThreadPoolExecutor(
-                        0,
-                        6,
-                        15L,
-                        TimeUnit.SECONDS,
-                        new SynchronousQueue<Runnable>(),
-                        r -> {
-                            Thread t = new Thread(r, "tv-remote-admin-http");
-                            t.setDaemon(true);
-                            return t;
-                        });
+                com.poixtig.kino.core.KinoLanServerRuntime.openSession("tv-remote-admin-http", 6, 0);
         Thread accept =
                 new Thread(
                         () -> {
@@ -770,6 +760,6 @@ final class TvRemoteConfigServer implements Closeable {
             socket.close();
         } catch (IOException ignored) {
         }
-        workers.shutdownNow();
+        workers.close();
     }
 }

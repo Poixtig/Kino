@@ -61,18 +61,8 @@ final class ConfigTransferServer implements Closeable {
     volatile BindHandler bindHandler;
     volatile boolean closed;
     final AtomicBoolean importing = new AtomicBoolean(), applied = new AtomicBoolean();
-    final ThreadPoolExecutor requests =
-            new ThreadPoolExecutor(
-                    0,
-                    2,
-                    10,
-                    TimeUnit.SECONDS,
-                    new SynchronousQueue<>(),
-                    r -> {
-                        Thread t = new Thread(r, "movie-config-request");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    final com.poixtig.kino.core.KinoLanServerRuntime.Session requests =
+            com.poixtig.kino.core.KinoLanServerRuntime.openSession("movie-config-request", 2, 0);
 
     private static BatchImporter wrapImporter(final Importer handler) {
         if (handler == null) return null;
@@ -616,6 +606,6 @@ final class ConfigTransferServer implements Closeable {
             socket.close();
         } catch (IOException ignored) {
         }
-        requests.shutdownNow();
+        requests.close();
     }
 }

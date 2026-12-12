@@ -65,7 +65,7 @@ final class TvLanConfigBridge {
     private static volatile int boundPort = 0;
     private static volatile long armedUntilNano = 0L;
     private static volatile Thread acceptThread;
-    private static ThreadPoolExecutor requestPool;
+    private static com.poixtig.kino.core.KinoLanServerRuntime.Session requestPool;
 
     private TvLanConfigBridge() {}
 
@@ -146,27 +146,15 @@ final class TvLanConfigBridge {
         activeSources = null;
         closeSocketOnly();
         if (requestPool != null) {
-            requestPool.shutdownNow();
+            requestPool.close();
             requestPool = null;
         }
     }
 
     private static synchronized void ensurePool() {
-        if (requestPool != null && !requestPool.isShutdown()) return;
-        ThreadPoolExecutor pool =
-                new ThreadPoolExecutor(
-                        2,
-                        8,
-                        20,
-                        TimeUnit.SECONDS,
-                        new LinkedBlockingQueue<Runnable>(32),
-                        r -> {
-                            Thread t = new Thread(r, "tv-lan-config");
-                            t.setDaemon(true);
-                            return t;
-                        });
-        pool.allowCoreThreadTimeOut(true);
-        requestPool = pool;
+        if (requestPool != null && !requestPool.isClosed()) return;
+        requestPool =
+                com.poixtig.kino.core.KinoLanServerRuntime.openSession("tv-lan-config", 6, 32);
     }
 
     private static void closeSocketOnly() {
@@ -189,8 +177,9 @@ final class TvLanConfigBridge {
                             while (serverSocket == srv && !srv.isClosed()) {
                                 try {
                                     final Socket client = srv.accept();
-                                    ThreadPoolExecutor pool = requestPool;
-                                    if (pool == null || pool.isShutdown()) {
+                                    com.poixtig.kino.core.KinoLanServerRuntime.Session pool =
+                                            requestPool;
+                                    if (pool == null || pool.isClosed()) {
                                         closeQuietly(client);
                                         continue;
                                     }

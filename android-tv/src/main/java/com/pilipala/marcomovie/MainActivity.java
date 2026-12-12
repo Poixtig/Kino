@@ -1195,19 +1195,13 @@ public final class MainActivity extends Activity {
                         : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);
         configStore = new ConfigStore(getFilesDir());
         multiSourceStore = new TvMultiSourceStore(getFilesDir());
-        if (isTvDevice()) {
-            getWindow().getDecorView().setSystemUiVisibility(5894);
-        } else {
-            applyMobileSystemBars(false);
-        }
+        getWindow().getDecorView().setSystemUiVisibility(5894);
         prefs = getSharedPreferences(privateMode ? "movie-private" : Prefs.FILE, MODE_PRIVATE);
         CrashReportStore.noteExitState(this, CrashReportStore.ExitPhase.STARTUP, -1, -1);
         // Keep the watch guard tiny and ordered with onPause/onDestroy cleanup. The actual
         // restore, recursive cache cleanup, reads and subscription parsing run on a worker.
         final int priorBootCrashes = recordStartupBootGuard(getCacheDir());
         reduced = prefs.getBoolean(Prefs.REDUCED, false);
-        // Phone / tablet only: restore the offline download queue (never started on TV).
-        if (!isTvDevice()) DownloadManager.get(this);
         if (isTvDevice()) {
             // Defer heavy cold-start pinyin/YAML parsing past initial TV navigation and any open
             // modal picker so worker & GC never starve the UI/RenderThread during cold opens.

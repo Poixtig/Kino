@@ -3010,17 +3010,6 @@ final class SourceController {
         saveConfig(a, merged, a.configOrigin, false);
     }
 
-    static void applyLocalPackage(MainActivity a, LocalSourcePackage pkg) throws Exception {
-        if (pkg.liveChannels > 0) {
-            upsertCustomLiveSource(a, "本地包直播 (" + pkg.liveChannels + "台)", pkg.origin);
-            a.toast("本地播放列表导入成功（共 " + pkg.liveChannels + " 个频道）");
-            a.refresh();
-        } else {
-            saveConfig(a, pkg.config, pkg.origin);
-            a.toast("本地包导入成功（共 " + pkg.config.sites.size() + " 个片源）");
-        }
-    }
-
     static final class SavedState {
         final Cms.Config config;
         final String configOrigin;

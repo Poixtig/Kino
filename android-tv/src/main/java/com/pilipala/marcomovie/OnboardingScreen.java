@@ -508,20 +508,6 @@ public final class OnboardingScreen extends FrameLayout {
         renderAct(null);
     }
 
-    /** Optional Wave 2 hook to mount AuroraSurfaceView on non-TV devices. */
-    public void setBackgroundLayer(View layer) {
-        if (tvMode || layer == null) {
-            return;
-        }
-        backgroundSlot.removeAllViews();
-        backgroundSlot.addView(
-                layer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-    }
-
-    public Controller getController() {
-        return controller;
-    }
-
     public static boolean shouldShow(Context context) {
         return Controller.shouldShowOnLaunch(new SharedPrefsStore(context));
     }

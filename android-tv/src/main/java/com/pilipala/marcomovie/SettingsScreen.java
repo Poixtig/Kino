@@ -64,10 +64,6 @@ final class SettingsScreen {
         return tvDecelCache;
     }
 
-    static String resolveTvCategoryId(String idOrLegacyTitle) {
-        return TvSettingsRegistry.resolveCategoryId(idOrLegacyTitle);
-    }
-
     static int resolveTvCategoryIndex(String idOrLegacyTitle) {
         return TvSettingsRegistry.resolveCategoryIndex(idOrLegacyTitle);
     }
@@ -91,10 +87,6 @@ final class SettingsScreen {
 
     private final java.util.List<Runnable> tvCategoryRefreshers = new java.util.ArrayList<>();
     private final android.util.SparseArray<View> tvCategoryViews = new android.util.SparseArray<>();
-
-    static int computeLeftRailViewportHeightPx(int columnsHeightPx, int footerHeightPx, int gapPx) {
-        return Math.max(0, columnsHeightPx - Math.max(0, footerHeightPx) - Math.max(0, gapPx));
-    }
 
     void tvPage(String title, String note) {
         tvActiveCategoryButton = null;
@@ -639,10 +631,6 @@ final class SettingsScreen {
         if (catIndex == tvSelectedCategory) tvActiveCategoryButton = row;
     }
 
-    void updatesCategory() {
-        openTvCategoryById(TvSettingsRegistry.CAT_UPDATES_DIAG, null, false);
-    }
-
     private void tvUpdatesDiagRows() {
         final UpdateManager updates = UpdateManager.get(a);
         String installed = UpdateManager.installedVersion(a);
@@ -855,15 +843,6 @@ final class SettingsScreen {
         link("播放与字幕", "", "settings-playback", () -> open(this::playback));
         link("搜索与数据", "", "settings-data", () -> open(this::data));
         link("软件更新", "", "settings-updates", () -> open(() -> new UpdateScreen(a).show()));
-    }
-
-    /** Direct entry to a TV settings category/row (Back returns to actual caller). */
-    void showCategory(String categoryIdOrLegacy, String targetRowTag) {
-        if (!a.isTvDevice()) {
-            show();
-            return;
-        }
-        openTvCategoryById(categoryIdOrLegacy, targetRowTag, true);
     }
 
     void openTvCategoryById(String categoryIdOrLegacy, String targetRowTag, boolean directEntry) {

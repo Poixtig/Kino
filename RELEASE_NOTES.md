@@ -1,3 +1,9 @@
+## v0.0.42 (2026-12-13)
+
+### 深度精简重构与构建修复
+- **修复 `v0.0.41` 残留调用并彻底清理死代码**：移除 `MainActivity` 中最后一处已删方法 `applyMobileSystemBars` 的调用及不可达的手机端离线下载队列初始化。
+- **第二轮深度精简**：精简 `HomeScreen` 中 122 行不可达的手机端历史卡片构建逻辑，并移除 `PlaybackControls`、`SourceController`、`GlobalSearchScreen`、`OnboardingScreen`、`SettingsScreen` 中 14 个零引用死方法（两轮累计精简超 1,590 行冗余代码）。
+
 ## v0.0.41 (2026-12-12)
 
 ### 代码重构与精简优化

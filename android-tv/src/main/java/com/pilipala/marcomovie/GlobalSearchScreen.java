@@ -3567,10 +3567,6 @@ public final class GlobalSearchScreen implements AutoCloseable {
         KinoSearchResultsController.selectFilter(this, key);
     }
 
-    void focusSelectedResults() {
-        KinoSearchResultsController.focusSelectedResultsInternal(this);
-    }
-
     boolean focusSelectedResultsInternal() {
         return KinoSearchResultsController.focusSelectedResultsInternal(this);
     }

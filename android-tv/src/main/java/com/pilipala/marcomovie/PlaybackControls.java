@@ -192,10 +192,6 @@ public final class PlaybackControls {
         return a.playerChrome != null ? a.playerChrome.firstPlayGestureHintSlot : null;
     }
 
-    void setDanmuMountHook(Runnable hook) {
-        danmuMountHook = hook;
-    }
-
     void updateSafeTop(int safeTopPx) {
         if (sleepWarningPill != null) {
             sleepWarningPill.updateSafeTop(safeTopPx);
@@ -343,13 +339,6 @@ public final class PlaybackControls {
                 playbackLayer.addView(subtitleView, subtitleIndex);
             }
         }
-    }
-
-    void onScreenLockRequested() {
-        if (skipCountdownPill != null) {
-            skipCountdownPill.dismissSilently();
-        }
-        hideFirstPlayGestureHint();
     }
 
     boolean subtitlePrefAppliedForEpisode = false;
@@ -2127,33 +2116,9 @@ public final class PlaybackControls {
         visible(a.controlsVisible);
     }
 
-    String subtitleSizeLabel() {
-        int size = Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, 45));
-        for (int i = 0; i < SUBTITLE_SIZES.length; i++) {
-            if (SUBTITLE_SIZES[i] == size) return SUBTITLE_SIZE_LABELS[i];
-        }
-        return size + "";
-    }
-
-    String subtitleBottomLabel() {
-        int bottomDp = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, 24));
-        for (int i = 0; i < SUBTITLE_BOTTOMS.length; i++) {
-            if (SUBTITLE_BOTTOMS[i] == bottomDp) return SUBTITLE_BOTTOM_LABELS[i];
-        }
-        return bottomDp + "dp";
-    }
-
     String subtitleStyleLabel() {
         int style = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0));
         return SubtitleOverlayView.STYLE_LABELS[style];
-    }
-
-    void subtitleSizeDialog() {
-        showSubtitleAdjuster(a, subtitle, this::applySubtitleStyle);
-    }
-
-    void subtitleBottomDialog() {
-        showSubtitleAdjuster(a, subtitle, this::applySubtitleStyle);
     }
 
     static void showSubtitleStyleDrawer(

@@ -1,9 +1,9 @@
 package com.pilipala.marcomovie;
 
-import com.poixtig.kino.ui.KinoKinoHeroAmbientPlaceholderView;
-import com.poixtig.kino.ui.KinoKinoHeroBackdropStageView;
-import com.poixtig.kino.ui.KinoKinoHeroCoverImageView;
-import com.poixtig.kino.ui.KinoKinoHeroFeatherScrimView;
+import com.poixtig.kino.ui.KinoHeroAmbientPlaceholderView;
+import com.poixtig.kino.ui.KinoHeroBackdropStageView;
+import com.poixtig.kino.ui.KinoHeroCoverImageView;
+import com.poixtig.kino.ui.KinoHeroFeatherScrimView;
 import com.poixtig.kino.ui.KinoSourceChevronDrawable;
 
 import android.graphics.Color;
@@ -2494,7 +2494,7 @@ final class HomeScreen {
         KinoHeroAmbientPlaceholderView placeholder = new KinoHeroAmbientPlaceholderView(a);
         stage.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
 
-        KinoHeroCoverImageView cover = new KinoKinoHeroCoverImageView(a, a.reduced, HERO_CROSSFADE_DURATION_MS, MotionTokens.createDecelerateInterpolator());
+        KinoHeroCoverImageView cover = new KinoHeroCoverImageView(a, a.reduced, HERO_CROSSFADE_DURATION_MS, MotionTokens.createDecelerateInterpolator());
         cover.setTag("home-hero-cover");
         cover.setBitmapListener(bm -> fadeOutHeroPlaceholder());
         stage.addView(cover, new FrameLayout.LayoutParams(-1, -1));
@@ -2908,7 +2908,7 @@ final class HomeScreen {
             KinoHeroAmbientPlaceholderView placeholder = new KinoHeroAmbientPlaceholderView(a);
             artLayer.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
 
-            KinoHeroCoverImageView cover = new KinoKinoHeroCoverImageView(a, a.reduced, HERO_CROSSFADE_DURATION_MS, MotionTokens.createDecelerateInterpolator());
+            KinoHeroCoverImageView cover = new KinoHeroCoverImageView(a, a.reduced, HERO_CROSSFADE_DURATION_MS, MotionTokens.createDecelerateInterpolator());
             cover.setTag("home-hero-cover");
             cover.setBitmapListener(bm -> fadeOutHeroPlaceholder());
             artLayer.addView(cover, new FrameLayout.LayoutParams(-1, -1));

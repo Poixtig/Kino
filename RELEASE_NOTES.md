@@ -1,3 +1,7 @@
+## v0.0.60 (versionCode 69)
+- Replaced blocking `SharedPreferences.commit()` disk flushes on UI and page-load paths with non-blocking `.apply()` in `HomeScreen`, `MainActivity` (plugin main-thread recovery guard), `SourceSiteManager`, and `KinoMainNavigationController`, while preserving synchronous `.commit()` in fatal crash-exit, backup-restore, and keystore/transactional writers.
+- Converged remaining one-shot `new Thread()` spawns in `AlistAccounts` (connection verification) and `SystemPlayer` (external SRT subtitle download) onto `KinoExecutors.executeIo`.
+
 ## v0.0.59 (versionCode 68)
 - Deleted 11 orphaned dead Java source files (`androidx/media3/decoder/av1/*`, `androidx/media3/decoder/vp9/*`, and `CatPawSettings.java`) left over after dropping unused native runtimes.
 - Removed dead pre-API-16 `Handler`/`Api16Clock` fallback wrapper in `MotionLoop`, folded 7 redundant pre-API-23 `SDK_INT` guards in `PlayerChrome` and `MoviePlayer`, and removed 2 unused imports in `Spider`.

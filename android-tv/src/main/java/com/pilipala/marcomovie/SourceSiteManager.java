@@ -1191,7 +1191,7 @@ final class SourceSiteManager {
                 .edit()
                 .putString(Prefs.SELECTED_SITE, siteKey)
                 .putString(Prefs.LOADING_SITE, siteKey)
-                .commit();
+                .apply();
     }
 
     static final com.poixtig.kino.core.KinoLanServerRuntime.Session SITE_PERSIST_EXECUTOR =

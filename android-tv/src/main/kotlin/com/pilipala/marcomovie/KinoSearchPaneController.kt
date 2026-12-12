@@ -301,7 +301,7 @@ object KinoSearchPaneController {
     @JvmStatic
     fun focusRightPaneForSearch(s: GlobalSearchScreen) {
         if (!s.current()) return
-        if (s.focusSelectedResults()) return
+        if (KinoSearchResultsController.focusSelectedResultsInternal(s)) return
         val recent = s.tvRecentContainer
         if (s.submitted.isEmpty() && recent != null && recent.visibility == View.VISIBLE) {
             val preferred = findFirstDiscoverCard(recent) ?: findFirstFocusable(recent)
@@ -441,7 +441,7 @@ object KinoSearchPaneController {
         s.suppressGlobalCollapseSync = true
         try {
             if (s.submitted.isNotEmpty()) {
-                if (s.focusSelectedResults()) moved = true
+                if (KinoSearchResultsController.focusSelectedResultsInternal(s)) moved = true
                 if (!moved) {
                     val tab = s.filterButtons[s.activeFilter] ?: s.filterButtons[""]
                     if (tab != null && tab.isShown && tab.requestFocus()) moved = true

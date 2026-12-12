@@ -67,13 +67,6 @@ public final class SearchCoordinator implements AutoCloseable {
                         t.setDaemon(true);
                         return t;
                     });
-    private static final ScheduledExecutorService TIMER =
-            Executors.newSingleThreadScheduledExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "movie-search-deadline");
-                        t.setDaemon(true);
-                        return t;
-                    });
     private final List<Job> jobs = new ArrayList<>();
     private final long requestMs, sessionMs;
     private final Runner runner;
@@ -82,8 +75,8 @@ public final class SearchCoordinator implements AutoCloseable {
     private final int maxConcurrency;
     private volatile boolean closed;
     private volatile boolean oomAborted;
-    private ScheduledFuture<?> deadline;
-    private ScheduledFuture<?> exhaustionGraceFuture;
+    private com.poixtig.kino.core.KinoSearchAggregator.DeadlineHandle deadline;
+    private com.poixtig.kino.core.KinoSearchAggregator.DeadlineHandle exhaustionGraceFuture;
     private int nextHttpJob, nextPluginJob, inFlightHttp, inFlightPlugin;
 
     public SearchCoordinator(Runner runner, Listener listener) {
@@ -179,18 +172,15 @@ public final class SearchCoordinator implements AutoCloseable {
             syncPoolCapacity();
         }
         if (!ACTIVE_COORDINATORS.isEmpty()) {
-            try {
-                TIMER.execute(
-                        () -> {
-                            for (SearchCoordinator coord : ACTIVE_COORDINATORS) {
-                                try {
-                                    coord.pump();
-                                } catch (Throwable ignored) {
-                                }
+            com.poixtig.kino.core.KinoSearchAggregator.dispatchControl(
+                    () -> {
+                        for (SearchCoordinator coord : ACTIVE_COORDINATORS) {
+                            try {
+                                coord.pump();
+                            } catch (Throwable ignored) {
                             }
-                        });
-            } catch (RejectedExecutionException ignored) {
-            }
+                        }
+                    });
         }
     }
 
@@ -240,23 +230,22 @@ public final class SearchCoordinator implements AutoCloseable {
         for (Cms.Site site : sites) jobs.add(new Job(site, query));
         ACTIVE_COORDINATORS.add(this);
         deadline =
-                TIMER.schedule(
+                com.poixtig.kino.core.KinoSearchAggregator.scheduleDeadline(
+                        sessionMs,
                         () -> {
                             for (Job job : jobs)
                                 job.finish(
                                         Collections.emptyList(),
                                         job.started ? Outcome.TIMEOUT : Outcome.BUSY);
                             unregisterCoordinator();
-                        },
-                        sessionMs,
-                        TimeUnit.MILLISECONDS);
+                        });
         pump();
     }
 
     private synchronized void unregisterCoordinator() {
         ACTIVE_COORDINATORS.remove(this);
         if (exhaustionGraceFuture != null) {
-            exhaustionGraceFuture.cancel(false);
+            exhaustionGraceFuture.cancel();
             exhaustionGraceFuture = null;
         }
     }
@@ -273,36 +262,32 @@ public final class SearchCoordinator implements AutoCloseable {
         if (closed || oomAborted || inFlightPlugin > 0 || !hasPendingPluginJob()) return;
         if (exhaustionGraceFuture != null && !exhaustionGraceFuture.isDone()) return;
         long graceMs = computeExhaustionGraceMs(requestMs, sessionMs);
-        try {
-            exhaustionGraceFuture =
-                    TIMER.schedule(
-                            () -> {
-                                List<Job> toBusy = null;
-                                synchronized (SearchCoordinator.this) {
-                                    exhaustionGraceFuture = null;
-                                    if (closed || oomAborted) return;
-                                    if (inFlightPlugin == 0 && isPluginPoolExhausted()) {
-                                        toBusy = new ArrayList<>();
-                                        while (nextPluginJob < jobs.size()) {
-                                            Job j = jobs.get(nextPluginJob++);
-                                            if (!usesHttpPool(j.site) && !j.done.get()) {
-                                                toBusy.add(j);
-                                            }
+        exhaustionGraceFuture =
+                com.poixtig.kino.core.KinoSearchAggregator.scheduleDeadline(
+                        graceMs,
+                        () -> {
+                            List<Job> toBusy = null;
+                            synchronized (SearchCoordinator.this) {
+                                exhaustionGraceFuture = null;
+                                if (closed || oomAborted) return;
+                                if (inFlightPlugin == 0 && isPluginPoolExhausted()) {
+                                    toBusy = new ArrayList<>();
+                                    while (nextPluginJob < jobs.size()) {
+                                        Job j = jobs.get(nextPluginJob++);
+                                        if (!usesHttpPool(j.site) && !j.done.get()) {
+                                            toBusy.add(j);
                                         }
                                     }
                                 }
-                                if (toBusy != null) {
-                                    for (Job j : toBusy) {
-                                        j.finish(Collections.emptyList(), Outcome.BUSY);
-                                    }
-                                } else {
-                                    pump();
+                            }
+                            if (toBusy != null) {
+                                for (Job j : toBusy) {
+                                    j.finish(Collections.emptyList(), Outcome.BUSY);
                                 }
-                            },
-                            graceMs,
-                            TimeUnit.MILLISECONDS);
-        } catch (RejectedExecutionException ignored) {
-        }
+                            } else {
+                                pump();
+                            }
+                        });
     }
 
     private synchronized void pump() {
@@ -371,7 +356,7 @@ public final class SearchCoordinator implements AutoCloseable {
             if (pluginHeadroom <= 0) break;
             nextPluginJob++;
             if (exhaustionGraceFuture != null) {
-                exhaustionGraceFuture.cancel(false);
+                exhaustionGraceFuture.cancel();
                 exhaustionGraceFuture = null;
             }
             job.allocatedPlugin = true;
@@ -408,7 +393,7 @@ public final class SearchCoordinator implements AutoCloseable {
         boolean allocatedHttp;
         boolean allocatedPlugin;
         volatile Future<?> future;
-        volatile ScheduledFuture<?> timeout;
+        volatile com.poixtig.kino.core.KinoSearchAggregator.DeadlineHandle timeout;
 
         Job(Cms.Site site, String query) {
             this.site = site;
@@ -428,10 +413,9 @@ public final class SearchCoordinator implements AutoCloseable {
             runningThread = Thread.currentThread();
             started = true;
             timeout =
-                    TIMER.schedule(
-                            () -> finish(Collections.emptyList(), Outcome.TIMEOUT),
+                    com.poixtig.kino.core.KinoSearchAggregator.scheduleDeadline(
                             requestMs,
-                            TimeUnit.MILLISECONDS);
+                            () -> finish(Collections.emptyList(), Outcome.TIMEOUT));
             try {
                 List<Cms.Video> raw = runner.search(site, query);
                 List<Cms.Video> videos = new ArrayList<>();
@@ -485,7 +469,7 @@ public final class SearchCoordinator implements AutoCloseable {
 
         void finish(List<Cms.Video> videos, Outcome outcome) {
             if (!done.compareAndSet(false, true)) return;
-            if (timeout != null) timeout.cancel(false);
+            if (timeout != null) timeout.cancel();
             if (outcome == Outcome.TIMEOUT || outcome == Outcome.BUSY) {
                 if (future != null) future.cancel(true);
                 markWedgedIfRunning();
@@ -502,37 +486,30 @@ public final class SearchCoordinator implements AutoCloseable {
             }
             if (!closed) {
                 listener.source(site, Collections.unmodifiableList(videos), outcome);
-                try {
-                    TIMER.execute(
-                            () -> {
-                                try {
-                                    pump();
-                                } catch (Throwable ignored) {
-                                }
-                            });
-                } catch (RejectedExecutionException ignored) {
-                }
+                com.poixtig.kino.core.KinoSearchAggregator.dispatchControl(
+                        () -> {
+                            try {
+                                pump();
+                            } catch (Throwable ignored) {
+                            }
+                        });
             }
         }
 
         void cancel() {
             done.set(true);
-            if (timeout != null) timeout.cancel(false);
+            if (timeout != null) timeout.cancel();
             if (future != null) future.cancel(true);
             // Do not synchronously flag a site as wedged on user-initiated close(): an
             // interruptible HTTP or plugin worker needs a brief moment to unwind after
             // future.cancel(true), otherwise an immediate second search on the same page
             // falsely marks healthy sites BUSY.
             if (started && !exited.get() && !usesHttpPool(site)) {
-                try {
-                    TIMER.schedule(
-                            () -> {
-                                if (!exited.get()) markWedgedIfRunning();
-                            },
-                            4500,
-                            TimeUnit.MILLISECONDS);
-                } catch (RejectedExecutionException ignored) {
-                }
+                com.poixtig.kino.core.KinoSearchAggregator.scheduleDeadline(
+                        4500L,
+                        () -> {
+                            if (!exited.get()) markWedgedIfRunning();
+                        });
             }
         }
     }
@@ -542,7 +519,7 @@ public final class SearchCoordinator implements AutoCloseable {
         if (closed) return;
         closed = true;
         unregisterCoordinator();
-        if (deadline != null) deadline.cancel(false);
+        if (deadline != null) deadline.cancel();
         for (Job job : jobs) job.cancel();
         NETWORK.purge();
         HTTP_NETWORK.purge();

@@ -3634,6 +3634,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     void cancelSuggestions() {
         suggestionSerial++;
         suggestedQuery = null;
+        com.poixtig.kino.core.KinoSearchAggregator.cancelSuggestions();
         if (suggestionWork != null) {
             suggestionWork.cancel(true);
             suggestionWork = null;
@@ -4501,7 +4502,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
                 new java.util.concurrent.ConcurrentHashMap<>();
         String preferredSearchSite =
                 activeFilter.isEmpty() ? a.prefs.getString(Prefs.SELECTED_SITE, "") : activeFilter;
-        final List<Cms.Site> dispatchOrder =
+        final List<Cms.Site> baseDispatchOrder =
                 tvDevice
                         ? a.tvSourceCheck.prioritizeSearch(
                                 a.config,
@@ -4511,6 +4512,9 @@ public final class GlobalSearchScreen implements AutoCloseable {
                                 preferredSearchSite,
                                 android.os.SystemClock.elapsedRealtime())
                         : sources;
+        final List<Cms.Site> dispatchOrder =
+                com.poixtig.kino.core.KinoSearchAggregator.prioritizeHealthyFirst(
+                        baseDispatchOrder, site -> site == null ? null : site.key);
         final SearchCoordinator[] sessionOwner = new SearchCoordinator[1];
         sessionOwner[0] =
                 new SearchCoordinator(
@@ -4556,11 +4560,23 @@ public final class GlobalSearchScreen implements AutoCloseable {
                                             }
                                             if (tvDevice) {
                                                 Long ms = latency.remove(site.key);
+                                                long elapsedMs = ms == null ? 0L : ms.longValue();
                                                 a.tvSourceCheck.recordSearchTiming(
                                                         site,
                                                         outcome,
-                                                        ms == null ? 0L : ms.longValue(),
+                                                        elapsedMs,
                                                         android.os.SystemClock.elapsedRealtime());
+                                                boolean healthyOutcome =
+                                                        outcome == SearchCoordinator.Outcome.RESULT
+                                                                || outcome
+                                                                        == SearchCoordinator.Outcome
+                                                                                .EMPTY;
+                                                com.poixtig.kino.core.KinoSearchAggregator
+                                                        .recordSiteOutcome(
+                                                                site.key,
+                                                                elapsedMs,
+                                                                healthyOutcome,
+                                                                outcome.name());
                                             }
                                             boolean firstRelevantBatch =
                                                     tvDevice

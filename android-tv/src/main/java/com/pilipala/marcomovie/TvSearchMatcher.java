@@ -8,7 +8,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /** Source result order, displayable records and stable identity for the TV search pages. */
-final class TvSearchMatcher {
+public final class TvSearchMatcher {
     private static final Pattern MULTI_SPACE = Pattern.compile("\\s+");
 
     private TvSearchMatcher() {}
@@ -96,7 +96,7 @@ final class TvSearchMatcher {
     }
 
     /** Unambiguous two-field identity for a search hit ({@code siteKey}, {@code vodId}). */
-    static final class HitId {
+    public static final class HitId {
         final String siteKey;
         final String vodId;
 

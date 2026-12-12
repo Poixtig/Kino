@@ -203,7 +203,7 @@ final class HomeScreen {
     }
 
     void beginNavigation() {
-        if (!a.isTvDevice() || !active()) return;
+        if (!active()) return;
         navigationUntil = android.os.SystemClock.uptimeMillis() + NAVIGATION_QUIET_MS;
         if (navigationBusy) return;
         navigationBusy = true;
@@ -279,7 +279,7 @@ final class HomeScreen {
                         : rightPadDp;
         int topPadDp = tvTopBar ? (a.homeDock != null ? a.homeDock.topOverlayInsetDp() : 84) : 28;
         tvHeroHiddenTopPadDp = topPadDp;
-        fullBleedTvHero = a.isTvDevice() && !a.privateMode && (tvTopBar || tvLeftDock);
+        fullBleedTvHero = !a.privateMode && (tvTopBar || tvLeftDock);
         tvContentLeftPadPx =
                 (tvLeftDock && a.homeDock != null)
                         ? a.homeDock.contentLeftInsetPx()
@@ -312,7 +312,7 @@ final class HomeScreen {
                 (a.isTvDevice() && a.scroll instanceof TvScrollView)
                         ? (TvScrollView) a.scroll
                         : null;
-        if (a.isTvDevice() && !a.privateMode) {
+        if (!a.privateMode) {
             curatedHost =
                     tvScroller != null
                             ? new TvScrollView.ViewportLinearLayout(a, tvScroller)
@@ -356,8 +356,7 @@ final class HomeScreen {
                                                                 || hasModalDialogOpen()) {
                                                             return;
                                                         }
-                                                        if ((busy || navigationBusy)
-                                                                && a.isTvDevice()) {
+                                                        if ((busy || navigationBusy)) {
                                                             a.ui.postDelayed(this, 220L);
                                                             return;
                                                         }
@@ -464,7 +463,7 @@ final class HomeScreen {
         sourceLibraryHost.setClipChildren(false);
         sourceLibraryHost.setClipToPadding(false);
         boolean showSourceLibrary =
-                !a.isTvDevice() || TvHomeSections.isVisible(a, TvHomeSections.ID_SOURCE_LIBRARY);
+                TvHomeSections.isVisible(a, TvHomeSections.ID_SOURCE_LIBRARY);
         sourceLibraryHost.setVisibility(showSourceLibrary ? View.VISIBLE : View.GONE);
         belowHeroWrap.addView(sourceLibraryHost, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout libraryParent = sourceLibraryHost;
@@ -474,7 +473,7 @@ final class HomeScreen {
         heading.setClipChildren(false);
         heading.setClipToPadding(false);
         heading.setPadding(0, a.dp(6), 0, a.dp(10));
-        TextView title = a.text(a.isTvDevice() ? "片库" : "发现", 22, MainActivity.WHITE);
+        TextView title = a.text("片库", 22, MainActivity.WHITE);
         title.setTypeface(null, Typeface.BOLD);
         heading.addView(title, new LinearLayout.LayoutParams(-2, -2));
         source = pill(site.name, "source-switcher", a::chooseSources);
@@ -489,7 +488,7 @@ final class HomeScreen {
                 new LinearLayout.LayoutParams(-2, a.dp(Math.round(34 * navScale)));
         sourceSize.leftMargin = a.dp(14);
         heading.addView(source, sourceSize);
-        if (a.isTvDevice()) {
+        {
             filterToggle = pill("筛选", "home-filters", this::showFilters);
             filterToggle.setPadding(
                     a.dp(Math.round(14 * navScale)), 0, a.dp(Math.round(14 * navScale)), 0);
@@ -505,27 +504,21 @@ final class HomeScreen {
             libraryAction = pill("打开片库", "home-open-source-library", this::openSourceLibrary);
             libraryAction.setVisibility(View.GONE);
             heading.addView(libraryAction, new LinearLayout.LayoutParams(filterSize));
-        } else {
-            filterToggle = null;
         }
         libraryParent.addView(heading);
         filters = new CategoryFlow(a, this::wireNavigation);
         filters.setPadding(0, a.dp(2), 0, a.dp(8));
-        if (a.isTvDevice()) {
-            categoryScroll = new android.widget.HorizontalScrollView(a);
-            categoryScroll.setTag("home-category-scroll");
-            categoryScroll.setBackground(null);
-            categoryScroll.setHorizontalScrollBarEnabled(false);
-            categoryScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            categoryScroll.setFocusable(false);
-            categoryScroll.setClipToPadding(false);
-            categoryScroll.addView(
-                    filters, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
-            libraryParent.addView(categoryScroll, new LinearLayout.LayoutParams(-1, -2));
-        } else {
-            categoryScroll = null;
-            libraryParent.addView(filters);
-        }
+        categoryScroll = new android.widget.HorizontalScrollView(a);
+        categoryScroll.setTag("home-category-scroll");
+        categoryScroll.setBackground(null);
+        categoryScroll.setHorizontalScrollBarEnabled(false);
+        categoryScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        categoryScroll.setFocusable(false);
+        categoryScroll.setClipToPadding(false);
+        categoryScroll.addView(
+                filters, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
+        libraryParent.addView(categoryScroll, new LinearLayout.LayoutParams(-1, -2));
+    
         inlineFilters = new InlineFilters(this);
         libraryParent.addView(inlineFilters, new LinearLayout.LayoutParams(-1, -2));
         status = a.text("正在整理片单…", 13, MainActivity.MUTED);
@@ -1253,8 +1246,7 @@ final class HomeScreen {
         completeColdMovieShelf();
         historySection();
         boolean curatedFirstShelfRebuilt = false;
-        if (a.isTvDevice()
-                && !a.privateMode
+        if (!a.privateMode
                 && curatedFirstShelfHost != null
                 && curatedCatalog != null) {
             boolean showHistory = TvHomeSections.isVisible(a, TvHomeSections.ID_CONTINUE_WATCHING);
@@ -1877,7 +1869,7 @@ final class HomeScreen {
         tabs.clear();
         tabIds.clear();
         boolean configSite = SourceController.isConfigOrNetdiskSite(site);
-        boolean tv = a.isTvDevice();
+        boolean tv = true;
         int tabIdx = 0;
         if (!configSite || snapshot.skip.isEmpty()) {
             addTab("推荐", "", tabIdx++);
@@ -2088,7 +2080,7 @@ final class HomeScreen {
                                 : "home-filters";
         applyingFilters = true;
         try {
-            if (fromSummaryReset && a.isTvDevice()) {
+            if (fromSummaryReset) {
                 selectedTab().requestFocus();
             }
             state.category = category;
@@ -2096,7 +2088,7 @@ final class HomeScreen {
             busy = false;
             if (a.current != null) a.current.focus = focusTag;
             choose(category, false);
-            if (fromSummaryReset && a.isTvDevice()) {
+            if (fromSummaryReset) {
                 View firstCard = a.root.findViewWithTag("home-video:0");
                 if (firstCard != null) firstCard.requestFocus();
                 else pendingFocus = "home-video:0";
@@ -2157,7 +2149,7 @@ final class HomeScreen {
     }
 
     void addTabView(TextView button) {
-        boolean tv = a.isTvDevice();
+        boolean tv = true;
         button.setSingleLine(tv);
         button.setMaxLines(tv ? 1 : Integer.MAX_VALUE);
         button.setEllipsize(null);
@@ -2218,8 +2210,7 @@ final class HomeScreen {
     }
 
     void collapseFiltersForBrowsing() {
-        if (!a.isTvDevice()
-                || buildingTabs
+        if (buildingTabs
                 || applyingFilters
                 || state == null
                 || !state.filtersExpanded) return;
@@ -2325,7 +2316,7 @@ final class HomeScreen {
             pendingTabSwitch = null;
         }
         cancelGrid();
-        if (a.isTvDevice() && a.scroll != null) {
+        if (a.scroll != null) {
             int contentTop = content.getTop();
             if (content.isAttachedToWindow()) {
                 try {
@@ -2358,19 +2349,13 @@ final class HomeScreen {
                 a.current.focus = String.valueOf(tab.getTag());
             }
             if (!tab.hasFocus()) {
-                if (a.isTvDevice() && a.scroll instanceof TvScrollView) {
+                if (a.scroll instanceof TvScrollView) {
                     ((TvScrollView) a.scroll).suppressNextReveal = true;
                 }
                 tab.requestFocus();
             }
-            if (a.isTvDevice()) {
-                scrollCategoryIntoView(tab);
-            } else {
-                if (a.current != null) a.current.scroll = 0;
-                View bar = categoryScroll != null ? categoryScroll : filters;
-                bar.requestRectangleOnScreen(
-                        new Rect(0, -a.dp(8), bar.getWidth(), bar.getHeight()), false);
-            }
+            scrollCategoryIntoView(tab);
+        
         }
         if (category.isEmpty() && snapshot.recommendationsPending) {
             loadHome();
@@ -2795,8 +2780,7 @@ final class HomeScreen {
         pendingGrid = null;
         if (!active() || epoch != gridEpoch) return;
         int end = start;
-        boolean tvOffscreenInitial =
-                a.isTvDevice() && start == 0 && (a.scroll == null || a.scroll.getScrollY() == 0);
+        boolean tvOffscreenInitial = start == 0 && (a.scroll == null || a.scroll.getScrollY() == 0);
         int batchCount =
                 tvOffscreenInitial
                         ? Math.min(COLUMNS, 3)
@@ -2996,26 +2980,22 @@ final class HomeScreen {
         b.setPadding(padH, 0, padH, 0);
         focusable(b, tag);
         b.setOnClickListener(v -> action.run());
-        if (a.isTvDevice()) {
-            FocusMotion.style(
-                    a, b, false, 0x24ffffff, 0xfff5f5f7, radius, 0xffe8eef7, 0xff111318, false, 1f);
-            b.setOnFocusChangeListener(
-                    (v, f) ->
-                            FocusMotion.style(
-                                    a,
-                                    b,
-                                    f,
-                                    0x24ffffff,
-                                    0xfff5f5f7,
-                                    radius,
-                                    0xffe8eef7,
-                                    0xff111318,
-                                    false,
-                                    1f));
-        } else {
-            b.setBackground(a.bg(0xff24242b, radius));
-            b.setOnFocusChangeListener((v, f) -> outline(b, f, radius, 0xff24242b));
-        }
+        FocusMotion.style(
+                a, b, false, 0x24ffffff, 0xfff5f5f7, radius, 0xffe8eef7, 0xff111318, false, 1f);
+        b.setOnFocusChangeListener(
+                (v, f) ->
+                        FocusMotion.style(
+                                a,
+                                b,
+                                f,
+                                0x24ffffff,
+                                0xfff5f5f7,
+                                radius,
+                                0xffe8eef7,
+                                0xff111318,
+                                false,
+                                1f));
+    
         return b;
     }
 

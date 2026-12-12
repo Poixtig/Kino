@@ -193,7 +193,7 @@ public final class PlaybackControls {
         boolean hadFocus = sleepWarningPill.hasFocus();
         sleepWarningPill.hide();
         syncSleepWarningTvFocusLinks(false);
-        if (hadFocus && a.isTvDevice()) {
+        if (hadFocus) {
             if (a.controlsVisible) {
                 restoreToolbarFocusAfterSubmenu();
             } else if (a.root != null) {
@@ -208,7 +208,7 @@ public final class PlaybackControls {
     }
 
     private void syncSleepWarningTvFocusLinks(boolean warningVisible) {
-        if (!a.isTvDevice() || sleepWarningPill == null) return;
+        if (sleepWarningPill == null) return;
         int warningExtendId = sleepWarningPill.getExtendButtonId();
         boolean live = a.isLive();
         boolean progressVisible =
@@ -465,7 +465,7 @@ public final class PlaybackControls {
     }
 
     void refreshMarkerPlaybackMode() {
-        if (a.isTvDevice() && a.player != null && a.prepared && !a.isLive() && !a.isCast())
+        if (a.player != null && a.prepared && !a.isLive() && !a.isCast())
             a.player.setRepeatOne(
                     shouldEnableNativeRepeatOne(
                             a.prefs.getInt(Prefs.REPEAT_MODE, 0),
@@ -484,7 +484,7 @@ public final class PlaybackControls {
 
     private int introPosition(int duration) {
         int legacy = getVideoIntro(a, site, video) * 1000;
-        return a.isTvDevice() && !a.isLive() && !a.isCast()
+        return !a.isLive() && !a.isCast()
                 ? (int) Math.min(Integer.MAX_VALUE, markers().effective(true, duration, legacy))
                 : legacy;
     }
@@ -494,7 +494,7 @@ public final class PlaybackControls {
                 duration > 0 ? duration : (a.player == null ? 0 : a.player.getDuration());
         int tail = getVideoOutro(a, site, video) * 1000;
         long legacy = tail > 0 && tail < effectiveDur ? effectiveDur - tail : 0;
-        return a.isTvDevice() && !a.isLive() && !a.isCast()
+        return !a.isLive() && !a.isCast()
                 ? markers().effective(false, effectiveDur, legacy)
                 : legacy;
     }
@@ -541,7 +541,7 @@ public final class PlaybackControls {
     void syncDanmuPlaybackState() {
         if (danmaku == null || danmaku.closed) return;
         reconcileDetachedSegmentedDanmuSession();
-        boolean tvSeeking = a.isTvDevice() && a.seekGesture.active;
+        boolean tvSeeking = a.seekGesture.active;
         if (tvSeeking && !lastDanmuTvSeeking) {
             onDanmuSeekInitiated();
         } else if (!tvSeeking && lastDanmuTvSeeking) {
@@ -728,7 +728,7 @@ public final class PlaybackControls {
         a = host;
         danmuController = new PlaybackDanmuController(this);
         trackController = new PlaybackTrackController(this);
-        if (a != null && a.isTvDevice()) {
+        if (a != null) {
             if (s != null && "live".equals(s.key)) {
                 TV_DRAMA_SPEED_SESSION.reset();
             } else {
@@ -743,7 +743,7 @@ public final class PlaybackControls {
         SESSION_SLEEP_TIMER.onNewPlaybackSession(
                 preservedSleep, android.os.SystemClock.elapsedRealtime());
         lastControlsVisibleForSkip = a.controlsVisible;
-        modernTv = a.isTvDevice() && a.prefs.getInt(Prefs.TV_PLAYER_STYLE, 0) == 0;
+        modernTv = a.prefs.getInt(Prefs.TV_PLAYER_STYLE, 0) == 0;
         site = s;
         video = v;
         resolved = ep;
@@ -792,7 +792,7 @@ public final class PlaybackControls {
         applySubtitleStyle();
         boolean reducedTransparency =
                 a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false);
-        skipCountdownPill = new SkipCountdownPill(a, a.isTvDevice());
+        skipCountdownPill = new SkipCountdownPill(a, true);
         skipCountdownPill.setReducedTransparency(reducedTransparency);
         skipCountdownPill.setPlaybackGuard(this::canRunSkipCountdown);
         skipCountdownPill.setTouchInteractionHook(
@@ -870,8 +870,8 @@ public final class PlaybackControls {
                 });
         FrameLayout.LayoutParams skipLp =
                 new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT);
-        skipLp.rightMargin = a.dp(a.isTvDevice() ? 36 : 20);
-        skipLp.bottomMargin = a.dp(a.isTvDevice() ? 96 : 84);
+        skipLp.rightMargin = a.dp(36);
+        skipLp.bottomMargin = a.dp(96);
         a.playbackLayer.addView(skipCountdownPill, skipLp);
 
         sleepWarningPill =
@@ -998,7 +998,7 @@ public final class PlaybackControls {
                         }
                     }
                 });
-        boolean mobileLandscape = !a.isTvDevice() && !a.isPortrait();
+        boolean mobileLandscape = false;
         currentMobileLandscape = mobileLandscape;
         LinearLayout row = a.row();
         boolean live = "live".equals(site.key);
@@ -1035,7 +1035,7 @@ public final class PlaybackControls {
 
     float effectivePlaybackSpeed() {
         if (site != null && "live".equals(site.key)) return 1.0f;
-        if (a != null && a.isTvDevice()) {
+        if (a != null) {
             return TV_DRAMA_SPEED_SESSION.getSpeedForDrama(site, video);
         }
         return a != null && a.prefs != null ? a.prefs.getFloat(Prefs.PLAY_SPEED, 1f) : 1f;
@@ -1344,7 +1344,7 @@ public final class PlaybackControls {
         Cms.Line line = video.lines.get(l);
         int total = line.episodes.size();
         int current = episodeIndex();
-        if (a.isTvDevice() && total > 0 && a.prefs.getBoolean(Prefs.TV_EPISODE_CARDS, true)) {
+        if (total > 0 && a.prefs.getBoolean(Prefs.TV_EPISODE_CARDS, true)) {
             int page =
                     EpisodeSelection.pageFor(
                             Math.max(0, current),
@@ -1711,7 +1711,7 @@ public final class PlaybackControls {
         int current = 2;
         for (int i = 0; i < speeds.length; i++) if (speeds[i] == a.player.getSpeed()) current = i;
         choose(
-                a.isTvDevice() ? "播放倍速（仅当前剧连播有效）" : "播放倍速（以后播放沿用）",
+                "播放倍速（仅当前剧连播有效）",
                 labels,
                 current,
                 i -> {
@@ -1982,7 +1982,7 @@ public final class PlaybackControls {
     }
 
     private void warnIfTvSystemAudioMuted() {
-        if (!a.isTvDevice() || a.isCast() || tvMuteHintShownForEpisode) return;
+        if (a.isCast() || tvMuteHintShownForEpisode) return;
         try {
             android.media.AudioManager am =
                     (android.media.AudioManager)
@@ -2160,7 +2160,7 @@ public final class PlaybackControls {
     }
 
     void skip(boolean intro) {
-        if (a.isTvDevice() && !a.isLive() && !a.isCast()) {
+        if (!a.isLive() && !a.isCast()) {
             long now = android.os.SystemClock.uptimeMillis();
             int decision =
                     decideSkipTap(
@@ -2213,7 +2213,7 @@ public final class PlaybackControls {
             return;
         }
         setVideoSkip(a, site, video, intro, sec);
-        if (a.isTvDevice() && !a.isLive() && !a.isCast()) {
+        if (!a.isLive() && !a.isCast()) {
             markers().inheritLegacy(intro);
         }
         refreshMarkerPlaybackMode();
@@ -2236,7 +2236,7 @@ public final class PlaybackControls {
                 curPos,
                 curDur,
                 () -> {
-                    if (a.isTvDevice() && !a.isLive() && !a.isCast()) {
+                    if (!a.isLive() && !a.isCast()) {
                         markers().inheritLegacy(intro);
                     }
                     refreshMarkerPlaybackMode();
@@ -2290,7 +2290,7 @@ public final class PlaybackControls {
                         "本剧片尾 · " + skipLabel(getVideoOutro(a, site, video)),
                         getVideoOutro(a, site, video) > 0));
         final int markerIdx;
-        if (a.isTvDevice() && !a.isLive() && !a.isCast()) {
+        if (!a.isLive() && !a.isCast()) {
             rows.add(PlayerBubble.Row.header("本集本线路打点（绝对毫秒节点，独立保存）"));
             markerIdx = idx++;
             rows.add(PlayerBubble.Row.item(markerIdx, "打开本集精准片头 / 片尾打点", false));
@@ -2424,7 +2424,7 @@ public final class PlaybackControls {
         long tailNode = outroPosition(duration);
         if (a.prefs.getInt(Prefs.REPEAT_MODE, 0) == 1) {
             int target = introPosition(duration);
-            if (a.isTvDevice() && tailNode > 0 && target >= tailNode) {
+            if (tailNode > 0 && target >= tailNode) {
                 target = 0;
             }
             recordUserSeek(target);
@@ -2893,7 +2893,7 @@ public final class PlaybackControls {
 
     void prepared() {
         resetEpisodeTransientState();
-        if (a.isTvDevice() && !a.isLive() && !a.isCast()) {
+        if (!a.isLive() && !a.isCast()) {
             markerObservedPlayer = a.player;
             final MoviePlayer owner = markerObservedPlayer;
             owner.setOnSeekPositionListener(
@@ -3035,8 +3035,7 @@ public final class PlaybackControls {
                 sleepWarningPill.showCountdownSeconds(secLeft);
                 if (!wasShowing) {
                     syncSleepWarningTvFocusLinks(true);
-                    if (a.isTvDevice()
-                            && !dialogOpen
+                    if (!dialogOpen
                             && (activeDialog == null || !activeDialog.isShowing())
                             && a.markerHost == null
                             && !a.seekGesture.active
@@ -3057,7 +3056,7 @@ public final class PlaybackControls {
         syncDanmuPlaybackState();
         syncSkipCountdownLifecycle();
         tickSleepTimer();
-        if (a.isTvDevice() && (a.markerHost != null || a.seekGesture.active)) return;
+        if ((a.markerHost != null || a.seekGesture.active)) return;
         if ("live".equals(site.key)) return;
         if (a.player == null || !a.prepared || isUserSeeking()) return;
         int duration = a.player.getDuration();
@@ -3203,8 +3202,7 @@ public final class PlaybackControls {
             int pos = displayPosition(a.player.getCurrentPosition());
             syncTimelineView(pos, dur);
         }
-        if (a.isTvDevice()
-                && visible
+        if (visible
                 && !lastControlsVisibleForSkip
                 && skipCountdownPill != null
                 && skipCountdownPill.isActive()) {

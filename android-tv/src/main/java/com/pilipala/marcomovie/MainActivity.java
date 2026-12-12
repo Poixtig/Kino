@@ -549,8 +549,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void startActivity(Intent intent, Bundle options) {
-        if (isTvDevice()
-                && intent != null
+        if (intent != null
                 && Intent.ACTION_VIEW.equals(intent.getAction())
                 && intent.getData() != null) {
             String rawUrl = intent.getDataString();
@@ -575,7 +574,7 @@ public final class MainActivity extends Activity {
     }
 
     void showLanProxyConfigQr(final String rawUrl, final String title) {
-        if (!isTvDevice() || rawUrl == null || rawUrl.trim().isEmpty()) return;
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return;
         worker.execute(
                 () -> {
                     try {
@@ -1063,7 +1062,6 @@ public final class MainActivity extends Activity {
     }
 
     boolean isLowRamTv() {
-        if (!isTvDevice()) return false;
         if (lowRamTvCached == null) {
             boolean lowRam = false;
             try {
@@ -1091,35 +1089,14 @@ public final class MainActivity extends Activity {
     }
 
     boolean useTopDock() {
-        return isTvDevice() && !useLeftDock();
+        return !useLeftDock();
     }
 
     boolean useLeftDock() {
-        return isTvDevice() && prefs.getInt(Prefs.TV_NAVIGATION_MODE, 0) == 1;
+        return prefs.getInt(Prefs.TV_NAVIGATION_MODE, 0) == 1;
     }
 
     int navigationBarHeight() {
-        if (isTvDevice()) return 0;
-        try {
-            Window w = getWindow();
-            if (w == null || root == null) return 0;
-            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
-            getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-            int[] loc = new int[2];
-            root.getLocationOnScreen(loc);
-            int rootBottom = loc[1] + root.getHeight();
-            // Only return bottom inset when the view actually extends into the system bar zone
-            if (root.getHeight() > 0 && dm.heightPixels - rootBottom >= dp(24)) {
-                return 0;
-            }
-            if (android.os.Build.VERSION.SDK_INT >= 23) {
-                android.view.WindowInsets insets = w.getDecorView().getRootWindowInsets();
-                if (insets != null) {
-                    return Math.max(0, Math.min(dp(48), insets.getSystemWindowInsetBottom()));
-                }
-            }
-        } catch (Throwable ignored) {
-        }
         return 0;
     }
 
@@ -1191,7 +1168,7 @@ public final class MainActivity extends Activity {
         // restore, recursive cache cleanup, reads and subscription parsing run on a worker.
         final int priorBootCrashes = recordStartupBootGuard(getCacheDir());
         reduced = prefs.getBoolean(Prefs.REDUCED, false);
-        if (isTvDevice()) {
+        {
             // Defer heavy cold-start pinyin/YAML parsing past initial TV navigation and any open
             // modal picker so worker & GC never starve the UI/RenderThread during cold opens.
             final Runnable deferredPhonetic =
@@ -1213,8 +1190,6 @@ public final class MainActivity extends Activity {
                         }
                     };
             ui.postDelayed(deferredPhonetic, 5500L);
-        } else {
-            ensurePhoneticInitialized();
         }
         layoutIntro = b == null || b.getBoolean("layout_initial_launch", false);
         root = newGlassBackdropRoot();
@@ -1304,7 +1279,7 @@ public final class MainActivity extends Activity {
         // Start after transaction recovery, so restored preferences take precedence.
         final String cachedSite = prefs.getString(Prefs.SELECTED_SITE, "");
         Future<HomeScreen.StartupCache> homeCache = null;
-        if (isTvDevice() && !privateMode && !cachedSite.isEmpty()) {
+        if (!privateMode && !cachedSite.isEmpty()) {
             homeCache =
                     worker.submit(
                             () -> {
@@ -1317,7 +1292,7 @@ public final class MainActivity extends Activity {
         boolean restoreDefault = false;
         try {
             boolean loadedFromMultiSource = false;
-            if (isTvDevice() && !privateMode && multiSourceStore != null) {
+            if (!privateMode && multiSourceStore != null) {
                 ConfigLibrary lib = new ConfigLibrary(configStore.directory);
                 TvMultiSourceStore.State msState = multiSourceStore.readState();
                 if (msState.initialized) {
@@ -1435,7 +1410,7 @@ public final class MainActivity extends Activity {
     }
 
     private void finishStartup(int priorBootCrashes) {
-        if (isTvDevice() && !prefs.getBoolean("tv_top_nav_default_v1", false)) {
+        if (!prefs.getBoolean("tv_top_nav_default_v1", false)) {
             SharedPreferences.Editor migration = prefs.edit();
             if (!prefs.contains(Prefs.TV_NAVIGATION_MODE)) {
                 migration.putInt(Prefs.TV_NAVIGATION_MODE, 0).putInt(Prefs.TV_DOCK_POSITION, 1);
@@ -1455,7 +1430,7 @@ public final class MainActivity extends Activity {
                 com.poixtig.kino.core.KinoImageBudget.registerTrimHandler(
                         level -> ImageLoader.trimMemory(this, level));
                 ImmersivePoster.applyMemoryBudget(memClass);
-                if (isTvDevice() && artwork instanceof ThreadPoolExecutor) {
+                if (artwork instanceof ThreadPoolExecutor) {
                     boolean lowRam =
                             GlobalSearchScreen.isLowRamMemoryClass(
                                     am.isLowRamDevice(),
@@ -1516,7 +1491,7 @@ public final class MainActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     worker.execute(() -> MagnetStream.cleanStaleSessions(MainActivity.this));
                     TvCacheManager.runStartupAutoCleanAsync(MainActivity.this);
-                    if (isTvDevice() && !privateMode) {
+                    if (!privateMode) {
                         CatalogScreen.prewarmTvHistoryThemeAsync(MainActivity.this);
                     }
                     if (!privateMode) {
@@ -1702,24 +1677,6 @@ public final class MainActivity extends Activity {
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         if (!layoutReady || root == null) return;
-        if (!isTvDevice() && usableWidth > 0 && usableHeight > 0 && newConfig != null) {
-            boolean configPortrait =
-                    newConfig.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
-            boolean configLandscape =
-                    newConfig.orientation
-                            == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-            if ((configPortrait && usableWidth > usableHeight)
-                    || (configLandscape && usableWidth < usableHeight)) {
-                int tmp = usableWidth;
-                usableWidth = usableHeight;
-                usableHeight = tmp;
-                if (current != null && current.player) {
-                    if (playerChrome != null) playerChrome.scheduleLayout();
-                } else if (current != null) {
-                    refresh();
-                }
-            }
-        }
         root.post(this::syncRootDimensions);
         ui.postDelayed(this::syncRootDimensions, 140);
     }
@@ -1834,7 +1791,7 @@ public final class MainActivity extends Activity {
         b.setTag(key);
         UiCompat.setDefaultFocusHighlightEnabled(b, false);
         b.setFocusable(true);
-        b.setFocusableInTouchMode(isTvDevice());
+        b.setFocusableInTouchMode(true);
         b.setOnClickListener(v -> action.run());
         pressFeedback(b);
         b.setOnFocusChangeListener(
@@ -1849,7 +1806,7 @@ public final class MainActivity extends Activity {
                                 WHITE,
                                 DARK,
                                 false,
-                                isTvDevice() ? 1f : 1.025f));
+                                1f));
         return b;
     }
 
@@ -1902,7 +1859,7 @@ public final class MainActivity extends Activity {
                                 0xffe6e6ee,
                                 DARK,
                                 false,
-                                isTvDevice() ? 1f : 1.02f));
+                                1f));
         return b;
     }
 
@@ -1922,7 +1879,7 @@ public final class MainActivity extends Activity {
     }
 
     int statusBarHeight() {
-        int best = isTvDevice() ? 0 : dp(38);
+        int best = 0;
         try {
             if (getWindow() != null && getWindow().getDecorView() != null) {
                 WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
@@ -2080,7 +2037,7 @@ public final class MainActivity extends Activity {
     FrameLayout retainedHistoryRoot;
 
     void attachPrewarmedHistoryRoot(FrameLayout historyRoot) {
-        if (!isTvDevice() || privateMode || historyRoot == null || tvStage == null) return;
+        if (privateMode || historyRoot == null || tvStage == null) return;
         if (retainedHistoryRoot != null && retainedHistoryRoot != historyRoot) {
             if (retainedHistoryRoot.getParent() == tvStage && retainedHistoryRoot != root) {
                 tvStage.removeView(retainedHistoryRoot);
@@ -2101,7 +2058,7 @@ public final class MainActivity extends Activity {
      * {@link TvStageLayout#activeRoot} or invalidating Home's hardware RenderNodes.
      */
     void layoutPrewarmedHistoryRoot(FrameLayout historyRoot) {
-        if (!isTvDevice() || privateMode || historyRoot == null || tvStage == null) return;
+        if (privateMode || historyRoot == null || tvStage == null) return;
         if (historyRoot.getParent() != tvStage || tvStage.activeRoot == historyRoot) return;
         int w = tvStage.getWidth();
         int h = tvStage.getHeight();
@@ -2316,7 +2273,7 @@ public final class MainActivity extends Activity {
         tvInitialFocus = null;
         activeCastScreen = null;
         if (searchScreen != null) {
-            if (isTvDevice() && !navigation && isSearchRetainedInBackStack(searchScreen)) {
+            if (!navigation && isSearchRetainedInBackStack(searchScreen)) {
                 searchScreen.pauseForChildPage();
             } else {
                 searchScreen.close();
@@ -2338,8 +2295,8 @@ public final class MainActivity extends Activity {
         root.setClipToPadding(false);
         root.setBackgroundColor(isTvDevice() ? TvV17Theme.BACKGROUND : DARK);
         int tvBgMode = HomeAmbient.effectiveBgMode(this);
-        if (isTvDevice() && !navigation) TvPageSurface.applyBackdrop(this, root, tvBgMode);
-        if (!isTvDevice() || tvBgMode == Prefs.BG_MODE_WALLPAPER) {
+        if (!navigation) TvPageSurface.applyBackdrop(this, root, tvBgMode);
+        if (tvBgMode == Prefs.BG_MODE_WALLPAPER) {
             root.addView(ImageLoader.createAtmosphere(this), new FrameLayout.LayoutParams(-1, -1));
         }
         homeAmbient = null;
@@ -3005,13 +2962,13 @@ public final class MainActivity extends Activity {
     }
 
     boolean hasZeroEnabledSubscriptions() {
-        if (!isTvDevice() || privateMode || multiSourceStore == null) return false;
+        if (privateMode || multiSourceStore == null) return false;
         TvMultiSourceStore.State st = multiSourceStore.readState();
         return st.initialized && !st.subscriptions.isEmpty() && st.enabledCount() == 0;
     }
 
     boolean hasNoEnabledVodSitesWithEnabledSubscriptions() {
-        if (!isTvDevice() || privateMode || multiSourceStore == null) return false;
+        if (privateMode || multiSourceStore == null) return false;
         TvMultiSourceStore.State st = multiSourceStore.readState();
         if (!st.initialized || st.enabledCount() <= 0) return false;
         return config == null || config.sites == null || config.sites.isEmpty();
@@ -3183,8 +3140,7 @@ public final class MainActivity extends Activity {
     private boolean castServiceStarting;
 
     synchronized void syncCastService() {
-        if (!isTvDevice()
-                || privateMode
+        if (privateMode
                 || prefs == null
                 || !prefs.getBoolean(Prefs.CAST_ENABLED, true)) {
             castServiceStarting = false;
@@ -3371,12 +3327,9 @@ public final class MainActivity extends Activity {
     }
 
     void minePage() {
-        if (isTvDevice()) {
-            PlaybackControls.resetTvSessionSpeed();
-            new TvV17MineScreen(this).show();
-        } else {
-            new FavoritesScreen(this).show();
-        }
+        PlaybackControls.resetTvSessionSpeed();
+        new TvV17MineScreen(this).show();
+    
     }
 
     void stopMagnet() {
@@ -3645,7 +3598,7 @@ public final class MainActivity extends Activity {
             playbackOutputState.onForegroundChanged(true, SystemClock.elapsedRealtime());
         }
         CspEngine.syncAllPluginActivities(this);
-        if (isTvDevice() && !layoutReady) {
+        if (!layoutReady) {
             tvBackgroundServiceDeferCount = 0;
             ui.removeCallbacks(deferredTvBackgroundServices);
             ui.postDelayed(deferredTvBackgroundServices, 5000L);
@@ -3680,7 +3633,7 @@ public final class MainActivity extends Activity {
             playbackOutputState.onForegroundChanged(true, SystemClock.elapsedRealtime());
         }
         CspEngine.syncAllPluginActivities(this);
-        if (isTvDevice() && !layoutReady) {
+        if (!layoutReady) {
             tvBackgroundServiceDeferCount = 0;
             ui.removeCallbacks(deferredTvBackgroundServices);
             ui.postDelayed(deferredTvBackgroundServices, 5000L);
@@ -3772,7 +3725,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         CloudSyncDialog.cancel(this);
-        if (isTvDevice() && privateMode && !switchingPrivacy) VideoMarkerRepository.clearPrivate();
+        if (privateMode && !switchingPrivacy) VideoMarkerRepository.clearPrivate();
         if (privateMode && isFinishing() && !switchingPrivacy) {
                 VideoSkipStore.clearPrivateRecords();
             SubtitlePreferenceStore.clearPrivateRecords();

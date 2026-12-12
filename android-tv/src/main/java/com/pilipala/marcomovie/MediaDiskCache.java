@@ -350,31 +350,14 @@ public final class MediaDiskCache {
                     TimeUnit.SECONDS,
                     new LinkedBlockingQueue<Runnable>(MAX_PENDING_BLOCKS),
                     r -> {
-                        Thread t = new Thread(r, "marco-tv-cache-writer");
+                        Thread t = new Thread(r, "kino-tv-cache-writer");
                         t.setDaemon(true);
                         return t;
                     },
                     new ThreadPoolExecutor.AbortPolicy());
-    private final ExecutorService trimExecutor =
-            Executors.newSingleThreadExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "marco-tv-cache-trim");
-                        t.setDaemon(true);
-                        return t;
-                    });
-    private final AtomicBoolean trimScheduled = new AtomicBoolean(false);
-
     private void scheduleTrimAsync() {
-        if (trimScheduled.compareAndSet(false, true)) {
-            trimExecutor.execute(
-                    () -> {
-                        try {
-                            trimIfNeeded();
-                        } finally {
-                            trimScheduled.set(false);
-                        }
-                    });
-        }
+        String key = rootDir != null ? rootDir.getAbsolutePath() : "media-disk-cache";
+        com.poixtig.kino.core.KinoDiskCachePolicy.scheduleTrim(key, this::trimIfNeeded);
     }
 
     private static String pendingBlockKey(File entryDir, long blockIndex) {

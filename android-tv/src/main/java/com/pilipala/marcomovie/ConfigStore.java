@@ -11,12 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /** Configuration destination, independent from preferences and media/account storage. */
 final class ConfigStore {
     static final ExecutorService WRITE_EXECUTOR =
-            Executors.newSingleThreadExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "config-store-writer");
-                        t.setDaemon(true);
-                        return t;
-                    });
+            com.poixtig.kino.core.KinoStorageRuntime.createSerialExecutor("config-store");
 
     static final class PointerSnapshot {
         final String origin;

@@ -27,13 +27,7 @@ final class WatchHistory {
     }
 
     static final ExecutorService STORAGE_EXECUTOR =
-            Executors.newSingleThreadExecutor(
-                    r -> {
-                        Thread t = new Thread(r, "playback-storage");
-                        t.setDaemon(true);
-                        storageThread = t;
-                        return t;
-                    });
+            com.poixtig.kino.core.KinoStorageRuntime.createSerialExecutor("watch-history");
 
     interface CorruptionRecorder {
         void recordCorruption(String key, String rawCorrupted);
@@ -385,7 +379,8 @@ final class WatchHistory {
     }
 
     static <T> T callOnStorageExecutor(final Callable<T> task) throws Exception {
-        if (Thread.currentThread() == storageThread) {
+        if (com.poixtig.kino.core.KinoStorageRuntime.isOnLane("watch-history")
+                || Thread.currentThread() == storageThread) {
             return task.call();
         }
         try {

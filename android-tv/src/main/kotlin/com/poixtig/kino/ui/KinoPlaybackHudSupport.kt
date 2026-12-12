@@ -121,9 +121,9 @@ class KinoTooltipBubbleDrawable(
     fillColor: Int,
     strokeColor: Int,
     private val strokeWidth: Float,
-    private val cornerRadius: Float,
-    private val arrowHeight: Float,
-    private val arrowHalfWidth: Float,
+    @JvmField val cornerRadius: Float,
+    @JvmField val arrowHeight: Float,
+    @JvmField val arrowHalfWidth: Float,
 ) : Drawable() {
 
     private val fillPaint =

@@ -6320,14 +6320,14 @@ public final class GlobalSearchScreen implements AutoCloseable {
             if (artTheme == null
                     || artTheme.artW != tvCardPosterWidthPx
                     || artTheme.artH != tvCardPosterHeightPx) {
-                artTheme = new KinoKinoTvSearchArtTheme(tvCardPosterWidthPx, tvCardPosterHeightPx, a.getResources().getDisplayMetrics().density, a.getResources().getDisplayMetrics().scaledDensity, BG_PAGE);
+                artTheme = new KinoTvSearchArtTheme(tvCardPosterWidthPx, tvCardPosterHeightPx, a.getResources().getDisplayMetrics().density, a.getResources().getDisplayMetrics().scaledDensity, BG_PAGE);
             }
             return artTheme;
         }
 
         private KinoTvSearchArtTheme ensureNetdiskThumbTheme() {
             if (netdiskThumbTheme == null) {
-                netdiskThumbTheme = new KinoKinoTvSearchArtTheme(a.dp(74), a.dp(106), a.getResources().getDisplayMetrics().density, a.getResources().getDisplayMetrics().scaledDensity, BG_PAGE);
+                netdiskThumbTheme = new KinoTvSearchArtTheme(a.dp(74), a.dp(106), a.getResources().getDisplayMetrics().density, a.getResources().getDisplayMetrics().scaledDensity, BG_PAGE);
             }
             return netdiskThumbTheme;
         }

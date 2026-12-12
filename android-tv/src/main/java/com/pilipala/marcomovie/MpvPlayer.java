@@ -666,16 +666,16 @@ public final class MpvPlayer extends MoviePlayer {
                 @Override
                 public void event(int eventId) {
                     if (released) return;
-                    if (eventId == MPVLib.MPV_EVENT_FILE_LOADED) {
+                    if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
                         main.post(MpvPlayer.this::handleFileLoaded);
-                    } else if (eventId == MPVLib.MPV_EVENT_VIDEO_RECONFIG) {
+                    } else if (eventId == MPVLib.MpvEvent.MPV_EVENT_VIDEO_RECONFIG) {
                         main.post(MpvPlayer.this::syncVideoDimensions);
-                    } else if (eventId == MPVLib.MPV_EVENT_END_FILE) {
+                    } else if (eventId == MPVLib.MpvEvent.MPV_EVENT_END_FILE) {
                         main.post(MpvPlayer.this::handleEndFile);
-                    } else if (eventId == MPVLib.MPV_EVENT_SEEK) {
+                    } else if (eventId == MPVLib.MpvEvent.MPV_EVENT_SEEK) {
                         mpvSeeking = true;
                         observedSeekSerial = issuedSeekSerial;
-                    } else if (eventId == MPVLib.MPV_EVENT_PLAYBACK_RESTART) {
+                    } else if (eventId == MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART) {
                         long serial = issuedSeekSerial;
                         if (serial > 0
                                 && serial == requestedSeekSerial
@@ -869,25 +869,25 @@ public final class MpvPlayer extends MoviePlayer {
                 MPVLib.init();
                 initialized = true;
                 MPVLib.addObserver(observer);
-                MPVLib.observeProperty("time-pos", MPVLib.MPV_FORMAT_DOUBLE);
-                MPVLib.observeProperty("duration", MPVLib.MPV_FORMAT_DOUBLE);
-                MPVLib.observeProperty("pause", MPVLib.MPV_FORMAT_FLAG);
-                MPVLib.observeProperty("eof-reached", MPVLib.MPV_FORMAT_FLAG);
-                MPVLib.observeProperty("dwidth", MPVLib.MPV_FORMAT_INT64);
-                MPVLib.observeProperty("dheight", MPVLib.MPV_FORMAT_INT64);
-                MPVLib.observeProperty("video-codec", MPVLib.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("audio-codec-name", MPVLib.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("video-params/gamma", MPVLib.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("hwdec-current", MPVLib.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("sub-text", MPVLib.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("paused-for-cache", MPVLib.MPV_FORMAT_FLAG);
-                MPVLib.observeProperty("cache-buffering-state", MPVLib.MPV_FORMAT_INT64);
-                MPVLib.observeProperty("cache-speed", MPVLib.MPV_FORMAT_INT64);
-                MPVLib.observeProperty("vo-configured", MPVLib.MPV_FORMAT_FLAG);
-                MPVLib.observeProperty("current-vo", MPVLib.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("vid", MPVLib.MPV_FORMAT_STRING);
-                MPVLib.observeProperty("track-list", MPVLib.MPV_FORMAT_NONE);
-                MPVLib.observeProperty("seeking", MPVLib.MPV_FORMAT_FLAG);
+                MPVLib.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
+                MPVLib.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
+                MPVLib.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
+                MPVLib.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
+                MPVLib.observeProperty("dwidth", MPVLib.MpvFormat.MPV_FORMAT_INT64);
+                MPVLib.observeProperty("dheight", MPVLib.MpvFormat.MPV_FORMAT_INT64);
+                MPVLib.observeProperty("video-codec", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                MPVLib.observeProperty("audio-codec-name", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                MPVLib.observeProperty("video-params/gamma", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                MPVLib.observeProperty("hwdec-current", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                MPVLib.observeProperty("sub-text", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                MPVLib.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
+                MPVLib.observeProperty("cache-buffering-state", MPVLib.MpvFormat.MPV_FORMAT_INT64);
+                MPVLib.observeProperty("cache-speed", MPVLib.MpvFormat.MPV_FORMAT_INT64);
+                MPVLib.observeProperty("vo-configured", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
+                MPVLib.observeProperty("current-vo", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                MPVLib.observeProperty("vid", MPVLib.MpvFormat.MPV_FORMAT_STRING);
+                MPVLib.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE);
+                MPVLib.observeProperty("seeking", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
             } catch (Throwable error) {
                 releaseInternal();
                 if (error instanceof RuntimeException) throw (RuntimeException) error;

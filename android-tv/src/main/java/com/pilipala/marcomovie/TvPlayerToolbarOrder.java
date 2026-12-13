@@ -36,7 +36,7 @@ final class TvPlayerToolbarOrder {
     static final String KEY_SKIP_OUTRO = "skip-outro-tool";
     static final String KEY_MORE = "more";
 
-    static final int MAX_CUSTOM_TOOLBAR_ITEMS = 12;
+    static final int MAX_CUSTOM_TOOLBAR_ITEMS = 13;
 
     /**
      * Modern TV VOD default (12 quick-access items, left-aligned): Play · Next · Episodes · Lines ·
@@ -49,7 +49,8 @@ final class TvPlayerToolbarOrder {
                             KEY_NEXT_EPISODE,
                             KEY_EPISODES,
                             KEY_LINES,
-                            KEY_TRACKS,
+                            KEY_SUBTITLES,
+                            KEY_AUDIO_TRACKS,
                             KEY_DANMAKU,
                             KEY_SPEED,
                             KEY_ASPECT,
@@ -69,7 +70,8 @@ final class TvPlayerToolbarOrder {
                             KEY_NEXT_EPISODE,
                             KEY_LINES,
                             KEY_DANMAKU,
-                            KEY_TRACKS,
+                            KEY_SUBTITLES,
+                            KEY_AUDIO_TRACKS,
                             KEY_SPEED,
                             KEY_MORE));
 
@@ -391,15 +393,15 @@ final class TvPlayerToolbarOrder {
             case KEY_SPEED:
                 return "倍速";
             case KEY_TRACKS:
-                return "字幕 / 音轨";
+                return "字幕 / 音轨（合并）";
             case KEY_ASPECT:
                 return "画面比例";
             case KEY_EPG:
                 return "节目单";
             case KEY_SUBTITLES:
-                return "字幕（独立按钮）";
+                return "字幕";
             case KEY_AUDIO_TRACKS:
-                return "音轨（独立按钮）";
+                return "音轨";
             case KEY_DECODER:
                 return "解码 / 播放器";
             case KEY_SLEEP_TIMER:

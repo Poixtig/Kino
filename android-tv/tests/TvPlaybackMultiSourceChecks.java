@@ -389,7 +389,8 @@ public final class TvPlaybackMultiSourceChecks {
                                 TvPlayerToolbarOrder.KEY_NEXT_EPISODE,
                                 TvPlayerToolbarOrder.KEY_LINES,
                                 TvPlayerToolbarOrder.KEY_DANMAKU,
-                                TvPlayerToolbarOrder.KEY_TRACKS,
+                                TvPlayerToolbarOrder.KEY_SUBTITLES,
+                                TvPlayerToolbarOrder.KEY_AUDIO_TRACKS,
                                 TvPlayerToolbarOrder.KEY_SPEED,
                                 TvPlayerToolbarOrder.KEY_MORE)),
                 "Classic VOD multi-episode default order matches grouped specification");

@@ -99,6 +99,8 @@ final class PlayerBubble {
                 anchor != null && anchor.getTag() instanceof String ? (String) anchor.getTag() : "";
         if (modernTv && title != null && title.startsWith("字幕")) {
             anchorTag = "subtitles";
+        } else if (modernTv && title != null && title.startsWith("音轨")) {
+            anchorTag = "audio-tracks";
         } else if (modernTv && title != null && title.startsWith("弹幕")) {
             anchorTag = "danmaku";
         } else if (modernTv && title != null && title.startsWith("线路")) {

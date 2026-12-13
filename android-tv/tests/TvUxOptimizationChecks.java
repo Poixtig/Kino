@@ -2958,7 +2958,8 @@ public final class TvUxOptimizationChecks {
                                 TvPlayerToolbarOrder.KEY_NEXT_EPISODE,
                                 TvPlayerToolbarOrder.KEY_EPISODES,
                                 TvPlayerToolbarOrder.KEY_LINES,
-                                TvPlayerToolbarOrder.KEY_TRACKS,
+                                TvPlayerToolbarOrder.KEY_SUBTITLES,
+                                TvPlayerToolbarOrder.KEY_AUDIO_TRACKS,
                                 TvPlayerToolbarOrder.KEY_DANMAKU,
                                 TvPlayerToolbarOrder.KEY_SPEED,
                                 TvPlayerToolbarOrder.KEY_ASPECT,
@@ -2974,7 +2975,8 @@ public final class TvUxOptimizationChecks {
                                 TvPlayerToolbarOrder.KEY_NEXT_EPISODE,
                                 TvPlayerToolbarOrder.KEY_LINES,
                                 TvPlayerToolbarOrder.KEY_DANMAKU,
-                                TvPlayerToolbarOrder.KEY_TRACKS,
+                                TvPlayerToolbarOrder.KEY_SUBTITLES,
+                                TvPlayerToolbarOrder.KEY_AUDIO_TRACKS,
                                 TvPlayerToolbarOrder.KEY_SPEED,
                                 TvPlayerToolbarOrder.KEY_MORE)),
                 "TvPlayerToolbarOrder provides 7-button Classic TV VOD default order");
@@ -2987,7 +2989,8 @@ public final class TvUxOptimizationChecks {
                                 Arrays.asList(
                                         TvPlayerToolbarOrder.KEY_PLAY_PAUSE,
                                         TvPlayerToolbarOrder.KEY_LINES,
-                                        TvPlayerToolbarOrder.KEY_TRACKS,
+                                        TvPlayerToolbarOrder.KEY_SUBTITLES,
+                                        TvPlayerToolbarOrder.KEY_AUDIO_TRACKS,
                                         TvPlayerToolbarOrder.KEY_DANMAKU,
                                         TvPlayerToolbarOrder.KEY_SPEED,
                                         TvPlayerToolbarOrder.KEY_ASPECT,
@@ -2999,7 +3002,8 @@ public final class TvUxOptimizationChecks {
                                 Arrays.asList(
                                         TvPlayerToolbarOrder.KEY_LINES,
                                         TvPlayerToolbarOrder.KEY_DANMAKU,
-                                        TvPlayerToolbarOrder.KEY_TRACKS,
+                                        TvPlayerToolbarOrder.KEY_SUBTITLES,
+                                        TvPlayerToolbarOrder.KEY_AUDIO_TRACKS,
                                         TvPlayerToolbarOrder.KEY_SPEED,
                                         TvPlayerToolbarOrder.KEY_MORE)),
                 "Single-episode VOD collapses next-episode/episodes while keeping remaining order"
@@ -3065,10 +3069,11 @@ public final class TvUxOptimizationChecks {
                 resolvedModern.equals(edited) && !TvPlayerToolbarOrder.isDefaultOrder(merged, true),
                 "Modern TV toolbar resolves exact custom order after merge");
         check(
-                resolvedClassic.size() == 11
+                resolvedClassic.size() == 12
                         && TvPlayerToolbarOrder.KEY_EPISODES.equals(resolvedClassic.get(0))
                         && resolvedClassic.contains(TvPlayerToolbarOrder.KEY_DANMAKU)
-                        && resolvedClassic.contains(TvPlayerToolbarOrder.KEY_TRACKS)
+                        && resolvedClassic.contains(TvPlayerToolbarOrder.KEY_SUBTITLES)
+                        && resolvedClassic.contains(TvPlayerToolbarOrder.KEY_AUDIO_TRACKS)
                         && resolvedClassic.contains(TvPlayerToolbarOrder.KEY_ASPECT)
                         && TvPlayerToolbarOrder.KEY_MORE.equals(
                                 resolvedClassic.get(resolvedClassic.size() - 1)),

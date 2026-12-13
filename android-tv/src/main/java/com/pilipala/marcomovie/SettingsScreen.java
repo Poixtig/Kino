@@ -954,6 +954,11 @@ final class SettingsScreen {
                 TvTmdbArtworkClient.statusSummary(a),
                 "settings-tmdb-artwork",
                 () -> TvTmdbArtworkClient.showSettingsDialog(a, a::refresh));
+        link(
+                "MDBList 多元评分",
+                TvMdbListClient.statusSummary(a),
+                "settings-mdblist-ratings",
+                () -> TvMdbListClient.showSettingsDialog(a, a::refresh));
 
         Runnable buildAdvancedRows =
                 () -> {
@@ -1323,7 +1328,7 @@ final class SettingsScreen {
         addTvHomeSectionsCapsuleCard();
         toggle("选集详情卡", "显示每集剧照和小结，关闭后使用原版集数按钮", Prefs.TV_EPISODE_CARDS, true, null);
         toggle("快进预览小窗", "移动进度时在节点上方预览画面，关闭后使用原版进度提示", Prefs.TV_SEEK_PREVIEW, true, null);
-        link("TMDB 高清横版海报", "配置海报来源与致谢", "setting-tmdb-artwork", this::tmdbArtworkDialog);
+        // Legacy duplicate TMDB artwork row removed in v0.0.72 (unified under 片源与直播 -> TMDB 高清剧照与官方艺术字)
         toggle(
                 "在线补充分集资料",
                 "公开剧集缺少资料时，查询 TMDB 或 TVmaze；个人媒体库沿用自身资料",
@@ -2659,6 +2664,11 @@ final class SettingsScreen {
                 TvTmdbArtworkClient.statusSummary(a),
                 "settings-tmdb-artwork",
                 () -> TvTmdbArtworkClient.showSettingsDialog(a, a::refresh));
+        link(
+                "MDBList 多元评分",
+                TvMdbListClient.statusSummary(a),
+                "settings-mdblist-ratings",
+                () -> TvMdbListClient.showSettingsDialog(a, a::refresh));
     }
 
     void backupRows() {

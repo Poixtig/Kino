@@ -138,7 +138,14 @@ object KinoCompanionServer {
     ): String {
         val escH = KinoLanServerRuntime.escapeHtml(heading)
         val escSub = KinoLanServerRuntime.escapeHtml(subtitle)
-        val escBody = KinoLanServerRuntime.escapeHtml(bodyText)
+        val previewLimit = 200_000
+        val previewText = if (bodyText.length > previewLimit) {
+            bodyText.substring(bodyText.length - previewLimit) +
+                "\n\n[网页预览已截取最新 200KB，点击上方「下载 .txt 文件」获取完整日志]"
+        } else {
+            bodyText
+        }
+        val escBody = KinoLanServerRuntime.escapeHtml(previewText)
         val escGh = KinoLanServerRuntime.escapeHtml(githubUrl)
         val ghBtn = if (githubUrl.isEmpty()) "" else
             "<a class=\"btn primary\" id=\"ghBtn\" href=\"$escGh\" target=\"_blank\" rel=\"noopener\">一键前往 GitHub 提交 Issue</a>"
@@ -586,6 +593,7 @@ object KinoCompanionServer {
         } catch (_: Throwable) {
         } finally {
             try {
+                runCatching { socket.shutdownOutput() }
                 socket.close()
             } catch (_: Throwable) {
             }
@@ -930,7 +938,14 @@ object KinoCompanionServer {
             append("Connection: close\r\n\r\n")
         }
         output.write(headers.toByteArray(StandardCharsets.US_ASCII))
-        if (body.isNotEmpty()) output.write(body)
+        if (body.isNotEmpty()) {
+            var off = 0
+            while (off < body.size) {
+                val chunk = minOf(16384, body.size - off)
+                output.write(body, off, chunk)
+                off += chunk
+            }
+        }
         output.flush()
     }
 

@@ -94,6 +94,277 @@ final class TvSeriesScrapeDialog {
             final Cms.Line activeLine,
             final Runnable onUpdated) {
         if (a == null || video == null) return;
+        showUnifiedManualScrapeModal(a, site, video, activeLine, onUpdated);
+    }
+
+    static void showUnifiedManualScrapeModal(
+            final MainActivity a,
+            final Cms.Site site,
+            final Cms.Video video,
+            final Cms.Line activeLine,
+            final Runnable onUpdated) {
+        if (a == null || video == null) return;
+        final String siteKey = site != null && site.key != null ? site.key : "";
+        final String videoId = video.id != null ? video.id : "";
+        final String rawTitle = video.title != null ? video.title.trim() : "";
+        final SeriesScrapeStore.OverrideRecord existing =
+                SeriesScrapeStore.load(a, siteKey, videoId, rawTitle);
+        final SeriesScrapeStore.OverrideRecord record =
+                existing != null ? existing : new SeriesScrapeStore.OverrideRecord();
+        final String defaultQuery =
+                !record.matchedTitle.isEmpty()
+                        ? record.matchedTitle
+                        : TvSeriesScraper.cleanWorkTitle(rawTitle);
+
+        LinearLayout root = a.vertical();
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        root.setPadding(a.dp(4), a.dp(2), a.dp(4), a.dp(4));
+
+        // 1. Search bar row: [input + QR] + [搜索]
+        LinearLayout searchRow = a.row();
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.setClipChildren(false);
+        searchRow.setClipToPadding(false);
+
+        final EditText input = new EditText(a);
+        input.setSingleLine(true);
+        input.setText(defaultQuery);
+        input.setSelection(defaultQuery.length());
+        input.setTextColor(MainActivity.WHITE);
+        input.setHintTextColor(0x88ffffff);
+        input.setHint("输入片名关键词（TMDB / 豆瓣 / Bangumi）");
+        input.setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10));
+        input.setBackground(a.bg(0x26ffffff, 12));
+        LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        inLp.rightMargin = a.dp(10);
+        searchRow.addView(TvQrInputHelper.wrap(a, input, "手动刮削关键词"), inLp);
+
+        final android.widget.Button searchBtn = new android.widget.Button(a);
+        searchBtn.setText("搜索");
+        searchBtn.setAllCaps(false);
+        searchBtn.setTextSize(13.5f);
+        searchBtn.setTextColor(MainActivity.WHITE);
+        searchBtn.setPadding(a.dp(18), a.dp(10), a.dp(18), a.dp(10));
+        DetailScreen.styleGlassButton(a, searchBtn, false, true);
+        searchBtn.setOnFocusChangeListener((v, hasFocus) -> DetailScreen.styleGlassButton(a, searchBtn, hasFocus, true));
+        searchRow.addView(searchBtn, new LinearLayout.LayoutParams(-2, -2));
+        root.addView(searchRow, new LinearLayout.LayoutParams(-1, -2));
+
+        // 2. Filter tabs: [全部] [剧集] [电影]
+        LinearLayout filterRow = a.row();
+        filterRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams filterRowLp = new LinearLayout.LayoutParams(-1, -2);
+        filterRowLp.topMargin = a.dp(10);
+        filterRowLp.bottomMargin = a.dp(8);
+        final String[] filterKeys = {"all", "tv", "movie"};
+        final String[] filterLabels = {"全部", "剧集", "电影"};
+        final String[] activeFilter = {"all"};
+        final android.widget.Button[] filterBtns = new android.widget.Button[3];
+        final List<MediaCandidate> allCandidates = new ArrayList<>();
+        final LinearLayout listContainer = a.vertical();
+        final TextView statusTv = a.text("正在检索 TMDB / 豆瓣 / Bangumi…", 13f, 0xff9fb0c8);
+        statusTv.setPadding(a.dp(4), a.dp(6), a.dp(4), a.dp(6));
+        final AppDialog[] dlgRef = {null};
+
+        final Runnable[] renderListRef = {null};
+        final Runnable refreshFilterStyles = () -> {
+            for (int i = 0; i < 3; i++) {
+                boolean selected = filterKeys[i].equals(activeFilter[0]);
+                boolean focused = filterBtns[i].hasFocus();
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setCornerRadius(a.dp(18));
+                bg.setColor(selected ? 0xffe11d48 : (focused ? 0x38ffffff : 0x1effffff));
+                bg.setStroke(a.dp(focused ? 2 : 1), focused ? 0xffffffff : (selected ? 0xffe11d48 : 0x2cffffff));
+                filterBtns[i].setBackground(bg);
+                filterBtns[i].setTextColor(selected || focused ? 0xffffffff : 0xffcfd8e6);
+            }
+        };
+
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            android.widget.Button b = new android.widget.Button(a);
+            b.setText(filterLabels[i]);
+            b.setAllCaps(false);
+            b.setTextSize(13f);
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setMinWidth(0);
+            b.setMinimumWidth(0);
+            b.setPadding(a.dp(16), a.dp(6), a.dp(16), a.dp(6));
+            b.setOnClickListener(v -> {
+                activeFilter[0] = filterKeys[idx];
+                refreshFilterStyles.run();
+                if (renderListRef[0] != null) renderListRef[0].run();
+            });
+            b.setOnFocusChangeListener((v, f) -> refreshFilterStyles.run());
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, -2);
+            if (i > 0) bLp.leftMargin = a.dp(8);
+            filterRow.addView(b, bLp);
+            filterBtns[i] = b;
+        }
+        refreshFilterStyles.run();
+        root.addView(filterRow, filterRowLp);
+        root.addView(statusTv, new LinearLayout.LayoutParams(-1, -2));
+
+        // 3. Scrollable rich candidate list
+        android.widget.ScrollView scroll = new android.widget.ScrollView(a);
+        scroll.setVerticalScrollBarEnabled(true);
+        listContainer.setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(4));
+        scroll.addView(listContainer, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, a.dp(340));
+        root.addView(scroll, scrollLp);
+
+        renderListRef[0] = () -> {
+            listContainer.removeAllViews();
+            List<MediaCandidate> filtered = new ArrayList<>();
+            for (MediaCandidate c : allCandidates) {
+                if ("all".equals(activeFilter[0])) {
+                    filtered.add(c);
+                } else if ("movie".equals(activeFilter[0]) && "movie".equals(c.kind)) {
+                    filtered.add(c);
+                } else if ("tv".equals(activeFilter[0]) && !"movie".equals(c.kind)) {
+                    filtered.add(c);
+                }
+            }
+            if (filtered.isEmpty()) {
+                statusTv.setText(allCandidates.isEmpty()
+                        ? "未检索到匹配作品，请缩短或修改关键词后点击「搜索」"
+                        : "当前分类下无匹配项，请切换「全部」查看");
+                statusTv.setVisibility(android.view.View.VISIBLE);
+                return;
+            }
+            statusTv.setText("找到 " + filtered.size() + " 条候选结果 · 点击即应用海报、简介与评分");
+            statusTv.setVisibility(android.view.View.VISIBLE);
+            for (int i = 0; i < filtered.size(); i++) {
+                final MediaCandidate cand = filtered.get(i);
+                boolean isCurrent = !record.subjectId.isEmpty()
+                        && record.subjectId.equals(cand.subjectId)
+                        && record.metadataSource.equals(cand.source);
+                LinearLayout row = a.row();
+                row.setFocusable(true);
+                row.setClickable(true);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8));
+                android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
+                cardBg.setColor(isCurrent ? 0x2638bdf8 : 0x16ffffff);
+                cardBg.setCornerRadius(a.dp(10));
+                cardBg.setStroke(a.dp(1), isCurrent ? 0x8038bdf8 : 0x26ffffff);
+                row.setBackground(cardBg);
+                row.setOnFocusChangeListener((v, hasFocus) -> {
+                    cardBg.setColor(hasFocus ? 0x36e11d48 : (isCurrent ? 0x2638bdf8 : 0x16ffffff));
+                    cardBg.setStroke(a.dp(hasFocus ? 2 : 1), hasFocus ? 0xffe11d48 : (isCurrent ? 0x8038bdf8 : 0x26ffffff));
+                    v.setScaleX(hasFocus ? 1.012f : 1f);
+                    v.setScaleY(hasFocus ? 1.012f : 1f);
+                });
+
+                android.widget.ImageView posterView = new android.widget.ImageView(a);
+                posterView.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                android.graphics.drawable.GradientDrawable posterBg = new android.graphics.drawable.GradientDrawable();
+                posterBg.setColor(0xff1b2130);
+                posterBg.setCornerRadius(a.dp(6));
+                posterView.setBackground(posterBg);
+                posterView.setClipToOutline(true);
+                LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(a.dp(52), a.dp(74));
+                pLp.rightMargin = a.dp(12);
+                row.addView(posterView, pLp);
+                if (cand.posterUrl != null && !cand.posterUrl.isEmpty()) {
+                    ImageLoader.loadPosterBitmap(a, cand.posterUrl, a.dp(52), a.dp(74), a.generation, bmp -> {
+                        if (bmp != null && !bmp.isRecycled()) posterView.setImageBitmap(bmp);
+                    });
+                }
+
+                LinearLayout infoCol = a.vertical();
+                String titleStr = cand.title + (isCurrent ? "  [当前]" : "");
+                TextView titleTv = a.text(titleStr, 15f, isCurrent ? 0xff7dd3fc : 0xffffffff);
+                titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+                titleTv.setMaxLines(1);
+                titleTv.setEllipsize(TextUtils.TruncateAt.END);
+                infoCol.addView(titleTv);
+
+                String srcLabel = "tmdb".equals(cand.source) ? "TMDB"
+                        : ("bangumi".equals(cand.source) ? "Bangumi" : "豆瓣");
+                String kindLabel = "movie".equals(cand.kind) ? "电影"
+                        : ("anime".equals(cand.kind) ? "动漫" : "剧集");
+                StringBuilder meta = new StringBuilder(srcLabel).append(" · ").append(kindLabel);
+                if (!cand.year.isEmpty()) meta.append(" · ").append(cand.year);
+                if (cand.score > 0.1) meta.append(" · ★ ").append(String.format(Locale.US, "%.1f", cand.score));
+                if (cand.totalEpisodes > 0) meta.append(" · ").append(cand.totalEpisodes).append("集");
+                TextView metaTv = a.text(meta.toString(), 12.2f, 0xff9fb0c8);
+                metaTv.setPadding(0, a.dp(3), 0, 0);
+                infoCol.addView(metaTv);
+
+                if (cand.synopsis != null && !cand.synopsis.isEmpty()) {
+                    TextView synTv = a.text(cand.synopsis, 11.8f, 0xbbcbd5e1);
+                    synTv.setMaxLines(2);
+                    synTv.setEllipsize(TextUtils.TruncateAt.END);
+                    synTv.setPadding(0, a.dp(3), 0, 0);
+                    infoCol.addView(synTv);
+                }
+
+                row.addView(infoCol, new LinearLayout.LayoutParams(0, -2, 1f));
+                row.setOnClickListener(v -> {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    applyCandidateAsync(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated);
+                });
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
+                rLp.bottomMargin = a.dp(8);
+                listContainer.addView(row, rLp);
+            }
+        };
+
+        final int[] searchSeq = {0};
+        final Runnable executeSearch = () -> {
+            String q = input.getText().toString().trim();
+            if (q.isEmpty()) q = defaultQuery;
+            if (q.isEmpty()) return;
+            final String querySnap = q;
+            final int mySeq = ++searchSeq[0];
+            final int ticket = a.generation;
+            final boolean preferAnime = isAnimeHint(site, video);
+            statusTv.setText("正在检索「" + querySnap + "」…");
+            statusTv.setVisibility(android.view.View.VISIBLE);
+            listContainer.removeAllViews();
+            a.worker.execute(() -> {
+                List<MediaCandidate> found = searchAllCandidates(a, querySnap, preferAnime);
+                a.ui.post(() -> {
+                    if (a.isFinishing() || ticket != a.generation || mySeq != searchSeq[0]) return;
+                    allCandidates.clear();
+                    allCandidates.addAll(found);
+                    renderListRef[0].run();
+                });
+            });
+        };
+
+        searchBtn.setOnClickListener(v -> executeSearch.run());
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            executeSearch.run();
+            return true;
+        });
+
+        AppDialog.Builder b = new AppDialog.Builder(a)
+                .setTitle("手动刮削")
+                .setView(root)
+                .setPositiveButton("不使用刮削", (d, w) -> {
+                    SeriesScrapeStore.remove(a, siteKey, videoId, rawTitle);
+                    a.toast("已恢复片源默认信息");
+                    if (onUpdated != null) onUpdated.run();
+                })
+                .setNeutralButton("集数/排序修正", (d, w) -> {
+                    showLegacySeriesToolHub(a, site, video, activeLine, onUpdated);
+                })
+                .setNegativeButton("关闭", null);
+        dlgRef[0] = b.show();
+        executeSearch.run();
+    }
+
+    private static void showLegacySeriesToolHub(
+            final MainActivity a,
+            final Cms.Site site,
+            final Cms.Video video,
+            final Cms.Line activeLine,
+            final Runnable onUpdated) {
+        if (a == null || video == null) return;
         final String siteKey = site != null && site.key != null ? site.key : "";
         final String videoId = video.id != null ? video.id : "";
         final String rawTitle = video.title != null ? video.title.trim() : "";
@@ -1063,12 +1334,31 @@ final class TvSeriesScrapeDialog {
         try {
             String key = TvTmdbArtworkClient.getApiKey(a);
             if (key == null || key.isEmpty()) return out;
+            String apiBase = TvTmdbArtworkClient.getApiBaseUrl(a);
+            String imgBase = TvTmdbArtworkClient.getImageBaseUrl(a);
+            if (apiBase == null || apiBase.isEmpty()) apiBase = "https://api.themoviedb.org";
+            if (imgBase == null || imgBase.isEmpty()) imgBase = "https://image.tmdb.org";
+            while (apiBase.endsWith("/")) apiBase = apiBase.substring(0, apiBase.length() - 1);
+            while (imgBase.endsWith("/")) imgBase = imgBase.substring(0, imgBase.length() - 1);
+            String pathPrefix = apiBase.endsWith("/3") ? "" : "/3";
+            boolean bearer = TvTmdbArtworkClient.isBearerToken(key);
             String url =
-                    "https://api.themoviedb.org/3/search/multi?api_key="
-                            + java.net.URLEncoder.encode(key, "UTF-8")
-                            + "&language=zh-CN&include_adult=false&query="
-                            + java.net.URLEncoder.encode(query, "UTF-8");
-            String body = httpGet(url, "https://www.themoviedb.org/", null);
+                    apiBase
+                            + pathPrefix
+                            + "/search/multi?language=zh-CN&include_adult=false&query="
+                            + java.net.URLEncoder.encode(query, "UTF-8")
+                            + (bearer ? "" : ("&api_key=" + java.net.URLEncoder.encode(key, "UTF-8")));
+            Request.Builder rb = new Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "Kino-TV/1.0");
+            if (bearer) rb.header("Authorization", "Bearer " + key);
+            String body = null;
+            try (Response resp = TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute()) {
+                if (resp.isSuccessful() && resp.body() != null) {
+                    body = resp.body().string();
+                }
+            }
             if (body == null || body.isEmpty()) return out;
             JSONObject root = new JSONObject(body);
             JSONArray results = root.optJSONArray("results");
@@ -1090,9 +1380,10 @@ final class TvSeriesScrapeDialog {
                                 : obj.optString("first_air_date", "");
                 String year = dateStr.length() >= 4 ? dateStr.substring(0, 4) : "";
                 String posterPath = obj.optString("poster_path", "").trim();
+                String imgPrefix = imgBase.endsWith("/t/p") ? imgBase : (imgBase + "/t/p");
                 String poster =
                         posterPath.startsWith("/")
-                                ? ("https://image.tmdb.org/t/p/w342" + posterPath)
+                                ? (imgPrefix + "/w342" + posterPath)
                                 : "";
                 boolean isAnimation = false;
                 JSONArray genres = obj.optJSONArray("genre_ids");

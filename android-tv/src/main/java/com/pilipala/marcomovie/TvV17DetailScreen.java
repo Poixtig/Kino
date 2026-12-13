@@ -452,6 +452,10 @@ final class TvV17DetailScreen {
     private int detectedSeasonCount;
     private double resolvedDouban = 0.0;
     private int resolvedRt = -1;
+    private double resolvedImdb = 0.0;
+    private double resolvedTmdb = 0.0;
+    private int resolvedPopcorn = -1;
+    private int resolvedMetacritic = -1;
     private WatchHistory.Entry currentBookmark;
 
     private final List<TvDetailHost.SourceCandidate> sourceCandidates = new ArrayList<>();
@@ -1325,6 +1329,29 @@ final class TvV17DetailScreen {
         if (showArtwork) {
             cover.load(
                     artwork, video.title, video.year, video.actor, video.director, true, likelyTv);
+        }
+
+        if (TvMdbListClient.hasApiKey(a) && video.title != null && !video.title.trim().isEmpty()) {
+            final int mdbTicket = a.generation;
+            final String mdbTitle = video.title;
+            final String mdbYear = video.year;
+            final boolean mdbIsTv = likelyTv;
+            a.io.execute(
+                    () -> {
+                        TvMdbListClient.RatingsResult mdb =
+                                TvMdbListClient.fetchRatings(a, mdbTitle, mdbYear, mdbIsTv);
+                        if (mdb == null || !mdb.hasAnyScore()) return;
+                        a.ui.post(
+                                () -> {
+                                    if (a.isFinishing() || a.generation != mdbTicket) return;
+                                    if (mdb.imdb >= 1.0) resolvedImdb = mdb.imdb;
+                                    if (mdb.tmdb >= 1.0) resolvedTmdb = mdb.tmdb;
+                                    if (mdb.rtTomato >= 1 && mdb.rtTomato <= 100) resolvedRt = mdb.rtTomato;
+                                    if (mdb.rtPopcorn >= 1 && mdb.rtPopcorn <= 100) resolvedPopcorn = mdb.rtPopcorn;
+                                    if (mdb.metacritic >= 1 && mdb.metacritic <= 100) resolvedMetacritic = mdb.metacritic;
+                                    rebuildNameplateBadges();
+                                });
+                    });
         }
 
         ImmersivePoster.resolveSubjectDetails(
@@ -2776,6 +2803,26 @@ final class TvV17DetailScreen {
             dbPill.setTag("detail-douban-rating");
             nameplateRow.addView(dbPill, new ViewGroup.LayoutParams(-2, -2));
         }
+        if (resolvedImdb >= 1.0 && resolvedImdb <= 10.0) {
+            TextView imdbPill =
+                    buildNameplatePill(
+                            String.format(Locale.US, "IMDb %.1f", resolvedImdb),
+                            0xfffde68a,
+                            reduceTransparency ? 0xe63b2f0b : 0x42f5c518,
+                            0x70f5c518);
+            imdbPill.setTag("detail-imdb-rating");
+            nameplateRow.addView(imdbPill, new ViewGroup.LayoutParams(-2, -2));
+        }
+        if (resolvedTmdb >= 1.0 && resolvedTmdb <= 10.0) {
+            TextView tmdbPill =
+                    buildNameplatePill(
+                            String.format(Locale.US, "TMDB %.1f", resolvedTmdb),
+                            0xff7dd3fc,
+                            reduceTransparency ? 0xe60c2d48 : 0x4201b4e4,
+                            0x7038bdf8);
+            tmdbPill.setTag("detail-tmdb-rating");
+            nameplateRow.addView(tmdbPill, new ViewGroup.LayoutParams(-2, -2));
+        }
         if (resolvedRt >= 1 && resolvedRt <= 100) {
             TextView rtPill =
                     buildNameplatePill(
@@ -2785,6 +2832,26 @@ final class TvV17DetailScreen {
                             0x70ff6b4a);
             rtPill.setTag("detail-rt-rating");
             nameplateRow.addView(rtPill, new ViewGroup.LayoutParams(-2, -2));
+        }
+        if (resolvedPopcorn >= 1 && resolvedPopcorn <= 100) {
+            TextView popPill =
+                    buildNameplatePill(
+                            "爆米花 " + resolvedPopcorn + "%",
+                            0xfffca5a5,
+                            reduceTransparency ? 0xe6421a1a : 0x42ef4444,
+                            0x70f87171);
+            popPill.setTag("detail-popcorn-rating");
+            nameplateRow.addView(popPill, new ViewGroup.LayoutParams(-2, -2));
+        }
+        if (resolvedMetacritic >= 1 && resolvedMetacritic <= 100) {
+            TextView mcPill =
+                    buildNameplatePill(
+                            "MTC " + resolvedMetacritic,
+                            0xffbef264,
+                            reduceTransparency ? 0xe6263810 : 0x4266cc33,
+                            0x7084cc16);
+            mcPill.setTag("detail-mc-rating");
+            nameplateRow.addView(mcPill, new ViewGroup.LayoutParams(-2, -2));
         }
 
         if (site != null

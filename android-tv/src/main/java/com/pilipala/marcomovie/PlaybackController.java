@@ -1024,12 +1024,13 @@ final class PlaybackController {
                                                             MediaOptions.mime(ep.media));
                                     boolean exoToMpvFallback =
                                             ep.media.optBoolean("_exoToMpvFallback");
+                                    boolean isoPreferMpv = isIsoMedia && engPref == 0;
                                     boolean useMpv =
                                             !ep.media.optBoolean("_systemFallback")
                                                     && !useDecoderFallback
                                                     && !ep.media.optBoolean("_mpvFallback")
                                                     && drmScheme.isEmpty()
-                                                    && (engPref == 3 || exoToMpvFallback)
+                                                    && (engPref == 3 || exoToMpvFallback || isoPreferMpv)
                                                     && MpvPlayer.isAvailable();
                                     AppLog.i(
                                             "Playback",
@@ -1037,13 +1038,15 @@ final class PlaybackController {
                                                     + (useMpv
                                                             ? (exoToMpvFallback
                                                                     ? "MPV(Exo回退)"
-                                                                    : "MPV")
+                                                                    : (isoPreferMpv
+                                                                            ? "MPV(ISO首选)"
+                                                                            : "MPV"))
                                                             : engPref == 1
                                                                     ? "System"
                                                                     : engPref == 2
                                                                             ? "Ijk/Exo"
                                                                             : (isIsoMedia
-                                                                                    ? "Exo(ISO首选)"
+                                                                                    ? "Exo(ISO回退)"
                                                                                     : "Exo"))
                                                     + " iso="
                                                     + isIsoMedia

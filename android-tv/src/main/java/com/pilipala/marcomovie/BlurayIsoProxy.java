@@ -10,6 +10,7 @@ import java.util.Map;
 /** Thin package bridge wiring {@link LocalProxy} and {@link MoviePlayer} to Kotlin {@link KinoIsoEngine}. */
 final class BlurayIsoProxy {
     static void installRouteHandler() {
+        KinoIsoEngine.setLogSink((tag, msg) -> AppLog.w(tag, msg, null));
         LocalProxy.isoRouteHandler =
                 (path, method, queryParams, headers, out) ->
                         KinoIsoEngine.handleRoute(path, method, headers, out);

@@ -36,6 +36,10 @@ final class PlaybackFailure {
                 || code == 5002;
     }
 
+    static boolean isContainerOrDecoderFatal(int code) {
+        return code >= 3000 && code < 6000;
+    }
+
     static boolean isTlsError(Throwable error) {
         int depth = 0;
         for (Throwable cur = error; cur != null && depth < 16; cur = cur.getCause(), depth++) {

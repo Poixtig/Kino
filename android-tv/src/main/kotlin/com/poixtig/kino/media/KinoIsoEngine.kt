@@ -33,9 +33,49 @@ import kotlin.math.min
  */
 object KinoIsoEngine {
     private const val SECTOR_SIZE = 2048
+    private const val M2TS_PACKET_SIZE = 192
+    private const val TS_PACKET_SIZE = 188
+    private const val SYNC_SCAN_PACKETS = 16
     private const val STREAM_CHUNK = 128 * 1024
     private const val MAX_SESSIONS = 6
     private const val SESSION_CACHE_TTL_MS = 5L * 60L * 1000L
+
+    fun interface LogSink {
+        fun warn(tag: String, message: String)
+    }
+
+    @Volatile
+    private var logSink: LogSink? = null
+
+    @JvmStatic
+    fun setLogSink(sink: LogSink?) {
+        logSink = sink
+    }
+
+    private fun logWarn(tag: String, msg: String) {
+        try {
+            logSink?.warn(tag, msg)
+        } catch (_: Throwable) {
+        }
+        try {
+            android.util.Log.w(tag, msg)
+        } catch (_: Throwable) {
+        }
+    }
+
+    internal fun align192(offset: Long): Long =
+        if (offset <= 0L) 0L else offset - (offset % M2TS_PACKET_SIZE.toLong())
+
+    private fun formatHex32(buf: ByteArray, len: Int): String {
+        val n = min(32, min(len, buf.size))
+        if (n <= 0) return "<empty>"
+        val sb = StringBuilder(n * 3)
+        for (i in 0 until n) {
+            if (i > 0) sb.append(' ')
+            sb.append(String.format(Locale.US, "%02X", buf[i].toInt() and 0xFF))
+        }
+        return sb.toString()
+    }
 
     private val sessions = ConcurrentHashMap<String, IsoSession>()
     private val keyToSessionId = ConcurrentHashMap<String, String>()
@@ -235,6 +275,10 @@ object KinoIsoEngine {
                 }
             }
         }
+        if (partial && session.plan.kind.startsWith("BDMV") && !session.plan.bdav192 && start > 0L) {
+            start = align192(start)
+            if (end < start) end = min(total - 1L, start + M2TS_PACKET_SIZE - 1L)
+        }
         if (start < 0L || start >= total || end < start) {
             val resp =
                 "HTTP/1.1 416 Range Not Satisfiable\r\n" +
@@ -295,15 +339,55 @@ object KinoIsoEngine {
         return dstPos
     }
 
-    private fun probeBdav192(reader: IsoReader, segments: List<Segment>): Boolean {
-        val sample = ByteArray(192 * 4)
+    private data class M2tsSyncProbe(
+        val isBdav192: Boolean,
+        val isTs188: Boolean,
+        val syncOffset: Int,
+        val first32Hex: String
+    )
+
+    private fun findBdav192SyncOffset(buf: ByteArray, len: Int, maxScanBytes: Int): Int {
+        val limit = min(maxScanBytes, len - M2TS_PACKET_SIZE * 2 - 5)
+        if (limit < 0) return -1
+        for (off in 0..limit) {
+            if ((buf[off + 4].toInt() and 0xFF) == 0x47 &&
+                (buf[off + 4 + M2TS_PACKET_SIZE].toInt() and 0xFF) == 0x47 &&
+                (buf[off + 4 + M2TS_PACKET_SIZE * 2].toInt() and 0xFF) == 0x47
+            ) {
+                return off
+            }
+        }
+        return -1
+    }
+
+    private fun probeM2tsSync(reader: IsoReader, segments: List<Segment>): M2tsSyncProbe {
+        val scanWindow = M2TS_PACKET_SIZE * SYNC_SCAN_PACKETS
+        val sample = ByteArray(scanWindow + M2TS_PACKET_SIZE * 3)
         val got = readRawSegments(reader, segments, 0L, sample, sample.size)
-        if (got < 192 * 3 + 5) return false
-        val sync0 = sample[0].toInt() == 0x47 && sample[188].toInt() == 0x47 && sample[376].toInt() == 0x47
-        if (sync0) return false
-        return sample[4].toInt() == 0x47 &&
-            sample[4 + 192].toInt() == 0x47 &&
-            sample[4 + 384].toInt() == 0x47
+        val hex32 = formatHex32(sample, got)
+        if (got < M2TS_PACKET_SIZE * 2 + 5) {
+            logWarn("BlurayIsoProxy", "疑似 AACS 加密原盘或扇区偏移异常 (read=$got, first32=$hex32)")
+            return M2tsSyncProbe(false, false, -1, hex32)
+        }
+        if ((sample[4].toInt() and 0xFF) == 0x47 &&
+            (sample[4 + M2TS_PACKET_SIZE].toInt() and 0xFF) == 0x47 &&
+            (sample[4 + M2TS_PACKET_SIZE * 2].toInt() and 0xFF) == 0x47
+        ) {
+            return M2tsSyncProbe(true, false, 0, hex32)
+        }
+        if ((sample[0].toInt() and 0xFF) == 0x47 &&
+            (sample[TS_PACKET_SIZE].toInt() and 0xFF) == 0x47 &&
+            (sample[TS_PACKET_SIZE * 2].toInt() and 0xFF) == 0x47
+        ) {
+            return M2tsSyncProbe(false, true, 0, hex32)
+        }
+        val shifted = findBdav192SyncOffset(sample, got, scanWindow)
+        if (shifted >= 0) {
+            logWarn("BlurayIsoProxy", "BDMV .m2ts 首包偏移修正: syncOffset=$shifted bytes (first32=$hex32)")
+            return M2tsSyncProbe(true, false, shifted, hex32)
+        }
+        logWarn("BlurayIsoProxy", "疑似 AACS 加密原盘或扇区偏移异常: 首 ${scanWindow}B 未命中 0x47 同步字节 (first32=$hex32)")
+        return M2tsSyncProbe(false, false, -1, hex32)
     }
 
     private fun streamVirtualRange(
@@ -316,29 +400,52 @@ object KinoIsoEngine {
         session.activeStreams.add(out)
         try {
             if (session.plan.bdav192) {
-                val packetCount = session.plan.rawTotalLength / 192L
+                val packetCount = session.plan.rawTotalLength / M2TS_PACKET_SIZE.toLong()
                 val batchPackets = 2048
-                val rawBuf = ByteArray(batchPackets * 192)
-                val tsBuf = ByteArray(batchPackets * 188)
-                var pktIdx = virtualOffset / 188L
-                var inPktOff = (virtualOffset % 188L).toInt()
+                val rawBuf = ByteArray(batchPackets * M2TS_PACKET_SIZE)
+                val tsBuf = ByteArray(batchPackets * TS_PACKET_SIZE)
+                var pktIdx = virtualOffset / TS_PACKET_SIZE.toLong()
+                var inPktOff = (virtualOffset % TS_PACKET_SIZE.toLong()).toInt()
                 var left = remaining
+                var firstBatch = true
                 while (left > 0L && pktIdx < packetCount && !session.aborted.get()) {
                     val pktsToRead = min(batchPackets.toLong(), packetCount - pktIdx).toInt()
+                    val alignedRawOffset = align192(pktIdx * M2TS_PACKET_SIZE.toLong())
                     val gotRaw = readRawSegments(
                         session.reader,
                         session.plan.segments,
-                        pktIdx * 192L,
+                        alignedRawOffset,
                         rawBuf,
-                        pktsToRead * 192
+                        pktsToRead * M2TS_PACKET_SIZE
                     )
                     if (session.aborted.get()) return
-                    val gotPkts = gotRaw / 192
+                    var syncShift = 0
+                    if (firstBatch && gotRaw >= 5 && (rawBuf[4].toInt() and 0xFF) != 0x47) {
+                        val found = findBdav192SyncOffset(rawBuf, gotRaw, M2TS_PACKET_SIZE * SYNC_SCAN_PACKETS)
+                        if (found < 0) {
+                            val hex32 = formatHex32(rawBuf, gotRaw)
+                            logWarn(
+                                "BlurayIsoProxy",
+                                "疑似 AACS 加密原盘或扇区偏移异常: seek offset=$alignedRawOffset 未命中 0x47 (first32=$hex32)"
+                            )
+                            return
+                        }
+                        syncShift = found
+                    }
+                    firstBatch = false
+                    val usableRaw = gotRaw - syncShift
+                    val gotPkts = usableRaw / M2TS_PACKET_SIZE
                     if (gotPkts <= 0) return
                     for (i in 0 until gotPkts) {
-                        System.arraycopy(rawBuf, i * 192 + 4, tsBuf, i * 188, 188)
+                        System.arraycopy(
+                            rawBuf,
+                            syncShift + i * M2TS_PACKET_SIZE + 4,
+                            tsBuf,
+                            i * TS_PACKET_SIZE,
+                            TS_PACKET_SIZE
+                        )
                     }
-                    val avail = gotPkts * 188 - inPktOff
+                    val avail = gotPkts * TS_PACKET_SIZE - inPktOff
                     if (avail <= 0) return
                     val emit = min(left, avail.toLong()).toInt()
                     out.write(tsBuf, inPktOff, emit)
@@ -472,22 +579,46 @@ object KinoIsoEngine {
             pgsStreams = bestPgsStreams,
         )
         if (rawPlan.segments.isEmpty() || rawPlan.totalLength <= 0L) return null
-        val isBdav = probeBdav192(reader, rawPlan.segments)
-        if (!isBdav) return rawPlan
+        val syncProbe = probeM2tsSync(reader, rawPlan.segments)
+        if (!syncProbe.isBdav192 && !syncProbe.isTs188) {
+            throw IOException("疑似 AACS 加密原盘或扇区偏移异常 (first32=${syncProbe.first32Hex})")
+        }
+        if (!syncProbe.isBdav192) return rawPlan
         val alignedSegments = mutableListOf<Segment>()
         var cursor = 0L
-        for (entry in chosen) {
-            var left = (entry.size / 192L) * 192L
+        for ((idx, entry) in chosen.withIndex()) {
+            val clipShift = if (idx == 0) {
+                syncProbe.syncOffset.toLong()
+            } else {
+                val clipSegs = buildPlan("BDMV", entry.name, "video/mp2t", listOf(entry)).segments
+                val clipBuf = ByteArray(M2TS_PACKET_SIZE * SYNC_SCAN_PACKETS + M2TS_PACKET_SIZE * 3)
+                val clipGot = readRawSegments(reader, clipSegs, 0L, clipBuf, clipBuf.size)
+                val found = if (clipGot >= 5 && (clipBuf[4].toInt() and 0xFF) == 0x47) {
+                    0
+                } else {
+                    max(0, findBdav192SyncOffset(clipBuf, clipGot, M2TS_PACKET_SIZE * SYNC_SCAN_PACKETS))
+                }
+                found.toLong()
+            }
+            var skip = clipShift
+            var left = align192(max(0L, entry.size - clipShift))
             for (ext in entry.extents) {
                 if (left <= 0L) break
-                val take = min(left, ext.length)
+                if (skip >= ext.length) {
+                    skip -= ext.length
+                    continue
+                }
+                val extStart = ext.isoOffset + skip
+                val extAvail = ext.length - skip
+                skip = 0L
+                val take = min(left, extAvail)
                 if (take <= 0L) continue
-                alignedSegments.add(Segment(cursor, cursor + take, ext.isoOffset, take))
+                alignedSegments.add(Segment(cursor, cursor + take, extStart, take))
                 cursor += take
                 left -= take
             }
         }
-        val packetCount = cursor / 192L
+        val packetCount = cursor / M2TS_PACKET_SIZE.toLong()
         if (packetCount <= 0L) return rawPlan
         return MountPlan(
             kind = "BDMV-TS",

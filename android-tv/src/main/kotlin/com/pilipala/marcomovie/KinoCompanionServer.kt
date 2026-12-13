@@ -98,6 +98,14 @@ object KinoCompanionServer {
     private val exportPayloads = java.util.concurrent.ConcurrentHashMap<String, ExportPayload>()
 
     @JvmStatic
+    fun listeningPort(): Int {
+        val ss = serverSocket
+        if (!running || ss == null || ss.isClosed) return 0
+        val actual = ss.localPort
+        return if (actual > 0) actual else boundPort
+    }
+
+    @JvmStatic
     fun registerExportPage(
         slot: String,
         pageHeading: String,
@@ -108,13 +116,17 @@ object KinoCompanionServer {
     ): String {
         val cleanSlot = slot.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_-]"), "")
             .ifEmpty { "log" }
-        val base = currentUrl().trimEnd('/')
-        if (base.isEmpty()) return ""
+        val activePort = listeningPort()
+        if (activePort <= 0) return ""
+        val ip = findLanIpv4().ifEmpty { TvLanConfigBridge.findSiteLocalIpv4() }
+        if (ip.isNullOrBlank()) return ""
         val dlHref = "/export/$cleanSlot/download"
         val gh = githubUrl.orEmpty().trim()
         val html = buildExportHtml(pageHeading, subtitle, bodyText, dlHref, gh)
         exportPayloads[cleanSlot] = ExportPayload(html, bodyText, downloadFilename)
-        return "$base/export/$cleanSlot"
+        val exportUrl = "http://$ip:$activePort/export/$cleanSlot"
+        AppLog.i("KinoCompanion", "Registered export page -> $exportUrl")
+        return exportUrl
     }
 
     private fun buildExportHtml(
@@ -157,7 +169,7 @@ object KinoCompanionServer {
     }
 
     @JvmStatic
-    fun isRunning(): Boolean = running && boundPort > 0
+    fun isRunning(): Boolean = listeningPort() > 0
 
     @JvmStatic
     fun registerActiveRoute(route: String?, title: String?, targetPort: Int): String {
@@ -230,18 +242,30 @@ object KinoCompanionServer {
         }
         var bound: ServerSocket? = null
         val wildcardAddr = InetAddress.getByName("0.0.0.0")
+        val localProxyPort = ProxyAddress.port
         for (port in BASE_PORT..MAX_PORT) {
+            if (port == localProxyPort) continue
             try {
                 val ss = ServerSocket()
                 ss.reuseAddress = true
                 ss.bind(InetSocketAddress(wildcardAddr, port), 16)
                 bound = ss
-                boundPort = port
+                boundPort = ss.localPort
                 break
             } catch (_: Throwable) {
             }
         }
         if (bound == null) {
+            try {
+                val ss = ServerSocket()
+                ss.reuseAddress = true
+                ss.bind(InetSocketAddress(wildcardAddr, 0), 16)
+                bound = ss
+                boundPort = ss.localPort
+            } catch (_: Throwable) {
+            }
+        }
+        if (bound == null || boundPort <= 0) {
             AppLog.w("KinoCompanion", "Unable to bind persistent companion 0.0.0.0:$BASE_PORT..$MAX_PORT")
             return
         }
@@ -336,7 +360,7 @@ object KinoCompanionServer {
 
     @JvmStatic
     fun currentUrl(): String {
-        val port = boundPort
+        val port = listeningPort()
         if (port <= 0) return ""
         val ip = findLanIpv4().ifEmpty { TvLanConfigBridge.findSiteLocalIpv4() }
         if (ip.isNullOrBlank()) return ""
@@ -493,19 +517,23 @@ object KinoCompanionServer {
                     writeJson(output, 200, buildCrashJson())
                 req.method == "GET" && req.path == "/api/logs" ->
                     writeJson(output, 200, JSONObject().put("ok", true).put("logs", CrashReportStore.sanitize(AppLog.dump())))
-                req.method == "GET" && req.path.startsWith("/export/") -> {
+                (req.method == "GET" || req.method == "HEAD") && req.path.startsWith("/export/") -> {
                     val rest = req.path.removePrefix("/export/")
                     if (rest.endsWith("/download")) {
                         val slot = rest.removeSuffix("/download").trim('/')
                         val payload = exportPayloads[slot]
                         if (payload != null) {
-                            KinoLanServerRuntime.writeResponse(
-                                output,
-                                200,
-                                "text/plain; charset=utf-8",
-                                payload.text,
-                                "attachment; filename=\"${payload.filename}\"\r\n",
-                            )
+                            if (req.method == "HEAD") {
+                                writeResponse(output, 200, "text/plain; charset=utf-8", ByteArray(0))
+                            } else {
+                                KinoLanServerRuntime.writeResponse(
+                                    output,
+                                    200,
+                                    "text/plain; charset=utf-8",
+                                    payload.text,
+                                    "Content-Disposition: attachment; filename=\"${payload.filename}\"\r\n",
+                                )
+                            }
                         } else {
                             writeResponse(output, 404, "text/plain; charset=utf-8", "日志已过期，请在电视上重新点击扫码导出".toByteArray(StandardCharsets.UTF_8))
                         }
@@ -513,7 +541,8 @@ object KinoCompanionServer {
                         val slot = rest.trim('/')
                         val payload = exportPayloads[slot]
                         if (payload != null) {
-                            writeResponse(output, 200, "text/html; charset=utf-8", payload.html.toByteArray(StandardCharsets.UTF_8))
+                            val bytes = if (req.method == "HEAD") ByteArray(0) else payload.html.toByteArray(StandardCharsets.UTF_8)
+                            writeResponse(output, 200, "text/html; charset=utf-8", bytes)
                         } else {
                             writeResponse(output, 404, "text/plain; charset=utf-8", "日志已过期，请在电视上重新点击扫码导出".toByteArray(StandardCharsets.UTF_8))
                         }
@@ -601,7 +630,7 @@ object KinoCompanionServer {
         obj.put("playingTitle", playingTitle)
         obj.put("vodOrigin", vodOrigin)
         obj.put("liveUrl", liveUrl)
-        obj.put("port", boundPort)
+        obj.put("port", listeningPort())
         val prompt = activePrompt
         if (prompt != null) {
             val pObj = JSONObject()
@@ -884,7 +913,11 @@ object KinoCompanionServer {
         val reason = when (status) {
             200 -> "OK"
             204 -> "No Content"
-            else -> "Not Found"
+            400 -> "Bad Request"
+            403 -> "Forbidden"
+            404 -> "Not Found"
+            502 -> "Bad Gateway"
+            else -> "Error"
         }
         val headers = buildString {
             append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")

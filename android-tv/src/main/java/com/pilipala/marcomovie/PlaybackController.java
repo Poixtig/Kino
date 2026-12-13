@@ -3571,6 +3571,10 @@ final class PlaybackController {
                         || focus == a.root
                         || a.playbackControls != null && focus == a.playbackControls.timeline)) {
             if (down && event.getRepeatCount() == 0) {
+                if (a.playbackControls != null
+                        && a.playbackControls.tryUndoAutoIntroSkipOnOk()) {
+                    return true;
+                }
                 if (!a.prepared
                         && a.playerChrome != null
                         && a.playerChrome.terminalError

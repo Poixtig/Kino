@@ -162,8 +162,14 @@ public final class PlaybackControls {
 
     final SkipCountdownPill skipCountdownPill;
     final SleepTimerSheet.WarningPill sleepWarningPill;
+    private static final long INTRO_SKIP_UNDO_WINDOW_MS = 5000L;
+    boolean introAutoSkipCancelledForEpisode;
     boolean outroSkipCancelledForEpisode;
     private int pendingIntroSkipMs;
+    private long introSkipUndoUntilUptimeMs;
+    private LinearLayout introSkipUndoPill;
+    private TextView introSkipUndoLabel;
+    private final Runnable hideIntroSkipUndoRunnable = this::hideIntroSkipUndoBanner;
     private boolean lastControlsVisibleForSkip;
     private volatile int communityIntroSec;
     private volatile int communityOutroSec;
@@ -378,7 +384,9 @@ public final class PlaybackControls {
     void resetEpisodeTransientState() {
         cancelPendingSkipTap();
         resetMarkers();
+        introAutoSkipCancelledForEpisode = false;
         outroSkipCancelledForEpisode = false;
+        hideIntroSkipUndoBanner();
         subtitlePrefAppliedForEpisode = false;
         audioPrefAppliedForEpisode = false;
         tvMuteHintShownForEpisode = false;
@@ -534,7 +542,9 @@ public final class PlaybackControls {
                                         || seq != communitySkipSerial) {
                                     return;
                                 }
-                                if (getVideoIntro(a, site, video) <= 0 && win.introEndSec > 5) {
+                                if (!introAutoSkipCancelledForEpisode
+                                        && getVideoIntro(a, site, video) <= 0
+                                        && win.introEndSec > 5) {
                                     communityIntroSec = win.introEndSec;
                                     int curPos = a.player.getCurrentPosition();
                                     int targetMs = win.introEndSec * 1000;
@@ -553,7 +563,7 @@ public final class PlaybackControls {
                                         } else {
                                             recordUserSeek(targetMs);
                                             a.player.seekTo(targetMs);
-                                            a.toast("已根据社区数据自动跳过片头");
+                                            showIntroSkipUndoBanner();
                                         }
                                     }
                                 }
@@ -970,6 +980,33 @@ public final class PlaybackControls {
         skipLp.bottomMargin = a.dp(96);
         a.playbackLayer.addView(skipCountdownPill, skipLp);
 
+        introSkipUndoPill = new LinearLayout(a);
+        introSkipUndoPill.setOrientation(LinearLayout.HORIZONTAL);
+        introSkipUndoPill.setGravity(Gravity.CENTER_VERTICAL);
+        introSkipUndoPill.setFocusable(false);
+        introSkipUndoPill.setFocusableInTouchMode(false);
+        introSkipUndoPill.setClickable(true);
+        introSkipUndoPill.setVisibility(View.GONE);
+        introSkipUndoPill.setPadding(a.dp(16), a.dp(9), a.dp(16), a.dp(9));
+        GradientDrawable undoBg = new GradientDrawable();
+        undoBg.setColor(reducedTransparency ? 0xF014181F : 0xD914181F);
+        undoBg.setCornerRadius(a.dp(20));
+        undoBg.setStroke(Math.max(1, a.dp(1)), 0x33FFFFFF);
+        introSkipUndoPill.setBackground(undoBg);
+        introSkipUndoLabel = new TextView(a);
+        introSkipUndoLabel.setTextColor(0xFFF5F7FA);
+        introSkipUndoLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        introSkipUndoLabel.setSingleLine(true);
+        introSkipUndoLabel.setText(
+                a.isTvDevice() ? "已跳过片头 · 按 OK 从头看" : "已跳过片头 · 点此从头看");
+        introSkipUndoPill.addView(introSkipUndoLabel);
+        introSkipUndoPill.setOnClickListener(v -> undoAutoIntroSkipToStart());
+        FrameLayout.LayoutParams undoLp =
+                new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT);
+        undoLp.rightMargin = a.dp(36);
+        undoLp.bottomMargin = a.dp(96);
+        a.playbackLayer.addView(introSkipUndoPill, undoLp);
+
         sleepWarningPill =
                 new SleepTimerSheet.WarningPill(
                         a,
@@ -1356,6 +1393,7 @@ public final class PlaybackControls {
         if (skipCountdownPill != null) {
             skipCountdownPill.dismissSilently();
         }
+        hideIntroSkipUndoBanner();
         if (menuAnchor == null || !UiCompat.isAttached(menuAnchor))
             menuAnchor = buttons.get("more");
         dialogOpen = true;
@@ -1769,6 +1807,64 @@ public final class PlaybackControls {
         return skipCountdownPill != null && skipCountdownPill.isActive();
     }
 
+    private void showIntroSkipUndoBanner() {
+        if (a == null || a.miniMode || introSkipUndoPill == null || introSkipUndoLabel == null) {
+            return;
+        }
+        if (a.ui != null) {
+            a.ui.removeCallbacks(hideIntroSkipUndoRunnable);
+        }
+        introSkipUndoLabel.setText(
+                a.isTvDevice() ? "已跳过片头 · 按 OK 从头看" : "已跳过片头 · 点此从头看");
+        introSkipUndoPill.setVisibility(View.VISIBLE);
+        introSkipUndoPill.bringToFront();
+        introSkipUndoUntilUptimeMs =
+                android.os.SystemClock.uptimeMillis() + INTRO_SKIP_UNDO_WINDOW_MS;
+        if (a.ui != null) {
+            a.ui.postDelayed(hideIntroSkipUndoRunnable, INTRO_SKIP_UNDO_WINDOW_MS);
+        }
+    }
+
+    void hideIntroSkipUndoBanner() {
+        introSkipUndoUntilUptimeMs = 0L;
+        if (a != null && a.ui != null) {
+            a.ui.removeCallbacks(hideIntroSkipUndoRunnable);
+        }
+        if (introSkipUndoPill != null) {
+            introSkipUndoPill.setVisibility(View.GONE);
+        }
+    }
+
+    boolean isIntroSkipUndoActive() {
+        return introSkipUndoPill != null
+                && introSkipUndoPill.getVisibility() == View.VISIBLE
+                && introSkipUndoUntilUptimeMs > 0L
+                && android.os.SystemClock.uptimeMillis() <= introSkipUndoUntilUptimeMs
+                && a != null
+                && a.prepared
+                && a.player != null;
+    }
+
+    boolean tryUndoAutoIntroSkipOnOk() {
+        if (!isIntroSkipUndoActive()) return false;
+        undoAutoIntroSkipToStart();
+        return true;
+    }
+
+    private void undoAutoIntroSkipToStart() {
+        hideIntroSkipUndoBanner();
+        introAutoSkipCancelledForEpisode = true;
+        pendingIntroSkipMs = 0;
+        if (a == null || a.player == null || !a.prepared) return;
+        recordUserSeek(0);
+        a.player.seekTo(0);
+        if (!a.player.isPlaying()) {
+            a.player.start();
+            a.playing = true;
+        }
+        a.toast("已从头播放片头");
+    }
+
     boolean step(int direction) {
         return step(direction, false);
     }
@@ -2155,6 +2251,7 @@ public final class PlaybackControls {
             activeDialog = null;
         }
         if (skipCountdownPill != null) skipCountdownPill.dismissSilently();
+        hideIntroSkipUndoBanner();
         hideSleepWarning();
         boolean preserveSleep =
                 preserveSleepTimerForInPlaceSwitch
@@ -2369,9 +2466,31 @@ public final class PlaybackControls {
         openMergedSkipPanel(null);
     }
 
+    private String skipMenuSummary() {
+        boolean cloudOn = TvCommunitySkipClient.isEnabled(a);
+        boolean countdownOn = PlayerHudPrefs.isSkipCountdownEnabled(a);
+        if (!cloudOn) return "云端自动跳过已关闭";
+        return countdownOn ? "云端开启 · 3 秒倒计时" : "云端开启 · 静默跳过";
+    }
+
     void openMergedSkipPanel(Runnable onCancelBack) {
         List<PlayerBubble.Row> rows = new ArrayList<>();
         int idx = 0;
+        final boolean cloudOn = TvCommunitySkipClient.isEnabled(a);
+        final boolean countdownOn = PlayerHudPrefs.isSkipCountdownEnabled(a);
+        rows.add(PlayerBubble.Row.header("自动跳过设置（全局生效）"));
+        final int cloudIdx = idx++;
+        rows.add(
+                PlayerBubble.Row.item(
+                        cloudIdx,
+                        "云端自动跳过片头片尾 · " + (cloudOn ? "开启（默认）" : "关闭"),
+                        cloudOn));
+        final int modeIdx = idx++;
+        rows.add(
+                PlayerBubble.Row.item(
+                        modeIdx,
+                        "跳过方式 · " + PlayerHudPrefs.skipAutoModeLabel(countdownOn),
+                        !countdownOn));
         rows.add(PlayerBubble.Row.header("本剧跳过规则（按剧记忆，各集自动延续）"));
         final int introIdx = idx++;
         rows.add(
@@ -2394,12 +2513,22 @@ public final class PlaybackControls {
             markerIdx = -1;
         }
         showStructuredBubble(
-                "片头片尾",
+                "跳过片头片尾",
                 "",
                 rows,
                 0,
                 i -> {
-                    if (i == introIdx) {
+                    if (i == cloudIdx) {
+                        boolean next = !cloudOn;
+                        TvCommunitySkipClient.setEnabled(a, next);
+                        a.toast(next ? "已开启云端自动跳过片头片尾" : "已关闭云端自动跳过片头片尾");
+                        openMergedSkipPanel(onCancelBack);
+                    } else if (i == modeIdx) {
+                        boolean nextCountdown = !countdownOn;
+                        PlayerHudPrefs.setSkipCountdownEnabled(a, nextCountdown);
+                        a.toast("已切换为：" + PlayerHudPrefs.skipAutoModeLabel(nextCountdown));
+                        openMergedSkipPanel(onCancelBack);
+                    } else if (i == introIdx) {
                         openSkipEditDialog(true);
                     } else if (i == outroIdx) {
                         openSkipEditDialog(false);
@@ -2783,7 +2912,7 @@ public final class PlaybackControls {
                 });
 
         final int skipIdx = idx++;
-        rows.add(PlayerBubble.Row.item(skipIdx, "片头片尾（本剧规则 / 本集打点）", false));
+        rows.add(PlayerBubble.Row.item(skipIdx, "跳过片头片尾 · " + skipMenuSummary(), false));
         actions.add(() -> openMergedSkipPanel(() -> more(skipIdx)));
 
         final int repeatIdx = idx++;
@@ -3064,6 +3193,8 @@ public final class PlaybackControls {
                         a.player.seekTo(seek);
                         if (historyResume) {
                             a.toast("已为您续播至 " + PlaybackController.formatTime(seek));
+                        } else if (!introAutoSkipCancelledForEpisode) {
+                            showIntroSkipUndoBanner();
                         }
                     }
                 }

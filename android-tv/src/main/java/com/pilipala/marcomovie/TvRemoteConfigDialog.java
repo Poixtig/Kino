@@ -434,6 +434,7 @@ final class TvRemoteConfigDialog {
             s.put("auto_play_detail", safeBool(all, Prefs.AUTO_PLAY_DETAIL, false));
             s.put("auto_next", safeBool(all, Prefs.AUTO_NEXT, true));
             s.put("aspect", safeInt(all, Prefs.ASPECT, 0));
+            s.put("community_skip_enabled", TvCommunitySkipClient.isEnabled(a));
             s.put("player_skip_countdown", PlayerHudPrefs.isSkipCountdownEnabled(a));
             s.put("repeat_mode", safeInt(all, Prefs.REPEAT_MODE, 0));
             s.put("audio_effect", safeInt(all, Prefs.AUDIO_EFFECT, 0));
@@ -1007,9 +1008,13 @@ final class TvRemoteConfigDialog {
                         ed.apply();
 
                         // Dedicated stores: PlayerHudPrefs, TMDB, Danmu, UpdateManager
+                        if (body.has("community_skip_enabled")) {
+                            TvCommunitySkipClient.setEnabled(
+                                    a, body.optBoolean("community_skip_enabled", true));
+                        }
                         if (body.has("player_skip_countdown")) {
                             PlayerHudPrefs.setSkipCountdownEnabled(
-                                    a, body.optBoolean("player_skip_countdown", true));
+                                    a, body.optBoolean("player_skip_countdown", false));
                         }
                         if (body.has("player_slim_progress")) {
                             PlayerHudPrefs.setSlimProgressEnabled(

@@ -214,28 +214,6 @@ class KinoModernIconButton(
                 path.lineTo(cx - r * 0.14f, cy + r * 0.18f)
                 c.drawPath(path, p)
             }
-            PlaybackControls.ICON_CAST -> {
-                val sw = max(1.75f, r * 0.09f)
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                val left = cx - r * 0.38f
-                val right = cx + r * 0.38f
-                val top = cy - r * 0.28f
-                val bottom = cy + r * 0.28f
-                path.reset()
-                path.moveTo(left, cy - r * 0.08f)
-                path.lineTo(left, top)
-                path.lineTo(right, top)
-                path.lineTo(right, bottom)
-                path.lineTo(cx + r * 0.06f, bottom)
-                c.drawPath(path, p)
-                box.set(left - r * 0.24f, bottom - r * 0.24f, left + r * 0.24f, bottom + r * 0.24f)
-                c.drawArc(box, -90f, 90f, false, p)
-                box.set(left - r * 0.40f, bottom - r * 0.40f, left + r * 0.40f, bottom + r * 0.40f)
-                c.drawArc(box, -90f, 90f, false, p)
-                p.style = Paint.Style.FILL
-                c.drawCircle(left + r * 0.04f, bottom - r * 0.04f, max(1.4f, r * 0.065f), p)
-            }
             PlaybackControls.ICON_DECODER -> {
                 val sw = max(1.65f, r * 0.085f)
                 p.style = Paint.Style.STROKE

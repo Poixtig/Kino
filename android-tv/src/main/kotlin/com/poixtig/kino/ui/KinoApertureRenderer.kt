@@ -10,12 +10,14 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Zero-allocation Kotlin renderer for Kino's approved A1 Optical-Balance {@code K} + upper-right
- * solid red dot ({@code #FF3B30}) with 22-degree Aperture Sweep light beam animation.
+ * Zero-allocation Kotlin renderer for Kino's Scheme 3A emblem (micro-chamfered white {@code K}
+ * with a concentric curved breathing gap around the upper-right {@code #FF3B30} red sphere)
+ * paired with the L1 Cinema Beam Sweep loading animation.
  */
 class KinoApertureRenderer {
     companion object {
@@ -24,21 +26,23 @@ class KinoApertureRenderer {
         private const val COLOR_BAR_TRACK = 0x22FFFFFF
 
         private val K_POINTS = floatArrayOf(
-            25.5f, 21.0f,
-            38.0f, 21.0f,
-            38.0f, 47.2f,
-            61.2f, 21.0f,
-            76.2f, 21.0f,
-            51.4f, 48.8f,
-            78.5f, 79.0f,
-            62.4f, 79.0f,
-            38.0f, 52.4f,
+            25.5f, 22.0f,
+            38.0f, 22.0f,
+            38.0f, 47.6f,
+            60.8f, 22.0f,
+            75.6f, 22.0f,
+            51.2f, 49.0f,
+            78.0f, 79.0f,
+            62.0f, 79.0f,
+            38.0f, 52.6f,
             38.0f, 79.0f,
             25.5f, 79.0f
         )
-        private const val DOT_CX_NORM = 78.5f
-        private const val DOT_CY_NORM = 24.5f
-        private const val DOT_R_NORM = 7.2f
+        private const val CORNER_R_NORM = 2.1f
+        private const val DOT_CX_NORM = 70.2f
+        private const val DOT_CY_NORM = 22.2f
+        private const val CUTOUT_R_NORM = 10.0f
+        private const val DOT_R_NORM = 7.8f
 
         private fun clamp01(v: Float): Float = max(0f, min(1f, v))
 
@@ -55,12 +59,17 @@ class KinoApertureRenderer {
     }
 
     private val kPath = Path()
+    private val cutoutPath = Path()
     private val kPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = COLOR_K_WHITE
     }
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = COLOR_TALLY_RED
+    }
+    private val dotGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = COLOR_TALLY_RED
     }
@@ -95,18 +104,15 @@ class KinoApertureRenderer {
         val oy = if (showBar) (fh - markBox) * 0.32f else (fh - markBox) * 0.5f
         val s = markBox / 100f
 
-        kPath.reset()
-        kPath.moveTo(ox + K_POINTS[0] * s, oy + K_POINTS[1] * s)
-        var i = 2
-        while (i < K_POINTS.size) {
-            kPath.lineTo(ox + K_POINTS[i] * s, oy + K_POINTS[i + 1] * s)
-            i += 2
-        }
-        kPath.close()
+        buildMicroRoundedKPath(ox, oy, s)
 
         dotCx = ox + DOT_CX_NORM * s
         dotCy = oy + DOT_CY_NORM * s
         dotRadius = max(2f, DOT_R_NORM * s)
+
+        cutoutPath.reset()
+        cutoutPath.addCircle(dotCx, dotCy, CUTOUT_R_NORM * s, Path.Direction.CW)
+        kPath.op(cutoutPath, Path.Op.DIFFERENCE)
 
         val band = markBox * 0.26f
         sheenGradient = LinearGradient(
@@ -140,8 +146,45 @@ class KinoApertureRenderer {
         barSweepPaint.shader = barGradient
     }
 
+    private fun buildMicroRoundedKPath(ox: Float, oy: Float, s: Float) {
+        kPath.reset()
+        val count = K_POINTS.size / 2
+        val cornerR = CORNER_R_NORM * s
+        for (i in 0 until count) {
+            val prev = (i - 1 + count) % count
+            val next = (i + 1) % count
+            val p0x = ox + K_POINTS[prev * 2] * s
+            val p0y = oy + K_POINTS[prev * 2 + 1] * s
+            val p1x = ox + K_POINTS[i * 2] * s
+            val p1y = oy + K_POINTS[i * 2 + 1] * s
+            val p2x = ox + K_POINTS[next * 2] * s
+            val p2y = oy + K_POINTS[next * 2 + 1] * s
+
+            val v1x = p0x - p1x
+            val v1y = p0y - p1y
+            val v2x = p2x - p1x
+            val v2y = p2y - p1y
+            val l1 = max(1e-4f, hypot(v1x, v1y))
+            val l2 = max(1e-4f, hypot(v2x, v2y))
+            val rad = min(cornerR, min(l1 * 0.32f, l2 * 0.32f))
+
+            val ax = p1x + (v1x / l1) * rad
+            val ay = p1y + (v1y / l1) * rad
+            val bx = p1x + (v2x / l2) * rad
+            val by = p1y + (v2y / l2) * rad
+
+            if (i == 0) {
+                kPath.moveTo(ax, ay)
+            } else {
+                kPath.lineTo(ax, ay)
+            }
+            kPath.quadTo(p1x, p1y, bx, by)
+        }
+        kPath.close()
+    }
+
     fun draw(canvas: Canvas, w: Int, phase: Float, alpha: Float, sheenProgress: Float, reduced: Boolean) {
-        kPaint.alpha = Math.round(255f * 0.86f * alpha)
+        kPaint.alpha = Math.round(255f * 0.88f * alpha)
         canvas.drawPath(kPath, kPaint)
 
         val sg = sheenGradient
@@ -153,8 +196,12 @@ class KinoApertureRenderer {
         }
 
         val wave = if (reduced) 1f else (0.5 + 0.5 * cos(2.0 * Math.PI * phase)).toFloat()
-        val dotPulse = if (reduced) 1f else (0.64f + 0.36f * wave)
-        val dotScale = if (reduced) 1f else (0.94f + 0.14f * wave)
+        val dotPulse = if (reduced) 1f else (0.72f + 0.28f * wave)
+        val dotScale = if (reduced) 1f else (0.95f + 0.11f * wave)
+        if (!reduced) {
+            dotGlowPaint.alpha = Math.round(48f * wave * alpha)
+            canvas.drawCircle(dotCx, dotCy, dotRadius * (1.26f + 0.18f * wave), dotGlowPaint)
+        }
         dotPaint.alpha = Math.round(255f * dotPulse * alpha)
         canvas.drawCircle(dotCx, dotCy, dotRadius * dotScale, dotPaint)
 

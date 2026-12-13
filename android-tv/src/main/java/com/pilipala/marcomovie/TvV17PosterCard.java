@@ -59,6 +59,7 @@ final class TvV17PosterCard {
         private final Paint idlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint focusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint contrastPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ambientRedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF idleRect = new RectF();
         private final RectF focusRect = new RectF();
         private final float radiusPx;
@@ -81,6 +82,9 @@ final class TvV17PosterCard {
             contrastPaint.setStyle(Paint.Style.STROKE);
             contrastPaint.setStrokeWidth(this.focusStrokePx * 2f);
             contrastPaint.setColor(Color.BLACK);
+            ambientRedPaint.setStyle(Paint.Style.STROKE);
+            ambientRedPaint.setStrokeWidth(this.focusStrokePx * 2.6f);
+            ambientRedPaint.setColor(0xffff3b30);
         }
 
         void setFocusProgress(float p) {
@@ -117,6 +121,8 @@ final class TvV17PosterCard {
             }
             if (focusProgress > 0.005f) {
                 float focusR = Math.max(0f, Math.min(radiusPx - focusStrokePx * 0.5f, maxR));
+                ambientRedPaint.setAlpha(Math.round(52f * focusProgress));
+                canvas.drawRoundRect(focusRect, focusR, focusR, ambientRedPaint);
                 contrastPaint.setAlpha(Math.round(182f * focusProgress));
                 canvas.drawRoundRect(focusRect, focusR, focusR, contrastPaint);
                 focusPaint.setAlpha(Math.round(246f * focusProgress));
@@ -238,7 +244,8 @@ final class TvV17PosterCard {
     static void artwork(MainActivity a, ImageView art) {
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         art.setBackground(
-                TvV17Surface.rounded(TvV17Theme.CARD_PLACEHOLDER, a.dp(12), Color.TRANSPARENT, 0));
+                new com.poixtig.kino.ui.KinoPosterShimmerDrawable(
+                        art, TvV17Theme.CARD_PLACEHOLDER, a.dp(12)));
         art.setClipToOutline(true);
     }
 

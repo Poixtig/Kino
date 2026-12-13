@@ -148,6 +148,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     FocusMotion.SpringHandle tvInputCapsuleSpring;
     float tvSearchGlyphFocusProgress;
     LinearLayout tvStateContainer, tvRecentContainer, tvFooterRow;
+    com.poixtig.kino.ui.KinoSearchBeamView tvSearchBeam;
     TvScrollView tvRecentScroll;
     RecyclerView tvResultRecycler;
     GridLayoutManager tvResultLayout;
@@ -523,6 +524,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         tvResultLayout = null;
         tvResultAdapter = null;
         tvStateContainer = null;
+        tvSearchBeam = null;
         tvRecentContainer = null;
         tvRecentScroll = null;
         tvFooterRow = null;
@@ -1091,6 +1093,15 @@ public final class GlobalSearchScreen implements AutoCloseable {
         metaLp.leftMargin = a.dp(10);
         rightHeader.addView(tvHeaderMeta, metaLp);
         right.addView(rightHeader, new LinearLayout.LayoutParams(-1, -2));
+
+        // S3 Global Search sweeping cinema focus beam + 3-dot film tally pulse
+        tvSearchBeam = new com.poixtig.kino.ui.KinoSearchBeamView(a);
+        tvSearchBeam.setTag("search-focus-beam");
+        tvSearchBeam.setFocusable(false);
+        tvSearchBeam.setVisibility(View.GONE);
+        LinearLayout.LayoutParams beamLp = new LinearLayout.LayoutParams(-1, a.dp(12));
+        beamLp.topMargin = a.dp(6);
+        right.addView(tvSearchBeam, beamLp);
 
         // Horizontal Source Filter Pills
         filterScrollView = new HorizontalScrollView(a);

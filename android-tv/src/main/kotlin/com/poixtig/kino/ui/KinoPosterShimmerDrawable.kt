@@ -20,18 +20,22 @@ import kotlin.math.max
 /**
  * M1 Diagonal dark-glass poster skeleton shimmer.
  * Runs zero-allocation sheen only while the host ImageView has no loaded poster bitmap,
- * then automatically goes completely dormant once artwork arrives.
+ * respects reduced-motion and window focus, and automatically settles to static dark glass
+ * after 6 seconds so broken/missing poster URLs never spin the GPU indefinitely.
  */
 class KinoPosterShimmerDrawable(
     host: ImageView,
     private val baseColor: Int,
-    private val cornerRadiusPx: Float
+    private val cornerRadiusPx: Float,
+    private val reducedMotion: Boolean = false
 ) : Drawable() {
     companion object {
         private const val CYCLE_MS = 1750L
+        private const val MAX_ACTIVE_MS = 6000L
     }
 
     private val hostRef = WeakReference(host)
+    private val createdAtMs = SystemClock.uptimeMillis()
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = baseColor
@@ -63,12 +67,17 @@ class KinoPosterShimmerDrawable(
         if (rect.isEmpty) return
         canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, basePaint)
 
+        if (reducedMotion) return
         val iv = hostRef.get()
-        if (iv == null || iv.drawable != null || !iv.isAttachedToWindow) {
+        if (iv == null || iv.drawable != null || !iv.isAttachedToWindow || !iv.hasWindowFocus()) {
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (now - createdAtMs >= MAX_ACTIVE_MS) {
             return
         }
         val s = shader ?: return
-        val t = (SystemClock.uptimeMillis() % CYCLE_MS).toFloat() / CYCLE_MS.toFloat()
+        val t = (now % CYCLE_MS).toFloat() / CYCLE_MS.toFloat()
         val tx = (-0.55f + 2.10f * t) * rect.width()
         matrix.setTranslate(tx, 0f)
         s.setLocalMatrix(matrix)

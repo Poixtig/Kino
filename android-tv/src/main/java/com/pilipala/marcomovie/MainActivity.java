@@ -2818,7 +2818,10 @@ public final class MainActivity extends Activity {
         final FrameLayout parent = root;
         if (parent == null) return;
         View previous = parent.findViewWithTag("app-toast");
-        if (previous != null && previous.getParent() == parent) parent.removeView(previous);
+        if (previous != null && previous.getParent() == parent) {
+            previous.animate().cancel();
+            parent.removeView(previous);
+        }
         TextView tip = text(message, 14.5f, WHITE);
         tip.setTypeface(
                 android.graphics.Typeface.create(
@@ -2895,7 +2898,7 @@ public final class MainActivity extends Activity {
                     .start();
             ui.postDelayed(
                     () -> {
-                        if (tip.getParent() != parent) return;
+                        if (tip.getParent() != parent || !tip.isAttachedToWindow()) return;
                         tip.animate()
                                 .alpha(0f)
                                 .translationY(dp(6))

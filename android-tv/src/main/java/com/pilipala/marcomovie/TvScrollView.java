@@ -193,6 +193,7 @@ final class TvScrollView extends ScrollView {
         super(host);
         a = host;
         setVerticalScrollBarEnabled(false);
+        setOverScrollMode(View.OVER_SCROLL_NEVER);
         focusFrame = (host != null && host.isTvDevice()) ? new TvFocusFrame(host, this) : null;
         setOverScrollMode(OVER_SCROLL_NEVER);
         setSmoothScrollingEnabled(false);

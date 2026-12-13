@@ -50,10 +50,13 @@ final class PlaybackOutputState {
 
     static final long INITIAL_FIRST_FRAME_GRACE_MS = 4000L;
     static final long REBIND_RECONFIRM_GRACE_MS = 3000L;
+    static final long ISO_INITIAL_FIRST_FRAME_GRACE_MS = 12000L;
+    static final long ISO_REBIND_RECONFIRM_GRACE_MS = 8000L;
     static final int MAX_RECOVERY_ATTEMPTS = 2;
 
     final int sessionId;
     final boolean mpvEngine;
+    boolean isoSource;
 
     boolean fileOpened;
     boolean decoderPrepared;
@@ -83,6 +86,10 @@ final class PlaybackOutputState {
         this.sessionId = sessionId;
         this.mpvEngine = mpvEngine;
         this.foreground = foreground;
+    }
+
+    void setIsoSource(boolean iso) {
+        this.isoSource = iso;
     }
 
     private boolean isActivelyWaitingForFrame() {
@@ -364,10 +371,12 @@ final class PlaybackOutputState {
             waitingSinceMs = nowMs;
             return WatchdogAction.NONE;
         }
+        long initialGrace = isoSource ? ISO_INITIAL_FIRST_FRAME_GRACE_MS : INITIAL_FIRST_FRAME_GRACE_MS;
+        long rebindGrace = isoSource ? ISO_REBIND_RECONFIRM_GRACE_MS : REBIND_RECONFIRM_GRACE_MS;
         long grace =
                 frameState == VideoFrameState.RECONFIRM_REQUIRED || recoveryAttempts > 0
-                        ? REBIND_RECONFIRM_GRACE_MS
-                        : INITIAL_FIRST_FRAME_GRACE_MS;
+                        ? rebindGrace
+                        : initialGrace;
         if (nowMs - waitingSinceMs < grace) return WatchdogAction.NONE;
 
         fault =

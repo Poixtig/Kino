@@ -33,4 +33,12 @@ final class BlurayIsoProxy {
             throw err;
         }
     }
+
+    static void abort(String mountedUrl) {
+        if (mountedUrl == null || mountedUrl.isEmpty()) return;
+        try {
+            KinoIsoEngine.abortSession(mountedUrl);
+        } catch (Throwable ignored) {
+        }
+    }
 }

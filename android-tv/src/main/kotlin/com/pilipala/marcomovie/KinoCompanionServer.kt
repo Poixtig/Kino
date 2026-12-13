@@ -24,9 +24,13 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.lang.ref.WeakReference
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
@@ -104,7 +108,7 @@ object KinoCompanionServer {
     ): String {
         val cleanSlot = slot.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_-]"), "")
             .ifEmpty { "log" }
-        val base = currentUrl()
+        val base = currentUrl().trimEnd('/')
         if (base.isEmpty()) return ""
         val dlHref = "/export/$cleanSlot/download"
         val gh = githubUrl.orEmpty().trim()
@@ -225,11 +229,12 @@ object KinoCompanionServer {
             return
         }
         var bound: ServerSocket? = null
+        val wildcardAddr = InetAddress.getByName("0.0.0.0")
         for (port in BASE_PORT..MAX_PORT) {
             try {
                 val ss = ServerSocket()
                 ss.reuseAddress = true
-                ss.bind(InetSocketAddress("0.0.0.0", port), 16)
+                ss.bind(InetSocketAddress(wildcardAddr, port), 16)
                 bound = ss
                 boundPort = port
                 break
@@ -237,7 +242,7 @@ object KinoCompanionServer {
             }
         }
         if (bound == null) {
-            AppLog.w("KinoCompanion", "Unable to bind persistent companion port $BASE_PORT..$MAX_PORT")
+            AppLog.w("KinoCompanion", "Unable to bind persistent companion 0.0.0.0:$BASE_PORT..$MAX_PORT")
             return
         }
         serverSocket = bound
@@ -246,7 +251,7 @@ object KinoCompanionServer {
         val session = KinoLanServerRuntime.openSession("KinoCompanion", 6, 32)
         lanSession = session
         session.execute(Runnable { acceptLoop(socketRef) })
-        AppLog.i("KinoCompanion", "Persistent companion server listening on port $boundPort")
+        AppLog.i("KinoCompanion", "Persistent companion server listening on 0.0.0.0:$boundPort")
     }
 
     @JvmStatic
@@ -271,10 +276,69 @@ object KinoCompanionServer {
     }
 
     @JvmStatic
+    fun findLanIpv4(): String {
+        try {
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return ""
+            var preferredExact = ""
+            var preferredPrefix = ""
+            var fallback = ""
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                val ok = try {
+                    iface.isUp && !iface.isLoopback && !iface.isVirtual
+                } catch (_: SocketException) {
+                    false
+                }
+                if (!ok) continue
+                val name = iface.name?.lowercase(Locale.ROOT).orEmpty()
+                if (name.startsWith("tun") || name.startsWith("tap") || name.startsWith("ppp") ||
+                    name.startsWith("dummy") || name.startsWith("rmnet") || name.startsWith("docker") ||
+                    name.startsWith("veth") || name.startsWith("p2p") || name == "lo"
+                ) {
+                    continue
+                }
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr !is Inet4Address || addr.isLoopbackAddress) continue
+                    val host = addr.hostAddress ?: continue
+                    if (!isPrivateLanIpv4(host)) continue
+                    when {
+                        name == "wlan0" || name == "eth0" -> if (preferredExact.isEmpty()) preferredExact = host
+                        name.startsWith("wlan") || name.startsWith("eth") -> if (preferredPrefix.isEmpty()) preferredPrefix = host
+                        else -> if (fallback.isEmpty()) fallback = host
+                    }
+                }
+            }
+            return when {
+                preferredExact.isNotEmpty() -> preferredExact
+                preferredPrefix.isNotEmpty() -> preferredPrefix
+                else -> fallback
+            }
+        } catch (_: Throwable) {
+            return ""
+        }
+    }
+
+    private fun isPrivateLanIpv4(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        val a = parts[0].toIntOrNull() ?: return false
+        val b = parts[1].toIntOrNull() ?: return false
+        val c = parts[2].toIntOrNull() ?: return false
+        val d = parts[3].toIntOrNull() ?: return false
+        if (a !in 0..255 || b !in 0..255 || c !in 0..255 || d !in 0..255) return false
+        if (a == 192 && b == 168) return true
+        if (a == 10) return true
+        if (a == 172 && b in 16..31) return true
+        return false
+    }
+
+    @JvmStatic
     fun currentUrl(): String {
         val port = boundPort
         if (port <= 0) return ""
-        val ip = TvLanConfigBridge.findSiteLocalIpv4()
+        val ip = findLanIpv4().ifEmpty { TvLanConfigBridge.findSiteLocalIpv4() }
         if (ip.isNullOrBlank()) return ""
         return "http://$ip:$port/"
     }
@@ -336,9 +400,11 @@ object KinoCompanionServer {
             val urlView = TextView(a).apply {
                 text = url
                 setTextColor(0xff6ee7b7.toInt())
-                textSize = 16f
+                textSize = 15f
                 typeface = Typeface.MONOSPACE
                 gravity = Gravity.CENTER
+                isSingleLine = false
+                maxLines = 3
                 setPadding(0, 0, 0, a.dp(14f))
             }
             root.addView(urlView)
@@ -739,7 +805,8 @@ object KinoCompanionServer {
         if (parts.size < 2) return null
         val method = parts[0].uppercase(Locale.ROOT)
         val rawPath = parts[1]
-        val path = rawPath.substringBefore('?')
+        var path = rawPath.substringBefore('?')
+        while (path.startsWith("//")) path = path.substring(1)
         var contentLength = 0
         var contentType = ""
         for (i in 1 until lines.size) {

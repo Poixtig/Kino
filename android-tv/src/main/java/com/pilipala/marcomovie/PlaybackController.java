@@ -1183,6 +1183,7 @@ final class PlaybackController {
                                                                 sessionId,
                                                                 ready instanceof MpvPlayer,
                                                                 a.foreground);
+                                                outputState.setIsoSource(isoAutoMpv);
                                                 a.player = ready;
                                                 CrashReportStore.notePlayerState(a, CrashReportStore.ExitPhase.PLAYER_OPENING);
                                                 if (a.isTvDevice()) {

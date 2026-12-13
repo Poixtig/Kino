@@ -305,7 +305,11 @@ final class TvSeriesScrapeDialog {
                 row.addView(infoCol, new LinearLayout.LayoutParams(0, -2, 1f));
                 row.setOnClickListener(v -> {
                     if (dlgRef[0] != null) dlgRef[0].dismiss();
-                    applyCandidateAsync(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated);
+                    if ("tmdb".equals(cand.source) && !"movie".equals(cand.kind)) {
+                        pickTmdbSeasonAndApply(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated);
+                    } else {
+                        applyCandidateAsync(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, -1);
+                    }
                 });
                 LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
                 rLp.bottomMargin = a.dp(8);
@@ -877,6 +881,233 @@ final class TvSeriesScrapeDialog {
                 });
     }
 
+    private static final class TmdbSeasonInfo {
+        final int seasonNumber;
+        final String name;
+        final int episodeCount;
+        final String airYear;
+        final String posterUrl;
+        final String overview;
+
+        TmdbSeasonInfo(
+                int seasonNumber,
+                String name,
+                int episodeCount,
+                String airYear,
+                String posterUrl,
+                String overview) {
+            this.seasonNumber = seasonNumber;
+            this.name = name == null ? "" : name;
+            this.episodeCount = episodeCount;
+            this.airYear = airYear == null ? "" : airYear;
+            this.posterUrl = posterUrl == null ? "" : posterUrl;
+            this.overview = overview == null ? "" : overview;
+        }
+    }
+
+    private static void pickTmdbSeasonAndApply(
+            final MainActivity a,
+            final String siteKey,
+            final String videoId,
+            final String rawTitle,
+            final Cms.Video video,
+            final MediaCandidate cand,
+            final SeriesScrapeStore.OverrideRecord record,
+            final Runnable onUpdated) {
+        a.toast("正在获取「" + cand.title + "」季数列表…");
+        final int ticket = a.generation;
+        a.worker.execute(
+                () -> {
+                    final List<TmdbSeasonInfo> seasons = fetchTmdbSeasons(a, cand.subjectId);
+                    a.ui.post(
+                            () -> {
+                                if (a.isFinishing() || ticket != a.generation) return;
+                                if (seasons.isEmpty()) {
+                                    applyCandidateAsync(
+                                            a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, -1);
+                                    return;
+                                }
+                                if (seasons.size() == 1) {
+                                    applyCandidateAsync(
+                                            a,
+                                            siteKey,
+                                            videoId,
+                                            rawTitle,
+                                            video,
+                                            cand,
+                                            record,
+                                            onUpdated,
+                                            seasons.get(0).seasonNumber);
+                                    return;
+                                }
+                                String[] labels = new String[seasons.size()];
+                                for (int i = 0; i < seasons.size(); i++) {
+                                    TmdbSeasonInfo s = seasons.get(i);
+                                    StringBuilder sb = new StringBuilder();
+                                    if (!s.name.isEmpty()) {
+                                        sb.append(s.name);
+                                    } else if (s.seasonNumber == 0) {
+                                        sb.append("特别篇");
+                                    } else {
+                                        sb.append("第 ").append(s.seasonNumber).append(" 季");
+                                    }
+                                    if (s.episodeCount > 0) sb.append(" · ").append(s.episodeCount).append("集");
+                                    if (!s.airYear.isEmpty()) sb.append(" · ").append(s.airYear);
+                                    labels[i] = sb.toString();
+                                }
+                                new AppDialog.Builder(a)
+                                        .setTitle("选择季数 · " + cand.title)
+                                        .setItems(
+                                                labels,
+                                                (d, which) -> {
+                                                    if (which >= 0 && which < seasons.size()) {
+                                                        TmdbSeasonInfo picked = seasons.get(which);
+                                                        MediaCandidate seasonCand =
+                                                                new MediaCandidate(
+                                                                        cand.source,
+                                                                        cand.subjectId,
+                                                                        cand.kind,
+                                                                        cand.title,
+                                                                        picked.airYear.isEmpty()
+                                                                                ? cand.year
+                                                                                : picked.airYear,
+                                                                        cand.score,
+                                                                        picked.episodeCount > 0
+                                                                                ? picked.episodeCount
+                                                                                : cand.totalEpisodes,
+                                                                        picked.posterUrl.isEmpty()
+                                                                                ? cand.posterUrl
+                                                                                : picked.posterUrl,
+                                                                        picked.overview.isEmpty()
+                                                                                ? cand.synopsis
+                                                                                : picked.overview);
+                                                        applyCandidateAsync(
+                                                                a,
+                                                                siteKey,
+                                                                videoId,
+                                                                rawTitle,
+                                                                video,
+                                                                seasonCand,
+                                                                record,
+                                                                onUpdated,
+                                                                picked.seasonNumber);
+                                                    }
+                                                })
+                                        .setNegativeButton("取消", null)
+                                        .show();
+                            });
+                });
+    }
+
+    private static List<TmdbSeasonInfo> fetchTmdbSeasons(MainActivity a, String tmdbId) {
+        List<TmdbSeasonInfo> out = new ArrayList<>();
+        List<TmdbSeasonInfo> specials = new ArrayList<>();
+        try {
+            String key = TvTmdbArtworkClient.getApiKey(a);
+            if (key == null || key.isEmpty() || tmdbId == null || tmdbId.isEmpty()) return out;
+            String apiBase = TvTmdbArtworkClient.getApiBaseUrl(a);
+            String imgBase = TvTmdbArtworkClient.getImageBaseUrl(a);
+            if (apiBase == null || apiBase.isEmpty()) apiBase = "https://api.themoviedb.org";
+            if (imgBase == null || imgBase.isEmpty()) imgBase = "https://image.tmdb.org";
+            while (apiBase.endsWith("/")) apiBase = apiBase.substring(0, apiBase.length() - 1);
+            while (imgBase.endsWith("/")) imgBase = imgBase.substring(0, imgBase.length() - 1);
+            String pathPrefix = apiBase.endsWith("/3") ? "" : "/3";
+            String imgPrefix = imgBase.endsWith("/t/p") ? imgBase : (imgBase + "/t/p");
+            boolean bearer = TvTmdbArtworkClient.isBearerToken(key);
+            String url =
+                    apiBase
+                            + pathPrefix
+                            + "/tv/"
+                            + tmdbId
+                            + "?language=zh-CN"
+                            + (bearer ? "" : ("&api_key=" + java.net.URLEncoder.encode(key, "UTF-8")));
+            Request.Builder rb = new Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "Kino-TV/1.0");
+            if (bearer) rb.header("Authorization", "Bearer " + key);
+            String body = null;
+            try (Response resp = TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute()) {
+                if (resp.isSuccessful() && resp.body() != null) body = resp.body().string();
+            }
+            if (body == null || body.isEmpty()) return out;
+            JSONObject root = new JSONObject(body);
+            JSONArray seasons = root.optJSONArray("seasons");
+            if (seasons == null) return out;
+            for (int i = 0; i < seasons.length(); i++) {
+                JSONObject s = seasons.optJSONObject(i);
+                if (s == null) continue;
+                int sNum = s.optInt("season_number", -1);
+                if (sNum < 0) continue;
+                int epCnt = s.optInt("episode_count", 0);
+                String name = s.optString("name", "").trim();
+                String air = s.optString("air_date", "").trim();
+                String airYear = air.length() >= 4 ? air.substring(0, 4) : "";
+                String posterPath = s.optString("poster_path", "").trim();
+                String poster = posterPath.startsWith("/") ? (imgPrefix + "/w342" + posterPath) : "";
+                String overview = s.optString("overview", "").trim();
+                TmdbSeasonInfo info = new TmdbSeasonInfo(sNum, name, epCnt, airYear, poster, overview);
+                if (sNum == 0) {
+                    if (epCnt > 0) specials.add(info);
+                } else {
+                    out.add(info);
+                }
+            }
+            out.addAll(specials);
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private static Map<Integer, String> fetchTmdbSeasonEpisodeTitles(
+            MainActivity a, String tmdbId, int seasonNumber) {
+        Map<Integer, String> out = new LinkedHashMap<>();
+        try {
+            String key = TvTmdbArtworkClient.getApiKey(a);
+            if (key == null || key.isEmpty() || tmdbId == null || tmdbId.isEmpty() || seasonNumber < 0) {
+                return out;
+            }
+            String apiBase = TvTmdbArtworkClient.getApiBaseUrl(a);
+            if (apiBase == null || apiBase.isEmpty()) apiBase = "https://api.themoviedb.org";
+            while (apiBase.endsWith("/")) apiBase = apiBase.substring(0, apiBase.length() - 1);
+            String pathPrefix = apiBase.endsWith("/3") ? "" : "/3";
+            boolean bearer = TvTmdbArtworkClient.isBearerToken(key);
+            String url =
+                    apiBase
+                            + pathPrefix
+                            + "/tv/"
+                            + tmdbId
+                            + "/season/"
+                            + seasonNumber
+                            + "?language=zh-CN"
+                            + (bearer ? "" : ("&api_key=" + java.net.URLEncoder.encode(key, "UTF-8")));
+            Request.Builder rb = new Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "Kino-TV/1.0");
+            if (bearer) rb.header("Authorization", "Bearer " + key);
+            String body = null;
+            try (Response resp = TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute()) {
+                if (resp.isSuccessful() && resp.body() != null) body = resp.body().string();
+            }
+            if (body == null || body.isEmpty()) return out;
+            JSONObject root = new JSONObject(body);
+            JSONArray eps = root.optJSONArray("episodes");
+            if (eps == null) return out;
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject ep = eps.optJSONObject(i);
+                if (ep == null) continue;
+                int num = ep.optInt("episode_number", i + 1);
+                String name = ep.optString("name", "").trim();
+                if (num > 0 && !name.isEmpty()) {
+                    out.put(num, name);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
     private static void applyCandidateAsync(
             final MainActivity a,
             final String siteKey,
@@ -886,7 +1117,21 @@ final class TvSeriesScrapeDialog {
             final MediaCandidate cand,
             final SeriesScrapeStore.OverrideRecord record,
             final Runnable onUpdated) {
-        a.toast("正在同步「" + cand.title + "」分集信息…");
+        applyCandidateAsync(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, -1);
+    }
+
+    private static void applyCandidateAsync(
+            final MainActivity a,
+            final String siteKey,
+            final String videoId,
+            final String rawTitle,
+            final Cms.Video video,
+            final MediaCandidate cand,
+            final SeriesScrapeStore.OverrideRecord record,
+            final Runnable onUpdated,
+            final int tmdbSeasonNumber) {
+        String seasonSuffix = tmdbSeasonNumber > 0 ? (" 第" + tmdbSeasonNumber + "季") : "";
+        a.toast("正在同步「" + cand.title + seasonSuffix + "」分集信息…");
         a.worker.execute(
                 () -> {
                     Map<Integer, String> epTitles = new LinkedHashMap<>();
@@ -896,7 +1141,12 @@ final class TvSeriesScrapeDialog {
                     int totalEps = cand.totalEpisodes;
                     String year = cand.year;
 
-                    if ("bangumi".equals(cand.source)) {
+                    if ("tmdb".equals(cand.source) && tmdbSeasonNumber >= 0) {
+                        epTitles = fetchTmdbSeasonEpisodeTitles(a, cand.subjectId, tmdbSeasonNumber);
+                        if (!epTitles.isEmpty() && totalEps <= 0) {
+                            totalEps = epTitles.size();
+                        }
+                    } else if ("bangumi".equals(cand.source)) {
                         epTitles = fetchBangumiEpisodeTitles(cand.subjectId);
                     } else if ("douban".equals(cand.source)) {
                         JSONObject detail = fetchDoubanDetail(cand.kind, cand.subjectId);
@@ -1283,11 +1533,33 @@ final class TvSeriesScrapeDialog {
         List<MediaCandidate> merged = new ArrayList<>();
         String clean = TvSeriesScraper.cleanWorkTitle(query);
         if (clean.isEmpty()) return merged;
-        if (a != null && TvTmdbArtworkClient.hasValidApiKey(a)) {
-            merged.addAll(searchTmdb(a, clean));
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(3);
+        try {
+            java.util.concurrent.Future<List<MediaCandidate>> tmdbF =
+                    (a != null && TvTmdbArtworkClient.hasValidApiKey(a))
+                            ? pool.submit(() -> searchTmdb(a, clean))
+                            : null;
+            java.util.concurrent.Future<List<MediaCandidate>> doubanF =
+                    pool.submit(() -> searchDouban(clean));
+            java.util.concurrent.Future<List<MediaCandidate>> bangumiF =
+                    pool.submit(() -> searchBangumi(clean));
+            if (tmdbF != null) {
+                try {
+                    List<MediaCandidate> r = tmdbF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    if (r != null) merged.addAll(r);
+                } catch (Throwable ignored) {}
+            }
+            try {
+                List<MediaCandidate> r = doubanF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (r != null) merged.addAll(r);
+            } catch (Throwable ignored) {}
+            try {
+                List<MediaCandidate> r = bangumiF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (r != null) merged.addAll(r);
+            } catch (Throwable ignored) {}
+        } finally {
+            pool.shutdownNow();
         }
-        merged.addAll(searchDouban(clean));
-        merged.addAll(searchBangumi(clean));
         final String targetYear = extractOptionalYear(query);
         if (merged.size() > 1) {
             java.util.Collections.sort(
@@ -1395,7 +1667,7 @@ final class TvSeriesScrapeDialog {
                         }
                     }
                 }
-                String kind = isAnimation ? "anime" : ("movie".equals(mediaType) ? "movie" : "tv");
+                String kind = "movie".equals(mediaType) ? "movie" : (isAnimation ? "anime" : "tv");
                 double score = obj.optDouble("vote_average", 0.0);
                 String overview = obj.optString("overview", "").trim();
                 String id = String.valueOf(obj.optInt("id"));

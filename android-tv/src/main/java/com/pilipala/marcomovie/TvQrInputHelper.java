@@ -406,7 +406,7 @@ final class TvQrInputHelper {
         if (a == null || a.isFinishing() || lanUrl == null || lanUrl.isEmpty()) return;
         LinearLayout box = a.vertical();
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView tip = a.text("请用同一局域网（Wi-Fi）下的手机浏览器扫码打开网页配置：\n" + lanUrl, 13f, 0xffd0d6e2);
+        TextView tip = a.text("请确保手机同 Wi-Fi 且关闭 VPN 后扫码打开：\n" + lanUrl, 13f, 0xffd0d6e2);
         tip.setGravity(Gravity.CENTER);
         tip.setPadding(0, 0, 0, a.dp(12));
         box.addView(tip);
@@ -682,6 +682,12 @@ final class TvQrInputHelper {
                                                     350L);
                                         }
                                     });
+            if (fileListener == null && !KinoCompanionServer.isRunning()) {
+                try {
+                    KinoCompanionServer.start(a);
+                } catch (Throwable ignored) {
+                }
+            }
             String companionUrl =
                     fileListener == null && KinoCompanionServer.isRunning()
                             ? KinoCompanionServer.currentUrl()
@@ -695,7 +701,7 @@ final class TvQrInputHelper {
                         anchor,
                         label,
                         companionUrl,
-                        "手机伴侣页自动同步 · 无需重复扫码",
+                        "请确保手机同 Wi-Fi 且关闭 VPN\n" + companionUrl,
                         false,
                         null,
                         statusHolder,
@@ -837,9 +843,9 @@ final class TvQrInputHelper {
         qrLp.topMargin = a.dp(9);
         card.addView(qrImg, qrLp);
 
-        TextView statusView = a.text(hintText, 11.2f, 0xffa8b8cc);
+        TextView statusView = a.text(hintText, 11.0f, 0xffa8b8cc);
         statusView.setGravity(Gravity.CENTER);
-        statusView.setSingleLine(true);
+        statusView.setMaxLines(2);
         statusView.setEllipsize(TextUtils.TruncateAt.END);
         statusView.setMaxWidth(bubbleContentW - padH * 2);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(-2, -2);

@@ -830,7 +830,7 @@ final class TvV17DetailScreen {
         allSourceSearchBtn =
                 DetailScreen.glassNavButton(
                         a,
-                        "🔍 全源搜索",
+                        "全源搜索",
                         "detail-all-source-search",
                         false,
                         () -> {
@@ -844,6 +844,9 @@ final class TvV17DetailScreen {
                             }
                         });
         allSourceSearchBtn.setId(View.generateViewId());
+        allSourceSearchBtn.setCompoundDrawablesWithIntrinsicBounds(
+                createVectorSearchIcon(a, a.dp(15), 0xf2ffffff), null, null, null);
+        allSourceSearchBtn.setCompoundDrawablePadding(a.dp(6));
         allSourceSearchBtn.setSingleLine(true);
         allSourceSearchBtn.setEllipsize(TextUtils.TruncateAt.END);
         allSourceSearchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
@@ -866,7 +869,7 @@ final class TvV17DetailScreen {
         scrapeBtn =
                 DetailScreen.glassNavButton(
                         a,
-                        "⚙ 片头片尾 / 纠偏",
+                        "纠偏",
                         "detail-scrape-trigger",
                         false,
                         () -> {
@@ -2093,7 +2096,7 @@ final class TvV17DetailScreen {
         Button scrapeEpBtn =
                 DetailScreen.makeCompactShelfAction(
                         host,
-                        "🎯 匹配纠偏",
+                        "纠偏",
                         "episodes-scrape",
                         scrapeOverride != null,
                         () ->
@@ -2868,6 +2871,44 @@ final class TvV17DetailScreen {
         }
 
         nameplateRow.setVisibility(nameplateRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private static android.graphics.drawable.Drawable createVectorSearchIcon(
+            MainActivity a, int sizePx, int color) {
+        android.graphics.drawable.Drawable d =
+                new android.graphics.drawable.Drawable() {
+                    private final android.graphics.Paint p =
+                            new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                    @Override
+                    public void draw(android.graphics.Canvas canvas) {
+                        android.graphics.Rect b = getBounds();
+                        float s = Math.min(b.width(), b.height());
+                        if (s <= 0f) return;
+                        float stroke = Math.max(1.6f, s * 0.13f);
+                        p.setColor(color);
+                        p.setStyle(android.graphics.Paint.Style.STROKE);
+                        p.setStrokeWidth(stroke);
+                        p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                        float r = s * 0.31f;
+                        float cx = b.left + s * 0.43f;
+                        float cy = b.top + s * 0.43f;
+                        canvas.drawCircle(cx, cy, r, p);
+                        float hStart = r * 0.72f;
+                        canvas.drawLine(
+                                cx + hStart,
+                                cy + hStart,
+                                b.left + s * 0.88f,
+                                b.top + s * 0.88f,
+                                p);
+                    }
+                    @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
+                    @Override public void setColorFilter(android.graphics.ColorFilter cf) { p.setColorFilter(cf); }
+                    @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+                    @Override public int getIntrinsicWidth() { return sizePx; }
+                    @Override public int getIntrinsicHeight() { return sizePx; }
+                };
+        d.setBounds(0, 0, sizePx, sizePx);
+        return d;
     }
 
     static int heroSidePaddingDp(float screenWidthDp) {

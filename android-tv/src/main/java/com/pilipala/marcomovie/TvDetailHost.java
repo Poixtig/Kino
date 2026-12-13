@@ -882,37 +882,23 @@ final class TvDetailHost {
         }
         final Cms.Site s = activeSite[0];
         final Cms.Video v = activeVideo[0];
-        int introSec = PlaybackControls.getVideoIntro(a, s, v);
-        int outroSec = PlaybackControls.getVideoOutro(a, s, v);
-        String[] items = {
-            "✨ 剧集刮削与集数校正",
-            "⏭ 设置跳过片头" + (introSec > 0 ? "（当前 " + introSec + " 秒）" : "（未设置）"),
-            "⏮ 设置跳过片尾" + (outroSec > 0 ? "（当前 " + outroSec + " 秒）" : "（未设置）")
-        };
-        new AppDialog.Builder(a)
-                .setTitle("片头片尾与剧集刮削")
-                .setItems(
-                        items,
-                        (d, which) -> {
-                            if (!valid.get()) return;
-                            if (which == 0) {
-                                int[] sel =
-                                        hasPlayableLines(v)
-                                                ? initialSelection(
-                                                        v,
-                                                        activeBookmark[0],
-                                                        a.prefs.getString(Prefs.PREFERRED_LINE, ""),
-                                                        screen.selection,
-                                                        a.prefs.getBoolean(
-                                                                Prefs.EPISODES_DESCENDING, false))
-                                                : new int[] {0, 0};
-                                Cms.Line curLine = hasPlayableLines(v) ? v.lines.get(sel[0]) : null;
-                                TvSeriesScrapeDialog.show(
-                                        a,
-                                        s,
-                                        v,
-                                        curLine,
-                                        () -> {
+        int[] sel =
+                hasPlayableLines(v)
+                        ? initialSelection(
+                                v,
+                                activeBookmark[0],
+                                a.prefs.getString(Prefs.PREFERRED_LINE, ""),
+                                screen.selection,
+                                a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false))
+                        : new int[] {0, 0};
+        Cms.Line curLine = hasPlayableLines(v) ? v.lines.get(sel[0]) : null;
+        if (true) {
+            TvSeriesScrapeDialog.show(
+                    a,
+                    s,
+                    v,
+                    curLine,
+                    () -> {
                                             if (!valid.get()) return;
                                             SeriesScrapeStore.OverrideRecord ov =
                                                     SeriesScrapeStore.load(
@@ -948,14 +934,7 @@ final class TvDetailHost {
                                                     formatHistoryCaption(a, activeBookmark[0], fc));
                                             ui.refreshArtworkAfterScrapeUpdate(ov);
                                         });
-                            } else if (which == 1) {
-                                PlaybackControls.showSkipAdjuster(a, s, v, true, 0, 0, null);
-                            } else if (which == 2) {
-                                PlaybackControls.showSkipAdjuster(a, s, v, false, 0, 0, null);
-                            }
-                        })
-                .setNegativeButton("关闭", null)
-                .show();
+        }
     }
 
     private static String resolveCurrentWarehouseLabel(MainActivity a) {

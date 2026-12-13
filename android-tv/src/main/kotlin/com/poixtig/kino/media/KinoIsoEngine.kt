@@ -439,10 +439,10 @@ object KinoIsoEngine {
                 var pktIdx = virtualOffset / TS_PACKET_SIZE.toLong()
                 var inPktOff = (virtualOffset % TS_PACKET_SIZE.toLong()).toInt()
                 var left = remaining
-                var firstBatch = true
+                var persistentShift = 0
                 while (left > 0L && pktIdx < packetCount && !session.aborted.get()) {
                     val pktsToRead = min(batchPackets.toLong(), packetCount - pktIdx).toInt()
-                    val alignedRawOffset = align192(pktIdx * M2TS_PACKET_SIZE.toLong())
+                    val alignedRawOffset = align192(pktIdx * M2TS_PACKET_SIZE.toLong()) + persistentShift
                     val gotRaw = readRawSegments(
                         session.reader,
                         session.plan.segments,
@@ -452,7 +452,7 @@ object KinoIsoEngine {
                     )
                     if (session.aborted.get()) return
                     var syncShift = 0
-                    if (firstBatch && gotRaw >= 5 && (rawBuf[4].toInt() and 0xFF) != 0x47) {
+                    if (gotRaw >= 5 && (rawBuf[4].toInt() and 0xFF) != 0x47) {
                         val found = findBdav192SyncOffset(rawBuf, gotRaw, M2TS_PACKET_SIZE * SYNC_SCAN_PACKETS)
                         if (found < 0) {
                             val hex32 = formatHex32(rawBuf, gotRaw)
@@ -463,8 +463,8 @@ object KinoIsoEngine {
                             return
                         }
                         syncShift = found
+                        persistentShift += found
                     }
-                    firstBatch = false
                     val usableRaw = gotRaw - syncShift
                     val gotPkts = usableRaw / M2TS_PACKET_SIZE
                     if (gotPkts <= 0) return
@@ -966,22 +966,43 @@ object KinoIsoEngine {
         val extents = mutableListOf<Extent>()
         val step = if (adType == 0) 8 else if (adType == 1) 16 else 0
         if (step > 0) {
-            var p = adOff
-            while (p + step <= adOff + lAd) {
-                val rawLen = u32le(sec, p)
-                val extType = (rawLen ushr 30).toInt() and 0x03
-                val len = rawLen and 0x3FFFFFFFL
-                val loc = u32le(sec, p + 4)
-                val inMeta = when {
-                    usePhysicalOffset || metaPartIndex < 0 -> false
-                    adType == 1 -> u16le(sec, p + 8) == metaPartIndex
-                    else -> isDir
+            var curBuf = sec
+            var curOff = adOff
+            var curLen = lAd
+            var chainDepth = 0
+            while (chainDepth < 64) {
+                var continued = false
+                var p = curOff
+                while (p + step <= curOff + curLen) {
+                    val rawLen = u32le(curBuf, p)
+                    val extType = (rawLen ushr 30).toInt() and 0x03
+                    val len = rawLen and 0x3FFFFFFFL
+                    val loc = u32le(curBuf, p + 4)
+                    val inMeta = when {
+                        usePhysicalOffset || metaPartIndex < 0 -> false
+                        adType == 1 -> u16le(curBuf, p + 8) == metaPartIndex
+                        else -> isDir
+                    }
+                    val baseOffset = if (inMeta) 0L else partStart
+                    if (extType == 3 && len > 0L) {
+                        val nextSecNum = if (usePhysicalOffset) partStart + loc else loc
+                        val nextSec = secReader.readSector(nextSecNum)
+                        if (nextSec != null && u16le(nextSec, 0) == 258) {
+                            val contAdLen = min(u32le(nextSec, 20).toInt(), max(0, nextSec.size - 24))
+                            curBuf = nextSec
+                            curOff = 24
+                            curLen = contAdLen
+                            chainDepth++
+                            continued = true
+                        }
+                        break
+                    }
+                    if (len > 0L && extType == 0) {
+                        extents.add(Extent((baseOffset + loc) * SECTOR_SIZE, len, inMeta))
+                    }
+                    p += step
                 }
-                val baseOffset = if (inMeta) 0L else partStart
-                if (len > 0L && extType == 0) {
-                    extents.add(Extent((baseOffset + loc) * SECTOR_SIZE, len, inMeta))
-                }
-                p += step
+                if (!continued) break
             }
         }
         return FsEntry(name, isDir, infoLen, extents, null, icbBlock)

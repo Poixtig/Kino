@@ -2166,7 +2166,7 @@ final class ImmersivePoster extends FrameLayout {
         if (hasTmdbKey && tmdbFuture != null) {
             try {
                 CandidateWideHit tmdbHit =
-                        tmdbFuture.get(2600L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        tmdbFuture.get(5500L, java.util.concurrent.TimeUnit.MILLISECONDS);
                 if (tmdbHit != null) {
                     if (!tmdbHit.logoUrl.isEmpty() && resolvedLogo.isEmpty()) {
                         resolvedLogo = tmdbHit.logoUrl;

@@ -584,8 +584,7 @@ object KinoSearchResultsController {
         val localMore = available > s.shownLimit
         val allTabBudgetExhausted = s.isCurrentAllTabBudgetExhausted(available)
         val next = s.nextPageSource(available)
-        val showMoreBtn = next != null || s.pageRequests.get() != null
-        s.moreResults.visibility = if (showMoreBtn) View.VISIBLE else View.GONE
+        s.moreResults.visibility = View.GONE
         s.moreResults.isEnabled = s.pageRequests.get() == null || localMore
         s.moreResults.text = when {
             s.pageRequests.get() != null -> "正在读取更多结果…"

@@ -1992,8 +1992,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             matchModeToggleBtn.setText(exactMatchMode ? "精确搜索" : "模糊搜索");
         }
         if (matchModeToggleSpring != null) {
-            matchModeToggleSpring.sync(
-                    matchModeToggleBtn != null && matchModeToggleBtn.hasFocus());
+            matchModeToggleSpring.refresh();
         }
     }
 

@@ -1223,10 +1223,14 @@ public final class CspEngine implements SourceEngine {
                     throw new IOException("站点返回了网页而非数据，可能被拦截或已失效");
                 }
                 if (cmsObject) {
-                    if (!trimmed.startsWith("{")) {
-                        throw new IOException("站点返回非 JSON 数据");
+                    if (trimmed.isEmpty() || !trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+                        throw new IOException("站点返回空数据或非 JSON 数据");
                     }
-                    new JSONObject(trimmed);
+                    try {
+                        new JSONObject(trimmed);
+                    } catch (JSONException je) {
+                        throw new IOException("站点返回 JSON 格式损坏", je);
+                    }
                     result = trimmed;
                 }
                 diagnostic(operation + "_ok", site.api, null);

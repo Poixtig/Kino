@@ -889,7 +889,7 @@ public final class MpvPlayer extends MoviePlayer {
                 mpv.setOptionString("demuxer-max-back-bytes", is64Bit ? "16MiB" : "8MiB");
                 mpv.setOptionString("demuxer-donate-buffer", "yes");
                 mpv.setOptionString("demuxer-readahead-secs", is64Bit ? "12" : "8");
-                mpv.setOptionString("demuxer-lavf-o", "probesize=50000000,analyzeduration=15000000");
+                mpv.setOptionString("demuxer-lavf-o", "probesize=50000000,analyzeduration=15000000,resync_size=262144");
                 mpv.setOptionString("network-timeout", "20");
                 mpv.setOptionString(
                         "stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=4");

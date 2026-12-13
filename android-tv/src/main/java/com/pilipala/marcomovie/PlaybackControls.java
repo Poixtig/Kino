@@ -165,6 +165,9 @@ public final class PlaybackControls {
     boolean outroSkipCancelledForEpisode;
     private int pendingIntroSkipMs;
     private boolean lastControlsVisibleForSkip;
+    private volatile int communityIntroSec;
+    private volatile int communityOutroSec;
+    private int communitySkipSerial;
 
     static void markSleepTimerInPlaceSwitch() {
         preserveSleepTimerForInPlaceSwitch = true;
@@ -382,6 +385,9 @@ public final class PlaybackControls {
         pendingIntroSkipMs = 0;
         pendingResumeMs = 0;
         pendingResumeIsIntro = false;
+        communityIntroSec = 0;
+        communityOutroSec = 0;
+        communitySkipSerial++;
         if (skipCountdownPill != null) skipCountdownPill.dismissSilently();
         danmuLoadSerial++;
         closeSegmentedDanmuSession();
@@ -483,7 +489,8 @@ public final class PlaybackControls {
     }
 
     private int introPosition(int duration) {
-        int legacy = getVideoIntro(a, site, video) * 1000;
+        int manual = getVideoIntro(a, site, video);
+        int legacy = (manual > 0 ? manual : communityIntroSec) * 1000;
         return !a.isLive() && !a.isCast()
                 ? (int) Math.min(Integer.MAX_VALUE, markers().effective(true, duration, legacy))
                 : legacy;
@@ -492,11 +499,67 @@ public final class PlaybackControls {
     private long outroPosition(int duration) {
         long effectiveDur =
                 duration > 0 ? duration : (a.player == null ? 0 : a.player.getDuration());
-        int tail = getVideoOutro(a, site, video) * 1000;
+        int manual = getVideoOutro(a, site, video);
+        int tail = (manual > 0 ? manual : communityOutroSec) * 1000;
         long legacy = tail > 0 && tail < effectiveDur ? effectiveDur - tail : 0;
         return !a.isLive() && !a.isCast()
                 ? markers().effective(false, effectiveDur, legacy)
                 : legacy;
+    }
+
+    private void resolveCommunitySkipIfNeeded(final int durationMs) {
+        if (a == null || video == null || a.isLive() || a.isCast()) return;
+        if (!TvCommunitySkipClient.isEnabled(a)) return;
+        if (getVideoIntro(a, site, video) > 0 && getVideoOutro(a, site, video) > 0) return;
+        final int epNumber = a.activeEpisode >= 0 ? (a.activeEpisode + 1) : 1;
+        final int seq = ++communitySkipSerial;
+        final MoviePlayer owner = a.player;
+        final String title = video.title == null ? "" : video.title;
+        final String year = video.year == null ? "" : video.year;
+        final int durSec = durationMs > 0 ? (durationMs / 1000) : 0;
+        a.worker.execute(
+                () -> {
+                    final TvCommunitySkipClient.SkipWindow win =
+                            TvCommunitySkipClient.resolve(a, title, year, 1, epNumber, durSec);
+                    if (win == null || !win.valid()) return;
+                    a.ui.post(
+                            () -> {
+                                if (a.isFinishing()
+                                        || a.playbackControls != this
+                                        || a.player != owner
+                                        || !a.prepared
+                                        || seq != communitySkipSerial) {
+                                    return;
+                                }
+                                if (getVideoIntro(a, site, video) <= 0 && win.introEndSec > 5) {
+                                    communityIntroSec = win.introEndSec;
+                                    int curPos = a.player.getCurrentPosition();
+                                    int targetMs = win.introEndSec * 1000;
+                                    if (curPos >= 0
+                                            && curPos < Math.min(18_000, targetMs - 3000)
+                                            && (durationMs <= 0 || targetMs < durationMs - 5000)) {
+                                        if (!a.miniMode
+                                                && skipCountdownPill != null
+                                                && PlayerHudPrefs.isSkipCountdownEnabled(a)
+                                                && canRunSkipCountdown()) {
+                                            pendingIntroSkipMs = targetMs;
+                                            boolean hasModalDialog =
+                                                    activeDialog != null && activeDialog.isShowing();
+                                            skipCountdownPill.start(
+                                                    true, targetMs, !a.controlsVisible, hasModalDialog);
+                                        } else {
+                                            recordUserSeek(targetMs);
+                                            a.player.seekTo(targetMs);
+                                            a.toast("已根据社区数据自动跳过片头");
+                                        }
+                                    }
+                                }
+                                if (getVideoOutro(a, site, video) <= 0 && win.outroLeadSec > 5) {
+                                    communityOutroSec = win.outroLeadSec;
+                                    refreshMarkerPlaybackMode();
+                                }
+                            });
+                });
     }
 
     boolean touchSeeking, sliderSeeking;
@@ -3028,6 +3091,7 @@ public final class PlaybackControls {
         refreshPlayPauseGlyph();
         applyRememberedSubtitleIfNeeded();
         applyPreferredAudioIfNeeded();
+        resolveCommunitySkipIfNeeded(duration);
         if ((!subtitlePrefAppliedForEpisode || !audioPrefAppliedForEpisode) && a.ui != null) {
             final MoviePlayer owner = a.player;
             a.ui.postDelayed(

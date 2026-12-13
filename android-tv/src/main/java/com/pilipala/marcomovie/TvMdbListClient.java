@@ -13,8 +13,6 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLSocketFactory;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -22,8 +20,9 @@ import org.json.JSONObject;
  * Local-only MDBList multi-source ratings client (IMDb, TMDB, Rotten Tomatoes, Popcornmeter,
  * Metacritic).
  *
- * <p>Stores the user's optional free MDBList API key in a dedicated SharedPreferences file
- * ({@code tv_mdblist_ratings}) with empty default and zero hardcoded credentials.
+ * <p>Resolves TMDB ID via {@link TvTmdbArtworkClient} first (so Chinese/Japanese titles match
+ * accurately via the user's configured TMDB proxy), then queries MDBList's {@code /tmdb/{type}/{id}}
+ * endpoint directly. Zero hardcoded credentials.
  */
 final class TvMdbListClient {
     static final String PREF_FILE = "tv_mdblist_ratings";
@@ -66,7 +65,6 @@ final class TvMdbListClient {
     }
 
     private static final LruCache<String, RatingsResult> CACHE = new LruCache<>(64);
-    private static final RatingsResult EMPTY = new RatingsResult(0.0, 0.0, -1, -1, -1, 0L);
 
     private TvMdbListClient() {}
 
@@ -145,7 +143,8 @@ final class TvMdbListClient {
     static RatingsResult fetchRatings(Context ctx, String title, String year, boolean isTv) {
         String key = apiKey(ctx);
         if (key.isEmpty() || title == null || title.trim().isEmpty()) return null;
-        String cleanTitle = title.trim();
+        String cleanTitle = TvSeriesScraper.cleanWorkTitle(title);
+        if (cleanTitle.isEmpty()) cleanTitle = title.trim();
         String cleanYear = year == null ? "" : year.replaceAll("[^0-9]", "");
         if (cleanYear.length() > 4) cleanYear = cleanYear.substring(0, 4);
         String cacheKey =
@@ -162,7 +161,22 @@ final class TvMdbListClient {
             }
         }
         try {
-            // Step 1: Search MDBList to get exact imdb/tmdb id
+            // Path A (Primary, works for Chinese/Japanese/English titles): resolve TMDB ID via
+            // TvTmdbArtworkClient (using user's TMDB proxy) and query MDBList /tmdb/{type}/{id} directly!
+            if (TvTmdbArtworkClient.hasApiKey(ctx)) {
+                TvTmdbArtworkClient.ArtworkResult art =
+                        TvTmdbArtworkClient.resolveArtwork(ctx, cleanTitle, cleanYear, isTv, null);
+                if (art != null && !art.tmdbId.isEmpty()) {
+                    String mdbType = "tv".equalsIgnoreCase(art.mediaType) ? "show" : "movie";
+                    RatingsResult direct = fetchByTmdbId(key, mdbType, art.tmdbId, now);
+                    if (direct != null && direct.hasAnyScore()) {
+                        CACHE.put(cacheKey, direct);
+                        return direct;
+                    }
+                }
+            }
+
+            // Path B (Fallback when TMDB key isn't configured): search MDBList directly
             String mediaType = isTv ? "show" : "movie";
             StringBuilder q = new StringBuilder(API_BASE)
                     .append("/search/")
@@ -171,49 +185,28 @@ final class TvMdbListClient {
                     .append(URLEncoder.encode(cleanTitle, "UTF-8"))
                     .append("&limit=5&apikey=")
                     .append(URLEncoder.encode(key, "UTF-8"));
-            if (cleanYear.length() == 4) {
-                q.append("&year=").append(cleanYear);
-            }
+            if (cleanYear.length() == 4) q.append("&year=").append(cleanYear);
             String searchBody = httpGet(q.toString(), 4500);
-            if (searchBody == null || searchBody.isEmpty()) {
-                CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
-                return null;
-            }
-            JSONObject searchJson = new JSONObject(searchBody);
-            JSONArray hits = searchJson.optJSONArray("search");
-            if (hits == null || hits.length() == 0) {
-                // Retry opposite mediaType once if ambiguous
-                String altType = isTv ? "movie" : "show";
-                String altUrl =
-                        API_BASE
-                                + "/search/"
-                                + altType
-                                + "?query="
-                                + URLEncoder.encode(cleanTitle, "UTF-8")
-                                + "&limit=5&apikey="
-                                + URLEncoder.encode(key, "UTF-8");
-                if (cleanYear.length() == 4) altUrl += "&year=" + cleanYear;
-                String altBody = httpGet(altUrl, 4000);
-                if (altBody != null && !altBody.isEmpty()) {
-                    hits = new JSONObject(altBody).optJSONArray("search");
-                    if (hits != null && hits.length() > 0) mediaType = altType;
-                }
-            }
+            JSONArray hits =
+                    (searchBody != null && searchBody.trim().startsWith("{"))
+                            ? new JSONObject(searchBody).optJSONArray("search")
+                            : null;
             if (hits == null || hits.length() == 0) {
                 CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
                 return null;
             }
-
-            JSONObject best = pickBestHit(hits, cleanTitle, cleanYear);
+            JSONObject best = hits.optJSONObject(0);
             if (best == null) {
                 CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
                 return null;
             }
-            String imdbId = best.optString("imdbid", "").trim();
             int tmdbId = best.optInt("tmdbid", 0);
-            String detailUrl;
-            if (!imdbId.isEmpty()) {
-                detailUrl =
+            String imdbId = best.optString("imdbid", "").trim();
+            RatingsResult parsed = null;
+            if (tmdbId > 0) {
+                parsed = fetchByTmdbId(key, mediaType, String.valueOf(tmdbId), now);
+            } else if (!imdbId.isEmpty()) {
+                String url =
                         API_BASE
                                 + "/imdb/"
                                 + mediaType
@@ -221,63 +214,51 @@ final class TvMdbListClient {
                                 + URLEncoder.encode(imdbId, "UTF-8")
                                 + "?apikey="
                                 + URLEncoder.encode(key, "UTF-8");
-            } else if (tmdbId > 0) {
-                detailUrl =
-                        API_BASE
-                                + "/tmdb/"
-                                + mediaType
-                                + "/"
-                                + tmdbId
-                                + "?apikey="
-                                + URLEncoder.encode(key, "UTF-8");
-            } else {
-                CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
-                return null;
-            }
-
-            String detailBody = httpGet(detailUrl, 4500);
-            if (detailBody == null || detailBody.isEmpty()) {
-                CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
-                return null;
-            }
-            RatingsResult parsed = parseRatings(new JSONObject(detailBody), now);
-            CACHE.put(cacheKey, parsed);
-            return parsed.hasAnyScore() ? parsed : null;
-        } catch (Throwable ignored) {
-            CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
-            return null;
-        }
-    }
-
-    private static JSONObject pickBestHit(JSONArray hits, String title, String year) {
-        String normTitle = title.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}]+", "");
-        JSONObject best = null;
-        int bestScore = Integer.MIN_VALUE;
-        for (int i = 0; i < hits.length(); i++) {
-            JSONObject obj = hits.optJSONObject(i);
-            if (obj == null) continue;
-            int s = 0;
-            String t = obj.optString("title", "").toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}]+", "");
-            if (t.equals(normTitle)) s += 50;
-            else if (t.contains(normTitle) || normTitle.contains(t)) s += 20;
-            int y = obj.optInt("year", 0);
-            if (year.length() == 4 && y > 0) {
-                try {
-                    int targetY = Integer.parseInt(year);
-                    int diff = Math.abs(y - targetY);
-                    if (diff == 0) s += 40;
-                    else if (diff == 1) s += 15;
-                    else s -= diff * 10;
-                } catch (NumberFormatException ignored) {
+                String body = httpGet(url, 4500);
+                if (body != null && body.trim().startsWith("{")) {
+                    parsed = parseRatings(new JSONObject(body), now);
                 }
             }
-            s += Math.min(20, obj.optInt("score", 0) / 5);
-            if (s > bestScore) {
-                bestScore = s;
-                best = obj;
+            if (parsed != null && parsed.hasAnyScore()) {
+                CACHE.put(cacheKey, parsed);
+                return parsed;
             }
+        } catch (Throwable ignored) {
         }
-        return best;
+        CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
+        return null;
+    }
+
+    private static RatingsResult fetchByTmdbId(String key, String mdbType, String tmdbId, long now) {
+        try {
+            String url =
+                    API_BASE
+                            + "/tmdb/"
+                            + mdbType
+                            + "/"
+                            + URLEncoder.encode(tmdbId, "UTF-8")
+                            + "?apikey="
+                            + URLEncoder.encode(key, "UTF-8");
+            String body = httpGet(url, 5000);
+            if (body != null && body.trim().startsWith("{")) {
+                RatingsResult res = parseRatings(new JSONObject(body), now);
+                if (res.hasAnyScore()) return res;
+            }
+            // Fallback legacy endpoint https://mdblist.com/api/?apikey=...&tm=...&m=...
+            String legacyUrl =
+                    "https://mdblist.com/api/?apikey="
+                            + URLEncoder.encode(key, "UTF-8")
+                            + "&tm="
+                            + URLEncoder.encode(tmdbId, "UTF-8")
+                            + "&m="
+                            + mdbType;
+            String legacyBody = httpGet(legacyUrl, 5000);
+            if (legacyBody != null && legacyBody.trim().startsWith("{")) {
+                return parseRatings(new JSONObject(legacyBody), now);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     private static RatingsResult parseRatings(JSONObject root, long now) {
@@ -317,9 +298,9 @@ final class TvMdbListClient {
     private static String httpGet(String urlStr, int timeoutMs) throws Exception {
         HttpURLConnection conn = null;
         try {
+            Cms.ensureApi23RootTrust();
             URL url = new URL(urlStr);
             conn = (HttpURLConnection) url.openConnection();
-            Cms.ensureApi23RootTrust();
             conn.setConnectTimeout(timeoutMs);
             conn.setReadTimeout(timeoutMs);
             conn.setRequestMethod("GET");

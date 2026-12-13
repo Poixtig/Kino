@@ -1104,6 +1104,16 @@ final class SettingsScreen {
                 "setting-" + Prefs.VIDEO_SKIP_RECORDS,
                 () -> PlaybackControls.showVideoSkipRecordsDialog(a, a::refresh));
         link(
+                "自动跳过片头片尾（社区云端数据）",
+                TvCommunitySkipClient.isEnabled(a)
+                        ? "开启 · 有社区数据时自动跳过，无数据时不误跳"
+                        : "关闭",
+                "setting-community-skip",
+                () -> {
+                    TvCommunitySkipClient.setEnabled(a, !TvCommunitySkipClient.isEnabled(a));
+                    a.refresh();
+                });
+        link(
                 "跳过片头片尾 3 秒可取消倒计时",
                 PlayerHudPrefs.isSkipCountdownEnabled(a) ? "开启（3 秒倒计时）" : "关闭（立即跳过）",
                 "setting-" + PlayerHudPrefs.KEY_SKIP_COUNTDOWN,
@@ -2471,6 +2481,16 @@ final class SettingsScreen {
                 () -> {
                     PlayerHudPrefs.setSlimProgressEnabled(
                             a, !PlayerHudPrefs.isSlimProgressEnabled(a));
+                    a.refresh();
+                });
+        link(
+                "自动跳过片头片尾（社区云端数据）",
+                TvCommunitySkipClient.isEnabled(a)
+                        ? "开启 · 有社区数据时自动跳过，无数据时不误跳"
+                        : "关闭",
+                "setting-community-skip",
+                () -> {
+                    TvCommunitySkipClient.setEnabled(a, !TvCommunitySkipClient.isEnabled(a));
                     a.refresh();
                 });
         link(

@@ -511,11 +511,14 @@ object KinoCompanionServer {
     private fun handleClient(socket: Socket) {
         try {
             socket.soTimeout = 10_000
+            try { socket.tcpNoDelay = true } catch (_: Throwable) {}
             val input = BufferedInputStream(socket.getInputStream())
             val output = socket.getOutputStream()
             val req = readHttpRequest(input) ?: return
             when {
                 req.method == "OPTIONS" -> writeResponse(output, 204, "text/plain", ByteArray(0))
+                req.method == "HEAD" && (req.path == "/" || req.path == "/index.html") ->
+                    writeResponse(output, 200, "text/html; charset=utf-8", ByteArray(0))
                 req.method == "GET" && (req.path == "/" || req.path == "/index.html") ->
                     writeResponse(output, 200, "text/html; charset=utf-8", COMPANION_HTML.toByteArray(StandardCharsets.UTF_8))
                 req.method == "GET" && req.path == "/api/state" ->
@@ -590,7 +593,8 @@ object KinoCompanionServer {
                     }
                 }
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            AppLog.w("KinoCompanion", "handleClient error: ${t.javaClass.simpleName}: ${t.message}")
         } finally {
             try {
                 runCatching { socket.shutdownOutput() }

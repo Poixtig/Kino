@@ -32,6 +32,8 @@ final class UpdatePolicy {
             MIRROR_PREFIXES[0] + LATEST_FEED_DIRECT,
             MIRROR_PREFIXES[1] + LATEST_FEED_DIRECT,
             MIRROR_PREFIXES[2] + LATEST_FEED_DIRECT,
+            MIRROR_PREFIXES[3] + LATEST_FEED_DIRECT,
+            MIRROR_PREFIXES[4] + LATEST_FEED_DIRECT,
             LATEST_FEED_DIRECT,
             RAW_FEED_DIRECT
         };

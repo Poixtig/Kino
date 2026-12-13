@@ -16,6 +16,9 @@ import org.json.JSONObject;
 /** Separate network queue; installs only an official same-signed newer APK after explicit user action. */
 final class UpdateManager {
     private static final String MIRROR_LOG_TAG = "UpdateMirror";
+    static final int CHECK_CONNECT_TIMEOUT_MS = 6000;
+    static final int CHECK_READ_TIMEOUT_MS = 8000;
+    static final long CHECK_TOTAL_DEADLINE_MS = 28000L;
 
     static final class Release extends UpdateRelease {
         Release(JSONObject o, String channel, boolean mobile) throws Exception {
@@ -38,6 +41,7 @@ final class UpdateManager {
     volatile Release available;
     volatile String message = "尚未检查更新";
     volatile boolean busy;
+    volatile boolean lastCheckFailed;
     volatile int percent = -1;
     private volatile boolean cancel;
     private volatile HttpURLConnection activeConnection;
@@ -201,6 +205,7 @@ final class UpdateManager {
     synchronized void check(boolean manual) {
         if (busy) return;
         busy = true;
+        lastCheckFailed = false;
         cancel = false;
         message = "正在检查更新…";
         percent = -1;
@@ -219,12 +224,22 @@ final class UpdateManager {
                         + installedCode(context)
                         + ") manual="
                         + manual);
+        final Runnable checkWatchdog =
+                () -> {
+                    if (busy && percent < 0) {
+                        AppLog.w(MIRROR_LOG_TAG, "检查更新超过总时限，主动断开当前连接");
+                        HttpURLConnection active = activeConnection;
+                        if (active != null) workerCancel(active);
+                    }
+                };
+        main.postDelayed(checkWatchdog, CHECK_TOTAL_DEADLINE_MS);
         worker.execute(
                 () -> {
                     try {
                         JSONObject data = readRelease(channel);
                         Release r = new Release(data, channel, mobileEdition());
                         if (cancel) throw new InterruptedIOException();
+                        lastCheckFailed = false;
                         if (!UpdatePolicy.newer(r.code, installedCode(context))) {
                             clearOffer();
                             message = "当前渠道暂无更高版本（本机 " + installedVersion(context) + "）";
@@ -254,17 +269,39 @@ final class UpdateManager {
                             if ("download".equals(mode()) && !ready()) downloadFile(r);
                         }
                     } catch (InterruptedIOException e) {
-                        message = cancel ? "已取消，当前版本不受影响" : "网络连接超时；若已有下载进度，再次下载可继续";
+                        lastCheckFailed = !cancel;
+                        message =
+                                cancel
+                                        ? "已取消，当前版本不受影响"
+                                        : ("检查更新超时（" + summarizeFailure(e) + "），请点击重试");
                         AppLog.w(MIRROR_LOG_TAG, "检查更新中断 cancel=" + cancel, e);
-                    } catch (Exception e) {
-                        message = "检查或下载失败，请检查网络后重试；现有版本仍可使用";
+                    } catch (Throwable e) {
+                        lastCheckFailed = true;
+                        message = "检查更新失败（" + summarizeFailure(e) + "），请点击重试；现有版本仍可使用";
                         AppLog.w(MIRROR_LOG_TAG, "检查更新失败", e);
                     } finally {
+                        main.removeCallbacks(checkWatchdog);
                         busy = false;
                         percent = -1;
                         changed();
                     }
                 });
+    }
+
+    static String summarizeFailure(Throwable e) {
+        if (e == null) return "所有镜像与 GitHub 线路均不可达";
+        if (e instanceof java.net.SocketTimeoutException) return "连接或读取超时";
+        if (e instanceof java.net.UnknownHostException) return "DNS 解析失败，请检查网络";
+        if (e instanceof java.net.ConnectException) return "无法连接到更新服务器";
+        if (e instanceof javax.net.ssl.SSLException) return "TLS/SSL 握手失败";
+        if (e instanceof org.json.JSONException) return "更新元数据解析异常";
+        String msg = e.getMessage();
+        if (msg != null && !msg.trim().isEmpty()) {
+            String clean = msg.trim();
+            if (clean.length() > 48) clean = clean.substring(0, 48) + "…";
+            return clean;
+        }
+        return e.getClass().getSimpleName();
     }
 
     synchronized void download() {
@@ -544,12 +581,13 @@ final class UpdateManager {
     }
 
     private static HttpURLConnection open(String address, long offset) throws Exception {
+        int readTimeoutMs = offset == 0 ? CHECK_READ_TIMEOUT_MS : 12000;
         for (int hops = 0; hops < 6; hops++) {
             if (!UpdatePolicy.transferUrl(address)) throw new IOException("untrusted host");
             HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
             c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(6000);
-            c.setReadTimeout(12000);
+            c.setConnectTimeout(CHECK_CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(readTimeoutMs);
             if (offset > 0) c.setRequestProperty("Range", "bytes=" + offset + "-");
             c.setRequestProperty("User-Agent", "Kino-Updater/1.0");
             c.setRequestProperty("Accept-Encoding", "identity");
@@ -578,9 +616,13 @@ final class UpdateManager {
     private JSONObject readRelease(String channel) throws Exception {
         Exception failure = null;
         String[] feeds = UpdatePolicy.feeds(channel, mobileEdition());
+        long checkDeadline = SystemClock.elapsedRealtime() + CHECK_TOTAL_DEADLINE_MS;
         for (int i = 0; i < feeds.length; i++) {
             String address = feeds[i];
             if (cancel) throw new InterruptedIOException();
+            if (i > 0 && SystemClock.elapsedRealtime() >= checkDeadline) {
+                throw failure != null ? failure : new java.net.SocketTimeoutException("检查更新总耗时超时");
+            }
             String label = UpdatePolicy.mirrorLabel(address);
             long t0 = SystemClock.elapsedRealtime();
             AppLog.i(

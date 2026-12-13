@@ -306,6 +306,8 @@ final class TvLanConfigBridge {
         try {
             Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
             if (ifaces == null) return "";
+            String preferredExact = "";
+            String preferredPrefix = "";
             String fallback = "";
             while (ifaces.hasMoreElements()) {
                 NetworkInterface iface = ifaces.nextElement();
@@ -317,26 +319,34 @@ final class TvLanConfigBridge {
                 String name =
                         iface.getName() == null ? "" : iface.getName().toLowerCase(Locale.ROOT);
                 if (name.startsWith("tun")
+                        || name.startsWith("tap")
                         || name.startsWith("ppp")
                         || name.startsWith("dummy")
-                        || name.startsWith("rmnet")) {
+                        || name.startsWith("rmnet")
+                        || name.startsWith("docker")
+                        || name.startsWith("veth")
+                        || name.startsWith("p2p")
+                        || "lo".equals(name)) {
                     continue;
                 }
                 Enumeration<InetAddress> addrs = iface.getInetAddresses();
                 while (addrs.hasMoreElements()) {
                     InetAddress addr = addrs.nextElement();
-                    if (addr instanceof Inet4Address
-                            && !addr.isLoopbackAddress()
-                            && addr.isSiteLocalAddress()) {
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
                         String host = addr.getHostAddress();
-                        if (host == null || host.isEmpty()) continue;
-                        if (name.startsWith("wlan") || name.startsWith("eth")) {
-                            return host;
+                        if (host == null || host.isEmpty() || !isLocalOrPrivateHost(host)) continue;
+                        if ("wlan0".equals(name) || "eth0".equals(name)) {
+                            if (preferredExact.isEmpty()) preferredExact = host;
+                        } else if (name.startsWith("wlan") || name.startsWith("eth")) {
+                            if (preferredPrefix.isEmpty()) preferredPrefix = host;
+                        } else if (fallback.isEmpty()) {
+                            fallback = host;
                         }
-                        if (fallback.isEmpty()) fallback = host;
                     }
                 }
             }
+            if (!preferredExact.isEmpty()) return preferredExact;
+            if (!preferredPrefix.isEmpty()) return preferredPrefix;
             return fallback;
         } catch (Exception ignored) {
             return "";

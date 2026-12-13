@@ -525,7 +525,9 @@ final class UpdateScreen {
                             + (updates.percent >= 0 ? " · " + updates.percent + "%" : "")
                             + "\n"
                             + modeName(updates.mode()));
-            if (updates.ready() || (rel == null && !updates.busy)) {
+            if (updates.lastCheckFailed && !updates.busy && rel == null) {
+                status.setTextColor(0xfff59e0b);
+            } else if (updates.ready() || (rel == null && !updates.busy)) {
                 status.setTextColor(0xff34d399);
             } else if (updates.busy) {
                 status.setTextColor(0xff5ac8fa);
@@ -611,8 +613,11 @@ final class UpdateScreen {
 
         if (primaryBtn != null && secondaryActionBtn != null) {
             String relVer = rel != null ? rel.version : null;
-            primaryBtn.setText(
-                    resolvePrimaryButtonLabel(updates.busy, updates.ready(), relVer, tv));
+            String primaryLabel =
+                    (!updates.busy && rel == null && updates.lastCheckFailed)
+                            ? "重试检查更新"
+                            : resolvePrimaryButtonLabel(updates.busy, updates.ready(), relVer, tv);
+            primaryBtn.setText(primaryLabel);
             boolean showSecondary = !updates.busy && rel != null;
             if (showSecondary) {
                 secondaryActionBtn.setText("重新检查");

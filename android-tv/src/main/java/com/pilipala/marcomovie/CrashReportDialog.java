@@ -373,6 +373,9 @@ final class CrashReportDialog {
         CrashReportShareServer server = null;
         String qrTargetUrl = "";
         boolean lanMode = false;
+        if (!KinoCompanionServer.isRunning()) {
+            KinoCompanionServer.start(a);
+        }
         if (KinoCompanionServer.isRunning()) {
             String companionExport =
                     KinoCompanionServer.registerExportPage(
@@ -431,10 +434,11 @@ final class CrashReportDialog {
             panel.addView(qr, new LinearLayout.LayoutParams(qrSize, qrSize));
         }
 
-        TextView urlTv = a.text(qrTargetUrl, 11.5f, MainActivity.WHITE);
+        TextView urlTv = a.text(qrTargetUrl, 13f, 0xff6ee7b7);
+        urlTv.setTypeface(Typeface.MONOSPACE);
         urlTv.setGravity(Gravity.CENTER);
-        urlTv.setSingleLine(true);
-        urlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        urlTv.setSingleLine(false);
+        urlTv.setMaxLines(3);
         urlTv.setPadding(0, a.dp(8), 0, 0);
         panel.addView(urlTv, new LinearLayout.LayoutParams(-1, -2));
 
@@ -474,6 +478,9 @@ final class CrashReportDialog {
         boolean lanMode = false;
         CrashReportShareServer server = null;
         String companionExport = "";
+        if (!KinoCompanionServer.isRunning()) {
+            KinoCompanionServer.start(a);
+        }
         if (KinoCompanionServer.isRunning()) {
             companionExport =
                     KinoCompanionServer.registerExportPage(
@@ -535,11 +542,12 @@ final class CrashReportDialog {
                         lanMode
                                 ? qrTargetUrl
                                 : CrashReportStore.GITHUB_ISSUES_NEW_URL,
-                        11.5f,
-                        MainActivity.WHITE);
+                        13f,
+                        0xff6ee7b7);
+        urlTv.setTypeface(Typeface.MONOSPACE);
         urlTv.setGravity(Gravity.CENTER);
-        urlTv.setSingleLine(true);
-        urlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        urlTv.setSingleLine(false);
+        urlTv.setMaxLines(3);
         urlTv.setPadding(0, a.dp(8), 0, 0);
         panel.addView(urlTv, new LinearLayout.LayoutParams(-1, -2));
 

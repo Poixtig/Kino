@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class MpvPlayer extends MoviePlayer {
     static final String ANIME4K_ASSET = "shaders/Anime4K_Upscale_CNN_x2_S.glsl";
-    static final long DEFAULT_DESTROY_WAIT_BUDGET_MS = 2500L;
+    static final long DEFAULT_DESTROY_WAIT_BUDGET_MS = 6500L;
 
     /** Thrown when an old libmpv destroy exceeds the background wait budget. */
     public static final class MpvBusyTimeoutException extends IllegalStateException {
@@ -507,6 +507,8 @@ public final class MpvPlayer extends MoviePlayer {
     private volatile String videoGamma = "";
     private volatile String hwdecCurrent = "";
     private volatile String lastError = "";
+    private volatile int lastEndFileReason = -1;
+    private volatile int lastEndFileError = 0;
     private volatile boolean pausedForCache;
     private volatile int cacheBufferingState = -1;
     private volatile long cacheSpeedBytesPerSec = -1L;
@@ -659,6 +661,29 @@ public final class MpvPlayer extends MoviePlayer {
                 }
 
                 @Override
+                public void eventEndFile(int reason, int error) {
+                    if (released) return;
+                    lastEndFileReason = reason;
+                    lastEndFileError = error;
+                    AppLog.w(
+                            "MpvPlayer",
+                            "END_FILE reason="
+                                    + endFileReasonName(reason)
+                                    + "("
+                                    + reason
+                                    + ") error="
+                                    + error
+                                    + " prepared="
+                                    + prepared
+                                    + " eof="
+                                    + eofReached
+                                    + " vo="
+                                    + currentVo
+                                    + " hwdec="
+                                    + hwdecCurrent);
+                }
+
+                @Override
                 public void event(int eventId) {
                     if (released) return;
                     if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
@@ -683,6 +708,43 @@ public final class MpvPlayer extends MoviePlayer {
                     }
                 }
             };
+
+    private final MPVLib.LogObserver logObserver =
+            new MPVLib.LogObserver() {
+                @Override
+                public void logMessage(String prefix, int level, String text) {
+                    if (released || text == null) return;
+                    if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_WARN) {
+                        String clean = text.trim();
+                        if (!clean.isEmpty()) {
+                            String lvl =
+                                    level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_FATAL
+                                            ? "FATAL"
+                                            : level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR
+                                                    ? "ERR"
+                                                    : "WARN";
+                            AppLog.w("MpvNative", "[" + lvl + "/" + prefix + "] " + clean);
+                        }
+                    }
+                }
+            };
+
+    private static String endFileReasonName(int reason) {
+        switch (reason) {
+            case MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_EOF:
+                return "EOF";
+            case MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_STOP:
+                return "STOP";
+            case MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_QUIT:
+                return "QUIT";
+            case MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR:
+                return "ERROR";
+            case MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_REDIRECT:
+                return "REDIRECT";
+            default:
+                return "UNKNOWN";
+        }
+    }
 
     @Override
     protected void notifyBufferingChanged(boolean buffering, int percent) {
@@ -800,19 +862,18 @@ public final class MpvPlayer extends MoviePlayer {
                                 displayHdr,
                                 unsafeCsv,
                                 "");
-                int bufferSeconds =
-                        Math.max(15, Math.min(60, prefs.getInt(Prefs.BUFFER_SECONDS, 30)));
-                int maxBytes = mpvBufferBytes(readEffectiveHeapBudgetBytes(context), is64Bit);
-                int backBytes = Math.min(32 * 1024 * 1024, maxBytes / 4);
+                if (decoderMode != 2 && !anime4kActive) {
+                    configuredHwdec = "mediacodec";
+                    configuredVo = "gpu";
+                }
 
                 // Start with vo=null until an Android Surface is attached; enabling gpu/gpu-next
-                // with
-                // wid=0 before attachSurface() can trigger EGL/libplacebo aborts on TV Mali
-                // drivers.
+                // with wid=0 before attachSurface() can trigger EGL/libplacebo aborts on TV Mali
+                // drivers. Once attached, setSurface() immediately activates configuredVo ("gpu").
                 mpv.setOptionString("vo", "null");
                 mpv.setOptionString("gpu-context", "android");
                 mpv.setOptionString("opengl-es", "yes");
-                mpv.setOptionString("ao", "audiotrack,opensles");
+                mpv.setOptionString("ao", "aaudio,audiotrack");
                 mpv.setOptionString("hwdec", configuredHwdec);
                 mpv.setOptionString("hwdec-codecs", "all");
                 mpv.setOptionString("vd-lavc-threads", is64Bit ? "0" : "4");
@@ -823,10 +884,10 @@ public final class MpvPlayer extends MoviePlayer {
                 mpv.setOptionString("cache", "yes");
                 mpv.setOptionString("cache-pause", "yes");
                 mpv.setOptionString("cache-pause-wait", "1");
-                mpv.setOptionString("demuxer-max-bytes", String.valueOf(maxBytes));
-                mpv.setOptionString("demuxer-max-back-bytes", String.valueOf(backBytes));
+                mpv.setOptionString("demuxer-max-bytes", "96MiB");
+                mpv.setOptionString("demuxer-max-back-bytes", "24MiB");
                 mpv.setOptionString("demuxer-donate-buffer", "yes");
-                mpv.setOptionString("demuxer-readahead-secs", String.valueOf(bufferSeconds));
+                mpv.setOptionString("demuxer-readahead-secs", "15");
                 mpv.setOptionString("network-timeout", "20");
                 mpv.setOptionString(
                         "stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=4");
@@ -870,6 +931,8 @@ public final class MpvPlayer extends MoviePlayer {
                 }
                 mpv.init();
                 initialized = true;
+                mpv.requestLogMessages("warn");
+                mpv.addLogObserver(logObserver);
                 mpv.addObserver(observer);
                 mpv.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
                 mpv.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
@@ -1065,7 +1128,15 @@ public final class MpvPlayer extends MoviePlayer {
                     addUnsafeCodec(prefs.getString(Prefs.MPV_UNSAFE_DIRECT_CODECS, ""), videoCodec);
             prefs.edit().putString(Prefs.MPV_UNSAFE_DIRECT_CODECS, updated).apply();
         }
-        lastError = "MPV_LOAD_FAILED";
+        lastError =
+                lastEndFileReason >= 0
+                        ? ("MPV_LOAD_FAILED ("
+                                + endFileReasonName(lastEndFileReason)
+                                + ", err="
+                                + lastEndFileError
+                                + ")")
+                        : "MPV_LOAD_FAILED";
+        AppLog.w("MpvPlayer", "handleEndFile before prepared: " + lastError);
         if (errorListener != null) {
             errorListener.onError(MpvPlayer.this, -1, 0);
         }
@@ -1992,6 +2063,8 @@ public final class MpvPlayer extends MoviePlayer {
         }
         final boolean wasInitialized = initialized;
         final boolean hadSurface = surfaceAttached;
+        final String isoUrlToAbort = activeIsoMountedUrl;
+        activeIsoMountedUrl = null;
         initialized = false;
         surfaceAttached = false;
         attachedSurface = null;
@@ -2001,6 +2074,10 @@ public final class MpvPlayer extends MoviePlayer {
         if (activeInstance == this) {
             activeInstance = null;
         }
+        if (isoUrlToAbort != null && !isoUrlToAbort.isEmpty()) {
+            com.poixtig.kino.core.KinoExecutors.executeCleanup(
+                    () -> BlurayIsoProxy.abort(isoUrlToAbort));
+        }
         if (nativeCreated) {
             nativeCreated = false;
             // Pause and surface detachment can block just as long as destroy on a stalled stream.
@@ -2008,19 +2085,31 @@ public final class MpvPlayer extends MoviePlayer {
                     LIFECYCLE.scheduleDestroy(
                             lifecycleGen,
                             MPV_DESTROY_POOL,
-                            () -> destroyNativePlayer(wasInitialized, hadSurface));
+                            () -> destroyNativePlayer(wasInitialized, hadSurface, isoUrlToAbort));
         } else {
             LIFECYCLE.abortCreateLease(lifecycleGen);
         }
     }
 
-    private void destroyNativePlayer(boolean wasInitialized, boolean hadSurface) {
+    private void destroyNativePlayer(
+            boolean wasInitialized, boolean hadSurface, String isoUrlToAbort) {
+        if (isoUrlToAbort != null && !isoUrlToAbort.isEmpty()) {
+            BlurayIsoProxy.abort(isoUrlToAbort);
+        }
         MPVLib instance = mpv;
         mpv = null;
         if (instance == null) return;
         if (wasInitialized) {
             try {
+                instance.removeLogObserver(logObserver);
+            } catch (Throwable ignored) {
+            }
+            try {
                 instance.removeObserver(observer);
+            } catch (Throwable ignored) {
+            }
+            try {
+                instance.command(new String[] {"stop"});
             } catch (Throwable ignored) {
             }
             try {

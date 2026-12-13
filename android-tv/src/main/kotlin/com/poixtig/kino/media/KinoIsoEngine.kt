@@ -1671,8 +1671,113 @@ object KinoIsoEngine {
         private val blockSize = 128 * 1024 // 128 KiB lightweight blocks for fast UDF / MPLS metadata parsing
         private val maxBlocks = 16 // 2 MiB bounded metadata cache (video streaming uses persistent HTTP Range streams)
 
-        override fun openStream(offset: Long, length: Long): InputStream =
-            ResumableRangeInputStream(offset, length)
+        override fun openStream(offset: Long, length: Long): InputStream {
+            val base = ResumableRangeInputStream(offset, length)
+            return if (length >= 512L * 1024L) {
+                AsyncPrefetchInputStream(base, chunkSize = 64 * 1024, maxQueuedChunks = 64)
+            } else {
+                base
+            }
+        }
+
+        /**
+         * Bounded 4 MiB producer-consumer read-ahead ring buffer decoupling upstream cloud-CDN TCP
+         * jitter from ExoPlayer's loopback reads on 70-90 GiB (100+ Mbps) Blu-ray ISOs.
+         * Releases all queued buffers immediately on close() or session abort.
+         */
+        private inner class AsyncPrefetchInputStream(
+            private val upstream: InputStream,
+            private val chunkSize: Int = 64 * 1024,
+            maxQueuedChunks: Int = 64
+        ) : InputStream() {
+            private val eofSentinel = ByteArray(0)
+            private val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(maxQueuedChunks)
+            @Volatile private var closed = false
+            @Volatile private var upstreamError: IOException? = null
+            private var curChunk: ByteArray? = null
+            private var curPos = 0
+            private val oneByte = ByteArray(1)
+            private val producer: Thread = Thread({
+                try {
+                    while (!closed && !aborted) {
+                        val buf = ByteArray(chunkSize)
+                        var filled = 0
+                        while (filled < chunkSize && !closed && !aborted) {
+                            val n = upstream.read(buf, filled, chunkSize - filled)
+                            if (n < 0) break
+                            if (n == 0) continue
+                            filled += n
+                        }
+                        if (filled <= 0) break
+                        val out = if (filled == chunkSize) buf else buf.copyOf(filled)
+                        while (!closed && !aborted) {
+                            if (queue.offer(out, 150L, TimeUnit.MILLISECONDS)) break
+                        }
+                    }
+                } catch (e: IOException) {
+                    if (!closed && !aborted) upstreamError = e
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } catch (t: Throwable) {
+                    if (!closed && !aborted) upstreamError = IOException("ISO prefetch failed: ${t.message}", t)
+                } finally {
+                    runCatching { upstream.close() }
+                    while (!queue.offer(eofSentinel)) {
+                        if (closed || aborted) break
+                        queue.poll()
+                    }
+                }
+            }, "kino-iso-prefetch").apply {
+                isDaemon = true
+                start()
+            }
+
+            override fun read(): Int {
+                val n = read(oneByte, 0, 1)
+                return if (n <= 0) -1 else (oneByte[0].toInt() and 0xFF)
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len <= 0) return 0
+                if (closed || aborted) return -1
+                while (true) {
+                    val c = curChunk
+                    if (c != null && curPos < c.size) {
+                        val copy = min(len, c.size - curPos)
+                        System.arraycopy(c, curPos, b, off, copy)
+                        curPos += copy
+                        if (curPos >= c.size) {
+                            curChunk = null
+                            curPos = 0
+                        }
+                        return copy
+                    }
+                    if (closed || aborted) return -1
+                    val next = try {
+                        queue.poll(250L, TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return -1
+                    } ?: continue
+                    if (next === eofSentinel) {
+                        val err = upstreamError
+                        if (err != null && !closed && !aborted) throw err
+                        return -1
+                    }
+                    curChunk = next
+                    curPos = 0
+                }
+            }
+
+            override fun close() {
+                if (closed) return
+                closed = true
+                producer.interrupt()
+                runCatching { upstream.close() }
+                queue.clear()
+                curChunk = null
+            }
+        }
 
         private inner class ResumableRangeInputStream(
             startOffset: Long,

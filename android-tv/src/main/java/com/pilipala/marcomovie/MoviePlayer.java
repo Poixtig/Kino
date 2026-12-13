@@ -378,6 +378,7 @@ public class MoviePlayer {
     private boolean ambiguousMediaName;
     private boolean hlsFallbackAttempted;
     private boolean isoFallbackAttempted;
+    private boolean isoSafeTsFallbackAttempted;
     private final boolean ijkMode;
 
     public interface OnVideoOutputListener {
@@ -893,6 +894,23 @@ public class MoviePlayer {
                                 public void onPlayerError(PlaybackException error) {
                                     if (released) return;
                                     Throwable errCause = error != null ? error.getCause() : null;
+                                    String errWhere = "";
+                                    if (errCause != null) {
+                                        StackTraceElement[] st = errCause.getStackTrace();
+                                        if (st != null && st.length > 0) {
+                                            StringBuilder sb = new StringBuilder(" @ ");
+                                            int n = Math.min(3, st.length);
+                                            for (int k = 0; k < n; k++) {
+                                                if (k > 0) sb.append(" <- ");
+                                                sb.append(st[k].getClassName())
+                                                        .append('.')
+                                                        .append(st[k].getMethodName())
+                                                        .append(':')
+                                                        .append(st[k].getLineNumber());
+                                            }
+                                            errWhere = sb.toString();
+                                        }
+                                    }
                                     AppLog.w(
                                             "MoviePlayer",
                                             "onPlayerError code="
@@ -901,8 +919,47 @@ public class MoviePlayer {
                                                     + (error != null ? error.getErrorCodeName() : "null")
                                                     + ") iso="
                                                     + (activeIsoMountedUrl != null)
-                                                    + (errCause != null ? " cause=" + errCause.getClass().getSimpleName() + ": " + errCause.getMessage() : ""),
+                                                    + (errCause != null
+                                                            ? " cause="
+                                                                    + errCause.getClass().getSimpleName()
+                                                                    + ": "
+                                                                    + errCause.getMessage()
+                                                                    + errWhere
+                                                            : ""),
                                             null);
+                                    if (activeIsoMountedUrl != null
+                                            && !isoSafeTsFallbackAttempted
+                                            && error != null
+                                            && error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED
+                                            && errCause instanceof NullPointerException) {
+                                        isoSafeTsFallbackAttempted = true;
+                                        AppLog.w(
+                                                "MoviePlayer",
+                                                "ISO NPE detected; retrying with standard Media3 TS extractor",
+                                                null);
+                                        final Uri retryUri = Uri.parse(activeIsoMountedUrl);
+                                        final String retryMime =
+                                                activeIsoMountedUrl.contains(".vob")
+                                                        ? MimeTypes.VIDEO_MPEG
+                                                        : MimeTypes.VIDEO_MP2T;
+                                        final int retryTicket = preparation;
+                                        final RequestScope retryScope =
+                                                probeScope != null ? probeScope : new RequestScope();
+                                        onMain(
+                                                () -> {
+                                                    if (!released && preparation == retryTicket) {
+                                                        startExoPrepare(
+                                                                retryUri,
+                                                                Collections.emptyMap(),
+                                                                retryScope,
+                                                                retryMime,
+                                                                false,
+                                                                retryTicket);
+                                                    }
+                                                    return null;
+                                                });
+                                        return;
+                                    }
                                     if (!isoFallbackAttempted
                                             && activeIsoMountedUrl == null
                                             && uri != null
@@ -1389,6 +1446,7 @@ public class MoviePlayer {
                     exoSeekDiscontinuitySeen = false;
                     hlsFallbackAttempted = false;
                     isoFallbackAttempted = false;
+                    isoSafeTsFallbackAttempted = false;
                     maxKnownDurationMs = 0;
                     prepareStarted = android.os.SystemClock.elapsedRealtime();
                     firstFrameMs = -1;
@@ -1724,9 +1782,15 @@ public class MoviePlayer {
                                         .FLAG_IGNORE_SPLICE_INFO_STREAM;
             }
             extractors.setTsExtractorFlags(tsFlags);
-            boolean preferBluRayTs = isIsoMounted && !addrStr.contains(".vob");
+            if (loadControl != null) {
+                loadControl.isoSource = isIsoMounted;
+            }
+            boolean preferBluRayTs =
+                    isIsoMounted && !addrStr.contains(".vob") && !isoSafeTsFallbackAttempted;
             androidx.media3.extractor.ExtractorsFactory containers =
-                    wrapDisguisedMp3Extractors(extractors, tsFlags, preferBluRayTs);
+                    isoSafeTsFallbackAttempted
+                            ? extractors
+                            : wrapDisguisedMp3Extractors(extractors, tsFlags, preferBluRayTs);
             ResilientLoadErrorPolicy loadErrors =
                     new ResilientLoadErrorPolicy(options.optBoolean("live", false), startupState);
             mediaSourceFactory =
@@ -1737,7 +1801,8 @@ public class MoviePlayer {
                             ? new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(
                                             data, containers)
                                     .setLoadErrorHandlingPolicy(loadErrors)
-                                    .setContinueLoadingCheckIntervalBytes(4 * 1024 * 1024)
+                                    .setContinueLoadingCheckIntervalBytes(
+                                            isIsoMounted ? 1024 * 1024 : 4 * 1024 * 1024)
                             : null;
             subtitleDataSourceFactory = data;
             boolean forceHighest =

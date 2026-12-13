@@ -1416,6 +1416,18 @@ public final class CspEngine implements SourceEngine {
                         return raw;
                     }
                     if (lastError != null) {
+                        if (lastError instanceof JSONException) {
+                            String jm = lastError.getMessage();
+                            if (jm != null
+                                    && (jm.contains("<!DOCTYPE")
+                                            || jm.contains("<html")
+                                            || jm.contains("End of input"))) {
+                                if (!requireResponse) {
+                                    return "{\"list\":[]}";
+                                }
+                                throw new IOException("站点返回了网页或空数据，可能被拦截或已失效", lastError);
+                            }
+                        }
                         if (lastError instanceof Exception) throw (Exception) lastError;
                         throw new IOException(lastError);
                     }

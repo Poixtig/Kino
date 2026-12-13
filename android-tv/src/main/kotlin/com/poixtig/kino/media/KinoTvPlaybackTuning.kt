@@ -35,6 +35,26 @@ object KinoTvPlaybackTuning {
         return max(base.toLong(), min(budget, safeHeadroom)).toInt()
     }
 
+    /**
+     * Heap-safe dynamic buffer target for 4K UHD & Blu-ray ISO playback (inspired by BieCuiLe
+     * ExoConfig's heap-percentage ceiling, capped conservatively at 42% of heap / 55% of live
+     * headroom so 32-bit 192 MiB TV devices get ~72–80 MiB (~6–7s of 100 Mbps ISO) without OOM).
+     */
+    @JvmStatic
+    fun targetBytesForPlayback(
+        base: Int,
+        demanding: Boolean,
+        isoSource: Boolean,
+        heapMb: Int,
+        lowRam: Boolean,
+        headroom: Long,
+    ): Int {
+        if ((!demanding && !isoSource) || lowRam || heapMb <= 128) return base
+        val budget = min(128L, (heapMb.toLong() * 42L) / 100L) * MIB
+        val safeHeadroom = (max(0L, headroom) * 55L) / 100L
+        return max(base.toLong(), min(budget, safeHeadroom)).toInt()
+    }
+
     @JvmStatic
     fun calculateHeapSafeBudget(
         baseBytes: Int,

@@ -16,6 +16,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
     private final boolean lowRam;
     volatile boolean progressiveVod;
     volatile boolean localFile;
+    volatile boolean isoSource;
     volatile StartupTransferRate startupRate;
     private long selectedBps;
     private long durationUs;
@@ -50,7 +51,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
     protected int calculateTargetBufferBytes(
             Parameters parameters, ExoTrackSelection[] selections) {
         selectedAllocator = getAllocator(parameters.playerId);
-        demandingVideo = false;
+        demandingVideo = isoSource;
         selectedBps = 0;
         durationUs = C.TIME_UNSET;
         if (progressiveVod) {
@@ -71,7 +72,9 @@ final class TvExoLoadControl extends DefaultLoadControl {
         Runtime heap = Runtime.getRuntime();
         long used = heap.totalMemory() - heap.freeMemory();
         long headroom = Math.min(heap.maxMemory(), (long) memoryClassMb * MIB) - used;
-        selectedBytes = com.poixtig.kino.media.KinoTvPlaybackTuning.targetBytes(baseBytes, demandingVideo, memoryClassMb, lowRam, headroom);
+        selectedBytes =
+                com.poixtig.kino.media.KinoTvPlaybackTuning.targetBytesForPlayback(
+                        baseBytes, demandingVideo, isoSource, memoryClassMb, lowRam, headroom);
         return selectedBytes;
     }
 
@@ -91,6 +94,17 @@ final class TvExoLoadControl extends DefaultLoadControl {
 
     @Override
     public boolean shouldStartPlayback(Parameters p) {
+        int allocated = selectedAllocator != null ? selectedAllocator.getTotalBytesAllocated() : 0;
+        // Break the Media3 StuckPlayerException ("buffering and not loading for 4000 ms") deadlock
+        // on 100+ Mbps 4K Blu-ray ISOs: when prioritizeTimeOverSize=false stops loading at the byte
+        // ceiling before bufferedDurationUs reaches rebufferMs, resume immediately once >=85% full.
+        if (selectedBytes > 0
+                && allocated >= (selectedBytes * 85L / 100L)
+                && p.bufferedDurationUs > 0) {
+            StartupTransferRate rate = startupRate;
+            if (rate != null) rate.abandon();
+            return true;
+        }
         if (!super.shouldStartPlayback(p)) return false;
         StartupTransferRate rate = startupRate;
         if (!progressiveVod || !demandingVideo || p.playbackSpeed > 1f) {
@@ -104,7 +118,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
                         localFile,
                         p.rebuffering,
                         playoutUs,
-                        selectedAllocator.getTotalBytesAllocated(),
+                        allocated,
                         selectedBytes);
         if (rate == null) return normal;
         if (normal || p.rebuffering || p.playbackPositionUs != 0) {

@@ -1090,40 +1090,11 @@ final class SettingsScreen {
                 new String[] {"适应", "铺满", "16:9", "4:3", "裁切填充"},
                 new int[] {0, 1, 2, 3, 4},
                 0);
-        int skipRecordCount = PlaybackControls.countVideoSkipRecords(a);
-        int v2MarkerCount = VideoMarkerRepository.count(a);
-        String skipSummary =
-                (skipRecordCount <= 0 && v2MarkerCount <= 0)
-                        ? "管理按剧跳过规则与按集打点记录"
-                        : ("本剧规则 "
-                                + skipRecordCount
-                                + " 条 · 本集打点 "
-                                + (v2MarkerCount < 0 ? "读取异常" : v2MarkerCount + " 条")
-                                + " · 点击查看或清空");
         link(
-                "片头片尾管理",
-                skipSummary,
+                "跳过片头片尾",
+                buildSkipSettingsSummary(),
                 "setting-" + Prefs.VIDEO_SKIP_RECORDS,
-                () -> PlaybackControls.showVideoSkipRecordsDialog(a, a::refresh));
-        link(
-                "自动跳过片头片尾（社区云端数据）",
-                TvCommunitySkipClient.isEnabled(a)
-                        ? "开启 · 有社区数据时自动跳过，无数据时不误跳"
-                        : "关闭",
-                "setting-community-skip",
-                () -> {
-                    TvCommunitySkipClient.setEnabled(a, !TvCommunitySkipClient.isEnabled(a));
-                    a.refresh();
-                });
-        link(
-                "跳过片头片尾 3 秒可取消倒计时",
-                PlayerHudPrefs.isSkipCountdownEnabled(a) ? "开启（3 秒倒计时）" : "关闭（立即跳过）",
-                "setting-" + PlayerHudPrefs.KEY_SKIP_COUNTDOWN,
-                () -> {
-                    PlayerHudPrefs.setSkipCountdownEnabled(
-                            a, !PlayerHudPrefs.isSkipCountdownEnabled(a));
-                    a.refresh();
-                });
+                this::showUnifiedSkipSettingsMenu);
         ints(
                 "循环播放",
                 Prefs.REPEAT_MODE,
@@ -2488,34 +2459,11 @@ final class SettingsScreen {
                     a.refresh();
                 });
         link(
-                "自动跳过片头片尾（社区云端数据）",
-                TvCommunitySkipClient.isEnabled(a)
-                        ? "开启 · 有社区数据时自动跳过，无数据时不误跳"
-                        : "关闭",
-                "setting-community-skip",
-                () -> {
-                    TvCommunitySkipClient.setEnabled(a, !TvCommunitySkipClient.isEnabled(a));
-                    a.refresh();
-                });
-        link(
-                "跳过片头片尾 3 秒可取消倒计时",
-                PlayerHudPrefs.isSkipCountdownEnabled(a) ? "开启（3 秒倒计时）" : "关闭（立即跳过）",
-                "setting-" + PlayerHudPrefs.KEY_SKIP_COUNTDOWN,
-                () -> {
-                    PlayerHudPrefs.setSkipCountdownEnabled(
-                            a, !PlayerHudPrefs.isSkipCountdownEnabled(a));
-                    a.refresh();
-                });
-        
-        ints("循环", Prefs.REPEAT_MODE, new String[] {"关闭", "单集循环", "列表循环"}, new int[] {0, 1, 2}, 0);
-        int skipRecordCount = PlaybackControls.countVideoSkipRecords(a);
-        link(
-                "片头片尾独立记录",
-                skipRecordCount <= 0
-                        ? "每部影片在播放页独立保存片头片尾，不全局同步"
-                        : "已独立记录 " + skipRecordCount + " 部影片 · 点击查看或清空",
+                "跳过片头片尾",
+                buildSkipSettingsSummary(),
                 "setting-" + Prefs.VIDEO_SKIP_RECORDS,
-                () -> PlaybackControls.showVideoSkipRecordsDialog(a, a::refresh));
+                this::showUnifiedSkipSettingsMenu);
+        ints("循环", Prefs.REPEAT_MODE, new String[] {"关闭", "单集循环", "列表循环"}, new int[] {0, 1, 2}, 0);
         int subSize = Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, 45));
         int subBottom = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, 24));
         int subStyle = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0));
@@ -3144,5 +3092,54 @@ final class SettingsScreen {
             boolean notifyListeners)
             throws IOException {
         SettingsBackupEngine.applyRestorablePrefsSnapshot(prefs, settings, notifyListeners);
+    }
+
+    private String buildSkipSettingsSummary() {
+        boolean cloudOn = TvCommunitySkipClient.isEnabled(a);
+        boolean countdownOn = PlayerHudPrefs.isSkipCountdownEnabled(a);
+        String head =
+                cloudOn
+                        ? ("云端自动跳过：开启 · " + PlayerHudPrefs.skipAutoModeLabel(countdownOn))
+                        : "云端自动跳过：关闭 · 仅使用本地片头片尾记录";
+        return head + " · 点击展开菜单";
+    }
+
+    private void showUnifiedSkipSettingsMenu() {
+        boolean cloudOn = TvCommunitySkipClient.isEnabled(a);
+        boolean countdownOn = PlayerHudPrefs.isSkipCountdownEnabled(a);
+        int skipRecordCount = PlaybackControls.countVideoSkipRecords(a);
+        int v2MarkerCount = a.isTvDevice() ? VideoMarkerRepository.count(a) : 0;
+        String recordSummary =
+                a.isTvDevice()
+                        ? ("本剧规则 "
+                                + skipRecordCount
+                                + " 条 · 本集打点 "
+                                + (v2MarkerCount < 0 ? "读取异常" : v2MarkerCount + " 条"))
+                        : ("已记录 " + skipRecordCount + " 部影片");
+        String[] items =
+                new String[] {
+                    "云端自动跳过片头片尾：" + (cloudOn ? "开启（默认）" : "关闭"),
+                    "自动跳过方式：" + PlayerHudPrefs.skipAutoModeLabel(countdownOn),
+                    "管理本地片头片尾记录（" + recordSummary + "）"
+                };
+        new AppDialog.Builder(a)
+                .setTitle("跳过片头片尾")
+                .setItems(
+                        items,
+                        (d, which) -> {
+                            if (which == 0) {
+                                TvCommunitySkipClient.setEnabled(a, !cloudOn);
+                                a.refresh();
+                                showUnifiedSkipSettingsMenu();
+                            } else if (which == 1) {
+                                PlayerHudPrefs.setSkipCountdownEnabled(a, !countdownOn);
+                                a.refresh();
+                                showUnifiedSkipSettingsMenu();
+                            } else if (which == 2) {
+                                PlaybackControls.showVideoSkipRecordsDialog(a, a::refresh);
+                            }
+                        })
+                .setNegativeButton("关闭", null)
+                .show();
     }
 }

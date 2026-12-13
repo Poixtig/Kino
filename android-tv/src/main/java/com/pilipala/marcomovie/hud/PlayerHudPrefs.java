@@ -85,13 +85,17 @@ public final class PlayerHudPrefs {
 
     public static boolean isSkipCountdownEnabled(Context context) {
         SharedPreferences sp = open(context);
-        return sp == null || sp.getBoolean(KEY_SKIP_COUNTDOWN, true);
+        return sp != null && sp.getBoolean(KEY_SKIP_COUNTDOWN, false);
     }
 
     public static void setSkipCountdownEnabled(Context context, boolean enabled) {
         SharedPreferences sp = open(context);
         if (sp == null) return;
         sp.edit().putBoolean(KEY_SKIP_COUNTDOWN, enabled).apply();
+    }
+
+    public static String skipAutoModeLabel(boolean countdownEnabled) {
+        return countdownEnabled ? "3 秒可取消倒计时" : "静默跳过（5 秒内按 OK 从头看）";
     }
 
     public static String longPressRestoreLabel(String mode) {

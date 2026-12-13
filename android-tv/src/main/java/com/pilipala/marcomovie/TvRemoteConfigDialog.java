@@ -418,7 +418,6 @@ final class TvRemoteConfigDialog {
             s.put("subscription_auto_update", safeBool(all, Prefs.SUBSCRIPTION_AUTO_UPDATE, true));
             s.put("search_threads", safeInt(all, Prefs.SEARCH_THREADS, 6));
             s.put("search_timeout", safeInt(all, Prefs.SEARCH_TIMEOUT, 20));
-            s.put("native_python_enabled", safeBool(all, Prefs.NATIVE_PYTHON_ENABLED, true));
             s.put("webview_js_fallback", safeBool(all, Prefs.WEBVIEW_JS_FALLBACK, true));
             s.put("experimental_csp", safeBool(all, Prefs.EXPERIMENTAL_CSP, true));
             s.put("only_allow_https_plugins", safeBool(all, Prefs.ONLY_ALLOW_HTTPS_PLUGINS, false));
@@ -861,12 +860,6 @@ final class TvRemoteConfigDialog {
                                 ed,
                                 "subscription_auto_update",
                                 Prefs.SUBSCRIPTION_AUTO_UPDATE);
-                        if (body.has("native_python_enabled")) {
-                            ed.putBoolean(
-                                    Prefs.NATIVE_PYTHON_ENABLED,
-                                    body.optBoolean("native_python_enabled", true));
-                            closeEnginesNeeded.set(true);
-                        }
                         if (body.has("webview_js_fallback")) {
                             ed.putBoolean(
                                     Prefs.WEBVIEW_JS_FALLBACK,

@@ -1,3 +1,7 @@
+## v0.0.62 (versionCode 71)
+- Removed the redundant legacy Skulpt JS-Python fallback (`assets/python-host/`, 2.22 MiB uncompressed) and orphaned AV1/VP9 license files (`libgav1-LICENSE`, `libvpx-LICENSE`, `libvpx-PATENTS`) from the APK; `.py` spiders now run exclusively on the built-in native CPython 3.11 engine (`NativePythonEngine`).
+- Synchronized frontend UI and remote-config settings by removing the obsolete CPython-vs-Skulpt toggle from `SettingsScreen`, `TvSettingsRegistry`, `TvRemoteConfigDialog`, and `TvRemoteConfigServer`, and updating the `DecoderSupport` status label.
+
 ## v0.0.61 (versionCode 70)
 - Deleted 6 dead Java/Kotlin runtime files left over after removing the unused Node.js/CatPaw runtime (`CatPawHost.java`, `NodeRuntime.java`, `CatPawEngine.java`, `DrpyEngine.java`, `GuardEngine.java`, and `KinoCatPawCache.kt`), while preserving native Python 3.11 (`.py`), QuickJS/WebView (`.js`), and torrent/magnet support.
 - Removed dead `catpaw://`, `DrpyEngine`, `GuardEngine`, and `CatPawHost` branches across `SourceController`, `SpiderGatewayServer`, `ImageLoader`, `GlobalSearchScreen`, `TvSourceCheck`, `TvDetailHost`, `TvNativeCheckService`, `Cms`, `JsEngine`, and `KinoMemoryGuardian`.

@@ -625,63 +625,7 @@ public final class JsEngine implements SourceEngine {
                         && source.contains("__jsEvalReturn")
                         && !isEsModule(source);
         if (inlinePython || site.api.split("[?#]", 2)[0].toLowerCase(Locale.ROOT).endsWith(".py")) {
-            catApi = false;
-            pythonSource = true;
-            global.setProperty("__movieProxyBase", proxyAddress(true));
-            bind(
-                    global,
-                    "__readPythonSibling",
-                    args -> {
-                        String name = string(args, 0);
-                        if (!site.api.startsWith("file://")
-                                || !name.matches("(?:[A-Za-z_]\\w*/)*[A-Za-z_]\\w*\\.py"))
-                            return null;
-                        File parent =
-                                new File(new URI(site.api)).getCanonicalFile().getParentFile();
-                        File sibling = new File(parent, name).getCanonicalFile();
-                        if (!sibling.getPath().startsWith(parent.getPath() + File.separator)
-                                || !sibling.isFile()) return null;
-                        return module(Cms.fileUri(sibling));
-                    });
-            context.evaluate(
-                    "globalThis.__moviePythonHtmlParser=function(){const navigator={appName:'Netscape'};\n"
-                            + asset("python-host/parser.js")
-                            + "\nglobalThis.__moviePythonHtmlParser=()=>MoviePythonHtml;return MoviePythonHtml;};",
-                    "python-html-loader.js");
-            for (String file :
-                    new String[] {
-                        "skulpt.min.js",
-                        "skulpt-stdlib.js",
-                        "compiled-modules.js",
-                        "html.js",
-                        "regex.js",
-                        "json.js",
-                        "io.js",
-                        "spider.js"
-                    }) context.evaluate(asset("python-host/" + file), file);
-            JSONObject pythonModules = new JSONObject(), packageData = null;
-            if (pythonPackage != null) {
-                for (Map.Entry<String, String> module : pythonPackage.modules.entrySet())
-                    pythonModules.put(module.getKey(), module.getValue());
-                JSONObject files = new JSONObject();
-                for (Map.Entry<String, byte[]> file : pythonPackage.files.entrySet())
-                    files.put(
-                            file.getKey(), Base64.encodeToString(file.getValue(), Base64.NO_WRAP));
-                packageData =
-                        new JSONObject().put("entry", pythonPackage.entry).put("files", files);
-            }
-            context.evaluate(
-                    "globalThis.__movieSpider=createPythonSpider("
-                            + JSONObject.quote(source)
-                            + ",JSON.parse("
-                            + JSONObject.quote(pythonModules.toString())
-                            + "),__readPythonSibling,"
-                            + (packageData == null
-                                    ? "null"
-                                    : "JSON.parse("
-                                            + JSONObject.quote(packageData.toString())
-                                            + ")")
-                            + ");void 0;");
+            throw new IOException("Python 爬虫源由内置 CPython 3.11 引擎原生运行");
         } else {
             try {
                 if (isQuickJsBytecode(source)) {

@@ -971,11 +971,6 @@ final class SettingsScreen {
                             new int[] {10, 20, 30},
                             20);
                     toggle(
-                            "内置 CPython 3.11 爬虫引擎",
-                            Prefs.NATIVE_PYTHON_ENABLED,
-                            true,
-                            a::closeEngines);
-                    toggle(
                             "异步 JS 源 WebView 兜底引擎",
                             Prefs.WEBVIEW_JS_FALLBACK,
                             true,
@@ -2407,7 +2402,6 @@ final class SettingsScreen {
                 new String[] {"关闭", "+4 dB", "+8 dB", "+12 dB"},
                 new int[] {0, 4, 8, 12},
                 0);
-        toggle("内置 CPython 3.11 爬虫引擎", Prefs.NATIVE_PYTHON_ENABLED, true, a::closeEngines);
         toggle("异步 JS 源 WebView 兜底引擎", Prefs.WEBVIEW_JS_FALLBACK, true, a::closeEngines);
         toggle("优先使用兼容音频解码", Prefs.SOFTWARE_AUDIO, false, null);
         toggle("优先选择 AAC 音轨", Prefs.PREFER_AAC, false, null);

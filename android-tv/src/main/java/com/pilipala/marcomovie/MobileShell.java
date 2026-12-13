@@ -258,7 +258,7 @@ final class MobileShell {
                     || k.contains(Prefs.TUNNELED_PLAYBACK)
                     || t.contains("HDR")
                     || t.contains("画面输出")) return ICON_HDR_TUNNEL;
-            if (k.contains(Prefs.PLAYER_ENGINE) || t.contains("播放器")) return ICON_ENGINE_CORE;
+            if (k.contains(Prefs.PLAYER_ENGINE) || k.contains(Prefs.PLAYER_PREWARM) || t.contains("播放器") || t.contains("内核预热")) return ICON_ENGINE_CORE;
             if (k.contains(Prefs.DECODER_MODE) || k.contains("decoders") || t.contains("解码"))
                 return ICON_DECODER_CHIP;
             if (k.contains(Prefs.SOFTWARE_AUDIO)
@@ -277,7 +277,8 @@ final class MobileShell {
                     || k.contains(Prefs.SEARCH_TIMEOUT)
                     || t.contains("速度")
                     || t.contains("缓冲")) return ICON_SPEED_GAUGE;
-            if (k.contains(Prefs.AUTO_NEXT) || t.contains("下一集")) return ICON_AUTO_NEXT;
+            if (k.contains(Prefs.AUTO_NEXT) || k.contains(Prefs.AUTO_PLAY_DETAIL) || t.contains("下一集") || t.contains("自动播放")) return ICON_AUTO_NEXT;
+            if (k.contains(Prefs.HLS_AD_STRIP) || t.contains("m3u8")) return ICON_SKIP_TIMELINE;
             if (k.contains(Prefs.SKIP_INTRO) || k.contains(Prefs.SKIP_OUTRO) || t.contains("跳过片"))
                 return ICON_SKIP_TIMELINE;
             if (k.contains(Prefs.SUBTITLE_SIZE)

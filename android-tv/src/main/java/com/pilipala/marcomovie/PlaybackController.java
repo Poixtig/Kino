@@ -1024,7 +1024,7 @@ final class PlaybackController {
                                                             MediaOptions.mime(ep.media));
                                     boolean exoToMpvFallback =
                                             ep.media.optBoolean("_exoToMpvFallback");
-                                    boolean isoPreferMpv = isIsoMedia && engPref == 0;
+                                    boolean isoPreferMpv = isIsoMedia && engPref != 1;
                                     boolean useMpv =
                                             !ep.media.optBoolean("_systemFallback")
                                                     && !useDecoderFallback
@@ -1131,7 +1131,7 @@ final class PlaybackController {
                                                             rawPlayUrl,
                                                             mediaHeaders,
                                                             a.prefs.getBoolean(
-                                                                    Prefs.HLS_AD_STRIP, false));
+                                                                    Prefs.HLS_AD_STRIP, true));
                                         } catch (Exception proxyErr) {
                                             AppLog.w(
                                                     "PlaybackController",

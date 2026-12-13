@@ -567,6 +567,13 @@ object KinoIsoEngine {
         var bestPgsStreams: List<IsoStreamMeta> = emptyList()
         var bestBytes = -1L
         var bestTicks = -1L
+        val clpiMap = linkedMapOf<String, FsEntry>()
+        runCatching { fs.listDir("BDMV/CLIPINF").orEmpty() }.getOrDefault(emptyList()).forEach { e ->
+            if (!e.isDir && e.size in 40L..(4L * 1024L * 1024L)) {
+                val up = e.name.uppercase(Locale.ROOT)
+                if (up.endsWith(".CLPI")) clpiMap[up.removeSuffix(".CLPI")] = e
+            }
+        }
         for (p in playlists) {
             val info = runCatching { parseMpls(fs.readFile(p)) }.getOrNull() ?: continue
             if (info.clips.isEmpty() || !info.clips.all { streamMap.containsKey("$it.M2TS") }) continue
@@ -602,6 +609,15 @@ object KinoIsoEngine {
             bestAudioStreams = emptyList()
             bestPgsStreams = emptyList()
             chosen.add(largestStream)
+        }
+        val firstClipKey = chosen.firstOrNull()?.name?.uppercase(Locale.ROOT)?.removeSuffix(".M2TS").orEmpty()
+        val clpiEntry = if (firstClipKey.isNotEmpty()) clpiMap[firstClipKey] else null
+        if (clpiEntry != null) {
+            val clpiParsed = runCatching { parseClpiProgramInfo(fs.readFile(clpiEntry)) }.getOrNull()
+            if (clpiParsed != null) {
+                bestAudioStreams = mergeStreamMeta(bestAudioStreams, clpiParsed.first)
+                bestPgsStreams = mergeStreamMeta(bestPgsStreams, clpiParsed.second)
+            }
         }
         if (chosen.isEmpty()) return null
         val rawPlan = buildPlan("BDMV", "main.m2ts", "video/mp2t", chosen).copy(
@@ -785,14 +801,22 @@ object KinoIsoEngine {
         val numVideo = data[pos + 4].toInt() and 0xFF
         val numAudio = data[pos + 5].toInt() and 0xFF
         val numPg = data[pos + 6].toInt() and 0xFF
+        val numIg = data[pos + 7].toInt() and 0xFF
+        val numSecAudio = data[pos + 8].toInt() and 0xFF
         var cur = pos + 16
 
-        fun skipStream(): Pair<Int, Pair<Int, ByteArray>>? {
+        fun readStream(): Pair<Int, Pair<Int, ByteArray>>? {
             if (cur >= stnEnd) return null
             val entryLen = data[cur].toInt() and 0xFF
             cur += 1
             if (cur + entryLen > stnEnd) return null
-            val pid = if (entryLen >= 3) u16be(data, cur + 1) else 0
+            val streamType = if (entryLen >= 1) (data[cur].toInt() and 0xFF) else 0
+            val pid = when (streamType) {
+                1 -> if (entryLen >= 3) u16be(data, cur + 1) else 0
+                2 -> if (entryLen >= 5) u16be(data, cur + 3) else 0
+                3, 4 -> if (entryLen >= 4) u16be(data, cur + 2) else 0
+                else -> if (entryLen >= 3) u16be(data, cur + 1) else 0
+            }
             cur += entryLen
             if (cur >= stnEnd) return null
             val attrLen = data[cur].toInt() and 0xFF
@@ -804,16 +828,10 @@ object KinoIsoEngine {
             return Pair(pid, Pair(coding, attrBytes))
         }
 
-        repeat(numVideo) { skipStream() }
-        val audios = mutableListOf<IsoStreamMeta>()
-        repeat(numAudio) {
-            val st = skipStream() ?: return@repeat
-            val pid = st.first
-            val coding = st.second.first
-            val attr = st.second.second
+        fun decodeAudioMeta(pid: Int, coding: Int, attr: ByteArray, isSecondary: Boolean): IsoStreamMeta {
             val fmt = if (attr.size >= 2) ((attr[1].toInt() ushr 4) and 0x0F) else 0
             val lang = if (attr.size >= 5) {
-                String(attr, 2, 3, StandardCharsets.US_ASCII).trim().lowercase(Locale.ROOT)
+                String(attr, 2, 3, StandardCharsets.US_ASCII).replace("\u0000", "").trim().lowercase(Locale.ROOT)
             } else ""
             val codecName = when (coding) {
                 0x80 -> "LPCM 无损"
@@ -834,23 +852,122 @@ object KinoIsoEngine {
                 12 -> "7.1"
                 else -> ""
             }
-            val role = when (coding) {
-                0xA1, 0xA2 -> "评论/副轨"
-                else -> ""
-            }
-            audios.add(IsoStreamMeta(pid, lang, codecName, channels, role))
+            val role = if (isSecondary || coding == 0xA1 || coding == 0xA2) "评论/副轨" else ""
+            return IsoStreamMeta(pid, lang, codecName, channels, role)
+        }
+
+        repeat(numVideo) { readStream() }
+        val audios = mutableListOf<IsoStreamMeta>()
+        repeat(numAudio) {
+            val st = readStream() ?: return@repeat
+            audios.add(decodeAudioMeta(st.first, st.second.first, st.second.second, false))
         }
         val pgs = mutableListOf<IsoStreamMeta>()
         repeat(numPg) {
-            val st = skipStream() ?: return@repeat
+            val st = readStream() ?: return@repeat
             val pid = st.first
+            val coding = st.second.first
             val attr = st.second.second
             val lang = if (attr.size >= 4) {
-                String(attr, 1, 3, StandardCharsets.US_ASCII).trim().lowercase(Locale.ROOT)
+                String(attr, 1, 3, StandardCharsets.US_ASCII).replace("\u0000", "").trim().lowercase(Locale.ROOT)
             } else ""
-            pgs.add(IsoStreamMeta(pid, lang, "PGS 图形字幕", "", ""))
+            val label = if (coding == 0x92) "TextST 字幕" else "PGS 图形字幕"
+            pgs.add(IsoStreamMeta(pid, lang, label, "", ""))
+        }
+        repeat(numIg) { readStream() }
+        repeat(numSecAudio) {
+            val st = readStream() ?: return@repeat
+            audios.add(decodeAudioMeta(st.first, st.second.first, st.second.second, true))
         }
         return Pair(audios, pgs)
+    }
+
+    private fun parseClpiProgramInfo(data: ByteArray): Pair<List<IsoStreamMeta>, List<IsoStreamMeta>>? {
+        if (data.size < 40) return null
+        if (data[0] != 'H'.code.toByte() || data[1] != 'D'.code.toByte() ||
+            data[2] != 'M'.code.toByte() || data[3] != 'V'.code.toByte()
+        ) return null
+        val progStart = u32be(data, 12)
+        if (progStart <= 0 || progStart + 6 > data.size) return null
+        val progLen = u32be(data, progStart)
+        val progEnd = min(data.size, progStart + 4 + progLen)
+        var off = progStart + 5
+        if (off >= progEnd) return null
+        val numPrograms = data[off].toInt() and 0xFF
+        off += 1
+        val audios = mutableListOf<IsoStreamMeta>()
+        val pgs = mutableListOf<IsoStreamMeta>()
+        for (p in 0 until numPrograms) {
+            if (off + 8 > progEnd) break
+            off += 6 // spn_program_sequence_start (4) + program_map_pid (2)
+            val numStreams = data[off].toInt() and 0xFF
+            off += 2 // num_streams_in_ps (1) + num_groups (1)
+            for (s in 0 until numStreams) {
+                if (off + 3 > progEnd) break
+                val pid = u16be(data, off)
+                off += 2
+                val attrLen = data[off].toInt() and 0xFF
+                off += 1
+                if (off + attrLen > progEnd) break
+                val coding = if (attrLen >= 1) (data[off].toInt() and 0xFF) else 0
+                when (coding) {
+                    in 0x80..0x86, 0xA1, 0xA2 -> {
+                        val fmt = if (attrLen >= 2) ((data[off + 1].toInt() ushr 4) and 0x0F) else 0
+                        val lang = if (attrLen >= 5) {
+                            String(data, off + 2, 3, StandardCharsets.US_ASCII).replace("\u0000", "").trim().lowercase(Locale.ROOT)
+                        } else ""
+                        val codecName = when (coding) {
+                            0x80 -> "LPCM 无损"
+                            0x81 -> "Dolby Digital (AC-3)"
+                            0x82 -> "DTS"
+                            0x83 -> "Dolby TrueHD"
+                            0x84 -> "Dolby Digital Plus (E-AC-3)"
+                            0x85 -> "DTS-HD HR"
+                            0x86 -> "DTS-HD MA"
+                            0xA1 -> "Dolby Digital Plus"
+                            0xA2 -> "DTS Express"
+                            else -> ""
+                        }
+                        val ch = when (fmt) { 1 -> "1.0"; 3 -> "2.0"; 6 -> "5.1"; 12 -> "7.1"; else -> "" }
+                        val role = if (coding == 0xA1 || coding == 0xA2) "评论/副轨" else ""
+                        audios.add(IsoStreamMeta(pid, lang, codecName, ch, role))
+                    }
+                    0x90, 0x91, 0x92 -> {
+                        val lang = if (attrLen >= 4) {
+                            String(data, off + 1, 3, StandardCharsets.US_ASCII).replace("\u0000", "").trim().lowercase(Locale.ROOT)
+                        } else ""
+                        val label = if (coding == 0x92) "TextST 字幕" else "PGS 图形字幕"
+                        pgs.add(IsoStreamMeta(pid, lang, label, "", ""))
+                    }
+                }
+                off += attrLen
+            }
+        }
+        return Pair(audios, pgs)
+    }
+
+    private fun mergeStreamMeta(
+        primary: List<IsoStreamMeta>,
+        secondary: List<IsoStreamMeta>
+    ): List<IsoStreamMeta> {
+        if (primary.isEmpty()) return secondary
+        if (secondary.isEmpty()) return primary
+        val byPid = secondary.associateBy { it.pid }
+        val merged = primary.map { p ->
+            val s = byPid[p.pid]
+            if (s == null) p else IsoStreamMeta(
+                pid = p.pid,
+                languageCode = p.languageCode.ifEmpty { s.languageCode },
+                codecName = p.codecName.ifEmpty { s.codecName },
+                channelLayout = p.channelLayout.ifEmpty { s.channelLayout },
+                role = p.role.ifEmpty { s.role }
+            )
+        }.toMutableList()
+        val seenPids = merged.map { it.pid }.toHashSet()
+        for (s in secondary) {
+            if (s.pid !in seenPids) merged.add(s)
+        }
+        return merged
     }
 
     private fun tryMountUdf(reader: IsoReader): IsoFs? {
@@ -1328,6 +1445,7 @@ object KinoIsoEngine {
                 if (block == null || block.isEmpty()) return -1
                 if (streamingMode && (idx == lastSeqBlockIdx || idx == lastSeqBlockIdx + 1L)) {
                     prefetchAhead(idx + 1L)
+                    prefetchAhead(idx + 2L)
                 }
                 lastSeqBlockIdx = idx
                 if (inBlock >= block.size) return -1

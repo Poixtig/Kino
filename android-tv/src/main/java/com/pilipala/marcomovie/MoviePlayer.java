@@ -676,6 +676,7 @@ public class MoviePlayer {
                     android.content.SharedPreferences sp =
                             this.context.getSharedPreferences(Prefs.FILE, 0);
                     int audioPrefMode = sp.getInt(Prefs.AUDIO_TRACK_PREFERENCE, 0);
+                    trackParams.setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN);
                     if (audioPrefMode == SubtitlePreferenceStore.AUDIO_PREF_CHINESE) {
                         trackParams.setPreferredAudioLanguages(
                                 "zh-Hans", "zh-CN", "zh", "zho", "chi", "cmn");
@@ -2519,8 +2520,19 @@ public class MoviePlayer {
                                 if (group.isTrackSupported(i)) {
                                     int trackOrd = out.size();
                                     androidx.media3.common.Format f = group.getTrackFormat(i);
-                                    com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta =
-                                            trackOrd < isoMeta.size() ? isoMeta.get(trackOrd) : null;
+                                    com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta = null;
+                                    if (!isoMeta.isEmpty() && f.id != null) {
+                                        try {
+                                            String idPart = f.id.contains("/") ? f.id.substring(f.id.lastIndexOf('/') + 1) : f.id;
+                                            int parsedPid = Integer.parseInt(idPart.trim());
+                                            for (com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta m : isoMeta) {
+                                                if (m.pid == parsedPid) { meta = m; break; }
+                                            }
+                                        } catch (NumberFormatException ignored) {}
+                                    }
+                                    if (meta == null && trackOrd < isoMeta.size()) {
+                                        meta = isoMeta.get(trackOrd);
+                                    }
                                     String rawLbl = f.label == null ? "" : f.label.trim();
                                     String langName = readableLanguage(f.language);
                                     if (langName.isEmpty() && meta != null) {

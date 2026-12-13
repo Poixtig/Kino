@@ -430,6 +430,8 @@ final class TvRemoteConfigDialog {
             s.put("tmdb_api_proxy", TvTmdbArtworkClient.getApiProxy(a));
             s.put("tmdb_image_proxy", TvTmdbArtworkClient.getImageProxy(a));
             // Playback
+            s.put("player_prewarm", safeBool(all, Prefs.PLAYER_PREWARM, true));
+            s.put("auto_play_detail", safeBool(all, Prefs.AUTO_PLAY_DETAIL, false));
             s.put("auto_next", safeBool(all, Prefs.AUTO_NEXT, true));
             s.put("aspect", safeInt(all, Prefs.ASPECT, 0));
             s.put("player_skip_countdown", PlayerHudPrefs.isSkipCountdownEnabled(a));
@@ -444,7 +446,7 @@ final class TvRemoteConfigDialog {
             s.put("hdr_tone_mapping", safeBool(all, Prefs.HDR_TONE_MAPPING, true));
             s.put("anime4k_enabled", safeBool(all, Prefs.ANIME4K_ENABLED, false));
             s.put("hls_proxy_enabled", safeBool(all, Prefs.HLS_PROXY_ENABLED, true));
-            s.put("hls_ad_strip", safeBool(all, Prefs.HLS_AD_STRIP, false));
+            s.put("hls_ad_strip", safeBool(all, Prefs.HLS_AD_STRIP, true));
             s.put("media_cache_mb", safeInt(all, Prefs.MEDIA_CACHE_MB, 256));
             s.put("buffer_seconds", safeInt(all, Prefs.BUFFER_SECONDS, 30));
             s.put("software_audio", safeBool(all, Prefs.SOFTWARE_AUDIO, false));
@@ -880,6 +882,8 @@ final class TvRemoteConfigDialog {
                         }
                         putBoolIfHas(body, ed, "live_high_quality", Prefs.LIVE_HIGH_QUALITY);
                         putBoolIfHas(body, ed, "live_merge_sources", Prefs.LIVE_MERGE_SOURCES);
+                        putBoolIfHas(body, ed, "player_prewarm", Prefs.PLAYER_PREWARM);
+                        putBoolIfHas(body, ed, "auto_play_detail", Prefs.AUTO_PLAY_DETAIL);
                         putBoolIfHas(body, ed, "auto_next", Prefs.AUTO_NEXT);
                         putBoolIfHas(body, ed, "tunneled_playback", Prefs.TUNNELED_PLAYBACK);
                         putBoolIfHas(body, ed, "hdr_tone_mapping", Prefs.HDR_TONE_MAPPING);

@@ -472,6 +472,7 @@ final class TvV17DetailScreen {
     private int lastFocusedTier1Id = View.NO_ID;
     private int lastFocusedTier2Id = View.NO_ID;
     private boolean suppressBackScrollOnFocus = false;
+    private boolean autoPlayDetailTriggered = false;
     private boolean artworkEnabled = true;
     private Runnable syncFoldLayoutAction;
 
@@ -2555,6 +2556,17 @@ final class TvV17DetailScreen {
         heroRetriesSource = false;
         play.setEnabled(playable);
         play.setText(playLabel != null && !playLabel.isEmpty() ? playLabel : "► 开始播放");
+        if (playable
+                && !autoPlayDetailTriggered
+                && host.prefs != null
+                && host.prefs.getBoolean(Prefs.AUTO_PLAY_DETAIL, false)) {
+            autoPlayDetailTriggered = true;
+            play.postDelayed(() -> {
+                if (play.isAttachedToWindow() && play.isEnabled()) {
+                    play.performClick();
+                }
+            }, 260L);
+        }
         DetailScreen.styleHeroPlayButton(host, play, play.hasFocus());
         episodesBtn.setEnabled(playable);
         episodesBtn.setVisibility(View.GONE);
@@ -2804,14 +2816,24 @@ final class TvV17DetailScreen {
         }
         PlaybackController.prefetchDetailDualLines(host, site, video, activeLine, activeEpisode);
 
-        // Row 1b: Sleek monochrome technical spec badges (up to 3, no redundant source-name pill)
+        // Row 1b: Obsidian monochrome media spec badges (up to 4, fallback to frosted pill)
         List<MediaBadges.Badge> specs =
                 MediaBadgeView.extractForHero(host, video.remarks, activeLine, activeEpisode);
         if (specs != null) {
-            int maxSpecs = Math.min(3, specs.size());
+            int maxSpecs = Math.min(4, specs.size());
+            int badgeH = host.dp(22);
             for (int i = 0; i < maxSpecs; i++) {
-                TextView specPill = MediaBadgeView.createPill(host, specs.get(i), false, true);
-                nameplateRow.addView(specPill, new ViewGroup.LayoutParams(-2, -2));
+                MediaBadges.Badge sp = specs.get(i);
+                View badgeView = KinoObsidianBadges.createBadgeView(host, sp.id, badgeH);
+                if (badgeView == null) {
+                    badgeView = KinoObsidianBadges.createBadgeView(host, sp.label, badgeH);
+                }
+                if (badgeView == null) {
+                    badgeView = MediaBadgeView.createPill(host, sp, false, true);
+                }
+                nameplateRow.addView(
+                        badgeView,
+                        new ViewGroup.LayoutParams(-2, badgeView instanceof android.widget.ImageView ? badgeH : -2));
             }
         }
 

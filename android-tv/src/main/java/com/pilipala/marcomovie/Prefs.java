@@ -70,6 +70,8 @@ final class Prefs {
     static final String EPISODES_DESCENDING = "episodes_descending";
     static final String LIVE_HIGH_QUALITY = "live_high_quality";
     static final String LIVE_MERGE_SOURCES = "live_merge_sources";
+    static final String PLAYER_PREWARM = "player_prewarm";
+    static final String AUTO_PLAY_DETAIL = "auto_play_detail";
 
     // Runtime state & user data keys (excluded from settings-only reset/restore).
     static final String ORIGIN = "origin";
@@ -223,6 +225,8 @@ final class Prefs {
                                     HDR_TONE_MAPPING,
                                     HLS_PROXY_ENABLED,
                                     HLS_AD_STRIP,
+                                    PLAYER_PREWARM,
+                                    AUTO_PLAY_DETAIL,
                                     WEBVIEW_JS_FALLBACK,
                                     NATIVE_PYTHON_ENABLED,
                                     SUBSCRIPTION_AUTO_UPDATE)));

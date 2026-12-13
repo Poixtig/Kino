@@ -22,7 +22,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlin.math.max
 import kotlin.math.min
 
@@ -142,6 +145,10 @@ object KinoIsoEngine {
                 storeCachedPlan(cacheKey, plan)
             }
             reader.enableStreamingMode()
+            val firstSeg = plan.segments.firstOrNull()
+            if (firstSeg != null && firstSeg.length > 0L) {
+                reader.warmStart(firstSeg.isoOffset)
+            }
             evictOldSessions()
             val id = UUID.randomUUID().toString().replace("-", "")
             sessions[id] = IsoSession(id, reader, plan)
@@ -217,7 +224,7 @@ object KinoIsoEngine {
 
     private data class CachedIsoPlan(val plan: MountPlan, val cachedAtMs: Long)
     private val planCache = java.util.concurrent.ConcurrentHashMap<String, CachedIsoPlan>()
-    private const val PLAN_CACHE_TTL_MS = 10L * 60L * 1000L
+    private const val PLAN_CACHE_TTL_MS = 60L * 60L * 1000L
 
     private fun peekCachedPlan(cacheKey: String): MountPlan? {
         val hit = planCache[cacheKey] ?: return null
@@ -229,7 +236,7 @@ object KinoIsoEngine {
     }
 
     private fun storeCachedPlan(cacheKey: String, plan: MountPlan) {
-        if (planCache.size >= 8) {
+        if (planCache.size >= 24) {
             var oldestKey: String? = null
             var oldestTime = Long.MAX_VALUE
             for (entry in planCache.entries) {
@@ -553,6 +560,7 @@ object KinoIsoEngine {
         val largestStreamBytes = largestStream?.size ?: 0L
         val halfLargestBytes = largestStreamBytes / 2L
         val minFeatureTicks = 300L * 45_000L // 5 minutes at 45 kHz
+        val fastFeatureTicks = 2400L * 45_000L // 40 minutes at 45 kHz — instant early-exit threshold
         val playlists = runCatching { fs.listDir("BDMV/PLAYLIST").orEmpty() }
             .getOrDefault(emptyList())
             .filter { !it.isDir && it.name.uppercase(Locale.ROOT).endsWith(".MPLS") && it.size in 58L..(4L * 1024L * 1024L) }
@@ -560,30 +568,20 @@ object KinoIsoEngine {
                 val upper = it.name.uppercase(Locale.ROOT)
                 upper == "00800.MPLS" || upper == "00000.MPLS" || upper == "00001.MPLS"
             }.thenByDescending { it.size })
-            .take(256)
+            .take(24)
         var bestClips: List<String>? = null
         var bestMplsName = ""
         var bestAudioStreams: List<IsoStreamMeta> = emptyList()
         var bestPgsStreams: List<IsoStreamMeta> = emptyList()
         var bestBytes = -1L
         var bestTicks = -1L
-        val clpiMap = linkedMapOf<String, FsEntry>()
-        runCatching { fs.listDir("BDMV/CLIPINF").orEmpty() }.getOrDefault(emptyList()).forEach { e ->
-            if (!e.isDir && e.size in 40L..(4L * 1024L * 1024L)) {
-                val up = e.name.uppercase(Locale.ROOT)
-                if (up.endsWith(".CLPI")) clpiMap[up.removeSuffix(".CLPI")] = e
-            }
-        }
-        for (p in playlists) {
-            val info = runCatching { parseMpls(fs.readFile(p)) }.getOrNull() ?: continue
-            if (info.clips.isEmpty() || !info.clips.all { streamMap.containsKey("$it.M2TS") }) continue
+
+        fun considerPlaylist(p: FsEntry, info: MplsInfo) {
+            if (info.clips.isEmpty() || !info.clips.all { streamMap.containsKey("$it.M2TS") }) return
             val totalBytes = info.clips.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
-            if (totalBytes <= 0L) continue
-            // Strictly filter out short warning/notice/extra playlists (< 5 min and < 50% of largest .m2ts)
-            if (info.durationTicks < minFeatureTicks && totalBytes < halfLargestBytes) continue
-            // Also guard against tiny playlists on large discs (>= 256 MiB)
-            if (largestStreamBytes >= 256L * 1024L * 1024L && totalBytes < halfLargestBytes) continue
-            // Priority #1: maximum physical total .m2ts bytes; tie-breaker: longest duration
+            if (totalBytes <= 0L) return
+            if (info.durationTicks < minFeatureTicks && totalBytes < halfLargestBytes) return
+            if (largestStreamBytes >= 256L * 1024L * 1024L && totalBytes < halfLargestBytes) return
             val better = when {
                 bestClips == null -> true
                 totalBytes != bestBytes -> totalBytes > bestBytes
@@ -598,6 +596,40 @@ object KinoIsoEngine {
                 bestPgsStreams = info.pgsStreams
             }
         }
+
+        // Fast-path: probe canonical main-feature playlists first; exit immediately on a verified hit!
+        var fastHit = false
+        val remaining = mutableListOf<FsEntry>()
+        for (p in playlists) {
+            val up = p.name.uppercase(Locale.ROOT)
+            if (!fastHit && (up == "00800.MPLS" || up == "00000.MPLS" || up == "00001.MPLS")) {
+                val info = runCatching { parseMpls(fs.readFile(p)) }.getOrNull()
+                if (info != null) {
+                    considerPlaylist(p, info)
+                    if (bestClips != null && bestBytes >= largestStreamBytes && bestTicks >= fastFeatureTicks) {
+                        fastHit = true
+                        break
+                    }
+                }
+            } else {
+                remaining.add(p)
+            }
+        }
+        // Fallback: probe remaining top playlists in parallel (4-wide batches) instead of 256 serial HTTP calls.
+        if (!fastHit && remaining.isNotEmpty()) {
+            val parsedBatch = runBlocking(Dispatchers.IO) {
+                remaining.chunked(4).flatMap { group ->
+                    group.map { p ->
+                        async {
+                            p to runCatching { parseMpls(fs.readFile(p)) }.getOrNull()
+                        }
+                    }.awaitAll()
+                }
+            }
+            for ((p, info) in parsedBatch) {
+                if (info != null) considerPlaylist(p, info)
+            }
+        }
         val durationMinutes = if (bestTicks > 0L) (bestTicks / (45_000L * 60L)).toInt() else 0
 
         val chosen = mutableListOf<FsEntry>()
@@ -610,13 +642,20 @@ object KinoIsoEngine {
             bestPgsStreams = emptyList()
             chosen.add(largestStream)
         }
-        val firstClipKey = chosen.firstOrNull()?.name?.uppercase(Locale.ROOT)?.removeSuffix(".M2TS").orEmpty()
-        val clpiEntry = if (firstClipKey.isNotEmpty()) clpiMap[firstClipKey] else null
-        if (clpiEntry != null) {
-            val clpiParsed = runCatching { parseClpiProgramInfo(fs.readFile(clpiEntry)) }.getOrNull()
-            if (clpiParsed != null) {
-                bestAudioStreams = mergeStreamMeta(bestAudioStreams, clpiParsed.first)
-                bestPgsStreams = mergeStreamMeta(bestPgsStreams, clpiParsed.second)
+        // Only fetch CLIPINF when MPLS STN_table did not already provide audio/PGS metadata (saves HTTP round-trips).
+        if (bestAudioStreams.isEmpty() || bestPgsStreams.isEmpty()) {
+            val firstClipKey = chosen.firstOrNull()?.name?.uppercase(Locale.ROOT)?.removeSuffix(".M2TS").orEmpty()
+            if (firstClipKey.isNotEmpty()) {
+                val clpiEntry = runCatching { fs.listDir("BDMV/CLIPINF").orEmpty() }
+                    .getOrDefault(emptyList())
+                    .firstOrNull { !it.isDir && it.name.equals("$firstClipKey.CLPI", ignoreCase = true) && it.size in 40L..(4L * 1024L * 1024L) }
+                if (clpiEntry != null) {
+                    val clpiParsed = runCatching { parseClpiProgramInfo(fs.readFile(clpiEntry)) }.getOrNull()
+                    if (clpiParsed != null) {
+                        bestAudioStreams = mergeStreamMeta(bestAudioStreams, clpiParsed.first)
+                        bestPgsStreams = mergeStreamMeta(bestPgsStreams, clpiParsed.second)
+                    }
+                }
             }
         }
         if (chosen.isEmpty()) return null
@@ -637,6 +676,9 @@ object KinoIsoEngine {
         for ((idx, entry) in chosen.withIndex()) {
             val clipShift = if (idx == 0) {
                 syncProbe.syncOffset.toLong()
+            } else if (syncProbe.syncOffset == 0) {
+                // Standard BDAV 192-byte clips all align at byte 0; skip 15-30 redundant HTTP probes on seamless-branching discs!
+                0L
             } else {
                 val clipSegs = buildPlan("BDMV", entry.name, "video/mp2t", listOf(entry)).segments
                 val clipBuf = ByteArray(M2TS_PACKET_SIZE * SYNC_SCAN_PACKETS + M2TS_PACKET_SIZE * 3)
@@ -1289,6 +1331,7 @@ object KinoIsoEngine {
 
     private interface IsoReader : Closeable {
         fun enableStreamingMode() {}
+        fun warmStart(firstIsoOffset: Long) {}
         fun abortActiveCalls() {}
 
         @Throws(IOException::class)
@@ -1356,14 +1399,14 @@ object KinoIsoEngine {
 
     private val sharedIsoHttpClient: OkHttpClient by lazy {
         val disp = okhttp3.Dispatcher().apply {
-            maxRequests = 8
-            maxRequestsPerHost = 4
+            maxRequests = 12
+            maxRequestsPerHost = 6
         }
         OkHttpClient.Builder()
             .dispatcher(disp)
-            .connectionPool(okhttp3.ConnectionPool(4, 30, TimeUnit.SECONDS))
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(6, 45, TimeUnit.SECONDS))
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
@@ -1375,8 +1418,8 @@ object KinoIsoEngine {
         headers: Map<String, String>?
     ) : IsoReader {
         private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
-        private val blockSize = 512 * 1024
-        private val maxBlocks = 8 // 4 MiB bounded sliding read-ahead window (32-bit safe)
+        private val blockSize = 1024 * 1024 // 1 MiB blocks halve HTTP Range round-trips for 4K UHD Blu-ray
+        private val maxBlocks = 6 // 6 MiB bounded sliding read-ahead window (32-bit 192MB heap safe)
         private val prefetchJob = SupervisorJob()
         private val prefetchScope = CoroutineScope(prefetchJob + Dispatchers.IO)
         private val inflight = ConcurrentHashMap<Long, PendingBlock>()
@@ -1391,6 +1434,14 @@ object KinoIsoEngine {
 
         override fun enableStreamingMode() {
             streamingMode = true
+        }
+
+        override fun warmStart(firstIsoOffset: Long) {
+            if (aborted || firstIsoOffset < 0L) return
+            val startIdx = firstIsoOffset / blockSize
+            prefetchAhead(startIdx)
+            prefetchAhead(startIdx + 1L)
+            prefetchAhead(startIdx + 2L)
         }
 
         override fun abortActiveCalls() {
@@ -1443,9 +1494,10 @@ object KinoIsoEngine {
                     }
                 }
                 if (block == null || block.isEmpty()) return -1
-                if (streamingMode && (idx == lastSeqBlockIdx || idx == lastSeqBlockIdx + 1L)) {
+                if (streamingMode) {
                     prefetchAhead(idx + 1L)
                     prefetchAhead(idx + 2L)
+                    prefetchAhead(idx + 3L)
                 }
                 lastSeqBlockIdx = idx
                 if (inBlock >= block.size) return -1

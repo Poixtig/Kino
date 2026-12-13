@@ -13,7 +13,7 @@ object KinoTvPlaybackTuning {
     private const val UHD_MIN_WIDTH = 3840
     private const val UHD_MIN_HEIGHT = 2160
     private const val DEMANDING_BITRATE_BPS = 32_000_000
-    private const val FAST_START_RESERVE_US = 1_200_000L
+    private const val FAST_START_RESERVE_US = 800_000L
     private const val REBUFFER_RESERVE_US = 3_000_000L
 
     @JvmStatic

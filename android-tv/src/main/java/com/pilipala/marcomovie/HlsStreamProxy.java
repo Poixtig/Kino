@@ -432,6 +432,7 @@ public final class HlsStreamProxy {
         if (!raw && !"HEAD".equals(method) && (rangeHdr == null || rangeHdr.isEmpty())) {
             scheduleNextSegmentPrefetch(session, targetId + 1);
             scheduleNextSegmentPrefetch(session, targetId + 2);
+            scheduleNextSegmentPrefetch(session, targetId + 3);
             com.poixtig.kino.media.KinoHlsPrefetcher.CachedSegment cached =
                     com.poixtig.kino.media.KinoHlsPrefetcher.take(session.id, targetId);
             if (cached != null) {
@@ -490,6 +491,7 @@ public final class HlsStreamProxy {
             byte[] rawBytes =
                     body != null ? readAllBounded(body.byteStream(), 8 * 1024 * 1024) : new byte[0];
             String text = new String(rawBytes, StandardCharsets.UTF_8);
+            final int[] warmSegIds = new int[] {-1, -1};
             String rewritten =
                     rewritePlaylist(
                             text,
@@ -497,6 +499,10 @@ public final class HlsStreamProxy {
                             session.stripAds,
                             (resolved, isPlaylist, isRaw) -> {
                                 int id = session.registerUrl(resolved);
+                                if (!isPlaylist && !isRaw) {
+                                    if (warmSegIds[0] < 0) warmSegIds[0] = id;
+                                    else if (warmSegIds[1] < 0) warmSegIds[1] = id;
+                                }
                                 return buildLocalUrl(
                                         isPlaylist ? "/hls" : "/seg", session.id, id, isRaw);
                             });
@@ -514,6 +520,10 @@ public final class HlsStreamProxy {
                 out.write(payload);
             }
             out.flush();
+            if (!"HEAD".equals(method)) {
+                if (warmSegIds[0] >= 0) scheduleNextSegmentPrefetch(session, warmSegIds[0]);
+                if (warmSegIds[1] >= 0) scheduleNextSegmentPrefetch(session, warmSegIds[1]);
+            }
             return false;
         }
     }

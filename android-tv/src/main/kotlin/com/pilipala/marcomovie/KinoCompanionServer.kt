@@ -279,9 +279,12 @@ object KinoCompanionServer {
         serverSocket = bound
         running = true
         val socketRef = bound
-        val session = KinoLanServerRuntime.openSession("KinoCompanion", 6, 32)
+        val session = KinoLanServerRuntime.openSession("KinoCompanion", 8, 32)
         lanSession = session
-        session.execute(Runnable { acceptLoop(socketRef) })
+        Thread({ acceptLoop(socketRef) }, "kino-companion-accept").apply {
+            isDaemon = true
+            start()
+        }
         AppLog.i("KinoCompanion", "Persistent companion server listening on 0.0.0.0:$boundPort")
     }
 

@@ -1372,29 +1372,18 @@ public class MoviePlayer {
                                                         "MoviePlayer",
                                                         "ISO mount failed: " + errMsg,
                                                         null);
-                                                if (errMsg.contains("AACS") || errMsg.contains("0x47")) {
-                                                    onMain(
-                                                            () -> {
-                                                                lastError = errMsg;
-                                                                if (errorListener != null) {
-                                                                    errorListener.onError(
-                                                                            MoviePlayer.this,
-                                                                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-                                                                            0);
-                                                                }
-                                                                return null;
-                                                            });
-                                                    return;
-                                                }
                                                 onMain(
                                                         () -> {
-                                                            startExoPrepare(
-                                                                    address,
-                                                                    requestHeaders,
-                                                                    scope,
-                                                                    declared,
-                                                                    false,
-                                                                    ticket);
+                                                            lastError =
+                                                                    errMsg.isEmpty()
+                                                                            ? "蓝光 ISO 原盘挂载失败，请确认网盘直链支持 Range 分段读取"
+                                                                            : ("ISO 原盘挂载失败: " + errMsg);
+                                                            if (errorListener != null) {
+                                                                errorListener.onError(
+                                                                        MoviePlayer.this,
+                                                                        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                                                                        0);
+                                                            }
                                                             return null;
                                                         });
                                             }
@@ -1616,8 +1605,7 @@ public class MoviePlayer {
             androidx.media3.extractor.DefaultExtractorsFactory extractors =
                     new androidx.media3.extractor.DefaultExtractorsFactory()
                             .setConstantBitrateSeekingEnabled(true)
-                            .setTsExtractorTimestampSearchBytes(
-                                    isIsoMounted ? 4 * 1024 * 1024 : 1024 * 1024);
+                            .setTsExtractorTimestampSearchBytes(1024 * 1024);
             int tsFlags =
                     androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
                             .FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS;

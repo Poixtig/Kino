@@ -65,7 +65,7 @@ final class TvNavConfig {
     };
 
     private static final String[] CANONICAL_LABELS = {
-        "首页", "片源", "搜索", "历史", "直播", "我的", "网盘", "投屏", "设置"
+        "首页", "片源", "搜索", "历史", "直播", "收藏", "网盘", "投屏", "设置"
     };
 
     private static final int[] CANONICAL_ICONS = {
@@ -135,7 +135,9 @@ final class TvNavConfig {
                 if (idx < 0 || !seen.add(CANONICAL_KEYS[idx])) continue;
                 String k = CANONICAL_KEYS[idx];
                 String def = CANONICAL_LABELS[idx];
-                String lbl = customLabels != null ? sanitizeLabel(customLabels.get(k), def) : def;
+                String rawLbl = customLabels != null ? customLabels.get(k) : null;
+                if ("nav-favorites".equals(k) && "我的".equals(rawLbl)) rawLbl = def;
+                String lbl = rawLbl != null ? sanitizeLabel(rawLbl, def) : def;
                 boolean vis =
                         isAlwaysVisible(k)
                                 || customVisibility == null
@@ -147,7 +149,9 @@ final class TvNavConfig {
             if (seen.add(CANONICAL_KEYS[i])) {
                 String k = CANONICAL_KEYS[i];
                 String def = CANONICAL_LABELS[i];
-                String lbl = customLabels != null ? sanitizeLabel(customLabels.get(k), def) : def;
+                String rawLbl = customLabels != null ? customLabels.get(k) : null;
+                if ("nav-favorites".equals(k) && "我的".equals(rawLbl)) rawLbl = def;
+                String lbl = rawLbl != null ? sanitizeLabel(rawLbl, def) : def;
                 boolean vis =
                         isAlwaysVisible(k)
                                 || customVisibility == null

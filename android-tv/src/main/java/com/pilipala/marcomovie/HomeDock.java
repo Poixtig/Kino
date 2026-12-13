@@ -176,7 +176,7 @@ final class HomeDock {
     }
 
     static String[] tvNavLabels() {
-        return new String[] {"首页", "片源", "搜索", "历史", "直播", "我的", "网盘", "投屏", "设置"};
+        return new String[] {"首页", "片源", "搜索", "历史", "直播", "收藏", "网盘", "投屏", "设置"};
     }
 
     static String[] tvNavKeys() {
@@ -416,7 +416,7 @@ final class HomeDock {
             GradientDrawable scrimBg =
                     new GradientDrawable(
                             GradientDrawable.Orientation.TOP_BOTTOM,
-                            new int[] {0xe80d0f14, 0xb80d0f14, 0x740d0f14, 0x2c0d0f14, 0x000d0f14});
+                            new int[] {0xe8080a0f, 0xb8080a0f, 0x74080a0f, 0x2c080a0f, 0x00080a0f});
             topScrim.setBackground(scrimBg);
             topScrim.setAlpha(computeTopScrimAlpha(0f));
             a.root.addView(
@@ -426,8 +426,10 @@ final class HomeDock {
 
             topBrandPill = null;
 
-            // Frameless top bar: no outer capsule box around the nav items.
-            rail.setBackground(null);
+            // Apple tvOS centered floating obsidian-glass capsule around top nav items.
+            rail.setBackground(
+                    TvV17Surface.rounded(0x6610141e, a.dp(999), 0x24ffffff, a.dp(1)));
+            rail.setPadding(a.dp(8), a.dp(2), a.dp(8), a.dp(2));
         } else if (tvLeft) {
             TvV17Theme theme =
                     new TvV17Theme(
@@ -455,7 +457,7 @@ final class HomeDock {
                         ? new FrameLayout.LayoutParams(
                                 ViewGroup.LayoutParams.WRAP_CONTENT,
                                 a.dp(crossDp),
-                                Gravity.TOP | Gravity.RIGHT)
+                                Gravity.TOP | Gravity.CENTER_HORIZONTAL)
                         : horizontal
                                 ? new FrameLayout.LayoutParams(
                                         a.dp(mainDp),
@@ -469,7 +471,6 @@ final class HomeDock {
         if (bottomMode) size.bottomMargin = a.dp(14);
         else if (tvTopLabeled) {
             size.topMargin = a.dp(topMarginDp);
-            size.rightMargin = a.dp(sideMarginDp);
         } else if (topMode) size.topMargin = a.dp(topMarginDp);
         else {
             size.leftMargin = a.dp(tvLeft ? 8 : 12);

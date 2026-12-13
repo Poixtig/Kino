@@ -37,8 +37,8 @@ object KinoLanServerRuntime {
 
     private val backingPool: ThreadPoolExecutor =
         ThreadPoolExecutor(
-            0,
             10,
+            16,
             20L,
             TimeUnit.SECONDS,
             LinkedBlockingQueue<Runnable>(),

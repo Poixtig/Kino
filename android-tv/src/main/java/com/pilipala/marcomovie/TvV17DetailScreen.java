@@ -391,6 +391,7 @@ final class TvV17DetailScreen {
     private final TextView fallbackTitleView;
     private final View breathingRoom;
     private final MediaBadgeView.BadgeFlowLayout nameplateRow;
+    private final MediaBadgeView.BadgeFlowLayout ratingsRow;
     private final TextView synopsisView;
     private final Button synopsisMoreBtn;
     private final LinearLayout buttonsRow;
@@ -724,12 +725,19 @@ final class TvV17DetailScreen {
         setArtisticTitleView(artistic);
         setHeaderTitle(headerTitleText, headerSubtitleText, headerYearText, headerLogoUrl);
 
-        // 2. Unified Nameplate Badges Row
+        // 2. Clean Metadata + Monochrome Spec Row
         nameplateRow = MediaBadgeView.createRow(a, "detail-nameplates", false);
         nameplateRow.setGapPx(a.dp(8));
         LinearLayout.LayoutParams nameplateLp = new LinearLayout.LayoutParams(-1, -2);
         nameplateLp.topMargin = a.dp(10);
         heroColumn.addView(nameplateRow, nameplateLp);
+
+        // 2b. Dedicated Native Brand Ratings Row (IMDb / TMDB / 豆瓣 / 烂番茄 / 爆米花 / MC)
+        ratingsRow = MediaBadgeView.createRow(a, "detail-ratings", false);
+        ratingsRow.setGapPx(a.dp(14));
+        LinearLayout.LayoutParams ratingsLp = new LinearLayout.LayoutParams(-1, -2);
+        ratingsLp.topMargin = a.dp(8);
+        heroColumn.addView(ratingsRow, ratingsLp);
 
         // 3. Plot Synopsis directly below nameplate badges, ABOVE primary action row
         String initialSynopsis = cleanSynopsisText(video.description);
@@ -2734,23 +2742,36 @@ final class TvV17DetailScreen {
 
     private void rebuildNameplateBadges() {
         nameplateRow.removeAllViews();
+        ratingsRow.removeAllViews();
         if (video == null) {
             nameplateRow.setVisibility(View.GONE);
+            ratingsRow.setVisibility(View.GONE);
             return;
         }
-        boolean reduceTransparency =
-                host.prefs != null && host.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false);
-        int neutralFill = reduceTransparency ? 0xe6202633 : 0x52161c28;
-        int neutralStroke = reduceTransparency ? 0x99ffffff : 0x42ffffff;
 
+        // Row 1a: Clean typographic metadata line (year · region · runtime · genre, no noisy pill boxes)
         List<String> factTokens =
                 ImmersivePoster.buildOfficialFactBadges(
                         video, officialDetails, detectedSeasonCount);
+        StringBuilder factLine = new StringBuilder();
+        int factCount = 0;
         for (String token : factTokens) {
-            if (token == null || token.trim().isEmpty()) continue;
-            TextView pill =
-                    buildNameplatePill(token.trim(), 0xf2f4f7fc, neutralFill, neutralStroke);
-            nameplateRow.addView(pill, new ViewGroup.LayoutParams(-2, -2));
+            if (token == null) continue;
+            String clean = token.trim();
+            if (clean.isEmpty()) continue;
+            if (factCount >= 4) break;
+            if (factLine.length() > 0) factLine.append("  ·  ");
+            factLine.append(clean);
+            factCount++;
+        }
+        if (factLine.length() > 0) {
+            TextView metaText = host.text(factLine.toString(), 14f, 0xf2f5f7fa);
+            metaText.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            metaText.setSingleLine(true);
+            metaText.setIncludeFontPadding(false);
+            UiCompat.setShadowLayer(metaText, host.dp(5), 0, host.dp(1), 0x99000000);
+            metaText.setPadding(0, host.dp(2), host.dp(6), host.dp(2));
+            nameplateRow.addView(metaText, new ViewGroup.LayoutParams(-2, -2));
         }
 
         WatchHistory.Entry bookmark = currentBookmark;
@@ -2782,95 +2803,197 @@ final class TvV17DetailScreen {
             }
         }
         PlaybackController.prefetchDetailDualLines(host, site, video, activeLine, activeEpisode);
+
+        // Row 1b: Sleek monochrome technical spec badges (up to 3, no redundant source-name pill)
         List<MediaBadges.Badge> specs =
                 MediaBadgeView.extractForHero(host, video.remarks, activeLine, activeEpisode);
         if (specs != null) {
-            int maxSpecs = Math.min(MediaBadgeView.HERO_MAX_BADGES, specs.size());
+            int maxSpecs = Math.min(3, specs.size());
             for (int i = 0; i < maxSpecs; i++) {
                 TextView specPill = MediaBadgeView.createPill(host, specs.get(i), false, true);
                 nameplateRow.addView(specPill, new ViewGroup.LayoutParams(-2, -2));
             }
         }
 
+        // Row 2: Authentic native brand vector rating icons + crisp bold white score text
+        if (resolvedImdb >= 1.0 && resolvedImdb <= 10.0) {
+            ratingsRow.addView(
+                    buildNativeRatingItem(
+                            RATING_IMDB,
+                            String.format(Locale.US, "%.1f", resolvedImdb),
+                            "detail-imdb-rating"),
+                    new ViewGroup.LayoutParams(-2, -2));
+        }
+        if (resolvedTmdb >= 1.0 && resolvedTmdb <= 10.0) {
+            ratingsRow.addView(
+                    buildNativeRatingItem(
+                            RATING_TMDB,
+                            String.format(Locale.US, "%.1f", resolvedTmdb),
+                            "detail-tmdb-rating"),
+                    new ViewGroup.LayoutParams(-2, -2));
+        }
         double db = resolvedDouban;
         if (db < 2.0) {
             db = Cms.parseValidDoubanScore(video.doubanScore);
         }
         if (db >= 2.0 && db <= 9.9) {
-            TextView dbPill =
-                    buildNameplatePill(
-                            String.format(Locale.US, "豆瓣 %.1f", db),
-                            0xff6ee7b7,
-                            reduceTransparency ? 0xe6113a26 : 0x4200b51d,
-                            0x7034d399);
-            dbPill.setTag("detail-douban-rating");
-            nameplateRow.addView(dbPill, new ViewGroup.LayoutParams(-2, -2));
-        }
-        if (resolvedImdb >= 1.0 && resolvedImdb <= 10.0) {
-            TextView imdbPill =
-                    buildNameplatePill(
-                            String.format(Locale.US, "IMDb %.1f", resolvedImdb),
-                            0xfffde68a,
-                            reduceTransparency ? 0xe63b2f0b : 0x42f5c518,
-                            0x70f5c518);
-            imdbPill.setTag("detail-imdb-rating");
-            nameplateRow.addView(imdbPill, new ViewGroup.LayoutParams(-2, -2));
-        }
-        if (resolvedTmdb >= 1.0 && resolvedTmdb <= 10.0) {
-            TextView tmdbPill =
-                    buildNameplatePill(
-                            String.format(Locale.US, "TMDB %.1f", resolvedTmdb),
-                            0xff7dd3fc,
-                            reduceTransparency ? 0xe60c2d48 : 0x4201b4e4,
-                            0x7038bdf8);
-            tmdbPill.setTag("detail-tmdb-rating");
-            nameplateRow.addView(tmdbPill, new ViewGroup.LayoutParams(-2, -2));
+            ratingsRow.addView(
+                    buildNativeRatingItem(
+                            RATING_DOUBAN,
+                            String.format(Locale.US, "%.1f", db),
+                            "detail-douban-rating"),
+                    new ViewGroup.LayoutParams(-2, -2));
         }
         if (resolvedRt >= 1 && resolvedRt <= 100) {
-            TextView rtPill =
-                    buildNameplatePill(
-                            "烂番茄 " + resolvedRt + "%",
-                            0xffffb4a2,
-                            reduceTransparency ? 0xe6451b14 : 0x42fa320a,
-                            0x70ff6b4a);
-            rtPill.setTag("detail-rt-rating");
-            nameplateRow.addView(rtPill, new ViewGroup.LayoutParams(-2, -2));
+            ratingsRow.addView(
+                    buildNativeRatingItem(
+                            RATING_RT, resolvedRt + "%", "detail-rt-rating"),
+                    new ViewGroup.LayoutParams(-2, -2));
         }
         if (resolvedPopcorn >= 1 && resolvedPopcorn <= 100) {
-            TextView popPill =
-                    buildNameplatePill(
-                            "爆米花 " + resolvedPopcorn + "%",
-                            0xfffca5a5,
-                            reduceTransparency ? 0xe6421a1a : 0x42ef4444,
-                            0x70f87171);
-            popPill.setTag("detail-popcorn-rating");
-            nameplateRow.addView(popPill, new ViewGroup.LayoutParams(-2, -2));
+            ratingsRow.addView(
+                    buildNativeRatingItem(
+                            RATING_POPCORN, resolvedPopcorn + "%", "detail-popcorn-rating"),
+                    new ViewGroup.LayoutParams(-2, -2));
         }
         if (resolvedMetacritic >= 1 && resolvedMetacritic <= 100) {
-            TextView mcPill =
-                    buildNameplatePill(
-                            "MTC " + resolvedMetacritic,
-                            0xffbef264,
-                            reduceTransparency ? 0xe6263810 : 0x4266cc33,
-                            0x7084cc16);
-            mcPill.setTag("detail-mc-rating");
-            nameplateRow.addView(mcPill, new ViewGroup.LayoutParams(-2, -2));
-        }
-
-        if (site != null
-                && site.name != null
-                && !site.name.trim().isEmpty()
-                && !TvCuratedHome.isCuratedSite(site)) {
-            TextView srcPill =
-                    buildNameplatePill(
-                            site.name.trim(),
-                            0xdceef3ff,
-                            reduceTransparency ? 0xe61d2433 : 0x36ffffff,
-                            0x48ffffff);
-            nameplateRow.addView(srcPill, new ViewGroup.LayoutParams(-2, -2));
+            ratingsRow.addView(
+                    buildNativeRatingItem(
+                            RATING_MC, String.valueOf(resolvedMetacritic), "detail-mc-rating"),
+                    new ViewGroup.LayoutParams(-2, -2));
         }
 
         nameplateRow.setVisibility(nameplateRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+        ratingsRow.setVisibility(ratingsRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private static final int RATING_IMDB = 1;
+    private static final int RATING_TMDB = 2;
+    private static final int RATING_DOUBAN = 3;
+    private static final int RATING_RT = 4;
+    private static final int RATING_POPCORN = 5;
+    private static final int RATING_MC = 6;
+
+    private LinearLayout buildNativeRatingItem(int brand, String scoreText, String tag) {
+        LinearLayout item = host.row();
+        item.setTag(tag);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+
+        View icon = new NativeRatingBrandView(host, brand);
+        int iconW;
+        int iconH = host.dp(19);
+        if (brand == RATING_IMDB) iconW = host.dp(34);
+        else if (brand == RATING_TMDB) iconW = host.dp(36);
+        else if (brand == RATING_MC) iconW = host.dp(24);
+        else iconW = host.dp(19);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconW, iconH);
+        iconLp.rightMargin = host.dp(5);
+        item.addView(icon, iconLp);
+
+        TextView score = host.text(scoreText, 14.5f, 0xffffffff);
+        score.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        score.setSingleLine(true);
+        score.setIncludeFontPadding(false);
+        UiCompat.setShadowLayer(score, host.dp(4), 0, host.dp(1), 0x99000000);
+        item.addView(score, new LinearLayout.LayoutParams(-2, -2));
+        return item;
+    }
+
+    private static final class NativeRatingBrandView extends View {
+        private final MainActivity a;
+        private final int brand;
+        private final android.graphics.Paint p =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF r = new android.graphics.RectF();
+
+        NativeRatingBrandView(MainActivity a, int brand) {
+            super(a);
+            this.a = a;
+            this.brand = brand;
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float rad = a.dp(4);
+            r.set(0, 0, w, h);
+            p.setShader(null);
+            switch (brand) {
+                case RATING_IMDB:
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(0xfff5c518);
+                    c.drawRoundRect(r, rad, rad, p);
+                    drawCenteredText(c, "IMDb", 0xff0b0d12, h * 0.62f, w, h);
+                    break;
+                case RATING_TMDB:
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setShader(
+                            new android.graphics.LinearGradient(
+                                    0, 0, w, 0, 0xff90cea1, 0xff01b4e4,
+                                    android.graphics.Shader.TileMode.CLAMP));
+                    c.drawRoundRect(r, rad, rad, p);
+                    p.setShader(null);
+                    drawCenteredText(c, "TMDB", 0xff0d253f, h * 0.56f, w, h);
+                    break;
+                case RATING_DOUBAN:
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(0xff00b51d);
+                    c.drawRoundRect(r, rad, rad, p);
+                    drawCenteredText(c, "豆", 0xffffffff, h * 0.66f, w, h);
+                    break;
+                case RATING_MC:
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(0xffffcc34);
+                    c.drawRoundRect(r, rad, rad, p);
+                    drawCenteredText(c, "MC", 0xffffffff, h * 0.60f, w, h);
+                    break;
+                case RATING_RT:
+                    // Vector red tomato with green calyx leaves
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(0xfffa320a);
+                    c.drawOval(w * 0.08f, h * 0.22f, w * 0.92f, h * 0.96f, p);
+                    p.setColor(0xff22c55e);
+                    android.graphics.Path leaf = new android.graphics.Path();
+                    leaf.moveTo(w * 0.50f, h * 0.06f);
+                    leaf.lineTo(w * 0.66f, h * 0.26f);
+                    leaf.lineTo(w * 0.50f, h * 0.22f);
+                    leaf.lineTo(w * 0.34f, h * 0.26f);
+                    leaf.close();
+                    c.drawPath(leaf, p);
+                    break;
+                case RATING_POPCORN:
+                    // Vector red-and-white striped popcorn bucket + golden popcorn puffs
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(0xfffde68a);
+                    c.drawCircle(w * 0.34f, h * 0.28f, w * 0.16f, p);
+                    c.drawCircle(w * 0.52f, h * 0.22f, w * 0.18f, p);
+                    c.drawCircle(w * 0.68f, h * 0.29f, w * 0.15f, p);
+                    p.setColor(0xffffffff);
+                    android.graphics.Path bucket = new android.graphics.Path();
+                    bucket.moveTo(w * 0.18f, h * 0.36f);
+                    bucket.lineTo(w * 0.82f, h * 0.36f);
+                    bucket.lineTo(w * 0.72f, h * 0.94f);
+                    bucket.lineTo(w * 0.28f, h * 0.94f);
+                    bucket.close();
+                    c.drawPath(bucket, p);
+                    p.setColor(0xffdc2626);
+                    c.drawRect(w * 0.30f, h * 0.36f, w * 0.44f, h * 0.94f, p);
+                    c.drawRect(w * 0.56f, h * 0.36f, w * 0.70f, h * 0.94f, p);
+                    break;
+            }
+        }
+
+        private void drawCenteredText(
+                android.graphics.Canvas c, String txt, int color, float textSize, float w, float h) {
+            p.setColor(color);
+            p.setTextSize(textSize);
+            p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setTextAlign(android.graphics.Paint.Align.CENTER);
+            android.graphics.Paint.FontMetrics fm = p.getFontMetrics();
+            float cy = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;
+            c.drawText(txt, w * 0.5f, cy, p);
+        }
     }
 
     private static android.graphics.drawable.Drawable createVectorSearchIcon(

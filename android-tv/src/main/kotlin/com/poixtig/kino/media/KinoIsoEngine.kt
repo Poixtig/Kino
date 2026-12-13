@@ -215,11 +215,11 @@ object KinoIsoEngine {
         )
     }
 
-    private data class CachedIsoPlan(val plan: IsoPlan, val cachedAtMs: Long)
+    private data class CachedIsoPlan(val plan: MountPlan, val cachedAtMs: Long)
     private val planCache = java.util.concurrent.ConcurrentHashMap<String, CachedIsoPlan>()
     private const val PLAN_CACHE_TTL_MS = 10L * 60L * 1000L
 
-    private fun peekCachedPlan(cacheKey: String): IsoPlan? {
+    private fun peekCachedPlan(cacheKey: String): MountPlan? {
         val hit = planCache[cacheKey] ?: return null
         if (System.currentTimeMillis() - hit.cachedAtMs > PLAN_CACHE_TTL_MS) {
             planCache.remove(cacheKey, hit)
@@ -228,7 +228,7 @@ object KinoIsoEngine {
         return hit.plan
     }
 
-    private fun storeCachedPlan(cacheKey: String, plan: IsoPlan) {
+    private fun storeCachedPlan(cacheKey: String, plan: MountPlan) {
         if (planCache.size >= 8) {
             var oldestKey: String? = null
             var oldestTime = Long.MAX_VALUE

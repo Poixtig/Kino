@@ -57,10 +57,6 @@ def build_tv_python_runtime():
 
 
 def main():
-    from prepare_python_html import verify as verify_python_html
-    verify_python_html()
-    from prepare_python_modules import verify as verify_python_modules
-    verify_python_modules()
     android_jar = tv_compile_sdk()
 
     dependencies = []

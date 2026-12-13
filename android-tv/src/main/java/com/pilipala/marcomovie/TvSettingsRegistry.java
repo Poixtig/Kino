@@ -190,7 +190,6 @@ final class TvSettingsRegistry {
                     "settings-tmdb-artwork",
                     "setting-" + Prefs.SEARCH_THREADS,
                     "setting-" + Prefs.SEARCH_TIMEOUT,
-                    "setting-" + Prefs.NATIVE_PYTHON_ENABLED,
                     "setting-" + Prefs.WEBVIEW_JS_FALLBACK,
                     "setting-" + Prefs.EXPERIMENTAL_CSP,
                     "setting-" + Prefs.ONLY_ALLOW_HTTPS_PLUGINS,

@@ -80,13 +80,16 @@ final class SourceController {
                 || s.supported()
                 || (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
                         && ((CspEngine.eligible(s) && !s.primaryJar(cfg).isEmpty())
-                                || (JsEngine.eligible(s) && cfg != null)));
+                                || ((NativePythonEngine.eligible(s) || JsEngine.eligible(s))
+                                        && cfg != null)));
     }
 
     static String siteSupportSummary(MainActivity a, Cms.Config cfg, Cms.Site s) {
         if (s == null) return "该线路当前不可用";
         if (!a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
-                && (CspEngine.eligible(s) || JsEngine.eligible(s))) {
+                && (CspEngine.eligible(s)
+                        || NativePythonEngine.eligible(s)
+                        || JsEngine.eligible(s))) {
             return "该线路依赖扩展插件支持，请先在设置中开启“启用来源扩展”。";
         }
         if (CspEngine.eligible(s) && s.primaryJar(cfg).isEmpty()) {
@@ -207,21 +210,9 @@ final class SourceController {
                         raw = new CspEngine(a.getApplication(), snapshot, s);
                     } else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
                             && NativePythonEngine.eligible(s)
-                            && a.prefs.getBoolean(Prefs.NATIVE_PYTHON_ENABLED, true)
-                            && NativePythonEngine.isAvailable()
                             && snapshot != null) {
                         ensureProxy(a, snapshot);
-                        try {
-                            raw = new NativePythonEngine(a.getApplication(), snapshot, s);
-                        } catch (Throwable nativePyError) {
-                            AppLog.w(
-                                    "SourceController",
-                                    "Native CPython failed for "
-                                            + s.key
-                                            + ", falling back to JsEngine",
-                                    nativePyError);
-                            raw = new JsEngine(a.getApplication(), snapshot, s);
-                        }
+                        raw = new NativePythonEngine(a.getApplication(), snapshot, s);
                     } else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
                             && JsEngine.eligible(s)
                             && snapshot != null) {

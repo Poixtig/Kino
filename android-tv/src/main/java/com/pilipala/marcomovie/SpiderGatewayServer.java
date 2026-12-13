@@ -943,15 +943,9 @@ final class SpiderGatewayServer implements Closeable {
                 }
                 SourceController.ensureProxy(a, remoteCfg);
                 raw = new CspEngine(a.getApplication(), remoteCfg, remoteSite);
-            } else if (NativePythonEngine.eligible(remoteSite)
-                    && NativePythonEngine.isAvailable()) {
+            } else if (NativePythonEngine.eligible(remoteSite)) {
                 SourceController.ensureProxy(a, remoteCfg);
-                try {
-                    raw = new NativePythonEngine(a.getApplication(), remoteCfg, remoteSite);
-                } catch (Throwable nativePyError) {
-                    raw = new JsEngine(a.getApplication(), remoteCfg, remoteSite);
-                    ((JsEngine) raw).activate();
-                }
+                raw = new NativePythonEngine(a.getApplication(), remoteCfg, remoteSite);
             } else if (JsEngine.eligible(remoteSite)) {
                 SourceController.ensureProxy(a, remoteCfg);
                 try {

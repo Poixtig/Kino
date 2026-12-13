@@ -605,7 +605,6 @@ final class TvRemoteConfigServer implements Closeable {
                 + "  {k:'subscription_auto_update',l:'导入的订阅源每天自动更新',type:'bool'},\n"
                 + "  {k:'search_threads',l:'同时搜索的来源数',type:'sel',o:[[2,'2 个 · 轻量'],[4,'4 个 · 均衡'],[6,'6 个 · 快速']]},\n"
                 + "  {k:'search_timeout',l:'单个来源等待时间',type:'sel',o:[[10,'10 秒'],[20,'20 秒'],[30,'30 秒']]},\n"
-                + "  {k:'native_python_enabled',l:'内置 CPython 3.11 爬虫引擎',type:'bool'},\n"
                 + "  {k:'webview_js_fallback',l:'异步 JS 源 WebView 兜底引擎',type:'bool'},\n"
                 + "  {k:'experimental_csp',l:'启用来源扩展 (CSP/JAR)',type:'bool'},\n"
                 + "  {k:'only_allow_https_plugins',l:'仅允许 HTTPS 插件',type:'bool'},\n"

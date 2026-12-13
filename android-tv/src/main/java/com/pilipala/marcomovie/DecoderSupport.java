@@ -50,7 +50,7 @@ final class DecoderSupport {
         return "MPV 高画质内核 (libmpv / libplacebo)："
                 + (c.optBoolean("mpv") ? "已就绪 · 支持 HDR 色调映射 / Anime4K / ASS 字幕" : "未能加载")
                 + "\n内置 CPython 3.11 引擎："
-                + (c.optBoolean("native_python") ? "已就绪 · 原生执行 Python 爬虫源" : "未加载（回退 Skulpt）")
+                + (c.optBoolean("native_python") ? "已就绪 · 原生执行 Python 爬虫源" : "未能加载")
                 + "\nFFmpeg 音频扩展："
                 + (c.optBoolean("ffmpeg") ? "已就绪 · " + c.optString("ffmpeg_version") : "未能加载")
                 + "\n\n默认优先使用"

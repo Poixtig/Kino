@@ -1,3 +1,9 @@
+## v0.0.65 (versionCode 74)
+- Tuned ExoPlayer high-bitrate playback (`MoviePlayer` / `TvExoLoadControl`): raised target buffer to 96 MiB (32-bit safe), increased start/rebuffer thresholds (2.5s / 5.0s) with 15s–60s buffer window and 10s back-buffer, and expanded `DefaultExtractorsFactory` TS search window to 4 MiB for Blu-ray PGS subtitle and multi-audio discovery.
+- Fixed `KinoIsoEngine` Blu-ray ISO playback: ranked MPLS playlists by referenced `.m2ts` byte size + >=5min feature duration (preventing short region-lock warning clips from hijacking playback), capped MPLS mount probing to 32 candidates for fast mount, and increased HTTP Range read-ahead blocks from 256 KiB to 2 MiB (16 MiB window, 3-block prefetch).
+- Fixed MPV 4K high-bitrate stutter (`MpvPlayer`): defaulted to zero-copy `hwdec=mediacodec` + `vo=gpu` (reserving `gpu-next` / `mediacodec-copy` for Anime4K), raised native demuxer cache to 120 MiB / 32 MiB back-buffer, and disabled `deband`/`interpolation` with `vd-lavc-fast=yes`.
+- Added a 16 MiB text-payload circuit breaker in `Spider` OkHttp client and an `OutOfMemoryError` guard in `CspEngine.detail` to prevent misbehaving JAR spiders from triggering multi-GB heap allocations.
+
 ## v0.0.64 (versionCode 73)
 - Decoupled `scripts/build_android_tv.py` and `scripts/build_python_android.py` from `build_catpaw_android.py` by moving the shared NDK `toolchain()` helper into `scripts/android_build_common.py`.
 - Removed 65 obsolete repository files (~5.85 MiB) left over from dropped Node.js/CatPaw and Skulpt runtimes (`shared/catpaw/`, `shared/script-host/python-host/`, obsolete build/prepare scripts, and deprecated Node/Drpy/Guard test suites).

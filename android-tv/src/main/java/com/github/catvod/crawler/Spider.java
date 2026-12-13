@@ -141,6 +141,31 @@ public class Spider {
                                             ConnectionSpec.MODERN_TLS,
                                             ConnectionSpec.COMPATIBLE_TLS,
                                             ConnectionSpec.CLEARTEXT));
+            builder.addNetworkInterceptor(
+                    chain -> {
+                        Response resp = chain.proceed(chain.request());
+                        okhttp3.ResponseBody body = resp.body();
+                        if (body != null) {
+                            long len = body.contentLength();
+                            if (len > 16L * 1024L * 1024L) {
+                                okhttp3.MediaType mt = body.contentType();
+                                String type = mt != null ? mt.toString().toLowerCase(Locale.ROOT) : "";
+                                boolean isTextPayload =
+                                        type.isEmpty()
+                                                || type.startsWith("text/")
+                                                || type.contains("json")
+                                                || type.contains("xml")
+                                                || type.contains("javascript")
+                                                || type.contains("html");
+                                if (isTextPayload && chain.request().header("Range") == null) {
+                                    resp.close();
+                                    throw new IOException(
+                                            "Spider response exceeds 16 MiB limit: " + len);
+                                }
+                            }
+                        }
+                        return resp;
+                    });
             configureCompatibleSsl(builder);
             return builder.build();
         }

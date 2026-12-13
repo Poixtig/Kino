@@ -222,7 +222,7 @@ object KinoIsoEngine {
     ) {
         if (session.plan.bdav192) {
             val packetCount = session.plan.rawTotalLength / 192L
-            val batchPackets = 512
+            val batchPackets = 2048
             val rawBuf = ByteArray(batchPackets * 192)
             val tsBuf = ByteArray(batchPackets * 188)
             var pktIdx = virtualOffset / 188L
@@ -309,18 +309,41 @@ object KinoIsoEngine {
         }
         if (streamMap.isEmpty()) return null
 
+        val largestStreamBytes = streamMap.values
+            .filter { it.name.uppercase(Locale.ROOT).endsWith(".M2TS") }
+            .maxOfOrNull { it.size } ?: 0L
+        val minFeatureBytes = if (largestStreamBytes >= 256L * 1024L * 1024L) {
+            (largestStreamBytes * 3L) / 4L
+        } else {
+            0L
+        }
         val playlists = fs.listDir("BDMV/PLAYLIST").orEmpty()
+            .filter { !it.isDir && it.name.uppercase(Locale.ROOT).endsWith(".MPLS") && it.size in 58L..(4L * 1024L * 1024L) }
+            .sortedWith(compareByDescending<FsEntry> {
+                val upper = it.name.uppercase(Locale.ROOT)
+                upper == "00800.MPLS" || upper == "00000.MPLS" || upper == "00001.MPLS"
+            }.thenByDescending { it.size })
+            .take(32)
         var bestClips: List<String>? = null
+        var bestBytes = -1L
         var bestTicks = -1L
+        val minFeatureTicks = 300L * 45_000L // 5 minutes at 45 kHz
         for (p in playlists) {
-            if (p.isDir || !p.name.uppercase(Locale.ROOT).endsWith(".MPLS")) continue
-            if (p.size <= 0L || p.size > 4L * 1024L * 1024L) continue
             val mpls = fs.readFile(p)
             val info = parseMpls(mpls) ?: continue
-            if (info.clips.isNotEmpty() &&
-                info.durationTicks > bestTicks &&
-                info.clips.all { streamMap.containsKey("$it.M2TS") }
-            ) {
+            if (info.clips.isEmpty() || !info.clips.all { streamMap.containsKey("$it.M2TS") }) continue
+            val totalBytes = info.clips.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
+            if (totalBytes < minFeatureBytes) continue
+            val qualifiesLong = info.durationTicks >= minFeatureTicks
+            val bestQualifiesLong = bestTicks >= minFeatureTicks
+            val better = when {
+                bestClips == null -> true
+                qualifiesLong != bestQualifiesLong -> qualifiesLong
+                totalBytes != bestBytes -> totalBytes > bestBytes
+                else -> info.durationTicks > bestTicks
+            }
+            if (better) {
+                bestBytes = totalBytes
                 bestTicks = info.durationTicks
                 bestClips = info.clips
             }
@@ -784,8 +807,8 @@ object KinoIsoEngine {
         headers: Map<String, String>?
     ) : IsoReader {
         private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
-        private val blockSize = 256 * 1024
-        private val maxBlocks = 12 // 3 MB heap-safe window for 32-bit Android TV devices
+        private val blockSize = 2 * 1024 * 1024
+        private val maxBlocks = 8 // 16 MiB sliding read-ahead window (8x fewer HTTP Range calls)
         private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val inflight = ConcurrentHashMap.newKeySet<Long>()
         private val cache = object : LinkedHashMap<Long, ByteArray>(16, 0.75f, true) {
@@ -805,6 +828,7 @@ object KinoIsoEngine {
                 }
                 prefetchAhead(idx + 1L)
                 prefetchAhead(idx + 2L)
+                prefetchAhead(idx + 3L)
                 if (inBlock >= block.size) return -1
                 val copy = min(len, block.size - inBlock)
                 System.arraycopy(block, inBlock, dst, dstOff, copy)

@@ -39,8 +39,8 @@ final class TvExoLoadControl extends DefaultLoadControl {
                 C.LENGTH_UNSET,
                 profile.prioritizeTimeOverSize,
                 profile.prioritizeTimeOverSize,
-                0,
-                false);
+                lowRam ? 0 : 10_000,
+                !lowRam);
         this.baseBytes = profile.targetBufferBytes;
         this.memoryClassMb = memoryClassMb;
         this.lowRam = lowRam;

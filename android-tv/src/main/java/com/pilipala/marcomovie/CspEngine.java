@@ -1333,6 +1333,9 @@ public final class CspEngine implements SourceEngine {
                             }
                             return act;
                         }
+                        if (t instanceof OutOfMemoryError || cause instanceof OutOfMemoryError) {
+                            throw new IOException("片源响应体积异常过大，已保护性中止");
+                        }
                         if (t instanceof Exception) throw (Exception) t;
                         throw new RuntimeException(t);
                     }

@@ -26,7 +26,7 @@ final class BlurayIsoProxy {
             String url =
                     KinoIsoEngine.mount(
                             uri, requestHeaders, ProxyAddress.port, ProxyAddress.token);
-            AppLog.i("BlurayIsoProxy", "Mounted ISO -> " + (url.contains("main.ts") ? "BDAV-188TS" : url.contains("main.vob") ? "DVD-VOB" : "M2TS"));
+            AppLog.i("BlurayIsoProxy", "Mounted ISO -> " + KinoIsoEngine.describeSession(url));
             return url;
         } catch (IOException err) {
             AppLog.w("BlurayIsoProxy", "ISO mount error: " + err.getMessage(), null);

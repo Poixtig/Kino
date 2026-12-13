@@ -1585,21 +1585,24 @@ public class MoviePlayer {
                             context, new ChunkedProxyDataSource.Factory(http, startupState));
             mediaMime = resolvedMime;
             explicitMediaMime = probed;
+            boolean isIsoMounted = addrStr.contains("/iso/");
             androidx.media3.extractor.DefaultExtractorsFactory extractors =
                     new androidx.media3.extractor.DefaultExtractorsFactory()
                             .setConstantBitrateSeekingEnabled(true)
-                            .setTsExtractorTimestampSearchBytes(4 * 1024 * 1024);
-            if (ijkMode) {
-                extractors.setTsExtractorFlags(
+                            .setTsExtractorTimestampSearchBytes(512 * 1024);
+            int tsFlags =
+                    androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+                            .FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS;
+            if (ijkMode || isIsoMounted) {
+                tsFlags |=
                         androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
                                         .FLAG_ALLOW_NON_IDR_KEYFRAMES
                                 | androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
                                         .FLAG_DETECT_ACCESS_UNITS
                                 | androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-                                        .FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS
-                                | androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-                                        .FLAG_IGNORE_SPLICE_INFO_STREAM);
+                                        .FLAG_IGNORE_SPLICE_INFO_STREAM;
             }
+            extractors.setTsExtractorFlags(tsFlags);
             androidx.media3.extractor.ExtractorsFactory containers =
                     wrapDisguisedMp3Extractors(extractors);
             ResilientLoadErrorPolicy loadErrors =
@@ -2853,9 +2856,12 @@ public class MoviePlayer {
             lastUri = spec.uri;
             lastHeaders = Collections.emptyMap();
 
+            String uriPath = spec.uri != null ? spec.uri.getPath() : null;
+            boolean isIsoLoopback = uriPath != null && uriPath.startsWith("/iso/");
             boolean eligible =
                     spec.uri != null
                             && ProxyAddress.isLoopbackHost(spec.uri.getHost())
+                            && !isIsoLoopback
                             && spec.length == C.LENGTH_UNSET;
             if (!eligible) {
                 long len = inner.open(spec);

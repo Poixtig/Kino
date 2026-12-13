@@ -33,8 +33,10 @@ object KinoIsoEngine {
     private const val SECTOR_SIZE = 2048
     private const val STREAM_CHUNK = 128 * 1024
     private const val MAX_SESSIONS = 6
+    private const val SESSION_CACHE_TTL_MS = 5L * 60L * 1000L
 
     private val sessions = ConcurrentHashMap<String, IsoSession>()
+    private val keyToSessionId = ConcurrentHashMap<String, String>()
 
     @JvmStatic
     fun isIsoSource(
@@ -77,6 +79,15 @@ object KinoIsoEngine {
         proxyToken: String
     ): String {
         if (proxyPort <= 0) throw IOException("LocalProxy not running")
+        val cacheKey = buildSessionKey(uri, requestHeaders)
+        val cachedId = keyToSessionId[cacheKey]
+        if (cachedId != null) {
+            val existing = sessions[cachedId]
+            if (existing != null && (System.currentTimeMillis() - existing.createdAtMs) < SESSION_CACHE_TTL_MS) {
+                return "http://127.0.0.1:$proxyPort/iso/$cachedId/${existing.plan.virtualName}?_mm_token=$proxyToken"
+            }
+            keyToSessionId.remove(cacheKey, cachedId)
+        }
         val reader = openReader(uri, requestHeaders)
         try {
             val plan = parseIso(reader)
@@ -84,9 +95,11 @@ object KinoIsoEngine {
                 reader.close()
                 throw IOException("No playable BDMV or VIDEO_TS stream found in ISO")
             }
+            reader.enableStreamingMode()
             evictOldSessions()
             val id = UUID.randomUUID().toString().replace("-", "")
             sessions[id] = IsoSession(id, reader, plan)
+            keyToSessionId[cacheKey] = id
             return "http://127.0.0.1:$proxyPort/iso/$id/${plan.virtualName}?_mm_token=$proxyToken"
         } catch (e: Throwable) {
             runCatching { reader.close() }
@@ -95,10 +108,45 @@ object KinoIsoEngine {
         }
     }
 
+    @JvmStatic
+    fun describeSession(mountedUrl: String?): String {
+        if (mountedUrl.isNullOrEmpty()) return "unknown"
+        val idx = mountedUrl.indexOf("/iso/")
+        if (idx < 0) return "unknown"
+        val rest = mountedUrl.substring(idx + 5)
+        val slash = rest.indexOf('/')
+        val id = if (slash > 0) rest.substring(0, slash) else rest
+        val s = sessions[id] ?: return "unknown"
+        val gb = s.plan.totalLength.toDouble() / (1024.0 * 1024.0 * 1024.0)
+        return String.format(
+            Locale.US,
+            "%s (%d segs, %.2f GiB)",
+            s.plan.kind,
+            s.plan.segments.size,
+            gb
+        )
+    }
+
+    private fun buildSessionKey(uri: Uri, headers: Map<String, String>?): String {
+        val sb = StringBuilder(uri.toString())
+        if (!headers.isNullOrEmpty()) {
+            val keys = headers.keys.sorted()
+            for (k in keys) {
+                if (k.equals("range", ignoreCase = true)) continue
+                sb.append('|').append(k.lowercase(Locale.ROOT)).append('=').append(headers[k].orEmpty())
+            }
+        }
+        return sb.toString()
+    }
+
     private fun evictOldSessions() {
         while (sessions.size >= MAX_SESSIONS) {
             val oldest = sessions.entries.minByOrNull { it.value.createdAtMs }?.key ?: break
             sessions.remove(oldest)?.let { runCatching { it.reader.close() } }
+            val iter = keyToSessionId.entries.iterator()
+            while (iter.hasNext()) {
+                if (iter.next().value == oldest) iter.remove()
+            }
         }
     }
 
@@ -323,7 +371,7 @@ object KinoIsoEngine {
                 val upper = it.name.uppercase(Locale.ROOT)
                 upper == "00800.MPLS" || upper == "00000.MPLS" || upper == "00001.MPLS"
             }.thenByDescending { it.size })
-            .take(32)
+            .take(64)
         var bestClips: List<String>? = null
         var bestBytes = -1L
         var bestTicks = -1L
@@ -774,6 +822,8 @@ object KinoIsoEngine {
     }
 
     private interface IsoReader : Closeable {
+        fun enableStreamingMode() {}
+
         @Throws(IOException::class)
         fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int
 
@@ -802,18 +852,59 @@ object KinoIsoEngine {
         override fun close() = raf.close()
     }
 
+    private class PendingBlock {
+        private val lock = Object()
+        @Volatile private var done = false
+        private var data: ByteArray? = null
+        private var error: IOException? = null
+
+        fun complete(bytes: ByteArray?, err: IOException?) {
+            synchronized(lock) {
+                data = bytes
+                error = err
+                done = true
+                lock.notifyAll()
+            }
+        }
+
+        @Throws(IOException::class)
+        fun await(timeoutMs: Long): ByteArray? {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            synchronized(lock) {
+                while (!done) {
+                    val rem = deadline - System.currentTimeMillis()
+                    if (rem <= 0L) return null
+                    try {
+                        lock.wait(rem)
+                    } catch (ie: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw IOException("ISO block read interrupted", ie)
+                    }
+                }
+                error?.let { throw it }
+                return data
+            }
+        }
+    }
+
     private class HttpRangeIsoReader(
         private val url: String,
         headers: Map<String, String>?
     ) : IsoReader {
         private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
         private val blockSize = 2 * 1024 * 1024
-        private val maxBlocks = 8 // 16 MiB sliding read-ahead window (8x fewer HTTP Range calls)
+        private val maxBlocks = 8 // 16 MiB sliding read-ahead window
         private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private val inflight = ConcurrentHashMap.newKeySet<Long>()
+        private val inflight = ConcurrentHashMap<Long, PendingBlock>()
+        @Volatile private var streamingMode = false
+        @Volatile private var lastSeqBlockIdx = -2L
         private val cache = object : LinkedHashMap<Long, ByteArray>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean =
                 size > maxBlocks
+        }
+
+        override fun enableStreamingMode() {
+            streamingMode = true
         }
 
         override fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int {
@@ -822,13 +913,42 @@ object KinoIsoEngine {
                 val inBlock = (offset % blockSize).toInt()
                 var block = synchronized(cache) { cache[idx] }
                 if (block == null) {
-                    block = fetchRange(idx * blockSize.toLong(), blockSize)
-                    if (block.isEmpty()) return -1
-                    synchronized(cache) { cache[idx] = block }
+                    val pending = inflight[idx]
+                    if (pending != null) {
+                        block = pending.await(22_000L)
+                    }
                 }
-                prefetchAhead(idx + 1L)
-                prefetchAhead(idx + 2L)
-                prefetchAhead(idx + 3L)
+                if (block == null) {
+                    val ours = PendingBlock()
+                    val existing = inflight.putIfAbsent(idx, ours)
+                    if (existing != null) {
+                        block = existing.await(22_000L)
+                    } else {
+                        try {
+                            val fetched = fetchRange(idx * blockSize.toLong(), blockSize)
+                            if (fetched.isNotEmpty()) {
+                                synchronized(cache) { cache[idx] = fetched }
+                            }
+                            ours.complete(fetched, null)
+                            block = fetched
+                        } catch (ioe: IOException) {
+                            ours.complete(null, ioe)
+                            throw ioe
+                        } catch (t: Throwable) {
+                            val ioe = IOException("ISO range read failed: ${t.message}", t)
+                            ours.complete(null, ioe)
+                            throw ioe
+                        } finally {
+                            inflight.remove(idx, ours)
+                        }
+                    }
+                }
+                if (block == null || block.isEmpty()) return -1
+                if (streamingMode && (idx == lastSeqBlockIdx || idx == lastSeqBlockIdx + 1L)) {
+                    prefetchAhead(idx + 1L)
+                    prefetchAhead(idx + 2L)
+                }
+                lastSeqBlockIdx = idx
                 if (inBlock >= block.size) return -1
                 val copy = min(len, block.size - inBlock)
                 System.arraycopy(block, inBlock, dst, dstOff, copy)
@@ -844,16 +964,22 @@ object KinoIsoEngine {
         private fun prefetchAhead(blockIdx: Long) {
             if (blockIdx < 0L) return
             val alreadyCached = synchronized(cache) { cache.containsKey(blockIdx) }
-            if (alreadyCached || !inflight.add(blockIdx)) return
+            if (alreadyCached) return
+            val pending = PendingBlock()
+            if (inflight.putIfAbsent(blockIdx, pending) != null) return
             prefetchScope.launch {
                 try {
                     val data = fetchRange(blockIdx * blockSize.toLong(), blockSize)
                     if (data.isNotEmpty()) {
                         synchronized(cache) { cache[blockIdx] = data }
                     }
+                    pending.complete(data, null)
+                } catch (ioe: IOException) {
+                    pending.complete(null, ioe)
                 } catch (_: Throwable) {
+                    pending.complete(null, null)
                 } finally {
-                    inflight.remove(blockIdx)
+                    inflight.remove(blockIdx, pending)
                 }
             }
         }

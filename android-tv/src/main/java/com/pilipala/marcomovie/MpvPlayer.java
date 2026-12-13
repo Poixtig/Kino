@@ -1306,7 +1306,47 @@ public final class MpvPlayer extends MoviePlayer {
                         mpv.setPropertyString("referrer", referer);
                     }
                     mpv.setPropertyBoolean("pause", Boolean.TRUE);
-                    String targetPath = resolveMpvTarget(mediaUri);
+                    final Uri sourceUri = mediaUri;
+                    final Map<String, String> sourceHeaders = new LinkedHashMap<>(headers);
+                    final boolean isLive = options.optBoolean("live", false);
+                    final String epName = options.optString("episodeName", "");
+                    final String fileName = options.optString("fileName", "");
+                    final String declared = options.optString("mimeType", "");
+                    if (!isLive
+                            && BlurayIsoProxy.isIsoSource(sourceUri, epName, fileName, declared)) {
+                        final long isoTicket = requestedSeekSerial;
+                        com.poixtig.kino.core.KinoExecutors.executeIo(
+                                () -> {
+                                    String mountedUrl = null;
+                                    try {
+                                        mountedUrl = BlurayIsoProxy.mount(sourceUri, sourceHeaders);
+                                    } catch (Throwable err) {
+                                        AppLog.w(
+                                                "MpvPlayer",
+                                                "ISO mount failed, falling back: "
+                                                        + err.getMessage(),
+                                                null);
+                                    }
+                                    final String finalPath =
+                                            mountedUrl != null && !mountedUrl.isEmpty()
+                                                    ? mountedUrl
+                                                    : resolveMpvTarget(sourceUri);
+                                    onMain(
+                                            () -> {
+                                                if (released || requestedSeekSerial != isoTicket) {
+                                                    return null;
+                                                }
+                                                mpv.setPropertyString("http-header-fields", "");
+                                                mpv.command(
+                                                        new String[] {
+                                                            "loadfile", finalPath, "replace"
+                                                        });
+                                                return null;
+                                            });
+                                });
+                        return null;
+                    }
+                    String targetPath = resolveMpvTarget(sourceUri);
                     mpv.command(new String[] {"loadfile", targetPath, "replace"});
                     return null;
                 });

@@ -102,9 +102,12 @@ final class CrashReportDialog {
             new AppDialog.Builder(a)
                     .setTitle("崩溃日志与问题反馈")
                     .setMessage(
-                            "本机暂未记录到未处理的应用闪退。\n\n如遇到画面异常、播放卡顿或解析问题，可点击下方按钮导出当前脱敏运行日志并自动提交至 GitHub Issue（失败时自动切换手机扫码提交）。")
+                            "本机暂未记录到未处理的应用闪退。\n\n如遇到画面异常、播放卡顿或解析问题，可直接手机扫码导出脱敏运行诊断日志，或一键提交至 GitHub Issue。")
                     .setPositiveButton(
-                            "提交当前运行诊断",
+                            "扫码导出诊断",
+                            (d, w) -> showRuntimeLogQrDialog(a))
+                    .setNeutralButton(
+                            "提交 GitHub",
                             (d, w) -> {
                                 List<CrashReportStore.CrashReport> single = new ArrayList<>();
                                 single.add(CrashReportStore.buildManualDiagnostic(a));
@@ -270,7 +273,20 @@ final class CrashReportDialog {
                         .setTitle(manual ? "崩溃日志与问题反馈" : "上次异常退出 · 提交崩溃日志")
                         .setView(panel)
                         .setPositiveButton(
-                                "提交所选日志",
+                                "扫码导出所选",
+                                (d, w) -> {
+                                    List<CrashReportStore.CrashReport> chosen = new ArrayList<>();
+                                    for (int i = 0; i < reports.size(); i++) {
+                                        if (selected[i]) chosen.add(reports.get(i));
+                                    }
+                                    if (chosen.isEmpty()) {
+                                        a.toast("请至少勾选一条日志");
+                                        return;
+                                    }
+                                    showQrFallbackDialog(a, chosen, "");
+                                })
+                        .setNeutralButton(
+                                "提交 GitHub",
                                 (d, w) -> {
                                     List<CrashReportStore.CrashReport> chosen = new ArrayList<>();
                                     for (int i = 0; i < reports.size(); i++) {
@@ -282,13 +298,12 @@ final class CrashReportDialog {
                                     }
                                     startHybridSubmit(a, chosen, true);
                                 })
-                        .setNeutralButton(
+                        .setNegativeButton(
                                 "清空记录",
                                 (d, w) -> {
                                     CrashReportStore.clearAll(a.getFilesDir());
                                     a.toast("已清空本地崩溃日志");
                                 })
-                        .setNegativeButton("暂不提交", null)
                         .create();
         dialog.show();
         if (dialog.getButton(-1) != null) {
@@ -334,6 +349,105 @@ final class CrashReportDialog {
                 });
     }
 
+    static void showRuntimeLogQrDialog(final MainActivity a) {
+        if (a == null || a.isFinishing()) return;
+        closeActiveShareSession();
+        String rawDump = AppLog.dump();
+        String sanitizedLogs = CrashReportStore.sanitize(rawDump);
+        if (sanitizedLogs.isEmpty()) {
+            sanitizedLogs = "当前运行正常，暂无异常或告警记录。";
+        }
+        String version = UpdateManager.installedVersion(a);
+        String body =
+                "# Kino 运行日志（已脱敏）\n"
+                        + "- Version: "
+                        + version
+                        + "\n"
+                        + "- Android: "
+                        + android.os.Build.VERSION.RELEASE
+                        + " (API "
+                        + android.os.Build.VERSION.SDK_INT
+                        + ")\n\n"
+                        + sanitizedLogs;
+        CrashReportShareServer server = null;
+        String qrTargetUrl = "";
+        boolean lanMode = false;
+        try {
+            String ip = PhoneConfigDialog.lanAddress();
+            if (ip != null && !ip.isEmpty() && !"127.0.0.1".equals(ip)) {
+                server =
+                        new CrashReportShareServer(
+                                "Kino 运行日志（已脱敏）",
+                                "版本 " + version + " · 完整运行日志",
+                                body,
+                                "Kino-runtime-log.txt",
+                                "");
+                qrTargetUrl = server.address(ip);
+                lanMode = true;
+                activeShareServer = server;
+            }
+        } catch (Exception ignored) {
+            if (server != null) server.close();
+        }
+        if (!lanMode) {
+            a.toast("未检测到局域网 IP，请确认电视已连接 Wi-Fi 或网线");
+            return;
+        }
+        LinearLayout panel = a.vertical();
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView note =
+                a.text(
+                        "请用手机连接同一局域网并扫码，打开后可一键复制或下载完整脱敏运行日志（.txt）：",
+                        13f,
+                        0xbce2e8f0);
+        note.setLineSpacing(a.dp(2.5f), 1f);
+        panel.addView(note, new LinearLayout.LayoutParams(-1, -2));
+        a.gap(panel, 10);
+
+        int qrSize = Math.min(a.dp(172), Math.max(a.dp(132), Math.round(a.windowHeight() * 0.28f)));
+        Bitmap qrBmp = renderQrBitmap(qrTargetUrl, qrSize);
+        if (qrBmp != null) {
+            ImageView qr = new ImageView(a);
+            qr.setTag("runtime-log-qr");
+            qr.setContentDescription("运行日志扫码导出二维码");
+            qr.setImageBitmap(qrBmp);
+            panel.addView(qr, new LinearLayout.LayoutParams(qrSize, qrSize));
+        }
+
+        TextView urlTv = a.text(qrTargetUrl, 11.5f, MainActivity.WHITE);
+        urlTv.setGravity(Gravity.CENTER);
+        urlTv.setSingleLine(true);
+        urlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        urlTv.setPadding(0, a.dp(8), 0, 0);
+        panel.addView(urlTv, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView expireTv =
+                a.text("局域网扫码页有效 5 分钟 · 关闭弹窗立即停止服务", 11.5f, MainActivity.MUTED);
+        expireTv.setGravity(Gravity.CENTER);
+        expireTv.setPadding(0, a.dp(4), 0, 0);
+        panel.addView(expireTv, new LinearLayout.LayoutParams(-1, -2));
+
+        final Runnable expiry = CrashReportDialog::closeActiveShareSession;
+        final AppDialog dlg =
+                new AppDialog.Builder(a)
+                        .setTitle("扫码导出运行日志")
+                        .setView(panel)
+                        .setPositiveButton("完成", null)
+                        .create();
+        activeShareDialog = dlg;
+        dlg.setOnDismissListener(
+                d -> {
+                    a.ui.removeCallbacks(expiry);
+                    if (activeShareDialog == dlg) activeShareDialog = null;
+                    CrashReportShareServer s = activeShareServer;
+                    activeShareServer = null;
+                    if (s != null) s.close();
+                });
+        dlg.show();
+        if (dlg.getButton(-1) != null) dlg.getButton(-1).requestFocus();
+        a.ui.postDelayed(expiry, TimeUnit.MINUTES.toMillis(5));
+    }
+
     private static void showQrFallbackDialog(
             final MainActivity a,
             final List<CrashReportStore.CrashReport> chosen,
@@ -344,16 +458,14 @@ final class CrashReportDialog {
         CrashReportShareServer server = null;
         try {
             String ip = PhoneConfigDialog.lanAddress();
-            server = new CrashReportShareServer(chosen);
-            activeShareCompanionToken =
-                    KinoCompanionServer.registerActiveRoute("crash", "崩溃日志分享", server.port());
-            String companionUrl =
-                    KinoCompanionServer.isRunning()
-                            ? KinoCompanionServer.currentRouteUrl("crash")
-                            : "";
-            qrTargetUrl = !companionUrl.isEmpty() ? companionUrl : server.address(ip);
-            lanMode = true;
-            activeShareServer = server;
+            if (ip != null && !ip.isEmpty() && !"127.0.0.1".equals(ip)) {
+                server = new CrashReportShareServer(chosen);
+                qrTargetUrl = server.address(ip);
+                lanMode = true;
+                activeShareServer = server;
+            } else {
+                qrTargetUrl = CrashReportStore.buildGithubNewIssueUrl(chosen);
+            }
         } catch (Exception ignored) {
             if (server != null) server.close();
             qrTargetUrl = CrashReportStore.buildGithubNewIssueUrl(chosen);
@@ -361,17 +473,14 @@ final class CrashReportDialog {
 
         LinearLayout panel = a.vertical();
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        String reason =
-                failureReason == null || failureReason.isEmpty() ? "网络或服务不可达" : failureReason;
+        boolean isFallback = failureReason != null && !failureReason.isEmpty();
         TextView note =
                 a.text(
                         lanMode
-                                ? ("自动提交 GitHub 失败（"
-                                        + reason
-                                        + "）。\n请用手机连接同一局域网并扫码，打开后可一键跳转 GitHub 提交 Issue、复制或下载完整脱敏日志：")
-                                : ("自动提交 GitHub 失败（"
-                                        + reason
-                                        + "）。\n未检测到局域网地址，请直接用手机扫码打开预填好的 GitHub Issue 提交页："),
+                                ? ((isFallback ? ("自动提交 GitHub 失败（" + failureReason + "）。\n") : "")
+                                        + "请用手机连接同一局域网并扫码，打开后可一键复制、下载 .txt 完整脱敏日志或前往 GitHub 提交 Issue：")
+                                : ((isFallback ? ("自动提交 GitHub 失败（" + failureReason + "）。\n") : "")
+                                        + "未检测到局域网地址，请直接用手机扫码打开预填好的 GitHub Issue 提交页："),
                         13f,
                         0xbce2e8f0);
         note.setLineSpacing(a.dp(2.5f), 1f);

@@ -358,6 +358,8 @@ object KinoCompanionServer {
                     writeJson(output, 200, buildStateJson())
                 req.method == "GET" && req.path == "/api/crash" ->
                     writeJson(output, 200, buildCrashJson())
+                req.method == "GET" && req.path == "/api/logs" ->
+                    writeJson(output, 200, JSONObject().put("ok", true).put("logs", CrashReportStore.sanitize(AppLog.dump())))
                 req.method == "POST" && req.path == "/api/search" ->
                     writeJson(output, 200, handleSearchPost(req.body))
                 req.method == "POST" && req.path == "/api/text" ->
@@ -465,9 +467,13 @@ object KinoCompanionServer {
     private fun buildCrashJson(): JSONObject {
         val a = activityRef?.get() ?: return JSONObject().put("ok", false).put("report", "")
         val report = try {
-            val reports = CrashReportStore.loadUnsubmittedReports(a.filesDir)
+            var reports = CrashReportStore.loadUnsubmittedReports(a.filesDir)
             if (reports == null || reports.isEmpty()) {
-                "当前无待排查崩溃记录。"
+                reports = CrashReportStore.loadReports(a.filesDir)
+            }
+            if (reports == null || reports.isEmpty()) {
+                val logs = CrashReportStore.sanitize(AppLog.dump())
+                if (logs.isEmpty()) "当前无崩溃记录与异常运行日志。" else "【运行日志（已脱敏）】\n$logs"
             } else {
                 CrashReportStore.formatIssueMarkdown(reports)
             }

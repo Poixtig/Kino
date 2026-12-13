@@ -1018,7 +1018,7 @@ final class PlaybackController {
                                     boolean is64BitProc =
                                             android.os.Build.VERSION.SDK_INT >= 23
                                                     && android.os.Process.is64Bit();
-                                    boolean isIsoMedia =
+                                    boolean isoFound =
                                             !ep.media.optBoolean("live")
                                                     && (ep.media.optBoolean("_detectedIso")
                                                             || BlurayIsoProxy.isIsoSource(
@@ -1030,7 +1030,7 @@ final class PlaybackController {
                                             ep.media.optBoolean("_exoToMpvFallback");
                                     // On 32-bit TVs, probe extensionless netdisk links before handing them to
                                     // libmpv so raw 70+ GiB Blu-ray ISOs never trigger a 440 MB RSS SIGABRT.
-                                    if (!isIsoMedia
+                                    if (!isoFound
                                             && !is64BitProc
                                             && !ep.media.optBoolean("live")
                                             && (engPref == 3 || exoToMpvFallback)
@@ -1051,7 +1051,7 @@ final class PlaybackController {
                                                 && com.poixtig.kino.media.KinoIsoEngine
                                                         .probeIsIsoMagic(
                                                                 Uri.parse(ep.url), mediaHeaders)) {
-                                            isIsoMedia = true;
+                                            isoFound = true;
                                             try {
                                                 ep.media.put("_detectedIso", true);
                                             } catch (Exception ignored) {
@@ -1061,6 +1061,7 @@ final class PlaybackController {
                                                     "Pre-engine magic probe detected ISO; routing to 32-bit safe Media3");
                                         }
                                     }
+                                    final boolean isIsoMedia = isoFound;
                                     boolean isoPreferMpv = isIsoMedia && is64BitProc && engPref != 1;
                                     // Hard 32-bit guard: never send Blu-ray/DVD ISOs to libmpv on armeabi-v7a
                                     // (libmpv demuxing 70+ GiB ISO hits ~442 MB RSS SIGABRT in PLAYER_OPENING).

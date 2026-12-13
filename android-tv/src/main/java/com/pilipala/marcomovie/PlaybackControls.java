@@ -511,7 +511,8 @@ public final class PlaybackControls {
         if (a == null || video == null || a.isLive() || a.isCast()) return;
         if (!TvCommunitySkipClient.isEnabled(a)) return;
         if (getVideoIntro(a, site, video) > 0 && getVideoOutro(a, site, video) > 0) return;
-        final int epNumber = a.activeEpisode >= 0 ? (a.activeEpisode + 1) : 1;
+        final int epIdx = episodeIndex();
+        final int epNumber = epIdx >= 0 ? (epIdx + 1) : 1;
         final int seq = ++communitySkipSerial;
         final MoviePlayer owner = a.player;
         final String title = video.title == null ? "" : video.title;

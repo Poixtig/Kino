@@ -88,7 +88,7 @@ final class TvCommunitySkipClient {
         try {
             // Resolve TMDB ID first (fast cache hit if detail page already resolved it)
             String tmdbId = "";
-            if (TvTmdbArtworkClient.hasApiKey(ctx)) {
+            if (TvTmdbArtworkClient.hasValidApiKey(ctx)) {
                 TvTmdbArtworkClient.ArtworkResult art =
                         TvTmdbArtworkClient.resolveArtwork(ctx, cleanTitle, year, true, null);
                 if (art != null && !art.tmdbId.isEmpty()) {

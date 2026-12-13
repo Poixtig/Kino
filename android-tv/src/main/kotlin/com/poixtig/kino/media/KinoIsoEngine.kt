@@ -108,22 +108,48 @@ object KinoIsoEngine {
         }
     }
 
-    @JvmStatic
-    fun describeSession(mountedUrl: String?): String {
-        if (mountedUrl.isNullOrEmpty()) return "unknown"
+    class IsoStreamMeta(
+        @JvmField val pid: Int,
+        @JvmField val languageCode: String,
+        @JvmField val codecName: String,
+        @JvmField val channelLayout: String,
+        @JvmField val role: String,
+    )
+
+    private fun extractSession(mountedUrl: String?): IsoSession? {
+        if (mountedUrl.isNullOrEmpty()) return null
         val idx = mountedUrl.indexOf("/iso/")
-        if (idx < 0) return "unknown"
+        if (idx < 0) return null
         val rest = mountedUrl.substring(idx + 5)
         val slash = rest.indexOf('/')
         val id = if (slash > 0) rest.substring(0, slash) else rest
-        val s = sessions[id] ?: return "unknown"
+        return sessions[id]
+    }
+
+    @JvmStatic
+    fun getAudioMetadata(mountedUrl: String?): List<IsoStreamMeta> =
+        extractSession(mountedUrl)?.plan?.audioStreams ?: emptyList()
+
+    @JvmStatic
+    fun getSubtitleMetadata(mountedUrl: String?): List<IsoStreamMeta> =
+        extractSession(mountedUrl)?.plan?.pgsStreams ?: emptyList()
+
+    @JvmStatic
+    fun describeSession(mountedUrl: String?): String {
+        val s = extractSession(mountedUrl) ?: return "unknown"
         val gb = s.plan.totalLength.toDouble() / (1024.0 * 1024.0 * 1024.0)
+        val mplsPart = if (s.plan.mplsName.isNotEmpty()) "${s.plan.mplsName}, " else ""
+        val durPart = if (s.plan.durationMinutes > 0) "${s.plan.durationMinutes}m, " else ""
         return String.format(
             Locale.US,
-            "%s (%d segs, %.2f GiB)",
+            "%s (%s%s%d segs, %.2f GiB, audio=%d, pgs=%d)",
             s.plan.kind,
+            mplsPart,
+            durPart,
             s.plan.segments.size,
-            gb
+            gb,
+            s.plan.audioStreams.size,
+            s.plan.pgsStreams.size
         )
     }
 
@@ -373,6 +399,9 @@ object KinoIsoEngine {
             }.thenByDescending { it.size })
             .take(64)
         var bestClips: List<String>? = null
+        var bestMplsName = ""
+        var bestAudioStreams: List<IsoStreamMeta> = emptyList()
+        var bestPgsStreams: List<IsoStreamMeta> = emptyList()
         var bestBytes = -1L
         var bestTicks = -1L
         val minFeatureTicks = 300L * 45_000L // 5 minutes at 45 kHz
@@ -394,8 +423,12 @@ object KinoIsoEngine {
                 bestBytes = totalBytes
                 bestTicks = info.durationTicks
                 bestClips = info.clips
+                bestMplsName = p.name.uppercase(Locale.ROOT)
+                bestAudioStreams = info.audioStreams
+                bestPgsStreams = info.pgsStreams
             }
         }
+        val durationMinutes = if (bestTicks > 0L) (bestTicks / (45_000L * 60L)).toInt() else 0
 
         val chosen = mutableListOf<FsEntry>()
         if (bestClips != null) {
@@ -408,7 +441,12 @@ object KinoIsoEngine {
                 ?.let { chosen.add(it) }
         }
         if (chosen.isEmpty()) return null
-        val rawPlan = buildPlan("BDMV", "main.m2ts", "video/mp2t", chosen)
+        val rawPlan = buildPlan("BDMV", "main.m2ts", "video/mp2t", chosen).copy(
+            mplsName = bestMplsName,
+            durationMinutes = durationMinutes,
+            audioStreams = bestAudioStreams,
+            pgsStreams = bestPgsStreams,
+        )
         if (rawPlan.segments.isEmpty() || rawPlan.totalLength <= 0L) return null
         val isBdav = probeBdav192(reader, rawPlan.segments)
         if (!isBdav) return rawPlan
@@ -434,7 +472,11 @@ object KinoIsoEngine {
             segments = alignedSegments,
             totalLength = packetCount * 188L,
             bdav192 = true,
-            rawTotalLength = packetCount * 192L
+            rawTotalLength = packetCount * 192L,
+            mplsName = bestMplsName,
+            durationMinutes = durationMinutes,
+            audioStreams = bestAudioStreams,
+            pgsStreams = bestPgsStreams,
         )
     }
 
@@ -510,19 +552,118 @@ object KinoIsoEngine {
         var off = playListStart + 10
         val clips = mutableListOf<String>()
         var ticks = 0L
+        var audioStreams: List<IsoStreamMeta> = emptyList()
+        var pgsStreams: List<IsoStreamMeta> = emptyList()
         for (i in 0 until numItems) {
             if (off + 2 > data.size) break
             val itemLen = u16be(data, off)
             off += 2
             if (itemLen < 22 || off + itemLen > data.size) break
             val clipName = String(data, off, 5, StandardCharsets.US_ASCII).uppercase(Locale.ROOT)
-            val inTime = u32beUnsigned(data, off + 14)
-            val outTime = u32beUnsigned(data, off + 18)
+            val inTime = u32beUnsigned(data, off + 12)
+            val outTime = u32beUnsigned(data, off + 16)
             if (outTime > inTime) ticks += (outTime - inTime)
             clips.add(clipName)
+            if (i == 0) {
+                runCatching {
+                    val parsed = parsePlayItemStn(data, off, off + itemLen)
+                    audioStreams = parsed.first
+                    pgsStreams = parsed.second
+                }
+            }
             off += itemLen
         }
-        return MplsInfo(clips, ticks)
+        return MplsInfo(clips, ticks, audioStreams, pgsStreams)
+    }
+
+    private fun parsePlayItemStn(
+        data: ByteArray,
+        itemStart: Int,
+        itemEnd: Int
+    ): Pair<List<IsoStreamMeta>, List<IsoStreamMeta>> {
+        if (itemStart + 34 > itemEnd) return Pair(emptyList(), emptyList())
+        val isMultiAngle = ((data[itemStart + 10].toInt() and 0x10) != 0)
+        var pos = itemStart + 32
+        if (isMultiAngle) {
+            if (pos + 2 > itemEnd) return Pair(emptyList(), emptyList())
+            val numAngles = data[pos].toInt() and 0xFF
+            pos += 2
+            if (numAngles > 1) {
+                pos += (numAngles - 1) * 10
+            }
+        }
+        if (pos + 16 > itemEnd) return Pair(emptyList(), emptyList())
+        val stnLen = u16be(data, pos)
+        val stnEnd = min(itemEnd, pos + 2 + stnLen)
+        val numVideo = data[pos + 4].toInt() and 0xFF
+        val numAudio = data[pos + 5].toInt() and 0xFF
+        val numPg = data[pos + 6].toInt() and 0xFF
+        var cur = pos + 16
+
+        fun skipStream(): Pair<Int, Pair<Int, ByteArray>>? {
+            if (cur >= stnEnd) return null
+            val entryLen = data[cur].toInt() and 0xFF
+            cur += 1
+            if (cur + entryLen > stnEnd) return null
+            val pid = if (entryLen >= 3) u16be(data, cur + 1) else 0
+            cur += entryLen
+            if (cur >= stnEnd) return null
+            val attrLen = data[cur].toInt() and 0xFF
+            cur += 1
+            if (cur + attrLen > stnEnd) return null
+            val coding = if (attrLen >= 1) (data[cur].toInt() and 0xFF) else 0
+            val attrBytes = data.copyOfRange(cur, cur + attrLen)
+            cur += attrLen
+            return Pair(pid, Pair(coding, attrBytes))
+        }
+
+        repeat(numVideo) { skipStream() }
+        val audios = mutableListOf<IsoStreamMeta>()
+        repeat(numAudio) {
+            val st = skipStream() ?: return@repeat
+            val pid = st.first
+            val coding = st.second.first
+            val attr = st.second.second
+            val fmt = if (attr.size >= 2) ((attr[1].toInt() ushr 4) and 0x0F) else 0
+            val lang = if (attr.size >= 5) {
+                String(attr, 2, 3, StandardCharsets.US_ASCII).trim().lowercase(Locale.ROOT)
+            } else ""
+            val codecName = when (coding) {
+                0x80 -> "LPCM 无损"
+                0x81 -> "Dolby Digital (AC-3)"
+                0x82 -> "DTS"
+                0x83 -> "Dolby TrueHD"
+                0x84 -> "Dolby Digital Plus (E-AC-3)"
+                0x85 -> "DTS-HD HR"
+                0x86 -> "DTS-HD MA"
+                0xA1 -> "Dolby Digital Plus"
+                0xA2 -> "DTS Express"
+                else -> ""
+            }
+            val channels = when (fmt) {
+                1 -> "1.0"
+                3 -> "2.0"
+                6 -> "5.1"
+                12 -> "7.1"
+                else -> ""
+            }
+            val role = when (coding) {
+                0xA1, 0xA2 -> "评论/副轨"
+                else -> ""
+            }
+            audios.add(IsoStreamMeta(pid, lang, codecName, channels, role))
+        }
+        val pgs = mutableListOf<IsoStreamMeta>()
+        repeat(numPg) {
+            val st = skipStream() ?: return@repeat
+            val pid = st.first
+            val attr = st.second.second
+            val lang = if (attr.size >= 4) {
+                String(attr, 1, 3, StandardCharsets.US_ASCII).trim().lowercase(Locale.ROOT)
+            } else ""
+            pgs.add(IsoStreamMeta(pid, lang, "PGS 图形字幕", "", ""))
+        }
+        return Pair(audios, pgs)
     }
 
     private fun tryMountUdf(reader: IsoReader): IsoFs? {
@@ -1005,30 +1146,43 @@ object KinoIsoEngine {
                 reqBuilder.header("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
             }
             reqBuilder.header("Range", "bytes=$start-${start + count - 1}")
-            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                val code = resp.code
-                if (code != 206 && code != 200) {
-                    throw IOException("ISO HTTP Range failed: HTTP $code")
-                }
-                if (code == 200 && start > 0L) {
-                    throw IOException("ISO server ignored Range header (HTTP 200 at offset $start)")
-                }
-                val body = resp.body ?: return ByteArray(0)
-                return try {
-                    body.byteStream().use { input ->
-                        val out = ByteArray(count)
-                        var pos = 0
-                        while (pos < count) {
-                            val n = input.read(out, pos, count - pos)
-                            if (n < 0) break
-                            pos += n
+            val request = reqBuilder.build()
+            var lastErr: IOException? = null
+            for (attempt in 0..1) {
+                try {
+                    httpClient.newCall(request).execute().use { resp ->
+                        val code = resp.code
+                        if (code == 416) return ByteArray(0)
+                        if (code != 206 && code != 200) {
+                            throw IOException("ISO HTTP Range failed: HTTP $code at offset $start")
                         }
-                        if (pos == count) out else out.copyOf(pos)
+                        if (code == 200 && start > 0L) {
+                            throw IOException("ISO server ignored Range header (HTTP 200 at offset $start)")
+                        }
+                        val body = resp.body ?: return ByteArray(0)
+                        return try {
+                            body.byteStream().use { input ->
+                                val out = ByteArray(count)
+                                var pos = 0
+                                while (pos < count) {
+                                    val n = input.read(out, pos, count - pos)
+                                    if (n < 0) break
+                                    pos += n
+                                }
+                                if (pos == count) out else out.copyOf(pos)
+                            }
+                        } catch (_: EOFException) {
+                            ByteArray(0)
+                        }
                     }
-                } catch (_: EOFException) {
-                    ByteArray(0)
+                } catch (e: IOException) {
+                    lastErr = e
+                    if (attempt == 0) {
+                        try { Thread.sleep(250L) } catch (_: InterruptedException) { break }
+                    }
                 }
             }
+            throw lastErr ?: IOException("ISO HTTP Range failed at offset $start")
         }
 
         override fun close() {
@@ -1069,10 +1223,19 @@ object KinoIsoEngine {
         val segments: List<Segment>,
         val totalLength: Long,
         val bdav192: Boolean = false,
-        val rawTotalLength: Long = totalLength
+        val rawTotalLength: Long = totalLength,
+        val mplsName: String = "",
+        val durationMinutes: Int = 0,
+        val audioStreams: List<IsoStreamMeta> = emptyList(),
+        val pgsStreams: List<IsoStreamMeta> = emptyList()
     )
 
-    private data class MplsInfo(val clips: List<String>, val durationTicks: Long)
+    private data class MplsInfo(
+        val clips: List<String>,
+        val durationTicks: Long,
+        val audioStreams: List<IsoStreamMeta> = emptyList(),
+        val pgsStreams: List<IsoStreamMeta> = emptyList()
+    )
 
     private class IsoSession(
         val id: String,

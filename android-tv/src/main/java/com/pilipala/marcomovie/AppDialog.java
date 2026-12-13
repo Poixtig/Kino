@@ -470,8 +470,15 @@ final class AppDialog extends TvRemoteDialog {
                     && spec.labels == null
                     && (spec.view == null || spec.readingContent)) {
                 scroller.readingMode = true;
-                if (spec.readingContent && !orderedActions.isEmpty()) {
-                    scroller.readingFooter = orderedActions.get(0);
+                if (!orderedActions.isEmpty()) {
+                    Button footerTarget =
+                            actions.containsKey(DialogInterface.BUTTON_POSITIVE)
+                                    ? actions.get(DialogInterface.BUTTON_POSITIVE)
+                                    : orderedActions.get(0);
+                    scroller.readingFooter = footerTarget;
+                    if (messageView != null && footerTarget != null) {
+                        messageView.setNextFocusDownId(footerTarget.getId());
+                    }
                 }
             }
             scroller.setVerticalScrollBarEnabled(false);

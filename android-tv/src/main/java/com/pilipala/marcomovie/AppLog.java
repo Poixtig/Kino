@@ -1,17 +1,29 @@
 package com.pilipala.marcomovie;
 
 import java.lang.reflect.Method;
+import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Bounded in-memory diagnostic ring buffer that works both on Android (forwarding to logcat) and in
  * offline JVM tests without requiring the Android framework jar at runtime.
  */
 final class AppLog {
-    static final int CAPACITY = 200;
+    static final int CAPACITY = 500;
     private static final ArrayDeque<String> ENTRIES = new ArrayDeque<>(CAPACITY);
+    private static final SimpleDateFormat TIME_FMT =
+            new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);
+    private static final SimpleDateFormat FULL_TIME_FMT =
+            new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+    private static volatile String appVersion = "";
+
+    static void setAppVersion(String version) {
+        if (version != null && !version.isEmpty()) appVersion = version;
+    }
     private static final Method ANDROID_INFO;
     private static final Method ANDROID_WARN;
 
@@ -58,8 +70,12 @@ final class AppLog {
     }
 
     private static void record(String level, String tag, String message, Throwable error) {
-        StringBuilder line = new StringBuilder(96);
-        line.append(System.currentTimeMillis())
+        String ts;
+        synchronized (TIME_FMT) {
+            ts = TIME_FMT.format(new Date());
+        }
+        StringBuilder line = new StringBuilder(112);
+        line.append(ts)
                 .append(' ')
                 .append(level)
                 .append('/')
@@ -86,7 +102,26 @@ final class AppLog {
 
     static String dump() {
         List<String> snapshot = entries();
-        StringBuilder out = new StringBuilder(snapshot.size() * 64);
+        String nowStr;
+        synchronized (FULL_TIME_FMT) {
+            nowStr = FULL_TIME_FMT.format(new Date());
+        }
+        StringBuilder out = new StringBuilder(snapshot.size() * 80 + 160);
+        out.append("=== Kino 运行诊断日志 ===\n");
+        if (!appVersion.isEmpty()) {
+            out.append("应用版本: ").append(appVersion).append('\n');
+        }
+        out.append("导出时间: ").append(nowStr)
+                .append(" · 共 ").append(snapshot.size()).append(" 条\n");
+        try {
+            out.append("系统环境: Android ")
+                    .append(android.os.Build.VERSION.RELEASE)
+                    .append(" (API ")
+                    .append(android.os.Build.VERSION.SDK_INT)
+                    .append(")\n");
+        } catch (Throwable ignored) {
+        }
+        out.append("========================\n");
         for (int i = 0; i < snapshot.size(); i++) {
             if (i > 0) out.append('\n');
             out.append(snapshot.get(i));

@@ -85,6 +85,73 @@ object KinoCompanionServer {
 
     private val routePortMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
+    private class ExportPayload(
+        val html: String,
+        val text: String,
+        val filename: String,
+    )
+
+    private val exportPayloads = java.util.concurrent.ConcurrentHashMap<String, ExportPayload>()
+
+    @JvmStatic
+    fun registerExportPage(
+        slot: String,
+        pageHeading: String,
+        subtitle: String,
+        bodyText: String,
+        downloadFilename: String,
+        githubUrl: String?,
+    ): String {
+        val cleanSlot = slot.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_-]"), "")
+            .ifEmpty { "log" }
+        val base = currentUrl()
+        if (base.isEmpty()) return ""
+        val dlHref = "/export/$cleanSlot/download"
+        val gh = githubUrl.orEmpty().trim()
+        val html = buildExportHtml(pageHeading, subtitle, bodyText, dlHref, gh)
+        exportPayloads[cleanSlot] = ExportPayload(html, bodyText, downloadFilename)
+        return "$base/export/$cleanSlot"
+    }
+
+    private fun buildExportHtml(
+        heading: String,
+        subtitle: String,
+        bodyText: String,
+        downloadHref: String,
+        githubUrl: String,
+    ): String {
+        val escH = KinoLanServerRuntime.escapeHtml(heading)
+        val escSub = KinoLanServerRuntime.escapeHtml(subtitle)
+        val escBody = KinoLanServerRuntime.escapeHtml(bodyText)
+        val escGh = KinoLanServerRuntime.escapeHtml(githubUrl)
+        val ghBtn = if (githubUrl.isEmpty()) "" else
+            "<a class=\"btn primary\" id=\"ghBtn\" href=\"$escGh\" target=\"_blank\" rel=\"noopener\">一键前往 GitHub 提交 Issue</a>"
+        return "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">" +
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+            "<title>$escH</title><style>" +
+            "body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0c1118;color:#f1f5f9;line-height:1.55}" +
+            ".card{max-width:760px;margin:0 auto;background:#141b26;border:1px solid #263244;border-radius:16px;padding:18px}" +
+            "h1{margin:0 0 6px;font-size:18px}p.sub{margin:0 0 14px;color:#94a3b8;font-size:13px}" +
+            ".btns{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}" +
+            "a.btn,button.btn{flex:1 1 150px;text-align:center;text-decoration:none;border:none;border-radius:10px;padding:12px 14px;font-size:14px;font-weight:600;cursor:pointer}" +
+            ".primary{background:#16a34a;color:#fff}.secondary{background:#2563eb;color:#fff}.ghost{background:#1e293b;color:#e2e8f0;border:1px solid #334155}" +
+            "#status{font-size:13px;color:#4ade80;min-height:20px;margin-bottom:8px}" +
+            "pre{background:#090d14;border:1px solid #1e293b;border-radius:10px;padding:12px;overflow:auto;max-height:60vh;font-size:12px;white-space:pre-wrap;word-break:break-all;color:#cbd5e1}" +
+            "</style></head><body><div class=\"card\"><h1>$escH</h1>" +
+            "<p class=\"sub\">$escSub · 不含片源地址与账号凭证</p>" +
+            "<div class=\"btns\">$ghBtn" +
+            "<button class=\"btn secondary\" id=\"copyBtn\" type=\"button\">一键复制完整日志</button>" +
+            "<a class=\"btn ghost\" href=\"$downloadHref\">下载 .txt 文件</a>" +
+            "</div><div id=\"status\"></div><pre id=\"logText\">$escBody</pre></div><script>" +
+            "function copyLog(msg){var t=document.getElementById('logText').innerText;var st=document.getElementById('status');" +
+            "if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){st.textContent=msg;},function(){fb(t,msg);});}else{fb(t,msg);}}" +
+            "function fb(t,msg){var ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();" +
+            "try{document.execCommand('copy');document.getElementById('status').textContent=msg;}catch(e){document.getElementById('status').textContent='请长按下方日志手动复制';}document.body.removeChild(ta);}" +
+            "document.getElementById('copyBtn').onclick=function(){copyLog('已复制完整脱敏日志，可直接粘贴发送');};" +
+            "var gh=document.getElementById('ghBtn');if(gh){gh.onclick=function(){copyLog('已复制完整日志并打开 GitHub Issue 页面');};}" +
+            "</script></body></html>"
+    }
+
     @JvmStatic
     fun isRunning(): Boolean = running && boundPort > 0
 
@@ -360,6 +427,32 @@ object KinoCompanionServer {
                     writeJson(output, 200, buildCrashJson())
                 req.method == "GET" && req.path == "/api/logs" ->
                     writeJson(output, 200, JSONObject().put("ok", true).put("logs", CrashReportStore.sanitize(AppLog.dump())))
+                req.method == "GET" && req.path.startsWith("/export/") -> {
+                    val rest = req.path.removePrefix("/export/")
+                    if (rest.endsWith("/download")) {
+                        val slot = rest.removeSuffix("/download").trim('/')
+                        val payload = exportPayloads[slot]
+                        if (payload != null) {
+                            KinoLanServerRuntime.writeResponse(
+                                output,
+                                200,
+                                "text/plain; charset=utf-8",
+                                payload.text,
+                                "attachment; filename=\"${payload.filename}\"\r\n",
+                            )
+                        } else {
+                            writeResponse(output, 404, "text/plain; charset=utf-8", "日志已过期，请在电视上重新点击扫码导出".toByteArray(StandardCharsets.UTF_8))
+                        }
+                    } else {
+                        val slot = rest.trim('/')
+                        val payload = exportPayloads[slot]
+                        if (payload != null) {
+                            writeResponse(output, 200, "text/html; charset=utf-8", payload.html.toByteArray(StandardCharsets.UTF_8))
+                        } else {
+                            writeResponse(output, 404, "text/plain; charset=utf-8", "日志已过期，请在电视上重新点击扫码导出".toByteArray(StandardCharsets.UTF_8))
+                        }
+                    }
+                }
                 req.method == "POST" && req.path == "/api/search" ->
                     writeJson(output, 200, handleSearchPost(req.body))
                 req.method == "POST" && req.path == "/api/text" ->

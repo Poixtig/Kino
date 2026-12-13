@@ -1024,7 +1024,10 @@ final class PlaybackController {
                                                             MediaOptions.mime(ep.media));
                                     boolean exoToMpvFallback =
                                             ep.media.optBoolean("_exoToMpvFallback");
-                                    boolean isoPreferMpv = isIsoMedia && engPref != 1;
+                                    boolean is64BitProc =
+                                            android.os.Build.VERSION.SDK_INT >= 23
+                                                    && android.os.Process.is64Bit();
+                                    boolean isoPreferMpv = isIsoMedia && is64BitProc && engPref != 1;
                                     boolean useMpv =
                                             !ep.media.optBoolean("_systemFallback")
                                                     && !useDecoderFallback

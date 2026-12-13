@@ -387,7 +387,11 @@ final class CrashReportStore {
             new java.util.concurrent.atomic.AtomicInteger();
 
     static void notePlayerState(MainActivity activity, ExitPhase phase) {
-        noteExitState(activity, phase, activity.prefs.getInt(Prefs.PLAYER_ENGINE, 0),
+        int activeEngine = activity.prefs.getInt(Prefs.PLAYER_ENGINE, 0);
+        if (activity.player instanceof MpvPlayer) activeEngine = 3;
+        else if (activity.player instanceof SystemPlayer) activeEngine = 1;
+        else if (activity.player != null) activeEngine = 0;
+        noteExitState(activity, phase, activeEngine,
                 activity.prefs.getInt(Prefs.DECODER_MODE, 0));
     }
 

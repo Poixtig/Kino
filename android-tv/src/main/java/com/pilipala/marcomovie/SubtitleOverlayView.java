@@ -53,6 +53,11 @@ final class SubtitleOverlayView extends FrameLayout {
     private static final String PREVIEW_LINE_CN = "那晚的星光穿过银幕，落在了故事开始的地方";
     private static final String PREVIEW_LINE_EN = "The starlight fell where the story began.";
     private static final Pattern RESIDUAL_ASS_TAG = Pattern.compile("\\{\\\\[^}]*\\}");
+    private static final Typeface TF_LIGHT = Typeface.create("sans-serif-light", Typeface.NORMAL);
+    private static final Typeface TF_REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
+    private static final Typeface TF_MEDIUM_BOLD =
+            Typeface.create("sans-serif-medium", Typeface.BOLD);
+    private static final Typeface TF_BLACK_BOLD = Typeface.create("sans-serif-black", Typeface.BOLD);
 
     final androidx.media3.ui.SubtitleView delegate;
     private List<Cue> currentCues = Collections.emptyList();
@@ -70,6 +75,7 @@ final class SubtitleOverlayView extends FrameLayout {
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF tempRect = new RectF();
+    private final RectF pillRect = new RectF();
 
     SubtitleOverlayView(Context context) {
         super(context);
@@ -510,13 +516,13 @@ final class SubtitleOverlayView extends FrameLayout {
         // 2. Render live preview subtitle with continuous Size (25..65) & Weight (0..100)
         Typeface tf;
         if (currentWeight < 25) {
-            tf = Typeface.create("sans-serif-light", Typeface.NORMAL);
+            tf = TF_LIGHT;
         } else if (currentWeight < 48) {
-            tf = Typeface.create("sans-serif", Typeface.NORMAL);
+            tf = TF_REGULAR;
         } else if (currentWeight < 75) {
-            tf = Typeface.create("sans-serif-medium", Typeface.BOLD);
+            tf = TF_MEDIUM_BOLD;
         } else {
-            tf = Typeface.create("sans-serif-black", Typeface.BOLD);
+            tf = TF_BLACK_BOLD;
         }
 
         boolean fakeBold = currentWeight >= 68;
@@ -613,12 +619,12 @@ final class SubtitleOverlayView extends FrameLayout {
                             + "  ·  粗细 "
                             + currentWeight;
             badgePaint.setTextSize(dp(11.5f));
-            badgePaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            badgePaint.setTypeface(TF_MEDIUM_BOLD);
             badgePaint.setTextAlign(Paint.Align.CENTER);
             float bw = badgePaint.measureText(alignText) + dp(20);
             float bh = dp(24);
             float by = Math.max(dp(12), tempRect.top - bh - dp(8));
-            RectF pillRect = new RectF(subCenterX - bw / 2f, by, subCenterX + bw / 2f, by + bh);
+            pillRect.set(subCenterX - bw / 2f, by, subCenterX + bw / 2f, by + bh);
             boxPaint.setStyle(Paint.Style.FILL);
             boxPaint.setColor(0xD8121A17);
             canvas.drawRoundRect(pillRect, dp(12), dp(12), boxPaint);

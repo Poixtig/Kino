@@ -18,6 +18,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
@@ -415,8 +417,17 @@ final class TvV17DetailScreen {
     private final LinearLayout tier3ControlStrip;
     private final LinearLayout tier3Cells;
 
+    private static final ViewOutlineProvider OVAL_OUTLINE =
+            new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View v, Outline outline) {
+                    outline.setOval(0, 0, v.getWidth(), v.getHeight());
+                }
+            };
+
     private final LinearLayout castSection;
-    private final LinearLayout castRow;
+    private final RecyclerView castList;
+    private final CastStripAdapter castAdapter;
 
     private int topBarSafeInsetPx;
     private View artisticTitleView;
@@ -1263,22 +1274,24 @@ final class TvV17DetailScreen {
         castLabel.setTypeface(null, Typeface.BOLD);
         castSection.addView(castLabel, new LinearLayout.LayoutParams(-2, -2));
 
-        HorizontalScrollView castScroll = new HorizontalScrollView(a);
-        castScroll.setTag("detail-cast-strip");
-        castScroll.setHorizontalScrollBarEnabled(false);
-        castScroll.setFocusable(false);
-        castScroll.setFocusableInTouchMode(false);
-        castScroll.setClickable(false);
-        castScroll.setClipChildren(false);
-        castScroll.setClipToPadding(false);
-        castScroll.setPadding(0, a.dp(12), 0, a.dp(6));
-        castRow = a.row();
-        castRow.setFocusable(false);
-        castRow.setFocusableInTouchMode(false);
-        castRow.setClipChildren(false);
-        castRow.setClipToPadding(false);
-        castScroll.addView(castRow, new FrameLayout.LayoutParams(-2, -2));
-        castSection.addView(castScroll, new LinearLayout.LayoutParams(-1, -2));
+        castList = new RecyclerView(a);
+        castList.setTag("detail-cast-strip");
+        castList.setHorizontalScrollBarEnabled(false);
+        castList.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        castList.setFocusable(false);
+        castList.setFocusableInTouchMode(false);
+        castList.setClickable(false);
+        castList.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        castList.setClipChildren(false);
+        castList.setClipToPadding(false);
+        castList.setItemAnimator(null);
+        castList.setItemViewCacheSize(2);
+        castList.setPadding(0, a.dp(12), 0, a.dp(6));
+        castList.setLayoutManager(
+                new LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false));
+        castAdapter = new CastStripAdapter();
+        castList.setAdapter(castAdapter);
+        castSection.addView(castList, new LinearLayout.LayoutParams(-1, a.dp(128)));
 
         // 8. Related Multi-Season Shelf
         seasonHost = a.vertical();
@@ -2537,7 +2550,7 @@ final class TvV17DetailScreen {
         }
         if (this.video != null
                 && (officialDetails == null || officialDetails.cast.isEmpty())
-                && castRow.getChildCount() == 0) {
+                && castAdapter.getItemCount() == 0) {
             populateCast(
                     ImmersivePoster.parseCastNamesFallback(this.video.director, this.video.actor));
         }
@@ -2809,19 +2822,14 @@ final class TvV17DetailScreen {
     }
 
     private void populateCast(List<ImmersivePoster.CastMember> members) {
-        castRow.removeAllViews();
         if (members == null || members.isEmpty()) {
+            castAdapter.submit(null);
             castSection.setVisibility(View.GONE);
             return;
         }
         castSection.setVisibility(View.VISIBLE);
-        int limit = Math.min(12, members.size());
-        for (int i = 0; i < limit; i++) {
-            LinearLayout card = buildCastCard(members.get(i), i);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(host.dp(88), -2);
-            if (i > 0) lp.leftMargin = host.dp(18);
-            castRow.addView(card, lp);
-        }
+        int limit = Math.min(16, members.size());
+        castAdapter.submit(members.subList(0, limit));
     }
 
     static int castAvatarAccent(String name) {
@@ -2829,74 +2837,63 @@ final class TvV17DetailScreen {
         return AVATAR_ACCENTS[(safe.hashCode() & 0x7fffffff) % AVATAR_ACCENTS.length];
     }
 
-    private LinearLayout buildCastCard(final ImmersivePoster.CastMember member, int index) {
-        final String safeName = member == null || member.name == null ? "" : member.name;
-        final String safeAvatar =
-                member == null || member.avatarUrl == null ? "" : member.avatarUrl;
-        LinearLayout card = host.vertical();
-        card.setTag("detail-cast:" + index);
-        card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setFocusable(false);
-        card.setFocusableInTouchMode(false);
-        card.setClickable(false);
-        card.setClipChildren(false);
-        card.setClipToPadding(false);
-        card.setPadding(host.dp(4), host.dp(4), host.dp(4), host.dp(4));
+    private final class CastViewHolder extends RecyclerView.ViewHolder {
+        final GradientDrawable monogramBg;
+        final TextView monogram;
+        final ImageView photo;
+        final TextView nameTv;
+        final TextView roleTv;
 
-        int avatarPx = host.dp(58);
-        final FrameLayout avatarFrame = new FrameLayout(host);
-        int accent = castAvatarAccent(safeName);
-        GradientDrawable monogramBg = new GradientDrawable();
-        monogramBg.setShape(GradientDrawable.OVAL);
-        monogramBg.setColor(accent);
-        avatarFrame.setBackground(monogramBg);
-        avatarFrame.setOutlineProvider(
-                new ViewOutlineProvider() {
-                    @Override
-                    public void getOutline(View v, Outline outline) {
-                        outline.setOval(0, 0, v.getWidth(), v.getHeight());
-                    }
-                });
-        avatarFrame.setClipToOutline(true);
+        CastViewHolder(LinearLayout card) {
+            super(card);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+            card.setFocusable(false);
+            card.setFocusableInTouchMode(false);
+            card.setClickable(false);
+            card.setClipChildren(false);
+            card.setClipToPadding(false);
+            card.setPadding(host.dp(4), host.dp(4), host.dp(4), host.dp(4));
 
-        String initial =
-                safeName.isEmpty() ? "?" : safeName.substring(0, Math.min(1, safeName.length()));
-        TextView monogram = host.text(initial, 19, 0xf0ffffff);
-        monogram.setTypeface(null, Typeface.BOLD);
-        monogram.setGravity(Gravity.CENTER);
-        avatarFrame.addView(monogram, new FrameLayout.LayoutParams(-1, -1));
+            int avatarPx = host.dp(58);
+            FrameLayout avatarFrame = new FrameLayout(host);
+            monogramBg = new GradientDrawable();
+            monogramBg.setShape(GradientDrawable.OVAL);
+            avatarFrame.setBackground(monogramBg);
+            avatarFrame.setOutlineProvider(OVAL_OUTLINE);
+            avatarFrame.setClipToOutline(true);
 
-        if (!safeAvatar.isEmpty()) {
-            ImageView photo = new ImageView(host);
+            monogram = host.text("?", 19, 0xf0ffffff);
+            monogram.setTypeface(null, Typeface.BOLD);
+            monogram.setGravity(Gravity.CENTER);
+            avatarFrame.addView(monogram, new FrameLayout.LayoutParams(-1, -1));
+
+            photo = new ImageView(host);
             photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
             avatarFrame.addView(photo, new FrameLayout.LayoutParams(-1, -1));
-            host.poster(safeAvatar, photo, false);
-        }
 
-        FrameLayout ringWrap = new FrameLayout(host);
-        int ringPad = host.dp(2);
-        ringWrap.setPadding(ringPad, ringPad, ringPad, ringPad);
-        GradientDrawable ring = new GradientDrawable();
-        ring.setShape(GradientDrawable.OVAL);
-        ring.setColor(0x00000000);
-        ring.setStroke(Math.max(1, host.dp(1)), 0x36ffffff);
-        ringWrap.setBackground(ring);
-        ringWrap.addView(avatarFrame, new FrameLayout.LayoutParams(avatarPx, avatarPx));
-        card.addView(
-                ringWrap,
-                new LinearLayout.LayoutParams(avatarPx + ringPad * 2, avatarPx + ringPad * 2));
+            FrameLayout ringWrap = new FrameLayout(host);
+            int ringPad = host.dp(2);
+            ringWrap.setPadding(ringPad, ringPad, ringPad, ringPad);
+            GradientDrawable ring = new GradientDrawable();
+            ring.setShape(GradientDrawable.OVAL);
+            ring.setColor(0x00000000);
+            ring.setStroke(Math.max(1, host.dp(1)), 0x36ffffff);
+            ringWrap.setBackground(ring);
+            ringWrap.addView(avatarFrame, new FrameLayout.LayoutParams(avatarPx, avatarPx));
+            card.addView(
+                    ringWrap,
+                    new LinearLayout.LayoutParams(avatarPx + ringPad * 2, avatarPx + ringPad * 2));
 
-        TextView nameTv = host.text(safeName, 12.5f, 0xeeffffff);
-        nameTv.setSingleLine(true);
-        nameTv.setEllipsize(TextUtils.TruncateAt.END);
-        nameTv.setGravity(Gravity.CENTER);
-        nameTv.setTypeface(null, Typeface.BOLD);
-        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(-1, -2);
-        nameLp.topMargin = host.dp(8);
-        card.addView(nameTv, nameLp);
+            nameTv = host.text("", 12.5f, 0xeeffffff);
+            nameTv.setSingleLine(true);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            nameTv.setGravity(Gravity.CENTER);
+            nameTv.setTypeface(null, Typeface.BOLD);
+            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(-1, -2);
+            nameLp.topMargin = host.dp(8);
+            card.addView(nameTv, nameLp);
 
-        if (member != null && !member.role.isEmpty()) {
-            TextView roleTv = host.text(member.role, 11, 0x9cd4dae6);
+            roleTv = host.text("", 11, 0x9cd4dae6);
             roleTv.setSingleLine(true);
             roleTv.setEllipsize(TextUtils.TruncateAt.END);
             roleTv.setGravity(Gravity.CENTER);
@@ -2904,7 +2901,61 @@ final class TvV17DetailScreen {
             roleLp.topMargin = host.dp(2);
             card.addView(roleTv, roleLp);
         }
-        return card;
+    }
+
+    private final class CastStripAdapter extends RecyclerView.Adapter<CastViewHolder> {
+        private final List<ImmersivePoster.CastMember> items = new ArrayList<>();
+
+        void submit(List<ImmersivePoster.CastMember> next) {
+            items.clear();
+            if (next != null) items.addAll(next);
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public CastViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            LinearLayout card = host.vertical();
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(host.dp(88), -2);
+            card.setLayoutParams(lp);
+            return new CastViewHolder(card);
+        }
+
+        @Override
+        public void onBindViewHolder(CastViewHolder holder, int position) {
+            ImmersivePoster.CastMember member = items.get(position);
+            String safeName = member == null || member.name == null ? "" : member.name;
+            String safeAvatar =
+                    member == null || member.avatarUrl == null ? "" : member.avatarUrl;
+            holder.itemView.setTag("detail-cast:" + position);
+            RecyclerView.LayoutParams lp =
+                    (RecyclerView.LayoutParams) holder.itemView.getLayoutParams();
+            lp.leftMargin = position > 0 ? host.dp(18) : 0;
+            holder.itemView.setLayoutParams(lp);
+
+            holder.monogramBg.setColor(castAvatarAccent(safeName));
+            holder.monogram.setText(
+                    safeName.isEmpty() ? "?" : safeName.substring(0, Math.min(1, safeName.length())));
+            holder.photo.setImageDrawable(null);
+            if (!safeAvatar.isEmpty()) {
+                holder.photo.setVisibility(View.VISIBLE);
+                host.poster(safeAvatar, holder.photo, false);
+            } else {
+                holder.photo.setVisibility(View.GONE);
+            }
+            holder.nameTv.setText(safeName);
+            if (member != null && !member.role.isEmpty()) {
+                holder.roleTv.setText(member.role);
+                holder.roleTv.setVisibility(View.VISIBLE);
+            } else {
+                holder.roleTv.setText("");
+                holder.roleTv.setVisibility(View.GONE);
+            }
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
     }
 
     private void styleHeartFavorite(boolean focused, boolean selected) {

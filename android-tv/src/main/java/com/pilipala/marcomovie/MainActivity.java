@@ -2386,6 +2386,7 @@ public final class MainActivity extends Activity {
         if (!isTvDevice() && navigation)
             root.addView(homeGradient(), new FrameLayout.LayoutParams(-1, -1));
         scroll = new TvScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipChildren(false);
         scroll.setClipToPadding(false);
         scroll.setFillViewport(true);
@@ -2879,7 +2880,33 @@ public final class MainActivity extends Activity {
         }
         tip.setMaxWidth(layout[2]);
         parent.addView(tip, size);
-        ui.postDelayed(() -> parent.removeView(tip), 2600);
+        if (!MotionTokens.reduceMotion(this)) {
+            tip.setAlpha(0f);
+            tip.setTranslationY(dp(12));
+            tip.setScaleX(0.94f);
+            tip.setScaleY(0.94f);
+            tip.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(240L)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.15f))
+                    .start();
+            ui.postDelayed(
+                    () -> {
+                        if (tip.getParent() != parent) return;
+                        tip.animate()
+                                .alpha(0f)
+                                .translationY(dp(6))
+                                .setDuration(180L)
+                                .withEndAction(() -> parent.removeView(tip))
+                                .start();
+                    },
+                    2420);
+        } else {
+            ui.postDelayed(() -> parent.removeView(tip), 2600);
+        }
     }
 
     void cancelPageRequests() {

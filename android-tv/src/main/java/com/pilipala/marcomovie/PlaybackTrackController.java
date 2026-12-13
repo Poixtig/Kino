@@ -65,7 +65,7 @@ final class PlaybackTrackController {
                 PlayerBubble.Row.item(
                         subStyleIdx, "字幕样式 · " + host.subtitleStyleLabel() + "（以后播放沿用）", false));
         final int subOnlineIdx = nextIdx++;
-        rows.add(PlayerBubble.Row.item(subOnlineIdx, "在线搜索字幕…（OpenSubtitles）", false));
+        rows.add(PlayerBubble.Row.item(subOnlineIdx, "在线搜索字幕…（伪射手 / OpenSub）", false));
         final int subImportIdx = nextIdx++;
         rows.add(PlayerBubble.Row.item(subImportIdx, "导入字幕文件…（本集）", false));
 
@@ -201,7 +201,7 @@ final class PlaybackTrackController {
         final int trackEnd = labels.size();
         labels.add("字幕大小与位置（播放中预览 · 以后播放沿用）");
         labels.add("字幕颜色与样式 · " + host.subtitleStyleLabel() + "（以后播放沿用）");
-        labels.add("在线搜索字幕…（OpenSubtitles）");
+        labels.add("在线搜索字幕…（伪射手 / OpenSub）");
         labels.add("导入字幕文件…（本集）");
         host.choose(
                 "字幕（本剧记忆）",

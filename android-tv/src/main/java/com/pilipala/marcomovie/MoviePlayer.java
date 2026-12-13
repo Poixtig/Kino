@@ -1620,8 +1620,9 @@ public class MoviePlayer {
                                         .FLAG_IGNORE_SPLICE_INFO_STREAM;
             }
             extractors.setTsExtractorFlags(tsFlags);
+            boolean preferBluRayTs = isIsoMounted && !addrStr.contains(".vob");
             androidx.media3.extractor.ExtractorsFactory containers =
-                    wrapDisguisedMp3Extractors(extractors);
+                    wrapDisguisedMp3Extractors(extractors, tsFlags, preferBluRayTs);
             ResilientLoadErrorPolicy loadErrors =
                     new ResilientLoadErrorPolicy(options.optBoolean("live", false), startupState);
             mediaSourceFactory =
@@ -1732,18 +1733,102 @@ public class MoviePlayer {
 
     static androidx.media3.extractor.ExtractorsFactory wrapDisguisedMp3Extractors(
             final androidx.media3.extractor.DefaultExtractorsFactory base) {
+        return wrapDisguisedMp3Extractors(
+                base,
+                androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+                        .FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS,
+                false);
+    }
+
+    static androidx.media3.extractor.ExtractorsFactory wrapDisguisedMp3Extractors(
+            final androidx.media3.extractor.DefaultExtractorsFactory base,
+            final int tsFlags,
+            final boolean preferBluRayTs) {
         return new androidx.media3.extractor.ExtractorsFactory() {
+            private boolean textTrackTranscodingEnabled = true;
+            private androidx.media3.extractor.text.SubtitleParser.Factory subtitleParserFactory =
+                    new androidx.media3.extractor.text.DefaultSubtitleParserFactory();
+
+            @Override
+            public androidx.media3.extractor.ExtractorsFactory
+                    experimentalSetTextTrackTranscodingEnabled(boolean enabled) {
+                this.textTrackTranscodingEnabled = enabled;
+                base.experimentalSetTextTrackTranscodingEnabled(enabled);
+                return this;
+            }
+
+            @Override
+            public androidx.media3.extractor.ExtractorsFactory setSubtitleParserFactory(
+                    androidx.media3.extractor.text.SubtitleParser.Factory factory) {
+                if (factory != null) {
+                    this.subtitleParserFactory = factory;
+                }
+                base.setSubtitleParserFactory(factory);
+                return this;
+            }
+
             @Override
             public androidx.media3.extractor.Extractor[] createExtractors() {
-                return reorderDisguisedMp3Extractors(base.createExtractors());
+                return injectBluRayTsExtractor(
+                        reorderDisguisedMp3Extractors(base.createExtractors()),
+                        tsFlags,
+                        preferBluRayTs,
+                        textTrackTranscodingEnabled,
+                        subtitleParserFactory);
             }
 
             @Override
             public androidx.media3.extractor.Extractor[] createExtractors(
                     Uri uri, Map<String, java.util.List<String>> responseHeaders) {
-                return reorderDisguisedMp3Extractors(base.createExtractors(uri, responseHeaders));
+                return injectBluRayTsExtractor(
+                        reorderDisguisedMp3Extractors(base.createExtractors(uri, responseHeaders)),
+                        tsFlags,
+                        preferBluRayTs,
+                        textTrackTranscodingEnabled,
+                        subtitleParserFactory);
             }
         };
+    }
+
+    private static androidx.media3.extractor.Extractor[] injectBluRayTsExtractor(
+            androidx.media3.extractor.Extractor[] list,
+            int tsFlags,
+            boolean preferBluRayTs,
+            boolean textTrackTranscodingEnabled,
+            androidx.media3.extractor.text.SubtitleParser.Factory subtitleParserFactory) {
+        if (list == null) return null;
+        androidx.media3.extractor.ts.TsExtractor bluRayTs =
+                new androidx.media3.extractor.ts.TsExtractor(
+                        androidx.media3.extractor.ts.TsExtractor.MODE_SINGLE_PMT,
+                        textTrackTranscodingEnabled
+                                ? 0
+                                : androidx.media3.extractor.ts.TsExtractor
+                                        .FLAG_EMIT_RAW_SUBTITLE_DATA,
+                        subtitleParserFactory,
+                        new androidx.media3.common.util.TimestampAdjuster(0),
+                        new BluRayTsPayloadReaderFactory(tsFlags),
+                        preferBluRayTs ? 2 * 1024 * 1024 : 1024 * 1024);
+        java.util.List<androidx.media3.extractor.Extractor> out =
+                new java.util.ArrayList<androidx.media3.extractor.Extractor>(list.length + 1);
+        if (preferBluRayTs) {
+            out.add(bluRayTs);
+        }
+        boolean replaced = preferBluRayTs;
+        for (int i = 0; i < list.length; i++) {
+            androidx.media3.extractor.Extractor ex = list[i];
+            if (ex instanceof androidx.media3.extractor.ts.TsExtractor) {
+                if (!replaced) {
+                    out.add(bluRayTs);
+                    replaced = true;
+                }
+            } else {
+                out.add(ex);
+            }
+        }
+        if (!replaced) {
+            out.add(bluRayTs);
+        }
+        return out.toArray(new androidx.media3.extractor.Extractor[0]);
     }
 
     /**
@@ -2517,7 +2602,7 @@ public class MoviePlayer {
                             exo.getCurrentTracks().getGroups())
                         if (group.getType() == type)
                             for (int i = 0; i < group.length; i++)
-                                if (group.isTrackSupported(i)) {
+                                if (group.isTrackSupported(i, true)) {
                                     int trackOrd = out.size();
                                     androidx.media3.common.Format f = group.getTrackFormat(i);
                                     com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta = null;
@@ -2624,7 +2709,7 @@ public class MoviePlayer {
                                 exo.getCurrentTracks().getGroups())
                             if (group.getType() == type)
                                 for (int i = 0; i < group.length; i++)
-                                    if (group.isTrackSupported(i) && count++ == index)
+                                    if (group.isTrackSupported(i, true) && count++ == index)
                                         p.addOverride(
                                                 new androidx.media3.common.TrackSelectionOverride(
                                                         group.getMediaTrackGroup(), i));

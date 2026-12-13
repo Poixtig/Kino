@@ -596,15 +596,8 @@ public final class TvOverhaulAcceptanceChecks {
                         && pickerSrc.contains("topQrBtn.requestFocus()")
                         && settingsSrc.contains("settings-qr-remote-console")
                         && settingsSrc.contains("settings-cache-manager")
-                        && dockSrc.contains("TvNavConfig.visibleModules(")
-                        && dockSrc.contains("R.drawable.mm_brand_horizontal"),
-                "SourcePicker pins top toolbar, Settings exposes QR console & Cache Manager, and HomeDock uses mm_brand_horizontal.png & nav visibility");
-
-        // 4d. Official brand horizontal PNG asset exists & is valid PNG
-        File brandPng = new File("android-tv/src/main/res/drawable-nodpi/mm_brand_horizontal.png");
-        check(
-                brandPng.isFile() && brandPng.length() > 4096L,
-                "Official brand horizontal asset pack mm_brand_horizontal.png exists in drawable-nodpi");
+                        && dockSrc.contains("TvNavConfig.visibleModules("),
+                "SourcePicker pins top toolbar, Settings exposes QR console & Cache Manager, and HomeDock uses nav visibility");
 
         // 4e. TMDB horizontal ClearLogo preference & original up to 1200px + DoH multi-endpoint
         // merge
@@ -1093,9 +1086,8 @@ public final class TvOverhaulAcceptanceChecks {
                 launchArt.getWidth() == 576
                         && launchArt.getHeight() == 396
                         && launchArt.getColorModel().hasAlpha()
-                        && Files.isRegularFile(tvRes.resolve("drawable-xxxhdpi/tv_start_brand.xml"))
-                        && Files.isRegularFile(tvRes.resolve("drawable/tv_start_wordmark.xml")),
-                "TV launch lockup has a native xhdpi frame and high-density mark with vector lettering");
+                        && Files.isRegularFile(tvRes.resolve("drawable-xxxhdpi/tv_start_brand.xml")),
+                "TV launch lockup has a native xhdpi frame and high-density Scheme 3A mark");
         java.awt.image.BufferedImage tvBanner =
                 ImageIO.read(tvRes.resolve("drawable-xhdpi/mm_tv_banner.png").toFile());
         check(

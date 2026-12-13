@@ -41,7 +41,6 @@ final class HomeDock {
     View edgeShade;
     android.graphics.drawable.Drawable edgeShadeCollapsed, edgeShadeExpanded;
     View topScrim;
-    LinearLayout topBrandPill;
     final View[] items;
     final GlassSelection selection;
     final DockLens tvLens;
@@ -424,8 +423,6 @@ final class HomeDock {
                     new FrameLayout.LayoutParams(
                             -1, a.dp(Math.max(108, topSafeInsetDp + 52)), Gravity.TOP));
 
-            topBrandPill = null;
-
             // Apple tvOS centered floating obsidian-glass capsule around top nav items.
             rail.setBackground(
                     TvV17Surface.rounded(0x6610141e, a.dp(999), 0x24ffffff, a.dp(1)));
@@ -762,23 +759,8 @@ final class HomeDock {
         return false;
     }
 
-    /** Runtime safety guard: if OEM font metrics still push rail near brand, scale both cleanly. */
     private void reconcileTopOverflow() {
-        if (!tvTopLabeled || topBrandPill == null || a.root == null) return;
-        int rootW = a.root.getWidth();
-        int brandW = topBrandPill.getWidth();
-        int railW = rail.getWidth();
-        if (rootW <= 0 || brandW <= 0 || railW <= 0) return;
-        int marginPx = a.dp(sideMarginDp);
-        int minGapPx = a.dp(16);
-        int available = rootW - marginPx * 2 - minGapPx;
-        int needed = Math.round(brandW * 1.07f) + railW;
-        float nextOverflow = needed > available && available > 0 ? available / (float) needed : 1f;
-        nextOverflow = Math.max(0.65f, Math.min(1f, nextOverflow));
-        if (Math.abs(nextOverflow - runtimeOverflowScale) > 0.01f) {
-            runtimeOverflowScale = nextOverflow;
-            applyTopGeometry(displayedTopProgress);
-        }
+        // Centered floating top rail uses no separate left brand pill.
     }
 
     private void updateTopFocusBoost(boolean focused) {
@@ -922,7 +904,6 @@ final class HomeDock {
         float targetScale = computeTopScale(p, runtimeOverflowScale);
         float targetTy = -a.dp(16) * p;
         float fade = topFocused ? 1f : Math.max(0f, 1f - p);
-        float brandAlpha = fade;
         float railAlpha = fade;
         float scrimAlpha =
                 topFocused
@@ -931,24 +912,6 @@ final class HomeDock {
 
         if (topScrim != null && Math.abs(topScrim.getAlpha() - scrimAlpha) > 0.001f) {
             topScrim.setAlpha(scrimAlpha);
-        }
-        if (topBrandPill != null) {
-            float brandScale =
-                    topFocused
-                            ? Math.min(targetScale * 1.07f, runtimeOverflowScale * 1.07f)
-                            : targetScale;
-            if (Math.abs(topBrandPill.getScaleX() - brandScale) > 0.001f) {
-                topBrandPill.setScaleX(brandScale);
-            }
-            if (Math.abs(topBrandPill.getScaleY() - brandScale) > 0.001f) {
-                topBrandPill.setScaleY(brandScale);
-            }
-            if (Math.abs(topBrandPill.getTranslationY() - targetTy) > 0.01f) {
-                topBrandPill.setTranslationY(targetTy);
-            }
-            if (Math.abs(topBrandPill.getAlpha() - brandAlpha) > 0.001f) {
-                topBrandPill.setAlpha(brandAlpha);
-            }
         }
         if (Math.abs(rail.getScaleX() - targetScale) > 0.001f) {
             rail.setScaleX(targetScale);

@@ -245,7 +245,7 @@ final class TvV17PosterCard {
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         art.setBackground(
                 new com.poixtig.kino.ui.KinoPosterShimmerDrawable(
-                        art, TvV17Theme.CARD_PLACEHOLDER, a.dp(12)));
+                        art, TvV17Theme.CARD_PLACEHOLDER, a.dp(12), a.reduced));
         art.setClipToOutline(true);
     }
 

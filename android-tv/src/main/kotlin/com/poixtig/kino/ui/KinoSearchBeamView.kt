@@ -17,9 +17,13 @@ import kotlin.math.sin
 
 /**
  * S3 Global Search focus-beam sweep + 3-dot film tally pulse (white, white, #FF3B30).
- * Zero-allocation in {@link #onDraw} and automatically halts animation when inactive or hidden.
+ * Zero-allocation in {@link #onDraw}, respects reduced-motion and window focus,
+ * and halts animation immediately when inactive, hidden, or detached.
  */
-class KinoSearchBeamView(context: Context) : View(context) {
+class KinoSearchBeamView(
+    context: Context,
+    private val reducedMotion: Boolean = false
+) : View(context) {
     companion object {
         private const val CYCLE_MS = 1450L
         private const val COLOR_TRACK = 0x1AFFFFFF
@@ -48,9 +52,21 @@ class KinoSearchBeamView(context: Context) : View(context) {
         if (active) {
             startMs = SystemClock.uptimeMillis()
             visibility = VISIBLE
-            postInvalidateOnAnimation()
+            if (!reducedMotion) postInvalidateOnAnimation() else invalidate()
         } else {
             visibility = GONE
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        active = false
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus && active && !reducedMotion && visibility == VISIBLE) {
+            postInvalidateOnAnimation()
         }
     }
 
@@ -81,14 +97,14 @@ class KinoSearchBeamView(context: Context) : View(context) {
         super.onDraw(canvas)
         if (!active || width <= 0 || height <= 0) return
         val elapsed = (SystemClock.uptimeMillis() - startMs) % CYCLE_MS
-        val t = elapsed.toFloat() / CYCLE_MS.toFloat()
+        val t = if (reducedMotion) 0.5f else (elapsed.toFloat() / CYCLE_MS.toFloat())
         val r = trackRect.height() * 0.5f
 
         canvas.drawRoundRect(trackRect, r, r, trackPaint)
 
         val bg = beamGradient
         if (bg != null && trackRect.width() > 0f) {
-            val eased = KinoApertureRenderer.easeInOutCubic(t)
+            val eased = if (reducedMotion) 0.5f else KinoApertureRenderer.easeInOutCubic(t)
             val left = trackRect.left - beamWidth * 0.6f + (trackRect.width() + beamWidth * 1.2f) * eased
             val cl = max(trackRect.left, left)
             val cr = min(trackRect.right, left + beamWidth)
@@ -107,16 +123,20 @@ class KinoSearchBeamView(context: Context) : View(context) {
         val startX = trackRect.right + 12f * density
         val cy = height * 0.5f
         for (i in 0 until 3) {
-            val phase = (t * 2.0 * Math.PI) - i * 0.85
-            val wave = (0.5 + 0.5 * sin(phase)).toFloat()
+            val wave = if (reducedMotion) {
+                1f
+            } else {
+                val phase = (t * 2.0 * Math.PI) - i * 0.85
+                (0.5 + 0.5 * sin(phase)).toFloat()
+            }
             val alpha = Math.round((0.28f + 0.72f * wave) * 255f)
             dotPaint.color = if (i == 2) COLOR_RED else COLOR_WHITE
             dotPaint.alpha = alpha
-            val scale = 0.82f + 0.28f * wave
+            val scale = if (reducedMotion) 1f else (0.82f + 0.28f * wave)
             canvas.drawCircle(startX + i * gap, cy, dotR * scale, dotPaint)
         }
 
-        if (isAttachedToWindow && visibility == VISIBLE) {
+        if (!reducedMotion && isAttachedToWindow && visibility == VISIBLE && hasWindowFocus()) {
             postInvalidateOnAnimation()
         }
     }

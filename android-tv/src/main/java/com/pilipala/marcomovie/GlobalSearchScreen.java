@@ -524,6 +524,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         tvResultLayout = null;
         tvResultAdapter = null;
         tvStateContainer = null;
+        if (tvSearchBeam != null) tvSearchBeam.setSearching(false);
         tvSearchBeam = null;
         tvRecentContainer = null;
         tvRecentScroll = null;
@@ -1095,7 +1096,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         right.addView(rightHeader, new LinearLayout.LayoutParams(-1, -2));
 
         // S3 Global Search sweeping cinema focus beam + 3-dot film tally pulse
-        tvSearchBeam = new com.poixtig.kino.ui.KinoSearchBeamView(a);
+        tvSearchBeam = new com.poixtig.kino.ui.KinoSearchBeamView(a, a.reduced);
         tvSearchBeam.setTag("search-focus-beam");
         tvSearchBeam.setFocusable(false);
         tvSearchBeam.setVisibility(View.GONE);

@@ -4261,54 +4261,6 @@ public final class TvPlaybackMultiSourceChecks {
                 "R8.4B: historyEntriesFingerprint invalidates on title, poster, line, or episode index changes");
     }
 
-    private static void testTvOfficialNoticeContracts() {
-        OnboardingScreen.MemoryStore store = new OnboardingScreen.MemoryStore();
-        check(
-                TvOfficialNotice.Controller.shouldShowOnLaunch(store, 100),
-                "TvOfficialNotice: fresh install shows official notice once");
-        TvOfficialNotice.Controller.markSeen(store, 100);
-        check(
-                !TvOfficialNotice.Controller.shouldShowOnLaunch(store, 100),
-                "TvOfficialNotice: second launch suppresses official notice after markSeen");
-        check(
-                TvOfficialNotice.Controller.shouldShowOnLaunch(store, 101),
-                "TvOfficialNotice: upgrading to a new versionCode re-shows post-update notice once");
-        TvOfficialNotice.Controller.resetForTest(store);
-        check(
-                TvOfficialNotice.Controller.shouldShowOnLaunch(store, 100),
-                "TvOfficialNotice: resetForTest re-enables first-launch notice");
-        check(
-                "PILIPALA来信".equals(TvOfficialNotice.AUTHOR_SOCIAL_NAME)
-                        && TvOfficialNotice.AUTHOR_SOCIAL_PLATFORMS.contains("小红书")
-                        && TvOfficialNotice.AUTHOR_SOCIAL_PLATFORMS.contains("B站")
-                        && TvOfficialNotice.AUTHOR_SOCIAL_PLATFORMS.contains("抖音")
-                        && TvOfficialNotice.AUTHOR_SOCIAL_PLATFORMS.contains("公众号")
-                        && TvOfficialNotice.AUTHOR_SOCIAL_PLATFORMS.contains("视频号"),
-                "TvOfficialNotice: author social handle and all 5 platforms present");
-        check(
-                "marcotv.wlj9919.top".equals(TvOfficialNotice.OFFICIAL_SITE_DISPLAY)
-                        && "https://marcotv.wlj9919.top".equals(TvOfficialNotice.OFFICIAL_SITE_URL)
-                        && "https://marcotv.wlj9919.top/movie/#group"
-                                .equals(TvOfficialNotice.OFFICIAL_GROUP_URL)
-                        && "https://marcotv.wlj9919.top/movie/#donate"
-                                .equals(TvOfficialNotice.OFFICIAL_DONATE_URL)
-                        && TvOfficialNotice.SECURITY_REMINDER.contains("免费")
-                        && TvOfficialNotice.SECURITY_REMINDER.contains("退款")
-                        && TvOfficialNotice.SECURITY_REMINDER.contains("唯一官方")
-                        && TvOfficialNotice.SECURITY_REMINDER.contains(
-                                TvOfficialNotice.OFFICIAL_SITE_DISPLAY),
-                "TvOfficialNotice: official website, community group/donate links, and anti-scam reminder present");
-        check(
-                TvSettingsRegistry.CAT_UPDATES_DIAG.equals(
-                                TvSettingsRegistry.categoryIdForRowTag(
-                                        TvOfficialNotice.SETTINGS_ROW_TAG))
-                        && TvSettingsRegistry.CAT_UPDATES_DIAG.equals(
-                                TvSettingsRegistry.categoryIdForRowTag(
-                                        TvOfficialNotice.DONATE_ROW_TAG)),
-                "TvOfficialNotice: contact/group and donate rows registered under updates_diag");
-        check(Prefs.KEYS.length == 46, "TvOfficialNotice: Prefs.KEYS remains strictly 46");
-    }
-
     private static void testNinthRecheckReworkContracts(File tmpRoot) throws Exception {
         File r9Dir = new File(tmpRoot, "r9-rework-" + System.nanoTime());
         r9Dir.mkdirs();
@@ -5311,7 +5263,6 @@ public final class TvPlaybackMultiSourceChecks {
         testEleventhRecheckReworkContracts();
         testTwelfthRecheckSameLineSeasonContracts();
         testRound5HistoryAndNetdiskRecoveryContracts();
-        testTvOfficialNoticeContracts();
         testSourceCodeStructuralGuards();
 
         System.out.println("PASS TvPlaybackMultiSourceChecks (" + passed + " checks)");

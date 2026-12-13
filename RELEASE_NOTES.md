@@ -1,9 +1,5 @@
-## v0.0.84
+## v0.0.85
 
-- **冷启动开屏统一方案 3A**：同步重绘 `logo_mark.png`、`tv_start_brand.png` 与 `tv_start_brand.xml`，彻底移除冷启动旧版图标与残留文字，全链路统一为方案 3A 纯标志视觉。
-- **动效稳定性与省电修复**：
-  - 修复无封面海报卡片骨架微光（M1）可能持续 60fps 刷新的问题，增加 6 秒自动静止上限、减弱动效开关与窗口焦点检测。
-  - 完善全局搜索光带（S3）后台/退出清理与减弱动效保护。
-  - 修复状态提示胶囊（M3）连续弹出时的属性动画冲突与页面切换残留保护。
-  - 关闭首页 `TvScrollView` 边缘发光（`OVER_SCROLL_NEVER`），搭配隐藏垂直滚动条使无限下滑更干净。
-- **无用代码精简**：彻底删除主程序已不再使用的废弃模块（`DownloadManager`、`TvOfficialNotice`、`TvMineActionMetrics` 及对应旧测试），减小包体与 DEX 负担。
+- **Android 13/14 单色主题图标统一为方案 3A**：重写 `drawable-anydpi-v33/mm_monochrome.xml` 为方案 3A 单色矢量路径，解决高版本系统主题图标仍显示旧版「M」胶片的问题。
+- **修复列表复用海报骨架微光失效**：`KinoPosterShimmerDrawable` 在卡片复用清空旧图时自动重置 6 秒微光计时，兼顾坏链防 60fps 空转与复用加载微光体验。
+- **清理剩余旧品牌残留资源与死代码**：删除已无引用的 `mm_brand_horizontal.png` 与 `tv_start_wordmark.xml`（17.8 KB），精简 `HomeDock` 顶部品牌死分支与 `StartupIntro` 废弃闪屏动画。

@@ -35,7 +35,8 @@ class KinoPosterShimmerDrawable(
     }
 
     private val hostRef = WeakReference(host)
-    private val createdAtMs = SystemClock.uptimeMillis()
+    private var shimmerStartMs = SystemClock.uptimeMillis()
+    private var hadDrawable = false
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = baseColor
@@ -68,12 +69,20 @@ class KinoPosterShimmerDrawable(
         canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, basePaint)
 
         if (reducedMotion) return
-        val iv = hostRef.get()
-        if (iv == null || iv.drawable != null || !iv.isAttachedToWindow || !iv.hasWindowFocus()) {
+        val iv = hostRef.get() ?: return
+        if (iv.drawable != null) {
+            hadDrawable = true
             return
         }
         val now = SystemClock.uptimeMillis()
-        if (now - createdAtMs >= MAX_ACTIVE_MS) {
+        if (hadDrawable) {
+            hadDrawable = false
+            shimmerStartMs = now
+        }
+        if (!iv.isAttachedToWindow || !iv.hasWindowFocus()) {
+            return
+        }
+        if (now - shimmerStartMs >= MAX_ACTIVE_MS) {
             return
         }
         val s = shader ?: return

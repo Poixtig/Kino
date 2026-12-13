@@ -26,14 +26,38 @@ import java.util.Locale;
  * Glass card. Triggers strictly once on first playback entry unless replayed from Settings.
  */
 final class TvFirstPlayGuideOverlay extends FrameLayout {
-    static final String KEY_TV_PLAY_GUIDE_SEEN = OnboardingScreen.KEY_TV_PLAY_GUIDE_SEEN;
+    static final String KEY_TV_PLAY_GUIDE_SEEN = "tv_play_guide_seen_v1";
+
+    interface Store {
+        boolean getBoolean(String key, boolean fallback);
+
+        void putBoolean(String key, boolean value);
+    }
+
+    static final class SharedPrefsStore implements Store {
+        private final android.content.SharedPreferences sp;
+
+        SharedPrefsStore(android.content.Context ctx) {
+            this.sp = ctx.getSharedPreferences("marco_onboarding", android.content.Context.MODE_PRIVATE);
+        }
+
+        @Override
+        public boolean getBoolean(String key, boolean fallback) {
+            return sp.getBoolean(key, fallback);
+        }
+
+        @Override
+        public void putBoolean(String key, boolean value) {
+            sp.edit().putBoolean(key, value).apply();
+        }
+    }
 
     interface ButtonLookup {
         View findToolbarButton(String actionKey);
     }
 
     private final MainActivity a;
-    private final OnboardingScreen.Store store;
+    private final Store store;
     private final ButtonLookup buttonLookup;
     private final Runnable onDismissed;
     private final boolean zh;
@@ -65,7 +89,7 @@ final class TvFirstPlayGuideOverlay extends FrameLayout {
 
     TvFirstPlayGuideOverlay(
             MainActivity host,
-            OnboardingScreen.Store store,
+            Store store,
             ButtonLookup lookup,
             Runnable onDismissed) {
         super(host);
@@ -200,17 +224,17 @@ final class TvFirstPlayGuideOverlay extends FrameLayout {
     }
 
     /** Returns {@code true} strictly once until Settings replays onboarding. */
-    static boolean shouldShowOnce(OnboardingScreen.Store store) {
+    static boolean shouldShowOnce(Store store) {
         return store != null && !store.getBoolean(KEY_TV_PLAY_GUIDE_SEEN, false);
     }
 
-    static void markSeen(OnboardingScreen.Store store) {
+    static void markSeen(Store store) {
         if (store != null) {
             store.putBoolean(KEY_TV_PLAY_GUIDE_SEEN, true);
         }
     }
 
-    static void reset(OnboardingScreen.Store store) {
+    static void reset(Store store) {
         if (store != null) {
             store.putBoolean(KEY_TV_PLAY_GUIDE_SEEN, false);
         }

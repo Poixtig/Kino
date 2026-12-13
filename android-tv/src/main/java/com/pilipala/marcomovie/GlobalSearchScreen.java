@@ -3525,6 +3525,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     void cancelWork() {
+        if (tvSearchBeam != null) tvSearchBeam.setSearching(false);
         pageRequests.cancel();
         pageFailureSource = pageFailureReason = "";
         if (activeBatchHandoff != null) {

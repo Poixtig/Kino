@@ -790,10 +790,6 @@ final class TvHistoryPage {
                                 || !a.current.home) {
                             return;
                         }
-                        if (a.startupIntro != null) {
-                            a.ui.postDelayed(this, 100L);
-                            return;
-                        }
                         if (!readyAfterSplash[0]) {
                             readyAfterSplash[0] = true;
                             a.ui.postDelayed(this, 3600L);

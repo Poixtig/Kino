@@ -749,7 +749,7 @@ public final class PlaybackControls {
         FrameLayout slot = firstPlayGestureHintSlot();
         if (slot == null) return;
         if (a.isTvDevice()) {
-            OnboardingScreen.SharedPrefsStore store = new OnboardingScreen.SharedPrefsStore(a);
+            TvFirstPlayGuideOverlay.SharedPrefsStore store = new TvFirstPlayGuideOverlay.SharedPrefsStore(a);
             if (!TvFirstPlayGuideOverlay.shouldShowOnce(store)) {
                 return;
             }
@@ -2664,44 +2664,6 @@ public final class PlaybackControls {
         }
     }
 
-    void chooseCastDevice() {
-        if (a.privateMode) {
-            a.toast("隐私空间已隔离局域网投屏");
-            return;
-        }
-        String castUrl = resolved == null || resolved.url == null ? "" : resolved.url.trim();
-        String valid = CastService.validateCastMediaUrl(castUrl);
-        if (valid.isEmpty()) {
-            a.toast("当前播放流为本地代理或非 HTTP 直链，暂不支持直接推送给外部投屏设备");
-            return;
-        }
-        String displayTitle =
-                video != null && video.title != null && !video.title.trim().isEmpty()
-                        ? video.title.trim()
-                        : (resolved != null && resolved.name != null
-                                ? resolved.name.trim()
-                                : "Kino");
-        if (a.activeEpisode != null
-                && a.activeEpisode.name != null
-                && !a.activeEpisode.name.trim().isEmpty()
-                && !displayTitle.contains(a.activeEpisode.name.trim())) {
-            displayTitle = displayTitle + " · " + a.activeEpisode.name.trim();
-        }
-        DlnaCastClient.showCastDevicePicker(
-                a,
-                valid,
-                displayTitle,
-                () -> {
-                    if (a.player != null && a.prepared && a.playing) {
-                        try {
-                            a.player.pause();
-                            a.playing = false;
-                            if (a.playerChrome != null) a.playerChrome.update();
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                });
-    }
 
     void more() {
         more(0);
@@ -2780,9 +2742,7 @@ public final class PlaybackControls {
             boolean alwaysClock = a.prefs.getBoolean(clockKey, a.isTvDevice());
             String sleepSummary =
                     SESSION_SLEEP_TIMER.summaryLabel(android.os.SystemClock.elapsedRealtime());
-            boolean offerCast = !a.isTvDevice() && !a.privateMode && !a.isCast();
             List<String> liveList = new ArrayList<>();
-            if (offerCast) liveList.add("投屏 · 选择设备");
             liveList.add("上一频道");
             liveList.add("选择频道");
             liveList.add("播放线路");
@@ -2796,17 +2756,12 @@ public final class PlaybackControls {
                             + "（以后播放沿用）");
             liveList.add("播放信息");
             liveList.add("返回频道列表");
-            final int liveOffset = offerCast ? 1 : 0;
             choose(
                     "直播更多",
                     liveList.toArray(new String[0]),
                     initialFocusActionIndex,
                     i -> {
-                        if (offerCast && i == 0) {
-                            chooseCastDevice();
-                            return;
-                        }
-                        switch (i - liveOffset) {
+                        switch (i) {
                             case 0:
                                 a.liveStep(-1);
                                 break;
@@ -2856,7 +2811,6 @@ public final class PlaybackControls {
         boolean autoNext = a.prefs.getBoolean(Prefs.AUTO_NEXT, true);
         String sleepSummary =
                 SESSION_SLEEP_TIMER.summaryLabel(android.os.SystemClock.elapsedRealtime());
-        boolean offerCast = !a.isTvDevice() && !a.privateMode && !a.isCast();
         boolean danmuOnMainBar =
                 buttons.get(TvPlayerToolbarOrder.KEY_DANMAKU) instanceof KinoModernIconButton
                         && buttons.get(TvPlayerToolbarOrder.KEY_DANMAKU).getVisibility()
@@ -2880,11 +2834,6 @@ public final class PlaybackControls {
         List<PlayerBubble.Row> rows = new ArrayList<>();
         final List<Runnable> actions = new ArrayList<>();
         int idx = 0;
-
-        if (offerCast) {
-            rows.add(PlayerBubble.Row.item(idx++, "投屏 · 选择设备", false));
-            actions.add(this::chooseCastDevice);
-        }
 
         // 1. 剧集与时间
         rows.add(PlayerBubble.Row.header("剧集与时间"));

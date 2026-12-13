@@ -193,7 +193,6 @@ final class TvSettingsRegistry {
                     "setting-" + Prefs.WEBVIEW_JS_FALLBACK,
                     "setting-" + Prefs.EXPERIMENTAL_CSP,
                     "setting-" + Prefs.ONLY_ALLOW_HTTPS_PLUGINS,
-                    "settings-spider-gateway",
                     "settings-live-udpxy",
                     "setting-" + Prefs.LIVE_HIGH_QUALITY,
                     "setting-" + Prefs.LIVE_MERGE_SOURCES
@@ -300,8 +299,7 @@ final class TvSettingsRegistry {
                     "settings-update-mode",
                     "settings-logs",
                     "settings-crash-feedback",
-                    "settings-update-full",
-                    "settings-replay-onboarding"
+                    "settings-update-full"
                 }) {
             r.put(tag, CAT_UPDATES_DIAG);
         }

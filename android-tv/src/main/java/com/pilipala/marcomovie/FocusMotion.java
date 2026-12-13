@@ -168,7 +168,6 @@ final class FocusMotion {
         int appliedRadiusPx = -1, strokeWidthPx = -1;
         float scale = 1, elevation, gain = 1;
         boolean ready, pressed, border, unclipped, tvMode;
-        String focusFrameGroup;
     }
 
     static int lerpColor(int start, int end, float fraction) {
@@ -381,15 +380,6 @@ final class FocusMotion {
     }
 
     private static boolean hasScrollFocusFrame(View view) {
-        if (view == null) return false;
-        ViewParent p = view.getParent();
-        while (p instanceof ViewGroup) {
-            if (p instanceof TvScrollView) {
-                TvScrollView sv = (TvScrollView) p;
-                return sv.focusFrame != null && sv.focusFrame.handles(view);
-            }
-            p = p.getParent();
-        }
         return false;
     }
 

@@ -175,7 +175,7 @@ final class HomeDock {
     }
 
     static String[] tvNavLabels() {
-        return new String[] {"首页", "片源", "搜索", "历史", "直播", "收藏", "网盘", "投屏", "设置"};
+        return new String[] {"首页", "片源", "搜索", "历史", "直播", "收藏", "网盘", "设置"};
     }
 
     static String[] tvNavKeys() {
@@ -187,7 +187,6 @@ final class HomeDock {
             "nav-live",
             "nav-favorites",
             "nav-accounts",
-            "nav-cast",
             "nav-settings"
         };
     }
@@ -290,7 +289,7 @@ final class HomeDock {
             }
             homeIndex = resolvedHome;
         } else {
-            labels = new String[] {"首页", "搜索", "直播", "收藏", "网盘", "投屏", "设置"};
+            labels = new String[] {"首页", "搜索", "直播", "收藏", "网盘", "设置"};
             keys =
                     new String[] {
                         "nav-home",
@@ -298,7 +297,6 @@ final class HomeDock {
                         "nav-live",
                         "nav-favorites",
                         "nav-accounts",
-                        "nav-cast",
                         "nav-settings"
                     };
             iconKinds =
@@ -308,7 +306,6 @@ final class HomeDock {
                         ICON_LIVE,
                         ICON_FAVORITE,
                         ICON_ACCOUNT,
-                        ICON_CAST,
                         ICON_SETTINGS
                     };
             homeIndex = 0;
@@ -522,7 +519,6 @@ final class HomeDock {
                                 accountIndex >= 0 && accountIndex < items.length
                                         ? items[accountIndex]
                                         : null);
-        Runnable castAction = () -> a.open(new MainActivity.Screen(a::castScreen), true);
         Runnable settingsAction = () -> a.open(new MainActivity.Screen(a::settings), true);
         Runnable[] actions = new Runnable[keys.length];
         for (int i = 0; i < keys.length; i++) {
@@ -547,9 +543,6 @@ final class HomeDock {
                     break;
                 case "nav-accounts":
                     actions[i] = accountAction;
-                    break;
-                case "nav-cast":
-                    actions[i] = castAction;
                     break;
                 case "nav-settings":
                     actions[i] = settingsAction;

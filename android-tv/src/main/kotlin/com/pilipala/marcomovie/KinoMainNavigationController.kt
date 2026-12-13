@@ -150,7 +150,6 @@ object KinoMainNavigationController {
     @JvmStatic
     fun open(host: MainActivity, s: MainActivity.Screen?, history: Boolean) {
         host.codecWarmupAllowed = false
-        dismissOnboarding(host)
         host.cancelActiveTransition()
         val detailToPlayer =
             s != null &&
@@ -354,10 +353,6 @@ object KinoMainNavigationController {
     fun handleBackPressed(host: MainActivity): Boolean {
         if (!host.layoutReady && host.current == null) {
             return false
-        }
-        if (host.activeOnboarding != null) {
-            host.activeOnboarding.handleBackPressed()
-            return true
         }
         if (host.searchScreen != null && host.searchScreen.handleBackPressed()) {
             return true
@@ -712,9 +707,6 @@ object KinoMainNavigationController {
         if (host.handleQuickExit(event)) return true
         if (event != null && event.action == KeyEvent.ACTION_DOWN) {
             host.markUserInteraction()
-        }
-        if (host.activeOnboarding != null) {
-            return false
         }
         if (host.current != null && host.current.player && !host.miniMode && host.playerLocked) {
             if (event != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {

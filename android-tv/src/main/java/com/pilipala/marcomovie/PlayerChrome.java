@@ -617,11 +617,15 @@ final class PlayerChrome {
         badgeRow.removeAllViews();
         float badgeUnit = u * (modernTv ? 0.96f : 1.12f);
         int gapPx = Math.round(u * (modernTv ? 9.5f : 12.0f));
+        int obsidianH = Math.round(badgeUnit * 22f);
         for (int i = 0; i < badges.size(); i++) {
             String label = badges.get(i);
             if (label == null || label.isEmpty()) continue;
-            TvSpecBadgeView badge = new TvSpecBadgeView(a, label, badgeUnit);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            View badge = KinoObsidianBadges.createBadgeView(a, label, obsidianH);
+            if (badge == null) {
+                badge = new TvSpecBadgeView(a, label, badgeUnit);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, badge instanceof android.widget.ImageView ? obsidianH : -2);
             if (i > 0) lp.leftMargin = gapPx;
             badgeRow.addView(badge, lp);
         }

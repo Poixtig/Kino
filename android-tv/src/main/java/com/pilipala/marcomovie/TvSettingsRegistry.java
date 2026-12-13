@@ -204,6 +204,8 @@ final class TvSettingsRegistry {
         for (String tag :
                 new String[] {
                     "setting-" + Prefs.PLAY_SPEED,
+                    "setting-" + Prefs.PLAYER_PREWARM,
+                    "setting-" + Prefs.AUTO_PLAY_DETAIL,
                     "setting-" + Prefs.AUTO_NEXT,
                     "setting-" + Prefs.TV_PAUSE_SCREENSAVER,
                     "setting-" + Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED,

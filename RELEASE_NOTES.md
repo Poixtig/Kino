@@ -1,12 +1,13 @@
-# Kino v0.0.74 更新日志
+## Kino v0.0.75 更新内容
 
-### 扫码连接、蓝光 ISO 与社区跳片头片尾修复
-- **全局扫码根因修复**：修复本地局域网线程池 `corePoolSize=0` + 无界队列导致监听循环占满唯一线程、手机浏览器无限转圈的死锁问题；手机伴侣、搜索扫码、输入框扫码与日志导出现已秒开。
-- **蓝光 ISO 闪退（SIGABRT）与 3003 报错修复**：ISO 引擎改用全局复用 OkHttp 连接池，将单会话缓存收敛至 4 MiB（32 位 `armeabi-v7a` 安全上限）并及时释放旧会话与预取协程；挂载失败时不再误将原始 `.iso` 地址直接喂给 ExoPlayer 触发 `(3003)`。
-- **自动跳过片头片尾升级**：升级至 TheIntroDB v4（含 v3 兜底）并补充 IntroDB 接口与真实季数解析，确保社区云端存在数据时准确跳过。
+### 蓝光 ISO 解析与播放优化
+- **MPLS + CLPI 双重流信息解析**：修正 `KinoIsoEngine` 对蓝光 `STN_table` 中 `stream_type`（1/2/3/4）及副音轨（`numSecondaryAudio`）的 PID 解析，并新增 `BDMV/CLIPINF/*.clpi` `ProgramInfo` 回退补全，完整识别 TrueHD、DTS-HD MA、LPCM、AC-3 与 PGS/TextST 图形字幕语言及编码。
+- **ISO 播放起播提速与内核路由**：收敛 MPV 探测参数（`probesize=12MB / analyzeduration=4s`），降低蓝光原盘首帧等待时间；`HttpRangeIsoReader` 在 4 MiB 内存封顶内支持双块前向预读（`+1/+2`）；`.iso` 片源除强制系统播放器外统一优先走 MPV 内核，彻底解决 ExoPlayer 无法解复用 PGS 字幕的问题。
 
-### Apple tvOS 视觉统一与详情页排版重做
-- **详情页信息流与原生评分图标**：主信息行精简为无边框排版文字 + 单色规格徽章，移除冗余的片源名称标签；独立评分行改用自绘 **IMDb / TMDB / 豆瓣 / 烂番茄 / 爆米花 / MC** 原生品牌矢量图标 + 清晰白色分值。
-- **「我的」精简为「收藏」**：在代码与前端界面中移除原「我的」页其余冗余模块，导航栏与页面统一为极简 Apple tvOS「收藏」海报墙。
-- **首页顶部导航居中 & 统一深色配色**：首页顶栏改用 Apple tvOS 居中悬浮玻璃胶囊；全局统一深邃影院黑（`#080A0F`），重绘设置页图标为统一冷白液态玻璃风格（高危清理项保留琥珀金）。
-- **静态封面取色升级**：参考 Melo 算法改用 24 色相桶直方图静态提取封面主色，即时准确、无延迟、不闪烁。
+### 音轨与字幕读取智能升级
+- **动态增量重选**：修复 `MpvPlayer` 仅在首个 `track-list` 事件执行一次选轨导致晚到达的 PGS 字幕与高清音轨未被自动选中的问题；在 `initNativeMpv` 中同步下发原生 `alang` / `slang` / `subs-fallback` 偏好。
+- **视障/口述影像音轨精准过滤**：读取 MPV `visual-impaired` 与 `hearing-impaired` 标记，并在 `MoviePlayer` 中结合 `C.ROLE_FLAG_MAIN` 及 PID 匹配元数据，避免自动选中口述影像/评论副轨，同时在列表中清晰标注。
+
+### 媒体徽章与电视端体验取优
+- **统一 Obsidian 单色媒体徽章**：内置 MIT 协议 Obsidian 媒体徽章资源包，详情页规格栏与播放页片头 OSD 统一渲染 4K、Dolby Vision、HDR10+、Dolby Atmos、TrueHD、DTS-HD MA、5.1/7.1、BluRay/REMUX、HEVC/AV1 等高清图标。
+- **内核预热与 TV 播放行为**：新增“内核预热”（默认开启，后台预加载解码器与本地原盘代理）、“进详情页自动播放”开关，并将“去除 m3u8 插播广告”默认开启。

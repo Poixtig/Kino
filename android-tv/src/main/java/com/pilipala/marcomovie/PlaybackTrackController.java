@@ -64,6 +64,8 @@ final class PlaybackTrackController {
         rows.add(
                 PlayerBubble.Row.item(
                         subStyleIdx, "字幕样式 · " + host.subtitleStyleLabel() + "（以后播放沿用）", false));
+        final int subOnlineIdx = nextIdx++;
+        rows.add(PlayerBubble.Row.item(subOnlineIdx, "在线搜索字幕…（OpenSubtitles）", false));
         final int subImportIdx = nextIdx++;
         rows.add(PlayerBubble.Row.item(subImportIdx, "导入字幕文件…（本集）", false));
 
@@ -150,6 +152,8 @@ final class PlaybackTrackController {
                                     host.applySubtitleStyle();
                                 },
                                 () -> tracksCombinedMenu(subStyleIdx, onCancelBack));
+                    } else if (i == subOnlineIdx) {
+                        searchOnlineSubtitles(() -> tracksCombinedMenu(subOnlineIdx, onCancelBack));
                     } else if (i == subImportIdx) {
                         a.pickSubtitle();
                     } else if (audioAutoIdx >= 0 && i == audioAutoIdx) {
@@ -197,6 +201,7 @@ final class PlaybackTrackController {
         final int trackEnd = labels.size();
         labels.add("字幕大小与位置（播放中预览 · 以后播放沿用）");
         labels.add("字幕颜色与样式 · " + host.subtitleStyleLabel() + "（以后播放沿用）");
+        labels.add("在线搜索字幕…（OpenSubtitles）");
         labels.add("导入字幕文件…（本集）");
         host.choose(
                 "字幕（本剧记忆）",
@@ -220,6 +225,8 @@ final class PlaybackTrackController {
                                     host.applySubtitleStyle();
                                 },
                                 this::subtitleQuickMenu);
+                    } else if (i == trackEnd + 2) {
+                        searchOnlineSubtitles(this::subtitleQuickMenu);
                     } else {
                         a.pickSubtitle();
                     }
@@ -481,5 +488,69 @@ final class PlaybackTrackController {
         if (autoAudio >= 0) {
             a.player.selectTrack(1, autoAudio);
         }
+    }
+
+    private void searchOnlineSubtitles(Runnable back) {
+        if (a.player == null || !a.prepared) {
+            a.toast("请等待视频开始播放");
+            return;
+        }
+        String query = a.activeVideo != null && a.activeVideo.title != null
+                ? a.activeVideo.title.trim()
+                : "";
+        if (query.isEmpty() && a.activeEpisode != null && a.activeEpisode.name != null) {
+            query = a.activeEpisode.name.trim();
+        }
+        if (query.isEmpty()) {
+            a.toast("当前影片缺少片名，请先使用导入字幕文件");
+            return;
+        }
+        final String finalQuery = query;
+        a.toast("正在搜索在线字幕…");
+        com.poixtig.kino.core.KinoExecutors.executeIo(
+                () -> {
+                    List<KinoOnlineSubtitleClient.Result> results =
+                            KinoOnlineSubtitleClient.search(finalQuery, "");
+                    a.ui.post(
+                            () -> {
+                                if (a.isFinishing() || a.isDestroyed()) return;
+                                if (results.isEmpty()) {
+                                    a.toast("未找到匹配的在线字幕，可尝试本地导入");
+                                    if (back != null) back.run();
+                                    return;
+                                }
+                                String[] items = new String[results.size()];
+                                for (int i = 0; i < results.size(); i++) {
+                                    items[i] = results.get(i).displayLabel();
+                                }
+                                host.choose(
+                                        "在线字幕 · " + finalQuery,
+                                        items,
+                                        0,
+                                        idx -> {
+                                            KinoOnlineSubtitleClient.Result picked = results.get(idx);
+                                            a.toast("正在下载并挂载字幕…");
+                                            com.poixtig.kino.core.KinoExecutors.executeIo(
+                                                    () -> {
+                                                        try {
+                                                            android.net.Uri subUri =
+                                                                    KinoOnlineSubtitleClient.downloadToCache(a, picked);
+                                                            String mime =
+                                                                    KinoOnlineSubtitleClient.mimeForFormat(picked.format);
+                                                            a.ui.post(
+                                                                    () -> {
+                                                                        if (a.player != null && !a.isFinishing()) {
+                                                                            a.player.addExternalSubtitle(subUri, picked.title, mime);
+                                                                            a.toast("已挂载在线字幕：" + picked.langLabel);
+                                                                        }
+                                                                    });
+                                                        } catch (Throwable err) {
+                                                            a.ui.post(() -> a.toast("字幕下载失败：" + err.getMessage()));
+                                                        }
+                                                    });
+                                        },
+                                        back);
+                            });
+                });
     }
 }

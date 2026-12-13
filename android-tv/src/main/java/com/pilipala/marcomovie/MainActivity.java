@@ -1526,6 +1526,7 @@ public final class MainActivity extends Activity {
         final Cms.Config snap = config;
         if (snap == null || snap.sites == null || snap.sites.isEmpty()) return;
         GlobalSearchScreen.prewarmDictionaryAsync(this);
+        prewarmPlayerRuntimeAsync();
         final List<Cms.Site> candidates = new ArrayList<>();
         final String selectedKey = prefs.getString(Prefs.SELECTED_SITE, "");
         for (Cms.Site s : snap.sites) {
@@ -1564,6 +1565,24 @@ public final class MainActivity extends Activity {
         prewarmer.setPriority(Thread.MIN_PRIORITY);
         prewarmer.setDaemon(true);
         prewarmer.start();
+    }
+
+    private void prewarmPlayerRuntimeAsync() {
+        if (prefs != null && !prefs.getBoolean(Prefs.PLAYER_PREWARM, true)) return;
+        Thread t = new Thread(() -> {
+            try {
+                MpvPlayer.isAvailable();
+            } catch (Throwable ignored) {}
+            try {
+                new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos();
+            } catch (Throwable ignored) {}
+            try {
+                LocalProxy.ensureStarted();
+            } catch (Throwable ignored) {}
+        }, "kino-player-prewarm");
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.setDaemon(true);
+        t.start();
     }
 
     static boolean startupHomeReady(

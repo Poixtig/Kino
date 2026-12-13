@@ -1,0 +1,4 @@
+Obsidian badge kit by jyotiprakash101
+https://github.com/jyotiprakash101/nuvio-badge-kit
+Original manifest: https://raw.githubusercontent.com/jyotiprakash101/nuvio-badge-kit/main/obsidian.json
+Bundled for offline display; original artwork and rules retained.

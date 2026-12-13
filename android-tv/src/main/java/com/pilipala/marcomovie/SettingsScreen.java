@@ -1062,6 +1062,8 @@ final class SettingsScreen {
                             .setPositiveButton("知道了", null)
                             .show();
                 });
+        toggle("内核预热", "启动后后台预加载解码与原盘代理，加快首帧起播", Prefs.PLAYER_PREWARM, true, null);
+        toggle("进详情页自动播放", "进入详情页加载剧集后自动开始续播或第 1 集", Prefs.AUTO_PLAY_DETAIL, false, null);
         toggle("自动播放下一集", Prefs.AUTO_NEXT, true, null);
         toggle("常显片名艺术字", "点播时在画面角落显示本片已有的艺术字", Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, false, null);
         ints(
@@ -1175,7 +1177,7 @@ final class SettingsScreen {
         toggle("MPV HDR 自动峰值色调映射 (libplacebo)", Prefs.HDR_TONE_MAPPING, true, null);
         toggle("MPV Anime4K 实时超分滤镜", Prefs.ANIME4K_ENABLED, false, null);
         toggle("HLS 伪装分片实时修正代理", Prefs.HLS_PROXY_ENABLED, true, null);
-        toggle("HLS 点播广告分段启发式过滤", Prefs.HLS_AD_STRIP, false, null);
+        toggle("去除 m3u8 插播广告", "自动识别并跳过点播 m3u8 中混入的异源插播广告片段", Prefs.HLS_AD_STRIP, true, null);
         ints(
                 "直链本地分块缓存",
                 Prefs.MEDIA_CACHE_MB,
@@ -2404,7 +2406,7 @@ final class SettingsScreen {
         toggle("MPV HDR 自动峰值色调映射 (libplacebo)", Prefs.HDR_TONE_MAPPING, true, null);
         toggle("MPV Anime4K 实时超分滤镜", Prefs.ANIME4K_ENABLED, false, null);
         toggle("HLS 伪装分片实时修正代理", Prefs.HLS_PROXY_ENABLED, true, null);
-        toggle("HLS 点播广告分段启发式过滤", Prefs.HLS_AD_STRIP, false, null);
+        toggle("去除 m3u8 插播广告", "自动识别并跳过点播 m3u8 中混入的异源插播广告片段", Prefs.HLS_AD_STRIP, true, null);
         ints(
                 "直链本地分块缓存",
                 Prefs.MEDIA_CACHE_MB,
@@ -2462,6 +2464,8 @@ final class SettingsScreen {
                             .setPositiveButton("知道了", null)
                             .show();
                 });
+        toggle("内核预热", "启动后后台预加载解码与原盘代理，加快首帧起播", Prefs.PLAYER_PREWARM, true, null);
+        toggle("进详情页自动播放", "进入详情页加载剧集后自动开始续播或第 1 集", Prefs.AUTO_PLAY_DETAIL, false, null);
         toggle("自动播放下一集", Prefs.AUTO_NEXT, true, null);
         toggle("播放中右上角显示进度与时间", Prefs.TV_PLAYER_TOP_RIGHT_HUD, true, null);
     

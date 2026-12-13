@@ -988,19 +988,20 @@ public final class PlaybackControls {
         introSkipUndoPill.setClickable(true);
         introSkipUndoPill.setVisibility(View.GONE);
         introSkipUndoPill.setPadding(a.dp(16), a.dp(9), a.dp(16), a.dp(9));
-        GradientDrawable undoBg = new GradientDrawable();
+        android.graphics.drawable.GradientDrawable undoBg =
+                new android.graphics.drawable.GradientDrawable();
         undoBg.setColor(reducedTransparency ? 0xF014181F : 0xD914181F);
         undoBg.setCornerRadius(a.dp(20));
         undoBg.setStroke(Math.max(1, a.dp(1)), 0x33FFFFFF);
         introSkipUndoPill.setBackground(undoBg);
         introSkipUndoLabel = new TextView(a);
         introSkipUndoLabel.setTextColor(0xFFF5F7FA);
-        introSkipUndoLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        introSkipUndoLabel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
         introSkipUndoLabel.setSingleLine(true);
         introSkipUndoLabel.setText(
                 a.isTvDevice() ? "已跳过片头 · 按 OK 从头看" : "已跳过片头 · 点此从头看");
         introSkipUndoPill.addView(introSkipUndoLabel);
-        introSkipUndoPill.setOnClickListener(v -> undoAutoIntroSkipToStart());
+        introSkipUndoPill.setOnClickListener(undoView -> undoAutoIntroSkipToStart());
         FrameLayout.LayoutParams undoLp =
                 new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT);
         undoLp.rightMargin = a.dp(36);

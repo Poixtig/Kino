@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import urllib.request
 import zipfile
-from build_catpaw_android import toolchain
+from android_build_common import toolchain
 from native_elf import inspect_elf
 
 ROOT = Path(__file__).resolve().parents[1]

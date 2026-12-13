@@ -1,3 +1,7 @@
+## v0.0.63 (versionCode 72)
+- Eliminated per-frame `Typeface.create(...)` and `RectF` allocations inside `SubtitleOverlayView.onDraw` by hoisting static `Typeface` constants and reusing a pre-allocated `pillRect`.
+- Converted the detail-screen cast strip (`TvV17DetailScreen`) from eager `HorizontalScrollView` + `LinearLayout` inflation to a recycled horizontal `RecyclerView` (`CastStripAdapter`) with a shared oval `ViewOutlineProvider` and lazy portrait decoding.
+
 ## v0.0.62 (versionCode 71)
 - Removed the redundant legacy Skulpt JS-Python fallback (`assets/python-host/`, 2.22 MiB uncompressed) and orphaned AV1/VP9 license files (`libgav1-LICENSE`, `libvpx-LICENSE`, `libvpx-PATENTS`) from the APK; `.py` spiders now run exclusively on the built-in native CPython 3.11 engine (`NativePythonEngine`).
 - Synchronized frontend UI and remote-config settings by removing the obsolete CPython-vs-Skulpt toggle from `SettingsScreen`, `TvSettingsRegistry`, `TvRemoteConfigDialog`, and `TvRemoteConfigServer`, and updating the `DecoderSupport` status label.

@@ -36,7 +36,7 @@ final class TvPageSurface {
         root.setBackground(
                 new GradientDrawable(
                         GradientDrawable.Orientation.TL_BR,
-                        new int[] {0xff293044, 0xff161922, 0xff0c0d12}));
+                        new int[] {0xff171b24, 0xff10131a, 0xff0b0d12}));
     }
 
     static Drawable panel(MainActivity a) {
@@ -44,9 +44,9 @@ final class TvPageSurface {
         return gradient(
                 a,
                 22,
-                opaque ? 0xff30343f : 0xe239404e,
-                opaque ? 0xff252935 : 0xe0232733,
-                0x37ffffff);
+                opaque ? 0xff1e232e : 0xe4191e28,
+                opaque ? 0xff161a24 : 0xe812161f,
+                0x24ffffff);
     }
 
     static Drawable controls(MainActivity a, int radius, boolean bare) {
@@ -58,17 +58,17 @@ final class TvPageSurface {
                 gradient(
                         a,
                         radius,
-                        bare ? 0x30ffffff : 0xff295149,
-                        bare ? 0x20ffffff : 0xff233b38,
-                        0x30ffffff));
+                        bare ? 0x2cffffff : 0xff2b384d,
+                        bare ? 0x1cffffff : 0xff202a3b,
+                        0x38ffffff));
         d.addState(
                 STATES[3],
                 gradient(
                         a,
                         radius,
-                        bare ? 0 : 0xff424854,
-                        bare ? 0 : 0xff303540,
-                        bare ? 0 : 0x30ffffff));
+                        bare ? 0 : 0xff252b38,
+                        bare ? 0 : 0xff1c212c,
+                        bare ? 0 : 0x22ffffff));
         return d;
     }
 

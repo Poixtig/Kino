@@ -1489,6 +1489,14 @@ public final class MainActivity extends Activity {
         ui.postDelayed(
                 () -> {
                     if (isFinishing() || isDestroyed()) return;
+                    if (!reduced && !recoveredFromCrash && priorBootCrashes < 2) {
+                        prewarmSearchSourcesOnStartup();
+                    }
+                },
+                1400L);
+        ui.postDelayed(
+                () -> {
+                    if (isFinishing() || isDestroyed()) return;
                     worker.execute(() -> MagnetStream.cleanStaleSessions(MainActivity.this));
                     TvCacheManager.runStartupAutoCleanAsync(MainActivity.this);
                     if (!privateMode) {
@@ -1512,6 +1520,50 @@ public final class MainActivity extends Activity {
         } else if (!privateMode && OnboardingScreen.shouldShow(MainActivity.this)) {
             showOnboarding(false);
         }
+    }
+
+    private void prewarmSearchSourcesOnStartup() {
+        final Cms.Config snap = config;
+        if (snap == null || snap.sites == null || snap.sites.isEmpty()) return;
+        GlobalSearchScreen.prewarmDictionaryAsync(this);
+        final List<Cms.Site> candidates = new ArrayList<>();
+        final String selectedKey = prefs.getString(Prefs.SELECTED_SITE, "");
+        for (Cms.Site s : snap.sites) {
+            if (s == null || !s.searchable || !available(s)) continue;
+            if (selectedKey != null && selectedKey.equals(s.key)) continue;
+            candidates.add(s);
+        }
+        if (candidates.isEmpty()) return;
+        final List<Cms.Site> ordered =
+                isTvDevice()
+                        ? tvSourceCheck.included(snap, candidates, TvSourceCheck.skipped(prefs))
+                        : candidates;
+        if (ordered.isEmpty()) return;
+        final int maxPrewarm =
+                Runtime.getRuntime().maxMemory() <= 200L * 1024L * 1024L ? 6 : 12;
+        Thread prewarmer =
+                new Thread(
+                        () -> {
+                            int warmed = 0;
+                            for (Cms.Site s : ordered) {
+                                if (warmed >= maxPrewarm || isFinishing() || isDestroyed()) break;
+                                if (config != snap) break;
+                                try {
+                                    engine(s);
+                                    warmed++;
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                            if (warmed > 0) {
+                                AppLog.i(
+                                        "StartupPrewarm",
+                                        "应用启动后台预热片源引擎完成 count=" + warmed);
+                            }
+                        },
+                        "kino-source-prewarm");
+        prewarmer.setPriority(Thread.MIN_PRIORITY);
+        prewarmer.setDaemon(true);
+        prewarmer.start();
     }
 
     static boolean startupHomeReady(

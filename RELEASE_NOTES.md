@@ -1,7 +1,15 @@
-# Kino Android TV Release Notes
+## Kino TV v0.0.71
 
-## v0.0.70 (versionCode 79)
-- **蓝光原盘 .m2ts 192 字节包对齐与加密检测**：在 `BlurayIsoProxy` / `KinoIsoEngine` 的流输出、多段 `.m2ts` 拼接及 HTTP Range Seek 偏移计算中强制按 192 字节边界对齐；输出首包前校验 `0x47` 同步头并在首 `192×16` 字节窗口内自动修正偏移，连续未命中时记录前 32 字节 Hex 并提示疑似 AACS 加密原盘或扇区偏移异常，杜绝 demuxer 无限 resync 吃满 CPU。
-- **ExoPlayer（Media3 1.11.1）满血优化并设为蓝光 ISO 首选引擎**：保持 `DefaultRenderersFactory` 开启 `EXTENSION_RENDERER_MODE_ON`（硬件解码优先，TrueHD/MLP/DTS-HD/AC-3/E-AC-3/FLAC 自动回落 FFmpeg 软解）；为 `TsExtractor` 保持 `FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS` 并将蓝光 ISO `timestampSearchBytes` 提升至 4 MiB；补全 `.sup` 外挂 PGS MIME 映射与 PGS / TextST / ASS / SRT 字幕轨暴露切换；取消 ISO 强制直走 MPV，改为默认优先 ExoPlayer，仅在致命 `PlaybackException` 或首帧超时时自动无缝回退 MPV。
-- **MPV 兜底稳定性与 32 位内存安全加固**：针对 `armeabi-v7a` 32 位进程收紧缓存为 `demuxer-max-bytes=32MiB`、`demuxer-max-back-bytes=8MiB`、`demuxer-readahead-secs=8`，并补齐 `demuxer-lavf-o=probesize=50000000,analyzeduration=10000000`、`sub-auto=fuzzy`、`sub-visibility=yes`、`blend-subtitles=no` 及完整 `track-list` 字幕元数据采集。
-- **修复运行日志扫码导出网页打不开**：`KinoCompanionServer` 自动避开 `LocalProxy` 已占用的 9978 端口并提供实时 `listeningPort()`，二维码生成与弹窗明文 URL 强制读取当前实际绑定端口，同时修复 `/export/<slot>/download` 响应头缺失 `Content-Disposition:` 前缀的问题。
+### 1. 软件更新器彻底重构：多源并发竞速与秒级取消
+- **多源并发竞速检查更新**：将原先 7 个更新源的串行探测重构为 OkHttp 并发竞速（单源硬超时 + 12 秒总时限），最快可用镜像率先返回即立刻采纳并取消其余在途请求，彻底消除“正在检查更新…”长时间卡死问题。
+- **秒级取消、永不卡死**：发起请求前即时登记全部在途 `Call` 与连接；点击取消时立刻递增任务代次、中断全部在途请求与线程，并瞬间复位界面状态（分离按钮文案为「取消检查」/「取消下载」）。
+
+### 2. 搜索界面与全链路匹配重构 + 启动后台片源预热
+- **键盘行一键切换「模糊搜索 / 精确搜索」**：移除右上角难以聚焦的按钮，将模式切换融入左侧键盘模式行（`拼音 / 字母 / 123 / 模糊搜索·精确搜索`），零额外高度占用，方向键上移一格即达。
+- **全链路精确/模糊匹配贯通**：精确模式严格按标题精确/前缀/连续子串/多词全命中过滤，来源计数、命中统计与空态提示同步更新；模糊模式按相关度分档排序并过滤零相关杂项，自动记忆模式偏好。
+- **打开应用自动预热片源**：启动进入首页后在低优先级后台线程静默预热拼音词库与高频可用片源引擎，避免首次搜索时冷启动等待。
+
+### 3. 全应用视觉统一、封面精准取色与极简矢量规格徽章
+- **极简矢量影音规格徽章**：全面替换原先高饱和花哨彩色胶囊，统一为 Apple TV / Infuse 风格单色深灰磨砂胶囊，内置原生矢量双 D（Dolby）与扬声器声道图标（4K、HDR10、Dolby VISION / ATMOS / TRUEHD、5.1 / 7.1）。
+- **封面取色精准化与柔和动态过渡**：将氛围背景取色升级为 12 桶色相直方图聚类算法（避免冷暖混色发灰发脏），过渡时长调整至 0.95 秒五次平滑缓动，消除生硬跳变。
+- **全局暗色配色统一**：统一设置页、更新页及次级页面的深灰曜石背景与卡片质感，消除原先青绿/深蓝割裂感。

@@ -413,26 +413,8 @@ object KinoSearchResultsController {
         filterKey: String?,
     ): List<TvSearchMatcher.Hit> {
         if (s.submitted.isEmpty() || s.results.isEmpty()) return emptyList()
-        var hits = TvSearchMatcher.sourceHits(s.results.values, filterKey)
-        if (s.exactMatchMode) {
-            val q = TvSearchMatcher.normalizeStrictPublic(s.submitted)
-            if (q.isNotEmpty()) {
-                val exactHits = ArrayList<TvSearchMatcher.Hit>()
-                val containHits = ArrayList<TvSearchMatcher.Hit>()
-                for (h in hits) {
-                    val t = TvSearchMatcher.normalizeStrictPublic(h.video?.title ?: "")
-                    if (t == q) {
-                        exactHits.add(h)
-                    } else if (t.contains(q)) {
-                        containHits.add(h)
-                    }
-                }
-                val filtered = ArrayList<TvSearchMatcher.Hit>(exactHits.size + containHits.size)
-                filtered.addAll(exactHits)
-                filtered.addAll(containHits)
-                hits = filtered
-            }
-        }
+        val rawHits = TvSearchMatcher.sourceHits(s.results.values, filterKey)
+        val hits = TvSearchMatcher.filterAndRankHits(rawHits, s.submitted, s.exactMatchMode)
         if (filterKey.isNullOrEmpty()) {
             s.lastAllCountKey = "${s.searchSerial}|${s.searchSourceArrivals}|${s.results.size}|${s.exactMatchMode}"
             s.lastAllCountValue = hits.size
@@ -463,7 +445,12 @@ object KinoSearchResultsController {
                 } else {
                     val result = s.results[key]
                     val hasMore = result?.pages?.hasMore() == true
-                    val siteCount = result?.videos?.size ?: 0
+                    val siteCount =
+                        if (result == null || result.videos == null || result.videos.isEmpty()) {
+                            0
+                        } else {
+                            collectRankedHitsForFilter(s, key).size
+                        }
                     when {
                         result == null -> " · 搜索中"
                         result.outcome == SearchCoordinator.Outcome.RESULT ||
@@ -719,7 +706,13 @@ object KinoSearchResultsController {
                         showRetryOne = true
                     }
                     else -> {
-                        s.emptyResult.text = "此来源已响应，但没有与“${s.submitted}”相关的结果。"
+                        val rawSiteCount = selected.videos?.size ?: 0
+                        s.emptyResult.text =
+                            if (s.exactMatchMode && rawSiteCount > 0) {
+                                "精确模式下此来源无匹配“${s.submitted}”的结果（已过滤 $rawSiteCount 条模糊项），可在左侧切换「模糊搜索」查看。"
+                            } else {
+                                "此来源已响应，但没有与“${s.submitted}”相关的结果。"
+                            }
                         showRetryOne = true
                     }
                 }
@@ -735,7 +728,13 @@ object KinoSearchResultsController {
                 s.emptyResult.text = "当前页没有可展示的结果，可继续查看后续分页。"
             }
             else -> {
-                s.emptyResult.text = "未找到与“${s.submitted}”相关的片源结果，可尝试更换或缩短关键词。"
+                val rawTotal = TvSearchMatcher.sourceHits(s.results.values, "").size
+                s.emptyResult.text =
+                    if (s.exactMatchMode && rawTotal > 0) {
+                        "精确模式下未找到完全匹配“${s.submitted}”的结果（已过滤 $rawTotal 条模糊结果），可在左侧切换「模糊搜索」查看。"
+                    } else {
+                        "未找到与“${s.submitted}”相关的片源结果，可尝试更换或缩短关键词。"
+                    }
             }
         }
 

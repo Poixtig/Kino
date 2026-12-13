@@ -11,14 +11,21 @@ import java.net.*;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import okhttp3.Call;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 import org.json.JSONObject;
 
 /** Separate network queue; installs only an official same-signed newer APK after explicit user action. */
 final class UpdateManager {
     private static final String MIRROR_LOG_TAG = "UpdateMirror";
-    static final int CHECK_CONNECT_TIMEOUT_MS = 6000;
-    static final int CHECK_READ_TIMEOUT_MS = 8000;
-    static final long CHECK_TOTAL_DEADLINE_MS = 28000L;
+    static final int CHECK_CONNECT_TIMEOUT_MS = 5000;
+    static final int CHECK_READ_TIMEOUT_MS = 6000;
+    static final long CHECK_TOTAL_DEADLINE_MS = 12000L;
 
     static final class Release extends UpdateRelease {
         Release(JSONObject o, String channel, boolean mobile) throws Exception {
@@ -35,18 +42,52 @@ final class UpdateManager {
 
     final Context context;
     final SharedPreferences prefs;
-    final java.util.concurrent.Executor worker =
-            com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-updater", 1, 16);
+    final ThreadPoolExecutor worker = createUpdaterPool();
     final Handler main = new Handler(Looper.getMainLooper());
     volatile Release available;
     volatile String message = "尚未检查更新";
     volatile boolean busy;
+    volatile boolean downloading;
     volatile boolean lastCheckFailed;
     volatile int percent = -1;
     private volatile boolean cancel;
+    private final AtomicInteger taskGen = new AtomicInteger(0);
     private volatile HttpURLConnection activeConnection;
+    private final CopyOnWriteArraySet<HttpURLConnection> activeConnections =
+            new CopyOnWriteArraySet<>();
+    private final CopyOnWriteArraySet<Call> activeCalls = new CopyOnWriteArraySet<>();
+    private volatile Thread activeWorkerThread;
+    private volatile Runnable activeWatchdog;
     private Runnable listener;
     private long noticedCode;
+    private final boolean useOkHttpFeedRace;
+
+    private static ThreadPoolExecutor createUpdaterPool() {
+        ThreadPoolExecutor pool =
+                new ThreadPoolExecutor(
+                        4,
+                        4,
+                        30L,
+                        TimeUnit.SECONDS,
+                        new LinkedBlockingQueue<Runnable>(),
+                        r -> {
+                            Thread t = new Thread(r, "kino-updater");
+                            t.setDaemon(true);
+                            return t;
+                        });
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
+
+    private static final OkHttpClient FEED_CLIENT =
+            new OkHttpClient.Builder()
+                    .connectTimeout(CHECK_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    .readTimeout(CHECK_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    .callTimeout(8500L, TimeUnit.MILLISECONDS)
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .retryOnConnectionFailure(false)
+                    .build();
 
     boolean cancelled() {
         return cancel;
@@ -63,13 +104,22 @@ final class UpdateManager {
     final Connector connector;
 
     private UpdateManager(Context c) {
-        this(c, c.getSharedPreferences("updates", 0), UpdateManager::open);
+        this(c, c.getSharedPreferences("updates", 0), null, true);
     }
 
     UpdateManager(Context c, SharedPreferences preferences, Connector connection) {
+        this(c, preferences, connection, false);
+    }
+
+    private UpdateManager(
+            Context c,
+            SharedPreferences preferences,
+            Connector connection,
+            boolean okHttpFeedRace) {
         context = c;
         prefs = preferences;
-        connector = connection;
+        connector = connection != null ? connection : this::openTracked;
+        useOkHttpFeedRace = okHttpFeedRace;
         int code = installedCode(c), old = prefs.getInt("installed_code", code);
         if (code > old) {
             prefs.edit()
@@ -204,10 +254,12 @@ final class UpdateManager {
 
     synchronized void check(boolean manual) {
         if (busy) return;
+        final int myGen = taskGen.incrementAndGet();
         busy = true;
+        downloading = false;
         lastCheckFailed = false;
         cancel = false;
-        message = "正在检查更新…";
+        message = "正在并发检测更新源…";
         percent = -1;
         changed();
         final String channel = channel();
@@ -226,35 +278,50 @@ final class UpdateManager {
                         + manual);
         final Runnable checkWatchdog =
                 () -> {
-                    if (busy && percent < 0) {
-                        AppLog.w(MIRROR_LOG_TAG, "检查更新超过总时限，主动断开当前连接");
-                        HttpURLConnection active = activeConnection;
-                        if (active != null) workerCancel(active);
+                    if (taskGen.get() == myGen && busy && !downloading) {
+                        AppLog.w(MIRROR_LOG_TAG, "检查更新超过总时限，主动中断所有在途请求");
+                        abortInFlightIo();
+                        if (taskGen.compareAndSet(myGen, myGen + 1)) {
+                            lastCheckFailed = true;
+                            busy = false;
+                            downloading = false;
+                            percent = -1;
+                            message = "检查更新超时（所有镜像响应过慢），请点击重试";
+                            changed();
+                        }
                     }
                 };
+        activeWatchdog = checkWatchdog;
         main.postDelayed(checkWatchdog, CHECK_TOTAL_DEADLINE_MS);
         worker.execute(
                 () -> {
+                    activeWorkerThread = Thread.currentThread();
                     try {
-                        JSONObject data = readRelease(channel);
+                        JSONObject data = readRelease(channel, myGen);
                         Release r = new Release(data, channel, mobileEdition());
-                        if (cancel) throw new InterruptedIOException();
+                        if (cancel || taskGen.get() != myGen) throw new InterruptedIOException();
                         lastCheckFailed = false;
                         if (!UpdatePolicy.newer(r.code, installedCode(context))) {
                             clearOffer();
-                            message = "当前渠道暂无更高版本（本机 " + installedVersion(context) + "）";
+                            if (taskGen.get() == myGen) {
+                                message = "当前渠道暂无更高版本（本机 " + installedVersion(context) + "）";
+                            }
                             AppLog.i(
                                     MIRROR_LOG_TAG,
                                     "当前已是最新 remote=" + r.version + "(" + r.code + ")");
                         } else if (r.minSdk > Build.VERSION.SDK_INT) {
                             clearOffer();
-                            message = "发现新版，但其系统版本要求不适合本机，已停止下载";
+                            if (taskGen.get() == myGen) {
+                                message = "发现新版，但其系统版本要求不适合本机，已停止下载";
+                            }
                             AppLog.w(
                                     MIRROR_LOG_TAG,
                                     "新版不兼容本机 minSdk=" + r.minSdk + " sdk=" + Build.VERSION.SDK_INT);
                         } else {
                             available = r;
-                            message = "发现新版 " + r.version;
+                            if (taskGen.get() == myGen) {
+                                message = "发现新版 " + r.version;
+                            }
                             prefs.edit().putString("metadata", data.toString()).apply();
                             AppLog.i(
                                     MIRROR_LOG_TAG,
@@ -266,24 +333,38 @@ final class UpdateManager {
                                             + r.size
                                             + " mirrors="
                                             + r.downloads.length);
-                            if ("download".equals(mode()) && !ready()) downloadFile(r);
+                            if ("download".equals(mode()) && !ready() && taskGen.get() == myGen) {
+                                downloading = true;
+                                main.removeCallbacks(checkWatchdog);
+                                downloadFile(r);
+                            }
                         }
                     } catch (InterruptedIOException e) {
-                        lastCheckFailed = !cancel;
-                        message =
-                                cancel
-                                        ? "已取消，当前版本不受影响"
-                                        : ("检查更新超时（" + summarizeFailure(e) + "），请点击重试");
+                        if (taskGen.get() == myGen) {
+                            lastCheckFailed = !cancel;
+                            message =
+                                    cancel
+                                            ? "已取消检查更新"
+                                            : ("检查更新超时（" + summarizeFailure(e) + "），请点击重试");
+                        }
                         AppLog.w(MIRROR_LOG_TAG, "检查更新中断 cancel=" + cancel, e);
                     } catch (Throwable e) {
-                        lastCheckFailed = true;
-                        message = "检查更新失败（" + summarizeFailure(e) + "），请点击重试；现有版本仍可使用";
+                        if (taskGen.get() == myGen) {
+                            lastCheckFailed = true;
+                            message = "检查更新失败（" + summarizeFailure(e) + "），请点击重试；现有版本仍可使用";
+                        }
                         AppLog.w(MIRROR_LOG_TAG, "检查更新失败", e);
                     } finally {
                         main.removeCallbacks(checkWatchdog);
-                        busy = false;
-                        percent = -1;
-                        changed();
+                        if (activeWorkerThread == Thread.currentThread()) {
+                            activeWorkerThread = null;
+                        }
+                        if (taskGen.get() == myGen) {
+                            busy = false;
+                            downloading = false;
+                            percent = -1;
+                            changed();
+                        }
                     }
                 });
     }
@@ -308,22 +389,37 @@ final class UpdateManager {
         if (busy || available == null) return;
         Release r = available;
         if (r.minSdk > Build.VERSION.SDK_INT || r.code <= installedCode(context)) return;
+        final int myGen = taskGen.incrementAndGet();
         busy = true;
+        downloading = true;
         cancel = false;
+        message = "正在准备下载 " + r.version + "…";
+        changed();
         worker.execute(
                 () -> {
+                    activeWorkerThread = Thread.currentThread();
                     try {
                         downloadFile(r);
                     } catch (InterruptedIOException e) {
-                        message = cancel ? "下载已取消" : "下载超时，已保留进度，可再次下载继续";
+                        if (taskGen.get() == myGen) {
+                            message = cancel ? "下载已取消" : "下载超时，已保留进度，可再次下载继续";
+                        }
                         AppLog.w(MIRROR_LOG_TAG, "下载中断 cancel=" + cancel, e);
                     } catch (Exception e) {
-                        message = "下载或校验失败，未安装。请重试或从官方发布页下载";
+                        if (taskGen.get() == myGen) {
+                            message = "下载或校验失败，未安装。请重试或从官方发布页下载";
+                        }
                         AppLog.w(MIRROR_LOG_TAG, "所有线路下载失败", e);
                     } finally {
-                        busy = false;
-                        percent = -1;
-                        changed();
+                        if (activeWorkerThread == Thread.currentThread()) {
+                            activeWorkerThread = null;
+                        }
+                        if (taskGen.get() == myGen) {
+                            busy = false;
+                            downloading = false;
+                            percent = -1;
+                            changed();
+                        }
                     }
                 });
     }
@@ -334,12 +430,43 @@ final class UpdateManager {
         apk().delete();
     }
 
-    void cancel() {
+    synchronized void cancel() {
+        boolean wasDownloading = downloading;
         cancel = true;
-        HttpURLConnection active = activeConnection;
-        if (active != null) workerCancel(active);
-        message = "正在取消…";
+        taskGen.incrementAndGet();
+        Runnable wd = activeWatchdog;
+        activeWatchdog = null;
+        if (wd != null) main.removeCallbacks(wd);
+        abortInFlightIo();
+        busy = false;
+        downloading = false;
+        percent = -1;
+        message = wasDownloading ? "下载已取消" : "已取消检查更新";
         changed();
+    }
+
+    private void abortInFlightIo() {
+        for (Call call : activeCalls) {
+            try {
+                call.cancel();
+            } catch (Throwable ignored) {
+            }
+        }
+        activeCalls.clear();
+        HttpURLConnection single = activeConnection;
+        activeConnection = null;
+        if (single != null) workerCancel(single);
+        for (HttpURLConnection conn : activeConnections) {
+            workerCancel(conn);
+        }
+        activeConnections.clear();
+        Thread t = activeWorkerThread;
+        if (t != null) {
+            try {
+                t.interrupt();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private void workerCancel(HttpURLConnection active) {
@@ -577,12 +704,18 @@ final class UpdateManager {
     }
 
     static HttpURLConnection open(String address) throws Exception {
-        return open(address, 0);
+        return openInternal(address, 0, null);
     }
 
-    private static HttpURLConnection open(String address, long offset) throws Exception {
+    private HttpURLConnection openTracked(String address, long offset) throws Exception {
+        return openInternal(address, offset, this);
+    }
+
+    private static HttpURLConnection openInternal(
+            String address, long offset, UpdateManager owner) throws Exception {
         int readTimeoutMs = offset == 0 ? CHECK_READ_TIMEOUT_MS : 12000;
         for (int hops = 0; hops < 6; hops++) {
+            if (owner != null && owner.cancel) throw new InterruptedIOException();
             if (!UpdatePolicy.transferUrl(address)) throw new IOException("untrusted host");
             HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
             c.setInstanceFollowRedirects(false);
@@ -592,14 +725,26 @@ final class UpdateManager {
             c.setRequestProperty("User-Agent", "Kino-Updater/1.0");
             c.setRequestProperty("Accept-Encoding", "identity");
             c.setUseCaches(false);
+            if (owner != null) {
+                owner.activeConnection = c;
+                owner.activeConnections.add(c);
+            }
             int status;
             try {
                 status = c.getResponseCode();
             } catch (Exception e) {
+                if (owner != null) {
+                    owner.activeConnections.remove(c);
+                    if (owner.activeConnection == c) owner.activeConnection = null;
+                }
                 c.disconnect();
                 throw e;
             }
             if (status == 200 || (offset > 0 && status == 206)) return c;
+            if (owner != null) {
+                owner.activeConnections.remove(c);
+                if (owner.activeConnection == c) owner.activeConnection = null;
+            }
             if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
                 String next = c.getHeaderField("Location");
                 c.disconnect();
@@ -613,48 +758,162 @@ final class UpdateManager {
         throw new IOException("redirect limit");
     }
 
-    private JSONObject readRelease(String channel) throws Exception {
-        Exception failure = null;
+    private byte[] fetchFeedOkHttp(String startUrl, int myGen) throws Exception {
+        String address = startUrl;
+        for (int hops = 0; hops < 6; hops++) {
+            if (cancel || taskGen.get() != myGen) throw new InterruptedIOException();
+            if (!UpdatePolicy.transferUrl(address)) throw new IOException("untrusted host");
+            Request req =
+                    new Request.Builder()
+                            .url(address)
+                            .header("User-Agent", "Kino-Updater/1.0")
+                            .header("Accept-Encoding", "identity")
+                            .header("Cache-Control", "no-cache")
+                            .build();
+            Call call = FEED_CLIENT.newCall(req);
+            activeCalls.add(call);
+            try (Response resp = call.execute()) {
+                int code = resp.code();
+                if (code == 200) {
+                    ResponseBody body = resp.body();
+                    if (body == null) throw new IOException("empty body");
+                    byte[] raw = body.bytes();
+                    if (raw.length > 32768) throw new IOException("feed limit");
+                    return raw;
+                }
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String next = resp.header("Location");
+                    if (next == null) throw new IOException("redirect");
+                    address = new URI(address).resolve(next).toString();
+                } else {
+                    throw new IOException("HTTP " + code);
+                }
+            } finally {
+                activeCalls.remove(call);
+            }
+        }
+        throw new IOException("redirect limit");
+    }
+
+    private JSONObject readRelease(String channel, int myGen) throws Exception {
         String[] feeds = UpdatePolicy.feeds(channel, mobileEdition());
+        if (feeds.length == 0) throw new IOException("no update source");
+        if (useOkHttpFeedRace) {
+            return readReleaseConcurrent(feeds, channel, myGen);
+        }
+        Exception failure = null;
         long checkDeadline = SystemClock.elapsedRealtime() + CHECK_TOTAL_DEADLINE_MS;
         for (int i = 0; i < feeds.length; i++) {
             String address = feeds[i];
-            if (cancel) throw new InterruptedIOException();
+            if (cancel || taskGen.get() != myGen) throw new InterruptedIOException();
             if (i > 0 && SystemClock.elapsedRealtime() >= checkDeadline) {
-                throw failure != null ? failure : new java.net.SocketTimeoutException("检查更新总耗时超时");
+                throw failure != null
+                        ? failure
+                        : new java.net.SocketTimeoutException("检查更新总耗时超时");
             }
-            String label = UpdatePolicy.mirrorLabel(address);
-            long t0 = SystemClock.elapsedRealtime();
-            AppLog.i(
-                    MIRROR_LOG_TAG,
-                    "探测元数据 [" + (i + 1) + "/" + feeds.length + "] " + label);
             try {
                 JSONObject data = new JSONObject(new String(readFeed(address), "UTF-8"));
-                Release parsed = new Release(data, channel, mobileEdition());
-                long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - t0);
-                AppLog.i(
-                        MIRROR_LOG_TAG,
-                        "元数据命中 "
-                                + label
-                                + " 耗时="
-                                + elapsed
-                                + "ms version="
-                                + parsed.version
-                                + "("
-                                + parsed.code
-                                + ")");
+                new Release(data, channel, mobileEdition());
                 return data;
             } catch (Exception e) {
                 failure = e;
-                long elapsed = Math.max(1L, SystemClock.elapsedRealtime() - t0);
-                AppLog.w(
-                        MIRROR_LOG_TAG,
-                        "元数据失败 " + label + " 耗时=" + elapsed + "ms -> 切换下一线路",
-                        e);
-                if (cancel) throw new InterruptedIOException();
+                if (cancel || taskGen.get() != myGen) throw new InterruptedIOException();
             }
         }
         throw failure == null ? new IOException("no update source") : failure;
+    }
+
+    private JSONObject readReleaseConcurrent(String[] feeds, String channel, int myGen)
+            throws Exception {
+        final boolean mobile = mobileEdition();
+        final AtomicReference<JSONObject> winner = new AtomicReference<>();
+        final AtomicReference<Throwable> lastErr = new AtomicReference<>();
+        final AtomicInteger remaining = new AtomicInteger(feeds.length);
+        final CountDownLatch done = new CountDownLatch(1);
+        final List<Thread> racers = new ArrayList<>(feeds.length);
+        AppLog.i(MIRROR_LOG_TAG, "启动并发竞速探测 " + feeds.length + " 个更新源");
+        for (int i = 0; i < feeds.length; i++) {
+            final String address = feeds[i];
+            final String label = UpdatePolicy.mirrorLabel(address);
+            Thread racer =
+                    new Thread(
+                            () -> {
+                                long t0 = SystemClock.elapsedRealtime();
+                                try {
+                                    if (winner.get() != null
+                                            || cancel
+                                            || taskGen.get() != myGen) return;
+                                    byte[] raw = fetchFeedOkHttp(address, myGen);
+                                    JSONObject data = new JSONObject(new String(raw, "UTF-8"));
+                                    Release parsed = new Release(data, channel, mobile);
+                                    if (winner.compareAndSet(null, data)) {
+                                        long elapsed =
+                                                Math.max(1L, SystemClock.elapsedRealtime() - t0);
+                                        AppLog.i(
+                                                MIRROR_LOG_TAG,
+                                                "并发竞速命中 "
+                                                        + label
+                                                        + " 耗时="
+                                                        + elapsed
+                                                        + "ms version="
+                                                        + parsed.version
+                                                        + "("
+                                                        + parsed.code
+                                                        + ")");
+                                        for (Call c : activeCalls) {
+                                            try {
+                                                c.cancel();
+                                            } catch (Throwable ignored) {
+                                            }
+                                        }
+                                        done.countDown();
+                                    }
+                                } catch (Throwable e) {
+                                    if (winner.get() == null) {
+                                        lastErr.set(e);
+                                        long elapsed =
+                                                Math.max(1L, SystemClock.elapsedRealtime() - t0);
+                                        AppLog.w(
+                                                MIRROR_LOG_TAG,
+                                                "更新源探测失败 " + label + " 耗时=" + elapsed + "ms",
+                                                e);
+                                    }
+                                } finally {
+                                    if (remaining.decrementAndGet() == 0) {
+                                        done.countDown();
+                                    }
+                                }
+                            },
+                            "kino-feed-" + i);
+            racer.setDaemon(true);
+            racers.add(racer);
+            racer.start();
+        }
+        try {
+            boolean finished = done.await(CHECK_TOTAL_DEADLINE_MS - 500L, TimeUnit.MILLISECONDS);
+            if (cancel || taskGen.get() != myGen) {
+                throw new InterruptedIOException();
+            }
+            JSONObject result = winner.get();
+            if (result != null) return result;
+            if (!finished) {
+                throw new java.net.SocketTimeoutException("全部镜像并发探测超时");
+            }
+            Throwable err = lastErr.get();
+            if (err instanceof Exception) throw (Exception) err;
+            throw new IOException(err != null ? err.getMessage() : "no update source", err);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException();
+        } finally {
+            for (Call c : activeCalls) {
+                try {
+                    c.cancel();
+                } catch (Throwable ignored) {
+                }
+            }
+            activeCalls.clear();
+        }
     }
 
     private byte[] readFeed(String address) throws Exception {
@@ -671,7 +930,8 @@ final class UpdateManager {
             }
             return out.toByteArray();
         } finally {
-            activeConnection = null;
+            activeConnections.remove(c);
+            if (activeConnection == c) activeConnection = null;
             c.disconnect();
         }
     }

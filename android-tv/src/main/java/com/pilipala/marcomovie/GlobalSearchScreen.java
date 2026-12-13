@@ -3379,6 +3379,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         final int globalCap = TvSearchBudget.globalCap(tvDevice, lowRam);
         if (retrySource != null) retrySource.setEnabled(false);
         if (emptyResult != null) emptyResult.setText("正在重新搜索此源…");
+        if (tvSearchBeam != null) tvSearchBeam.setSearching(true);
         final SearchCoordinator[] retryOwner = new SearchCoordinator[1];
         retryOwner[0] =
                 new SearchCoordinator(

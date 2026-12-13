@@ -483,7 +483,7 @@ object KinoSearchResultsController {
         val adapter = s.tvResultAdapter ?: return
         val a = s.a
         val renderStart = SystemClock.elapsedRealtime()
-        val isActivelySearching = s.submitted.isNotEmpty() && s.sourceCount > 0 && s.finished < s.sourceCount
+        val isActivelySearching = s.retryCoordinator != null || (s.submitted.isNotEmpty() && s.sourceCount > 0 && s.finished < s.sourceCount)
         s.tvSearchBeam?.setSearching(isActivelySearching)
         if (s.submitted.isEmpty()) {
             s.deferredRerankPending = false

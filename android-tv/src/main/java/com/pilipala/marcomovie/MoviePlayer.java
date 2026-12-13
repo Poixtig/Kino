@@ -890,7 +890,7 @@ public class MoviePlayer {
                                 @Override
                                 public void onPlayerError(PlaybackException error) {
                                     if (released) return;
-                                    Throwable cause = error != null ? error.getCause() : null;
+                                    Throwable errCause = error != null ? error.getCause() : null;
                                     AppLog.w(
                                             "MoviePlayer",
                                             "onPlayerError code="
@@ -899,7 +899,7 @@ public class MoviePlayer {
                                                     + (error != null ? error.getErrorCodeName() : "null")
                                                     + ") iso="
                                                     + (activeIsoMountedUrl != null)
-                                                    + (cause != null ? " cause=" + cause.getClass().getSimpleName() + ": " + cause.getMessage() : ""),
+                                                    + (errCause != null ? " cause=" + errCause.getClass().getSimpleName() + ": " + errCause.getMessage() : ""),
                                             null);
                                     if (!hlsFallbackAttempted
                                             && uri != null
@@ -2566,7 +2566,7 @@ public class MoviePlayer {
                                             label += " · " + ch;
                                         }
                                     } else if (type == C.TRACK_TYPE_TEXT) {
-                                        if ((f.roleFlags & C.ROLE_FLAG_FORCED_SUBTITLE) != 0 && !label.contains("强制")) {
+                                        if ((f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0 && !label.contains("强制")) {
                                             label += " (强制)";
                                         }
                                         if (meta != null && !meta.codecName.isEmpty() && !label.contains("PGS")) {

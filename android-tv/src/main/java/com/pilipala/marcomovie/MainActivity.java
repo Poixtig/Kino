@@ -2880,7 +2880,7 @@ public final class MainActivity extends Activity {
         }
         tip.setMaxWidth(layout[2]);
         parent.addView(tip, size);
-        if (!MotionTokens.reduceMotion(this)) {
+        if (!reduced) {
             tip.setAlpha(0f);
             tip.setTranslationY(dp(12));
             tip.setScaleX(0.94f);

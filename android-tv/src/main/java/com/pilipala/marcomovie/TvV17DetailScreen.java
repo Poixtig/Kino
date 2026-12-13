@@ -1336,7 +1336,7 @@ final class TvV17DetailScreen {
             final String mdbTitle = video.title;
             final String mdbYear = video.year;
             final boolean mdbIsTv = likelyTv;
-            a.io.execute(
+            a.worker.execute(
                     () -> {
                         TvMdbListClient.RatingsResult mdb =
                                 TvMdbListClient.fetchRatings(a, mdbTitle, mdbYear, mdbIsTv);

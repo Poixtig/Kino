@@ -319,10 +319,7 @@ final class TvMdbListClient {
         try {
             URL url = new URL(urlStr);
             conn = (HttpURLConnection) url.openConnection();
-            if (conn instanceof HttpsURLConnection) {
-                SSLSocketFactory sf = Cms.ensureApi23RootTrust();
-                if (sf != null) ((HttpsURLConnection) conn).setSSLSocketFactory(sf);
-            }
+            Cms.ensureApi23RootTrust();
             conn.setConnectTimeout(timeoutMs);
             conn.setReadTimeout(timeoutMs);
             conn.setRequestMethod("GET");

@@ -1909,7 +1909,7 @@ public final class MpvPlayer extends MoviePlayer {
 
         int prefMode = 0;
         try {
-            prefMode = context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+            prefMode = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
                     .getInt(Prefs.AUDIO_TRACK_PREFERENCE, 0);
         } catch (Throwable ignored) {
         }

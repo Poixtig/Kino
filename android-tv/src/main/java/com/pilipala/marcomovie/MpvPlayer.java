@@ -1413,7 +1413,9 @@ public final class MpvPlayer extends MoviePlayer {
                     final String fileName = options.optString("fileName", "");
                     final String declared = options.optString("mimeType", "");
                     if (!isLive
-                            && BlurayIsoProxy.isIsoSource(sourceUri, epName, fileName, declared)) {
+                            && (options.optBoolean("_detectedIso", false)
+                                    || BlurayIsoProxy.isIsoSource(
+                                            sourceUri, epName, fileName, declared))) {
                         final long isoTicket = requestedSeekSerial;
                         com.poixtig.kino.core.KinoExecutors.executeIo(
                                 () -> {

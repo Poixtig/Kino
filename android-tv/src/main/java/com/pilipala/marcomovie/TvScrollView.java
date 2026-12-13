@@ -162,7 +162,6 @@ final class TvScrollView extends ScrollView {
         return true;
     }
 
-    final TvFocusFrame focusFrame;
     private final ArrayList<ViewportLinearLayout> cullingGroups = new ArrayList<>();
     MotionLoop.Step motion;
     boolean focusing, layingOut;
@@ -194,7 +193,6 @@ final class TvScrollView extends ScrollView {
         a = host;
         setVerticalScrollBarEnabled(false);
         setOverScrollMode(View.OVER_SCROLL_NEVER);
-        focusFrame = (host != null && host.isTvDevice()) ? new TvFocusFrame(host, this) : null;
         setOverScrollMode(OVER_SCROLL_NEVER);
         setSmoothScrollingEnabled(false);
         UiCompat.setDefaultFocusHighlightEnabled(this, false);
@@ -203,7 +201,6 @@ final class TvScrollView extends ScrollView {
     }
 
     void setFocusFrameEnabled(boolean enabled) {
-        if (focusFrame != null) focusFrame.setEnabled(enabled);
     }
 
     @Override
@@ -212,7 +209,6 @@ final class TvScrollView extends ScrollView {
         canvas.clipRect(
                 getScrollX(), getScrollY(), getScrollX() + getWidth(), getScrollY() + getHeight());
         super.dispatchDraw(canvas);
-        if (focusFrame != null) focusFrame.draw(canvas);
         canvas.restoreToCount(save);
     }
 
@@ -364,7 +360,6 @@ final class TvScrollView extends ScrollView {
         } finally {
             focusing = false;
         }
-        if (focusFrame != null) focusFrame.follow(focused);
         reveal(focused);
     }
 
@@ -503,12 +498,10 @@ final class TvScrollView extends ScrollView {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (focusFrame != null) focusFrame.onAttachedToWindow();
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        if (focusFrame != null) focusFrame.onDetachedFromWindow();
         cancelMotion();
         super.onDetachedFromWindow();
     }

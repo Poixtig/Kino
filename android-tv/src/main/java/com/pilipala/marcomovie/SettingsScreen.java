@@ -700,14 +700,6 @@ final class SettingsScreen {
                 "查看更新通道、版本信息、下载进度与安装包校验",
                 "settings-update-full",
                 () -> open(() -> new UpdateScreen(a).show()));
-        link(
-                "重新查看新手引导",
-                "重温功能导览并重新启用首播手势提示",
-                "settings-replay-onboarding",
-                () -> {
-                    OnboardingScreen.resetForReplay(a);
-                    a.showOnboarding(true);
-                });
         a.paragraph(
                 "Kino "
                         + installed
@@ -982,13 +974,6 @@ final class SettingsScreen {
                             a::closeEngines);
                     toggle("启用来源扩展", Prefs.EXPERIMENTAL_CSP, true, a::closeEngines);
                     toggle("仅允许 HTTPS 插件", Prefs.ONLY_ALLOW_HTTPS_PLUGINS, false, a::closeEngines);
-                    if (!a.privateMode) {
-                        link(
-                                "局域网蜘蛛网关",
-                                SpiderGatewayDialog.statusSummary(a),
-                                "settings-spider-gateway",
-                                () -> SpiderGatewayDialog.show(a));
-                    }
                     String udpxyAddr = a.prefs.getString(Prefs.LIVE_UDPXY_URL, "");
                     link(
                             "组播转单播网关 (udpxy)",
@@ -2613,13 +2598,6 @@ final class SettingsScreen {
                 AlistAccounts.statusSummary(a),
                 "settings-alist-mount",
                 () -> AlistAccounts.openManager(a, a::refresh));
-        if (!a.privateMode) {
-            link(
-                    "局域网蜘蛛网关",
-                    SpiderGatewayDialog.statusSummary(a),
-                    "settings-spider-gateway",
-                    () -> SpiderGatewayDialog.show(a));
-        }
         link(
                 "存储权限（网盘扫码 Cookie 保存）",
                 a.storagePermissionStatusText(),
@@ -2742,14 +2720,6 @@ final class SettingsScreen {
                     () -> CrashReportDialog.show(a, true));
         }
 
-        link(
-                "重新查看新手引导",
-                "重温功能导览并重新启用首播手势提示",
-                "settings-replay-onboarding",
-                () -> {
-                    OnboardingScreen.resetForReplay(a);
-                    a.showOnboarding(true);
-                });
         link(
                 "恢复播放与外观默认设置",
                 "保留来源配置和网盘登录",

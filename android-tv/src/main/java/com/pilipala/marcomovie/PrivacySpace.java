@@ -256,8 +256,6 @@ final class PrivacySpace {
             a.generation++; // Revoke queued page/player callbacks before recreate reaches onStop.
             CloudSyncDialog.cancel(a);
             a.stopWeb();
-            a.stopCastService();
-            a.stopSpiderGateway();
             if (a.phoneConfig != null) {
                 PhoneConfigDialog session = a.phoneConfig;
                 session.close();

@@ -495,8 +495,8 @@ final class PlaybackTrackController {
             a.toast("请等待视频开始播放");
             return;
         }
-        String query = a.activeVideo != null && a.activeVideo.title != null
-                ? a.activeVideo.title.trim()
+        String query = host.video != null && host.video.title != null
+                ? host.video.title.trim()
                 : "";
         if (query.isEmpty() && a.activeEpisode != null && a.activeEpisode.name != null) {
             query = a.activeEpisode.name.trim();

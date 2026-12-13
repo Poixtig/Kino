@@ -1577,7 +1577,7 @@ public final class MainActivity extends Activity {
                 new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos();
             } catch (Throwable ignored) {}
             try {
-                LocalProxy.ensureStarted();
+                ProxyAddress.ensureLoopbackDirectProxySelector();
             } catch (Throwable ignored) {}
         }, "kino-player-prewarm");
         t.setPriority(Thread.MIN_PRIORITY);

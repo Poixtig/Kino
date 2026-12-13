@@ -10,6 +10,8 @@ import java.util.regex.Pattern;
 /** Source result order, displayable records and stable identity for the TV search pages. */
 public final class TvSearchMatcher {
     private static final Pattern MULTI_SPACE = Pattern.compile("\\s+");
+    private static final Pattern DECOR_PUNCT =
+            Pattern.compile("[\\s·:：\\-—_（）()【】\\[\\]《》〈〉\"“”'’!！?？,，.。/\\\\]+");
 
     private TvSearchMatcher() {}
 
@@ -205,5 +207,152 @@ public final class TvSearchMatcher {
             }
         }
         return hits;
+    }
+
+    public static String normalizeCompact(String raw) {
+        String s = normalizeStrict(raw);
+        if (s.isEmpty()) return "";
+        return DECOR_PUNCT.matcher(s).replaceAll("");
+    }
+
+    private static boolean isOrderedSubsequence(String text, String pattern) {
+        if (pattern.isEmpty()) return true;
+        int pi = 0;
+        int plen = pattern.length();
+        for (int i = 0; i < text.length() && pi < plen; i++) {
+            if (text.charAt(i) == pattern.charAt(pi)) pi++;
+        }
+        return pi == plen;
+    }
+
+    private static int matchedUniqueCharCount(String text, String pattern) {
+        if (text.isEmpty() || pattern.isEmpty()) return 0;
+        int matched = 0;
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (text.indexOf(c) >= 0) matched++;
+        }
+        return matched;
+    }
+
+    /**
+     * Computes match relevance tier for a video title against a query.
+     *
+     * <p>Exact mode ({@code exactMode == true}): strictly requires exact title equality, prefix
+     * match, contiguous substring containment, or (for multi-word queries) every token present.
+     * Unrelated results return {@code 0} and are excluded.
+     *
+     * <p>Fuzzy mode ({@code exactMode == false}): keeps exact/prefix/substring/sequel-variant/
+     * ordered-subsequence/partial-overlap hits sorted by relevance, and filters out zero-overlap
+     * CMS spam when at least one relevant hit exists.
+     */
+    public static int matchTier(String rawTitle, String rawQuery, boolean exactMode) {
+        String strictQ = normalizeStrict(rawQuery);
+        if (strictQ.isEmpty()) return 1;
+        String strictT = normalizeStrict(rawTitle);
+        if (strictT.isEmpty()) return 0;
+        String compactQ = normalizeCompact(strictQ);
+        String compactT = normalizeCompact(strictT);
+        if (compactQ.isEmpty() || compactT.isEmpty()) return 0;
+
+        if (strictT.equals(strictQ) || compactT.equals(compactQ)) return 5;
+        if (strictT.startsWith(strictQ) || compactT.startsWith(compactQ)) return 4;
+        if (strictT.contains(strictQ) || compactT.contains(compactQ)) return 3;
+
+        String[] tokens = strictQ.split(" ");
+        if (tokens.length > 1) {
+            boolean allTokens = true;
+            for (String tok : tokens) {
+                String ct = normalizeCompact(tok);
+                if (!ct.isEmpty() && !compactT.contains(ct)) {
+                    allTokens = false;
+                    break;
+                }
+            }
+            if (allTokens) return 3;
+        }
+
+        if (exactMode) {
+            return 0;
+        }
+
+        // Fuzzy mode: check sequel numeral variants (e.g. "三体2" <-> "三体第二季")
+        List<String> variants = SearchVariants.sequelVariants(rawQuery);
+        for (String v : variants) {
+            String cv = normalizeCompact(v);
+            if (!cv.isEmpty() && compactT.contains(cv)) return 2;
+        }
+
+        // Ordered subsequence (e.g. "流浪2" -> "流浪地球2")
+        if (compactQ.length() >= 2 && isOrderedSubsequence(compactT, compactQ)) {
+            return 2;
+        }
+
+        // Partial character overlap (>= 50% of query characters present in title)
+        int overlap = matchedUniqueCharCount(compactT, compactQ);
+        if (compactQ.length() == 1) {
+            return overlap >= 1 ? 1 : 0;
+        }
+        if (overlap * 2 >= compactQ.length()) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * Filters and stably ranks hits according to {@code exactMode}.
+     * Within each relevance tier, original source arrival order is strictly preserved.
+     */
+    public static List<Hit> filterAndRankHits(
+            List<Hit> rawHits, String rawQuery, boolean exactMode) {
+        if (rawHits == null || rawHits.isEmpty()) return rawHits == null ? new ArrayList<>() : rawHits;
+        if (isBlankQuery(rawQuery)) return rawHits;
+
+        List<Hit> t5 = new ArrayList<>();
+        List<Hit> t4 = new ArrayList<>();
+        List<Hit> t3 = new ArrayList<>();
+        List<Hit> t2 = new ArrayList<>();
+        List<Hit> t1 = new ArrayList<>();
+        List<Hit> t0 = new ArrayList<>();
+
+        for (Hit h : rawHits) {
+            String title = h != null && h.video != null ? h.video.title : "";
+            int tier = matchTier(title, rawQuery, exactMode);
+            switch (tier) {
+                case 5:
+                    t5.add(h);
+                    break;
+                case 4:
+                    t4.add(h);
+                    break;
+                case 3:
+                    t3.add(h);
+                    break;
+                case 2:
+                    t2.add(h);
+                    break;
+                case 1:
+                    t1.add(h);
+                    break;
+                default:
+                    t0.add(h);
+                    break;
+            }
+        }
+
+        int relevantCount = t5.size() + t4.size() + t3.size() + t2.size() + t1.size();
+        List<Hit> out = new ArrayList<>(exactMode ? relevantCount : rawHits.size());
+        out.addAll(t5);
+        out.addAll(t4);
+        out.addAll(t3);
+        if (!exactMode) {
+            out.addAll(t2);
+            out.addAll(t1);
+            // Only keep zero-overlap CMS fallback items if no relevant hit exists at all
+            if (relevantCount == 0) {
+                out.addAll(t0);
+            }
+        }
+        return out;
     }
 }

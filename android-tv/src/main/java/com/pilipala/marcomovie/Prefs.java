@@ -66,6 +66,7 @@ final class Prefs {
     static final String AUDIO_EFFECT = "audio_effect";
     static final String SEARCH_THREADS = "search_threads";
     static final String SEARCH_TIMEOUT = "search_timeout";
+    static final String SEARCH_EXACT_MATCH = "search_exact_match";
     static final String EPISODES_DESCENDING = "episodes_descending";
     static final String LIVE_HIGH_QUALITY = "live_high_quality";
     static final String LIVE_MERGE_SOURCES = "live_merge_sources";

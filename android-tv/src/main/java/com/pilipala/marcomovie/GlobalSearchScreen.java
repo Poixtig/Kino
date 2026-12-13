@@ -139,7 +139,10 @@ public final class GlobalSearchScreen implements AutoCloseable {
     int tvRightChromePx;
     int tvCardChromePx;
     int tvCellOuterMarginPx;
-    Button moreResults, retryAllBtn, groupScopeBtn, matchModeBtn;
+    Button moreResults, retryAllBtn, groupScopeBtn;
+    Button matchModeToggleBtn;
+    GradientDrawable matchModeToggleBg;
+    FocusMotion.SpringHandle matchModeToggleSpring;
     boolean exactMatchMode = false;
     FocusMotion.SpringHandle groupScopeSpring;
     FocusMotion.SpringHandle tvInputCapsuleSpring;
@@ -193,6 +196,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         final PinyinKeyboardModel.Snapshot keyboard;
         final TvSearchImeState ime;
         final int candidatePage, excludedByCheck;
+        final boolean exactMatch;
 
         Snapshot(GlobalSearchScreen screen) {
             context = screen.pageContext;
@@ -210,6 +214,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             keyboard = screen.keyboard == null ? null : screen.keyboard.snapshot();
             ime = screen.imeDraft.copy();
             candidatePage = screen.candidatePage;
+            exactMatch = screen.exactMatchMode;
         }
     }
 
@@ -238,6 +243,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     public GlobalSearchScreen(MainActivity activity, String initialKeyword) {
         a = activity;
         initial = initialKeyword == null ? "" : initialKeyword;
+        exactMatchMode = a != null && a.prefs != null && a.prefs.getBoolean(Prefs.SEARCH_EXACT_MATCH, false);
     }
 
     static int computeTvSearchColumns(float rightWidthDp, float fontScale) {
@@ -438,6 +444,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
             restoredKeyboard = saved.keyboard;
             imeDraft = saved.ime.copy();
             restoredCandidatePage = saved.candidatePage;
+            exactMatchMode = saved.exactMatch;
             resultConfig = a.config;
             resultPrivateMode = a.privateMode;
             resultTime = saved.time;
@@ -508,7 +515,9 @@ public final class GlobalSearchScreen implements AutoCloseable {
         moreResults = null;
         retryAllBtn = null;
         groupScopeBtn = null;
-        matchModeBtn = null;
+        matchModeToggleBtn = null;
+        matchModeToggleBg = null;
+        matchModeToggleSpring = null;
         groupScopeSpring = null;
         tvResultRecycler = null;
         tvResultLayout = null;
@@ -909,19 +918,20 @@ public final class GlobalSearchScreen implements AutoCloseable {
         reservedZoneLp.bottomMargin = a.dp(leftMetrics.reservedZoneGapDp);
         left.addView(tvReservedSuggestZone, reservedZoneLp);
 
-        // Keyboard type row.
+        // Keyboard type + Search match mode row: [拼音] [字母] [123] [模糊搜索/精确搜索]
         LinearLayout kbdModeRow = a.row();
         kbdModeRow.setGravity(Gravity.CENTER_VERTICAL);
         kbdModeRow.setClipChildren(false);
         kbdModeRow.setClipToPadding(false);
-        TextView kbdLabel = a.text("键盘", 10.5f, TEXT_MUTED);
-        kbdLabel.setIncludeFontPadding(false);
-        kbdLabel.setSingleLine(true);
-        int kbdLabelW = a.dp(fontScale > 1.15f ? 34 : 28);
-        kbdModeRow.addView(kbdLabel, new LinearLayout.LayoutParams(kbdLabelW, -2));
         modeButton(kbdModeRow, "拼音", PinyinKeyboardModel.Mode.PINYIN, 0);
         modeButton(kbdModeRow, "字母", PinyinKeyboardModel.Mode.LETTERS, 0);
         modeButton(kbdModeRow, "123", PinyinKeyboardModel.Mode.NUMBERS, 0);
+        matchModeToggleBtn = createKeyboardMatchModeToggle(kbdModeRow);
+        int mmBtnH = a.dp(Math.max(22, leftMetrics.kbdModeRowHDp - 2));
+        LinearLayout.LayoutParams mmToggleLp = new LinearLayout.LayoutParams(0, mmBtnH, 1.55f);
+        mmToggleLp.setMargins(a.dp(3), a.dp(1), a.dp(3), a.dp(1));
+        kbdModeRow.addView(matchModeToggleBtn, mmToggleLp);
+        refreshMatchModeButtons();
         LinearLayout.LayoutParams kbdModeLp =
                 new LinearLayout.LayoutParams(-1, a.dp(leftMetrics.kbdModeRowHDp));
         kbdModeLp.bottomMargin = a.dp(leftMetrics.kbdModeGapDp);
@@ -1022,26 +1032,6 @@ public final class GlobalSearchScreen implements AutoCloseable {
         tvHeaderTitle.setEllipsize(TextUtils.TruncateAt.END);
         tvHeaderTitle.setIncludeFontPadding(false);
         rightHeader.addView(tvHeaderTitle, new LinearLayout.LayoutParams(0, -2, 1));
-
-        matchModeBtn =
-                makeTvActionPill(
-                        "模糊搜索",
-                        "search-match-mode",
-                        false,
-                        () -> {
-                            exactMatchMode = !exactMatchMode;
-                            if (matchModeBtn != null) {
-                                matchModeBtn.setText(exactMatchMode ? "精确搜索" : "模糊搜索");
-                            }
-                            lastAllCountKey = "";
-                            renderTvResults();
-                            updateFilterLabels();
-                            updateResultHeader();
-                        });
-        LinearLayout.LayoutParams mmLp =
-                new LinearLayout.LayoutParams(-2, a.dp(fontScale > 1.15f ? 32 : 36));
-        mmLp.rightMargin = a.dp(8);
-        rightHeader.addView(matchModeBtn, mmLp);
 
         groupScopeBtn =
                 makeTvActionPill("全部分组 ▾", "search-group-scope", false, this::chooseSearchGroup);
@@ -1922,13 +1912,133 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return count;
     }
 
+    private Button createKeyboardMatchModeToggle(final LinearLayout row) {
+        final Button b = new Button(a);
+        b.setText(exactMatchMode ? "精确搜索" : "模糊搜索");
+        b.setTag("search-match-mode");
+        b.setContentDescription("切换精确搜索或模糊搜索");
+        b.setAllCaps(false);
+        b.setGravity(Gravity.CENTER);
+        b.setIncludeFontPadding(false);
+        b.setStateListAnimator(null);
+        b.setOutlineProvider(null);
+        b.setSingleLine(true);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setTextSize(11.5f);
+        b.setPadding(a.dp(4), 0, a.dp(4), 0);
+        final GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(a.dp(7));
+        b.setBackground(bg);
+        UiCompat.setDefaultFocusHighlightEnabled(b, false);
+        b.setFocusable(true);
+        b.setFocusableInTouchMode(true);
+        b.setOnClickListener(
+                v -> {
+                    if (!current()) return;
+                    b.requestFocus();
+                    setExactMatchMode(!exactMatchMode);
+                });
+        b.setOnFocusChangeListener(
+                (v, focused) -> {
+                    if (focused) lastLeftFocusTag = "search-match-mode";
+                    if (matchModeToggleSpring != null) matchModeToggleSpring.setFocused(focused);
+                });
+        b.setOnKeyListener(
+                (v, keyCode, event) -> {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                            View prev = row.getChildAt(row.indexOfChild(v) - 1);
+                            if (prev != null && prev.isFocusable()) prev.requestFocus();
+                        }
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                            focusRightFromLeft();
+                        }
+                        return true;
+                    }
+                    return physicalKey(keyCode, event);
+                });
+        final int strokePx = Math.max(1, a.dp(1.2f));
+        matchModeToggleBg = bg;
+        matchModeToggleSpring =
+                FocusMotion.bindCustomSpring(
+                        a,
+                        b,
+                        1.04f,
+                        p -> {
+                            boolean exact = exactMatchMode;
+                            int baseFill = exact ? BG_FILTER_SELECTED : 0x1effffff;
+                            int baseStroke = exact ? BORDER_FILTER_SELECTED : 0x26ffffff;
+                            int baseText = exact ? TEXT_PRIMARY : 0xffd5dce8;
+                            bg.setColor(FocusMotion.lerpColor(baseFill, TvV17Theme.FOCUS, p));
+                            bg.setStroke(
+                                    strokePx,
+                                    FocusMotion.lerpColor(baseStroke, Color.TRANSPARENT, p));
+                            b.setTextColor(FocusMotion.lerpColor(baseText, TEXT_ON_LIGHT, p));
+                            b.setTypeface(
+                                    null,
+                                    (exact || p > 0.35f) ? Typeface.BOLD : Typeface.NORMAL);
+                        });
+        return b;
+    }
+
+    void refreshMatchModeButtons() {
+        if (matchModeToggleBtn != null) {
+            matchModeToggleBtn.setText(exactMatchMode ? "精确搜索" : "模糊搜索");
+        }
+        if (matchModeToggleSpring != null) {
+            matchModeToggleSpring.sync(
+                    matchModeToggleBtn != null && matchModeToggleBtn.hasFocus());
+        }
+    }
+
+    void setExactMatchMode(boolean exact) {
+        if (exactMatchMode == exact) {
+            refreshMatchModeButtons();
+            return;
+        }
+        exactMatchMode = exact;
+        if (a != null && a.prefs != null) {
+            a.prefs.edit().putBoolean(Prefs.SEARCH_EXACT_MATCH, exact).apply();
+        }
+        refreshMatchModeButtons();
+        lastAllCountKey = "";
+        shownLimit = 24;
+        if (!submitted.isEmpty() && !results.isEmpty()) {
+            recount();
+            renderTvResults();
+            updateFilterLabels();
+            updateStatus(sourceCount);
+            cacheResults();
+        } else {
+            updateResultHeader();
+        }
+    }
+
     private void recount() {
         finished = results.size();
         failed = timedOut = busy = matched = 0;
         for (SourceResult result : results.values()) {
             if (result.outcome == SearchCoordinator.Outcome.RESULT
                     && result.videos != null
-                    && !result.videos.isEmpty()) matched++;
+                    && !result.videos.isEmpty()) {
+                if (submitted == null || submitted.isEmpty()) {
+                    matched++;
+                } else {
+                    List<TvSearchMatcher.Hit> siteRaw =
+                            TvSearchMatcher.sourceHits(
+                                    Collections.singletonList(result), result.site.key);
+                    if (!TvSearchMatcher.filterAndRankHits(siteRaw, submitted, exactMatchMode)
+                            .isEmpty()) {
+                        matched++;
+                    }
+                }
+            }
             if (result.outcome == SearchCoordinator.Outcome.FAILED) failed++;
             if (result.outcome == SearchCoordinator.Outcome.TIMEOUT) timedOut++;
             if (result.outcome == SearchCoordinator.Outcome.BUSY) busy++;
@@ -3362,16 +3472,17 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
     void updateResultHeader() {
         if (tvHeaderTitle == null || tvHeaderMeta == null) return;
+        String modeTag = exactMatchMode ? "精确搜索" : "模糊搜索";
         if (submitted.isEmpty()) {
             tvHeaderTitle.setText("探索与搜索");
-            tvHeaderMeta.setText("全源搜索");
+            tvHeaderMeta.setText("全源 · " + modeTag);
             return;
         }
         tvHeaderTitle.setText("“" + submitted + "” 的结果");
         int count = collectCurrentRankedHits().size();
         String suffix =
                 finished < sourceCount ? (count > 0 ? count + " 项 · 搜索中" : "搜索中…") : (count + " 项");
-        tvHeaderMeta.setText("全源搜索 · " + suffix);
+        tvHeaderMeta.setText(modeTag + " · " + suffix);
     }
 
     void updateStatus(int total) {

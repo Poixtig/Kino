@@ -99,8 +99,20 @@ final class UpdateScreen {
 
     static String resolvePrimaryButtonLabel(
             boolean busy, boolean ready, String releaseVersion, boolean tvDevice) {
+        return resolvePrimaryButtonLabel(busy, true, ready, releaseVersion, tvDevice);
+    }
+
+    static String resolvePrimaryButtonLabel(
+            boolean busy,
+            boolean downloading,
+            boolean ready,
+            String releaseVersion,
+            boolean tvDevice) {
         if (busy) {
-            return tvDevice ? "取消下载" : "正在处理… 取消任务";
+            if (!downloading) {
+                return tvDevice ? "取消检查" : "正在检查… 取消";
+            }
+            return tvDevice ? "取消下载" : "正在下载… 取消";
         }
         if (ready && releaseVersion != null && !releaseVersion.trim().isEmpty()) {
             return tvDevice ? "立即安装 " + releaseVersion.trim() : "现在安装 " + releaseVersion.trim();
@@ -166,7 +178,7 @@ final class UpdateScreen {
         LinearLayout leftCard = a.vertical();
         leftCard.setTag("update-tv-hero");
         leftCard.setPadding(a.dp(22), a.dp(20), a.dp(22), a.dp(20));
-        leftCard.setBackground(cardSurface(0xd81c2421, 0xe6121816, 22, 0x2effffff));
+        leftCard.setBackground(cardSurface(0xe0191e28, 0xe812161f, 22, 0x24ffffff));
 
         LinearLayout headerRow = a.row();
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -616,7 +628,8 @@ final class UpdateScreen {
             String primaryLabel =
                     (!updates.busy && rel == null && updates.lastCheckFailed)
                             ? "重试检查更新"
-                            : resolvePrimaryButtonLabel(updates.busy, updates.ready(), relVer, tv);
+                            : resolvePrimaryButtonLabel(
+                                    updates.busy, updates.downloading, updates.ready(), relVer, tv);
             primaryBtn.setText(primaryLabel);
             boolean showSecondary = !updates.busy && rel != null;
             if (showSecondary) {

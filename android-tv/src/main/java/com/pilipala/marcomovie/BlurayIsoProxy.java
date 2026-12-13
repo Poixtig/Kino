@@ -35,6 +35,25 @@ final class BlurayIsoProxy {
         }
     }
 
+    /**
+     * Probes an extensionless URL for UDF AVDP (sector 256) or ISO-9660 PVD (sector 16) magic
+     * bytes, and if matched, mounts it immediately as a loopback stream. Returns {@code null} when
+     * the resource is not an ISO image.
+     */
+    static String probeAndMount(Uri uri, Map<String, String> requestHeaders) {
+        if (uri == null) return null;
+        try {
+            if (!KinoIsoEngine.probeIsIsoMagic(uri, requestHeaders)) {
+                return null;
+            }
+            AppLog.i("BlurayIsoProxy", "Detected extensionless ISO via magic probe; mounting...");
+            return mount(uri, requestHeaders);
+        } catch (Throwable err) {
+            AppLog.w("BlurayIsoProxy", "ISO magic probe/mount failed: " + err.getMessage(), null);
+            return null;
+        }
+    }
+
     static void abort(String mountedUrl) {
         if (mountedUrl == null || mountedUrl.isEmpty()) return;
         try {

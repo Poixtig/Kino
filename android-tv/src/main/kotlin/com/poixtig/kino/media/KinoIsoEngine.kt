@@ -4,10 +4,13 @@ package com.poixtig.kino.media
 
 
 import android.net.Uri
+import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.EOFException
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import okhttp3.OkHttpClient
@@ -112,7 +115,86 @@ object KinoIsoEngine {
         if (q >= 0) clean = clean.substring(0, q)
         val h = clean.indexOf('#')
         if (h >= 0) clean = clean.substring(0, h)
-        return clean.endsWith(".iso")
+        if (clean.endsWith(".iso")) return true
+        val idx = clean.indexOf(".iso")
+        if (idx > 0 && idx + 4 < clean.length) {
+            val next = clean[idx + 4]
+            if (next == ' ' || next == '[' || next == '(' || next == '·' || next == '|' || next == '-' || next == '_') {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Lightweight 2 KiB magic probe to detect extensionless cloud-drive ISO direct links:
+     * checks UDF AVDP at sector 256 (byte offset 524,288, tag == 2) or ISO-9660 PVD at sector 16
+     * (byte offset 32,768, bytes 1..5 == "CD001").
+     */
+    @JvmStatic
+    fun probeIsIsoMagic(uri: Uri?, requestHeaders: Map<String, String>?): Boolean {
+        if (uri == null) return false
+        val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+        if (scheme == "file" || scheme.isEmpty()) {
+            val path = uri.path ?: return false
+            val f = File(path)
+            if (!f.isFile || f.length() < 64L * 1024L) return false
+            return runCatching {
+                RandomAccessFile(f, "r").use { raf ->
+                    if (f.length() >= 257L * SECTOR_SIZE) {
+                        val avdp = ByteArray(16)
+                        raf.seek(256L * SECTOR_SIZE)
+                        if (raf.read(avdp) >= 2 && u16le(avdp, 0) == 2) return@use true
+                    }
+                    val pvd = ByteArray(16)
+                    raf.seek(16L * SECTOR_SIZE)
+                    raf.read(pvd) >= 6 &&
+                        pvd[0] == 1.toByte() && pvd[1] == 'C'.code.toByte() && pvd[2] == 'D'.code.toByte() &&
+                        pvd[3] == '0'.code.toByte() && pvd[4] == '0'.code.toByte() && pvd[5] == '1'.code.toByte()
+                }
+            }.getOrDefault(false)
+        }
+        if (scheme != "http" && scheme != "https") return false
+        return runCatching {
+            val probeClient = sharedIsoHttpClient.newBuilder()
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
+                .build()
+            fun fetchProbe(offset: Long, len: Int): ByteArray? {
+                val rb = Request.Builder().url(uri.toString())
+                var hasUa = false
+                if (requestHeaders != null) {
+                    for ((k, v) in requestHeaders) {
+                        if (!k.equals("range", true) && !k.equals("host", true)) {
+                            if (k.equals("user-agent", true)) hasUa = true
+                            rb.header(k, v)
+                        }
+                    }
+                }
+                if (!hasUa) rb.header("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
+                rb.header("Range", "bytes=$offset-${offset + len - 1}")
+                probeClient.newCall(rb.build()).execute().use { resp ->
+                    if (resp.code != 206) return null
+                    val body = resp.body ?: return null
+                    val out = ByteArray(len)
+                    body.byteStream().use { ins ->
+                        var pos = 0
+                        while (pos < len) {
+                            val n = ins.read(out, pos, len - pos)
+                            if (n < 0) break
+                            pos += n
+                        }
+                        return if (pos >= 6) out.copyOf(pos) else null
+                    }
+                }
+            }
+            val avdp = fetchProbe(256L * SECTOR_SIZE, 16)
+            if (avdp != null && avdp.size >= 2 && u16le(avdp, 0) == 2) return@runCatching true
+            val pvd = fetchProbe(16L * SECTOR_SIZE, 16)
+            pvd != null && pvd.size >= 6 &&
+                pvd[0] == 1.toByte() && pvd[1] == 'C'.code.toByte() && pvd[2] == 'D'.code.toByte() &&
+                pvd[3] == '0'.code.toByte() && pvd[4] == '0'.code.toByte() && pvd[5] == '1'.code.toByte()
+        }.getOrDefault(false)
     }
 
     @JvmStatic
@@ -145,10 +227,6 @@ object KinoIsoEngine {
                 storeCachedPlan(cacheKey, plan)
             }
             reader.enableStreamingMode()
-            val firstSeg = plan.segments.firstOrNull()
-            if (firstSeg != null && firstSeg.length > 0L) {
-                reader.warmStart(firstSeg.isoOffset)
-            }
             evictOldSessions()
             val id = UUID.randomUUID().toString().replace("-", "")
             sessions[id] = IsoSession(id, reader, plan)
@@ -439,58 +517,65 @@ object KinoIsoEngine {
         session.activeStreams.add(out)
         try {
             if (session.plan.bdav192) {
-                val packetCount = session.plan.rawTotalLength / M2TS_PACKET_SIZE.toLong()
-                val batchPackets = 512
+                val batchPackets = 340 // 340 * 192 = 65,280 bytes (~64 KiB aligned to BDAV packets)
                 val rawBuf = ByteArray(batchPackets * M2TS_PACKET_SIZE)
                 val tsBuf = ByteArray(batchPackets * TS_PACKET_SIZE)
                 var pktIdx = virtualOffset / TS_PACKET_SIZE.toLong()
                 var inPktOff = (virtualOffset % TS_PACKET_SIZE.toLong()).toInt()
+                var rawCursor = pktIdx * M2TS_PACKET_SIZE.toLong()
                 var left = remaining
-                var persistentShift = 0
-                while (left > 0L && pktIdx < packetCount && !session.aborted.get()) {
-                    val pktsToRead = min(batchPackets.toLong(), packetCount - pktIdx).toInt()
-                    val alignedRawOffset = align192(pktIdx * M2TS_PACKET_SIZE.toLong()) + persistentShift
-                    val gotRaw = readRawSegments(
-                        session.reader,
-                        session.plan.segments,
-                        alignedRawOffset,
-                        rawBuf,
-                        pktsToRead * M2TS_PACKET_SIZE
-                    )
-                    if (session.aborted.get()) return
-                    var syncShift = 0
-                    if (gotRaw >= 5 && (rawBuf[4].toInt() and 0xFF) != 0x47) {
-                        val found = findBdav192SyncOffset(rawBuf, gotRaw, M2TS_PACKET_SIZE * SYNC_SCAN_PACKETS)
-                        if (found < 0) {
-                            val hex32 = formatHex32(rawBuf, gotRaw)
-                            logWarn(
-                                "BlurayIsoProxy",
-                                "疑似 AACS 加密原盘或扇区偏移异常: seek offset=$alignedRawOffset 未命中 0x47 (first32=$hex32)"
-                            )
-                            return
+                var carryLen = 0
+                for (seg in session.plan.segments) {
+                    if (left <= 0L || session.aborted.get()) break
+                    if (rawCursor >= seg.virtualEnd) continue
+                    val inSegOffset = max(0L, rawCursor - seg.virtualStart)
+                    val segBytesToRead = seg.length - inSegOffset
+                    if (segBytesToRead <= 0L) continue
+                    val segStream = session.reader.openStream(seg.isoOffset + inSegOffset, segBytesToRead)
+                    session.activeStreams.add(segStream)
+                    try {
+                        var segRem = segBytesToRead
+                        val shift90k = seg.shift90k
+                        while (left > 0L && segRem > 0L && !session.aborted.get()) {
+                            val space = rawBuf.size - carryLen
+                            val toRead = min(space.toLong(), segRem).toInt()
+                            val n = segStream.read(rawBuf, carryLen, toRead)
+                            if (n < 0) break
+                            if (n == 0) continue
+                            segRem -= n
+                            rawCursor += n
+                            val totalRaw = carryLen + n
+                            val fullPkts = totalRaw / M2TS_PACKET_SIZE
+                            if (fullPkts <= 0) {
+                                carryLen = totalRaw
+                                continue
+                            }
+                            for (i in 0 until fullPkts) {
+                                val srcOff = i * M2TS_PACKET_SIZE + 4
+                                val dstOff = i * TS_PACKET_SIZE
+                                System.arraycopy(rawBuf, srcOff, tsBuf, dstOff, TS_PACKET_SIZE)
+                                if (shift90k != 0L && (tsBuf[dstOff].toInt() and 0xFF) == 0x47) {
+                                    shiftTsPacket(tsBuf, dstOff, shift90k)
+                                }
+                            }
+                            val consumed = fullPkts * M2TS_PACKET_SIZE
+                            carryLen = totalRaw - consumed
+                            if (carryLen > 0) {
+                                System.arraycopy(rawBuf, consumed, rawBuf, 0, carryLen)
+                            }
+                            val avail = fullPkts * TS_PACKET_SIZE - inPktOff
+                            if (avail > 0) {
+                                val emit = min(left, avail.toLong()).toInt()
+                                out.write(tsBuf, inPktOff, emit)
+                                inPktOff = 0
+                                pktIdx += fullPkts
+                                left -= emit
+                            }
                         }
-                        syncShift = found
-                        persistentShift += found
+                    } finally {
+                        session.activeStreams.remove(segStream)
+                        runCatching { segStream.close() }
                     }
-                    val usableRaw = gotRaw - syncShift
-                    val gotPkts = usableRaw / M2TS_PACKET_SIZE
-                    if (gotPkts <= 0) return
-                    for (i in 0 until gotPkts) {
-                        System.arraycopy(
-                            rawBuf,
-                            syncShift + i * M2TS_PACKET_SIZE + 4,
-                            tsBuf,
-                            i * TS_PACKET_SIZE,
-                            TS_PACKET_SIZE
-                        )
-                    }
-                    val avail = gotPkts * TS_PACKET_SIZE - inPktOff
-                    if (avail <= 0) return
-                    val emit = min(left, avail.toLong()).toInt()
-                    out.write(tsBuf, inPktOff, emit)
-                    inPktOff = 0
-                    pktIdx += gotPkts
-                    left -= emit
                 }
                 return
             }
@@ -501,22 +586,105 @@ object KinoIsoEngine {
                 if (left <= 0L || session.aborted.get()) break
                 if (cursor >= seg.virtualEnd) continue
                 val inSegOffset = max(0L, cursor - seg.virtualStart)
-                var toRead = min(left, seg.length - inSegOffset)
-                var isoPos = seg.isoOffset + inSegOffset
-                while (toRead > 0L && !session.aborted.get()) {
-                    val want = min(buf.size.toLong(), toRead).toInt()
-                    val got = session.reader.readAt(isoPos, buf, 0, want)
-                    if (got <= 0 || session.aborted.get()) return
-                    out.write(buf, 0, got)
-                    isoPos += got
-                    cursor += got
-                    left -= got
-                    toRead -= got
+                val toRead = min(left, seg.length - inSegOffset)
+                if (toRead <= 0L) continue
+                val segStream = session.reader.openStream(seg.isoOffset + inSegOffset, toRead)
+                session.activeStreams.add(segStream)
+                try {
+                    var segRem = toRead
+                    while (segRem > 0L && !session.aborted.get()) {
+                        val want = min(buf.size.toLong(), segRem).toInt()
+                        val got = segStream.read(buf, 0, want)
+                        if (got < 0 || session.aborted.get()) break
+                        if (got == 0) continue
+                        out.write(buf, 0, got)
+                        cursor += got
+                        left -= got
+                        segRem -= got
+                    }
+                } finally {
+                    session.activeStreams.remove(segStream)
+                    runCatching { segStream.close() }
                 }
             }
         } finally {
             session.activeStreams.remove(out)
         }
+    }
+
+    /**
+     * In-place shifts 33-bit PCR (Adaptation Field) and 33-bit PTS/DTS (PES header) by {@code shift90k}
+     * modulo 2^33 so multi-clip seamless-branching Blu-ray MPLS playlists present a continuous timeline.
+     */
+    internal fun shiftTsPacket(buf: ByteArray, off: Int, shift90k: Long) {
+        if ((buf[off].toInt() and 0xFF) != 0x47) return
+        val b1 = buf[off + 1].toInt() and 0xFF
+        val pusi = (b1 and 0x40) != 0
+        val afc = (buf[off + 3].toInt() ushr 4) and 0x03
+        var payloadOff = off + 4
+        if ((afc and 0x02) != 0) {
+            if (payloadOff >= off + TS_PACKET_SIZE) return
+            val afLen = buf[payloadOff].toInt() and 0xFF
+            if (afLen >= 7 && payloadOff + 1 + afLen <= off + TS_PACKET_SIZE) {
+                val afFlags = buf[payloadOff + 1].toInt() and 0xFF
+                if ((afFlags and 0x10) != 0) {
+                    val p = payloadOff + 2
+                    val pcrBase =
+                        ((buf[p].toLong() and 0xFFL) shl 25) or
+                            ((buf[p + 1].toLong() and 0xFFL) shl 17) or
+                            ((buf[p + 2].toLong() and 0xFFL) shl 9) or
+                            ((buf[p + 3].toLong() and 0xFFL) shl 1) or
+                            ((buf[p + 4].toLong() ushr 7) and 0x01L)
+                    val s = (pcrBase + shift90k) and 0x1FFFFFFFFL
+                    buf[p] = ((s ushr 25) and 0xFFL).toByte()
+                    buf[p + 1] = ((s ushr 17) and 0xFFL).toByte()
+                    buf[p + 2] = ((s ushr 9) and 0xFFL).toByte()
+                    buf[p + 3] = ((s ushr 1) and 0xFFL).toByte()
+                    buf[p + 4] = ((((s and 0x01L) shl 7).toInt()) or (buf[p + 4].toInt() and 0x7F)).toByte()
+                }
+            }
+            payloadOff += 1 + afLen
+        }
+        if (!pusi || (afc and 0x01) == 0 || payloadOff + 14 > off + TS_PACKET_SIZE) return
+        if (buf[payloadOff].toInt() != 0 || buf[payloadOff + 1].toInt() != 0 || buf[payloadOff + 2].toInt() != 1) {
+            return
+        }
+        val streamId = buf[payloadOff + 3].toInt() and 0xFF
+        if (streamId == 0xBC || streamId == 0xBE || streamId == 0xBF ||
+            streamId == 0xF0 || streamId == 0xF1 || streamId == 0xF2 ||
+            streamId == 0xF8 || streamId == 0xFF
+        ) {
+            return
+        }
+        if ((buf[payloadOff + 6].toInt() and 0xC0) != 0x80) return
+        val ptsDtsFlags = (buf[payloadOff + 7].toInt() ushr 6) and 0x03
+        val pesHdrLen = buf[payloadOff + 8].toInt() and 0xFF
+        if ((ptsDtsFlags == 2 || ptsDtsFlags == 3) && pesHdrLen >= 5 && payloadOff + 14 <= off + TS_PACKET_SIZE) {
+            shiftPesTimestamp(buf, payloadOff + 9, shift90k)
+        }
+        if (ptsDtsFlags == 3 && pesHdrLen >= 10 && payloadOff + 19 <= off + TS_PACKET_SIZE) {
+            shiftPesTimestamp(buf, payloadOff + 14, shift90k)
+        }
+    }
+
+    private fun shiftPesTimestamp(buf: ByteArray, p: Int, shift90k: Long) {
+        val b0 = buf[p].toInt() and 0xFF
+        val b1 = buf[p + 1].toInt() and 0xFF
+        val b2 = buf[p + 2].toInt() and 0xFF
+        val b3 = buf[p + 3].toInt() and 0xFF
+        val b4 = buf[p + 4].toInt() and 0xFF
+        val ts =
+            (((b0.toLong() ushr 1) and 0x07L) shl 30) or
+                ((b1.toLong() and 0xFFL) shl 22) or
+                (((b2.toLong() ushr 1) and 0x7FL) shl 15) or
+                ((b3.toLong() and 0xFFL) shl 7) or
+                ((b4.toLong() ushr 1) and 0x7FL)
+        val s = (ts + shift90k) and 0x1FFFFFFFFL
+        buf[p] = ((b0 and 0xF1) or (((s ushr 30) and 0x07L).toInt() shl 1)).toByte()
+        buf[p + 1] = ((s ushr 22) and 0xFFL).toByte()
+        buf[p + 2] = ((b2 and 0x01) or (((s ushr 15) and 0x7FL).toInt() shl 1)).toByte()
+        buf[p + 3] = ((s ushr 7) and 0xFFL).toByte()
+        buf[p + 4] = ((b4 and 0x01) or ((s and 0x7FL).toInt() shl 1)).toByte()
     }
 
     private fun writeStatus(out: OutputStream, code: Int, msg: String) {
@@ -569,7 +737,7 @@ object KinoIsoEngine {
                 upper == "00800.MPLS" || upper == "00000.MPLS" || upper == "00001.MPLS"
             }.thenByDescending { it.size })
             .take(24)
-        var bestClips: List<String>? = null
+        var bestClips: List<MplsClip>? = null
         var bestMplsName = ""
         var bestAudioStreams: List<IsoStreamMeta> = emptyList()
         var bestPgsStreams: List<IsoStreamMeta> = emptyList()
@@ -577,8 +745,8 @@ object KinoIsoEngine {
         var bestTicks = -1L
 
         fun considerPlaylist(p: FsEntry, info: MplsInfo) {
-            if (info.clips.isEmpty() || !info.clips.all { streamMap.containsKey("$it.M2TS") }) return
-            val totalBytes = info.clips.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
+            if (info.clips.isEmpty() || !info.clips.all { streamMap.containsKey("${it.name}.M2TS") }) return
+            val totalBytes = info.clips.map { it.name }.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
             if (totalBytes <= 0L) return
             if (info.durationTicks < minFeatureTicks && totalBytes < halfLargestBytes) return
             if (largestStreamBytes >= 256L * 1024L * 1024L && totalBytes < halfLargestBytes) return
@@ -633,14 +801,21 @@ object KinoIsoEngine {
         val durationMinutes = if (bestTicks > 0L) (bestTicks / (45_000L * 60L)).toInt() else 0
 
         val chosen = mutableListOf<FsEntry>()
+        val chosenTimings = mutableListOf<MplsClip?>()
         if (bestClips != null && bestBytes >= halfLargestBytes) {
-            for (clip in bestClips) streamMap["$clip.M2TS"]?.let { chosen.add(it) }
+            for (clip in bestClips!!) {
+                streamMap["${clip.name}.M2TS"]?.let {
+                    chosen.add(it)
+                    chosenTimings.add(clip)
+                }
+            }
         }
         if (chosen.isEmpty() && largestStream != null) {
             bestMplsName = ""
             bestAudioStreams = emptyList()
             bestPgsStreams = emptyList()
             chosen.add(largestStream)
+            chosenTimings.add(null)
         }
         // Only fetch CLIPINF when MPLS STN_table did not already provide audio/PGS metadata (saves HTTP round-trips).
         if (bestAudioStreams.isEmpty() || bestPgsStreams.isEmpty()) {
@@ -672,12 +847,23 @@ object KinoIsoEngine {
         }
         if (!syncProbe.isBdav192) return rawPlan
         val alignedSegments = mutableListOf<Segment>()
+        val firstInTime45k = chosenTimings.firstOrNull()?.inTime45k ?: 0L
+        var accDuration45k = 0L
         var cursor = 0L
         for ((idx, entry) in chosen.withIndex()) {
+            val timing = chosenTimings.getOrNull(idx)
+            val shift90k = if (timing != null && chosen.size > 1 && timing.inTime45k > 0L) {
+                ((accDuration45k + firstInTime45k) - timing.inTime45k) * 2L
+            } else {
+                0L
+            }
+            if (timing != null && timing.outTime45k > timing.inTime45k) {
+                accDuration45k += (timing.outTime45k - timing.inTime45k)
+            }
             val clipShift = if (idx == 0) {
                 syncProbe.syncOffset.toLong()
             } else if (syncProbe.syncOffset == 0) {
-                // Standard BDAV 192-byte clips all align at byte 0; skip 15-30 redundant HTTP probes on seamless-branching discs!
+                // Standard BDAV 192-byte clips all align at byte 0; skip redundant HTTP probes on seamless-branching discs!
                 0L
             } else {
                 val clipSegs = buildPlan("BDMV", entry.name, "video/mp2t", listOf(entry)).segments
@@ -703,7 +889,19 @@ object KinoIsoEngine {
                 skip = 0L
                 val take = min(left, extAvail)
                 if (take <= 0L) continue
-                alignedSegments.add(Segment(cursor, cursor + take, extStart, take))
+                val prev = alignedSegments.lastOrNull()
+                if (prev != null &&
+                    prev.shift90k == shift90k &&
+                    prev.isoOffset + prev.length == extStart &&
+                    prev.virtualEnd == cursor
+                ) {
+                    alignedSegments[alignedSegments.lastIndex] = prev.copy(
+                        virtualEnd = cursor + take,
+                        length = prev.length + take
+                    )
+                } else {
+                    alignedSegments.add(Segment(cursor, cursor + take, extStart, take, shift90k))
+                }
                 cursor += take
                 left -= take
             }
@@ -795,7 +993,7 @@ object KinoIsoEngine {
         if (playListStart <= 0 || playListStart + 10 > data.size) return null
         val numItems = u16be(data, playListStart + 6)
         var off = playListStart + 10
-        val clips = mutableListOf<String>()
+        val clips = mutableListOf<MplsClip>()
         var ticks = 0L
         var audioStreams: List<IsoStreamMeta> = emptyList()
         var pgsStreams: List<IsoStreamMeta> = emptyList()
@@ -808,7 +1006,7 @@ object KinoIsoEngine {
             val inTime = u32beUnsigned(data, off + 12)
             val outTime = u32beUnsigned(data, off + 16)
             if (outTime > inTime) ticks += (outTime - inTime)
-            clips.add(clipName)
+            clips.add(MplsClip(clipName, inTime, outTime))
             if (i == 0) {
                 runCatching {
                     val parsed = parsePlayItemStn(data, off, off + itemLen)
@@ -1338,6 +1536,27 @@ object KinoIsoEngine {
         fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int
 
         @Throws(IOException::class)
+        fun openStream(offset: Long, length: Long): InputStream =
+            object : InputStream() {
+                private var pos = offset
+                private var rem = length
+                private val one = ByteArray(1)
+                override fun read(): Int {
+                    val n = read(one, 0, 1)
+                    return if (n <= 0) -1 else (one[0].toInt() and 0xFF)
+                }
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (rem <= 0L) return -1
+                    val want = min(len.toLong(), rem).toInt()
+                    val n = readAt(pos, b, off, want)
+                    if (n <= 0) return -1
+                    pos += n
+                    rem -= n
+                    return n
+                }
+            }
+
+        @Throws(IOException::class)
         fun readSector(lba: Long): ByteArray? {
             val sec = ByteArray(SECTOR_SIZE)
             var got = 0
@@ -1350,13 +1569,37 @@ object KinoIsoEngine {
         }
     }
 
-    private class LocalFileIsoReader(file: File) : IsoReader {
+    private class LocalFileIsoReader(private val file: File) : IsoReader {
         private val raf = RandomAccessFile(file, "r")
 
         @Synchronized
         override fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int {
             raf.seek(offset)
             return raf.read(dst, dstOff, len)
+        }
+
+        override fun openStream(offset: Long, length: Long): InputStream {
+            val fis = FileInputStream(file)
+            if (offset > 0L) {
+                fis.channel.position(offset)
+            }
+            val bis = BufferedInputStream(fis, STREAM_CHUNK)
+            return object : InputStream() {
+                private var rem = length
+                override fun read(): Int {
+                    if (rem <= 0L) return -1
+                    val v = bis.read()
+                    if (v >= 0) rem--
+                    return v
+                }
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (rem <= 0L) return -1
+                    val n = bis.read(b, off, min(len.toLong(), rem).toInt())
+                    if (n > 0) rem -= n
+                    return n
+                }
+                override fun close() = bis.close()
+            }
         }
 
         override fun close() = raf.close()
@@ -1413,13 +1656,148 @@ object KinoIsoEngine {
             .build()
     }
 
+    private val sharedIsoStreamClient: OkHttpClient by lazy {
+        sharedIsoHttpClient.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
+
     private class HttpRangeIsoReader(
         private val url: String,
         headers: Map<String, String>?
     ) : IsoReader {
         private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
-        private val blockSize = 1024 * 1024 // 1 MiB blocks halve HTTP Range round-trips for 4K UHD Blu-ray
-        private val maxBlocks = 6 // 6 MiB bounded sliding read-ahead window (32-bit 192MB heap safe)
+        private val blockSize = 128 * 1024 // 128 KiB lightweight blocks for fast UDF / MPLS metadata parsing
+        private val maxBlocks = 16 // 2 MiB bounded metadata cache (video streaming uses persistent HTTP Range streams)
+
+        override fun openStream(offset: Long, length: Long): InputStream =
+            ResumableRangeInputStream(offset, length)
+
+        private inner class ResumableRangeInputStream(
+            startOffset: Long,
+            private val totalLength: Long
+        ) : InputStream() {
+            private var curOffset = startOffset
+            private var remaining = totalLength
+            @Volatile private var closed = false
+            @Volatile private var currentCall: okhttp3.Call? = null
+            private var currentResp: okhttp3.Response? = null
+            private var currentBody: InputStream? = null
+            private val oneByte = ByteArray(1)
+
+            private fun buildRequest(from: Long, toInclusive: Long): Request {
+                val rb = Request.Builder().url(url)
+                var hasUa = false
+                for ((k, v) in reqHeaders) {
+                    if (!k.equals("range", ignoreCase = true) && !k.equals("host", ignoreCase = true)) {
+                        if (k.equals("user-agent", ignoreCase = true)) hasUa = true
+                        rb.header(k, v)
+                    }
+                }
+                if (!hasUa) {
+                    rb.header("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
+                }
+                rb.header("Range", "bytes=$from-$toInclusive")
+                return rb.build()
+            }
+
+            private fun closeCurrent() {
+                val body = currentBody
+                val resp = currentResp
+                val call = currentCall
+                currentBody = null
+                currentResp = null
+                currentCall = null
+                if (call != null) {
+                    activeCalls.remove(call)
+                    runCatching { call.cancel() }
+                }
+                runCatching { body?.close() }
+                runCatching { resp?.close() }
+            }
+
+            @Throws(IOException::class)
+            private fun ensureConnected() {
+                if (currentBody != null) return
+                if (closed || aborted) throw IOException("ISO stream aborted")
+                val endInclusive = curOffset + remaining - 1L
+                val call = sharedIsoStreamClient.newCall(buildRequest(curOffset, endInclusive))
+                currentCall = call
+                activeCalls.add(call)
+                val resp = try {
+                    call.execute()
+                } catch (e: IOException) {
+                    activeCalls.remove(call)
+                    currentCall = null
+                    throw e
+                }
+                val code = resp.code
+                if (code != 206 && !(code == 200 && curOffset == 0L)) {
+                    resp.close()
+                    activeCalls.remove(call)
+                    currentCall = null
+                    throw IOException("ISO stream HTTP $code at offset $curOffset")
+                }
+                val body = resp.body
+                if (body == null) {
+                    resp.close()
+                    activeCalls.remove(call)
+                    currentCall = null
+                    throw IOException("Empty ISO stream response at offset $curOffset")
+                }
+                currentResp = resp
+                currentBody = body.byteStream()
+            }
+
+            override fun read(): Int {
+                val n = read(oneByte, 0, 1)
+                return if (n <= 0) -1 else (oneByte[0].toInt() and 0xFF)
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (remaining <= 0L || closed || aborted) return -1
+                val want = min(len.toLong(), remaining).toInt()
+                if (want <= 0) return 0
+                var lastErr: IOException? = null
+                for (attempt in 0 until 6) {
+                    if (closed || aborted) return -1
+                    try {
+                        ensureConnected()
+                        val n = currentBody?.read(b, off, want) ?: -1
+                        if (n > 0) {
+                            curOffset += n
+                            remaining -= n
+                            if (remaining <= 0L) closeCurrent()
+                            return n
+                        }
+                        // Premature upstream EOF before remaining == 0: reconnect seamlessly from curOffset
+                        closeCurrent()
+                        if (remaining <= 0L) return -1
+                    } catch (e: IOException) {
+                        lastErr = e
+                        closeCurrent()
+                        if (closed || aborted) return -1
+                    }
+                    if (attempt < 5) {
+                        val backoffMs = min(1500L, 150L * (attempt + 1))
+                        try {
+                            Thread.sleep(backoffMs)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return -1
+                        }
+                    }
+                }
+                if (lastErr != null) throw lastErr
+                return -1
+            }
+
+            override fun close() {
+                closed = true
+                closeCurrent()
+            }
+        }
         private val prefetchJob = SupervisorJob()
         private val prefetchScope = CoroutineScope(prefetchJob + Dispatchers.IO)
         private val inflight = ConcurrentHashMap<Long, PendingBlock>()
@@ -1494,10 +1872,8 @@ object KinoIsoEngine {
                     }
                 }
                 if (block == null || block.isEmpty()) return -1
-                if (streamingMode) {
+                if (!streamingMode && lastSeqBlockIdx == idx - 1L) {
                     prefetchAhead(idx + 1L)
-                    prefetchAhead(idx + 2L)
-                    prefetchAhead(idx + 3L)
                 }
                 lastSeqBlockIdx = idx
                 if (inBlock >= block.size) return -1
@@ -1627,7 +2003,8 @@ object KinoIsoEngine {
         val virtualStart: Long,
         val virtualEnd: Long,
         val isoOffset: Long,
-        val length: Long
+        val length: Long,
+        val shift90k: Long = 0L
     )
 
     private data class MountPlan(
@@ -1644,8 +2021,14 @@ object KinoIsoEngine {
         val pgsStreams: List<IsoStreamMeta> = emptyList()
     )
 
+    private data class MplsClip(
+        val name: String,
+        val inTime45k: Long,
+        val outTime45k: Long
+    )
+
     private data class MplsInfo(
-        val clips: List<String>,
+        val clips: List<MplsClip>,
         val durationTicks: Long,
         val audioStreams: List<IsoStreamMeta> = emptyList(),
         val pgsStreams: List<IsoStreamMeta> = emptyList()

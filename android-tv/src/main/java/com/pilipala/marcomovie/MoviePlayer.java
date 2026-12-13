@@ -377,6 +377,7 @@ public class MoviePlayer {
     private boolean explicitMediaMime;
     private boolean ambiguousMediaName;
     private boolean hlsFallbackAttempted;
+    private boolean isoFallbackAttempted;
     private final boolean ijkMode;
 
     public interface OnVideoOutputListener {
@@ -902,6 +903,106 @@ public class MoviePlayer {
                                                     + (activeIsoMountedUrl != null)
                                                     + (errCause != null ? " cause=" + errCause.getClass().getSimpleName() + ": " + errCause.getMessage() : ""),
                                             null);
+                                    if (!isoFallbackAttempted
+                                            && activeIsoMountedUrl == null
+                                            && uri != null
+                                            && error != null
+                                            && error.errorCode
+                                                    == PlaybackException
+                                                            .ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+                                            && (options == null || !options.optBoolean("live", false))) {
+                                        String sch = uri.getScheme();
+                                        if ("http".equalsIgnoreCase(sch)
+                                                || "https".equalsIgnoreCase(sch)
+                                                || "file".equalsIgnoreCase(sch)) {
+                                            isoFallbackAttempted = true;
+                                            final Uri probeUri = uri;
+                                            final Map<String, String> probeHeaders = headers;
+                                            final int errTicket = preparation;
+                                            final RequestScope errScope =
+                                                    probeScope != null ? probeScope : new RequestScope();
+                                            com.poixtig.kino.core.KinoExecutors.executeIo(
+                                                    () -> {
+                                                        String mountedUrl =
+                                                                BlurayIsoProxy.probeAndMount(
+                                                                        probeUri, probeHeaders);
+                                                        if (mountedUrl != null) {
+                                                            activeIsoMountedUrl = mountedUrl;
+                                                            Uri mountedUri = Uri.parse(mountedUrl);
+                                                            String isoMime =
+                                                                    mountedUrl.contains(".vob")
+                                                                            ? MimeTypes.VIDEO_MPEG
+                                                                            : MimeTypes.VIDEO_MP2T;
+                                                            onMain(
+                                                                    () -> {
+                                                                        if (!released
+                                                                                && preparation
+                                                                                        == errTicket) {
+                                                                            startExoPrepare(
+                                                                                    mountedUri,
+                                                                                    Collections
+                                                                                            .emptyMap(),
+                                                                                    errScope,
+                                                                                    isoMime,
+                                                                                    false,
+                                                                                    errTicket);
+                                                                        }
+                                                                        return null;
+                                                                    });
+                                                        } else {
+                                                            onMain(
+                                                                    () -> {
+                                                                        if (!released
+                                                                                && preparation
+                                                                                        == errTicket) {
+                                                                            String epName =
+                                                                                    options != null
+                                                                                            ? options.optString(
+                                                                                                    "_episodeName",
+                                                                                                    "")
+                                                                                            : "";
+                                                                            if (!hlsFallbackAttempted
+                                                                                    && mediaSourceFactory
+                                                                                            != null
+                                                                                    && shouldRetryAsHlsFallback(
+                                                                                            mediaMime,
+                                                                                            epName,
+                                                                                            probeUri)) {
+                                                                                hlsFallbackAttempted =
+                                                                                        true;
+                                                                                mediaMime =
+                                                                                        MimeTypes
+                                                                                                .APPLICATION_M3U8;
+                                                                                try {
+                                                                                    exo.setMediaSource(
+                                                                                            playbackSource(
+                                                                                                    probeUri));
+                                                                                    exo.prepare();
+                                                                                    return null;
+                                                                                } catch (Exception
+                                                                                        ignored) {
+                                                                                }
+                                                                            }
+                                                                            lastError =
+                                                                                    error
+                                                                                            .getErrorCodeName();
+                                                                            if (errorListener
+                                                                                    != null) {
+                                                                                errorListener
+                                                                                        .onError(
+                                                                                                MoviePlayer
+                                                                                                        .this,
+                                                                                                error.errorCode,
+                                                                                                0);
+                                                                            }
+                                                                        }
+                                                                        return null;
+                                                                    });
+                                                        }
+                                                    });
+                                            return;
+                                        }
+                                    }
                                     if (!hlsFallbackAttempted
                                             && uri != null
                                             && mediaSourceFactory != null) {
@@ -1287,6 +1388,7 @@ public class MoviePlayer {
                     exoPendingSeekGen = 0L;
                     exoSeekDiscontinuitySeen = false;
                     hlsFallbackAttempted = false;
+                    isoFallbackAttempted = false;
                     maxKnownDurationMs = 0;
                     prepareStarted = android.os.SystemClock.elapsedRealtime();
                     firstFrameMs = -1;
@@ -2812,10 +2914,10 @@ public class MoviePlayer {
         if (memoryClassMb > 0 && memoryClassMb <= 256) {
             int maxBuf = Math.max(15000, Math.min(userBufferMs, 30000));
             return new LoadControlProfile(
-                    Math.min(10000, maxBuf),
+                    Math.min(15000, maxBuf),
                     maxBuf,
-                    startBufferMs,
-                    rebufferMs,
+                    ijkMode ? 500 : 800,
+                    ijkMode ? 1800 : 2500,
                     32 * 1024 * 1024,
                     false);
         }

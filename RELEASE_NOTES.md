@@ -1,6 +1,6 @@
-## Kino v0.0.79
+## Kino v0.0.80
 
-### 蓝光圆盘 `.ISO` 内封音轨与 PGS 图形字幕全量提取
-- **补齐蓝光 HDMV 音轨流提取**：新增 `BluRayTsPayloadReaderFactory`，在 32 位电视 Media3 播放引擎内原生识别蓝光原盘 PMT 的 `0x83`（Dolby TrueHD / Atmos 提取内嵌 AC-3 5.1 核心）、`0x84` / `0xA1`（蓝光 HDMV E-AC-3）与 `0x85` / `0x86` / `0xA2`（DTS-HD HR / MA / Express）音轨，告别蓝光圆盘丢音轨或仅剩单轨的问题。
-- **原生支持蓝光内封 PGS 图形字幕**：新增 `BluRayPgsElementaryStreamReader` 解析蓝光 `0x90` HDMV PGS 字幕流，按显示集（Display Set）重组后直连 Media3 内置 `PgsParser` 渲染，并修复 `ExtractorsFactory` 包装器透传 `SubtitleParser.Factory` 与文本转码配置的问题，同时放宽 7.1 / 高码率环绕声音轨在双声道电视上的菜单可见性，配合 MPLS 语言/编码标签完整展示全部内封音轨与字幕。
-- **在线字幕入口文案同步**：将播放器字幕菜单中的在线搜索入口文案同步更新为 `在线搜索字幕…（伪射手 / OpenSub）`。
+### 蓝光圆盘 `.ISO` 播放引擎彻底重构（告别播一下卡一下与起播误判）
+- **读写彻底分离 + 单连接长流式拉取**：元数据解析（UDF / ISO-9660 / MPLS）降为 `128 KiB` 轻量块（16 块 2 MiB 上限），大幅缩短挂载耗时；视频正片流废弃按 1 MiB 频繁发 Range 请求的模式，改为合并连续扇区后每段仅建立**一条长连接 HTTP Range 流**，外层内置断线自动续传（最多 6 次无缝断点重连，拖动/退出秒取消），彻底消除网盘限流与微卡顿。
+- **多段无缝分支（Seamless Branching）时间轴缝合**：解析 MPLS 每个 PlayItem 的 `inTime`/`outTime`（45 kHz），在本地代理实时执行 `192 → 188` 去头的同时，原地重写每个 TS 包的 **33 位 PCR** 与 PES **33 位 PTS / DTS**（模 $2^{33}$），让 80 段拼接的 78 GiB 4K 蓝光原盘在 ExoPlayer 中成为时间轴完全连续的单流，跨段零卡顿、拖动秒响。
+- **无后缀网盘直链 ISO 魔数快速兜底**：新增 `probeIsIsoMagic`（仅探测 2 KiB 校验 UDF AVDP / ISO-9660 PVD 魔数），ExoPlayer 首次报 `3003` 容器不支持时立即自动识别并挂载原盘，彻底砍掉此前长达 40 秒的误判黑屏重试；同时优化 32 位电视（192–256 MB 堆）ExoPlayer 缓冲参数（起播 800ms / 复播 2500ms / 最小缓冲 15s），在高码率 4K 原盘下保持顺滑不抖动。

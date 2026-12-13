@@ -95,6 +95,7 @@ final class HomeScreen {
     TextView status, source, filterToggle, more, earlier, allHistory;
     TextView libraryAction;
     int ticket, request, posterWidth, gridEpoch;
+    int lastPosterTrimRow = -1;
     Runnable pendingGrid;
     Runnable pendingTabSwitch;
 
@@ -195,6 +196,7 @@ final class HomeScreen {
                     }
                     if (work != null) work.run();
                     if (scan && curatedHost != null) resumeVisibleMissingPosters(curatedHost);
+                    if (content != null) resumeVisibleMissingPosters(content);
                 }
             };
 
@@ -551,10 +553,6 @@ final class HomeScreen {
                                     || (snapshot.recommendationsPending
                                             && state.category.isEmpty())) {
                                 loadHome();
-                                return;
-                            }
-                            if (windowEnd() < state.videos.size()) {
-                                showWindow(state.windowStart + windowSize());
                                 return;
                             }
                             loadCategory(!state.ready);
@@ -2535,13 +2533,9 @@ final class HomeScreen {
                                             state.videos.add(v);
                                             added++;
                                         }
-                                    int oldWindow = state.windowStart;
+                                    state.windowStart = 0;
                                     int focusIndex = previous;
-                                    if (added > 0 && previous >= windowEnd()) {
-                                        state.windowStart =
-                                                (previous / windowSize()) * windowSize();
-                                    }
-                                    boolean changedWindow = oldWindow != state.windowStart;
+                                    boolean changedWindow = false;
                                     int changedPageCount =
                                             (!first && added == 0 && selections.isEmpty())
                                                     ? finalPage
@@ -2633,6 +2627,7 @@ final class HomeScreen {
         }
         content.removeAllViews();
         rows.clear();
+        lastPosterTrimRow = -1;
     }
 
     int windowSize() {
@@ -2641,7 +2636,7 @@ final class HomeScreen {
     }
 
     int windowEnd() {
-        return Math.min(state.videos.size(), state.windowStart + windowSize());
+        return state.videos.size();
     }
 
     void showWindow(int start) {
@@ -2720,10 +2715,7 @@ final class HomeScreen {
     }
 
     void updateEarlier() {
-        if (state == null) return;
-        // Hiding the pressed button before its destination receives focus can select a category.
-        if (state.windowStart > 0) earlier.setVisibility(View.VISIBLE);
-        else if (!earlier.hasFocus()) earlier.setVisibility(View.GONE);
+        if (earlier != null && !earlier.hasFocus()) earlier.setVisibility(View.GONE);
     }
 
     /** Keeps "加载更多" hidden during normal browsing (only shown as retry on failure). */
@@ -2767,12 +2759,55 @@ final class HomeScreen {
                 || state.categoryFailed
                 || snapshot == null
                 || !renderedWindowComplete()) return;
-        if (windowEnd() < state.videos.size()) {
-            showWindow(state.windowStart + windowSize());
-            return;
-        }
         if (state.page < state.pages) {
             loadCategory(false);
+        }
+    }
+
+    private static ImageView findCardPoster(View card) {
+        if (!(card instanceof android.view.ViewGroup)) return null;
+        android.view.ViewGroup vg = (android.view.ViewGroup) card;
+        if (vg.getChildCount() == 0) return null;
+        View first = vg.getChildAt(0);
+        if (first instanceof ImageView) return (ImageView) first;
+        if (first instanceof android.view.ViewGroup) {
+            android.view.ViewGroup wrap = (android.view.ViewGroup) first;
+            for (int i = 0; i < wrap.getChildCount(); i++) {
+                View child = wrap.getChildAt(i);
+                if (child instanceof ImageView) return (ImageView) child;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Keeps infinite downward scrolling memory-safe on 32-bit TV devices (<=192 MB heap):
+     * restores nearby cleared posters and releases far off-screen bitmap references while
+     * preserving every card view and scroll position without page jumping.
+     */
+    void trimAndRestoreGridPosters(int centerRow) {
+        if (rows.size() <= 24 || centerRow == lastPosterTrimRow) return;
+        lastPosterTrimRow = centerRow;
+        int restoreMin = Math.max(0, centerRow - 6);
+        int restoreMax = Math.min(rows.size() - 1, centerRow + 6);
+        int keepMin = Math.max(0, centerRow - 12);
+        int keepMax = Math.min(rows.size() - 1, centerRow + 12);
+        for (int r = 0; r < rows.size(); r++) {
+            boolean inRestore = r >= restoreMin && r <= restoreMax;
+            boolean outOfKeep = r < keepMin || r > keepMax;
+            if (!inRestore && !outOfKeep) continue;
+            List<View> row = rows.get(r);
+            for (int c = 0; c < row.size(); c++) {
+                ImageView art = findCardPoster(row.get(c));
+                if (art == null) continue;
+                if (outOfKeep) {
+                    if (art.getDrawable() != null) {
+                        art.setImageDrawable(null);
+                    }
+                } else if (art.getDrawable() == null && art.getTag() instanceof String) {
+                    a.poster((String) art.getTag(), art);
+                }
+            }
         }
     }
 
@@ -2828,11 +2863,12 @@ final class HomeScreen {
                         if (active() && epoch == gridEpoch) a.ui.post(nextBatch);
                     });
         } else {
-            wireNavigation(Math.max(0, rows.size() - 1));
+            int firstAffectedRow = Math.max(0, (start - state.windowStart) / COLUMNS - 1);
+            wireNavigation(firstAffectedRow);
             resolvePendingFocus(true);
             updateMore();
             updateFilterContinueButton();
-            wireGridRowsFrom(Math.max(0, rows.size() - 1));
+            wireGridRowsFrom(firstAffectedRow);
             if (restore
                     && a.current != null
                     && a.current.focus != null
@@ -2912,9 +2948,10 @@ final class HomeScreen {
                             scheduleHeroPreview(v, video, libEyebrow, true);
                         }
                         int localRow = (index - state.windowStart) / Math.max(1, COLUMNS);
-                        if (localRow >= Math.max(1, rows.size() - 2)) {
+                        if (localRow >= Math.max(1, rows.size() - 3)) {
                             maybeAutoLoadMore();
                         }
+                        trimAndRestoreGridPosters(localRow);
                         if (!(a.scroll instanceof TvScrollView)) {
                             v.requestRectangleOnScreen(
                                     new Rect(0, -a.dp(8), v.getWidth(), v.getHeight() + a.dp(10)),

@@ -1445,7 +1445,9 @@ public class MoviePlayer {
                                     && !explicitDash
                                     && declared == null;
                     if (!isLive
-                            && BlurayIsoProxy.isIsoSource(address, epName, fileName, declared)) {
+                            && (options.optBoolean("_detectedIso", false)
+                                    || BlurayIsoProxy.isIsoSource(
+                                            address, epName, fileName, declared))) {
                         com.poixtig.kino.core.KinoExecutors.executeIo(
                                 () -> {
                                             try {

@@ -1015,21 +1015,59 @@ final class PlaybackController {
                                                     ? ep.media.optString("drmScheme", "")
                                                     : drmObj.optString(
                                                             "scheme", drmObj.optString("type", ""));
-                                    boolean isIsoMedia =
-                                            !ep.media.optBoolean("live")
-                                                    && BlurayIsoProxy.isIsoSource(
-                                                            Uri.parse(ep.url == null ? "" : ep.url),
-                                                            ep.name,
-                                                            ep.media.optString("fileName", ""),
-                                                            MediaOptions.mime(ep.media));
-                                    boolean exoToMpvFallback =
-                                            ep.media.optBoolean("_exoToMpvFallback");
                                     boolean is64BitProc =
                                             android.os.Build.VERSION.SDK_INT >= 23
                                                     && android.os.Process.is64Bit();
+                                    boolean isIsoMedia =
+                                            !ep.media.optBoolean("live")
+                                                    && (ep.media.optBoolean("_detectedIso")
+                                                            || BlurayIsoProxy.isIsoSource(
+                                                                    Uri.parse(ep.url == null ? "" : ep.url),
+                                                                    ep.name,
+                                                                    ep.media.optString("fileName", ""),
+                                                                    MediaOptions.mime(ep.media)));
+                                    boolean exoToMpvFallback =
+                                            ep.media.optBoolean("_exoToMpvFallback");
+                                    // On 32-bit TVs, probe extensionless netdisk links before handing them to
+                                    // libmpv so raw 70+ GiB Blu-ray ISOs never trigger a 440 MB RSS SIGABRT.
+                                    if (!isIsoMedia
+                                            && !is64BitProc
+                                            && !ep.media.optBoolean("live")
+                                            && (engPref == 3 || exoToMpvFallback)
+                                            && ep.url != null
+                                            && !ep.url.isEmpty()) {
+                                        String uLow = ep.url.toLowerCase(java.util.Locale.ROOT);
+                                        boolean hasKnownVideoExt =
+                                                uLow.contains(".mp4")
+                                                        || uLow.contains(".mkv")
+                                                        || uLow.contains(".m3u8")
+                                                        || uLow.contains(".mpd")
+                                                        || uLow.contains(".flv")
+                                                        || uLow.contains(".ts")
+                                                        || uLow.contains(".avi")
+                                                        || uLow.contains(".mov")
+                                                        || uLow.contains(".webm");
+                                        if (!hasKnownVideoExt
+                                                && com.poixtig.kino.media.KinoIsoEngine
+                                                        .probeIsIsoMagic(
+                                                                Uri.parse(ep.url), mediaHeaders)) {
+                                            isIsoMedia = true;
+                                            try {
+                                                ep.media.put("_detectedIso", true);
+                                            } catch (Exception ignored) {
+                                            }
+                                            AppLog.i(
+                                                    "Playback",
+                                                    "Pre-engine magic probe detected ISO; routing to 32-bit safe Media3");
+                                        }
+                                    }
                                     boolean isoPreferMpv = isIsoMedia && is64BitProc && engPref != 1;
+                                    // Hard 32-bit guard: never send Blu-ray/DVD ISOs to libmpv on armeabi-v7a
+                                    // (libmpv demuxing 70+ GiB ISO hits ~442 MB RSS SIGABRT in PLAYER_OPENING).
+                                    boolean blockMpvFor32BitIso = isIsoMedia && !is64BitProc;
                                     boolean useMpv =
-                                            !ep.media.optBoolean("_systemFallback")
+                                            !blockMpvFor32BitIso
+                                                    && !ep.media.optBoolean("_systemFallback")
                                                     && !useDecoderFallback
                                                     && !ep.media.optBoolean("_mpvFallback")
                                                     && drmScheme.isEmpty()
@@ -1141,7 +1179,7 @@ final class PlaybackController {
                                                     "HLS proxy fallback to direct URL",
                                                     proxyErr);
                                         }
-                                    } else if (proxyVod) {
+                                    } else if (proxyVod && !isIsoMedia) {
                                         int cacheMb = a.prefs.getInt(Prefs.MEDIA_CACHE_MB, 256);
                                         if (cacheMb > 0
                                                 && MediaDiskCache.isCacheableDirectUrl(
@@ -2010,8 +2048,12 @@ final class PlaybackController {
                                                                             });
                                                                     return true;
                                                                 }
+                                                                boolean is64BitForIsoFallback =
+                                                                        android.os.Build.VERSION.SDK_INT >= 23
+                                                                                && android.os.Process.is64Bit();
                                                                 boolean isoExoFallbackEligible =
-                                                                        !(mp instanceof MpvPlayer)
+                                                                        is64BitForIsoFallback
+                                                                                && !(mp instanceof MpvPlayer)
                                                                                 && !(mp instanceof SystemPlayer)
                                                                                 && MpvPlayer.isAvailable()
                                                                                 && !ep.media.optBoolean("_exoToMpvFallback")

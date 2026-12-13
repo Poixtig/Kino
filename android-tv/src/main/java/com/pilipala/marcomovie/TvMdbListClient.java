@@ -163,7 +163,7 @@ final class TvMdbListClient {
         try {
             // Path A (Primary, works for Chinese/Japanese/English titles): resolve TMDB ID via
             // TvTmdbArtworkClient (using user's TMDB proxy) and query MDBList /tmdb/{type}/{id} directly!
-            if (TvTmdbArtworkClient.hasApiKey(ctx)) {
+            if (TvTmdbArtworkClient.hasValidApiKey(ctx)) {
                 TvTmdbArtworkClient.ArtworkResult art =
                         TvTmdbArtworkClient.resolveArtwork(ctx, cleanTitle, cleanYear, isTv, null);
                 if (art != null && !art.tmdbId.isEmpty()) {

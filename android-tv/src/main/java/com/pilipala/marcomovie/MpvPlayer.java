@@ -869,7 +869,7 @@ public final class MpvPlayer extends MoviePlayer {
                                 unsafeCsv,
                                 "");
                 if (decoderMode != 2 && !anime4kActive) {
-                    configuredHwdec = "mediacodec";
+                    configuredHwdec = is64Bit ? "mediacodec" : "mediacodec-copy";
                     configuredVo = "gpu";
                 }
 
@@ -879,22 +879,26 @@ public final class MpvPlayer extends MoviePlayer {
                 mpv.setOptionString("vo", "null");
                 mpv.setOptionString("gpu-context", "android");
                 mpv.setOptionString("opengl-es", "yes");
-                mpv.setOptionString("ao", "aaudio,audiotrack");
+                mpv.setOptionString("ao", is64Bit ? "aaudio,audiotrack" : "audiotrack");
                 mpv.setOptionString("hwdec", configuredHwdec);
                 mpv.setOptionString("hwdec-codecs", "all");
-                mpv.setOptionString("vd-lavc-threads", is64Bit ? "0" : "4");
-                mpv.setOptionString("vd-lavc-dr", "yes");
+                mpv.setOptionString("vd-lavc-threads", is64Bit ? "0" : "2");
+                mpv.setOptionString("vd-lavc-dr", is64Bit ? "yes" : "no");
                 mpv.setOptionString("vd-lavc-fast", "yes");
                 mpv.setOptionString("deband", "no");
                 mpv.setOptionString("interpolation", "no");
                 mpv.setOptionString("cache", "yes");
                 mpv.setOptionString("cache-pause", "yes");
                 mpv.setOptionString("cache-pause-wait", "1");
-                mpv.setOptionString("demuxer-max-bytes", is64Bit ? "64MiB" : "32MiB");
-                mpv.setOptionString("demuxer-max-back-bytes", is64Bit ? "16MiB" : "8MiB");
+                mpv.setOptionString("demuxer-max-bytes", is64Bit ? "64MiB" : "16MiB");
+                mpv.setOptionString("demuxer-max-back-bytes", is64Bit ? "16MiB" : "4MiB");
                 mpv.setOptionString("demuxer-donate-buffer", "yes");
-                mpv.setOptionString("demuxer-readahead-secs", is64Bit ? "12" : "8");
-                mpv.setOptionString("demuxer-lavf-o", "probesize=12000000,analyzeduration=4000000,resync_size=262144");
+                mpv.setOptionString("demuxer-readahead-secs", is64Bit ? "12" : "4");
+                mpv.setOptionString(
+                        "demuxer-lavf-o",
+                        is64Bit
+                                ? "probesize=12000000,analyzeduration=4000000,resync_size=262144"
+                                : "probesize=6000000,analyzeduration=3000000,resync_size=262144");
                 mpv.setOptionString("network-timeout", "20");
                 mpv.setOptionString(
                         "stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=4");
@@ -908,8 +912,12 @@ public final class MpvPlayer extends MoviePlayer {
                         prefs.getBoolean(Prefs.TV_MPV_PASSTHROUGH, false)
                                 ? hdmiPassthroughFormats(audio)
                                 : "";
-                if (passthrough.isEmpty()) mpv.setOptionString("af", "scaletempo");
-                else mpv.setOptionString("audio-spdif", passthrough);
+                if (passthrough.isEmpty()) {
+                    mpv.setOptionString("af", "scaletempo");
+                    if (!is64Bit) mpv.setOptionString("audio-channels", "stereo");
+                } else {
+                    mpv.setOptionString("audio-spdif", passthrough);
+                }
                 int initAudioPref = prefs.getInt(Prefs.AUDIO_TRACK_PREFERENCE, 0);
                 mpv.setOptionString("alang", initAudioPref == 1
                         ? "zh,chi,zho,cmn,yue,en,eng,ja,jpn"
@@ -921,7 +929,6 @@ public final class MpvPlayer extends MoviePlayer {
                 mpv.setOptionString("blend-subtitles", "no");
                 mpv.setOptionString("sub-ass", "yes");
                 mpv.setOptionString("sub-ass-override", "scale");
-                mpv.setOptionString("sub-ass-use-video-data", "aspect-ratio");
                 mpv.setOptionString("sub-scale-by-window", "yes");
                 mpv.setOptionString("embeddedfonts", "yes");
                 mpv.setOptionString("sub-font-size", "44");
@@ -933,7 +940,7 @@ public final class MpvPlayer extends MoviePlayer {
                 mpv.setOptionString("pause", "yes");
                 if (hdrToneMappingActive) {
                     mpv.setOptionString("tone-mapping", "auto");
-                    mpv.setOptionString("hdr-compute-peak", resolveHdrComputePeak(is64Bit));
+                    mpv.setOptionString("hdr-compute-peak", is64Bit ? resolveHdrComputePeak(true) : "no");
                     mpv.setOptionString("gamut-mapping-mode", "auto");
                     mpv.setOptionString("target-colorspace-hint", displayHdr ? "yes" : "no");
                 }

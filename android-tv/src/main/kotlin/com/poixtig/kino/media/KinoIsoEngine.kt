@@ -132,10 +132,14 @@ object KinoIsoEngine {
         }
         val reader = openReader(uri, requestHeaders)
         try {
-            val plan = parseIso(reader)
+            val cachedPlan = peekCachedPlan(cacheKey)
+            val plan = cachedPlan ?: parseIso(reader)
             if (plan == null || plan.segments.isEmpty() || plan.totalLength <= 0L) {
                 reader.close()
                 throw IOException("No playable BDMV or VIDEO_TS stream found in ISO")
+            }
+            if (cachedPlan == null) {
+                storeCachedPlan(cacheKey, plan)
             }
             reader.enableStreamingMode()
             evictOldSessions()
@@ -209,6 +213,34 @@ object KinoIsoEngine {
             s.plan.audioStreams.size,
             s.plan.pgsStreams.size
         )
+    }
+
+    private data class CachedIsoPlan(val plan: IsoPlan, val cachedAtMs: Long)
+    private val planCache = java.util.concurrent.ConcurrentHashMap<String, CachedIsoPlan>()
+    private const val PLAN_CACHE_TTL_MS = 10L * 60L * 1000L
+
+    private fun peekCachedPlan(cacheKey: String): IsoPlan? {
+        val hit = planCache[cacheKey] ?: return null
+        if (System.currentTimeMillis() - hit.cachedAtMs > PLAN_CACHE_TTL_MS) {
+            planCache.remove(cacheKey, hit)
+            return null
+        }
+        return hit.plan
+    }
+
+    private fun storeCachedPlan(cacheKey: String, plan: IsoPlan) {
+        if (planCache.size >= 8) {
+            var oldestKey: String? = null
+            var oldestTime = Long.MAX_VALUE
+            for (entry in planCache.entries) {
+                if (entry.value.cachedAtMs < oldestTime) {
+                    oldestTime = entry.value.cachedAtMs
+                    oldestKey = entry.key
+                }
+            }
+            if (oldestKey != null) planCache.remove(oldestKey)
+        }
+        planCache[cacheKey] = CachedIsoPlan(plan, System.currentTimeMillis())
     }
 
     private fun buildSessionKey(uri: Uri, headers: Map<String, String>?): String {

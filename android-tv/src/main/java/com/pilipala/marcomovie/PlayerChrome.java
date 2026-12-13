@@ -412,6 +412,7 @@ final class PlayerChrome {
         String base = video != null && video.title != null ? video.title.trim() : "";
         String epTag = formatEpisodeTagOnly(video, episode);
         String displayTitle = !base.isEmpty() ? base : epTag;
+        epTag = decodeDisplayEntities(epTag);
         if (modernEpisodeLabel != null) {
             boolean showEp = !epTag.isEmpty() && !epTag.equalsIgnoreCase(displayTitle);
             modernEpisodeLabel.setText(showEp ? epTag : "");
@@ -425,6 +426,7 @@ final class PlayerChrome {
                 (!isLiveStream && !cleanTitle.isEmpty())
                         ? ImmersivePoster.peekResolvedLogoUrl(a, artworkSiteKey, video)
                         : "";
+        displayTitle = decodeDisplayEntities(displayTitle);
         target.setTitleContent(displayTitle, "", cleanYear, cachedLogo);
         if (!isLiveStream && cachedLogo.isEmpty() && !cleanTitle.isEmpty()) {
             final int ticket = a.generation;
@@ -697,7 +699,7 @@ final class PlayerChrome {
                         : (video != null ? video.title : "");
         LinearLayout titleRow = a.row();
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleView = a.text(initialHeaderTitle, a.isPortrait() ? 20 : 26, MainActivity.WHITE);
+        titleView = a.text(decodeDisplayEntities(initialHeaderTitle), a.isPortrait() ? 20 : 26, MainActivity.WHITE);
         titleView.setTextSize(
                 android.util.TypedValue.COMPLEX_UNIT_PX, u * (modernTv ? 20.5f : 21.0f));
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -1840,6 +1842,43 @@ final class PlayerChrome {
                             + "(?:^|[^a-z0-9])(?:web[-.]?dl|webrip|bluray|remux|2160p|1080p|720p|"
                             + "h\\.?265|h\\.?264|x265|x264|hevc|ddp\\d|atmos|hdr10)(?:$|[^a-z0-9]))");
 
+    static String decodeDisplayEntities(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        if (raw.indexOf('&') < 0) return raw;
+        String s = raw
+                .replace("& -39;", "'")
+                .replace("&#-39;", "'")
+                .replace("&#39;", "'")
+                .replace("&#x27;", "'")
+                .replace("&#X27;", "'")
+                .replace("&apos;", "'")
+                .replace("&quot;", "\"")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&nbsp;", " ");
+        if (s.indexOf("&#") >= 0) {
+            java.util.regex.Matcher m =
+                    java.util.regex.Pattern.compile("&#(x[0-9a-fA-F]+|[0-9]+);").matcher(s);
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                try {
+                    String tok = m.group(1);
+                    int code = (tok.startsWith("x") || tok.startsWith("X"))
+                            ? Integer.parseInt(tok.substring(1), 16)
+                            : Integer.parseInt(tok, 10);
+                    if (code >= 32 && code <= 0x10FFFF) {
+                        m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(new String(Character.toChars(code))));
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            m.appendTail(sb);
+            s = sb.toString();
+        }
+        return s;
+    }
+
     static String formatLoadingSubtitle(String videoTitle, String episodeName) {
         String title = videoTitle == null ? "" : videoTitle.trim();
         String ep = episodeName == null ? "" : episodeName.trim();
@@ -2624,8 +2663,9 @@ final class PlayerChrome {
                             a.activeEpisode.name,
                             siteName,
                             lineName);
-            if (!expectedStyle1.contentEquals(titleView.getText())) {
-                titleView.setText(expectedStyle1);
+            String decodedStyle1 = decodeDisplayEntities(expectedStyle1);
+            if (!decodedStyle1.contentEquals(titleView.getText())) {
+                titleView.setText(decodedStyle1);
             }
         }
         if (a.playStatus != null) {

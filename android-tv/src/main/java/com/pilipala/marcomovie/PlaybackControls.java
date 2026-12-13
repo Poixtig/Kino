@@ -510,9 +510,39 @@ public final class PlaybackControls {
         return touchSeeking || sliderSeeking;
     }
 
+    private static final java.util.Map<String, int[]> INTRO_LEARN_CANDIDATES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void maybeLearnSeriesIntroFromSeek(int fromMs, int toMs) {
+        if (a == null || site == null || video == null || a.isLive() || a.isCast()) return;
+        if (a.activeLine == null || a.activeLine.episodes == null || a.activeLine.episodes.size() < 2) return;
+        if (getVideoIntro(a, site, video) > 0) return;
+        if (fromMs < 0 || fromMs > 35_000 || toMs < 45_000 || toMs > 240_000) return;
+        int epIdx = a.activeEpisode != null ? a.activeLine.episodes.indexOf(a.activeEpisode) : -1;
+        if (epIdx < 0) return;
+        int targetSec = toMs / 1000;
+        String key = (site.key == null ? "" : site.key) + "|" + (video.id == null ? "" : video.id);
+        int[] prev = INTRO_LEARN_CANDIDATES.get(key);
+        if (prev != null && prev.length == 2 && prev[0] != epIdx) {
+            int diff = Math.abs(prev[1] - targetSec);
+            if (diff <= 15) {
+                int learnedSec = VideoSkipStore.clampSkipSeconds((prev[1] + targetSec) / 2);
+                INTRO_LEARN_CANDIDATES.remove(key);
+                setVideoSkip(a, site, video, true, learnedSec);
+                refreshMarkerPlaybackMode();
+                updateLabels();
+                a.toast("已智能记忆本剧片头 " + PlaybackController.formatTime(learnedSec * 1000) + "，后续剧集将自动跳过");
+                return;
+            }
+        }
+        INTRO_LEARN_CANDIDATES.put(key, new int[] {epIdx, targetSec});
+    }
+
     void recordUserSeek(int targetMs) {
+        int prevPosMs = (a != null && a.player != null && a.prepared) ? a.player.getCurrentPosition() : -1;
         lastSeekTimeMs = android.os.SystemClock.uptimeMillis();
         lastSeekTargetMs = Math.max(0, targetMs);
+        maybeLearnSeriesIntroFromSeek(prevPosMs, lastSeekTargetMs);
         PlaybackController.notifyPendingHistoryMigrationSeek(a, lastSeekTargetMs);
         timeline.setProgress(lastSeekTargetMs);
         onDanmuSeekSettled(lastSeekTargetMs);

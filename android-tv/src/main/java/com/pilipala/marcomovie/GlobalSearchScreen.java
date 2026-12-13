@@ -152,7 +152,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     RecyclerView tvResultRecycler;
     GridLayoutManager tvResultLayout;
     TvSearchPosterAdapter tvResultAdapter;
-    int shownLimit = 24, renderPasses;
+    int shownLimit = Integer.MAX_VALUE, renderPasses;
     int searchArtworkScope;
     boolean focusNewResults, restoringResults, cacheDirty, globalBudgetCapped;
     boolean pendingPaginationFocus, deferredRerankPending;
@@ -1880,7 +1880,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         renderedFilterStates.clear();
         globalBudgetCapped = false;
         cacheDirty = false;
-        shownLimit = 24;
+        shownLimit = Integer.MAX_VALUE;
         savedResultScroll = 0;
         savedRecyclerPos = 0;
         savedRecyclerOffset = 0;
@@ -2007,7 +2007,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
         refreshMatchModeButtons();
         lastAllCountKey = "";
-        shownLimit = 24;
+        shownLimit = Integer.MAX_VALUE;
         if (!submitted.isEmpty() && !results.isEmpty()) {
             recount();
             renderTvResults();
@@ -2677,7 +2677,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         lastAllCountKey = "";
         lastAllCountValue = 0;
         if (sourceFilters != null) sourceFilters.removeAllViews();
-        shownLimit = 24;
+        shownLimit = Integer.MAX_VALUE;
         searchSites.clear();
         sourceScroll.clear();
         sourceFocus.clear();

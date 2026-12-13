@@ -504,6 +504,7 @@ public final class MpvPlayer extends MoviePlayer {
     private volatile long observedSeekSerial;
     private volatile String videoCodec = "";
     private volatile String audioCodec = "";
+    private volatile int autoTrackAppliedGeneration = -1;
     private volatile String videoGamma = "";
     private volatile String hwdecCurrent = "";
     private volatile String lastError = "";
@@ -888,7 +889,7 @@ public final class MpvPlayer extends MoviePlayer {
                 mpv.setOptionString("demuxer-max-back-bytes", is64Bit ? "16MiB" : "8MiB");
                 mpv.setOptionString("demuxer-donate-buffer", "yes");
                 mpv.setOptionString("demuxer-readahead-secs", is64Bit ? "12" : "8");
-                mpv.setOptionString("demuxer-lavf-o", "probesize=50000000,analyzeduration=10000000");
+                mpv.setOptionString("demuxer-lavf-o", "probesize=50000000,analyzeduration=15000000");
                 mpv.setOptionString("network-timeout", "20");
                 mpv.setOptionString(
                         "stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=4");
@@ -1831,6 +1832,7 @@ public final class MpvPlayer extends MoviePlayer {
                 if (released) return;
                 if (generation == trackGeneration && result != null) {
                     trackSnapshot = result;
+                    maybeAutoSelectPreferredTracks(generation, result);
                     if (hasVideoTrack == null) {
                         boolean hasVideo = detectMpvHasVideoTrack();
                         hasVideoTrack = hasVideo;
@@ -1887,6 +1889,147 @@ public final class MpvPlayer extends MoviePlayer {
 
     boolean hasTrackSnapshot() {
         return trackSnapshot != null;
+    }
+
+    private void maybeAutoSelectPreferredTracks(int generation, JSONArray snapshot) {
+        if (released || !initialized || snapshot == null || autoTrackAppliedGeneration == generation) {
+            return;
+        }
+        List<JSONObject> audioTracks = new ArrayList<>();
+        List<JSONObject> subTracks = new ArrayList<>();
+        for (int i = 0; i < snapshot.length(); i++) {
+            JSONObject item = snapshot.optJSONObject(i);
+            if (item == null) continue;
+            String t = item.optString("type", "");
+            if ("audio".equals(t)) audioTracks.add(item);
+            else if ("sub".equals(t)) subTracks.add(item);
+        }
+        if (audioTracks.isEmpty() && subTracks.isEmpty()) return;
+        autoTrackAppliedGeneration = generation;
+
+        int prefMode = 0;
+        try {
+            prefMode = context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+                    .getInt(Prefs.AUDIO_TRACK_PREFERENCE, 0);
+        } catch (Throwable ignored) {
+        }
+
+        // 1. Smart Audio Selection: avoid Audio Description / Commentary tracks and pick main audio
+        if (audioTracks.size() > 1) {
+            List<com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta> isoAudio =
+                    com.poixtig.kino.media.KinoIsoEngine.getAudioMetadata(activeIsoMountedUrl);
+            int currentAid = -1;
+            int bestAid = -1;
+            int bestScore = Integer.MIN_VALUE;
+            for (int i = 0; i < audioTracks.size(); i++) {
+                JSONObject tr = audioTracks.get(i);
+                int id = tr.optInt("id", -1);
+                if (id <= 0) continue;
+                if (tr.optBoolean("selected", false)) currentAid = id;
+                String title = tr.optString("title", "").toLowerCase(Locale.ROOT);
+                String lang = tr.optString("lang", "").toLowerCase(Locale.ROOT);
+                String codec = tr.optString("codec", "").toLowerCase(Locale.ROOT);
+                int ch = tr.optInt("demux-channel-count", 0);
+                int demuxId = tr.optInt("demux-id", -1);
+                com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta = null;
+                for (com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta m : isoAudio) {
+                    if (demuxId > 0 && m.pid == demuxId) { meta = m; break; }
+                }
+                if (meta == null && i < isoAudio.size()) meta = isoAudio.get(i);
+                if (lang.isEmpty() && meta != null) lang = meta.languageCode.toLowerCase(Locale.ROOT);
+                String role = meta != null ? meta.role.toLowerCase(Locale.ROOT) : "";
+
+                int score = 0;
+                boolean isAdOrComm =
+                        title.contains("comment")
+                                || title.contains("descript")
+                                || title.contains("visual")
+                                || title.contains("narrat")
+                                || title.contains("视障")
+                                || title.contains("解说")
+                                || title.contains("评论")
+                                || !role.isEmpty();
+                if (isAdOrComm) score -= 500;
+                if (ch >= 6) score += 60;
+                else if (ch >= 2) score += 20;
+                if (codec.contains("truehd") || codec.contains("dts") || codec.contains("flac") || codec.contains("pcm")) {
+                    score += 45;
+                } else if (codec.contains("eac3") || codec.contains("ac3")) {
+                    score += 20;
+                }
+                boolean isChinese = lang.startsWith("zh") || lang.startsWith("chi") || lang.startsWith("zho")
+                        || lang.startsWith("cmn") || title.contains("国语") || title.contains("中文") || title.contains("mandarin");
+                if (prefMode == 1 && isChinese) score += 120;
+                if (prefMode == 2 && i == 0 && !isAdOrComm) score += 80;
+                // Mild preference for earlier main track on tie
+                score -= i * 2;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestAid = id;
+                }
+            }
+            if (bestAid > 0 && bestAid != currentAid) {
+                final String aidStr = String.valueOf(bestAid);
+                LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL, () -> {
+                    if (!released && initialized) {
+                        mpv.setPropertyString("aid", aidStr);
+                    }
+                });
+            }
+        }
+
+        // 2. Smart Subtitle Selection: auto-pick Chinese subtitle (including PGS) if none selected
+        if (!subTracks.isEmpty()) {
+            boolean anySelected = false;
+            for (JSONObject tr : subTracks) {
+                if (tr.optBoolean("selected", false)) {
+                    anySelected = true;
+                    break;
+                }
+            }
+            if (!anySelected) {
+                List<com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta> isoSub =
+                        com.poixtig.kino.media.KinoIsoEngine.getSubtitleMetadata(activeIsoMountedUrl);
+                int bestSid = -1;
+                int bestScore = Integer.MIN_VALUE;
+                for (int i = 0; i < subTracks.size(); i++) {
+                    JSONObject tr = subTracks.get(i);
+                    int id = tr.optInt("id", -1);
+                    if (id <= 0) continue;
+                    String title = tr.optString("title", "").toLowerCase(Locale.ROOT);
+                    String lang = tr.optString("lang", "").toLowerCase(Locale.ROOT);
+                    int demuxId = tr.optInt("demux-id", -1);
+                    com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta = null;
+                    for (com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta m : isoSub) {
+                        if (demuxId > 0 && m.pid == demuxId) { meta = m; break; }
+                    }
+                    if (meta == null && i < isoSub.size()) meta = isoSub.get(i);
+                    if (lang.isEmpty() && meta != null) lang = meta.languageCode.toLowerCase(Locale.ROOT);
+
+                    int score = 0;
+                    boolean isCn = lang.startsWith("zh") || lang.startsWith("chi") || lang.startsWith("zho")
+                            || lang.contains("chs") || lang.contains("cht")
+                            || title.contains("中") || title.contains("简") || title.contains("繁")
+                            || title.contains("chs") || title.contains("cht");
+                    if (isCn) score += 200;
+                    if (title.contains("简") || title.contains("chs") || lang.contains("hans")) score += 30;
+                    if (title.contains("双语")) score += 20;
+                    if (tr.optBoolean("forced", false)) score -= 40;
+                    if (score > bestScore && isCn) {
+                        bestScore = score;
+                        bestSid = id;
+                    }
+                }
+                if (bestSid > 0) {
+                    final String sidStr = String.valueOf(bestSid);
+                    LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL, () -> {
+                        if (!released && initialized) {
+                            mpv.setPropertyString("sid", sidStr);
+                        }
+                    });
+                }
+            }
+        }
     }
 
     private List<JSONObject> mpvTracks(int type) {

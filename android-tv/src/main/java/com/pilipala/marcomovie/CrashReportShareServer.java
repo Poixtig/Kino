@@ -28,7 +28,9 @@ final class CrashReportShareServer implements Closeable {
     final String path;
     final long expires;
     final String title;
+    final String pageHeading;
     final String markdownReport;
+    final String downloadFilename;
     final String githubNewIssueUrl;
     volatile boolean closed;
 
@@ -40,11 +42,53 @@ final class CrashReportShareServer implements Closeable {
     }
 
     CrashReportShareServer(
+            String pageHeading,
+            String title,
+            String bodyText,
+            String downloadFilename,
+            String githubNewIssueUrl)
+            throws IOException {
+        this(
+                pageHeading,
+                title,
+                bodyText,
+                downloadFilename,
+                githubNewIssueUrl,
+                TimeUnit.MINUTES.toMillis(5),
+                new InetSocketAddress("0.0.0.0", 0));
+    }
+
+    CrashReportShareServer(
             List<CrashReportStore.CrashReport> reports, long ttlMs, InetSocketAddress bind)
             throws IOException {
-        this.title = CrashReportStore.formatIssueTitle(reports);
-        this.markdownReport = CrashReportStore.formatIssueMarkdown(reports);
-        this.githubNewIssueUrl = CrashReportStore.buildGithubNewIssueUrl(reports);
+        this(
+                "Kino 崩溃日志（已脱敏）",
+                CrashReportStore.formatIssueTitle(reports),
+                CrashReportStore.formatIssueMarkdown(reports),
+                "Kino-crash-report.txt",
+                CrashReportStore.buildGithubNewIssueUrl(reports),
+                ttlMs,
+                bind);
+    }
+
+    CrashReportShareServer(
+            String pageHeading,
+            String title,
+            String bodyText,
+            String downloadFilename,
+            String githubNewIssueUrl,
+            long ttlMs,
+            InetSocketAddress bind)
+            throws IOException {
+        this.pageHeading =
+                pageHeading == null || pageHeading.isEmpty() ? "Kino 日志导出（已脱敏）" : pageHeading;
+        this.title = title == null ? "" : title;
+        this.markdownReport = bodyText == null ? "" : bodyText;
+        this.downloadFilename =
+                downloadFilename == null || downloadFilename.isEmpty()
+                        ? "Kino-log-export.txt"
+                        : downloadFilename;
+        this.githubNewIssueUrl = githubNewIssueUrl == null ? "" : githubNewIssueUrl;
         this.expires = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ttlMs);
 
         byte[] bytes = new byte[16];
@@ -125,27 +169,22 @@ final class CrashReportShareServer implements Closeable {
                 reply(out, 410, "text/plain; charset=utf-8", "二维码已过期，请在电视上重新打开崩溃日志反馈", null);
                 return;
             }
-            String host = headers.containsKey("host") ? headers.get("host") : "";
-            String expected = s.getLocalAddress().getHostAddress() + ":" + socket.getLocalPort();
-            if (!host.equals(expected)) {
-                reply(out, 403, "text/plain; charset=utf-8", "请使用电视屏幕上显示的二维码地址访问", null);
-                return;
-            }
             if (!"GET".equals(method)) {
                 reply(out, 405, "text/plain; charset=utf-8", "Method Not Allowed", null);
                 return;
             }
-            if (reqPath.equals(path)) {
+            boolean isLoopbackProxy = peer != null && peer.isLoopbackAddress();
+            if (reqPath.equals(path) || (isLoopbackProxy && ("/".equals(reqPath) || "/crash".equals(reqPath)))) {
                 reply(out, 200, "text/html; charset=utf-8", renderHtmlPage(), null);
                 return;
             }
-            if (reqPath.equals(path + "/download")) {
+            if (reqPath.equals(path + "/download") || (isLoopbackProxy && "/download".equals(reqPath))) {
                 reply(
                         out,
                         200,
                         "text/plain; charset=utf-8",
                         markdownReport,
-                        "attachment; filename=\"Kino-crash-report.txt\"");
+                        "attachment; filename=\"" + downloadFilename + "\"");
                 return;
             }
             reply(out, 404, "text/plain; charset=utf-8", "Not Found", null);
@@ -176,14 +215,18 @@ final class CrashReportShareServer implements Closeable {
                 + "pre{background:#090d14;border:1px solid #1e293b;border-radius:10px;padding:12px;"
                 + "overflow:auto;max-height:55vh;font-size:12px;white-space:pre-wrap;word-break:break-all;color:#cbd5e1}"
                 + "</style></head><body><div class=\"card\">"
-                + "<h1>Kino 崩溃日志（已脱敏）</h1>"
+                + "<h1>"
+                + escapeHtml(pageHeading)
+                + "</h1>"
                 + "<p class=\"sub\">"
                 + escapedTitle
                 + " · 不含片源地址与账号凭证</p>"
                 + "<div class=\"btns\">"
-                + "<a class=\"btn primary\" id=\"ghBtn\" href=\""
-                + escapedIssueUrl
-                + "\" target=\"_blank\" rel=\"noopener\">一键前往 GitHub 提交 Issue</a>"
+                + (githubNewIssueUrl.isEmpty()
+                        ? ""
+                        : "<a class=\"btn primary\" id=\"ghBtn\" href=\""
+                                + escapedIssueUrl
+                                + "\" target=\"_blank\" rel=\"noopener\">一键前往 GitHub 提交 Issue</a>")
                 + "<button class=\"btn secondary\" id=\"copyBtn\" type=\"button\">复制完整日志</button>"
                 + "<a class=\"btn ghost\" href=\""
                 + downloadHref
@@ -203,7 +246,7 @@ final class CrashReportShareServer implements Closeable {
                 + "catch(e){document.getElementById('status').textContent='请长按下方日志手动复制';}"
                 + "document.body.removeChild(ta);}"
                 + "document.getElementById('copyBtn').onclick=function(){copyLog('已复制完整脱敏日志，可直接粘贴发送');};"
-                + "document.getElementById('ghBtn').onclick=function(){copyLog('已复制完整日志并打开 GitHub Issue 页面');};"
+                + "var gh=document.getElementById('ghBtn');if(gh){gh.onclick=function(){copyLog('已复制完整日志并打开 GitHub Issue 页面');};}"
                 + "</script></body></html>";
     }
 

@@ -884,10 +884,11 @@ public final class MpvPlayer extends MoviePlayer {
                 mpv.setOptionString("cache", "yes");
                 mpv.setOptionString("cache-pause", "yes");
                 mpv.setOptionString("cache-pause-wait", "1");
-                mpv.setOptionString("demuxer-max-bytes", "96MiB");
-                mpv.setOptionString("demuxer-max-back-bytes", "24MiB");
+                mpv.setOptionString("demuxer-max-bytes", is64Bit ? "64MiB" : "32MiB");
+                mpv.setOptionString("demuxer-max-back-bytes", is64Bit ? "16MiB" : "8MiB");
                 mpv.setOptionString("demuxer-donate-buffer", "yes");
-                mpv.setOptionString("demuxer-readahead-secs", "15");
+                mpv.setOptionString("demuxer-readahead-secs", is64Bit ? "12" : "8");
+                mpv.setOptionString("demuxer-lavf-o", "probesize=50000000,analyzeduration=10000000");
                 mpv.setOptionString("network-timeout", "20");
                 mpv.setOptionString(
                         "stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=4");
@@ -903,7 +904,9 @@ public final class MpvPlayer extends MoviePlayer {
                                 : "";
                 if (passthrough.isEmpty()) mpv.setOptionString("af", "scaletempo");
                 else mpv.setOptionString("audio-spdif", passthrough);
-                mpv.setOptionString("sub-auto", "no");
+                mpv.setOptionString("sub-auto", "fuzzy");
+                mpv.setOptionString("sub-visibility", "yes");
+                mpv.setOptionString("blend-subtitles", "no");
                 mpv.setOptionString("sub-ass", "yes");
                 mpv.setOptionString("sub-ass-override", "scale");
                 mpv.setOptionString("embeddedfonts", "yes");
@@ -1862,12 +1865,16 @@ public final class MpvPlayer extends MoviePlayer {
             track.put("type", type);
             track.put("selected", Boolean.TRUE.equals(mpv.getPropertyBoolean(key + "selected")));
             track.put("codec", mpv.getPropertyString(key + "codec"));
+            track.put("codec-desc", mpv.getPropertyString(key + "codec-desc"));
+            Integer demuxId = mpv.getPropertyInt(key + "demux-id");
+            if (demuxId != null) track.put("demux-id", demuxId);
             if ("video".equals(type)) {
                 track.put("demux-w", mpv.getPropertyInt(key + "demux-w"));
                 track.put("demux-h", mpv.getPropertyInt(key + "demux-h"));
             } else {
                 track.put("title", mpv.getPropertyString(key + "title"));
                 track.put("lang", mpv.getPropertyString(key + "lang"));
+                track.put("forced", Boolean.TRUE.equals(mpv.getPropertyBoolean(key + "forced")));
                 if ("audio".equals(type)) {
                     track.put("demux-channel-count",
                             mpv.getPropertyInt(key + "demux-channel-count"));

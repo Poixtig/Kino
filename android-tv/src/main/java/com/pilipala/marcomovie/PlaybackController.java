@@ -1015,26 +1015,38 @@ final class PlaybackController {
                                                     ? ep.media.optString("drmScheme", "")
                                                     : drmObj.optString(
                                                             "scheme", drmObj.optString("type", ""));
-                                    boolean isoAutoMpv =
+                                    boolean isIsoMedia =
                                             !ep.media.optBoolean("live")
                                                     && BlurayIsoProxy.isIsoSource(
                                                             Uri.parse(ep.url == null ? "" : ep.url),
                                                             ep.name,
                                                             ep.media.optString("fileName", ""),
                                                             MediaOptions.mime(ep.media));
+                                    boolean exoToMpvFallback =
+                                            ep.media.optBoolean("_exoToMpvFallback");
                                     boolean useMpv =
                                             !ep.media.optBoolean("_systemFallback")
                                                     && !useDecoderFallback
                                                     && !ep.media.optBoolean("_mpvFallback")
                                                     && drmScheme.isEmpty()
-                                                    && (engPref == 3 || (isoAutoMpv && engPref != 1))
+                                                    && (engPref == 3 || exoToMpvFallback)
                                                     && MpvPlayer.isAvailable();
                                     AppLog.i(
                                             "Playback",
                                             "Engine="
-                                                    + (useMpv ? (isoAutoMpv ? "MPV(ISO自动优选)" : "MPV") : engPref == 1 ? "System" : engPref == 2 ? "Ijk/Exo" : "Exo")
+                                                    + (useMpv
+                                                            ? (exoToMpvFallback
+                                                                    ? "MPV(Exo回退)"
+                                                                    : "MPV")
+                                                            : engPref == 1
+                                                                    ? "System"
+                                                                    : engPref == 2
+                                                                            ? "Ijk/Exo"
+                                                                            : (isIsoMedia
+                                                                                    ? "Exo(ISO首选)"
+                                                                                    : "Exo"))
                                                     + " iso="
-                                                    + isoAutoMpv
+                                                    + isIsoMedia
                                                     + " live="
                                                     + ep.media.optBoolean("live"));
                                     boolean preferIjk =
@@ -1992,6 +2004,51 @@ final class PlaybackController {
                                                                             });
                                                                     return true;
                                                                 }
+                                                                boolean isoExoFallbackEligible =
+                                                                        !(mp instanceof MpvPlayer)
+                                                                                && !(mp instanceof SystemPlayer)
+                                                                                && MpvPlayer.isAvailable()
+                                                                                && !ep.media.optBoolean("_exoToMpvFallback")
+                                                                                && !ep.media.optBoolean("_mpvFallback")
+                                                                                && (PlaybackFailure.isContainerOrDecoderFatal(what)
+                                                                                        || (BlurayIsoProxy.isIsoSource(
+                                                                                                        Uri.parse(ep.url == null ? "" : ep.url),
+                                                                                                        ep.name,
+                                                                                                        ep.media.optString("fileName", ""),
+                                                                                                        MediaOptions.mime(ep.media))
+                                                                                                && what == androidx.media3.common.PlaybackException.ERROR_CODE_UNSPECIFIED));
+                                                                if (isoExoFallbackEligible
+                                                                        && BlurayIsoProxy.isIsoSource(
+                                                                                Uri.parse(ep.url == null ? "" : ep.url),
+                                                                                ep.name,
+                                                                                ep.media.optString("fileName", ""),
+                                                                                MediaOptions.mime(ep.media))) {
+                                                                    try {
+                                                                        ep.media.put("_exoToMpvFallback", true);
+                                                                    } catch (Exception ignored) {
+                                                                    }
+                                                                    a.resumeAt = preservedResumePos;
+                                                                    a.playStatus.setText("Media3 蓝光解码异常，正在自动切换 MPV 内核续播…");
+                                                                    AppLog.w(
+                                                                            "Playback",
+                                                                            "ExoPlayer ISO fatal error (code="
+                                                                                    + what
+                                                                                    + "), falling back to MPV");
+                                                                    a.ui.post(
+                                                                            () -> {
+                                                                                if (ticket == a.generation
+                                                                                        && sessionId == a.playbackSessionId
+                                                                                        && !a.isFinishing()) {
+                                                                                    playerPage(
+                                                                                            a,
+                                                                                            s,
+                                                                                            v,
+                                                                                            ep,
+                                                                                            playWhenPrepared);
+                                                                                }
+                                                                            });
+                                                                    return true;
+                                                                }
                                                                 if (PlaybackFailure.decoderFallback(
                                                                                 what)
                                                                         && a.prefs.getInt(
@@ -2653,6 +2710,31 @@ final class PlaybackController {
                     });
             return;
         }
+        if (!(failedPlayer instanceof MpvPlayer)
+                && !(failedPlayer instanceof SystemPlayer)
+                && MpvPlayer.isAvailable()
+                && !ep.media.optBoolean("_exoToMpvFallback")
+                && !ep.media.optBoolean("_mpvFallback")
+                && BlurayIsoProxy.isIsoSource(
+                        Uri.parse(ep.url == null ? "" : ep.url),
+                        ep.name,
+                        ep.media.optString("fileName", ""),
+                        MediaOptions.mime(ep.media))) {
+            try {
+                ep.media.put("_exoToMpvFallback", true);
+            } catch (Exception ignored) {
+            }
+            if (a.playStatus != null) a.playStatus.setText("Media3 播放异常，正在自动切换 MPV 内核…");
+            a.ui.post(
+                    () -> {
+                        if (ticket == a.generation
+                                && sessionId == a.playbackSessionId
+                                && !a.isFinishing()) {
+                            playerPage(a, s, v, ep);
+                        }
+                    });
+            return;
+        }
         if (failedPlayer instanceof SystemPlayer && !ep.media.optBoolean("_systemErrorFallback")) {
             try {
                 ep.media.put("_systemErrorFallback", true);
@@ -2747,6 +2829,14 @@ final class PlaybackController {
                 try {
                     if (a.player instanceof MpvPlayer && !ep.media.optBoolean("_mpvFallback")) {
                         ep.media.put("_mpvFallback", true);
+                        canFallback = true;
+                    } else if (!(a.player instanceof MpvPlayer)
+                            && !(a.player instanceof SystemPlayer)
+                            && MpvPlayer.isAvailable()
+                            && !ep.media.optBoolean("_exoToMpvFallback")
+                            && !ep.media.optBoolean("_mpvFallback")
+                            && (outputState.isoSource || ep.media.optBoolean("_videoOutputFallback"))) {
+                        ep.media.put("_exoToMpvFallback", true);
                         canFallback = true;
                     } else if (surface != null
                             && surface.usesSurfaceView()
@@ -3060,6 +3150,7 @@ final class PlaybackController {
             ep.media.remove("_systemFallback");
             ep.media.remove("_systemErrorFallback");
             ep.media.remove("_mpvFallback");
+            ep.media.remove("_exoToMpvFallback");
             ep.media.remove("_videoOutputFallback");
             ep.media.remove("_blackScreenRecoveryCount");
         } catch (Exception ignored) {

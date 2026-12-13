@@ -1367,11 +1367,25 @@ public class MoviePlayer {
                                                             return null;
                                                         });
                                             } catch (Throwable err) {
+                                                String errMsg = err.getMessage() == null ? "" : err.getMessage();
                                                 AppLog.w(
                                                         "MoviePlayer",
-                                                        "ISO mount failed, falling back: "
-                                                                + err.getMessage(),
+                                                        "ISO mount failed: " + errMsg,
                                                         null);
+                                                if (errMsg.contains("AACS") || errMsg.contains("0x47")) {
+                                                    onMain(
+                                                            () -> {
+                                                                lastError = errMsg;
+                                                                if (errorListener != null) {
+                                                                    errorListener.onError(
+                                                                            MoviePlayer.this,
+                                                                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                                                                            0);
+                                                                }
+                                                                return null;
+                                                            });
+                                                    return;
+                                                }
                                                 onMain(
                                                         () -> {
                                                             startExoPrepare(
@@ -1602,7 +1616,8 @@ public class MoviePlayer {
             androidx.media3.extractor.DefaultExtractorsFactory extractors =
                     new androidx.media3.extractor.DefaultExtractorsFactory()
                             .setConstantBitrateSeekingEnabled(true)
-                            .setTsExtractorTimestampSearchBytes(512 * 1024);
+                            .setTsExtractorTimestampSearchBytes(
+                                    isIsoMounted ? 4 * 1024 * 1024 : 1024 * 1024);
             int tsFlags =
                     androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
                             .FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS;
@@ -2569,8 +2584,23 @@ public class MoviePlayer {
                                         if ((f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0 && !label.contains("强制")) {
                                             label += " (强制)";
                                         }
-                                        if (meta != null && !meta.codecName.isEmpty() && !label.contains("PGS")) {
-                                            label += " · " + meta.codecName;
+                                        String subMime = f.sampleMimeType == null ? "" : f.sampleMimeType.toLowerCase(Locale.ROOT);
+                                        String subTag = "";
+                                        if (MimeTypes.APPLICATION_PGS.equals(subMime) || subMime.contains("pgs")) {
+                                            subTag = "PGS 图形字幕";
+                                        } else if (subMime.contains("textst") || MimeTypes.APPLICATION_DVBSUBS.equals(subMime)) {
+                                            subTag = "TextST 字幕";
+                                        } else if (MimeTypes.TEXT_SSA.equals(subMime) || subMime.contains("ssa") || subMime.contains("ass")) {
+                                            subTag = "ASS 特效字幕";
+                                        } else if (MimeTypes.APPLICATION_SUBRIP.equals(subMime) || subMime.contains("subrip")) {
+                                            subTag = "SRT 字幕";
+                                        } else if (MimeTypes.TEXT_VTT.equals(subMime)) {
+                                            subTag = "VTT 字幕";
+                                        } else if (meta != null && !meta.codecName.isEmpty()) {
+                                            subTag = meta.codecName;
+                                        }
+                                        if (!subTag.isEmpty() && !label.contains(subTag) && !label.contains("PGS")) {
+                                            label += " · " + subTag;
                                         }
                                     }
                                     out.add((group.isTrackSelected(i) ? "✓ " : "") + label);

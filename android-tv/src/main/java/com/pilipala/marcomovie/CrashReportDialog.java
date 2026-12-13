@@ -376,7 +376,7 @@ final class CrashReportDialog {
         if (!KinoCompanionServer.isRunning()) {
             KinoCompanionServer.start(a);
         }
-        if (KinoCompanionServer.isRunning()) {
+        if (KinoCompanionServer.isRunning() && KinoCompanionServer.listeningPort() > 0) {
             String companionExport =
                     KinoCompanionServer.registerExportPage(
                             "runtime",
@@ -481,7 +481,7 @@ final class CrashReportDialog {
         if (!KinoCompanionServer.isRunning()) {
             KinoCompanionServer.start(a);
         }
-        if (KinoCompanionServer.isRunning()) {
+        if (KinoCompanionServer.isRunning() && KinoCompanionServer.listeningPort() > 0) {
             companionExport =
                     KinoCompanionServer.registerExportPage(
                             "crash",

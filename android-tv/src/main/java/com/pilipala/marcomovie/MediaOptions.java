@@ -399,6 +399,7 @@ final class MediaOptions {
         String path = uri.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
         if (path.endsWith(".vtt")) return "text/vtt";
         if (path.endsWith(".ass") || path.endsWith(".ssa")) return "text/x-ssa";
+        if (path.endsWith(".sup") || path.endsWith(".pgs")) return "application/pgs";
         if (path.endsWith(".ttml") || path.endsWith(".xml")) return "application/ttml+xml";
         return "application/x-subrip";
     }

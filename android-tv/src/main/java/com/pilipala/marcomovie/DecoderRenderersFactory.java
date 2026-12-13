@@ -95,7 +95,8 @@ final class DecoderRenderersFactory extends DefaultRenderersFactory {
                 || MimeTypes.AUDIO_DTS_HD.equals(mime)
                 || MimeTypes.AUDIO_DTS_EXPRESS.equals(mime)
                 || MimeTypes.AUDIO_DTS_X.equals(mime)
-                || MimeTypes.AUDIO_TRUEHD.equals(mime);
+                || MimeTypes.AUDIO_TRUEHD.equals(mime)
+                || "audio/mlp".equals(mime);
     }
 
     static boolean isSilentOrUnreliableVendorAudioCodec(String codecName, String mime) {

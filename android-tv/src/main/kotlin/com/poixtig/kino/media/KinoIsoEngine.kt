@@ -36,8 +36,8 @@ object KinoIsoEngine {
     private const val M2TS_PACKET_SIZE = 192
     private const val TS_PACKET_SIZE = 188
     private const val SYNC_SCAN_PACKETS = 16
-    private const val STREAM_CHUNK = 128 * 1024
-    private const val MAX_SESSIONS = 6
+    private const val STREAM_CHUNK = 64 * 1024
+    private const val MAX_SESSIONS = 2
     private const val SESSION_CACHE_TTL_MS = 5L * 60L * 1000L
 
     fun interface LogSink {
@@ -433,7 +433,7 @@ object KinoIsoEngine {
         try {
             if (session.plan.bdav192) {
                 val packetCount = session.plan.rawTotalLength / M2TS_PACKET_SIZE.toLong()
-                val batchPackets = 2048
+                val batchPackets = 512
                 val rawBuf = ByteArray(batchPackets * M2TS_PACKET_SIZE)
                 val tsBuf = ByteArray(batchPackets * TS_PACKET_SIZE)
                 var pktIdx = virtualOffset / TS_PACKET_SIZE.toLong()
@@ -1237,14 +1237,31 @@ object KinoIsoEngine {
         }
     }
 
+    private val sharedIsoHttpClient: OkHttpClient by lazy {
+        val disp = okhttp3.Dispatcher().apply {
+            maxRequests = 8
+            maxRequestsPerHost = 4
+        }
+        OkHttpClient.Builder()
+            .dispatcher(disp)
+            .connectionPool(okhttp3.ConnectionPool(4, 30, TimeUnit.SECONDS))
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
     private class HttpRangeIsoReader(
         private val url: String,
         headers: Map<String, String>?
     ) : IsoReader {
         private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
-        private val blockSize = 2 * 1024 * 1024
-        private val maxBlocks = 8 // 16 MiB sliding read-ahead window
-        private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val blockSize = 512 * 1024
+        private val maxBlocks = 8 // 4 MiB bounded sliding read-ahead window (32-bit safe)
+        private val prefetchJob = SupervisorJob()
+        private val prefetchScope = CoroutineScope(prefetchJob + Dispatchers.IO)
         private val inflight = ConcurrentHashMap<Long, PendingBlock>()
         private val activeCalls = Collections.newSetFromMap(ConcurrentHashMap<okhttp3.Call, Boolean>())
         @Volatile private var aborted = false
@@ -1311,7 +1328,6 @@ object KinoIsoEngine {
                 if (block == null || block.isEmpty()) return -1
                 if (streamingMode && (idx == lastSeqBlockIdx || idx == lastSeqBlockIdx + 1L)) {
                     prefetchAhead(idx + 1L)
-                    prefetchAhead(idx + 2L)
                 }
                 lastSeqBlockIdx = idx
                 if (inBlock >= block.size) return -1
@@ -1349,13 +1365,8 @@ object KinoIsoEngine {
             }
         }
 
-        private val httpClient: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .retryOnConnectionFailure(true)
-            .build()
+        private val httpClient: OkHttpClient
+            get() = sharedIsoHttpClient
 
         private fun fetchRange(start: Long, count: Int): ByteArray {
             val reqBuilder = Request.Builder().url(url)
@@ -1416,6 +1427,9 @@ object KinoIsoEngine {
         }
 
         override fun close() {
+            aborted = true
+            runCatching { prefetchJob.cancel() }
+            runCatching { abortActiveCalls() }
             synchronized(cache) { cache.clear() }
         }
     }

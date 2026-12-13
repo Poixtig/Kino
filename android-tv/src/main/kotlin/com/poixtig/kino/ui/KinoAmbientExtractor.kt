@@ -54,19 +54,25 @@ object KinoAmbientExtractor {
         }
         val w = bmp.width
         val h = bmp.height
-        val startY = (h * 0.35f).toInt().coerceIn(0, h - 1)
-        val stepX = max(1, w / 24)
-        val stepY = max(1, (h - startY) / 24)
+        val stepX = max(1, w / 28)
+        val stepY = max(1, h / 28)
         val rowPixels = IntArray(w)
         val hsv = FloatArray(3)
 
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var weightSum = 0L
+        // Melo-inspired 24-hue-bucket dominant color extraction (instant, accurate static cinema tint)
+        val buckets = 24
+        val bucketWeight = FloatArray(buckets)
+        val bucketR = FloatArray(buckets)
+        val bucketG = FloatArray(buckets)
+        val bucketB = FloatArray(buckets)
+        var neutralR = 0f
+        var neutralG = 0f
+        var neutralB = 0f
+        var neutralW = 0f
 
-        var y = startY
-        while (y < h) {
+        var y = (h * 0.12f).toInt().coerceIn(0, h - 1)
+        val endY = (h * 0.94f).toInt().coerceIn(y + 1, h)
+        while (y < endY) {
             try {
                 bmp.getPixels(rowPixels, 0, w, 0, y, w, 1)
             } catch (_: Throwable) {
@@ -75,31 +81,59 @@ object KinoAmbientExtractor {
             var x = 0
             while (x < w) {
                 val c = rowPixels[x]
-                if (Color.alpha(c) >= 128) {
-                    Color.colorToHSV(c, hsv)
-                    var weight = 1L + (hsv[1] * 8f).toLong()
-                    if (hsv[2] > 0.12f && hsv[2] < 0.92f) weight += 3L
-                    rSum += Color.red(c) * weight
-                    gSum += Color.green(c) * weight
-                    bSum += Color.blue(c) * weight
-                    weightSum += weight
+                if (Color.alpha(c) >= 180) {
+                    val r = Color.red(c)
+                    val g = Color.green(c)
+                    val b = Color.blue(c)
+                    Color.RGBToHSV(r, g, b, hsv)
+                    val sat = hsv[1]
+                    val value = hsv[2]
+                    if (value > 0.08f && value < 0.94f) {
+                        if (sat >= 0.14f) {
+                            val idx = ((hsv[0] / 15f).toInt().coerceIn(0, buckets - 1))
+                            val weight = (0.35f + sat * 2.4f) * (0.4f + (1f - kotlin.math.abs(value - 0.52f)))
+                            bucketWeight[idx] += weight
+                            bucketR[idx] += r * weight
+                            bucketG[idx] += g * weight
+                            bucketB[idx] += b * weight
+                        } else {
+                            neutralR += r
+                            neutralG += g
+                            neutralB += b
+                            neutralW += 1f
+                        }
+                    }
                 }
                 x += stepX
             }
             y += stepY
         }
 
-        if (weightSum <= 0L) return fallback
-        val r = (rSum / weightSum).toInt()
-        val g = (gSum / weightSum).toInt()
-        val b = (bSum / weightSum).toInt()
-        Color.RGBToHSV(r, g, b, hsv)
-        if (hsv[1] < 0.22f && hsv[1] > 0.04f) {
-            hsv[1] = 0.28f
-        } else {
-            hsv[1] = min(0.65f, hsv[1] * 1.15f)
+        var bestIdx = -1
+        var bestWeight = 0f
+        for (i in 0 until buckets) {
+            if (bucketWeight[i] > bestWeight) {
+                bestWeight = bucketWeight[i]
+                bestIdx = i
+            }
         }
-        hsv[2] = max(0.18f, min(0.28f, hsv[2] * 0.42f))
+        val rr: Int
+        val gg: Int
+        val bb: Int
+        if (bestIdx >= 0 && bestWeight > 0.5f) {
+            rr = (bucketR[bestIdx] / bestWeight).toInt().coerceIn(0, 255)
+            gg = (bucketG[bestIdx] / bestWeight).toInt().coerceIn(0, 255)
+            bb = (bucketB[bestIdx] / bestWeight).toInt().coerceIn(0, 255)
+        } else if (neutralW > 0f) {
+            rr = (neutralR / neutralW).toInt().coerceIn(0, 255)
+            gg = (neutralG / neutralW).toInt().coerceIn(0, 255)
+            bb = (neutralB / neutralW).toInt().coerceIn(0, 255)
+        } else {
+            return fallback
+        }
+        Color.RGBToHSV(rr, gg, bb, hsv)
+        hsv[1] = if (hsv[1] < 0.08f) hsv[1] else max(0.24f, min(0.52f, hsv[1] * 0.92f))
+        hsv[2] = max(0.14f, min(0.22f, hsv[2] * 0.36f))
         return Color.HSVToColor(hsv)
     }
 

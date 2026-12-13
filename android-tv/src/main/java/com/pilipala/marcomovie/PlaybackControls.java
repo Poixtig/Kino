@@ -520,8 +520,10 @@ public final class PlaybackControls {
         final int durSec = durationMs > 0 ? (durationMs / 1000) : 0;
         a.worker.execute(
                 () -> {
+                    MobileDetailScreen.SeasonMeta sm = MobileDetailScreen.parseSeasonMeta(title);
+                    int seasonNum = sm != null && sm.seasonNumber > 0 ? sm.seasonNumber : 1;
                     final TvCommunitySkipClient.SkipWindow win =
-                            TvCommunitySkipClient.resolve(a, title, year, 1, epNumber, durSec);
+                            TvCommunitySkipClient.resolve(a, title, year, seasonNum, epNumber, durSec);
                     if (win == null || !win.valid()) return;
                     a.ui.post(
                             () -> {

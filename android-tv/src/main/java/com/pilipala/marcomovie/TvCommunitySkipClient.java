@@ -8,28 +8,37 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Locale;
+import okhttp3.Request;
+import okhttp3.Response;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Community intro/outro timestamp resolver (TheIntroDB + IntroDB).
+ * Community intro/outro timestamp resolver using TheIntroDB v4 (with v3 fallback) and IntroDB.
  *
- * <p>Only returns verified community timestamps when a real match exists for the episode; if none
- * of the providers have data for the show/episode, returns {@code null} and never guesses.
+ * <p>Only returns verified community timestamps when a real match exists for the episode; never
+ * guesses when community data is absent.
  */
 final class TvCommunitySkipClient {
     static final String PREF_FILE = "tv_community_skip";
     static final String KEY_ENABLED = "community_skip_enabled";
 
     static final class SkipWindow {
+        final int introStartSec;
         final int introEndSec;
         final int outroLeadSec;
         final String source;
         final long fetchedAtMs;
 
-        SkipWindow(int introEndSec, int outroLeadSec, String source, long fetchedAtMs) {
-            this.introEndSec = introEndSec;
-            this.outroLeadSec = outroLeadSec;
+        SkipWindow(
+                int introStartSec,
+                int introEndSec,
+                int outroLeadSec,
+                String source,
+                long fetchedAtMs) {
+            this.introStartSec = Math.max(0, introStartSec);
+            this.introEndSec = Math.max(0, introEndSec);
+            this.outroLeadSec = Math.max(0, outroLeadSec);
             this.source = source == null ? "" : source;
             this.fetchedAtMs = fetchedAtMs;
         }
@@ -86,7 +95,6 @@ final class TvCommunitySkipClient {
             }
         }
         try {
-            // Resolve TMDB ID first (fast cache hit if detail page already resolved it)
             String tmdbId = "";
             if (TvTmdbArtworkClient.hasValidApiKey(ctx)) {
                 TvTmdbArtworkClient.ArtworkResult art =
@@ -96,149 +104,183 @@ final class TvCommunitySkipClient {
                 }
             }
             if (tmdbId.isEmpty()) {
-                CACHE.put(cacheKey, new SkipWindow(0, 0, "", now));
+                CACHE.put(cacheKey, new SkipWindow(0, 0, 0, "", now));
                 return null;
             }
-
-            // Provider 1: TheIntroDB (supports TMDB ID directly)
-            SkipWindow win = queryTheIntroDb(tmdbId, season, episodeNumber, durationSec, now);
-            if (win != null && win.valid()) {
-                CACHE.put(cacheKey, win);
-                return win;
+            // Primary: TheIntroDB v4 (live) -> fallback to v3
+            SkipWindow win = queryTheIntroDb(tmdbId, season, episodeNumber, durationSec, now, "v4");
+            if (win == null) {
+                win = queryTheIntroDb(tmdbId, season, episodeNumber, durationSec, now, "v3");
             }
-
-            // Provider 2: IntroDB (supports TMDB ID via query parameter)
-            win = queryIntroDb(tmdbId, season, episodeNumber, durationSec, now);
+            // Secondary: IntroDB (api.introdb.app/segments) via TMDB external_ids imdb_id
+            if (win == null) {
+                String imdbId = fetchTmdbImdbId(ctx, tmdbId);
+                if (!imdbId.isEmpty()) {
+                    win = queryIntroDbApp(imdbId, season, episodeNumber, durationSec, now);
+                }
+            }
             if (win != null && win.valid()) {
                 CACHE.put(cacheKey, win);
                 return win;
             }
         } catch (Throwable ignored) {
         }
-        CACHE.put(cacheKey, new SkipWindow(0, 0, "", now));
+        CACHE.put(cacheKey, new SkipWindow(0, 0, 0, "", now));
         return null;
     }
 
     private static SkipWindow queryTheIntroDb(
-            String tmdbId, int season, int episode, int durationSec, long now) {
+            String tmdbId, int season, int episode, int durationSec, long now, String apiVersion) {
         try {
             String url =
-                    "https://api.theintrodb.org/v1/media?tmdb_id="
+                    "https://api.theintrodb.org/"
+                            + apiVersion
+                            + "/media?tmdb_id="
                             + tmdbId
                             + "&season="
                             + season
                             + "&episode="
                             + episode;
-            String body = httpGet(url, 3500);
-            if (body == null || body.isEmpty() || !body.trim().startsWith("{")) return null;
+            String body = httpGet(url);
+            if (body == null || !body.trim().startsWith("{")) return null;
             JSONObject root = new JSONObject(body);
-            int introEnd = 0;
-            int outroLead = 0;
-            JSONObject intro = root.optJSONObject("intro");
-            if (intro != null) {
-                double endMs = intro.optDouble("end_ms", 0.0);
-                double endSec = intro.optDouble("end_sec", 0.0);
-                if (endMs > 5000.0) introEnd = (int) Math.round(endMs / 1000.0);
-                else if (endSec > 5.0) introEnd = (int) Math.round(endSec);
-            }
-            JSONObject credits = root.optJSONObject("credits");
-            if (credits == null) credits = root.optJSONObject("outro");
-            if (credits != null && durationSec > 120) {
-                double startMs = credits.optDouble("start_ms", 0.0);
-                double startSec = credits.optDouble("start_sec", 0.0);
-                int cStart = startMs > 10000.0 ? (int) Math.round(startMs / 1000.0) : (int) Math.round(startSec);
-                if (cStart > 60 && durationSec > cStart) {
-                    int lead = durationSec - cStart;
-                    if (lead >= 10 && lead <= 360) outroLead = lead;
-                }
-            }
-            if (introEnd > 5 && introEnd <= 360 || outroLead > 5) {
-                return new SkipWindow(
-                        Math.min(360, Math.max(0, introEnd)),
-                        Math.min(360, Math.max(0, outroLead)),
-                        "TheIntroDB",
-                        now);
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
-    }
-
-    private static SkipWindow queryIntroDb(
-            String tmdbId, int season, int episode, int durationSec, long now) {
-        try {
-            String url =
-                    "https://api.introdb.app/segments?tmdb_id="
-                            + tmdbId
-                            + "&season="
-                            + season
-                            + "&episode="
-                            + episode;
-            String body = httpGet(url, 3500);
-            if (body == null || body.isEmpty()) return null;
-            String trimmed = body.trim();
-            JSONArray segments = null;
-            if (trimmed.startsWith("[")) {
-                segments = new JSONArray(trimmed);
-            } else if (trimmed.startsWith("{")) {
-                JSONObject obj = new JSONObject(trimmed);
-                segments = obj.optJSONArray("segments");
-                if (segments == null) {
-                    double endSec = obj.optDouble("end_sec", 0.0);
-                    if (endSec > 5.0 && endSec <= 360.0) {
-                        return new SkipWindow((int) Math.round(endSec), 0, "IntroDB", now);
+            int introStartSec = 0;
+            int introEndSec = 0;
+            int outroLeadSec = 0;
+            JSONArray intros = root.optJSONArray("intro");
+            if (intros != null && intros.length() > 0) {
+                JSONObject seg = intros.optJSONObject(0);
+                if (seg != null) {
+                    long startMs = seg.isNull("start_ms") ? 0L : seg.optLong("start_ms", 0L);
+                    long endMs = seg.isNull("end_ms") ? 0L : seg.optLong("end_ms", 0L);
+                    if (endMs > 5_000L && endMs < 600_000L) {
+                        introStartSec = (int) (Math.max(0L, startMs) / 1000L);
+                        introEndSec = (int) (endMs / 1000L);
                     }
                 }
             }
-            if (segments == null) return null;
-            int introEnd = 0;
-            int outroLead = 0;
-            for (int i = 0; i < segments.length(); i++) {
-                JSONObject seg = segments.optJSONObject(i);
-                if (seg == null) continue;
-                String kind = seg.optString("type", seg.optString("category", "")).toLowerCase(Locale.ROOT);
-                double start = seg.optDouble("start_sec", seg.optDouble("start", 0.0));
-                double end = seg.optDouble("end_sec", seg.optDouble("end", 0.0));
-                if ((kind.contains("intro") || kind.contains("op")) && end > 5.0 && end <= 360.0) {
-                    introEnd = (int) Math.round(end);
-                } else if ((kind.contains("outro") || kind.contains("credit") || kind.contains("ed"))
-                        && durationSec > 120
-                        && start > 60.0
-                        && durationSec > start) {
-                    int lead = durationSec - (int) Math.round(start);
-                    if (lead >= 10 && lead <= 360) outroLead = lead;
+            JSONArray credits = root.optJSONArray("credits");
+            if (credits != null && credits.length() > 0 && durationSec > 180) {
+                JSONObject seg = credits.optJSONObject(0);
+                if (seg != null && !seg.isNull("start_ms")) {
+                    int startSec = (int) (seg.optLong("start_ms", 0L) / 1000L);
+                    if (startSec > 120 && startSec < durationSec - 5) {
+                        int lead = durationSec - startSec;
+                        if (lead >= 10 && lead <= 600) {
+                            outroLeadSec = lead;
+                        }
+                    }
                 }
             }
-            if (introEnd > 5 || outroLead > 5) {
-                return new SkipWindow(introEnd, outroLead, "IntroDB", now);
+            if (introEndSec > 5 || outroLeadSec > 5) {
+                return new SkipWindow(introStartSec, introEndSec, outroLeadSec, "TheIntroDB", now);
             }
         } catch (Throwable ignored) {
         }
         return null;
     }
 
-    private static String httpGet(String urlStr, int timeoutMs) throws Exception {
+    private static String fetchTmdbImdbId(Context ctx, String tmdbId) {
+        try {
+            String key = TvTmdbArtworkClient.getApiKey(ctx);
+            if (key == null || key.isEmpty()) return "";
+            String apiBase = TvTmdbArtworkClient.getApiBaseUrl(ctx);
+            if (apiBase == null || apiBase.isEmpty()) apiBase = "https://api.themoviedb.org";
+            while (apiBase.endsWith("/")) apiBase = apiBase.substring(0, apiBase.length() - 1);
+            String pathPrefix = apiBase.endsWith("/3") ? "" : "/3";
+            boolean bearer = TvTmdbArtworkClient.isBearerToken(key);
+            String url =
+                    apiBase
+                            + pathPrefix
+                            + "/tv/"
+                            + tmdbId
+                            + "/external_ids"
+                            + (bearer ? "" : ("?api_key=" + java.net.URLEncoder.encode(key, "UTF-8")));
+            Request.Builder rb = new Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "Kino-TV/1.0");
+            if (bearer) rb.header("Authorization", "Bearer " + key);
+            try (Response resp = TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute()) {
+                if (resp.isSuccessful() && resp.body() != null) {
+                    JSONObject obj = new JSONObject(resp.body().string());
+                    String imdb = obj.optString("imdb_id", "").trim();
+                    if (imdb.startsWith("tt")) return imdb;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    private static SkipWindow queryIntroDbApp(
+            String imdbId, int season, int episode, int durationSec, long now) {
+        try {
+            String url =
+                    "https://api.introdb.app/segments?imdb_id="
+                            + imdbId
+                            + "&season="
+                            + season
+                            + "&episode="
+                            + episode;
+            String body = httpGet(url);
+            if (body == null || !body.trim().startsWith("{")) return null;
+            JSONObject root = new JSONObject(body);
+            int introStartSec = 0;
+            int introEndSec = 0;
+            int outroLeadSec = 0;
+            JSONObject intro = root.optJSONObject("intro");
+            if (intro != null && !root.optBoolean("no_intro", false)) {
+                int endSec = (int) Math.round(intro.optDouble("end_sec", 0.0));
+                int startSec = (int) Math.round(intro.optDouble("start_sec", 0.0));
+                if (endSec <= 0) {
+                    endSec = (int) (intro.optLong("end_ms", 0L) / 1000L);
+                    startSec = (int) (intro.optLong("start_ms", 0L) / 1000L);
+                }
+                if (endSec > 5 && endSec < 600) {
+                    introStartSec = Math.max(0, startSec);
+                    introEndSec = endSec;
+                }
+            }
+            JSONObject outro = root.optJSONObject("outro");
+            if (outro != null && !root.optBoolean("no_outro", false) && durationSec > 180) {
+                int startSec = (int) Math.round(outro.optDouble("start_sec", 0.0));
+                if (startSec <= 0) {
+                    startSec = (int) (outro.optLong("start_ms", 0L) / 1000L);
+                }
+                if (startSec > 120 && startSec < durationSec - 5) {
+                    int lead = durationSec - startSec;
+                    if (lead >= 10 && lead <= 600) outroLeadSec = lead;
+                }
+            }
+            if (introEndSec > 5 || outroLeadSec > 5) {
+                return new SkipWindow(introStartSec, introEndSec, outroLeadSec, "IntroDB", now);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static String httpGet(String urlStr) {
         HttpURLConnection conn = null;
         try {
-            Cms.ensureApi23RootTrust();
-            URL url = new URL(urlStr);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(timeoutMs);
-            conn.setReadTimeout(timeoutMs);
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setConnectTimeout(4500);
+            conn.setReadTimeout(4500);
             conn.setRequestMethod("GET");
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("User-Agent", "Kino-TV/1.0");
             if (conn.getResponseCode() != 200) return null;
             InputStream in = conn.getInputStream();
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int n;
             while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-                if (out.size() > 128 * 1024) break;
+                bos.write(buf, 0, n);
             }
-            in.close();
-            return new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+            return bos.toString("UTF-8");
+        } catch (Throwable ignored) {
+            return null;
         } finally {
             if (conn != null) conn.disconnect();
         }

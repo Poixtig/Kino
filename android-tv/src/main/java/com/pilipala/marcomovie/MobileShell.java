@@ -316,85 +316,18 @@ final class MobileShell {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
             float cx = w / 2f, cy = h / 2f;
-            int badgeBg;
-            int strokeColor;
-            switch (kind) {
-                case ICON_SOURCES:
-                case ICON_CLIPBOARD:
-                case ICON_DECODER_CHIP:
-                case ICON_GLASS_BLUR:
-                    badgeBg = 0x2606b6d4;
-                    strokeColor = 0xff22d3ee;
-                    break;
-                case ICON_NETDISK:
-                case ICON_PLUGIN_EXT:
-                case ICON_AUTO_NEXT:
-                case ICON_REPEAT_LOOP:
-                case ICON_HERO_CARD:
-                    badgeBg = 0x2610b981;
-                    strokeColor = 0xff34d399;
-                    break;
-                case ICON_PLAYBACK:
-                case ICON_ENGINE_CORE:
-                case ICON_SPEED_GAUGE:
-                    badgeBg = 0x26f59e0b;
-                    strokeColor = 0xfffbbf24;
-                    break;
-                case ICON_FOLDER_FILE:
-                case ICON_SKIP_TIMELINE:
-                    badgeBg = 0x26f97316;
-                    strokeColor = 0xfffb923c;
-                    break;
-                case ICON_APPEARANCE:
-                case ICON_HDR_TUNNEL:
-                case ICON_UI_SCALE:
-                case ICON_GRID_COLS:
-                    badgeBg = 0x26a855f7;
-                    strokeColor = 0xffc084fc;
-                    break;
-                case ICON_NAV_FONT:
-                    badgeBg = 0x26ec4899;
-                    strokeColor = 0xfff472b6;
-                    break;
-                case ICON_LIVE_TV:
-                case ICON_AUDIO_WAVE:
-                    badgeBg = 0x26f43f5e;
-                    strokeColor = 0xfffb7185;
-                    break;
-                case ICON_TRASH_CLEAR:
-                    badgeBg = 0x26ef4444;
-                    strokeColor = 0xfff87171;
-                    break;
-                case ICON_MOTION_SPARK:
-                    badgeBg = 0x26eab308;
-                    strokeColor = 0xfffacc15;
-                    break;
-                case ICON_DIAGNOSTIC_LOG:
-                case ICON_WALLPAPER:
-                    badgeBg = 0x2614b8a6;
-                    strokeColor = 0xff2dd4bf;
-                    break;
-                case ICON_SWITCH_SOURCE:
-                case ICON_BACKUP_SAFE:
-                    badgeBg = 0x266366f1;
-                    strokeColor = 0xff818cf8;
-                    break;
-                case ICON_SUBTITLE:
-                case ICON_ASPECT_RATIO:
-                    badgeBg = 0x260ea5e9;
-                    strokeColor = 0xff38bdf8;
-                    break;
-                case ICON_SYSTEM:
-                case ICON_LINK_CODE:
-                case ICON_UPDATE_CLOUD:
-                default:
-                    badgeBg = 0x263b82f6;
-                    strokeColor = 0xff60a5fa;
-                    break;
-            }
+            // Unified Apple tvOS frost-white monochrome glass squircle (amber reserved for destructive actions)
+            boolean destructive = (kind == ICON_TRASH_CLEAR);
+            int badgeBg = destructive ? 0x24f59e0b : 0x1affffff;
+            int badgeBorder = destructive ? 0x44f59e0b : 0x28ffffff;
+            int strokeColor = destructive ? 0xfff59e0b : 0xfff2f4f8;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(badgeBg);
-            c.drawRoundRect(rect(0, 0, w, h), a.dp(10), a.dp(10), paint);
+            c.drawRoundRect(rect(0.5f, 0.5f, w - 0.5f, h - 0.5f), a.dp(10), a.dp(10), paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(badgeBorder);
+            paint.setStrokeWidth(Math.max(1f, a.dp(1)));
+            c.drawRoundRect(rect(0.5f, 0.5f, w - 0.5f, h - 0.5f), a.dp(10), a.dp(10), paint);
 
             paint.setStyle(Paint.Style.STROKE);
             paint.setColor(strokeColor);

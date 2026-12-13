@@ -1,6 +1,7 @@
 """Shared Android SDK/toolchain helpers for independent TV, Mobile, and Lite builds."""
 from pathlib import Path
 import os
+import platform
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,3 +68,19 @@ def resolve_signing_key(module_dir: Path, fallback_dirs=(), auto_generate=True) 
             '-dname', 'CN=Pilipala, OU=Marco Movie Preview',
         )
     return key
+
+
+def toolchain():
+    custom = os.environ.get('MARCOMOVIE_NDK_TOOLCHAIN')
+    if custom:
+        return Path(custom)
+    ndk = os.environ.get('ANDROID_NDK_HOME') or os.environ.get('ANDROID_NDK_LATEST_HOME')
+    if not ndk:
+        sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
+        choices = sorted((Path(sdk) / 'ndk').glob('*')) if sdk else []
+        if choices:
+            ndk = str(choices[-1])
+    if not ndk:
+        raise RuntimeError('Native build requires an Android NDK toolchain')
+    host = {'Windows': 'windows-x86_64', 'Darwin': 'darwin-x86_64', 'Linux': 'linux-x86_64'}[platform.system()]
+    return Path(ndk) / 'toolchains/llvm/prebuilt' / host

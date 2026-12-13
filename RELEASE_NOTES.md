@@ -1,3 +1,7 @@
+## v0.0.64 (versionCode 73)
+- Decoupled `scripts/build_android_tv.py` and `scripts/build_python_android.py` from `build_catpaw_android.py` by moving the shared NDK `toolchain()` helper into `scripts/android_build_common.py`.
+- Removed 65 obsolete repository files (~5.85 MiB) left over from dropped Node.js/CatPaw and Skulpt runtimes (`shared/catpaw/`, `shared/script-host/python-host/`, obsolete build/prepare scripts, and deprecated Node/Drpy/Guard test suites).
+
 ## v0.0.63 (versionCode 72)
 - Eliminated per-frame `Typeface.create(...)` and `RectF` allocations inside `SubtitleOverlayView.onDraw` by hoisting static `Typeface` constants and reusing a pre-allocated `pillRect`.
 - Converted the detail-screen cast strip (`TvV17DetailScreen`) from eager `HorizontalScrollView` + `LinearLayout` inflation to a recycled horizontal `RecyclerView` (`CastStripAdapter`) with a shared oval `ViewOutlineProvider` and lazy portrait decoding.

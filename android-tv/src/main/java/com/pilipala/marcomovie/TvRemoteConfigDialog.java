@@ -487,7 +487,6 @@ final class TvRemoteConfigDialog {
             s.put("tv_glass_tier", TvGlassTier.clampPref(safeInt(all, Prefs.TV_GLASS_TIER, 0)));
             s.put("tv_focus_sound", safeBool(all, Prefs.TV_FOCUS_SOUND, true));
             s.put("reduced_transparency", safeBool(all, Prefs.REDUCED_TRANSPARENCY, false));
-            s.put("startup_animation", safeBool(all, Prefs.STARTUP_ANIMATION, true));
             s.put("reduced", safeBool(all, Prefs.REDUCED, false));
             s.put("tv_player_top_right_hud", safeBool(all, Prefs.TV_PLAYER_TOP_RIGHT_HUD, true));
             s.put("player_slim_progress", PlayerHudPrefs.isSlimProgressEnabled(a));
@@ -896,7 +895,6 @@ final class TvRemoteConfigDialog {
                         putBoolIfHas(body, ed, "danmaku_default", Prefs.DANMAKU_DEFAULT);
                         putBoolIfHas(body, ed, "tv_focus_sound", Prefs.TV_FOCUS_SOUND);
                         putBoolIfHas(body, ed, "reduced_transparency", Prefs.REDUCED_TRANSPARENCY);
-                        putBoolIfHas(body, ed, "startup_animation", Prefs.STARTUP_ANIMATION);
                         putBoolIfHas(body, ed, "reduced", Prefs.REDUCED);
                         putBoolIfHas(
                                 body, ed, "tv_player_top_right_hud", Prefs.TV_PLAYER_TOP_RIGHT_HUD);

@@ -1450,7 +1450,6 @@ final class SettingsScreen {
                 Prefs.REDUCED_TRANSPARENCY,
                 false,
                 () -> com.pilipala.glass.GlassworkSurface.invalidateBackdrop(a.root));
-        toggle("开屏动画", Prefs.STARTUP_ANIMATION, true, null);
         toggle(
                 "减少动态效果",
                 Prefs.REDUCED,
@@ -2241,7 +2240,6 @@ final class SettingsScreen {
                 Prefs.REDUCED_TRANSPARENCY,
                 false,
                 () -> com.pilipala.glass.GlassworkSurface.invalidateBackdrop(a.root));
-        toggle("开屏动画", Prefs.STARTUP_ANIMATION, true, null);
         toggle(
                 "减少动态效果",
                 Prefs.REDUCED,

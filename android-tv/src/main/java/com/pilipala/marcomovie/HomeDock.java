@@ -12,7 +12,6 @@ final class HomeDock {
     static final int ICON_LIVE = 2;
     static final int ICON_FAVORITE = 3;
     static final int ICON_ACCOUNT = 4;
-    static final int ICON_CAST = 5;
     static final int ICON_SETTINGS = 6;
     static final int ICON_HISTORY = 8;
     static final int ICON_SOURCES = 9;

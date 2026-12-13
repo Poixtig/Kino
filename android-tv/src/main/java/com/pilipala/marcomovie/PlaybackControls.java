@@ -26,7 +26,6 @@ public final class PlaybackControls {
     static final int ICON_MORE = 7;
     static final int ICON_SKIP_INTRO = 8;
     static final int ICON_SKIP_OUTRO = 9;
-    static final int ICON_CAST = 10;
     static final int ICON_DECODER = 11;
     static final int ICON_DANMAKU = 12;
     static final int ICON_TRACKS = 13;

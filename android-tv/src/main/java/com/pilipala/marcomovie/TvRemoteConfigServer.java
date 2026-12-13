@@ -669,7 +669,6 @@ final class TvRemoteConfigServer implements Closeable {
                 + "  {k:'tv_glass_tier',l:'界面毛玻璃质感分级',type:'sel',o:[[0,'自动推荐'],[1,'影院通透玻璃'],[2,'平衡柔光玻璃'],[3,'极简高对比（省电）']]},\n"
                 + "  {k:'tv_focus_sound',l:'遥控焦点轻触音效',type:'bool'},\n"
                 + "  {k:'reduced_transparency',l:'减少透明效果',type:'bool'},\n"
-                + "  {k:'startup_animation',l:'开屏动画',type:'bool'},\n"
                 + "  {k:'reduced',l:'减少动态效果',type:'bool'},\n"
                 + "  {k:'tv_player_top_right_hud',l:'播放中右上角显示进度与时间',type:'bool'},\n"
                 + "  {k:'player_slim_progress',l:'播放中底部细进度条',type:'bool'},\n"

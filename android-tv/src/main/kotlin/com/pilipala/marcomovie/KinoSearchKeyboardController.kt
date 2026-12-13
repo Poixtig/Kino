@@ -719,7 +719,16 @@ object KinoSearchKeyboardController {
                 }
                 if (Thread.currentThread().isInterrupted) return@Callable emptyList()
                 val index = a.phonetic
-                index?.suggestTitles(query, 8, pinyinInput) ?: emptyList()
+                val localList = index?.suggestTitles(query, 8, pinyinInput) ?: emptyList()
+                val merged = LinkedHashSet<String>(localList)
+                if (merged.size < 8 && !Thread.currentThread().isInterrupted) {
+                    val online = KinoSearchSuggestClient.fetch(query, 8)
+                    for (item in online) {
+                        if (merged.size >= 8) break
+                        merged.add(item)
+                    }
+                }
+                ArrayList(merged)
             },
         ) { values ->
             if (!host.acceptsTitleSuggestions(ticket, query)) return@launchSuggestion

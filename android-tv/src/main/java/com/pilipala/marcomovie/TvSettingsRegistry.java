@@ -265,7 +265,6 @@ final class TvSettingsRegistry {
                     "setting-" + Prefs.TV_GLASS_TIER,
                     "setting-" + Prefs.TV_FOCUS_SOUND,
                     "setting-" + Prefs.REDUCED_TRANSPARENCY,
-                    "setting-" + Prefs.STARTUP_ANIMATION,
                     "setting-" + Prefs.REDUCED,
                     "setting-" + Prefs.TV_PLAYER_TOP_RIGHT_HUD,
                     "setting-player_slim_progress",

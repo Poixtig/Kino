@@ -1015,13 +1015,28 @@ final class PlaybackController {
                                                     ? ep.media.optString("drmScheme", "")
                                                     : drmObj.optString(
                                                             "scheme", drmObj.optString("type", ""));
+                                    boolean isoAutoMpv =
+                                            !ep.media.optBoolean("live")
+                                                    && BlurayIsoProxy.isIsoSource(
+                                                            Uri.parse(ep.url == null ? "" : ep.url),
+                                                            ep.name,
+                                                            ep.media.optString("fileName", ""),
+                                                            MediaOptions.mime(ep.media));
                                     boolean useMpv =
                                             !ep.media.optBoolean("_systemFallback")
                                                     && !useDecoderFallback
                                                     && !ep.media.optBoolean("_mpvFallback")
                                                     && drmScheme.isEmpty()
-                                                    && engPref == 3
+                                                    && (engPref == 3 || (isoAutoMpv && engPref != 1))
                                                     && MpvPlayer.isAvailable();
+                                    AppLog.i(
+                                            "Playback",
+                                            "Engine="
+                                                    + (useMpv ? (isoAutoMpv ? "MPV(ISO自动优选)" : "MPV") : engPref == 1 ? "System" : engPref == 2 ? "Ijk/Exo" : "Exo")
+                                                    + " iso="
+                                                    + isoAutoMpv
+                                                    + " live="
+                                                    + ep.media.optBoolean("live"));
                                     boolean preferIjk =
                                             engPref == 2
                                                     || (engPref == 0

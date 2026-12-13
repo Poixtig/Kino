@@ -358,6 +358,7 @@ final class CrashReportDialog {
             sanitizedLogs = "当前运行正常，暂无异常或告警记录。";
         }
         String version = UpdateManager.installedVersion(a);
+        AppLog.setAppVersion(version);
         String body =
                 "# Kino 运行日志（已脱敏）\n"
                         + "- Version: "
@@ -372,22 +373,38 @@ final class CrashReportDialog {
         CrashReportShareServer server = null;
         String qrTargetUrl = "";
         boolean lanMode = false;
-        try {
-            String ip = PhoneConfigDialog.lanAddress();
-            if (ip != null && !ip.isEmpty() && !"127.0.0.1".equals(ip)) {
-                server =
-                        new CrashReportShareServer(
-                                "Kino 运行日志（已脱敏）",
-                                "版本 " + version + " · 完整运行日志",
-                                body,
-                                "Kino-runtime-log.txt",
-                                "");
-                qrTargetUrl = server.address(ip);
+        if (KinoCompanionServer.isRunning()) {
+            String companionExport =
+                    KinoCompanionServer.registerExportPage(
+                            "runtime",
+                            "Kino 运行日志（已脱敏）",
+                            "版本 " + version + " · 完整运行日志",
+                            body,
+                            "Kino-runtime-log.txt",
+                            "");
+            if (!companionExport.isEmpty()) {
+                qrTargetUrl = companionExport;
                 lanMode = true;
-                activeShareServer = server;
             }
-        } catch (Exception ignored) {
-            if (server != null) server.close();
+        }
+        if (!lanMode) {
+            try {
+                String ip = PhoneConfigDialog.lanAddress();
+                if (ip != null && !ip.isEmpty() && !"127.0.0.1".equals(ip)) {
+                    server =
+                            new CrashReportShareServer(
+                                    "Kino 运行日志（已脱敏）",
+                                    "版本 " + version + " · 完整运行日志",
+                                    body,
+                                    "Kino-runtime-log.txt",
+                                    "");
+                    qrTargetUrl = server.address(ip);
+                    lanMode = true;
+                    activeShareServer = server;
+                }
+            } catch (Exception ignored) {
+                if (server != null) server.close();
+            }
         }
         if (!lanMode) {
             a.toast("未检测到局域网 IP，请确认电视已连接 Wi-Fi 或网线");
@@ -456,19 +473,35 @@ final class CrashReportDialog {
         String qrTargetUrl;
         boolean lanMode = false;
         CrashReportShareServer server = null;
-        try {
-            String ip = PhoneConfigDialog.lanAddress();
-            if (ip != null && !ip.isEmpty() && !"127.0.0.1".equals(ip)) {
-                server = new CrashReportShareServer(chosen);
-                qrTargetUrl = server.address(ip);
-                lanMode = true;
-                activeShareServer = server;
-            } else {
+        String companionExport = "";
+        if (KinoCompanionServer.isRunning()) {
+            companionExport =
+                    KinoCompanionServer.registerExportPage(
+                            "crash",
+                            "Kino 崩溃日志（已脱敏）",
+                            CrashReportStore.formatIssueTitle(chosen),
+                            CrashReportStore.formatIssueMarkdown(chosen),
+                            "Kino-crash-report.txt",
+                            CrashReportStore.buildGithubNewIssueUrl(chosen));
+        }
+        if (!companionExport.isEmpty()) {
+            qrTargetUrl = companionExport;
+            lanMode = true;
+        } else {
+            try {
+                String ip = PhoneConfigDialog.lanAddress();
+                if (ip != null && !ip.isEmpty() && !"127.0.0.1".equals(ip)) {
+                    server = new CrashReportShareServer(chosen);
+                    qrTargetUrl = server.address(ip);
+                    lanMode = true;
+                    activeShareServer = server;
+                } else {
+                    qrTargetUrl = CrashReportStore.buildGithubNewIssueUrl(chosen);
+                }
+            } catch (Exception ignored) {
+                if (server != null) server.close();
                 qrTargetUrl = CrashReportStore.buildGithubNewIssueUrl(chosen);
             }
-        } catch (Exception ignored) {
-            if (server != null) server.close();
-            qrTargetUrl = CrashReportStore.buildGithubNewIssueUrl(chosen);
         }
 
         LinearLayout panel = a.vertical();

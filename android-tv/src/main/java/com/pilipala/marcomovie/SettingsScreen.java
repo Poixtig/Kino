@@ -2800,21 +2800,27 @@ final class SettingsScreen {
     }
 
     void diagnostics() {
+        AppLog.setAppVersion(UpdateManager.installedVersion(a));
         String text = AppLog.dump();
-        new AppDialog.Builder(a)
-                .setTitle("运行日志")
-                .setMessage(text.isEmpty() ? "当前运行正常，暂无异常或告警记录。" : text)
-                .setPositiveButton(
-                        "扫码导出",
-                        (d, i) -> CrashReportDialog.showRuntimeLogQrDialog(a))
-                .setNeutralButton(
-                        "清空记录",
-                        (d, i) -> {
-                            AppLog.clear();
-                            a.toast("已清空运行日志");
-                        })
-                .setNegativeButton("关闭", null)
-                .show();
+        AppDialog dlg =
+                new AppDialog.Builder(a)
+                        .setTitle("运行日志")
+                        .setMessage(text.isEmpty() ? "当前运行正常，暂无异常或告警记录。" : text)
+                        .setPositiveButton(
+                                "扫码导出",
+                                (d, i) -> CrashReportDialog.showRuntimeLogQrDialog(a))
+                        .setNeutralButton(
+                                "清空记录",
+                                (d, i) -> {
+                                    AppLog.clear();
+                                    a.toast("已清空运行日志");
+                                })
+                        .setNegativeButton("关闭", null)
+                        .create();
+        dlg.show();
+        if (dlg.getButton(-1) != null) {
+            dlg.getButton(-1).requestFocus();
+        }
     }
 
     void toggle(String title, String key, boolean defaultValue, Runnable after) {

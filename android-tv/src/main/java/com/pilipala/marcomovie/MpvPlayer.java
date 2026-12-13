@@ -510,6 +510,7 @@ public final class MpvPlayer extends MoviePlayer {
     private volatile boolean pausedForCache;
     private volatile int cacheBufferingState = -1;
     private volatile long cacheSpeedBytesPerSec = -1L;
+    private volatile String activeIsoMountedUrl;
     private volatile long prepareStarted;
     private volatile long fileLoadedMs = -1L;
     private volatile long firstFrameMs = -1L;
@@ -1320,6 +1321,7 @@ public final class MpvPlayer extends MoviePlayer {
                                     String mountedUrl = null;
                                     try {
                                         mountedUrl = BlurayIsoProxy.mount(sourceUri, sourceHeaders);
+                                        activeIsoMountedUrl = mountedUrl;
                                     } catch (Throwable err) {
                                         AppLog.w(
                                                 "MpvPlayer",
@@ -1828,26 +1830,112 @@ public final class MpvPlayer extends MoviePlayer {
                 () -> {
                     List<String> labels = new ArrayList<>();
                     List<JSONObject> tracks = mpvTracks(type);
+                    List<com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta> isoMeta =
+                            type == C.TRACK_TYPE_AUDIO
+                                    ? com.poixtig.kino.media.KinoIsoEngine.getAudioMetadata(activeIsoMountedUrl)
+                                    : type == C.TRACK_TYPE_TEXT
+                                            ? com.poixtig.kino.media.KinoIsoEngine.getSubtitleMetadata(activeIsoMountedUrl)
+                                            : Collections.emptyList();
                     for (int i = 0; i < tracks.size(); i++) {
                         JSONObject t = tracks.get(i);
                         boolean selected = t.optBoolean("selected", false);
                         String title = t.optString("title", "").trim();
-                        String lang = t.optString("lang", "").trim();
-                        String codec = t.optString("codec", "").trim();
+                        String langRaw = t.optString("lang", "").trim();
+                        String codecRaw = t.optString("codec", "").trim();
+                        String decoderDesc = t.optString("codec-desc", "").trim();
+                        int demuxId = t.optInt("demux-id", -1);
+                        com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta = null;
+                        if (!isoMeta.isEmpty()) {
+                            for (com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta m : isoMeta) {
+                                if (demuxId > 0 && m.pid == demuxId) {
+                                    meta = m;
+                                    break;
+                                }
+                            }
+                            if (meta == null && i < isoMeta.size()) {
+                                meta = isoMeta.get(i);
+                            }
+                        }
                         String label;
                         if (type == C.TRACK_TYPE_VIDEO) {
                             int w = t.optInt("demux-w", 0);
                             int h = t.optInt("demux-h", 0);
                             label = w > 0 && h > 0 ? (w + "×" + h) : ("视频轨 " + (i + 1));
-                            if (!codec.isEmpty()) label += " · " + codec.toUpperCase(Locale.ROOT);
-                        } else {
-                            label =
-                                    !title.isEmpty()
-                                            ? title
-                                            : (!lang.isEmpty() ? lang : "轨道 " + (i + 1));
+                            if (!codecRaw.isEmpty()) label += " · " + codecRaw.toUpperCase(Locale.ROOT);
+                        } else if (type == C.TRACK_TYPE_AUDIO) {
+                            String langName = MoviePlayer.readableLanguage(langRaw);
+                            if (langName.isEmpty() && meta != null) {
+                                langName = MoviePlayer.readableLanguage(meta.languageCode);
+                            }
+                            if (!title.isEmpty() && !langName.isEmpty() && !title.contains(langName)) {
+                                label = langName + " · " + title;
+                            } else if (!title.isEmpty()) {
+                                label = title;
+                            } else if (!langName.isEmpty()) {
+                                label = langName;
+                            } else {
+                                label = "音轨 " + (i + 1);
+                            }
+                            boolean isCommentary =
+                                    title.toLowerCase(Locale.ROOT).contains("comment")
+                                            || title.contains("评论")
+                                            || (meta != null && !meta.role.isEmpty());
+                            if (isCommentary && !label.contains("评论")) {
+                                label += " (评论轨)";
+                            }
+                            String prettyCodec =
+                                    meta != null && !meta.codecName.isEmpty()
+                                            ? meta.codecName
+                                            : MoviePlayer.detailedAudioCodec(codecRaw, decoderDesc);
+                            if (prettyCodec.isEmpty() && !codecRaw.isEmpty()) {
+                                prettyCodec = codecRaw.toUpperCase(Locale.ROOT);
+                            }
+                            if ((title.toLowerCase(Locale.ROOT).contains("atmos")
+                                            || decoderDesc.toLowerCase(Locale.ROOT).contains("atmos"))
+                                    && !prettyCodec.contains("Atmos")) {
+                                prettyCodec += " Atmos";
+                            }
+                            if (!prettyCodec.isEmpty() && !label.contains(prettyCodec)) {
+                                label += " · " + prettyCodec;
+                            }
                             int ch = t.optInt("demux-channel-count", 0);
-                            if (ch > 0) label += " · " + ch + " 声道";
-                            if (!codec.isEmpty()) label += " · " + codec.toUpperCase(Locale.ROOT);
+                            String chStr =
+                                    ch > 0
+                                            ? MoviePlayer.formatChannelLayout(ch)
+                                            : (meta != null ? meta.channelLayout : "");
+                            if (!chStr.isEmpty() && !label.contains(chStr)) {
+                                label += " · " + chStr;
+                            }
+                        } else {
+                            String langName = MoviePlayer.readableLanguage(langRaw);
+                            if (langName.isEmpty() && meta != null) {
+                                langName = MoviePlayer.readableLanguage(meta.languageCode);
+                            }
+                            if (!title.isEmpty() && !langName.isEmpty() && !title.contains(langName)) {
+                                label = langName + " · " + title;
+                            } else if (!title.isEmpty()) {
+                                label = title;
+                            } else if (!langName.isEmpty()) {
+                                label = langName;
+                            } else {
+                                label = "字幕 " + (i + 1);
+                            }
+                            if (t.optBoolean("forced", false) && !label.contains("强制")) {
+                                label += " (强制)";
+                            }
+                            String subFmt =
+                                    codecRaw.toLowerCase(Locale.ROOT).contains("pgs")
+                                            ? "PGS 图形字幕"
+                                            : codecRaw.toLowerCase(Locale.ROOT).contains("ass")
+                                                    ? "ASS 特效字幕"
+                                                    : codecRaw.toLowerCase(Locale.ROOT).contains("dvd")
+                                                            ? "DVD 图形字幕"
+                                                            : (meta != null && !meta.codecName.isEmpty()
+                                                                    ? meta.codecName
+                                                                    : codecRaw.toUpperCase(Locale.ROOT));
+                            if (!subFmt.isEmpty() && !label.contains(subFmt)) {
+                                label += " · " + subFmt;
+                            }
                         }
                         labels.add((selected ? "✓ " : "") + label);
                     }

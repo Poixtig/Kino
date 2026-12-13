@@ -373,6 +373,7 @@ public class MoviePlayer {
     private androidx.media3.datasource.DataSource.Factory subtitleDataSourceFactory;
     private final boolean televisionSubtitles;
     private String mediaMime;
+    private volatile String activeIsoMountedUrl;
     private boolean explicitMediaMime;
     private boolean ambiguousMediaName;
     private boolean hlsFallbackAttempted;
@@ -889,6 +890,17 @@ public class MoviePlayer {
                                 @Override
                                 public void onPlayerError(PlaybackException error) {
                                     if (released) return;
+                                    Throwable cause = error != null ? error.getCause() : null;
+                                    AppLog.w(
+                                            "MoviePlayer",
+                                            "onPlayerError code="
+                                                    + (error != null ? error.errorCode : -1)
+                                                    + " ("
+                                                    + (error != null ? error.getErrorCodeName() : "null")
+                                                    + ") iso="
+                                                    + (activeIsoMountedUrl != null)
+                                                    + (cause != null ? " cause=" + cause.getClass().getSimpleName() + ": " + cause.getMessage() : ""),
+                                            null);
                                     if (!hlsFallbackAttempted
                                             && uri != null
                                             && mediaSourceFactory != null) {
@@ -1337,6 +1349,7 @@ public class MoviePlayer {
                                                 String mountedUrl =
                                                         BlurayIsoProxy.mount(
                                                                 address, requestHeaders);
+                                                activeIsoMountedUrl = mountedUrl;
                                                 Uri mountedUri = Uri.parse(mountedUrl);
                                                 String isoMime =
                                                         mountedUrl.contains(".vob")
@@ -1881,18 +1894,34 @@ public class MoviePlayer {
         return "";
     }
 
-    private static String shortAudioCodec(String mime) {
-        if (mime == null) return "";
-        String m = mime.toLowerCase(Locale.ROOT);
-        if (m.contains("eac3")) return "EAC3";
-        if (m.contains("ac3")) return "AC3";
-        if (m.contains("truehd")) return "TrueHD";
-        if (m.contains("dts")) return "DTS";
-        if (m.contains("flac")) return "FLAC";
+    static String formatChannelLayout(int ch) {
+        if (ch == 8) return "7.1";
+        if (ch == 6) return "5.1";
+        if (ch == 2) return "2.0";
+        if (ch == 1) return "1.0";
+        return ch > 0 ? (ch + " 声道") : "";
+    }
+
+    static String detailedAudioCodec(String mime, String codecs) {
+        String m = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
+        String c = codecs == null ? "" : codecs.toLowerCase(Locale.ROOT);
+        if (m.contains("truehd") || c.contains("truehd") || c.contains("mlp")) return "Dolby TrueHD";
+        if (m.contains("eac3-joc") || c.contains("ec+3")) return "Dolby Digital Plus Atmos";
+        if (m.contains("eac3") || c.contains("ec-3")) return "Dolby Digital Plus (E-AC-3)";
+        if (m.contains("ac3") || c.contains("ac-3")) return "Dolby Digital (AC-3)";
+        if (m.contains("dts-hd") || m.contains("dtshd") || c.contains("dtsh") || c.contains("dtsl")) return "DTS-HD MA";
+        if (m.contains("dts-x") || c.contains("dtsx")) return "DTS:X";
+        if (m.contains("dts") || c.contains("dtsc")) return "DTS";
+        if (m.contains("pcm") || m.contains("raw")) return "LPCM 无损";
+        if (m.contains("flac")) return "FLAC 无损";
         if (m.contains("opus")) return "Opus";
         if (m.contains("mp4a") || m.contains("aac")) return "AAC";
         if (m.contains("mpeg") || m.contains("mp3")) return "MP3";
         return "";
+    }
+
+    private static String shortAudioCodec(String mime) {
+        return detailedAudioCodec(mime, null);
     }
 
     private static final java.util.regex.Pattern CONTAINER_EXT_PATTERN =
@@ -2435,7 +2464,7 @@ public class MoviePlayer {
                 });
     }
 
-    private static String readableLanguage(String lang) {
+    static String readableLanguage(String lang) {
         if (lang == null) return "";
         String l = lang.trim().toLowerCase(Locale.ROOT);
         if (l.isEmpty() || "und".equals(l) || "unknown".equals(l)) return "";
@@ -2474,14 +2503,26 @@ public class MoviePlayer {
                 () -> {
                     java.util.List<String> out = new java.util.ArrayList<>();
                     if (released || exo == null) return out;
+                    java.util.List<com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta> isoMeta =
+                            type == C.TRACK_TYPE_AUDIO
+                                    ? com.poixtig.kino.media.KinoIsoEngine.getAudioMetadata(activeIsoMountedUrl)
+                                    : type == C.TRACK_TYPE_TEXT
+                                            ? com.poixtig.kino.media.KinoIsoEngine.getSubtitleMetadata(activeIsoMountedUrl)
+                                            : java.util.Collections.emptyList();
                     for (androidx.media3.common.Tracks.Group group :
                             exo.getCurrentTracks().getGroups())
                         if (group.getType() == type)
                             for (int i = 0; i < group.length; i++)
                                 if (group.isTrackSupported(i)) {
+                                    int trackOrd = out.size();
                                     androidx.media3.common.Format f = group.getTrackFormat(i);
+                                    com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta =
+                                            trackOrd < isoMeta.size() ? isoMeta.get(trackOrd) : null;
                                     String rawLbl = f.label == null ? "" : f.label.trim();
                                     String langName = readableLanguage(f.language);
+                                    if (langName.isEmpty() && meta != null) {
+                                        langName = readableLanguage(meta.languageCode);
+                                    }
                                     String label;
                                     if (!rawLbl.isEmpty() && !langName.isEmpty()) {
                                         String rawBucket =
@@ -2491,25 +2532,46 @@ public class MoviePlayer {
                                         if (!rawBucket.isEmpty() && rawBucket.equals(langBucket)) {
                                             label = rawLbl;
                                         } else {
-                                            label = rawLbl + " · " + langName;
+                                            label = langName + " · " + rawLbl;
                                         }
                                     } else if (!rawLbl.isEmpty()) {
                                         label = rawLbl;
                                     } else if (!langName.isEmpty()) {
                                         label = langName;
                                     } else {
-                                        label = "轨道 " + (out.size() + 1);
+                                        label = "轨道 " + (trackOrd + 1);
                                     }
                                     if (type == C.TRACK_TYPE_AUDIO) {
-                                        String codec = shortAudioCodec(f.sampleMimeType);
+                                        String roleTag =
+                                                (f.roleFlags & C.ROLE_FLAG_COMMENTARY) != 0
+                                                        ? "评论轨"
+                                                        : (f.roleFlags & C.ROLE_FLAG_DESCRIBES_VIDEO) != 0
+                                                                ? "口述影像"
+                                                                : (meta != null && !meta.role.isEmpty() ? meta.role : "");
+                                        if (!roleTag.isEmpty() && !label.contains(roleTag)) {
+                                            label += " (" + roleTag + ")";
+                                        }
+                                        String codec =
+                                                meta != null && !meta.codecName.isEmpty()
+                                                        ? meta.codecName
+                                                        : detailedAudioCodec(f.sampleMimeType, f.codecs);
                                         if (!codec.isEmpty() && !label.contains(codec)) {
                                             label += " · " + codec;
                                         }
-                                        if (f.channelCount > 0) {
-                                            label += " · " + f.channelCount + " 声道";
+                                        String ch =
+                                                f.channelCount > 0
+                                                        ? formatChannelLayout(f.channelCount)
+                                                        : (meta != null ? meta.channelLayout : "");
+                                        if (!ch.isEmpty() && !label.contains(ch)) {
+                                            label += " · " + ch;
                                         }
-                                    } else if (f.channelCount > 0) {
-                                        label += " · " + f.channelCount + " 声道";
+                                    } else if (type == C.TRACK_TYPE_TEXT) {
+                                        if ((f.roleFlags & C.ROLE_FLAG_FORCED_SUBTITLE) != 0 && !label.contains("强制")) {
+                                            label += " (强制)";
+                                        }
+                                        if (meta != null && !meta.codecName.isEmpty() && !label.contains("PGS")) {
+                                            label += " · " + meta.codecName;
+                                        }
                                     }
                                     out.add((group.isTrackSelected(i) ? "✓ " : "") + label);
                                 }

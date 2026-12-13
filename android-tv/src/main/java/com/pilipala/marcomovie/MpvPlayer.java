@@ -295,25 +295,23 @@ public final class MpvPlayer extends MoviePlayer {
             String knownCodec) {
         if (decoderMode == 2) return "no";
         if (anime4k) return "mediacodec-copy";
-        if (hdrToneMapping && !displaySupportsHdr) return "mediacodec-copy";
         if (knownCodec != null
                 && !knownCodec.trim().isEmpty()
                 && loadUnsafeCodecs(unsafeCsv)
                         .contains(knownCodec.trim().toLowerCase(Locale.ROOT))) {
             return "mediacodec-copy";
         }
-        return "mediacodec,mediacodec-copy";
+        return "mediacodec";
     }
 
     static String selectVo(boolean hdrToneMapping, boolean anime4k) {
-        return (hdrToneMapping || anime4k) ? "gpu-next" : "gpu";
+        return anime4k ? "gpu-next" : "gpu";
     }
 
     static int mpvBufferBytes(long maxHeapBytes, boolean is64Bit) {
         int base = safeBufferBytes(maxHeapBytes);
-        if (is64Bit) return base;
-        int cap = maxHeapBytes <= 256L * 1024L * 1024L ? 32 * 1024 * 1024 : 48 * 1024 * 1024;
-        return Math.min(base, cap);
+        if (is64Bit) return Math.max(base, 120 * 1024 * 1024);
+        return maxHeapBytes <= 256L * 1024L * 1024L ? 32 * 1024 * 1024 : 120 * 1024 * 1024;
     }
 
     private static boolean is64BitProcess() {
@@ -804,7 +802,7 @@ public final class MpvPlayer extends MoviePlayer {
                 int bufferSeconds =
                         Math.max(15, Math.min(60, prefs.getInt(Prefs.BUFFER_SECONDS, 30)));
                 int maxBytes = mpvBufferBytes(readEffectiveHeapBudgetBytes(context), is64Bit);
-                int backBytes = Math.min(16 * 1024 * 1024, maxBytes / 4);
+                int backBytes = Math.min(32 * 1024 * 1024, maxBytes / 4);
 
                 // Start with vo=null until an Android Surface is attached; enabling gpu/gpu-next
                 // with
@@ -818,6 +816,9 @@ public final class MpvPlayer extends MoviePlayer {
                 mpv.setOptionString("hwdec-codecs", "all");
                 mpv.setOptionString("vd-lavc-threads", is64Bit ? "0" : "4");
                 mpv.setOptionString("vd-lavc-dr", "yes");
+                mpv.setOptionString("vd-lavc-fast", "yes");
+                mpv.setOptionString("deband", "no");
+                mpv.setOptionString("interpolation", "no");
                 mpv.setOptionString("cache", "yes");
                 mpv.setOptionString("cache-pause", "yes");
                 mpv.setOptionString("cache-pause-wait", "1");

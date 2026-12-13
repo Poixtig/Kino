@@ -1588,7 +1588,7 @@ public class MoviePlayer {
             androidx.media3.extractor.DefaultExtractorsFactory extractors =
                     new androidx.media3.extractor.DefaultExtractorsFactory()
                             .setConstantBitrateSeekingEnabled(true)
-                            .setTsExtractorTimestampSearchBytes((ijkMode ? 3600 : 1500) * 188);
+                            .setTsExtractorTimestampSearchBytes(4 * 1024 * 1024);
             if (ijkMode) {
                 extractors.setTsExtractorFlags(
                         androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
@@ -2621,7 +2621,7 @@ public class MoviePlayer {
      */
     static LoadControlProfile resolveLoadControlProfile(
             int memoryClassMb, boolean lowRamDevice, int userBufferSeconds, boolean ijkMode) {
-        int userBufferMs = Math.max(15, Math.min(50, userBufferSeconds)) * 1000;
+        int userBufferMs = Math.max(15, Math.min(60, userBufferSeconds)) * 1000;
         int startBufferMs = ijkMode ? 250 : 300;
         int rebufferMs = ijkMode ? 800 : 1000;
         if (lowRamDevice || (memoryClassMb > 0 && memoryClassMb <= 128)) {
@@ -2639,10 +2639,17 @@ public class MoviePlayer {
                     32 * 1024 * 1024,
                     false);
         }
-        int minBuf = Math.min(12000, userBufferMs);
-        int maxBuf = Math.max(20000, userBufferMs);
+        int minBuf = Math.max(15000, Math.min(userBufferMs, 30000));
+        int maxBuf = Math.max(60000, userBufferMs);
+        int highBitrateStartMs = ijkMode ? 1500 : 2500;
+        int highBitrateRebufferMs = ijkMode ? 3500 : 5000;
         return new LoadControlProfile(
-                minBuf, maxBuf, startBufferMs, rebufferMs, 64 * 1024 * 1024, false);
+                minBuf,
+                maxBuf,
+                highBitrateStartMs,
+                highBitrateRebufferMs,
+                96 * 1024 * 1024,
+                false);
     }
 
     /**

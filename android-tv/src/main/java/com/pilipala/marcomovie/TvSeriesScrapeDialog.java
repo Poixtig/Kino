@@ -111,10 +111,18 @@ final class TvSeriesScrapeDialog {
                 SeriesScrapeStore.load(a, siteKey, videoId, rawTitle);
         final SeriesScrapeStore.OverrideRecord record =
                 existing != null ? existing : new SeriesScrapeStore.OverrideRecord();
+        final TvSeriesScraper.ParsedScrapeQuery initialParsed =
+                TvSeriesScraper.parseScrapeQuery(
+                        !record.matchedTitle.isEmpty() ? record.matchedTitle : rawTitle);
+        final int inferredSeason =
+                initialParsed.seasonNumber > 0
+                        ? initialParsed.seasonNumber
+                        : TvSeriesScraper.inferVideoSeasonNumber(video);
         final String defaultQuery =
-                !record.matchedTitle.isEmpty()
-                        ? record.matchedTitle
+                !initialParsed.baseTitle.isEmpty()
+                        ? initialParsed.baseTitle
                         : TvSeriesScraper.cleanWorkTitle(rawTitle);
+        final int[] activeSeasonFilter = {inferredSeason};
 
         LinearLayout root = a.vertical();
         root.setClipChildren(false);
@@ -174,8 +182,8 @@ final class TvSeriesScrapeDialog {
                 boolean focused = filterBtns[i].hasFocus();
                 android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
                 bg.setCornerRadius(a.dp(18));
-                bg.setColor(selected ? 0xffe11d48 : (focused ? 0x38ffffff : 0x1effffff));
-                bg.setStroke(a.dp(focused ? 2 : 1), focused ? 0xffffffff : (selected ? 0xffe11d48 : 0x2cffffff));
+                bg.setColor(selected ? 0xff0a84ff : (focused ? 0x38ffffff : 0x1effffff));
+                bg.setStroke(a.dp(focused ? 2 : 1), focused ? 0xffffffff : (selected ? 0xff60a5fa : 0x2cffffff));
                 filterBtns[i].setBackground(bg);
                 filterBtns[i].setTextColor(selected || focused ? 0xffffffff : 0xffcfd8e6);
             }
@@ -203,6 +211,35 @@ final class TvSeriesScrapeDialog {
             filterRow.addView(b, bLp);
             filterBtns[i] = b;
         }
+        final android.widget.Button seasonChipBtn = new android.widget.Button(a);
+        seasonChipBtn.setAllCaps(false);
+        seasonChipBtn.setTextSize(12.5f);
+        seasonChipBtn.setMinHeight(0);
+        seasonChipBtn.setMinimumHeight(0);
+        seasonChipBtn.setMinWidth(0);
+        seasonChipBtn.setMinimumWidth(0);
+        seasonChipBtn.setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6));
+        final Runnable refreshSeasonChip = () -> {
+            int sNum = activeSeasonFilter[0];
+            if (sNum > 0) {
+                seasonChipBtn.setVisibility(android.view.View.VISIBLE);
+                seasonChipBtn.setText("已识季：第 " + sNum + " 季  ×");
+                boolean focused = seasonChipBtn.hasFocus();
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setCornerRadius(a.dp(18));
+                bg.setColor(focused ? 0xff0a84ff : 0x330a84ff);
+                bg.setStroke(a.dp(focused ? 2 : 1), focused ? 0xffffffff : 0xaa60a5fa);
+                seasonChipBtn.setBackground(bg);
+                seasonChipBtn.setTextColor(0xffffffff);
+            } else {
+                seasonChipBtn.setVisibility(android.view.View.GONE);
+            }
+        };
+        seasonChipBtn.setOnFocusChangeListener((v, f) -> refreshSeasonChip.run());
+        LinearLayout.LayoutParams sChipLp = new LinearLayout.LayoutParams(-2, -2);
+        sChipLp.leftMargin = a.dp(12);
+        filterRow.addView(seasonChipBtn, sChipLp);
+        refreshSeasonChip.run();
         refreshFilterStyles.run();
         root.addView(filterRow, filterRowLp);
         root.addView(statusTv, new LinearLayout.LayoutParams(-1, -2));
@@ -252,8 +289,8 @@ final class TvSeriesScrapeDialog {
                 cardBg.setStroke(a.dp(1), isCurrent ? 0x8038bdf8 : 0x26ffffff);
                 row.setBackground(cardBg);
                 row.setOnFocusChangeListener((v, hasFocus) -> {
-                    cardBg.setColor(hasFocus ? 0x36e11d48 : (isCurrent ? 0x2638bdf8 : 0x16ffffff));
-                    cardBg.setStroke(a.dp(hasFocus ? 2 : 1), hasFocus ? 0xffe11d48 : (isCurrent ? 0x8038bdf8 : 0x26ffffff));
+                    cardBg.setColor(hasFocus ? 0x380a84ff : (isCurrent ? 0x260a84ff : 0x16ffffff));
+                    cardBg.setStroke(a.dp(hasFocus ? 2 : 1), hasFocus ? 0xff60a5fa : (isCurrent ? 0x8060a5fa : 0x26ffffff));
                     v.setScaleX(hasFocus ? 1.012f : 1f);
                     v.setScaleY(hasFocus ? 1.012f : 1f);
                 });
@@ -290,6 +327,14 @@ final class TvSeriesScrapeDialog {
                 if (!cand.year.isEmpty()) meta.append(" · ").append(cand.year);
                 if (cand.score > 0.1) meta.append(" · ★ ").append(String.format(Locale.US, "%.1f", cand.score));
                 if (cand.totalEpisodes > 0) meta.append(" · ").append(cand.totalEpisodes).append("集");
+                int wantS = activeSeasonFilter[0];
+                if (wantS > 0) {
+                    if ("tmdb".equals(cand.source) && !"movie".equals(cand.kind)) {
+                        meta.append(" · 自动定位第").append(wantS).append("季");
+                    } else if (TvSeriesScraper.parseScrapeQuery(cand.title).seasonNumber == wantS) {
+                        meta.append(" · 匹配第").append(wantS).append("季");
+                    }
+                }
                 TextView metaTv = a.text(meta.toString(), 12.2f, 0xff9fb0c8);
                 metaTv.setPadding(0, a.dp(3), 0, 0);
                 infoCol.addView(metaTv);
@@ -306,7 +351,8 @@ final class TvSeriesScrapeDialog {
                 row.setOnClickListener(v -> {
                     if (dlgRef[0] != null) dlgRef[0].dismiss();
                     if ("tmdb".equals(cand.source) && !"movie".equals(cand.kind)) {
-                        pickTmdbSeasonAndApply(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated);
+                        pickTmdbSeasonAndApply(
+                                a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, activeSeasonFilter[0]);
                     } else {
                         applyCandidateAsync(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, -1);
                     }
@@ -322,15 +368,24 @@ final class TvSeriesScrapeDialog {
             String q = input.getText().toString().trim();
             if (q.isEmpty()) q = defaultQuery;
             if (q.isEmpty()) return;
-            final String querySnap = q;
+            TvSeriesScraper.ParsedScrapeQuery parsedInput = TvSeriesScraper.parseScrapeQuery(q);
+            if (parsedInput.seasonNumber > 0) {
+                activeSeasonFilter[0] = parsedInput.seasonNumber;
+                refreshSeasonChip.run();
+            }
+            final String baseQuerySnap =
+                    !parsedInput.baseTitle.isEmpty() ? parsedInput.baseTitle : q;
+            final int targetSeasonSnap = activeSeasonFilter[0];
             final int mySeq = ++searchSeq[0];
             final int ticket = a.generation;
             final boolean preferAnime = isAnimeHint(site, video);
-            statusTv.setText("正在检索「" + querySnap + "」…");
+            String seasonHint = targetSeasonSnap > 0 ? ("（自动匹配第" + targetSeasonSnap + "季）") : "";
+            statusTv.setText("正在检索「" + baseQuerySnap + "」" + seasonHint + "…");
             statusTv.setVisibility(android.view.View.VISIBLE);
             listContainer.removeAllViews();
             a.worker.execute(() -> {
-                List<MediaCandidate> found = searchAllCandidates(a, querySnap, preferAnime);
+                List<MediaCandidate> found =
+                        searchAllCandidates(a, baseQuerySnap, preferAnime, targetSeasonSnap);
                 a.ui.post(() -> {
                     if (a.isFinishing() || ticket != a.generation || mySeq != searchSeq[0]) return;
                     allCandidates.clear();
@@ -339,6 +394,11 @@ final class TvSeriesScrapeDialog {
                 });
             });
         };
+        seasonChipBtn.setOnClickListener(v -> {
+            activeSeasonFilter[0] = 0;
+            refreshSeasonChip.run();
+            executeSearch.run();
+        });
 
         searchBtn.setOnClickListener(v -> executeSearch.run());
         input.setOnEditorActionListener((v, actionId, event) -> {
@@ -914,7 +974,23 @@ final class TvSeriesScrapeDialog {
             final MediaCandidate cand,
             final SeriesScrapeStore.OverrideRecord record,
             final Runnable onUpdated) {
-        a.toast("正在获取「" + cand.title + "」季数列表…");
+        pickTmdbSeasonAndApply(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, 0);
+    }
+
+    private static void pickTmdbSeasonAndApply(
+            final MainActivity a,
+            final String siteKey,
+            final String videoId,
+            final String rawTitle,
+            final Cms.Video video,
+            final MediaCandidate cand,
+            final SeriesScrapeStore.OverrideRecord record,
+            final Runnable onUpdated,
+            final int preferredSeason) {
+        a.toast(
+                preferredSeason > 0
+                        ? ("正在定位「" + cand.title + "」第 " + preferredSeason + " 季…")
+                        : ("正在获取「" + cand.title + "」季数列表…"));
         final int ticket = a.generation;
         a.worker.execute(
                 () -> {
@@ -926,6 +1002,35 @@ final class TvSeriesScrapeDialog {
                                     applyCandidateAsync(
                                             a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, -1);
                                     return;
+                                }
+                                // Auto-apply matched season directly without forcing a second modal!
+                                if (preferredSeason > 0) {
+                                    for (TmdbSeasonInfo s : seasons) {
+                                        if (s.seasonNumber == preferredSeason) {
+                                            MediaCandidate seasonCand =
+                                                    new MediaCandidate(
+                                                            cand.source,
+                                                            cand.subjectId,
+                                                            cand.kind,
+                                                            cand.title,
+                                                            s.airYear.isEmpty() ? cand.year : s.airYear,
+                                                            cand.score,
+                                                            s.episodeCount > 0 ? s.episodeCount : cand.totalEpisodes,
+                                                            s.posterUrl.isEmpty() ? cand.posterUrl : s.posterUrl,
+                                                            s.overview.isEmpty() ? cand.synopsis : s.overview);
+                                            applyCandidateAsync(
+                                                    a,
+                                                    siteKey,
+                                                    videoId,
+                                                    rawTitle,
+                                                    video,
+                                                    seasonCand,
+                                                    record,
+                                                    onUpdated,
+                                                    s.seasonNumber);
+                                            return;
+                                        }
+                                    }
                                 }
                                 if (seasons.size() == 1) {
                                     applyCandidateAsync(
@@ -1188,9 +1293,13 @@ final class TvSeriesScrapeDialog {
                     String backdropUrl = record.backdropUrl;
                     String logoUrl = "";
                     if (TvTmdbArtworkClient.hasValidApiKey(a)) {
+                        TvSeriesScraper.ParsedScrapeQuery artParsed =
+                                TvSeriesScraper.parseScrapeQuery(cand.title);
+                        String artQueryTitle =
+                                !artParsed.baseTitle.isEmpty() ? artParsed.baseTitle : cand.title;
                         TvTmdbArtworkClient.ArtworkResult tmdb =
                                 TvTmdbArtworkClient.resolveArtwork(
-                                        a, cand.title, year, !"movie".equals(cand.kind));
+                                        a, artQueryTitle, year, !"movie".equals(cand.kind));
                         if (tmdb != null) {
                             if (tmdb.hasBackdrop()) backdropUrl = tmdb.backdropUrl;
                             if (tmdb.hasLogo()) logoUrl = tmdb.logoUrl;
@@ -1530,75 +1639,136 @@ final class TvSeriesScrapeDialog {
 
     static List<MediaCandidate> searchAllCandidates(
             MainActivity a, String query, boolean preferAnime) {
+        return searchAllCandidates(a, query, preferAnime, 0);
+    }
+
+    static List<MediaCandidate> searchAllCandidates(
+            MainActivity a, String query, boolean preferAnime, int explicitTargetSeason) {
         List<MediaCandidate> merged = new ArrayList<>();
-        String clean = TvSeriesScraper.cleanWorkTitle(query);
-        if (clean.isEmpty()) return merged;
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(3);
+        TvSeriesScraper.ParsedScrapeQuery parsed = TvSeriesScraper.parseScrapeQuery(query);
+        final String baseTitle =
+                !parsed.baseTitle.isEmpty() ? parsed.baseTitle : TvSeriesScraper.cleanWorkTitle(query);
+        if (baseTitle.isEmpty()) return merged;
+        final int targetSeason =
+                explicitTargetSeason > 0 ? explicitTargetSeason : parsed.seasonNumber;
+        final String doubanSeasonQuery =
+                targetSeason >= 2
+                        ? (baseTitle + " 第" + TvSeriesScraper.toChineseNumeral(targetSeason) + "季")
+                        : baseTitle;
+
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
         try {
+            // TMDB always searches the stripped base title so trailing seasons never zero out results
             java.util.concurrent.Future<List<MediaCandidate>> tmdbF =
                     (a != null && TvTmdbArtworkClient.hasValidApiKey(a))
-                            ? pool.submit(() -> searchTmdb(a, clean))
+                            ? pool.submit(() -> searchTmdb(a, baseTitle))
                             : null;
-            java.util.concurrent.Future<List<MediaCandidate>> doubanF =
-                    pool.submit(() -> searchDouban(clean));
+            // Douban searches both the season-qualified title (when season >= 2) and base title
+            java.util.concurrent.Future<List<MediaCandidate>> doubanSeasonF =
+                    targetSeason >= 2
+                            ? pool.submit(() -> searchDouban(doubanSeasonQuery))
+                            : null;
+            java.util.concurrent.Future<List<MediaCandidate>> doubanBaseF =
+                    pool.submit(() -> searchDouban(baseTitle));
             java.util.concurrent.Future<List<MediaCandidate>> bangumiF =
-                    pool.submit(() -> searchBangumi(clean));
+                    pool.submit(() -> searchBangumi(targetSeason >= 2 ? doubanSeasonQuery : baseTitle));
+
+            java.util.Set<String> seenKeys = new java.util.HashSet<>();
+            if (doubanSeasonF != null) {
+                try {
+                    List<MediaCandidate> r = doubanSeasonF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    if (r != null) {
+                        for (MediaCandidate c : r) {
+                            if (seenKeys.add(c.source + ":" + c.subjectId)) merged.add(c);
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
             if (tmdbF != null) {
                 try {
                     List<MediaCandidate> r = tmdbF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
-                    if (r != null) merged.addAll(r);
+                    if (r != null) {
+                        for (MediaCandidate c : r) {
+                            if (seenKeys.add(c.source + ":" + c.subjectId)) merged.add(c);
+                        }
+                    }
                 } catch (Throwable ignored) {}
             }
             try {
-                List<MediaCandidate> r = doubanF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
-                if (r != null) merged.addAll(r);
+                List<MediaCandidate> r = doubanBaseF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (r != null) {
+                    for (MediaCandidate c : r) {
+                        if (seenKeys.add(c.source + ":" + c.subjectId)) merged.add(c);
+                    }
+                }
             } catch (Throwable ignored) {}
             try {
                 List<MediaCandidate> r = bangumiF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
-                if (r != null) merged.addAll(r);
+                if (r != null) {
+                    for (MediaCandidate c : r) {
+                        if (seenKeys.add(c.source + ":" + c.subjectId)) merged.add(c);
+                    }
+                }
             } catch (Throwable ignored) {}
         } finally {
             pool.shutdownNow();
         }
-        final String targetYear = extractOptionalYear(query);
+        final String targetYear = !parsed.year.isEmpty() ? parsed.year : extractOptionalYear(query);
+        final String scoringQuery = targetSeason >= 2 ? doubanSeasonQuery : baseTitle;
         if (merged.size() > 1) {
             java.util.Collections.sort(
                     merged,
                     (c1, c2) -> {
                         int sa =
-                                TvSeriesScraper.scoreMetadataCandidate(
-                                        query,
-                                        targetYear,
-                                        true,
-                                        0,
-                                        c1.title,
-                                        c1.year,
-                                        c1.kind,
-                                        c1.totalEpisodes,
-                                        c1.posterUrl,
-                                        c1.score);
+                                scoreCandidateWithSeason(
+                                        scoringQuery, baseTitle, targetSeason, targetYear, preferAnime, c1);
                         int sb =
-                                TvSeriesScraper.scoreMetadataCandidate(
-                                        query,
-                                        targetYear,
-                                        true,
-                                        0,
-                                        c2.title,
-                                        c2.year,
-                                        c2.kind,
-                                        c2.totalEpisodes,
-                                        c2.posterUrl,
-                                        c2.score);
-                        if (preferAnime) {
-                            if ("bangumi".equals(c1.source) || "anime".equals(c1.kind)) sa += 35;
-                            if ("bangumi".equals(c2.source) || "anime".equals(c2.kind)) sb += 35;
-                        }
-                        if ("tmdb".equals(c1.source) && !c1.posterUrl.isEmpty()) sa += 8;
-                        if ("tmdb".equals(c2.source) && !c2.posterUrl.isEmpty()) sb += 8;
+                                scoreCandidateWithSeason(
+                                        scoringQuery, baseTitle, targetSeason, targetYear, preferAnime, c2);
                         return Integer.compare(sb, sa);
                     });
         }
         return merged;
+    }
+
+    private static int scoreCandidateWithSeason(
+            String scoringQuery,
+            String baseTitle,
+            int targetSeason,
+            String targetYear,
+            boolean preferAnime,
+            MediaCandidate c) {
+        int s =
+                TvSeriesScraper.scoreMetadataCandidate(
+                        "tmdb".equals(c.source) ? baseTitle : scoringQuery,
+                        targetYear,
+                        true,
+                        0,
+                        c.title,
+                        c.year,
+                        c.kind,
+                        c.totalEpisodes,
+                        c.posterUrl,
+                        c.score);
+        if (targetSeason >= 2) {
+            if ("douban".equals(c.source)
+                    && TvSeriesScraper.isSameWorkSeasonMatch(baseTitle, targetSeason, c.title)) {
+                // Direct season entry on Douban (e.g. "庆余年 第二季") wins top slot for 1-click apply
+                s += 45;
+            } else if ("tmdb".equals(c.source)
+                    && !"movie".equals(c.kind)
+                    && TvSeriesScraper.normalizeCoreKey(baseTitle)
+                            .equals(TvSeriesScraper.normalizeCoreKey(c.title))) {
+                // TMDB parent series (auto-jumps to targetSeason on click) stays right at the top
+                s += 30;
+            }
+        }
+        if (preferAnime) {
+            if ("bangumi".equals(c.source) || "anime".equals(c.kind)) s += 35;
+        }
+        if ("tmdb".equals(c.source) && !c.posterUrl.isEmpty()) s += 8;
+        if ("douban".equals(c.source) && c.score >= 2.0) s += 8;
+        return s;
     }
 
     private static List<MediaCandidate> searchTmdb(MainActivity a, String query) {
@@ -1692,39 +1862,81 @@ final class TvSeriesScrapeDialog {
 
     private static List<MediaCandidate> searchDouban(String query) {
         List<MediaCandidate> out = new ArrayList<>();
+        java.util.Set<String> seenIds = new java.util.HashSet<>();
+        final String ua =
+                "Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+        // Channel 1: Douban Rexxar search API (returns rating + cover directly)
         try {
             String url =
                     "https://m.douban.com/rexxar/api/v2/search/weixin?q="
                             + URLEncoder.encode(query, StandardCharsets.UTF_8.name())
                             + "&start=0&count=8";
-            String body =
-                    httpGet(
-                            url,
-                            "https://m.douban.com/",
-                            "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
-            if (body == null || body.isEmpty()) return out;
-            JSONObject root = new JSONObject(body);
-            JSONObject subjects = root.optJSONObject("subjects");
-            JSONArray items = subjects != null ? subjects.optJSONArray("items") : null;
-            if (items == null) return out;
-            for (int i = 0; i < items.length() && out.size() < 6; i++) {
-                JSONObject item = items.optJSONObject(i);
-                if (item == null) continue;
-                JSONObject target = item.optJSONObject("target");
-                if (target == null) continue;
-                String id = target.optString("id", "").trim();
-                String title = target.optString("title", "").trim();
-                if (id.isEmpty() || title.isEmpty()) continue;
-                String type = item.optString("target_type", "movie");
-                String kind = "tv".equalsIgnoreCase(type) ? "tv" : "movie";
-                String year = target.optString("year", "").trim();
-                double score = 0.0;
-                JSONObject rating = target.optJSONObject("rating");
-                if (rating != null) score = rating.optDouble("value", 0.0);
-                String poster = target.optString("cover_url", "").trim();
-                out.add(new MediaCandidate("douban", id, kind, title, year, score, 0, poster, ""));
+            String body = httpGet(url, "https://m.douban.com/search/", ua);
+            if (body != null && body.trim().startsWith("{")) {
+                JSONObject root = new JSONObject(body);
+                JSONObject subjects = root.optJSONObject("subjects");
+                JSONArray items =
+                        subjects != null ? subjects.optJSONArray("items") : root.optJSONArray("items");
+                if (items != null) {
+                    for (int i = 0; i < items.length() && out.size() < 6; i++) {
+                        JSONObject item = items.optJSONObject(i);
+                        if (item == null) continue;
+                        JSONObject target = item.optJSONObject("target");
+                        if (target == null) target = item;
+                        String id = target.optString("id", "").trim();
+                        String title = target.optString("title", "").trim();
+                        if (id.isEmpty() || title.isEmpty() || !seenIds.add(id)) continue;
+                        String type = item.optString("target_type", target.optString("type", "movie"));
+                        String kind = "tv".equalsIgnoreCase(type) ? "tv" : "movie";
+                        String year = target.optString("year", "").trim();
+                        double score = 0.0;
+                        JSONObject rating = target.optJSONObject("rating");
+                        if (rating != null) score = rating.optDouble("value", 0.0);
+                        String poster = target.optString("cover_url", "").trim();
+                        out.add(new MediaCandidate("douban", id, kind, title, year, score, 0, poster, ""));
+                    }
+                }
             }
         } catch (Exception ignored) {
+        }
+        // Channel 2: Douban movie subject_suggest fallback (resilient when Rexxar rate-limits)
+        if (out.size() < 4) {
+            try {
+                String url =
+                        "https://movie.douban.com/j/subject_suggest?q="
+                                + URLEncoder.encode(query, StandardCharsets.UTF_8.name());
+                String body = httpGet(url, "https://movie.douban.com/", ua);
+                if (body != null && body.trim().startsWith("[")) {
+                    JSONArray arr = new JSONArray(body);
+                    for (int i = 0; i < arr.length() && out.size() < 6; i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        String itemUrl = o.optString("url", "");
+                        String type = o.optString("type", "");
+                        if (itemUrl.contains("/celebrity/")
+                                || itemUrl.contains("/personage/")
+                                || "celebrity".equalsIgnoreCase(type)) {
+                            continue;
+                        }
+                        String id = o.optString("id", "").trim();
+                        String title = o.optString("title", "").trim();
+                        if (id.isEmpty() || title.isEmpty() || !seenIds.add(id)) continue;
+                        String epStr = o.optString("episode", "").trim();
+                        int eps = 0;
+                        try {
+                            if (!epStr.isEmpty()) eps = Integer.parseInt(epStr);
+                        } catch (NumberFormatException ignored) {}
+                        boolean isTv = eps > 0 || "tv".equalsIgnoreCase(type)
+                                || TvSeriesScraper.parseScrapeQuery(title).seasonNumber > 0;
+                        String kind = isTv ? "tv" : "movie";
+                        String year = o.optString("year", "").trim();
+                        String poster = o.optString("img", "").trim();
+                        String sub = o.optString("sub_title", "").trim();
+                        out.add(new MediaCandidate("douban", id, kind, title, year, 0.0, eps, poster, sub));
+                    }
+                }
+            } catch (Exception ignored) {
+            }
         }
         return out;
     }

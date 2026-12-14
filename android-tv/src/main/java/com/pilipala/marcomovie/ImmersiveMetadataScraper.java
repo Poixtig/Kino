@@ -349,9 +349,23 @@ final class ImmersiveMetadataScraper {
         String altTitle = extractSequelPrefixBeforeSubtitle(title);
         String normAlt = normalizeForStrictCompare(altTitle);
         int targetYear = parseYearInt(cleanYear);
+        TvSeriesScraper.ParsedScrapeQuery parsedQuery = TvSeriesScraper.parseScrapeQuery(title);
+        final int targetSeason = parsedQuery.seasonNumber;
+        final String targetBase =
+                parsedQuery.baseTitle.isEmpty() ? title : parsedQuery.baseTitle;
 
-        String[] queries =
-                altTitle.equals(title) ? new String[] {title} : new String[] {title, altTitle};
+        java.util.LinkedHashSet<String> querySet = new java.util.LinkedHashSet<>();
+        if (targetSeason >= 2 && !targetBase.isEmpty()) {
+            querySet.add(parsedQuery.toChineseSeasonTitle());
+            querySet.add(parsedQuery.toArabicSeasonTitle());
+            querySet.add(title);
+            querySet.add(targetBase);
+        } else {
+            querySet.add(title);
+            if (!altTitle.equals(title)) querySet.add(altTitle);
+            if (!targetBase.isEmpty() && !targetBase.equals(title)) querySet.add(targetBase);
+        }
+        String[] queries = querySet.toArray(new String[0]);
 
         // 1. Primary fast JSON resolver: movie.douban.com/j/subject_suggest (with session bid
         // cookie)
@@ -382,14 +396,25 @@ final class ImmersiveMetadataScraper {
                                 normalizeForStrictCompare(
                                         extractSequelPrefixBeforeSubtitle(rawItemTitle));
                         String itSub = normalizeForStrictCompare(rawSubTitle);
-                        if (!normTarget.equals(itTitle)
-                                && !normTarget.equals(itTitleAlt)
-                                && !normTarget.equals(itSub)
-                                && !normAlt.equals(itTitle)) {
+                        boolean seasonEquivMatch =
+                                TvSeriesScraper.isSameWorkSeasonMatch(
+                                        targetBase, targetSeason, rawItemTitle);
+                        boolean strictTitleMatch =
+                                normTarget.equals(itTitle)
+                                        || normTarget.equals(itTitleAlt)
+                                        || normTarget.equals(itSub)
+                                        || normAlt.equals(itTitle);
+                        if (!seasonEquivMatch && !strictTitleMatch) {
+                            continue;
+                        }
+                        TvSeriesScraper.ParsedScrapeQuery candParsed =
+                                TvSeriesScraper.parseScrapeQuery(rawItemTitle);
+                        if (targetSeason >= 2
+                                && candParsed.seasonNumber != targetSeason) {
                             continue;
                         }
                         int itYear = parseYearInt(extractFourDigitYear(item.optString("year")));
-                        int score = 45;
+                        int score = (targetSeason >= 2 && candParsed.seasonNumber == targetSeason) ? 80 : 45;
                         if (targetYear > 0 && itYear > 0) {
                             int diff = Math.abs(targetYear - itYear);
                             if (diff == 0) score = 100;
@@ -451,9 +476,19 @@ final class ImmersiveMetadataScraper {
                             String normSubAlt =
                                     normalizeForStrictCompare(
                                             extractSequelPrefixBeforeSubtitle(rawSubTitle));
-                            if (!normTarget.equals(normSub)
-                                    && !normAlt.equals(normSub)
-                                    && !normTarget.equals(normSubAlt)) {
+                            boolean htmlSeasonMatch =
+                                    TvSeriesScraper.isSameWorkSeasonMatch(
+                                            targetBase, targetSeason, rawSubTitle);
+                            boolean htmlStrictMatch =
+                                    normTarget.equals(normSub)
+                                            || normAlt.equals(normSub)
+                                            || normTarget.equals(normSubAlt);
+                            if (!htmlSeasonMatch && !htmlStrictMatch) {
+                                continue;
+                            }
+                            if (targetSeason >= 2
+                                    && TvSeriesScraper.parseScrapeQuery(rawSubTitle).seasonNumber
+                                            != targetSeason) {
                                 continue;
                             }
                             boolean hasDefaultImg = body.contains("default");
@@ -1394,19 +1429,33 @@ final class ImmersiveMetadataScraper {
             final MainActivity.Done<SubjectDetails> onResolved) {
         if (a == null || v == null || onResolved == null) return;
         if (v.poster != null && v.poster.contains("fixture.test")) return;
-        final String cleanTitle = normalizeTitleForBackdrop(v.title);
+        final String rawCleanTitle = normalizeTitleForBackdrop(v.title);
+        final int inferredSeason = TvSeriesScraper.inferVideoSeasonNumber(v);
+        final TvSeriesScraper.ParsedScrapeQuery parsedTitle =
+                TvSeriesScraper.parseScrapeQuery(rawCleanTitle);
+        final String cleanTitle =
+                (inferredSeason >= 2
+                                && parsedTitle.seasonNumber <= 0
+                                && !parsedTitle.baseTitle.isEmpty())
+                        ? (parsedTitle.baseTitle
+                                + " 第"
+                                + TvSeriesScraper.toChineseNumeral(inferredSeason)
+                                + "季")
+                        : rawCleanTitle;
         final String normTarget = normalizeForStrictCompare(cleanTitle);
         if (normTarget.isEmpty() || "选集响应样本".equals(cleanTitle) || "独立调度".equals(cleanTitle)) {
             return;
         }
         final String cleanYear = extractFourDigitYear(v.year);
         final boolean likelyTvSeries =
-                v.lines != null
-                        && !v.lines.isEmpty()
-                        && v.lines.get(0) != null
-                        && v.lines.get(0).episodes != null
-                        && v.lines.get(0).episodes.size() > 1;
-        final String cacheKey = normTarget + "#" + cleanYear + "#" + (likelyTvSeries ? "tv" : "mv");
+                inferredSeason > 0
+                        || (v.lines != null
+                                && !v.lines.isEmpty()
+                                && v.lines.get(0) != null
+                                && v.lines.get(0).episodes != null
+                                && v.lines.get(0).episodes.size() > 1);
+        final String cacheKey =
+                normTarget + "#s" + inferredSeason + "#" + cleanYear + "#" + (likelyTvSeries ? "tv" : "mv");
         SubjectDetails cached = SUBJECT_DETAILS_CACHE.get(cacheKey);
         if (cached != null && (System.currentTimeMillis() - cached.fetchedAtMs) < 10 * 60 * 1000L) {
             try {

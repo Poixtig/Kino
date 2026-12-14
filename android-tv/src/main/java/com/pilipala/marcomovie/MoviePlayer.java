@@ -247,6 +247,8 @@ public class MoviePlayer {
     private OnHdrChangedListener hdrChangedListener;
     private OnBufferingListener bufferingListener;
     private volatile boolean bufferingActive;
+    private int rebufferCount;
+    private long lastRebufferStartMs;
 
     boolean isBuffering() {
         return bufferingActive;
@@ -505,7 +507,58 @@ public class MoviePlayer {
 
     protected void notifyBufferingChanged(final boolean buffering, final int percent) {
         if (released) return;
+        boolean wasBuffering = bufferingActive;
         bufferingActive = buffering;
+        if (readySent && buffering != wasBuffering) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            long speedKBps = networkSpeedBytesPerSec() / 1024L;
+            long bufMs =
+                    exo != null
+                            ? Math.max(0L, exo.getBufferedPosition() - exo.getCurrentPosition())
+                            : -1L;
+            int allocMiB = loadControl != null ? loadControl.allocatedBytes() / (1024 * 1024) : -1;
+            int targetMiB =
+                    loadControl != null ? loadControl.targetBufferBytes() / (1024 * 1024) : -1;
+            if (buffering) {
+                rebufferCount++;
+                lastRebufferStartMs = now;
+                if (rebufferCount <= 12) {
+                    AppLog.w(
+                            "PlaybackMetrics",
+                            "Rebuffer #"
+                                    + rebufferCount
+                                    + " bufMs="
+                                    + bufMs
+                                    + " alloc="
+                                    + allocMiB
+                                    + "/"
+                                    + targetMiB
+                                    + "MiB speed="
+                                    + speedKBps
+                                    + "KB/s");
+                }
+            } else if (lastRebufferStartMs > 0L) {
+                long stallMs = Math.max(0L, now - lastRebufferStartMs);
+                lastRebufferStartMs = 0L;
+                if (rebufferCount <= 12) {
+                    AppLog.i(
+                            "PlaybackMetrics",
+                            "Recovered #"
+                                    + rebufferCount
+                                    + " stall="
+                                    + stallMs
+                                    + "ms bufMs="
+                                    + bufMs
+                                    + " alloc="
+                                    + allocMiB
+                                    + "/"
+                                    + targetMiB
+                                    + "MiB speed="
+                                    + speedKBps
+                                    + "KB/s");
+                }
+            }
+        }
         final OnBufferingListener listener = bufferingListener;
         if (listener != null) {
             main.post(
@@ -643,6 +696,8 @@ public class MoviePlayer {
                             this.context
                                     .getSharedPreferences(Prefs.FILE, 0)
                                     .getInt(Prefs.BUFFER_SECONDS, 30);
+                    int baseMemClassMb = 128;
+                    int largeMemClassMb = 128;
                     int memoryClassMb = 128;
                     boolean lowRamDevice = false;
                     try {
@@ -650,8 +705,13 @@ public class MoviePlayer {
                                 (android.app.ActivityManager)
                                         this.context.getSystemService(Context.ACTIVITY_SERVICE);
                         if (am != null) {
-                            memoryClassMb = am.getMemoryClass();
+                            baseMemClassMb = am.getMemoryClass();
+                            largeMemClassMb = am.getLargeMemoryClass();
                             lowRamDevice = am.isLowRamDevice();
+                            memoryClassMb =
+                                    lowRamDevice
+                                            ? baseMemClassMb
+                                            : Math.max(baseMemClassMb, largeMemClassMb);
                         }
                     } catch (Throwable ignored) {
                     }
@@ -659,6 +719,21 @@ public class MoviePlayer {
                             resolveLoadControlProfile(
                                     memoryClassMb, lowRamDevice, userBufferSec, this.ijkMode);
                     loadControl = new TvExoLoadControl(loadProfile, memoryClassMb, lowRamDevice);
+                    AppLog.i(
+                            "MoviePlayer",
+                            "BufferProfile mem="
+                                    + baseMemClassMb
+                                    + "/"
+                                    + largeMemClassMb
+                                    + "MB lowRam="
+                                    + lowRamDevice
+                                    + " target="
+                                    + (loadProfile.targetBufferBytes / (1024 * 1024))
+                                    + "MiB start="
+                                    + loadProfile.startBufferMs
+                                    + "ms rebuf="
+                                    + loadProfile.rebufferMs
+                                    + "ms");
                     exo =
                             com.poixtig.kino.media.KinoMedia3Tuning.applyTvPlaybackTuning(
                                             new ExoPlayer.Builder(this.context, renderers)

@@ -82,6 +82,14 @@ final class TvExoLoadControl extends DefaultLoadControl {
         return com.poixtig.kino.media.KinoTvPlaybackTuning.canReadLargeChunks(lowRam, memoryClassMb);
     }
 
+    int allocatedBytes() {
+        return selectedAllocator != null ? selectedAllocator.getTotalBytesAllocated() : 0;
+    }
+
+    int targetBufferBytes() {
+        return selectedBytes > 0 ? selectedBytes : baseBytes;
+    }
+
     static boolean isDemandingVideo(int width, int height, int bitrate) {
         return com.poixtig.kino.media.KinoTvPlaybackTuning.isDemandingVideo(width, height, bitrate);
     }

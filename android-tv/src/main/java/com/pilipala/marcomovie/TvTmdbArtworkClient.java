@@ -400,13 +400,112 @@ final class TvTmdbArtworkClient {
         return resolveArtwork(ctx, cleanTitle, cleanYear, likelyTvSeries, null);
     }
 
+    static final int KIND_UNKNOWN = 0;
+    static final int KIND_MOVIE = 1;
+    static final int KIND_TV = 2;
+
+    static final class SourceHints {
+        final String areaCode;
+        final int explicitKind; // KIND_UNKNOWN / KIND_MOVIE / KIND_TV
+
+        SourceHints(String areaCode, int explicitKind) {
+            this.areaCode = areaCode == null ? "" : areaCode.trim().toUpperCase(Locale.ROOT);
+            this.explicitKind = explicitKind;
+        }
+    }
+
+    static String normalizeAreaToIso(String area, String genre) {
+        String combined = ((area == null ? "" : area) + " " + (genre == null ? "" : genre))
+                .toLowerCase(Locale.ROOT);
+        if (combined.trim().isEmpty()) return "";
+        if (combined.contains("日本") || combined.contains("日剧") || combined.contains("日漫")
+                || combined.contains("japan") || combined.matches(".*\\bjp\\b.*")) return "JP";
+        if (combined.contains("韩国") || combined.contains("韩剧") || combined.contains("韩漫")
+                || combined.contains("korea") || combined.matches(".*\\bkr\\b.*")) return "KR";
+        if (combined.contains("中国大陆") || combined.contains("内地") || combined.contains("国产")
+                || combined.contains("陆剧") || combined.contains("国漫") || combined.contains("china")
+                || combined.matches(".*\\bcn\\b.*")) return "CN";
+        if (combined.contains("香港") || combined.contains("港剧") || combined.contains("hong kong")
+                || combined.matches(".*\\bhk\\b.*")) return "HK";
+        if (combined.contains("台湾") || combined.contains("台剧") || combined.contains("taiwan")
+                || combined.matches(".*\\btw\\b.*")) return "TW";
+        if (combined.contains("美国") || combined.contains("美剧") || combined.contains("united states")
+                || combined.matches(".*\\busa?\\b.*")) return "US";
+        if (combined.contains("英国") || combined.contains("英剧") || combined.contains("united kingdom")
+                || combined.matches(".*\\b(uk|gb)\\b.*")) return "GB";
+        if (combined.contains("法国") || combined.contains("france") || combined.matches(".*\\bfr\\b.*")) return "FR";
+        if (combined.contains("德国") || combined.contains("germany") || combined.matches(".*\\bde\\b.*")) return "DE";
+        if (combined.contains("泰国") || combined.contains("泰剧") || combined.contains("thailand")
+                || combined.matches(".*\\bth\\b.*")) return "TH";
+        if (combined.contains("印度") || combined.contains("india") || combined.matches(".*\\bin\\b.*")) return "IN";
+        if (combined.contains("西班牙") || combined.contains("spain") || combined.matches(".*\\bes\\b.*")) return "ES";
+        if (combined.contains("意大利") || combined.contains("italy") || combined.matches(".*\\bit\\b.*")) return "IT";
+        if (combined.contains("俄罗斯") || combined.contains("russia") || combined.matches(".*\\bru\\b.*")) return "RU";
+        if (combined.contains("加拿大") || combined.contains("canada") || combined.matches(".*\\bca\\b.*")) return "CA";
+        if (combined.contains("澳大利亚") || combined.contains("澳洲") || combined.contains("australia")
+                || combined.matches(".*\\bau\\b.*")) return "AU";
+        return "";
+    }
+
+    static SourceHints extractSourceHints(Cms.Video item, boolean likelyTvSeries) {
+        if (item == null) return new SourceHints("", KIND_UNKNOWN);
+        String areaCode = normalizeAreaToIso(item.area, item.genre);
+        int epCount = 0;
+        if (item.lines != null) {
+            for (Cms.Line line : item.lines) {
+                if (line != null && line.episodes != null && line.episodes.size() > epCount) {
+                    epCount = line.episodes.size();
+                }
+            }
+        }
+        String metaText = ((item.genre == null ? "" : item.genre)
+                + " " + (item.tag == null ? "" : item.tag)
+                + " " + (item.remarks == null ? "" : item.remarks)
+                + " " + (item.title == null ? "" : item.title))
+                .toLowerCase(Locale.ROOT);
+        int inferredSeason = TvSeriesScraper.inferVideoSeasonNumber(item);
+        boolean mentionsMovie =
+                metaText.contains("电影") || metaText.contains("剧场版") || metaText.contains("大电影")
+                        || metaText.contains("影院版") || metaText.contains("movie")
+                        || metaText.contains("film") || metaText.contains("正片");
+        boolean mentionsTv =
+                metaText.contains("电视剧") || metaText.contains("连续剧") || metaText.contains("剧集")
+                        || metaText.contains("日剧") || metaText.contains("韩剧") || metaText.contains("美剧")
+                        || metaText.contains("国产剧") || metaText.contains("英剧") || metaText.contains("泰剧")
+                        || metaText.contains("港剧") || metaText.contains("台剧") || metaText.contains("番剧")
+                        || metaText.contains("综艺") || metaText.contains("更新至") || metaText.contains("全集")
+                        || metaText.matches(".*第\\s*\\d+\\s*[集话期].*");
+        int kind = KIND_UNKNOWN;
+        if (epCount > 1 || inferredSeason > 0) {
+            kind = KIND_TV;
+        } else if (mentionsMovie && !mentionsTv) {
+            kind = KIND_MOVIE;
+        } else if (mentionsTv && !mentionsMovie) {
+            kind = KIND_TV;
+        } else if (epCount == 1 && !likelyTvSeries) {
+            kind = KIND_MOVIE;
+        }
+        return new SourceHints(areaCode, kind);
+    }
+
     static ArtworkResult resolveArtwork(
             Context ctx,
             String cleanTitle,
             String cleanYear,
             boolean likelyTvSeries,
             List<String> altTitles) {
+        return resolveArtwork(ctx, null, cleanTitle, cleanYear, likelyTvSeries, altTitles);
+    }
+
+    static ArtworkResult resolveArtwork(
+            Context ctx,
+            Cms.Video item,
+            String cleanTitle,
+            String cleanYear,
+            boolean likelyTvSeries,
+            List<String> altTitles) {
         if (ctx == null || !hasValidApiKey(ctx)) return null;
+        SourceHints hints = extractSourceHints(item, likelyTvSeries);
         ArtworkResult metadata =
                 resolveMetadataWithConfig(
                         getApiKey(ctx),
@@ -415,7 +514,9 @@ final class TvTmdbArtworkClient {
                         cleanTitle,
                         cleanYear,
                         likelyTvSeries,
-                        altTitles);
+                        altTitles,
+                        hints.areaCode,
+                        hints.explicitKind);
         return preferSimplifiedLogo(
                 metadata,
                 cleanTitle,
@@ -530,6 +631,20 @@ final class TvTmdbArtworkClient {
             String cleanYear,
             boolean likelyTvSeries,
             List<String> altTitles) {
+        return resolveMetadataWithConfig(
+                rawApiKey, rawApiBase, rawImageBase, cleanTitle, cleanYear, likelyTvSeries, altTitles, "", KIND_UNKNOWN);
+    }
+
+    static ArtworkResult resolveMetadataWithConfig(
+            String rawApiKey,
+            String rawApiBase,
+            String rawImageBase,
+            String cleanTitle,
+            String cleanYear,
+            boolean likelyTvSeries,
+            List<String> altTitles,
+            String areaCode,
+            int explicitKind) {
         final String apiKey = rawApiKey == null ? "" : rawApiKey.trim();
         if (apiKey.length() < 16) return null;
         if (cleanTitle == null || cleanTitle.trim().isEmpty()) return null;
@@ -539,10 +654,13 @@ final class TvTmdbArtworkClient {
         final String imageBase = cleanImageBase.isEmpty() ? DEFAULT_IMAGE_BASE : cleanImageBase;
         final String title = cleanTitle.trim();
         final String year = cleanYear == null ? "" : cleanYear.trim();
+        final String normArea = areaCode == null ? "" : areaCode.trim().toUpperCase(Locale.ROOT);
         final List<String> sanitizedAlts = sanitizeAltTitles(title, altTitles);
         final String altSig = sanitizedAlts.isEmpty() ? "" : ("#" + sanitizedAlts.get(0));
+        final String hintSig = (explicitKind != KIND_UNKNOWN ? ("#k" + explicitKind) : "")
+                + (!normArea.isEmpty() ? ("#a" + normArea) : "");
         final String cacheKey =
-                (title + "#" + year + "#" + (likelyTvSeries ? "tv" : "mv") + altSig)
+                (title + "#" + year + "#" + (likelyTvSeries ? "tv" : "mv") + hintSig + altSig)
                         .toLowerCase(Locale.ROOT);
         long now = System.currentTimeMillis();
         ArtworkResult cached = ARTWORK_CACHE.get(cacheKey);
@@ -567,7 +685,9 @@ final class TvTmdbArtworkClient {
                             title,
                             year,
                             likelyTvSeries,
-                            sanitizedAlts);
+                            sanitizedAlts,
+                            normArea,
+                            explicitKind);
             if (outcome != null && outcome.result != null) {
                 return outcome.result;
             }
@@ -581,7 +701,9 @@ final class TvTmdbArtworkClient {
                                 title,
                                 year,
                                 likelyTvSeries,
-                                sanitizedAlts);
+                                sanitizedAlts,
+                                normArea,
+                                explicitKind);
                 if (retry != null && retry.result != null) {
                     return retry.result;
                 }
@@ -631,7 +753,9 @@ final class TvTmdbArtworkClient {
             String title,
             String year,
             boolean likelyTvSeries,
-            List<String> altTitles)
+            List<String> altTitles,
+            String areaCode,
+            int explicitKind)
             throws Exception {
         return IN_FLIGHT.get(
                 cacheKey,
@@ -657,7 +781,9 @@ final class TvTmdbArtworkClient {
                                     title,
                                     year,
                                     likelyTvSeries,
-                                    altTitles);
+                                    altTitles,
+                                    areaCode,
+                                    explicitKind);
                     if (fetched != null
                             && fetched.result != null
                             && !isCallerCancelled(flightScope)) {
@@ -719,7 +845,9 @@ final class TvTmdbArtworkClient {
             String title,
             String year,
             boolean likelyTvSeries,
-            List<String> altTitles) {
+            List<String> altTitles,
+            String areaCode,
+            int explicitKind) {
         final RequestScope callerScope = RequestScope.current();
         boolean bearer = isBearerToken(apiKey);
         try {
@@ -742,7 +870,7 @@ final class TvTmdbArtworkClient {
             if (!searchRes.isSuccessJson() || !hasValidTmdbSearchResults(searchRes.body)) {
                 return new FetchOutcome(null, false, isCallerCancelled(callerScope));
             }
-            String[] best = parseTmdbSearchBest(searchRes.body, title, year, likelyTvSeries);
+            String[] best = parseTmdbSearchBest(searchRes.body, title, year, likelyTvSeries, areaCode, explicitKind);
             if (best == null) {
                 // Retry with simplified sequel/base title, colon-prefix ("杰克与露：黑帮恋曲" -> "杰克与露"),
                 // and verified alternative/original titles (Douban sub_title / English filename).
@@ -795,9 +923,9 @@ final class TvTmdbArtworkClient {
                         if (!altRes.isSuccessJson() || !hasValidTmdbSearchResults(altRes.body)) {
                             return new FetchOutcome(null, false, isCallerCancelled(callerScope));
                         }
-                        best = parseTmdbSearchBest(altRes.body, alt, year, likelyTvSeries);
+                        best = parseTmdbSearchBest(altRes.body, alt, year, likelyTvSeries, areaCode, explicitKind);
                         if (best == null) {
-                            best = parseTmdbSearchBest(altRes.body, title, year, likelyTvSeries);
+                            best = parseTmdbSearchBest(altRes.body, title, year, likelyTvSeries, areaCode, explicitKind);
                         }
                         if (best != null) break;
                     }
@@ -909,6 +1037,55 @@ final class TvTmdbArtworkClient {
 
     static String[] parseTmdbSearchBest(
             String json, String targetTitle, String targetYear, boolean likelyTvSeries) {
+        return parseTmdbSearchBest(json, targetTitle, targetYear, likelyTvSeries, "", KIND_UNKNOWN);
+    }
+
+    private static int scoreAreaAndLanguageMatch(String areaCode, JSONObject item) {
+        if (areaCode == null || areaCode.isEmpty() || item == null) return 0;
+        String origLang = safeIso(item.optString("original_language", ""));
+        JSONArray countries = item.optJSONArray("origin_country");
+        boolean hasCountryList = countries != null && countries.length() > 0;
+        boolean countryHit = false;
+        boolean greaterChinaWant = "CN".equals(areaCode) || "HK".equals(areaCode) || "TW".equals(areaCode);
+        boolean greaterChinaHit = false;
+        if (hasCountryList) {
+            for (int c = 0; c < countries.length(); c++) {
+                String cc = countries.optString(c, "").trim().toUpperCase(Locale.ROOT);
+                if (cc.equals(areaCode)) {
+                    countryHit = true;
+                    break;
+                }
+                if (greaterChinaWant && ("CN".equals(cc) || "HK".equals(cc) || "TW".equals(cc))) {
+                    greaterChinaHit = true;
+                }
+            }
+        }
+        if (countryHit) return 40;
+        if (greaterChinaHit) return 35;
+        boolean langMatch = false;
+        if ("JP".equals(areaCode) && "ja".equals(origLang)) langMatch = true;
+        else if ("KR".equals(areaCode) && "ko".equals(origLang)) langMatch = true;
+        else if (greaterChinaWant && ("zh".equals(origLang) || "cn".equals(origLang))) langMatch = true;
+        else if (("US".equals(areaCode) || "GB".equals(areaCode) || "CA".equals(areaCode) || "AU".equals(areaCode)) && "en".equals(origLang)) langMatch = true;
+        else if ("FR".equals(areaCode) && "fr".equals(origLang)) langMatch = true;
+        else if ("DE".equals(areaCode) && "de".equals(origLang)) langMatch = true;
+        else if ("TH".equals(areaCode) && "th".equals(origLang)) langMatch = true;
+        else if ("IN".equals(areaCode) && ("hi".equals(origLang) || "ta".equals(origLang) || "te".equals(origLang))) langMatch = true;
+        else if ("ES".equals(areaCode) && "es".equals(origLang)) langMatch = true;
+        else if ("IT".equals(areaCode) && "it".equals(origLang)) langMatch = true;
+        else if ("RU".equals(areaCode) && "ru".equals(origLang)) langMatch = true;
+        if (langMatch) return 35;
+        if (hasCountryList || !origLang.isEmpty()) return -35;
+        return 0;
+    }
+
+    static String[] parseTmdbSearchBest(
+            String json,
+            String targetTitle,
+            String targetYear,
+            boolean likelyTvSeries,
+            String areaCode,
+            int explicitKind) {
         if (json == null || !json.trim().startsWith("{")) return null;
         try {
             JSONObject root = new JSONObject(json);
@@ -1044,8 +1221,15 @@ final class TvTmdbArtworkClient {
                         score -= 60;
                     }
                 }
-                if (likelyTvSeries && "tv".equals(mediaType)) score += 18;
-                else if (!likelyTvSeries && "movie".equals(mediaType)) score += 18;
+                if (explicitKind == KIND_MOVIE) {
+                    score += "movie".equals(mediaType) ? 45 : -55;
+                } else if (explicitKind == KIND_TV) {
+                    score += "tv".equals(mediaType) ? 45 : -55;
+                } else {
+                    if (likelyTvSeries && "tv".equals(mediaType)) score += 18;
+                    else if (!likelyTvSeries && "movie".equals(mediaType)) score += 18;
+                }
+                score += scoreAreaAndLanguageMatch(areaCode, item);
                 if (!item.optString("backdrop_path", "").trim().isEmpty()) score += 10;
 
                 if (score > bestScore) {
@@ -1191,9 +1375,10 @@ final class TvTmdbArtworkClient {
                         int h = l.optInt("height", 0);
                         double ar = h > 0 ? ((double) w / h) : l.optDouble("aspect_ratio", 0.0);
 
-                        int language = logoLanguageRank(l, allowEnglish);
+                        String workOrigLang = safeIso(root.optString("original_language", ""));
+                        int language = logoLanguageRank(l, workOrigLang, allowEnglish);
                         if (language == 0 || language < bestLogoLanguage) continue;
-                        boolean isZh = language != LOGO_ENGLISH;
+                        boolean isZh = language >= LOGO_TRADITIONAL;
                         // Chinese dramas frequently have official vertical/square brush calligraphy
                         // ClearLogos (e.g. 《宝珠》 835x1080, ar=0.77). Allow zh logos down to 0.35
                         // while keeping non-Chinese logos horizontal (>= 0.85).
@@ -1256,10 +1441,12 @@ final class TvTmdbArtworkClient {
         }
     }
 
-    private static final int LOGO_TRADITIONAL = 1;
-    private static final int LOGO_ENGLISH = 2;
-    private static final int LOGO_GENERIC_CHINESE = 3;
-    private static final int LOGO_SIMPLIFIED = 4;
+    static final int LOGO_DEFAULT = 1;
+    static final int LOGO_ENGLISH = 2;
+    static final int LOGO_ORIGINAL_LANG = 3;
+    static final int LOGO_TRADITIONAL = 4;
+    static final int LOGO_GENERIC_CHINESE = 5;
+    static final int LOGO_SIMPLIFIED = 6;
 
     private static String titleValue(JSONObject object, String field) {
         return object == null || object.isNull(field) ? "" : object.optString(field, "").trim();
@@ -1307,27 +1494,32 @@ final class TvTmdbArtworkClient {
         return key.matches("[a-z0-9]*[a-z][a-z0-9]*") && !"null".equals(key) ? key : "";
     }
 
-    private static int logoLanguageRank(JSONObject logo, boolean allowEnglish) {
+    static int logoLanguageRank(JSONObject logo, String workOriginalLanguage, boolean allowEnglish) {
         String lang = safeIso(logo.optString("iso_639_1", "")).replace('_', '-');
         String[] tags = lang.split("-", -1);
         String primary = tags[0];
-        if ("en".equals(primary)) return allowEnglish ? LOGO_ENGLISH : 0;
         if ("tw".equals(primary) || "hk".equals(primary)) return LOGO_TRADITIONAL;
-        if (!"zh".equals(primary) && !"cn".equals(primary) && !"yue".equals(primary)) {
-            return 0;
+        if ("zh".equals(primary) || "cn".equals(primary) || "yue".equals(primary)) {
+            String region = safeIso(logo.optString("iso_3166_1", ""));
+            for (int i = 1; i < tags.length; i++) {
+                if ("hans".equals(tags[i])) return LOGO_SIMPLIFIED;
+                if ("hant".equals(tags[i])) return LOGO_TRADITIONAL;
+                if (tags[i].length() == 2) region = tags[i];
+            }
+            if ("cn".equals(region) || "sg".equals(region)) return LOGO_SIMPLIFIED;
+            if ("tw".equals(region) || "hk".equals(region) || "mo".equals(region) || "yue".equals(primary)) {
+                return LOGO_TRADITIONAL;
+            }
+            return LOGO_GENERIC_CHINESE;
         }
-
-        String region = safeIso(logo.optString("iso_3166_1", ""));
-        for (int i = 1; i < tags.length; i++) {
-            if ("hans".equals(tags[i])) return LOGO_SIMPLIFIED;
-            if ("hant".equals(tags[i])) return LOGO_TRADITIONAL;
-            if (tags[i].length() == 2) region = tags[i];
+        String orig = safeIso(workOriginalLanguage);
+        if (!primary.isEmpty() && !orig.isEmpty() && primary.equals(orig)) {
+            return LOGO_ORIGINAL_LANG;
         }
-        if ("cn".equals(region) || "sg".equals(region)) return LOGO_SIMPLIFIED;
-        if ("tw".equals(region) || "hk".equals(region) || "mo".equals(region))
-            return LOGO_TRADITIONAL;
-        // A bare zh/cn/yue tag does not identify the script printed in the logo.
-        return LOGO_GENERIC_CHINESE;
+        if ("en".equals(primary)) {
+            return allowEnglish ? LOGO_ENGLISH : LOGO_DEFAULT;
+        }
+        return LOGO_DEFAULT;
     }
 
     private static String safeIso(String raw) {

@@ -1953,7 +1953,7 @@ final class ImmersivePoster extends FrameLayout {
             if (resolvedLogo.isEmpty() && TvTmdbArtworkClient.hasValidApiKey(a)) {
                 TvTmdbArtworkClient.ArtworkResult tmdb =
                         TvTmdbArtworkClient.resolveArtwork(
-                                a, cleanTitle, cleanYear, likelyTvSeries, mergedAlts);
+                                a, item, cleanTitle, cleanYear, likelyTvSeries, mergedAlts);
                 if (tmdb != null && tmdb.hasLogo()) {
                     resolvedLogo = tmdb.logoUrl;
                     TvClearLogoResolver.rememberExternalLogoUrl(
@@ -2081,7 +2081,7 @@ final class ImmersivePoster extends FrameLayout {
             if (resolvedLogo.isEmpty() && TvTmdbArtworkClient.hasValidApiKey(a)) {
                 TvTmdbArtworkClient.ArtworkResult tmdb =
                         TvTmdbArtworkClient.resolveArtwork(
-                                a, cleanTitle, cleanYear, likelyTvSeries, altTitles);
+                                a, item, cleanTitle, cleanYear, likelyTvSeries, altTitles);
                 if (tmdb != null && tmdb.hasLogo()) {
                     resolvedLogo = tmdb.logoUrl;
                     TvClearLogoResolver.rememberExternalLogoUrl(
@@ -2128,6 +2128,7 @@ final class ImmersivePoster extends FrameLayout {
                                 TvTmdbArtworkClient.ArtworkResult tmdb =
                                         TvTmdbArtworkClient.resolveArtwork(
                                                 a,
+                                                item,
                                                 cleanTitle,
                                                 cleanYear,
                                                 likelyTvSeries,
@@ -2305,7 +2306,7 @@ final class ImmersivePoster extends FrameLayout {
             if (!doubanAlts.isEmpty()) {
                 TvTmdbArtworkClient.ArtworkResult tmdbAlt =
                         TvTmdbArtworkClient.resolveArtwork(
-                                a, cleanTitle, cleanYear, likelyTvSeries, doubanAlts);
+                                a, item, cleanTitle, cleanYear, likelyTvSeries, doubanAlts);
                 if (tmdbAlt != null) {
                     if (resolvedLogo.isEmpty() && tmdbAlt.hasLogo()) {
                         resolvedLogo = tmdbAlt.logoUrl;

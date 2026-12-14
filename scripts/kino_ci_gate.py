@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""
+Poixtig/Kino Automated CI Quality, Security & UI Consistency Gate.
+Runs fast fail-early checks before full Android TV APK compilation.
+"""
+
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC_MAIN = os.path.join(ROOT, "android-tv", "src", "main")
+
+failures = []
+
+
+def fail(section: str, detail: str) -> None:
+    failures.append(f"[{section}] {detail}")
+
+
+def iter_sources():
+    for ext in ("*.java", "*.kt"):
+        for path in sorted(glob.glob(os.path.join(SRC_MAIN, "**", ext), recursive=True)):
+            yield path
+
+
+def check_banned_labels_and_emojis() -> None:
+    emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+    allowed_symbols = set("★☆✓✔✕✖▸▾▲▼◀▶•·—…✦✧●○■□◆◇↑↓←→♥♡☰⛶")
+
+    for path in iter_sources():
+        rel = os.path.relpath(path, ROOT)
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            for idx, line in enumerate(f, 1):
+                stripped = line.strip()
+                if stripped.startswith("//") or stripped.startswith("*"):
+                    continue
+                if "当前源" in line or "当前片源" in line:
+                    fail("BANNED_LABEL", f"{rel}:{idx}: {stripped[:100]}")
+                bad_emojis = [m for m in emoji_re.findall(line) if m not in allowed_symbols]
+                if bad_emojis:
+                    fail("PICTORIAL_EMOJI", f"{rel}:{idx}: {bad_emojis} -> {stripped[:100]}")
+
+
+def check_monochrome_palette() -> None:
+    strict_ui_files = [
+        "android-tv/src/main/java/com/pilipala/marcomovie/SourcePicker.java",
+        "android-tv/src/main/java/com/pilipala/marcomovie/SourceSiteManager.java",
+        "android-tv/src/main/java/com/pilipala/marcomovie/TvEpisodeFocusCard.java",
+        "android-tv/src/main/java/com/pilipala/marcomovie/TvDetailAllSourceSearchDialog.java",
+        "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackToolbarController.kt",
+    ]
+    hex_re = re.compile(r"0[xX]([0-9a-fA-F]{8})")
+
+    for rel in strict_ui_files:
+        full = os.path.join(ROOT, rel)
+        if not os.path.exists(full):
+            fail("MONOCHROME", f"Missing expected file: {rel}")
+            continue
+        with open(full, "r", encoding="utf-8", errors="ignore") as f:
+            for idx, line in enumerate(f, 1):
+                stripped = line.strip()
+                if stripped.startswith("//") or stripped.startswith("*"):
+                    continue
+                for m in hex_re.finditer(line):
+                    hx = m.group(1)
+                    r, g, b = int(hx[2:4], 16), int(hx[4:6], 16), int(hx[6:8], 16)
+                    if max(r, g, b) - min(r, g, b) >= 45:
+                        fail("MONOCHROME", f"{rel}:{idx}: saturated color 0x{hx} -> {stripped[:100]}")
+
+
+def check_api23_and_android14() -> None:
+    manifest_path = os.path.join(SRC_MAIN, "AndroidManifest.xml")
+    with open(manifest_path, "r", encoding="utf-8") as f:
+        manifest = f.read()
+    if 'android:allowBackup="false"' not in manifest:
+        fail("ANDROID14_MANIFEST", 'AndroidManifest.xml must lock android:allowBackup="false"')
+
+    forbidden_java = [
+        (r"\.removeIf\s*\(", "Collection.removeIf (API 24+)"),
+        (r"\.getOrDefault\s*\(", "Map.getOrDefault (API 24+)"),
+        (r"\.computeIfAbsent\s*\(", "Map.computeIfAbsent (API 24+)"),
+        (r"\bList\.of\s*\(", "List.of (API 30+)"),
+        (r"\bMap\.of\s*\(", "Map.of (API 30+)"),
+        (r"\bSet\.of\s*\(", "Set.of (API 30+)"),
+        (r"\.isBlank\s*\(", "String.isBlank (API 33+ in Java)"),
+    ]
+
+    for path in iter_sources():
+        rel = os.path.relpath(path, ROOT)
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            lines = f.readlines()
+        for idx, line in enumerate(lines, 1):
+            stripped = line.strip()
+            if stripped.startswith("//") or stripped.startswith("*"):
+                continue
+            if "registerReceiver(" in line:
+                ctx = "".join(lines[max(0, idx - 2) : min(len(lines), idx + 3)])
+                if "RECEIVER_" not in ctx and "ContextCompat.registerReceiver" not in ctx:
+                    fail("ANDROID14_RECEIVER", f"{rel}:{idx}: registerReceiver missing RECEIVER_* flag")
+            if "PendingIntent.get" in line:
+                ctx = "".join(lines[max(0, idx - 1) : min(len(lines), idx + 3)])
+                if "FLAG_IMMUTABLE" not in ctx and "FLAG_MUTABLE" not in ctx:
+                    fail("ANDROID14_PENDING_INTENT", f"{rel}:{idx}: PendingIntent missing mutability flag")
+            if path.endswith(".java"):
+                for pat, desc in forbidden_java:
+                    if re.search(pat, line):
+                        fail("API23_COMPAT", f"{rel}:{idx}: {desc} -> {stripped[:100]}")
+
+
+def check_embedded_web_js_and_security() -> None:
+    kcs_path = os.path.join(SRC_MAIN, "kotlin/com/pilipala/marcomovie/KinoCompanionServer.kt")
+    rcs_path = os.path.join(SRC_MAIN, "java/com/pilipala/marcomovie/TvRemoteConfigServer.java")
+    rcd_path = os.path.join(SRC_MAIN, "java/com/pilipala/marcomovie/TvRemoteConfigDialog.java")
+
+    kcs = open(kcs_path, "r", encoding="utf-8").read()
+    rcs = open(rcs_path, "r", encoding="utf-8").read()
+    rcd = open(rcd_path, "r", encoding="utf-8").read()
+
+    # Security & lifecycle invariants
+    required_kcs = [
+        ("LAN peer whitelist", "ConfigTransferServer.isAllowedLanPeer(socket.inetAddress)"),
+        ("privateMode lock", "private_mode_locked"),
+        ("isDestroyed guard", "a.isDestroyed"),
+        ("1MB body limit", "1024 * 1024"),
+        ("manualAdminOpen poll guard", "let manualAdminOpen=false;"),
+    ]
+    for label, needle in required_kcs:
+        if needle not in kcs:
+            fail("SECURITY_KCS", f"Missing {label} ({needle}) in KinoCompanionServer.kt")
+
+    if "a.isFinishing() || a.isDestroyed()" not in rcd:
+        fail("LIFECYCLE_RCD", "TvRemoteConfigDialog.java runOnUiSync missing isFinishing/isDestroyed guard")
+
+    for label, needle in [
+        ("HTML esc() helper", "function esc(s)"),
+        ("touch drag handler", "dh.ontouchstart"),
+        ("selSites pruning", "const validKeys=new Set(sites.map(x=>x.key));"),
+    ]:
+        if needle not in rcs:
+            fail("CONSOLE_RCS", f"Missing {label} in TvRemoteConfigServer.java")
+
+    # Node.js syntax check for inline JS in both web consoles
+    idx = kcs.rfind("<script>")
+    idx2 = kcs.rfind("</script>")
+    if idx < 0 or idx2 <= idx:
+        fail("JS_SYNTAX", "Could not locate COMPANION_HTML <script> block in KinoCompanionServer.kt")
+    else:
+        js_kcs = kcs[idx + 8 : idx2]
+        run_node_check("KinoCompanionServer.kt", js_kcs)
+
+    m = re.search(r"private static String buildConsoleJs\(\) \{(.*?)^\s*\}", rcs, re.S | re.M)
+    if not m:
+        fail("JS_SYNTAX", "Could not locate buildConsoleJs() in TvRemoteConfigServer.java")
+    else:
+        chunks = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
+        js_rcs = "const BASE='/admin';\n" + "".join(
+            c.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\") for c in chunks
+        )
+        run_node_check("TvRemoteConfigServer.java", js_rcs)
+
+
+def run_node_check(label: str, js_code: str) -> None:
+    with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
+        tf.write(js_code)
+        tmp_path = tf.name
+    try:
+        res = subprocess.run(["node", "--check", tmp_path], capture_output=True, text=True)
+        if res.returncode != 0:
+            fail("JS_SYNTAX", f"{label} failed node --check:\n{res.stderr.strip()}")
+    finally:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+
+
+def check_version_manifest() -> None:
+    ver_path = os.path.join(ROOT, "android-tv", "edition-versions.json")
+    try:
+        data = json.load(open(ver_path, "r", encoding="utf-8"))
+        tv = data.get("android-tv") or data.get("tv") or (next(iter(data.values())) if isinstance(data, dict) and data and isinstance(next(iter(data.values())), dict) else data)
+        vname = str(tv.get("versionName", ""))
+        vcode = int(tv.get("versionCode", 0))
+        m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-rc\.\d+)?", vname)
+        if not m or int(m.group(3)) > 99 or vcode <= 0:
+            fail("VERSIONING", f"Invalid versionName={vname} / versionCode={vcode} in edition-versions.json")
+    except Exception as exc:
+        fail("VERSIONING", f"Failed to parse edition-versions.json: {exc}")
+
+
+def main() -> int:
+    print("Running Poixtig/Kino CI Quality & Security Gate...")
+    check_banned_labels_and_emojis()
+    check_monochrome_palette()
+    check_api23_and_android14()
+    check_embedded_web_js_and_security()
+    check_version_manifest()
+
+    if failures:
+        print(f"\nFAILED ({len(failures)} violation(s)):")
+        for item in failures:
+            print("  -", item)
+        return 1
+
+    print("ALL KINO CI QUALITY & SECURITY GATES PASSED!")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

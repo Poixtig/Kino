@@ -245,7 +245,8 @@ object KinoMainNavigationController {
     @JvmStatic
     fun restore(host: MainActivity, s: MainActivity.Screen) {
         host.ui.post {
-            if (host.current !== s) return@post
+            if (host.isFinishing || host.isDestroyed || host.current !== s) return@post
+            val rootView = host.root ?: return@post
             if (host.scroll != null && host.scroll.scrollY != s.scroll) {
                 host.scroll.scrollTo(0, s.scroll)
                 if (host.homeDock != null && s.home) {
@@ -288,9 +289,12 @@ object KinoMainNavigationController {
                 }
                 if (first == null) first = host.root.findViewWithTag("nav-home")
                 if (first == null) {
-                    val available = ArrayList<View>()
-                    host.body.addFocusables(available, View.FOCUS_FORWARD)
-                    if (available.isNotEmpty()) first = available[0]
+                    val bodyView = host.body
+                    if (bodyView != null) {
+                        val available = ArrayList<View>()
+                        bodyView.addFocusables(available, View.FOCUS_FORWARD)
+                        if (available.isNotEmpty()) first = available[0]
+                    }
                 }
                 first?.requestFocus()
                 host.autoFocus = first
@@ -672,7 +676,7 @@ object KinoMainNavigationController {
 
     @JvmStatic
     fun jumpHomeTop(host: MainActivity) {
-        if (host.current == null || !host.current.home || host.scroll == null) return
+        if (host.current == null || !host.current.home || host.scroll == null || host.root == null) return
         var target: View? = host.current.retainedHome?.topTarget()
         if (target == null) target = host.root.findViewWithTag("home-history:0")
         if (target == null) target = host.root.findViewWithTag("home-tab:0")

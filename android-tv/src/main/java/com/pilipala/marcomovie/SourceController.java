@@ -203,16 +203,16 @@ final class SourceController {
                     else if (HttpT4Engine.eligible(s)) raw = new HttpT4Engine(s);
                     else if (s.supported()) raw = new JsonCmsEngine(s);
                     else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
+                            && NativePythonEngine.eligible(s)
+                            && snapshot != null) {
+                        ensureProxy(a, snapshot);
+                        raw = new NativePythonEngine(a.getApplication(), snapshot, s);
+                    } else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
                             && !JsEngine.eligible(s)
                             && CspEngine.eligible(s)
                             && snapshot != null) {
                         ensureProxy(a, snapshot);
                         raw = new CspEngine(a.getApplication(), snapshot, s);
-                    } else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
-                            && NativePythonEngine.eligible(s)
-                            && snapshot != null) {
-                        ensureProxy(a, snapshot);
-                        raw = new NativePythonEngine(a.getApplication(), snapshot, s);
                     } else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
                             && JsEngine.eligible(s)
                             && snapshot != null) {

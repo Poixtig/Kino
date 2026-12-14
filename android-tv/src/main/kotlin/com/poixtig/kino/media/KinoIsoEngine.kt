@@ -1892,9 +1892,11 @@ object KinoIsoEngine {
                     } catch (_: Throwable) {
                         null
                     }
+                    if (closed || aborted) return -1
                     if (data == null || data.isEmpty()) {
                         data = fetchSingleSliceFallback(head.first, head.second)
                     }
+                    if (closed || aborted) return -1
                     if (data == null || data.isEmpty()) {
                         return switchToFallback().read(b, off, len)
                     }

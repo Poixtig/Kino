@@ -744,12 +744,13 @@ object KinoMainNavigationController {
                 return true
             }
             if (host.isTvDevice() && event.action == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_UP &&
-                    host.current.retainedHome != null &&
-                    host.current.retainedHome.canReturnToCategoriesOnUp()
-                ) {
+                if (key == KeyEvent.KEYCODE_DPAD_UP && host.current.retainedHome != null) {
                     if (host.homeKeys.up(event.eventTime, event.repeatCount)) {
-                        if (host.current.retainedHome.returnLibraryToCategories()) {
+                        val home = host.current.retainedHome
+                        if (home.canReturnToCategoriesOnUp() && home.returnLibraryToCategories()) {
+                            return true
+                        }
+                        if (home.returnHomeToLibraryTop()) {
                             return true
                         }
                     }

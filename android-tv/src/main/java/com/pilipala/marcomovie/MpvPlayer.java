@@ -1631,6 +1631,40 @@ public final class MpvPlayer extends MoviePlayer {
     }
 
     @Override
+    public java.util.List<ChapterMark> getChapters() {
+        if (released || mpv == null) return java.util.Collections.emptyList();
+        try {
+            Integer countObj = mpv.getPropertyInt("chapter-list/count");
+            int count = countObj == null ? 0 : countObj;
+            if (count <= 0 || count > 64) return java.util.Collections.emptyList();
+            String[] titles = new String[count];
+            int[] starts = new int[count];
+            for (int i = 0; i < count; i++) {
+                String t = mpv.getPropertyString("chapter-list/" + i + "/title");
+                String tm = mpv.getPropertyString("chapter-list/" + i + "/time");
+                titles[i] = t == null ? "" : t.trim();
+                int sec = 0;
+                if (tm != null && !tm.trim().isEmpty()) {
+                    try {
+                        sec = (int) Math.round(Double.parseDouble(tm.trim()));
+                    } catch (Throwable ignored) {
+                    }
+                }
+                starts[i] = Math.max(0, sec);
+            }
+            int durSec = Math.max(0, getDuration() / 1000);
+            java.util.ArrayList<ChapterMark> out = new java.util.ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                int endSec = (i + 1 < count) ? starts[i + 1] : durSec;
+                out.add(new ChapterMark(titles[i], starts[i], Math.max(starts[i], endSec)));
+            }
+            return out;
+        } catch (Throwable ignored) {
+            return java.util.Collections.emptyList();
+        }
+    }
+
+    @Override
     public int getDuration() {
         return released
                 ? 0

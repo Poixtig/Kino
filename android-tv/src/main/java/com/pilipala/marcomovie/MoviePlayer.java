@@ -2217,6 +2217,22 @@ public class MoviePlayer {
 
     private int maxKnownDurationMs = 0;
 
+    static final class ChapterMark {
+        final String title;
+        final int startSec;
+        final int endSec;
+
+        ChapterMark(String title, int startSec, int endSec) {
+            this.title = title == null ? "" : title.trim();
+            this.startSec = Math.max(0, startSec);
+            this.endSec = Math.max(0, endSec);
+        }
+    }
+
+    public java.util.List<ChapterMark> getChapters() {
+        return java.util.Collections.emptyList();
+    }
+
     public int getDuration() {
         return onMain(
                 () -> {

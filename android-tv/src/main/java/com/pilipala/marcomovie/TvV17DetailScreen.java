@@ -1336,6 +1336,7 @@ final class TvV17DetailScreen {
                 verifiedBackdrop != null && !verifiedBackdrop.trim().isEmpty()
                         ? verifiedBackdrop.trim()
                         : video.poster;
+        cover.setSourceVideo(video);
         cover.setKnownBackdropUrl(video.backdrop);
         cover.setArtworkAltTitles(ImmersivePoster.collectArtworkAltTitles(video, officialDetails));
         cover.onLogoResolved =
@@ -1631,6 +1632,23 @@ final class TvV17DetailScreen {
                                 }
                                 if (finalSeasonTmdb >= 1.0) {
                                     resolvedTmdb = finalSeasonTmdb;
+                                }
+                                TvTmdbArtworkClient.ArtworkResult syncedArt = resolvedTmdbArtwork;
+                                if (syncedArt != null) {
+                                    if (headerLogoUrl.isEmpty() && syncedArt.hasLogo()) {
+                                        setTitleLogoUrl(syncedArt.logoUrl);
+                                    }
+                                    if (cover != null
+                                            && cover.getVisibility() == View.VISIBLE
+                                            && (cover.backdrop.wideBitmap == null
+                                                    || cover.backdrop.wideBitmap.isRecycled())) {
+                                        String fallbackImg = syncedArt.hasBackdrop()
+                                                ? syncedArt.backdropUrl
+                                                : syncedArt.seasonPosterUrl;
+                                        if (!fallbackImg.isEmpty()) {
+                                            host.poster(fallbackImg, cover.image, true);
+                                        }
+                                    }
                                 }
                                 rebuildNameplateBadges();
                                 prefetchVisibleTmdbEpisodeTitles();

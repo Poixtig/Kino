@@ -28,7 +28,6 @@ public final class PlaybackControls {
     static final int ICON_SKIP_OUTRO = 9;
     static final int ICON_DECODER = 11;
     static final int ICON_DANMAKU = 12;
-    static final int ICON_TRACKS = 13;
     static final int ICON_EPG = 14;
     static final int ICON_SLEEP_TIMER = 15;
     static final int ICON_ASPECT = 16;
@@ -170,8 +169,11 @@ public final class PlaybackControls {
     private TextView introSkipUndoLabel;
     private final Runnable hideIntroSkipUndoRunnable = this::hideIntroSkipUndoBanner;
     private boolean lastControlsVisibleForSkip;
+    private volatile int communityIntroStartSec;
     private volatile int communityIntroSec;
     private volatile int communityOutroSec;
+    private boolean communityIntroTriggeredForEpisode;
+    private int introSkipUndoReturnMs;
     private int communitySkipSerial;
 
     static void markSleepTimerInPlaceSwitch() {
@@ -392,8 +394,11 @@ public final class PlaybackControls {
         pendingIntroSkipMs = 0;
         pendingResumeMs = 0;
         pendingResumeIsIntro = false;
+        communityIntroStartSec = 0;
         communityIntroSec = 0;
         communityOutroSec = 0;
+        communityIntroTriggeredForEpisode = false;
+        introSkipUndoReturnMs = 0;
         communitySkipSerial++;
         if (skipCountdownPill != null) skipCountdownPill.dismissSilently();
         danmuLoadSerial++;
@@ -497,7 +502,8 @@ public final class PlaybackControls {
 
     private int introPosition(int duration) {
         int manual = getVideoIntro(a, site, video);
-        int legacy = (manual > 0 ? manual : communityIntroSec) * 1000;
+        int autoSec = (manual > 0) ? manual : (communityIntroStartSec <= 3 ? communityIntroSec : 0);
+        int legacy = autoSec * 1000;
         return !a.isLive() && !a.isCast()
                 ? (int) Math.min(Integer.MAX_VALUE, markers().effective(true, duration, legacy))
                 : legacy;
@@ -543,13 +549,29 @@ public final class PlaybackControls {
                                 }
                                 if (!introAutoSkipCancelledForEpisode
                                         && getVideoIntro(a, site, video) <= 0
-                                        && win.introEndSec > 5) {
+                                        && win.introEndSec > 5
+                                        && win.introEndSec > win.introStartSec + 3) {
+                                    communityIntroStartSec = Math.max(0, win.introStartSec);
                                     communityIntroSec = win.introEndSec;
                                     int curPos = a.player.getCurrentPosition();
+                                    int startMs = communityIntroStartSec * 1000;
                                     int targetMs = win.introEndSec * 1000;
-                                    if (curPos >= 0
-                                            && curPos < Math.min(18_000, targetMs - 3000)
+                                    // If intro starts after a cold open (>3s), do NOT jump at 0:00;
+                                    // wait until playback actually enters [startMs, targetMs - 2s) in tick().
+                                    boolean inSkipWindowNow =
+                                            communityIntroStartSec <= 3
+                                                    ? (curPos >= 0
+                                                            && curPos
+                                                                    < Math.min(
+                                                                            18_000,
+                                                                            targetMs - 3000))
+                                                    : (curPos >= startMs
+                                                            && curPos < targetMs - 2000);
+                                    if (inSkipWindowNow
                                             && (durationMs <= 0 || targetMs < durationMs - 5000)) {
+                                        communityIntroTriggeredForEpisode = true;
+                                        introSkipUndoReturnMs =
+                                                communityIntroStartSec > 3 ? startMs : 0;
                                         if (!a.miniMode
                                                 && skipCountdownPill != null
                                                 && PlayerHudPrefs.isSkipCountdownEnabled(a)
@@ -1814,8 +1836,15 @@ public final class PlaybackControls {
         if (a.ui != null) {
             a.ui.removeCallbacks(hideIntroSkipUndoRunnable);
         }
+        boolean returnToColdOpenEnd = introSkipUndoReturnMs > 0;
         introSkipUndoLabel.setText(
-                a.isTvDevice() ? "已跳过片头 · 按 OK 从头看" : "已跳过片头 · 点此从头看");
+                a.isTvDevice()
+                        ? (returnToColdOpenEnd
+                                ? "已跳过片头 · 按 OK 返回片头"
+                                : "已跳过片头 · 按 OK 从头看")
+                        : (returnToColdOpenEnd
+                                ? "已跳过片头 · 点此返回片头"
+                                : "已跳过片头 · 点此从头看"));
         introSkipUndoPill.setVisibility(View.VISIBLE);
         introSkipUndoPill.bringToFront();
         introSkipUndoUntilUptimeMs =
@@ -1856,13 +1885,15 @@ public final class PlaybackControls {
         introAutoSkipCancelledForEpisode = true;
         pendingIntroSkipMs = 0;
         if (a == null || a.player == null || !a.prepared) return;
-        recordUserSeek(0);
-        a.player.seekTo(0);
+        int returnMs = Math.max(0, introSkipUndoReturnMs);
+        introSkipUndoReturnMs = 0;
+        recordUserSeek(returnMs);
+        a.player.seekTo(returnMs);
         if (!a.player.isPlaying()) {
             a.player.start();
             a.playing = true;
         }
-        a.toast("已从头播放片头");
+        a.toast(returnMs > 0 ? "已返回片头起点" : "已从头播放片头");
     }
 
     boolean step(int direction) {
@@ -2312,14 +2343,6 @@ public final class PlaybackControls {
     static void showSubtitleAdjuster(
             MainActivity a, SubtitleOverlayView liveSub, Runnable onChanged) {
         PlaybackDialogs.showSubtitleAdjuster(a, liveSub, onChanged);
-    }
-
-    void tracksCombinedMenu() {
-        trackController.tracksCombinedMenu();
-    }
-
-    void tracksCombinedMenu(int initialFocusIndex, Runnable onCancelBack) {
-        trackController.tracksCombinedMenu(initialFocusIndex, onCancelBack);
     }
 
     void subtitleQuickMenu() {
@@ -3272,6 +3295,35 @@ public final class PlaybackControls {
         int position = displayPosition(actualPosition);
         if (a.controlsVisible) {
             syncTimelineView(position, duration);
+        }
+        if (!transitioning
+                && !introAutoSkipCancelledForEpisode
+                && !communityIntroTriggeredForEpisode
+                && getVideoIntro(a, site, video) <= 0
+                && communityIntroStartSec > 3
+                && communityIntroSec > communityIntroStartSec + 3
+                && duration > 0) {
+            int startMs = communityIntroStartSec * 1000;
+            int targetMs = communityIntroSec * 1000;
+            if (actualPosition >= startMs
+                    && actualPosition < targetMs - 2000
+                    && targetMs < duration - 5000) {
+                communityIntroTriggeredForEpisode = true;
+                introSkipUndoReturnMs = startMs;
+                if (!a.miniMode
+                        && skipCountdownPill != null
+                        && PlayerHudPrefs.isSkipCountdownEnabled(a)
+                        && canRunSkipCountdown()) {
+                    pendingIntroSkipMs = targetMs;
+                    boolean hasModalDialog = activeDialog != null && activeDialog.isShowing();
+                    skipCountdownPill.start(
+                            true, targetMs, !a.controlsVisible, hasModalDialog);
+                } else {
+                    recordUserSeek(targetMs);
+                    a.player.seekTo(targetMs);
+                    showIntroSkipUndoBanner();
+                }
+            }
         }
         if (pendingIntroSkipMs > 0 && duration > 0) {
             if (actualPosition >= pendingIntroSkipMs - 1000

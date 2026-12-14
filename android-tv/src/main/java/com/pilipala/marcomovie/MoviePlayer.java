@@ -1802,7 +1802,7 @@ public class MoviePlayer {
                                             data, containers)
                                     .setLoadErrorHandlingPolicy(loadErrors)
                                     .setContinueLoadingCheckIntervalBytes(
-                                            isIsoMounted ? 1024 * 1024 : 4 * 1024 * 1024)
+                                            isIsoMounted ? 2 * 1024 * 1024 : 4 * 1024 * 1024)
                             : null;
             subtitleDataSourceFactory = data;
             boolean forceHighest =
@@ -2983,8 +2983,8 @@ public class MoviePlayer {
             return new LoadControlProfile(
                     Math.min(15000, maxBuf),
                     maxBuf,
-                    ijkMode ? 500 : 800,
-                    ijkMode ? 1800 : 2500,
+                    ijkMode ? 600 : 1200,
+                    ijkMode ? 2500 : 3500,
                     32 * 1024 * 1024,
                     false);
         }

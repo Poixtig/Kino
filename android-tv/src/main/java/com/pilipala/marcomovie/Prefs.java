@@ -498,7 +498,6 @@ final class Prefs {
                                     "lines",
                                     "danmaku",
                                     "speed",
-                                    "tracks",
                                     "aspect",
                                     "epg",
                                     "decoder",
@@ -515,6 +514,11 @@ final class Prefs {
         java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
         for (String token : text.split(",")) {
             String key = token == null ? "" : token.trim();
+            if ("tracks".equals(key)) {
+                seen.add("subtitles");
+                seen.add("audio-tracks");
+                continue;
+            }
             if (TV_TOOLBAR_ALLOWED_KEYS.contains(key)) {
                 seen.add(key);
             }

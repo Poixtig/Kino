@@ -611,6 +611,7 @@ final class SettingsScreen {
                             if (label.getCurrentTextColor() != textCol) {
                                 label.setTextColor(textCol);
                             }
+                            icon.setFocusProgress(p);
                         });
         tvCategoryRefreshers.add(rowSpring::refresh);
         tvCategoryViews.put(catIndex, row);
@@ -784,6 +785,7 @@ final class SettingsScreen {
                                     }
                                     chevron.setTextColor(
                                             FocusMotion.lerpColor(0x88ebebf5, 0xff636366, p));
+                                    icon.setFocusProgress(p);
                                 })
                         : null;
         row.setOnFocusChangeListener(
@@ -2857,6 +2859,7 @@ final class SettingsScreen {
                                     titleView.setTextColor(
                                             FocusMotion.lerpColor(
                                                     MainActivity.WHITE, 0xff101013, p));
+                                    icon.setFocusProgress(p);
                                     if (noteView != null) {
                                         noteView.setTextColor(
                                                 FocusMotion.lerpColor(0xa8ebebf5, 0xff48484a, p));

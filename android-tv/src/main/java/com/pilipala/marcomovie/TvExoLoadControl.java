@@ -40,8 +40,8 @@ final class TvExoLoadControl extends DefaultLoadControl {
                 C.LENGTH_UNSET,
                 profile.prioritizeTimeOverSize,
                 profile.prioritizeTimeOverSize,
-                lowRam ? 0 : 10_000,
-                !lowRam);
+                0,
+                false);
         this.baseBytes = profile.targetBufferBytes;
         this.memoryClassMb = memoryClassMb;
         this.lowRam = lowRam;
@@ -100,7 +100,10 @@ final class TvExoLoadControl extends DefaultLoadControl {
         // ceiling before bufferedDurationUs reaches rebufferMs, resume immediately once >=85% full.
         if (selectedBytes > 0
                 && allocated >= (selectedBytes * 85L / 100L)
-                && p.bufferedDurationUs > 0) {
+                && p.bufferedDurationUs > 0
+                && (!p.rebuffering
+                        || p.bufferedDurationUs >= 1_500_000L
+                        || allocated >= (selectedBytes * 92L / 100L))) {
             StartupTransferRate rate = startupRate;
             if (rate != null) rate.abandon();
             return true;

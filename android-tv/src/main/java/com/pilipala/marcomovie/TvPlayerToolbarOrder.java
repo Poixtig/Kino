@@ -27,7 +27,7 @@ final class TvPlayerToolbarOrder {
     static final String KEY_LINES = "lines";
     static final String KEY_DANMAKU = "danmaku";
     static final String KEY_SPEED = "speed";
-    static final String KEY_TRACKS = "tracks";
+    private static final String LEGACY_KEY_TRACKS = "tracks";
     static final String KEY_ASPECT = "aspect";
     static final String KEY_EPG = "epg";
     static final String KEY_DECODER = "decoder";
@@ -36,7 +36,7 @@ final class TvPlayerToolbarOrder {
     static final String KEY_SKIP_OUTRO = "skip-outro-tool";
     static final String KEY_MORE = "more";
 
-    static final int MAX_CUSTOM_TOOLBAR_ITEMS = 13;
+    static final int MAX_CUSTOM_TOOLBAR_ITEMS = 14;
 
     /**
      * Modern TV VOD default (12 quick-access items, left-aligned): Play · Next · Episodes · Lines ·
@@ -105,7 +105,8 @@ final class TvPlayerToolbarOrder {
                             KEY_NEXT_EPISODE,
                             KEY_EPISODES,
                             KEY_LINES,
-                            KEY_TRACKS,
+                            KEY_SUBTITLES,
+                            KEY_AUDIO_TRACKS,
                             KEY_DANMAKU,
                             KEY_SPEED,
                             KEY_ASPECT,
@@ -113,8 +114,6 @@ final class TvPlayerToolbarOrder {
                             KEY_DECODER,
                             KEY_SLEEP_TIMER,
                             KEY_MORE,
-                            KEY_SUBTITLES,
-                            KEY_AUDIO_TRACKS,
                             KEY_SKIP_OUTRO));
 
     private static final List<String> ALL_CLASSIC_VOD_KEYS =
@@ -124,12 +123,11 @@ final class TvPlayerToolbarOrder {
                             KEY_NEXT_EPISODE,
                             KEY_LINES,
                             KEY_DANMAKU,
-                            KEY_TRACKS,
+                            KEY_SUBTITLES,
+                            KEY_AUDIO_TRACKS,
                             KEY_SPEED,
                             KEY_MORE,
                             KEY_ASPECT,
-                            KEY_SUBTITLES,
-                            KEY_AUDIO_TRACKS,
                             KEY_SKIP_INTRO,
                             KEY_SKIP_OUTRO,
                             KEY_SLEEP_TIMER,
@@ -240,6 +238,15 @@ final class TvPlayerToolbarOrder {
         List<String> resolved = new ArrayList<>();
         for (String token : savedRaw.split(",")) {
             String key = token == null ? "" : token.trim();
+            if (LEGACY_KEY_TRACKS.equals(key)) {
+                if (allowed.contains(KEY_SUBTITLES) && !resolved.contains(KEY_SUBTITLES)) {
+                    resolved.add(KEY_SUBTITLES);
+                }
+                if (allowed.contains(KEY_AUDIO_TRACKS) && !resolved.contains(KEY_AUDIO_TRACKS)) {
+                    resolved.add(KEY_AUDIO_TRACKS);
+                }
+                continue;
+            }
             if (allowed.contains(key) && !resolved.contains(key)) {
                 resolved.add(key);
             }
@@ -293,7 +300,6 @@ final class TvPlayerToolbarOrder {
             return 1;
         }
         if (KEY_DANMAKU.equals(key)
-                || KEY_TRACKS.equals(key)
                 || KEY_SUBTITLES.equals(key)
                 || KEY_AUDIO_TRACKS.equals(key)
                 || KEY_SPEED.equals(key)) {
@@ -392,8 +398,6 @@ final class TvPlayerToolbarOrder {
                 return "弹幕";
             case KEY_SPEED:
                 return "倍速";
-            case KEY_TRACKS:
-                return "字幕 / 音轨（合并）";
             case KEY_ASPECT:
                 return "画面比例";
             case KEY_EPG:
@@ -432,8 +436,6 @@ final class TvPlayerToolbarOrder {
                 return "弹幕";
             case KEY_SPEED:
                 return "倍速";
-            case KEY_TRACKS:
-                return "字幕/音轨";
             case KEY_ASPECT:
                 return "比例";
             case KEY_EPG:
@@ -496,8 +498,6 @@ final class TvPlayerToolbarOrder {
                 return "弹幕";
             case KEY_SPEED:
                 return Math.abs(speed - 1f) < 0.01f ? "倍速" : ("倍速 " + formatSpeed(speed));
-            case KEY_TRACKS:
-                return "字幕 / 音轨";
             case KEY_ASPECT:
                 return "画面比例";
             case KEY_EPG:
@@ -545,8 +545,6 @@ final class TvPlayerToolbarOrder {
                 return "弹幕";
             case KEY_SPEED:
                 return Math.abs(speed - 1f) < 0.01f ? "倍速" : formatSpeed(speed);
-            case KEY_TRACKS:
-                return "音轨字幕";
             case KEY_ASPECT:
                 return "比例";
             case KEY_EPG:

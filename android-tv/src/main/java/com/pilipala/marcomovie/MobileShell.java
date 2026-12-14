@@ -192,11 +192,20 @@ final class MobileShell {
         private final MainActivity a;
         private final int kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float focusProgress = 0f;
 
         SettingIconView(MainActivity activity, int kind) {
             super(activity);
             this.a = activity;
             this.kind = kind;
+        }
+
+        void setFocusProgress(float p) {
+            float clamped = Math.max(0f, Math.min(1f, p));
+            if (Math.abs(clamped - focusProgress) > 0.004f) {
+                focusProgress = clamped;
+                invalidate();
+            }
         }
 
         static int kindForSetting(String key, String title) {
@@ -317,11 +326,10 @@ final class MobileShell {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
             float cx = w / 2f, cy = h / 2f;
-            // Unified Apple tvOS frost-white monochrome glass squircle (amber reserved for destructive actions)
-            boolean destructive = (kind == ICON_TRASH_CLEAR);
-            int badgeBg = destructive ? 0x24f59e0b : 0x1affffff;
-            int badgeBorder = destructive ? 0x44f59e0b : 0x28ffffff;
-            int strokeColor = destructive ? 0xfff59e0b : 0xfff2f4f8;
+            // Unified Apple tvOS frost-white monochrome glass squircle (adapts cleanly to focused white pill)
+            int badgeBg = FocusMotion.lerpColor(0x1affffff, 0x14101013, focusProgress);
+            int badgeBorder = FocusMotion.lerpColor(0x28ffffff, 0x24101013, focusProgress);
+            int strokeColor = FocusMotion.lerpColor(0xfff2f4f8, 0xff101013, focusProgress);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(badgeBg);
             c.drawRoundRect(rect(0.5f, 0.5f, w - 0.5f, h - 0.5f), a.dp(10), a.dp(10), paint);

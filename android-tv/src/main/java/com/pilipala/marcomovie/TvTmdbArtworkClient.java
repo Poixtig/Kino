@@ -740,6 +740,60 @@ final class TvTmdbArtworkClient {
         }
     }
 
+    /**
+     * Fetches TMDB backdrop, season poster, and ClearLogo directly from a verified TMDB ID
+     * (e.g., after manual scrape selection), guaranteeing 100% single-ID binding with zero
+     * title-search drift.
+     */
+    static ArtworkResult resolveArtworkById(
+            Context ctx,
+            String mediaType,
+            String tmdbId,
+            String displayedTitle,
+            int targetSeason) {
+        if (ctx == null || tmdbId == null || tmdbId.trim().isEmpty()) return null;
+        String apiKey = getApiKey(ctx);
+        if (apiKey.length() < 16) return null;
+        String cleanType = "movie".equalsIgnoreCase(mediaType) ? "movie" : "tv";
+        String cleanId = tmdbId.trim();
+        if (!cleanId.matches("\\d+")) return null;
+        String cleanApiBase = normalizeProxyBase(getApiBaseUrl(ctx));
+        String apiBase = cleanApiBase.isEmpty() ? DEFAULT_API_BASE : cleanApiBase;
+        String cleanImageBase = normalizeProxyBase(getImageBaseUrl(ctx));
+        String imageBase = cleanImageBase.isEmpty() ? DEFAULT_IMAGE_BASE : cleanImageBase;
+        boolean bearer = isBearerToken(apiKey);
+        try {
+            String detailUrl =
+                    apiBase
+                            + "/3/"
+                            + cleanType
+                            + "/"
+                            + cleanId
+                            + "?language=zh-CN&append_to_response=images,translations"
+                            + "&include_image_language=zh,en,null,cn,ja"
+                            + (bearer ? "" : "&api_key=" + URLEncoder.encode(apiKey, "UTF-8"));
+            ApiJsonResponse detailRes =
+                    httpGetApiJsonDetailed(detailUrl, bearer ? apiKey : "", 2400, 3200);
+            if (detailRes == null
+                    || !detailRes.isSuccessJson()
+                    || !hasValidTmdbDetailJson(detailRes.body)) {
+                return null;
+            }
+            ArtworkResult parsed =
+                    parseTmdbDetailsJson(
+                            cleanId,
+                            cleanType,
+                            detailRes.body,
+                            imageBase,
+                            displayedTitle == null ? "" : displayedTitle.trim(),
+                            displayedTitle == null ? "" : displayedTitle.trim(),
+                            Math.max(0, targetSeason));
+            return parsed != null && parsed.hasAnyArtwork() ? parsed : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     static ArtworkResult resolveArtworkWithConfig(
             String rawApiKey,
             String rawApiBase,
@@ -966,6 +1020,26 @@ final class TvTmdbArtworkClient {
             if (out.size() >= 3) break;
         }
         return out;
+    }
+
+    /**
+     * Extracts normalized main-title head before a subtitle separator (colon, dash, or CJK space),
+     * e.g. "石纪元 新纪元" -> "石纪元", "疯狂原始人2：新纪元" -> "疯狂原始人2".
+     */
+    static String extractMainTitleHead(String title) {
+        if (title == null) return "";
+        String t = title.trim();
+        if (t.length() < 4) return "";
+        String cut = extractColonPrefix(t);
+        if (cut.isEmpty()) cut = extractAnimeShortPrefix(t);
+        if (cut.isEmpty()) {
+            int sp = t.indexOf(' ');
+            if (sp >= 2 && sp < t.length() - 2) {
+                String head = t.substring(0, sp).trim();
+                if (containsCjk(head) && head.length() >= 2) cut = head;
+            }
+        }
+        return cut.isEmpty() ? "" : ImmersivePoster.normalizeForStrictCompare(cut);
     }
 
     static String extractColonPrefix(String title) {
@@ -1708,6 +1782,11 @@ final class TvTmdbArtworkClient {
                 }
                 long idNum = item.optLong("id", 0L);
                 if (idNum <= 0L) continue;
+                // Hard-enforce explicit media type: a multi-episode TV series must NEVER match a
+                // standalone movie (e.g. "石纪元 新纪元" 24-ep anime must never match movie
+                // "疯狂原始人2：新纪元"), and an explicit movie must NEVER match a TV series.
+                if (explicitKind == KIND_TV && !"tv".equals(mediaType)) continue;
+                if (explicitKind == KIND_MOVIE && !"movie".equals(mediaType)) continue;
 
                 String name =
                         "tv".equals(mediaType)
@@ -1723,6 +1802,18 @@ final class TvTmdbArtworkClient {
                         ImmersivePoster.normalizeForStrictCompare(stripSeasonQualifier(name));
                 String normOrigBase =
                         ImmersivePoster.normalizeForStrictCompare(stripSeasonQualifier(origName));
+                // Extract main title head before subtitle separator (space / colon / dash) so two
+                // completely unrelated works that happen to share a trailing subtitle (e.g.
+                // "石纪元 新纪元" vs "疯狂原始人2：新纪元") cannot match on the subtitle alone.
+                String targetHead = extractMainTitleHead(targetTitle);
+                String nameHead = extractMainTitleHead(name);
+                boolean distinctMainHeads =
+                        targetHead.length() >= 2
+                                && nameHead.length() >= 2
+                                && !targetHead.equals(nameHead)
+                                && !targetHead.contains(nameHead)
+                                && !nameHead.contains(targetHead)
+                                && cjkBigramSimilarity(targetHead, nameHead) < 40;
 
                 int score = 0;
                 boolean matchedViaBaseTitle = false;
@@ -1732,6 +1823,16 @@ final class TvTmdbArtworkClient {
                 } else if (!normAlt.isEmpty()
                         && (normAlt.equals(normName) || normAlt.equals(normOrig))) {
                     score += 95;
+                } else if (targetHead.length() >= 2
+                        && !targetHead.equals(normTarget)
+                        && (targetHead.equals(normName)
+                                || targetHead.equals(normOrig)
+                                || targetHead.equals(normNameBase))) {
+                    // Exact match on main-title head before arc/subtitle separator
+                    // (e.g. "石纪元 新纪元" -> head "石纪元" == TMDB "石纪元",
+                    // "死神 千年血战篇" -> head "死神" == TMDB "死神").
+                    score += 95;
+                    matchedViaBaseTitle = true;
                 } else if (!normBase.isEmpty()
                         && !normBase.equals(normTarget)
                         && (normBase.equals(normName)
@@ -1768,7 +1869,8 @@ final class TvTmdbArtworkClient {
                             && normBase.equals(normName)) {
                         matchedViaBaseTitle = true;
                     }
-                } else if (normTarget.length() >= 5
+                } else if (!distinctMainHeads
+                        && normTarget.length() >= 5
                         && normName.length() >= 5
                         && Math.max(
                                         cjkBigramSimilarity(normTarget, normName),
@@ -1788,6 +1890,7 @@ final class TvTmdbArtworkClient {
                     score += (sim >= 75 ? 85 : 70);
                     matchedViaBaseTitle = !normBase.equals(normTarget);
                 } else if (i == 0
+                        && !distinctMainHeads
                         && !item.optString("backdrop_path", "").trim().isEmpty()) {
                     // TMDB's search index matched our alias query via its internal
                     // alternative_titles/translations table (e.g. "海贼王" -> "航海王",

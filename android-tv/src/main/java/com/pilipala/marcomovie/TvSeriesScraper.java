@@ -2365,4 +2365,175 @@ final class TvSeriesScraper {
                 .replaceAll("\\s+", " ")
                 .trim();
     }
+
+    /**
+     * Structured query parsed from raw media/folder/file titles for both automatic season-aware
+     * matching and manual scrape search. Separates the clean main work title ({@code baseTitle})
+     * from any trailing/embedded season qualifier ({@code seasonNumber}) and release year.
+     */
+    static final class ParsedScrapeQuery {
+        final String baseTitle;
+        final int seasonNumber;
+        final String year;
+
+        ParsedScrapeQuery(String baseTitle, int seasonNumber, String year) {
+            this.baseTitle = baseTitle == null ? "" : baseTitle.trim();
+            this.seasonNumber = Math.max(0, seasonNumber);
+            this.year = year == null ? "" : year.trim();
+        }
+
+        String toChineseSeasonTitle() {
+            if (baseTitle.isEmpty() || seasonNumber <= 0) return baseTitle;
+            return baseTitle + " 第" + toChineseNumeral(seasonNumber) + "季";
+        }
+
+        String toArabicSeasonTitle() {
+            if (baseTitle.isEmpty() || seasonNumber <= 0) return baseTitle;
+            return baseTitle + " 第" + seasonNumber + "季";
+        }
+    }
+
+    private static final Pattern SCRAPE_SEASON_STRIP_PATTERN =
+            Pattern.compile(
+                    "(?i)(?:[\\[【(（]\\s*)?(?:第\\s*0*(\\d{1,2})\\s*[季部]|第\\s*([一二三四五六七八九十两兩]{1,3})\\s*[季部]|season\\s*[._\\-]?\\s*0*(\\d{1,2})|(?:^|[\\s._\\-\\[【(（])s0*(\\d{1,2})(?:\\s*e\\d{1,4}(?:\\s*[-~～]\\s*e?\\d{1,4})?)?(?=$|[\\s._\\-\\]】)）]))(?:\\s*[\\]】)）])?");
+    private static final Pattern SCRAPE_MULTI_SEASON_RANGE_PATTERN =
+            Pattern.compile(
+                    "(?i)(?:s0*\\d{1,2}\\s*[-~～]\\s*s?0*\\d{1,2}|全\\s*\\d{1,2}\\s*季|第\\s*\\d{1,2}\\s*[-~～]\\s*\\d{1,2}\\s*季)");
+    private static final Pattern SCRAPE_SIZE_TAIL_PATTERN =
+            Pattern.compile(
+                    "(?i)(?:[\\[【(（]\\s*\\d+(?:\\.\\d+)?\\s*(?:tb|tib|gb|gib|mb|mib|t|g|m)\\s*[\\]】)）]|(?:^|[\\s._\\-])\\d+(?:\\.\\d+)?\\s*(?:tb|tib|gb|gib|mb|mib|g)(?=$|[\\s._\\-]))");
+    private static final Pattern SCRAPE_EP_RANGE_TAIL_PATTERN =
+            Pattern.compile(
+                    "(?i)(?:第\\s*0*\\d{1,4}\\s*[-~～]\\s*0*\\d{1,4}\\s*[集话期]|ep?\\.?\\s*0*\\d{1,4}\\s*[-~～]\\s*e?p?\\.?\\s*0*\\d{1,4}|全\\s*\\d{1,4}\\s*[集话期])");
+
+    static String toChineseNumeral(int n) {
+        if (n <= 0) return "";
+        String[] digits = {"零", "一", "二", "三", "四", "五", "六", "七", "八", "九"};
+        if (n < 10) return digits[n];
+        if (n == 10) return "十";
+        if (n < 20) return "十" + digits[n - 10];
+        if (n < 100) {
+            int tens = n / 10;
+            int ones = n % 10;
+            return digits[tens] + "十" + (ones == 0 ? "" : digits[ones]);
+        }
+        return String.valueOf(n);
+    }
+
+    /**
+     * Parses a raw title (including large netdisk/ISO/BDMV release names with trailing seasons and
+     * file sizes) into a clean base title (safe for TMDB search), detected season number (1..99 or
+     * 0 if absent/multi-season pack), and optional 4-digit year.
+     */
+    static ParsedScrapeQuery parseScrapeQuery(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return new ParsedScrapeQuery("", 0, "");
+        }
+        String s = normalizeSequelNumerals(stripTrailingNetdiskSuffix(raw, ""))
+                .replaceAll("[\\p{Cntrl}]+", " ")
+                .trim();
+        String year = "";
+        Matcher ym = YEAR_PATTERN.matcher(s);
+        while (ym.find()) {
+            year = ym.group();
+        }
+        boolean multiSeasonPack = SCRAPE_MULTI_SEASON_RANGE_PATTERN.matcher(s).find();
+        int season = 0;
+        if (!multiSeasonPack) {
+            int ext = extractSeasonNumber(s);
+            if (ext > 0) {
+                season = ext;
+            } else {
+                Matcher sm = SCRAPE_SEASON_STRIP_PATTERN.matcher(s);
+                if (sm.find()) {
+                    if (sm.group(1) != null) season = parsePositiveInt(sm.group(1));
+                    else if (sm.group(2) != null) season = parseChineseNumeral(sm.group(2));
+                    else if (sm.group(3) != null) season = parsePositiveInt(sm.group(3));
+                    else if (sm.group(4) != null) season = parsePositiveInt(sm.group(4));
+                }
+            }
+        }
+        String base = SCRAPE_MULTI_SEASON_RANGE_PATTERN.matcher(s).replaceAll(" ");
+        base = SCRAPE_EP_RANGE_TAIL_PATTERN.matcher(base).replaceAll(" ");
+        base = SCRAPE_SIZE_TAIL_PATTERN.matcher(base).replaceAll(" ");
+        base = SCRAPE_SEASON_STRIP_PATTERN.matcher(base).replaceAll(" ");
+        base = cleanWorkTitle(base);
+        base = stripCloudDriveWords(base);
+        base = base.replaceAll("^[\\s._\\-·•:：/]+|[\\s._\\-·•:：/]+$", "").trim();
+        if (base.isEmpty()) {
+            base = cleanWorkTitle(raw);
+        }
+        return new ParsedScrapeQuery(base, Math.max(0, season), year);
+    }
+
+    /**
+     * Infers the true season number for a {@link Cms.Video} from three signals in priority order:
+     * (1) video title, (2) active/primary line name, and (3) majority vote across episode filenames
+     * (requiring >=60% agreement and >=2 episodes when not a multi-season pack).
+     */
+    static int inferVideoSeasonNumber(Cms.Video video) {
+        if (video == null) return 0;
+        ParsedScrapeQuery fromTitle = parseScrapeQuery(video.title);
+        if (fromTitle.seasonNumber > 0) return fromTitle.seasonNumber;
+        if (video.lines == null || video.lines.isEmpty()) return 0;
+        for (Cms.Line line : video.lines) {
+            if (line == null) continue;
+            ParsedScrapeQuery fromLine = parseScrapeQuery(line.name);
+            if (fromLine.seasonNumber > 0) return fromLine.seasonNumber;
+            if (line.episodes == null || line.episodes.isEmpty()) continue;
+            Map<Integer, Integer> counts = new HashMap<>();
+            int scanned = Math.min(line.episodes.size(), 16);
+            int totalWithSeason = 0;
+            for (int i = 0; i < scanned; i++) {
+                Cms.Episode ep = line.episodes.get(i);
+                if (ep == null || ep.name == null) continue;
+                int sNum = extractSeasonNumber(ep.name);
+                if (sNum > 0) {
+                    counts.put(sNum, (counts.containsKey(sNum) ? counts.get(sNum) : 0) + 1);
+                    totalWithSeason++;
+                }
+            }
+            if (counts.size() == 1 && totalWithSeason >= 1) {
+                return counts.keySet().iterator().next();
+            }
+            if (totalWithSeason >= 2) {
+                int bestS = 0;
+                int bestCnt = 0;
+                for (Map.Entry<Integer, Integer> entry : counts.entrySet()) {
+                    if (entry.getValue() > bestCnt) {
+                        bestCnt = entry.getValue();
+                        bestS = entry.getKey();
+                    }
+                }
+                if (bestS > 0 && bestCnt * 10 >= totalWithSeason * 6) {
+                    return bestS;
+                }
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Checks whether a candidate title (e.g. Douban "庆余年 第二季") refers to the exact same work
+     * and season as {@code (targetBaseTitle, targetSeason)}, normalizing Arabic/Chinese/Sxx/Season
+     * notations while preventing cross-season mismatches (e.g. S02 vs S01).
+     */
+    static boolean isSameWorkSeasonMatch(
+            String targetBaseTitle, int targetSeason, String candTitle) {
+        if (targetBaseTitle == null || targetBaseTitle.trim().isEmpty()) return false;
+        if (candTitle == null || candTitle.trim().isEmpty()) return false;
+        ParsedScrapeQuery cand = parseScrapeQuery(candTitle);
+        String wantCore = normalizeCoreKey(targetBaseTitle);
+        String candCore = normalizeCoreKey(cand.baseTitle);
+        if (wantCore.isEmpty() || candCore.isEmpty() || !wantCore.equals(candCore)) {
+            return false;
+        }
+        if (targetSeason >= 2) {
+            return cand.seasonNumber == targetSeason;
+        }
+        if (targetSeason == 1) {
+            return cand.seasonNumber == 0 || cand.seasonNumber == 1;
+        }
+        return true;
+    }
 }

@@ -35,7 +35,22 @@ import org.json.JSONObject;
 final class TvRemoteConfigDialog {
     private TvRemoteConfigDialog() {}
 
+    static TvRemoteConfigServer.AdminDelegate createAdminDelegate(final MainActivity a) {
+        return new TvAdminDelegate(a, new AtomicBoolean(false), msg -> {});
+    }
+
+    static String appendTabParam(String baseUrl, String initialTab) {
+        if (baseUrl == null || baseUrl.isEmpty() || initialTab == null) return baseUrl == null ? "" : baseUrl;
+        String clean = initialTab.trim().toLowerCase(java.util.Locale.ROOT);
+        if (clean.isEmpty()) return baseUrl;
+        return baseUrl + (baseUrl.contains("?") ? "&tab=" : "?tab=") + clean;
+    }
+
     static void show(final MainActivity a, final Runnable onDone) {
+        show(a, onDone, null);
+    }
+
+    static void show(final MainActivity a, final Runnable onDone, final String initialTab) {
         if (a == null || a.isFinishing()) return;
         final String ip;
         try {
@@ -83,7 +98,8 @@ final class TvRemoteConfigDialog {
                 KinoCompanionServer.isRunning()
                         ? KinoCompanionServer.currentRouteUrl("remote")
                         : "";
-        final String url = !companionUrl.isEmpty() ? companionUrl : server.url();
+        final String baseUrl = !companionUrl.isEmpty() ? companionUrl : server.url();
+        final String url = appendTabParam(baseUrl, initialTab);
         int qrSize = Math.min(a.dp(176), Math.max(a.dp(132), Math.round(a.windowHeight() * 0.30f)));
         Bitmap qrBmp = null;
         try {
@@ -710,6 +726,39 @@ final class TvRemoteConfigDialog {
                 if (!ok.get()) throw new Exception("调整顺序失败");
                 pushStatus.accept("已调整片源顺序");
                 return okMsg("已更新片源顺序 ✓");
+            }
+            if ("reorder".equals(action)) {
+                JSONArray keysArr = body.optJSONArray("keys");
+                final List<String> orderedKeys = new ArrayList<>();
+                if (keysArr != null) {
+                    for (int i = 0; i < keysArr.length(); i++) {
+                        String k = keysArr.optString(i, "").trim();
+                        if (!k.isEmpty()) orderedKeys.add(k);
+                    }
+                }
+                if (orderedKeys.isEmpty()) throw new Exception("缺少排序列表");
+                final AtomicBoolean ok = new AtomicBoolean(false);
+                runOnUiSync(() -> ok.set(SourceSiteManager.reorderSitesProgrammatic(a, orderedKeys)));
+                if (!ok.get()) throw new Exception("拖拽排序保存失败");
+                pushStatus.accept("已保存拖拽后的片源顺序");
+                return okMsg("已保存最新片源顺序 ✓");
+            }
+            if ("batchGroup".equals(action)) {
+                JSONArray keysArr = body.optJSONArray("keys");
+                final String group = body.optString("group", "").trim();
+                if (group.isEmpty()) throw new Exception("分组名称不能为空");
+                final List<String> keys = new ArrayList<>();
+                if (keysArr != null) {
+                    for (int i = 0; i < keysArr.length(); i++) {
+                        String k = keysArr.optString(i, "").trim();
+                        if (!k.isEmpty()) keys.add(k);
+                    }
+                }
+                if (keys.isEmpty()) throw new Exception("请至少勾选一条线路");
+                final int[] updated = {0};
+                runOnUiSync(() -> updated[0] = SourceSiteManager.batchGroupSitesProgrammatic(a, keys, group));
+                pushStatus.accept("已将 " + updated[0] + " 条线路移至「" + group + "」");
+                return okMsg("已将 " + updated[0] + " 条线路移至「" + group + "」✓");
             }
             if ("edit".equals(action)) {
                 final String key = body.optString("key", "").trim();

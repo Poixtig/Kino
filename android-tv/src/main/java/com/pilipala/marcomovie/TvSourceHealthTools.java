@@ -562,6 +562,7 @@ final class TvSourceHealthTools {
                     }
                 };
 
+        final boolean[] handoffToRemote = {false};
         holder[0] =
                 new AppDialog.Builder(a)
                         .setTitle("一键核验线路")
@@ -576,7 +577,11 @@ final class TvSourceHealthTools {
                                     if (onChanged != null) onChanged.run();
                                 })
                         .setNeutralButton(
-                                "手机扫码看明细", (d, w) -> TvRemoteConfigDialog.show(a, onChanged))
+                                "手机扫码看明细",
+                                (d, w) -> {
+                                    handoffToRemote[0] = true;
+                                    TvRemoteConfigDialog.show(a, onChanged, "health");
+                                })
                         .setNegativeButton(
                                 "关闭",
                                 (d, w) -> {
@@ -584,7 +589,10 @@ final class TvSourceHealthTools {
                                     if (onChanged != null) onChanged.run();
                                 })
                         .create();
-        holder[0].setOnDismissListener(d -> cancelVerify());
+        holder[0].setOnDismissListener(
+                d -> {
+                    if (!handoffToRemote[0]) cancelVerify();
+                });
         holder[0].show();
         renderSnapshot.run();
         startVerify(

@@ -119,6 +119,53 @@ final class TvRemoteConfigServer implements Closeable {
         return System.nanoTime() > expiresAtNanos;
     }
 
+    /**
+     * Stateless admin API dispatcher shared by both the ephemeral QR server and the persistent
+     * global phone companion server (/admin/api/*).
+     */
+    static String dispatchAdminApi(
+            AdminDelegate delegate, String method, String apiSubPath, String bodyStr) {
+        if (delegate == null) return "{\"ok\":false,\"error\":\"offline\"}";
+        String sub = apiSubPath == null ? "" : apiSubPath.trim();
+        while (sub.startsWith("/")) sub = sub.substring(1);
+        try {
+            if ("GET".equalsIgnoreCase(method)) {
+                if ("state".equals(sub)) {
+                    return wrapOk(delegate.buildStateJson());
+                }
+                if ("verify/status".equals(sub)) {
+                    return wrapOk(delegate.getVerifyStatusJson());
+                }
+                return "{\"ok\":false,\"error\":\"not_found\"}";
+            }
+            if ("POST".equalsIgnoreCase(method)) {
+                JSONObject req =
+                        (bodyStr == null || bodyStr.trim().isEmpty())
+                                ? new JSONObject()
+                                : new JSONObject(bodyStr);
+                JSONObject res;
+                if ("nav".equals(sub)) res = delegate.handleNavAction(req);
+                else if ("subs".equals(sub)) res = delegate.handleSubsAction(req);
+                else if ("sites".equals(sub)) res = delegate.handleSitesAction(req);
+                else if ("verify".equals(sub)) res = delegate.handleVerifyAction(req);
+                else if ("clean".equals(sub)) res = delegate.handleCleanAction(req);
+                else if ("settings".equals(sub)) res = delegate.handleSettingsSave(req);
+                else return "{\"ok\":false,\"error\":\"unknown_endpoint\"}";
+                if (res == null) res = new JSONObject().put("ok", true);
+                if (!res.has("ok")) res.put("ok", true);
+                return res.toString();
+            }
+        } catch (Throwable err) {
+            String msg = err.getMessage();
+            if (msg == null || msg.trim().isEmpty()) msg = err.getClass().getSimpleName();
+            try {
+                return new JSONObject().put("ok", false).put("error", msg).toString();
+            } catch (Exception ignored) {
+            }
+        }
+        return "{\"ok\":false,\"error\":\"method_not_allowed\"}";
+    }
+
     private void handle(Socket client) {
         try (Socket s = client) {
             s.setSoTimeout(30_000);
@@ -391,7 +438,7 @@ final class TvRemoteConfigServer implements Closeable {
                 .append(".modal.on{display:flex}")
                 .append(
                         ".mbox{width:100%;max-width:480px;max-height:86vh;overflow:auto;background:#131a26;border:1px solid rgba(255,255,255,.16);border-radius:18px;padding:16px}")
-                .append("</style></head><body>")
+                .append(".tabs{flex-wrap:wrap !important;}.tabs{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:2px}.drag-h{cursor:grab;user-select:none;padding:4px 8px;color:#94a3b8;font-size:15px;line-height:1;touch-action:none}.row.dragging{opacity:.45;border-color:#60a5fa}.row.drag-over{border-color:#fff;background:rgba(255,255,255,.10)}.batchbar{display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;margin-bottom:8px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14)}.batchbar.on{display:flex}.ico{width:15px;height:15px;vertical-align:-2px;margin-right:6px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}</style></head><body>")
                 .append("<div class='top'>")
                 .append(
                         "<div class='brand'><div><div class='bttl'>Kino 电视控制台</div><div class='bsub' id='hdrMeta'>正在同步电视状态…</div></div>")
@@ -440,12 +487,13 @@ final class TvRemoteConfigServer implements Closeable {
                 .append(
                         "<div class='btns' style='margin-bottom:8px'><input class='inp' id='siteSearch' placeholder='搜索线路名称 / 分组 / 接口…' style='flex:1;min-width:160px'/><button class='btn sm' id='btnRestoreSites' style='display:none'>恢复已删</button></div>")
                 .append("<div class='btns' id='siteGroups' style='margin-bottom:10px'></div>")
+                .append("<div class='batchbar' id='siteBatchBar'><span class='bsub' id='siteBatchCount'>已选 0 条</span><button class='btn sm' id='btnSiteSelAll'>全选当前</button><button class='btn sm' id='btnSiteSelClear'>取消选择</button><button class='btn sm acc' id='btnSiteBatchGroup'>批量改分组</button><button class='btn sm bad' id='btnSiteBatchDel'>批量删除</button></div>")
                 .append("<div id='sitesList'></div></div>")
                 .append("</section>")
                 // TAB 4: One-Click Verify & Clean
                 .append("<section class='pane' id='pane-health'>")
                 .append(
-                        "<div class='card'><div class='cttl'><span>⚡ 一键核验全部线路</span><span class='bsub' id='verifyBadge'>未开始</span></div>")
+                        "<div class='card'><div class='cttl'><span><svg class='ico' viewBox='0 0 24 24'><path d='M12 2L4 5v6c0 5.5 3.4 10.3 8 11.7 4.6-1.4 8-6.2 8-11.7V5l-8-3z'/><path d='M9 12l2 2 4-4'/></svg>一键核验全部线路</span><span class='bsub' id='verifyBadge'>未开始</span></div>")
                 .append("<p class='csub'>并发探测每条线路的首页响应速度与内容状态，找出超时、失效或暂不支持的线路。</p>")
                 .append(
                         "<div class='btns'><button class='btn pri' id='btnStartVerify'>开始一键核验</button><button class='btn bad' id='btnStopVerify' style='display:none'>停止核验</button></div>")
@@ -453,7 +501,7 @@ final class TvRemoteConfigServer implements Closeable {
                 .append("<div class='smeta' id='verifyStats'>点击上方按钮开始核验</div>")
                 .append("<div class='btns' id='verifyFilter' style='margin:10px 0 8px'></div>")
                 .append("<div id='verifyList'></div></div>")
-                .append("<div class='card'><div class='cttl'>🧹 一键清理</div>")
+                .append("<div class='card'><div class='cttl'><svg class='ico' viewBox='0 0 24 24'><path d='M19 5l-7 7'/><path d='M9 9l6 6'/><path d='M9 9l-5 8 7 4 4-6'/></svg>一键清理</div>")
                 .append(
                         "<div class='frow'><div><div class='flbl'>清理失效与不可用线路</div><div class='fdesc'>移除核验失败或当前不支持的线路（可在源管理随时恢复）</div></div><button class='btn warn sm' id='btnCleanFailed'>一键清理失效源</button></div>")
                 .append(
@@ -517,13 +565,13 @@ final class TvRemoteConfigServer implements Closeable {
 
     private static String buildConsoleJs() {
         return ""
-                + "let ST=null,curTab='nav',siteGrp='全部',vFilter='all',vTimer=null,toastTm=null;\n"
+                + "let ST=null,curTab='nav',siteGrp='全部',vFilter='all',vTimer=null,toastTm=null,selSites=new Set(),dragKey=null;\n"
                 + "const $=id=>document.getElementById(id);\n"
                 + "function esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));}\n"
                 + "function toast(m,bad){const t=$('toast');t.textContent=m;t.style.background=bad?'rgba(248,113,113,.96)':'rgba(52,211,153,.96)';t.style.color=bad?'#2a0606':'#042012';t.classList.add('show');clearTimeout(toastTm);toastTm=setTimeout(()=>t.classList.remove('show'),2600);}\n"
                 + "async function api(p,body){const opt=body===undefined?{method:'GET'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};const r=await fetch(BASE+'/api/'+p,opt);const j=await r.json();if(!j.ok)throw new Error(j.error||'操作失败');return j;}\n"
                 + "function setTab(t){curTab=t;document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='pane-'+t));$('settingsBar').style.display=t==='settings'?'flex':'none';}\n"
-                + "document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));\n"
+                + "document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));\n(function(){const q=new URLSearchParams(location.search).get('tab')||(location.hash||'').replace('#','');if(['nav','subs','sites','health','settings'].includes(q))setTab(q);})();\n"
                 + "async function loadState(){try{const r=await api('state');ST=r.data;renderAll();}catch(e){toast('同步失败：'+e.message,true);}}\n"
                 + "function renderAll(){if(!ST)return;$('hdrMeta').textContent='v'+(ST.version||'')+' · 当前源：'+(ST.currentSiteName||'未选择')+' · '+((ST.sites||[]).length)+' 条线路';renderNav();renderSubs();renderSites();renderHealth();renderSettings();}\n"
                 // --- NAV ---
@@ -553,17 +601,32 @@ final class TvRemoteConfigServer implements Closeable {
                 + "$('btnImportSubs').onclick=async()=>{const txt=$('subUrlsInput').value.trim();if(!txt){toast('请先粘贴订阅地址',true);return;}try{toast('正在拉取并导入订阅…');const r=await api('subs',{action:'import',urls:txt,append:$('subAppendSw').checked});$('subUrlsInput').value='';toast(r.message||'导入成功 ✓');await loadState();}catch(e){toast(e.message,true);}};\n"
                 + "$('btnRefreshSubs').onclick=()=>subAct({action:'refreshAll'},'正在刷新全部在线订阅…');\n"
                 // --- SITES ---
-                + "function renderSites(){const sites=ST.sites||[];const rem=ST.removedSites||[];$('sitesSummary').textContent=`共 ${sites.length} 条`;\n"
+                + "function updateBatchBar(){const bar=$('siteBatchBar');const n=selSites.size;bar.classList.toggle('on',n>0);$('siteBatchCount').textContent=`已选 ${n} 条`;}\n"
+                + "function reorderByDrop(fromKey,toKey){if(!ST||!ST.sites||!fromKey||!toKey||fromKey===toKey)return;const keys=ST.sites.map(x=>x.key);const fi=keys.indexOf(fromKey),ti=keys.indexOf(toKey);if(fi<0||ti<0)return;const [m]=keys.splice(fi,1);keys.splice(ti,0,m);siteAct({action:'reorder',keys});}\n"
+                + "function renderSites(){const sites=ST.sites||[];const rem=ST.removedSites||[];$('sitesSummary').textContent=`共 ${sites.length} 条 · 可拖拽或 ↑/↓ 调序`;\n"
+                + "const validKeys=new Set(sites.map(x=>x.key));Array.from(selSites).forEach(k=>{if(!validKeys.has(k))selSites.delete(k);});updateBatchBar();\n"
                 + "const rb=$('btnRestoreSites');rb.style.display=rem.length?'inline-block':'none';rb.textContent=`恢复已删 (${rem.length})`;\n"
                 + "const groups=['全部'];sites.forEach(s=>{if(groups.indexOf(s.group)<0)groups.push(s.group);});if(groups.indexOf(siteGrp)<0)siteGrp='全部';\n"
                 + "const gHost=$('siteGroups');gHost.innerHTML='';groups.forEach(g=>{const cnt=g==='全部'?sites.length:sites.filter(s=>s.group===g).length;const b=document.createElement('button');b.className='btn sm'+(g===siteGrp?' pri':'');b.textContent=`${g} (${cnt})`;b.onclick=()=>{siteGrp=g;renderSites();};gHost.appendChild(b);});\n"
                 + "const kw=($('siteSearch').value||'').trim().toLowerCase();\n"
                 + "const list=sites.filter(s=>(siteGrp==='全部'||s.group===siteGrp)&&(!kw||s.name.toLowerCase().includes(kw)||s.group.toLowerCase().includes(kw)||(s.api||'').toLowerCase().includes(kw)));\n"
+                + "$('btnSiteSelAll').onclick=()=>{list.forEach(s=>selSites.add(s.key));renderSites();};\n"
+                + "$('btnSiteSelClear').onclick=()=>{selSites.clear();renderSites();};\n"
+                + "$('btnSiteBatchGroup').onclick=()=>{const keys=Array.from(selSites);if(!keys.length)return;const g=prompt('输入目标分组名称（如：主力秒播）','');if(g&&g.trim()){selSites.clear();siteAct({action:'batchGroup',keys,group:g.trim()});}};\n"
+                + "$('btnSiteBatchDel').onclick=()=>{const keys=Array.from(selSites);if(!keys.length)return;if(confirm(`确认删除已选的 ${keys.length} 条线路？（可在「恢复已删」找回）`)){selSites.clear();siteAct({action:'delete',keys});}};\n"
                 + "const host=$('sitesList');host.innerHTML='';if(!list.length){host.innerHTML='<div class=\"csub\">没有匹配的片源线路。</div>';return;}\n"
-                + "list.forEach(s=>{const row=document.createElement('div');row.className='row'+(s.available?'':' dim');\n"
-                + "row.innerHTML=`<div class='grow'><div class='stitle'>${esc(s.name)} ${s.current?'<span class=\"badge b-cur\">当前</span>':''}${s.preferred?'<span class=\"badge b-pref\">★ 常用</span>':''}${s.available?'<span class=\"badge b-ok\">可用</span>':'<span class=\"badge b-bad\">暂不支持</span>'}</div><div class='smeta'>分组：${esc(s.group)} · ${esc(s.api)}</div></div><div class='btns'>${s.available&&!s.current?'<button class=\"btn sm acc\" data-a=\"sel\">切换</button>':''}${s.available?`<button class='btn sm' data-a='pref'>${s.preferred?'取消常用':'设常用'}</button>`:''}<button class='btn sm' data-a='top'>置顶</button><button class='btn sm' data-a='edit'>编辑</button><button class='btn sm bad' data-a='del'>删</button></div>`;\n"
+                + "list.forEach(s=>{const row=document.createElement('div');row.className='row'+(s.available?'':' dim');row.draggable=true;row.dataset.key=s.key;\n"
+                + "row.innerHTML=`<input type='checkbox' data-a='chk' ${selSites.has(s.key)?'checked':''} style='width:18px;height:18px;accent-color:#0a84ff'/><span class='drag-h' title='按住拖拽排序'>≡</span><div class='grow'><div class='stitle'>${esc(s.name)} ${s.current?'<span class=\"badge b-cur\">当前</span>':''}${s.preferred?'<span class=\"badge b-pref\">★ 常用</span>':''}${s.available?'<span class=\"badge b-ok\">可用</span>':'<span class=\"badge b-bad\">暂不支持</span>'}</div><div class='smeta'>分组：${esc(s.group)} · ${esc(s.api)}</div></div><div class='btns'>${s.available&&!s.current?'<button class=\"btn sm acc\" data-a=\"sel\">切换</button>':''}${s.available?`<button class='btn sm' data-a='pref'>${s.preferred?'取消常用':'设常用'}</button>`:''}<button class='btn sm' data-a='up' title='上移'>↑</button><button class='btn sm' data-a='down' title='下移'>↓</button><button class='btn sm' data-a='top'>置顶</button><button class='btn sm' data-a='edit'>编辑</button><button class='btn sm bad' data-a='del'>删</button></div>`;\n"
+                + "row.querySelector('[data-a=chk]').onchange=e=>{if(e.target.checked)selSites.add(s.key);else selSites.delete(s.key);updateBatchBar();};\n"
+                + "row.ondragstart=e=>{dragKey=s.key;row.classList.add('dragging');e.dataTransfer.effectAllowed='move';};\n"
+                + "row.ondragend=()=>{row.classList.remove('dragging');host.querySelectorAll('.drag-over').forEach(el=>el.classList.remove('drag-over'));dragKey=null;};\n"
+                + "row.ondragover=e=>{e.preventDefault();if(dragKey&&dragKey!==s.key)row.classList.add('drag-over');};\n"
+                + "row.ondragleave=()=>row.classList.remove('drag-over');\n"
+                + "row.ondrop=e=>{e.preventDefault();row.classList.remove('drag-over');if(dragKey&&dragKey!==s.key)reorderByDrop(dragKey,s.key);};\n"
                 + "const sb=row.querySelector('[data-a=sel]');if(sb)sb.onclick=()=>siteAct({action:'select',key:s.key});\n"
                 + "const pb=row.querySelector('[data-a=pref]');if(pb)pb.onclick=()=>siteAct({action:'prefer',key:s.key});\n"
+                + "row.querySelector('[data-a=up]').onclick=()=>siteAct({action:'move',key:s.key,direction:'up'});\n"
+                + "row.querySelector('[data-a=down]').onclick=()=>siteAct({action:'move',key:s.key,direction:'down'});\n"
                 + "row.querySelector('[data-a=top]').onclick=()=>siteAct({action:'move',key:s.key,direction:'top'});\n"
                 + "row.querySelector('[data-a=edit]').onclick=()=>openEditSite(s);\n"
                 + "row.querySelector('[data-a=del]').onclick=()=>{if(confirm('删除线路「'+s.name+'」？可在「恢复已删」找回。'))siteAct({action:'delete',keys:[s.key]});};\n"
@@ -601,7 +664,7 @@ final class TvRemoteConfigServer implements Closeable {
                 + "$('btnResetSettings').onclick=async()=>{if(!confirm('确认恢复播放与外观默认设置？（片源、历史与网盘登录不受影响）'))return;try{const r=await api('clean',{action:'resetSettings'});toast(r.message||'已恢复默认设置');await loadState();}catch(e){toast(e.message,true);}};\n"
                 // --- ALL SETTINGS ---
                 + "const SECTIONS=[\n"
-                + "{t:'🎬 片源、搜索与直播',f:[\n"
+                + "{t:'片源、搜索与直播',f:[\n"
                 + "  {k:'subscription_auto_update',l:'导入的订阅源每天自动更新',type:'bool'},\n"
                 + "  {k:'search_threads',l:'同时搜索的来源数',type:'sel',o:[[2,'2 个 · 轻量'],[4,'4 个 · 均衡'],[6,'6 个 · 快速']]},\n"
                 + "  {k:'search_timeout',l:'单个来源等待时间',type:'sel',o:[[10,'10 秒'],[20,'20 秒'],[30,'30 秒']]},\n"
@@ -613,12 +676,12 @@ final class TvRemoteConfigServer implements Closeable {
                 + "  {k:'live_high_quality',l:'直播优先最高画质与 IPv6',type:'bool'},\n"
                 + "  {k:'live_merge_sources',l:'跨源同名频道智能聚合',type:'bool'}\n"
                 + "]},\n"
-                + "{t:'🖼 TMDB 高清剧照与官方艺术字',tmdb:true,f:[\n"
+                + "{t:'TMDB 高清剧照与官方艺术字',tmdb:true,f:[\n"
                 + "  {k:'tmdb_api_key',l:'TMDB API Key / v4 Bearer Token',type:'text',ph:'留空则使用免 Key 豆瓣/B站/必应管线'},\n"
                 + "  {k:'tmdb_api_proxy',l:'TMDB API 反代域名（可选）',type:'text',ph:'留空直连官方接口（内置 DoH）'},\n"
                 + "  {k:'tmdb_image_proxy',l:'TMDB 图片反代域名（可选）',type:'text',ph:'留空直连官方图床（内置 DoH）'}\n"
                 + "]},\n"
-                + "{t:'▶ 播放与解码设置',f:[\n"
+                + "{t:'播放与解码设置',f:[\n"
                 + "  {k:'player_prewarm',l:'内核预热',type:'bool'},\n"
                 + "  {k:'auto_play_detail',l:'进详情页自动播放',type:'bool'},\n"
                 + "  {k:'auto_next',l:'自动播放下一集',type:'bool'},\n"
@@ -642,7 +705,7 @@ final class TvRemoteConfigServer implements Closeable {
                 + "  {k:'software_audio',l:'优先使用兼容音频解码',type:'bool'},\n"
                 + "  {k:'prefer_aac',l:'优先选择 AAC 音轨',type:'bool'}\n"
                 + "]},\n"
-                + "{t:'💬 字幕与弹幕设置',f:[\n"
+                + "{t:'字幕与弹幕设置',f:[\n"
                 + "  {k:'danmaku_default',l:'自动加载片源自带弹幕',type:'bool'},\n"
                 + "  {k:'danmu_enabled',l:'启用自定义弹幕服务匹配',type:'bool'},\n"
                 + "  {k:'danmu_server_urls',l:'自定义弹幕服务地址（可留空）',type:'text',ph:'多个地址可用逗号或换行分隔'},\n"
@@ -658,7 +721,7 @@ final class TvRemoteConfigServer implements Closeable {
                 + "  {k:'subtitle_style',l:'字幕样式预设',type:'sel',o:[[0,'默认白字黑边'],[1,'半透明底框'],[2,'高对比黑底'],[3,'影院暖黄'],[4,'柔光浅灰'],[5,'极简无框'],[6,'大字清晰'],[7,'夜间低亮']]},\n"
                 + "  {k:'audio_track_preference',l:'默认音轨偏好',type:'sel',o:[[0,'智能默认（避开解说音轨）'],[1,'优先中文 / 国语'],[2,'优先原声 / 片源默认']]}\n"
                 + "]},\n"
-                + "{t:'🎨 外观、背景与遥控设置',f:[\n"
+                + "{t:'外观、背景与遥控设置',f:[\n"
                 + "  {k:'tv_bg_mode',l:'首页背景模式',type:'sel',o:[[0,'影院动态柔光（推荐）'],[1,'深邃纯黑影院'],[2,'双色自定义柔光'],[3,'自定义壁纸']]},\n"
                 + "  {k:'tv_glow_preset',l:'柔光主题预设',type:'sel',o:[[0,'深海极光'],[1,'琥珀暖金'],[2,'松霜墨绿'],[3,'暮霞紫韵'],[4,'星辰银灰'],[5,'自定义配色']]},\n"
                 + "  {k:'tv_ambient_percent',l:'环境光氛围强度 % (0~100)',type:'num',min:0,max:100},\n"
@@ -674,7 +737,7 @@ final class TvRemoteConfigServer implements Closeable {
                 + "  {k:'player_slim_progress',l:'播放中底部细进度条',type:'bool'},\n"
                 + "  {k:'player_start_spec_hud',l:'起播画质规格提示',type:'bool'}\n"
                 + "]},\n"
-                + "{t:'🧹 内置缓存管理、云同步与软件更新',f:[\n"
+                + "{t:'内置缓存管理、云同步与软件更新',f:[\n"
                 + "  {k:'cache_auto_mode',l:'自动清理缓存策略',type:'sel',o:[[0,'关闭自动清理'],[1,'超限时自动清理（推荐）'],[2,'每次启动自动清理'],[3,'每 3 天自动清理'],[4,'每 7 天自动清理']]},\n"
                 + "  {k:'cache_limit_mb',l:'缓存空间上限',type:'sel',o:[[64,'64 MB'],[128,'128 MB'],[256,'256 MB（默认）'],[512,'512 MB'],[1024,'1024 MB'],[0,'不限容量']]},\n"
                 + "  {k:'webdav_url',l:'WebDAV 服务地址',type:'text',ph:'留空表示未启用 WebDAV 同步'},\n"

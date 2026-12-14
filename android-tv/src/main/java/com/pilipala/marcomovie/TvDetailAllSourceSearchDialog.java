@@ -301,7 +301,7 @@ final class TvDetailAllSourceSearchDialog {
             header.setClipChildren(false);
             header.setClipToPadding(false);
 
-            TextView titleTv = a.text("🔍 全源搜索 · " + query, 17f, TEXT_PRIMARY);
+            TextView titleTv = a.text("全源搜索 · " + query, 17f, TEXT_PRIMARY);
             titleTv.setTag("popup-search-title");
             titleTv.setTypeface(null, Typeface.BOLD);
             titleTv.setSingleLine(true);
@@ -322,7 +322,7 @@ final class TvDetailAllSourceSearchDialog {
             metaLp.rightMargin = a.dp(10);
             header.addView(headerMeta, metaLp);
 
-            groupBtn = makeHeaderPill("全部分组 ▾", "popup-search-group", this::chooseGroup);
+            groupBtn = makeHeaderPill("全部聚合 ▾", "popup-search-group", this::chooseGroup);
             LinearLayout.LayoutParams gpLp = new LinearLayout.LayoutParams(-2, a.dp(32));
             gpLp.rightMargin = a.dp(6);
             header.addView(groupBtn, gpLp);
@@ -548,7 +548,7 @@ final class TvDetailAllSourceSearchDialog {
                 return;
             }
             groupBtn.setVisibility(View.VISIBLE);
-            groupBtn.setText(activeSearchGroup.isEmpty() ? "全部分组 ▾" : (activeSearchGroup + " ▾"));
+            groupBtn.setText(activeSearchGroup.isEmpty() ? "全部聚合 ▾" : (activeSearchGroup + " ▾"));
             groupBtn.setSelected(!activeSearchGroup.isEmpty());
             stylePill(groupBtn, groupBtn.hasFocus(), groupBtn.isSelected());
         }
@@ -559,7 +559,7 @@ final class TvDetailAllSourceSearchDialog {
             String[] labels = new String[groups.size() + 1];
             labels[0] =
                     (activeSearchGroup.isEmpty() ? "● " : "")
-                            + "全部分组（"
+                            + "全部聚合（"
                             + allAvailableSites.size()
                             + "）";
             for (int i = 0; i < groups.size(); i++) {

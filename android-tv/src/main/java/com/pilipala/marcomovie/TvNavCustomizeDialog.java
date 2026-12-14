@@ -136,7 +136,7 @@ final class TvNavCustomizeDialog {
         qrImg.setPadding(a.dp(6), a.dp(6), a.dp(6), a.dp(6));
         qrCol.addView(qrImg, new LinearLayout.LayoutParams(qrPx, qrPx));
 
-        TextView qrUrlTv = a.text("", 10f, 0xff93c5fd);
+        TextView qrUrlTv = a.text("", 10f, 0xffd1d5db);
         qrUrlTv.setGravity(Gravity.CENTER);
         qrUrlTv.setSingleLine(true);
         qrUrlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
@@ -587,7 +587,7 @@ final class TvNavCustomizeDialog {
         } else if (grabbed) {
             bg.setColor(0x40FFFFFF);
             bg.setStroke(Math.max(1, a.dp(1.2f)), 0xAAFFFFFF);
-            btn.setTextColor(0xffa7f3d0);
+            btn.setTextColor(0xffffffff);
         } else {
             bg.setColor(0x4a1b222e);
             btn.setTextColor(TvV17Theme.TEXT);

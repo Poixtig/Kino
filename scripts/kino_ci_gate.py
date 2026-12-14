@@ -53,6 +53,8 @@ def check_monochrome_palette() -> None:
         "android-tv/src/main/java/com/pilipala/marcomovie/TvEpisodeFocusCard.java",
         "android-tv/src/main/java/com/pilipala/marcomovie/TvDetailAllSourceSearchDialog.java",
         "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackToolbarController.kt",
+        "android-tv/src/main/java/com/pilipala/marcomovie/TvNavCustomizeDialog.java",
+        "android-tv/src/main/java/com/pilipala/marcomovie/TvCacheManager.java",
     ]
     hex_re = re.compile(r"0[xX]([0-9a-fA-F]{8})")
 

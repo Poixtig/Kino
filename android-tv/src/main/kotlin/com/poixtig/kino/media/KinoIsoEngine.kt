@@ -28,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.math.max
@@ -530,7 +531,9 @@ object KinoIsoEngine {
                     if (left <= 0L || session.aborted.get()) break
                     if (rawCursor >= seg.virtualEnd) continue
                     val inSegOffset = max(0L, rawCursor - seg.virtualStart)
-                    val segBytesToRead = seg.length - inSegOffset
+                    val neededPkts = (inPktOff.toLong() + left + TS_PACKET_SIZE - 1L) / TS_PACKET_SIZE.toLong()
+                    val maxRawNeeded = max(0L, neededPkts * M2TS_PACKET_SIZE.toLong() - carryLen.toLong())
+                    val segBytesToRead = min(seg.length - inSegOffset, maxRawNeeded)
                     if (segBytesToRead <= 0L) continue
                     val segStream = session.reader.openStream(seg.isoOffset + inSegOffset, segBytesToRead)
                     session.activeStreams.add(segStream)
@@ -1643,8 +1646,8 @@ object KinoIsoEngine {
 
     private val sharedIsoHttpClient: OkHttpClient by lazy {
         val disp = okhttp3.Dispatcher().apply {
-            maxRequests = 24
-            maxRequestsPerHost = 12
+            maxRequests = 32
+            maxRequestsPerHost = 16
         }
         OkHttpClient.Builder()
             .dispatcher(disp)
@@ -1698,9 +1701,11 @@ object KinoIsoEngine {
             private val maxLanes = 4
             private val endExclusive = startOffset + totalLength
             private val laneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            private val myCalls = Collections.newSetFromMap(ConcurrentHashMap<okhttp3.Call, Boolean>())
             private val pending = java.util.ArrayDeque<Pair<Long, kotlinx.coroutines.Deferred<ByteArray?>>>()
             private val bufferPool = java.util.concurrent.ArrayBlockingQueue<ByteArray>(maxLanes + 2)
             private var nextRequest = startOffset
+            private var sliceIndex = 0
             private var curOffset = startOffset
             private var curBuf: ByteArray? = null
             private var curLen = 0
@@ -1708,6 +1713,20 @@ object KinoIsoEngine {
             private var fallback: InputStream? = null
             @Volatile private var closed = false
             private val oneByte = ByteArray(1)
+
+            private fun nextSliceSize(): Int = when (sliceIndex) {
+                0, 1 -> 256 * 1024
+                2, 3 -> 512 * 1024
+                else -> sliceSize
+            }
+
+            private fun cancelMyCalls() {
+                for (call in myCalls) {
+                    runCatching { call.cancel() }
+                    activeCalls.remove(call)
+                }
+                myCalls.clear()
+            }
 
             private fun borrowBuffer(): ByteArray = bufferPool.poll() ?: ByteArray(sliceSize)
 
@@ -1717,7 +1736,7 @@ object KinoIsoEngine {
                 }
             }
 
-            private fun fetchSlice(from: Long, count: Int): ByteArray? {
+            private suspend fun fetchSlice(from: Long, count: Int): ByteArray? {
                 val rb = Request.Builder().url(url)
                 var hasUa = false
                 for ((k, v) in reqHeaders) {
@@ -1734,7 +1753,14 @@ object KinoIsoEngine {
                 for (attempt in 0..1) {
                     if (closed || aborted) return null
                     val call = sharedIsoStreamClient.newCall(req)
+                    myCalls.add(call)
                     activeCalls.add(call)
+                    if (closed || aborted) {
+                        myCalls.remove(call)
+                        activeCalls.remove(call)
+                        runCatching { call.cancel() }
+                        return null
+                    }
                     try {
                         call.execute().use { resp ->
                             val code = resp.code
@@ -1761,13 +1787,11 @@ object KinoIsoEngine {
                     } catch (_: Throwable) {
                         if (closed || aborted) return null
                     } finally {
+                        myCalls.remove(call)
                         activeCalls.remove(call)
                     }
                     if (attempt == 0 && !closed && !aborted) {
-                        try { Thread.sleep(120L) } catch (_: InterruptedException) {
-                            Thread.currentThread().interrupt()
-                            return null
-                        }
+                        delay(120L)
                     }
                 }
                 return null
@@ -1776,7 +1800,9 @@ object KinoIsoEngine {
             private fun fillLanes() {
                 while (!closed && !aborted && pending.size < maxLanes && nextRequest < endExclusive) {
                     val startPos = nextRequest
-                    val count = min(sliceSize.toLong(), endExclusive - startPos).toInt()
+                    val targetSlice = nextSliceSize()
+                    val count = min(targetSlice.toLong(), endExclusive - startPos).toInt()
+                    sliceIndex++
                     nextRequest += count
                     val job = laneScope.async { fetchSlice(startPos, count) }
                     pending.addLast(Pair(startPos, job))
@@ -1785,6 +1811,7 @@ object KinoIsoEngine {
 
             private fun switchToFallback(): InputStream {
                 fallback?.let { return it }
+                cancelMyCalls()
                 laneScope.cancel()
                 pending.clear()
                 bufferPool.clear()
@@ -1846,6 +1873,7 @@ object KinoIsoEngine {
             override fun close() {
                 if (closed) return
                 closed = true
+                cancelMyCalls()
                 runCatching { laneScope.cancel() }
                 pending.clear()
                 curBuf = null

@@ -1093,7 +1093,9 @@ final class PlaybackController {
                                                     + " iso="
                                                     + isIsoMedia
                                                     + " live="
-                                                    + ep.media.optBoolean("live"));
+                                                    + ep.media.optBoolean("live")
+                                                    + " abi="
+                                                    + (is64BitProc ? "64" : "32"));
                                     boolean preferIjk =
                                             engPref == 2
                                                     || (engPref == 0

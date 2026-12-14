@@ -71,7 +71,7 @@ final class PlaybackOutputState {
     boolean foreground;
     boolean userWantsPlay;
     boolean playing;
-    boolean buffering;
+    volatile boolean buffering;
     boolean completed;
 
     long preparedAtMs;
@@ -90,6 +90,10 @@ final class PlaybackOutputState {
 
     void setIsoSource(boolean iso) {
         this.isoSource = iso;
+    }
+
+    boolean isBuffering() {
+        return buffering;
     }
 
     private boolean isActivelyWaitingForFrame() {

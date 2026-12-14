@@ -247,6 +247,10 @@ public class MoviePlayer {
     private OnHdrChangedListener hdrChangedListener;
     private OnBufferingListener bufferingListener;
     private volatile boolean bufferingActive;
+
+    boolean isBuffering() {
+        return bufferingActive;
+    }
     private final java.util.concurrent.atomic.AtomicLong transferredBytesTotal =
             new java.util.concurrent.atomic.AtomicLong(0L);
     private volatile boolean transferCounterInstalled;

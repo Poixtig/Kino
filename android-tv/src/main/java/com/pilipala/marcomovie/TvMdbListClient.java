@@ -201,7 +201,7 @@ final class TvMdbListClient {
         if (candCountry == null || candCountry.trim().isEmpty()) return true;
         String candCode = normalizeRegionCode(candCountry);
         if (candCode.isEmpty()) return true;
-        String[] parts = anchorCountries.split("[/、,，\s]+");
+        String[] parts = anchorCountries.split("[/、,，\\s]+");
         boolean anyKnown = false;
         for (String part : parts) {
             String code = normalizeRegionCode(part);

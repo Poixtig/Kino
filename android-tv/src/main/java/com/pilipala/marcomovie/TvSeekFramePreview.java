@@ -30,6 +30,7 @@ import java.util.Map;
 final class TvSeekFramePreview {
     // Serial preview frame reads are dispatched via KinoArtworkRuntime.launchSeekPreview.
     private final Context app;
+    private final java.lang.ref.WeakReference<MainActivity> hostRef;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final FrameLayout layer;
     private final TvSeekPreviewAnchor anchor;
@@ -139,6 +140,7 @@ final class TvSeekFramePreview {
             Map<String, String> playbackHeaders,
             TvSeekPreviewAnchor anchor) {
         this.app = host.getApplicationContext();
+        this.hostRef = new java.lang.ref.WeakReference<>(host);
         this.layer = host.playbackLayer;
         this.anchor = anchor;
         this.address = address;
@@ -201,6 +203,15 @@ final class TvSeekFramePreview {
         if (!commit.active()) return;
         anchor.end();
         cancel();
+    }
+
+    private boolean isPlayerBuffering() {
+        MainActivity host = hostRef.get();
+        if (host == null) return false;
+        if (host.playbackOutputState != null && host.playbackOutputState.isBuffering()) {
+            return true;
+        }
+        return host.player != null && host.player.isBuffering();
     }
 
     private int keyAt(int time) {
@@ -320,6 +331,12 @@ final class TvSeekFramePreview {
         final TvPreviewRangeFile.Budget currentBudget = budget;
         boolean index =
                 (storyboard != null && !storyboard.ready()) || (hls != null && !hls.ready());
+        if (network && storyboard == null && !index && isPlayerBuffering()) {
+            // Yield upstream bandwidth while primary playback is actively buffering.
+            ui.removeCallbacks(dispatch);
+            ui.postDelayed(dispatch, 350L);
+            return;
+        }
         if (!commit.reserve(index, now)) return;
         readingKey = key;
         readingGesture = gesture;

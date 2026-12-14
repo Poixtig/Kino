@@ -890,10 +890,10 @@ public final class MpvPlayer extends MoviePlayer {
                 mpv.setOptionString("cache", "yes");
                 mpv.setOptionString("cache-pause", "yes");
                 mpv.setOptionString("cache-pause-wait", "1");
-                mpv.setOptionString("demuxer-max-bytes", is64Bit ? "64MiB" : "16MiB");
+                mpv.setOptionString("demuxer-max-bytes", is64Bit ? "128MiB" : "32MiB");
                 mpv.setOptionString("demuxer-max-back-bytes", is64Bit ? "16MiB" : "4MiB");
                 mpv.setOptionString("demuxer-donate-buffer", "yes");
-                mpv.setOptionString("demuxer-readahead-secs", is64Bit ? "12" : "4");
+                mpv.setOptionString("demuxer-readahead-secs", is64Bit ? "20" : "8");
                 mpv.setOptionString(
                         "demuxer-lavf-o",
                         is64Bit

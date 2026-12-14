@@ -20,6 +20,7 @@ final class TvPreviewRangeFile implements Closeable {
     private static final Pattern RANGE =
             Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)", Pattern.CASE_INSENSITIVE);
     private final URL url;
+    private final String address;
     private final Map<String, String> playbackHeaders;
     private final Budget budget;
     private final Pages pages;
@@ -115,7 +116,7 @@ final class TvPreviewRangeFile implements Closeable {
         this.playbackHeaders = playbackHeaders;
         this.url = url;
         this.budget = budget;
-        String address = url.toExternalForm();
+        this.address = url.toExternalForm();
         Pages shared = budget.sharedPages;
         pages = shared != null && address.equals(shared.address) ? shared : new Pages(address);
         length = pages.length;
@@ -164,7 +165,17 @@ final class TvPreviewRangeFile implements Closeable {
 
     long size() throws IOException {
         if (budget.cancelled) throw new IOException("Cancelled");
-        if (length < 0) fetch(0);
+        if (length < 0) {
+            MediaDiskCache diskCache = MediaDiskCache.currentInstance();
+            if (diskCache != null) {
+                long cachedLength = diskCache.cachedContentLength(address);
+                if (cachedLength > 0) {
+                    length = cachedLength;
+                    return length;
+                }
+            }
+            fetch(0);
+        }
         return length;
     }
 
@@ -181,6 +192,17 @@ final class TvPreviewRangeFile implements Closeable {
                 first = base;
                 bytes = page;
             } else {
+                MediaDiskCache diskCache = MediaDiskCache.currentInstance();
+                if (diskCache != null) {
+                    int cached = diskCache.readCachedRange(address, position, dest, offset, count);
+                    if (cached > 0) {
+                        if (length < 0) {
+                            long cachedLength = diskCache.cachedContentLength(address);
+                            if (cachedLength > 0) length = cachedLength;
+                        }
+                        return cached;
+                    }
+                }
                 fetch(page == null ? base : position);
                 if (position >= length) return -1;
                 // Some servers honor Range with fewer bytes than requested.

@@ -29,7 +29,7 @@ from build_quickjs_deadline import build as build_quickjs_deadline
 MODULE = ROOT / 'android-tv'
 SRC = MODULE / 'src/main'
 BUILD = MODULE / 'build'
-ABIS = ('armeabi-v7a',)
+ABIS = ('armeabi-v7a', 'arm64-v8a')
 
 
 def build_tv_python_runtime():
@@ -118,7 +118,7 @@ def main():
                 if pkg:
                     packages.append(pkg)
                 for name in z.namelist():
-                    if name.startswith('jni/armeabi-v7a/') and name.endswith('.so'):
+                    if any(name.startswith(f'jni/{abi}/') for abi in ABIS) and name.endswith('.so'):
                         native_files['lib/' + name[4:]] = z.read(name)
                     if name.startswith('res/') and not name.endswith('/'):
                         target = (unpack / name).resolve()
@@ -150,7 +150,7 @@ def main():
                     for name in item['native_members']:
                         if not (name.startswith('lib/armeabi-v7a/') or name.startswith('lib/arm64-v8a/')) or not name.endswith('.so'):
                             raise RuntimeError('Unexpected native dependency member')
-                        if name.startswith('lib/armeabi-v7a/'):
+                        if any(name.startswith(f'lib/{abi}/') for abi in ABIS):
                             native_files[name] = z.read(name)
 
     deadline_files = build_quickjs_deadline(module_dir=MODULE, abis=ABIS)
@@ -184,7 +184,7 @@ def main():
                 continue
             raw_bytes = native_files[rel_name]
             before_bytes += len(raw_bytes)
-            tmp_so = strip_dir / Path(rel_name).name
+            tmp_so = strip_dir / rel_name.replace('/', '_')
             tmp_so.write_bytes(raw_bytes)
             res = subprocess.run([str(strip_bin), '--strip-unneeded', str(tmp_so)], capture_output=True)
             if res.returncode == 0:

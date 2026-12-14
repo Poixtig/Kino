@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-kino-tv:
-    name: Build Kino TV (armeabi-v7a)
+    name: Build Kino TV (arm64-v8a + armeabi-v7a)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

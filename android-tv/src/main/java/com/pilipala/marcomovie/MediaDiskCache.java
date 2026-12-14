@@ -40,6 +40,8 @@ import org.json.JSONObject;
 public final class MediaDiskCache {
     public static final int BLOCK_SIZE = 256 * 1024;
     private static final int STREAM_CHUNK_SIZE = 64 * 1024;
+    private static final int PARALLEL_SLICE_BYTES = 2 * 1024 * 1024;
+    private static final long PARALLEL_MIN_FILE_BYTES = 32L * 1024L * 1024L;
     private static final int MAX_PENDING_BLOCKS = 24;
     private static final int MAX_SESSIONS = 64;
     private static volatile MediaDiskCache shared;
@@ -127,6 +129,34 @@ public final class MediaDiskCache {
 
     static MediaDiskCache currentInstance() {
         return shared;
+    }
+
+    long cachedContentLength(String url) {
+        if (url == null || rootDir == null) return -1L;
+        File entryDir = new File(rootDir, sha256(url));
+        if (!entryDir.isDirectory()) return -1L;
+        Meta meta = loadMeta(entryDir);
+        return meta != null && meta.contentLength > 0 ? meta.contentLength : -1L;
+    }
+
+    int readCachedRange(String url, long position, byte[] dest, int offset, int count) {
+        if (url == null || rootDir == null || position < 0 || count <= 0) return -1;
+        File entryDir = new File(rootDir, sha256(url));
+        if (!entryDir.isDirectory()) return -1;
+        Meta meta = loadMeta(entryDir);
+        if (meta == null || meta.contentLength <= 0 || position >= meta.contentLength) return -1;
+        long blockIndex = position / (long) BLOCK_SIZE;
+        try {
+            byte[] block = readCachedBlock(entryDir, blockIndex, meta.contentLength);
+            if (block == null) return -1;
+            int blockOffset = (int) (position - blockIndex * (long) BLOCK_SIZE);
+            if (blockOffset < 0 || blockOffset >= block.length) return -1;
+            int n = Math.min(count, block.length - blockOffset);
+            System.arraycopy(block, blockOffset, dest, offset, n);
+            return n;
+        } catch (IOException ignored) {
+            return -1;
+        }
     }
 
     public void setMaxBytes(long bytes) {
@@ -423,11 +453,20 @@ public final class MediaDiskCache {
             OutputStream out)
             throws IOException {
         long missStart = meta.cappedRanges ? startPos : firstMissBlock * (long) BLOCK_SIZE;
-        long alignEnd =
+        long fullAlignEnd =
                 Math.min(meta.contentLength - 1L, (lastMissBlock + 1L) * (long) BLOCK_SIZE - 1L);
-        if (missStart > alignEnd) return startPos;
-        long windowEnd = Math.min(alignEnd, endPos);
-        int quarkSlice = 0;
+        if (missStart > fullAlignEnd) return startPos;
+        long windowEnd = Math.min(fullAlignEnd, endPos);
+        boolean tryParallel =
+                !meta.cappedRanges
+                        && meta.rangeSupported
+                        && meta.contentLength >= PARALLEL_MIN_FILE_BYTES
+                        && (windowEnd - missStart + 1L) >= 2L * (long) PARALLEL_SLICE_BYTES;
+        long alignEnd =
+                tryParallel
+                        ? Math.min(fullAlignEnd, missStart + (long) PARALLEL_SLICE_BYTES - 1L)
+                        : fullAlignEnd;
+        int parallelSlice = 0;
         String rangeSpec =
                 alignEnd == meta.contentLength - 1L
                         ? ("bytes=" + missStart + "-")
@@ -438,7 +477,7 @@ public final class MediaDiskCache {
             if (code == 416) {
                 up.close();
                 return streamMissWithoutRange(
-                        session, entryDir, meta, startPos, endPos, missStart, alignEnd, out);
+                        session, entryDir, meta, startPos, endPos, missStart, fullAlignEnd, out);
             }
             if (code != 206 && code != 200) {
                 throw new IOException("Upstream block HTTP " + code);
@@ -472,11 +511,12 @@ public final class MediaDiskCache {
                                 out);
                     }
                     alignEnd = cr[1];
+                }
+                if (cr != null && cr[2] == meta.contentLength) {
                     long size = cr[1] - cr[0] + 1;
-                    if (session.quark
-                            && cr[2] == meta.contentLength
+                    if ((tryParallel || meta.cappedRanges || session.quark)
                             && QuarkRangeReadAhead.suitableSlice(cr[2], size)) {
-                        quarkSlice = (int) size;
+                        parallelSlice = (int) size;
                     }
                 }
             } else {
@@ -496,14 +536,14 @@ public final class MediaDiskCache {
                             lastMissBlock,
                             alignEnd,
                             out);
-            if (quarkSlice == 0 || pos != alignEnd + 1 || pos > windowEnd) return pos;
+            if (parallelSlice == 0 || pos != alignEnd + 1 || pos > windowEnd) return pos;
             String etag = up.response.header("ETag");
             up.close();
             try (QuarkRangeReadAhead ahead =
                     new QuarkRangeReadAhead(
                             pos,
                             windowEnd + 1,
-                            quarkSlice,
+                            parallelSlice,
                             (offset, count) ->
                                     readQuarkRange(
                                             session, meta.contentLength, etag, offset, count))) {

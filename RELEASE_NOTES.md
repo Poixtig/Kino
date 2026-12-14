@@ -1,6 +1,4 @@
-## v0.0.91
+## v0.0.92
 
-- **修复 ExoPlayer 未读取 `largeHeap` 导致大内存电视被锁死在低档缓冲**：`MoviePlayer` 此前读取 `getMemoryClass()`（多数电视仅返回 128–192 MB）而非 `getLargeMemoryClass()`（4 GB 电视为 512 MB），导致 47 GB 蓝光原盘被误判为低内存设备并锁死在 16–32 MiB 极小缓冲（仅约 1.5–3 秒）。现已按 `largeHeap` 真实可用堆动态释放至 96–128 MiB 前向缓冲。
-- **修复 ISO 并发拉流关闭时不取消底层 Socket 导致僵尸请求堵死带宽**：为 `KinoIsoEngine.ParallelIsoPrefetchInputStream` 增加独立的 `myCalls` 句柄追踪，在探针关闭、拖动进度条或 56 分段无缝分支切换时立即 `cancel()` 旧连接的 4 路 HTTP 206 请求，彻底消除旧请求占满 `maxRequestsPerHost` 引发的“播一下卡一下”。
-- **ISO 双粒度自适应分片与精确探针截断**：将 `ParallelIsoPrefetchInputStream` 首片由固定 `2 MiB` 改为 `256 KiB × 2 → 512 KiB × 2 → 2 MiB` 渐进放大（首帧与拖动响应提速约 8 倍，同时保留 4 路 2 MiB 稳态吞吐）；并将 `streamVirtualRange` 精确按实际请求长度截断，避免小范围探针触发 8 MiB 并发预读，同时以可取消 `delay(120)` 替代阻塞 `Thread.sleep`。
-- **新增播放质量诊断日志**：在运行日志中输出 `abi=64/32`、`BufferProfile` 内存与目标缓冲档位，以及卡顿重缓冲时的 `bufMs`、已分配缓冲与实时网速，便于一眼定位瓶颈。
+- **消除蓝光 ISO 20–39 秒长卡顿与永久单线程降级**：将 `KinoIsoEngine` 并发 HTTP 206 拉流由 4 路 × 2 MiB 升级为 **6 路 × 1 MiB**（`maxRequestsPerHost=24`），收紧单分片网络超时（`connect=5s / read=8s / call=12s`）避免单路网盘限速拖垮整条流水线；当个别分片 3 次重试仍失败时仅对该分片做局部同步补拉，不再永久销毁 6 路并发降级为单线程。
+- **彻底修复 `StuckPlayerException: Player stuck buffering and not loading for 4000 ms`**：放开 `TvExoLoadControl` 在高码率原盘缓冲达到 92% 时的启动/恢复条件（不再因 PGS 字幕或次音轨早期无 PTS 导致 `bufferedDurationUs == 0` 而死锁）；同时为 `MoviePlayer` 的 ISO 原盘异常增加 `StuckPlayer` 标准 TS 解复用自动回退与 `alloc/bufMs` 诊断输出，并将高码率起播缓冲微调至 `3500ms` 提升抗抖动能力。

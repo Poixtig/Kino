@@ -990,6 +990,9 @@ public class MoviePlayer {
                                             errWhere = sb.toString();
                                         }
                                     }
+                                    long errBufMs = exo != null ? Math.max(0L, exo.getBufferedPosition() - exo.getCurrentPosition()) : -1L;
+                                    int errAllocMb = loadControl != null ? loadControl.allocatedBytes() / (1024 * 1024) : -1;
+                                    int errTargetMb = loadControl != null ? loadControl.targetBufferBytes() / (1024 * 1024) : -1;
                                     AppLog.w(
                                             "MoviePlayer",
                                             "onPlayerError code="
@@ -998,6 +1001,15 @@ public class MoviePlayer {
                                                     + (error != null ? error.getErrorCodeName() : "null")
                                                     + ") iso="
                                                     + (activeIsoMountedUrl != null)
+                                                    + " ready="
+                                                    + readySent
+                                                    + " bufMs="
+                                                    + errBufMs
+                                                    + " alloc="
+                                                    + errAllocMb
+                                                    + "/"
+                                                    + errTargetMb
+                                                    + "MiB"
                                                     + (errCause != null
                                                             ? " cause="
                                                                     + errCause.getClass().getSimpleName()
@@ -1006,15 +1018,27 @@ public class MoviePlayer {
                                                                     + errWhere
                                                             : ""),
                                             null);
+                                    boolean isIsoStuck =
+                                            error != null
+                                                    && (error.errorCode
+                                                                    == PlaybackException
+                                                                            .ERROR_CODE_FAILED_RUNTIME_CHECK
+                                                            || (errCause != null
+                                                                    && errCause.getClass()
+                                                                            .getSimpleName()
+                                                                            .contains(
+                                                                                    "StuckPlayer")));
                                     if (activeIsoMountedUrl != null
                                             && !isoSafeTsFallbackAttempted
                                             && error != null
-                                            && error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED
-                                            && errCause instanceof NullPointerException) {
+                                            && ((error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED
+                                                            && errCause instanceof NullPointerException)
+                                                    || isIsoStuck)) {
                                         isoSafeTsFallbackAttempted = true;
                                         AppLog.w(
                                                 "MoviePlayer",
-                                                "ISO NPE detected; retrying with standard Media3 TS extractor",
+                                                (isIsoStuck ? "ISO StuckPlayer" : "ISO NPE")
+                                                        + " detected; retrying with standard Media3 TS extractor",
                                                 null);
                                         final Uri retryUri = Uri.parse(activeIsoMountedUrl);
                                         final String retryMime =
@@ -3069,7 +3093,7 @@ public class MoviePlayer {
         }
         int minBuf = Math.max(15000, Math.min(userBufferMs, 30000));
         int maxBuf = Math.max(60000, userBufferMs);
-        int highBitrateStartMs = ijkMode ? 1500 : 2500;
+        int highBitrateStartMs = ijkMode ? 1500 : 3500;
         int highBitrateRebufferMs = ijkMode ? 3500 : 5000;
         return new LoadControlProfile(
                 minBuf,

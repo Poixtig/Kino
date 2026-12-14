@@ -32,7 +32,9 @@ import org.json.JSONObject;
  * roots, pure-Python AES/Crypto, and HTML/XPath/BeautifulSoup spiders.
  */
 public final class NativePythonEngine implements SourceEngine {
-    private static final long DEFAULT_TIMEOUT_MS = 45000L;
+    private static final long INIT_TIMEOUT_MS = 18000L;
+    private static final long DEFAULT_TIMEOUT_MS = 28000L;
+    private static final long HUNG_COOLDOWN_MS = 8000L;
     private static final ConcurrentHashMap<String, NativePythonEngine> ACTIVE =
             new ConcurrentHashMap<>();
     private static final Object INIT_LOCK = new Object();
@@ -62,7 +64,10 @@ public final class NativePythonEngine implements SourceEngine {
     public static boolean eligible(Cms.Site s) {
         if (s == null || s.type != 3) return false;
         if ("csp_LocalPython".equals(s.api) && s.ext instanceof String) return true;
-        if (s.api != null && s.api.startsWith("py_") && s.ext instanceof String) {
+        if (s.api != null
+                && (s.api.startsWith("py_")
+                        || (s.api.startsWith("csp_") && (s.jar == null || s.jar.trim().isEmpty())))
+                && s.ext instanceof String) {
             String cleanExt = ((String) s.ext).trim().split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
             if (cleanExt.endsWith(".py")) return true;
         }
@@ -113,6 +118,7 @@ public final class NativePythonEngine implements SourceEngine {
                         return t;
                     });
     private volatile boolean closed;
+    private volatile long hungUntilMs;
 
     public NativePythonEngine(Application application, Cms.Config config, Cms.Site selected)
             throws Exception {
@@ -290,7 +296,9 @@ public final class NativePythonEngine implements SourceEngine {
     }
 
     private String callPython(String method, JSONArray args) throws Exception {
+        long timeoutMs = "init".equals(method) ? INIT_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
         return runBounded(
+                timeoutMs,
                 () -> {
                     byte[] raw =
                             nativeCall(
@@ -309,10 +317,24 @@ public final class NativePythonEngine implements SourceEngine {
     }
 
     private <T> T runBounded(Callable<T> task) throws Exception {
+        return runBounded(DEFAULT_TIMEOUT_MS, task);
+    }
+
+    private <T> T runBounded(long timeoutMs, Callable<T> task) throws Exception {
         if (closed) throw new IOException("Python 来源已关闭");
+        long now = System.currentTimeMillis();
+        if (hungUntilMs > now) {
+            throw new IOException("Python 片源上次响应超时，正在冷却中，请稍后重试或切换其他源");
+        }
         Future<T> future = executor.submit(task);
         try {
-            return future.get(DEFAULT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            T res = future.get(timeoutMs, TimeUnit.MILLISECONDS);
+            hungUntilMs = 0L;
+            return res;
+        } catch (java.util.concurrent.TimeoutException te) {
+            hungUntilMs = System.currentTimeMillis() + HUNG_COOLDOWN_MS;
+            future.cancel(true);
+            throw new IOException("Python 片源响应超时，请稍后重试或切换其他源", te);
         } catch (Exception e) {
             future.cancel(true);
             if (e.getCause() instanceof Exception) throw (Exception) e.getCause();
@@ -412,14 +434,21 @@ public final class NativePythonEngine implements SourceEngine {
         if (closed) return;
         closed = true;
         ACTIVE.remove(proxyKey);
-        executor.execute(
-                () -> {
-                    try {
-                        if (runtimeReady) nativeRelease(utf8(instanceKey));
-                    } catch (Throwable ignored) {
-                    }
-                });
-        executor.shutdown();
+        executor.shutdownNow();
+        if (runtimeReady) {
+            final String keyToRelease = instanceKey;
+            Thread releaser =
+                    new Thread(
+                            () -> {
+                                try {
+                                    nativeRelease(utf8(keyToRelease));
+                                } catch (Throwable ignored) {
+                                }
+                            },
+                            "movie-native-python-release");
+            releaser.setDaemon(true);
+            releaser.start();
+        }
     }
 
     private static byte[] utf8(String text) {

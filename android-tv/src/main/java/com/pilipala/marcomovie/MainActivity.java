@@ -1522,6 +1522,7 @@ public final class MainActivity extends Activity {
         final String selectedKey = prefs.getString(Prefs.SELECTED_SITE, "");
         for (Cms.Site s : snap.sites) {
             if (s == null || !s.searchable || !available(s)) continue;
+            if (!shouldPrewarmSiteOnStartup(s)) continue;
             if (selectedKey != null && selectedKey.equals(s.key)) continue;
             candidates.add(s);
         }

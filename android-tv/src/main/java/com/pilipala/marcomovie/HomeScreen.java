@@ -726,7 +726,9 @@ final class HomeScreen {
     // The public TV shelves are independent of the selected source's native plugin.
     static boolean deferPluginLibrary(
             boolean publicTvHome, boolean explicitSelection, Cms.Site site) {
-        return publicTvHome && !explicitSelection && CspEngine.eligible(site);
+        return publicTvHome
+                && !explicitSelection
+                && (CspEngine.eligible(site) || NativePythonEngine.eligible(site));
     }
 
     static boolean canRestoreDeferredLibrary(

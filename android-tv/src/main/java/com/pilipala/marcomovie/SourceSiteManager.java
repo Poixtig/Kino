@@ -211,6 +211,10 @@ final class SourceSiteManager {
      * (so moving, editing, or changing groups never jumps back to index 0).
      */
     static void manage(MainActivity a, String focusSiteKey) {
+        manage(a, focusSiteKey, null);
+    }
+
+    static void manage(MainActivity a, String focusSiteKey, String filterGroup) {
         Cms.Config config = a.config;
         if (config == null) {
             a.notice("暂无可管理的线路");
@@ -223,6 +227,10 @@ final class SourceSiteManager {
             a.notice("暂无可管理的线路");
             return;
         }
+        final String activeGroup =
+                (filterGroup == null || filterGroup.trim().isEmpty() || "全部".equals(filterGroup.trim()))
+                        ? null
+                        : filterGroup.trim();
 
         final AppDialog[] dialogHolder = {null};
         final ScrollView scroll = new ScrollView(a);
@@ -231,16 +239,18 @@ final class SourceSiteManager {
         listBox.setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(12));
         scroll.addView(listBox, new FrameLayout.LayoutParams(-1, -2));
 
-        if (!config.sites.isEmpty()) {
+        if (config.sites.size() >= 2) {
             addManageRow(
                     a,
                     listBox,
-                    "▸ 遥控器连续调序模式（↑ / ↓ 实时移动）",
+                    "▸ 遥控器连续调序模式（↑ / ↓ 移动，← 置顶 / → 置底）",
                     true,
                     () -> {
                         if (dialogHolder[0] != null) dialogHolder[0].dismiss();
                         showReorderModeDialog(a, config, focusSiteKey);
                     });
+        }
+        if (!config.sites.isEmpty()) {
             addManageRow(
                     a,
                     listBox,
@@ -275,6 +285,7 @@ final class SourceSiteManager {
         final View[] targetFocusRow = {null};
         for (int i = 0; i < config.sites.size(); i++) {
             final Cms.Site site = config.sites.get(i);
+            if (activeGroup != null && !activeGroup.equals(siteGroup(site))) continue;
             final String rowLabel = (i + 1) + ". [" + siteGroup(site) + "] " + site.name;
             Button row =
                     addManageRow(
@@ -295,6 +306,44 @@ final class SourceSiteManager {
         }
 
         LinearLayout manageWrap = a.vertical();
+        java.util.List<String> groups = collectGroups(config, false);
+        if (groups.size() >= 2) {
+            android.widget.HorizontalScrollView groupBarScroll = new android.widget.HorizontalScrollView(a);
+            groupBarScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout groupRow = new LinearLayout(a);
+            groupRow.setOrientation(LinearLayout.HORIZONTAL);
+            groupRow.setPadding(a.dp(12), a.dp(4), a.dp(12), a.dp(6));
+            java.util.List<String> tabs = new java.util.ArrayList<>();
+            tabs.add("全部");
+            tabs.addAll(groups);
+            for (final String g : tabs) {
+                final boolean sel =
+                        ("全部".equals(g) && activeGroup == null)
+                                || (activeGroup != null && activeGroup.equals(g));
+                Button pill = new Button(a);
+                pill.setAllCaps(false);
+                pill.setTextSize(12.5f);
+                pill.setSingleLine(true);
+                pill.setText(g);
+                pill.setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6));
+                pill.setMinimumHeight(0);
+                pill.setMinHeight(0);
+                pill.setFocusable(true);
+                pill.setFocusableInTouchMode(false);
+                styleManageRow(a, pill, false, sel, false);
+                pill.setOnFocusChangeListener((v, f) -> styleManageRow(a, pill, f, sel, false));
+                pill.setOnClickListener(
+                        v -> {
+                            if (dialogHolder[0] != null) dialogHolder[0].dismiss();
+                            manage(a, null, "全部".equals(g) ? null : g);
+                        });
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
+                plp.rightMargin = a.dp(8);
+                groupRow.addView(pill, plp);
+            }
+            groupBarScroll.addView(groupRow, new FrameLayout.LayoutParams(-2, -2));
+            manageWrap.addView(groupBarScroll, new LinearLayout.LayoutParams(-1, -2));
+        }
         int maxListH = Math.min(a.dp(420), Math.max(a.dp(240), Math.round(a.windowHeight() * 0.58f)));
         manageWrap.addView(scroll, new LinearLayout.LayoutParams(-1, maxListH));
 
@@ -357,7 +406,7 @@ final class SourceSiteManager {
         android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
         gd.setCornerRadius(a.dp(10));
         if (grabbed) {
-            gd.setColor(0xff0a84ff);
+            gd.setColor(0x52ffffff);
             gd.setStroke(Math.max(2, a.dp(2)), Color.WHITE);
             b.setTextColor(Color.WHITE);
             b.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -382,6 +431,10 @@ final class SourceSiteManager {
     static void showReorderModeDialog(
             MainActivity a, Cms.Config config, String initialSiteKey) {
         if (a == null || config == null || config.sites.isEmpty()) return;
+        if (config.sites.size() < 2) {
+            a.toast("当前仅 1 条线路，无需调序");
+            return;
+        }
         final java.util.List<Cms.Site> working = new java.util.ArrayList<>(config.sites);
         final int[] grabbed = {-1};
         final boolean[] dirty = {false};
@@ -392,7 +445,7 @@ final class SourceSiteManager {
 
         final TextView hint =
                 a.text(
-                        "按「确认键」抓取线路，再用方向键 ↑ / ↓ 连续移动位置，再按「确认键」放下。",
+                        "按「确认键」抓取线路，↑ / ↓ 连续移动，← 置顶 / → 置底，再按「确认键」放下。",
                         12.5f,
                         0xffcbd5e1);
         hint.setPadding(a.dp(6), a.dp(2), a.dp(6), a.dp(10));
@@ -419,9 +472,9 @@ final class SourceSiteManager {
                         hint.setText(
                                 "正在移动「"
                                         + working.get(grabbed[0]).name
-                                        + "」：按 ↑ / ↓ 连续调整位置 · 按「确认键」放下");
+                                        + "」：↑ / ↓ 移动 · ← 置顶 / → 置底 · 确认键放下");
                     } else {
-                        hint.setText("按「确认键」抓取线路，再用方向键 ↑ / ↓ 连续移动位置，再按「确认键」放下。");
+                        hint.setText("按「确认键」抓取线路，↑ / ↓ 连续移动，← 置顶 / → 置底，再按「确认键」放下。");
                     }
                 };
 
@@ -491,8 +544,30 @@ final class SourceSiteManager {
                             }
                             return true;
                         }
-                        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
-                                || keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
+                            if (idx > 0) {
+                                Cms.Site moved = working.remove(idx);
+                                working.add(0, moved);
+                                grabbed[0] = 0;
+                                dirty[0] = true;
+                                refreshRowTexts.run();
+                                rows[0].requestFocus();
+                                scroll.smoothScrollTo(0, 0);
+                            }
+                            return true;
+                        }
+                        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
+                            int last = working.size() - 1;
+                            if (idx < last) {
+                                Cms.Site moved = working.remove(idx);
+                                working.add(moved);
+                                grabbed[0] = last;
+                                dirty[0] = true;
+                                refreshRowTexts.run();
+                                rows[last].requestFocus();
+                                int y = Math.max(0, rows[last].getTop() - a.dp(96));
+                                scroll.smoothScrollTo(0, y);
+                            }
                             return true;
                         }
                         if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
@@ -1051,7 +1126,7 @@ final class SourceSiteManager {
                             for (int i = 0; i < checked.length; i++) {
                                 checked[i] = true;
                                 if (rowButtons[i] != null) {
-                                    rowButtons[i].setText("☑  " + labels[i]);
+                                    rowButtons[i].setText("[✓]  " + labels[i]);
                                 }
                             }
                         });
@@ -1063,7 +1138,7 @@ final class SourceSiteManager {
                             for (int i = 0; i < checked.length; i++) {
                                 checked[i] = false;
                                 if (rowButtons[i] != null) {
-                                    rowButtons[i].setText("☐  " + labels[i]);
+                                    rowButtons[i].setText("[ ]  " + labels[i]);
                                 }
                             }
                         });
@@ -1077,13 +1152,13 @@ final class SourceSiteManager {
             final int idx = i;
             final Button itemBtn =
                     a.button(
-                            (checked[idx] ? "☑  " : "☐  ") + labels[idx],
+                            (checked[idx] ? "[✓]  " : "[ ]  ") + labels[idx],
                             "batch-option:" + idx,
                             null);
             itemBtn.setOnClickListener(
                     v -> {
                         checked[idx] = !checked[idx];
-                        itemBtn.setText((checked[idx] ? "☑  " : "☐  ") + labels[idx]);
+                        itemBtn.setText((checked[idx] ? "[✓]  " : "[ ]  ") + labels[idx]);
                     });
             itemBtn.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             itemBtn.setPadding(a.dp(14), a.dp(8), a.dp(14), a.dp(8));
@@ -1188,7 +1263,11 @@ final class SourceSiteManager {
             ensureValidSelectedSite(a, config);
             a.back.clear();
             a.open(new MainActivity.Screen(a::home), false);
-            a.toast("已删除 " + toRemove.size() + " 条线路");
+            if (config.sites.isEmpty()) {
+                a.toast("已删除全部线路，可在「恢复已删」找回或导入新源");
+            } else {
+                a.toast("已删除 " + toRemove.size() + " 条线路");
+            }
             manage(a);
         } catch (org.json.JSONException e) {
             a.notice("无法保存删除操作");
@@ -1284,6 +1363,9 @@ final class SourceSiteManager {
             config.sites.addAll(sites);
             a.back.clear();
             a.open(new MainActivity.Screen(a::home), false);
+            if (target < 0 && config.sites.isEmpty()) {
+                a.toast("已删除全部线路，可在「恢复已删」找回或导入新源");
+            }
             if (reopenGroup != null) show(a, reopenGroup);
             else manage(a, target >= 0 ? site.key : null);
         } catch (org.json.JSONException e) {

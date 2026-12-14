@@ -1021,7 +1021,7 @@ final class HomeDock {
             return "当前仓 · " + a.config.warehouse.trim();
         }
         if (a.config != null && a.config.sites != null && !a.config.sites.isEmpty()) {
-            return "当前源 · " + a.config.sites.get(0).name;
+            return "默认线路 · " + a.config.sites.get(0).name;
         }
         return "待配置片源";
     }

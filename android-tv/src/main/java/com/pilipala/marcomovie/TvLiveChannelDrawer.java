@@ -528,7 +528,7 @@ final class TvLiveChannelDrawer {
 
         qrOrderActionBtn =
                 buildPanelActionButton(
-                        "📱 扫码拖动排台",
+                        "扫码拖动排台",
                         "drawer-action-qr-order",
                         () -> {
                             if (groups.isEmpty()
@@ -555,7 +555,7 @@ final class TvLiveChannelDrawer {
 
         streamActionBtn =
                 buildPanelActionButton(
-                        "📺 切换线路",
+                        "切换线路",
                         "drawer-action-stream",
                         () -> {
                             if (dialog != null && dialog.isShowing()) dialog.dismiss();
@@ -1532,7 +1532,7 @@ final class TvLiveChannelDrawer {
                     pendingFocusChannelKey = orderKey;
                     rebuildAndRender();
                 });
-        items.add("📱 手机扫码拖动排台");
+        items.add("手机扫码拖动排台");
         actions.add(
                 () ->
                         showOrderQrDialog(

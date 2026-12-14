@@ -37,21 +37,32 @@ final class TvRemoteConfigDialog {
 
     static TvRemoteConfigServer.AdminDelegate createAdminDelegate(final MainActivity a) {
         final AtomicBoolean needsRecreate = new AtomicBoolean(false);
+        final AtomicBoolean refreshQueued = new AtomicBoolean(false);
         return new TvAdminDelegate(
                 a,
                 needsRecreate,
                 msg -> {
-                    if (a == null || a.ui == null || a.isFinishing()) return;
-                    a.ui.post(
-                            () -> {
-                                if (a.isFinishing()) return;
-                                if (needsRecreate.getAndSet(false)) {
-                                    a.recreate();
-                                } else if (msg != null
-                                        && (msg.contains("导航栏") || msg.contains("设置"))) {
-                                    a.refresh();
-                                }
-                            });
+                    if (a == null || a.ui == null || a.isFinishing() || a.isDestroyed()) return;
+                    if (needsRecreate.get()) {
+                        a.ui.post(
+                                () -> {
+                                    if (a.isFinishing() || a.isDestroyed()) return;
+                                    if (needsRecreate.getAndSet(false)) a.recreate();
+                                });
+                        return;
+                    }
+                    if (msg != null
+                            && (msg.contains("导航栏") || msg.contains("设置"))
+                            && refreshQueued.compareAndSet(false, true)) {
+                        a.ui.postDelayed(
+                                () -> {
+                                    refreshQueued.set(false);
+                                    if (a.isFinishing() || a.isDestroyed()) return;
+                                    if (needsRecreate.getAndSet(false)) a.recreate();
+                                    else a.refresh();
+                                },
+                                200L);
+                    }
                 });
     }
 
@@ -167,7 +178,7 @@ final class TvRemoteConfigDialog {
                 a.text(
                         "• 顶部导航栏：自由显示/隐藏板块、排序、改名与切换布局\n"
                                 + "• 多仓管理：批量粘贴导入仓库、启停/刷新/切换子仓库\n"
-                                + "• 源管理：搜索筛选、切换当前源、置顶/改分组/编辑/删改恢复\n"
+                                + "• 源管理：搜索筛选、切换默认线路、置顶/改分组/编辑/删改恢复\n"
                                 + "• 一键核验与清理：并发检测全源耗时、清理失效源与电视缓存\n"
                                 + "• 全部电视设置：TMDB Key、播放解码、弹幕字幕、外观与云同步",
                         12.5f,
@@ -272,6 +283,9 @@ final class TvRemoteConfigDialog {
         }
 
         private void runOnUiSync(final UiTask task) throws Exception {
+            if (a == null || a.isFinishing() || a.isDestroyed()) {
+                throw new Exception("电视已离线");
+            }
             if (a.ui == null) {
                 task.run();
                 return;
@@ -281,7 +295,7 @@ final class TvRemoteConfigDialog {
             a.ui.post(
                     () -> {
                         try {
-                            if (!a.isFinishing()) task.run();
+                            if (!a.isFinishing() && !a.isDestroyed()) task.run();
                         } catch (Throwable t) {
                             err.set(t);
                         } finally {
@@ -722,8 +736,8 @@ final class TvRemoteConfigDialog {
                 final AtomicBoolean ok = new AtomicBoolean(false);
                 runOnUiSync(() -> ok.set(SourcePicker.selectSiteProgrammatic(a, key)));
                 if (!ok.get()) throw new Exception("该线路暂不可用或不存在");
-                pushStatus.accept("已切换当前片源");
-                return okMsg("已切换当前片源 ✓");
+                pushStatus.accept("已切换默认线路");
+                return okMsg("已切换默认线路 ✓");
             }
             if ("prefer".equals(action)) {
                 final String key = body.optString("key", "").trim();

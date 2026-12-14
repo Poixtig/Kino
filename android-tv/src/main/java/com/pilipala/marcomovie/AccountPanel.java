@@ -913,7 +913,7 @@ final class AccountPanel {
         final boolean permOk = a.hasFullStoragePermission() || a.hasLegacyStorageWritePermission();
         final android.widget.Button permBtn =
                 a.button(
-                        permOk ? "✓ 存储权限已就绪" : "⚠ 未开启存储权限 · 去授权",
+                        permOk ? "✓ 存储权限已就绪" : "未开启存储权限 · 去授权",
                         "account-storage-permission",
                         () -> {
                             if (Build.VERSION.SDK_INT >= 30) {
@@ -1806,7 +1806,7 @@ final class AccountPanel {
                                                         }
                                                         android.widget.Button mergeAllBtn =
                                                                 a.button(
-                                                                        "⚡ 检测到 "
+                                                                        "检测到 "
                                                                                 + mergeable.size()
                                                                                 + " 个已添加订阅源 ·"
                                                                                 + " 点击合并显示全部线路与配置中心",

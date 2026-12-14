@@ -928,17 +928,17 @@ final class SourcePicker {
                                 SiteRow r = boundRow;
                                 if (r == null) return;
                                 int idleFill =
-                                        r.current ? 0xff16343c : (tv ? 0xff1e2734 : 0xff222a36);
-                                int focusFill = r.current ? 0xff1f4d57 : 0xff2f4156;
+                                        r.current ? 0x2cffffff : (tv ? 0x18ffffff : 0x1effffff);
+                                int focusFill = r.current ? 0x42ffffff : 0x30ffffff;
                                 int idleStroke =
-                                        r.current ? 0xff49c5b6 : (tv ? 0x00000000 : 0xff3b4657);
+                                        r.current ? 0x99ffffff : (tv ? 0x00000000 : 0x33ffffff);
                                 int focusStroke = MainActivity.WHITE;
-                                int idleTitle = r.available ? 0xfff1f5f9 : 0xff8b96a6;
+                                int idleTitle = r.available ? 0xfff5f5f7 : 0xff8e949f;
                                 int idleSub =
                                         r.current
-                                                ? 0xff7ce3c6
-                                                : (r.available ? 0xff9fb0c4 : 0xff7f8a99);
-                                int focusSub = r.current ? 0xffa7f3d0 : 0xffdbe7f4;
+                                                ? 0xffe5e7eb
+                                                : (r.available ? 0xffa1a8b3 : 0xff7a828e);
+                                int focusSub = r.current ? 0xffffffff : 0xffe5e7eb;
                                 cardBg.setColor(FocusMotion.lerpColor(idleFill, focusFill, p));
                                 cardBg.setStroke(
                                         strokePx,
@@ -1132,16 +1132,16 @@ final class SourcePicker {
             LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(-1, -2);
             srLp.topMargin = a.dp(10);
 
-            enabledBadge = a.text("", tv ? 12.5f : 11.5f, 0xffb2e7cf);
+            enabledBadge = a.text("", tv ? 12.5f : 11.5f, 0xffe5e7eb);
             enabledBadge.setTypeface(null, Typeface.BOLD);
             enabledBadge.setPadding(a.dp(8), a.dp(2), a.dp(8), a.dp(2));
-            enabledBadge.setBackground(a.bg(0x22b2e7cf, 999));
+            enabledBadge.setBackground(a.bg(0x26ffffff, 999));
             statesRow.addView(enabledBadge, new LinearLayout.LayoutParams(-2, -2));
 
-            currentBadge = a.text("当前浏览", tv ? 12.5f : 11.5f, 0xffafcaed);
+            currentBadge = a.text("当前浏览", tv ? 12.5f : 11.5f, 0xffffffff);
             currentBadge.setTypeface(null, Typeface.BOLD);
             currentBadge.setPadding(a.dp(8), a.dp(2), a.dp(8), a.dp(2));
-            currentBadge.setBackground(a.bg(0x2660a5fa, 999));
+            currentBadge.setBackground(a.bg(0x38ffffff, 999));
             LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(-2, -2);
             cbLp.leftMargin = a.dp(8);
             statesRow.addView(currentBadge, cbLp);
@@ -1155,9 +1155,9 @@ final class SourcePicker {
                             card,
                             1.018f,
                             p -> {
-                                int idleFill = boundCurrent ? 0xff19333d : 0xff202c38;
-                                int focusFill = boundCurrent ? 0xff234c58 : 0xff35495b;
-                                int idleStroke = boundCurrent ? 0xff5698a6 : 0x3854687d;
+                                int idleFill = boundCurrent ? 0x2cffffff : 0x18ffffff;
+                                int focusFill = boundCurrent ? 0x42ffffff : 0x30ffffff;
+                                int idleStroke = boundCurrent ? 0x99ffffff : 0x2effffff;
                                 cardBg.setColor(FocusMotion.lerpColor(idleFill, focusFill, p));
                                 cardBg.setStroke(
                                         strokePx,
@@ -1267,8 +1267,8 @@ final class SourcePicker {
                             ? rec.lastError
                             : recoveryHint;
             if (warningText != null && !warningText.isEmpty()) {
-                meta.append("⚠ ").append(warningText);
-                vh.metaView.setTextColor(0xfffbbf24);
+                meta.append("提示：").append(warningText);
+                vh.metaView.setTextColor(0xffd1d5db);
             } else {
                 vh.metaView.setTextColor(0xffb9c4cf);
                 if (rec.totalSiteCount > 0) {
@@ -1293,8 +1293,8 @@ final class SourcePicker {
             vh.metaView.setText(meta.toString());
 
             vh.enabledBadge.setText(rec.enabled ? "已启用" : "已停用");
-            vh.enabledBadge.setTextColor(rec.enabled ? 0xffb2e7cf : 0xffc0c6ce);
-            vh.enabledBadge.setBackground(a.bg(rec.enabled ? 0x22b2e7cf : 0x209ca3af, 999));
+            vh.enabledBadge.setTextColor(rec.enabled ? 0xffe5e7eb : 0xffa1a8b3);
+            vh.enabledBadge.setBackground(a.bg(rec.enabled ? 0x26ffffff : 0x18ffffff, 999));
             vh.currentBadge.setVisibility(vh.boundCurrent ? View.VISIBLE : View.GONE);
 
             StringBuilder desc = new StringBuilder(rec.name);
@@ -1514,7 +1514,7 @@ final class SourcePicker {
                             tabLines,
                             1.035f,
                             p -> {
-                                int baseBg = currentTab == TAB_LINES ? 0xff2b5a84 : 0x28ffffff;
+                                int baseBg = currentTab == TAB_LINES ? 0x52ffffff : 0x22ffffff;
                                 if (!(tabLines.getBackground() instanceof GradientDrawable)) {
                                     tabLines.setBackground(makeCardDrawable(a, baseBg, 0, 0, 12));
                                 }
@@ -1532,7 +1532,7 @@ final class SourcePicker {
                             tabSubs,
                             1.035f,
                             p -> {
-                                int baseBg = currentTab != TAB_LINES ? 0xff2b5a84 : 0x28ffffff;
+                                int baseBg = currentTab != TAB_LINES ? 0x52ffffff : 0x22ffffff;
                                 if (!(tabSubs.getBackground() instanceof GradientDrawable)) {
                                     tabSubs.setBackground(makeCardDrawable(a, baseBg, 0, 0, 12));
                                 }
@@ -1686,9 +1686,9 @@ final class SourcePicker {
                 final Button tb = topToolButtons.get(ti);
                 final String previewMsg = topToolPreviews.get(ti);
                 final boolean accent = (ti == 0);
-                final int baseBg = accent ? 0xff1e4e8c : 0x28ffffff;
-                final int baseStroke = accent ? 0x997dd3fc : 0x34ffffff;
-                final int focusStroke = accent ? 0xff7dd3fc : 0xffffffff;
+                final int baseBg = accent ? 0x38ffffff : 0x22ffffff;
+                final int baseStroke = accent ? 0x70ffffff : 0x34ffffff;
+                final int focusStroke = 0xffffffff;
                 final float focusScale = accent ? 1.085f : 1.06f;
                 final float focusElev = a.dp(accent ? 10 : 6);
                 tb.setId(View.generateViewId());
@@ -2117,7 +2117,7 @@ final class SourcePicker {
                                                                 ("source-group:" + activeGroup)
                                                                         .equals(pill.getTag());
                                                         int baseBg =
-                                                                active ? 0xff2b5a84 : 0x26ffffff;
+                                                                active ? 0x52ffffff : 0x22ffffff;
                                                         if (!(pill.getBackground()
                                                                 instanceof GradientDrawable)) {
                                                             pill.setBackground(
@@ -2795,7 +2795,7 @@ final class SourcePicker {
         }
 
         private void applyGroupPillVisual(Button p, boolean active, boolean focused) {
-            int bg = focused ? MainActivity.WHITE : (active ? 0xff2b5a84 : 0x26ffffff);
+            int bg = focused ? MainActivity.WHITE : (active ? 0x52ffffff : 0x22ffffff);
             if (p.getBackground() instanceof GradientDrawable) {
                 ((GradientDrawable) p.getBackground()).setColor(bg);
             } else {
@@ -2805,7 +2805,7 @@ final class SourcePicker {
         }
 
         private void applyTabPillVisual(Button b, boolean active, boolean focused) {
-            int bg = focused ? MainActivity.WHITE : (active ? 0xff2b5a84 : 0x28ffffff);
+            int bg = focused ? MainActivity.WHITE : (active ? 0x52ffffff : 0x24ffffff);
             if (b.getBackground() instanceof GradientDrawable) {
                 ((GradientDrawable) b.getBackground()).setColor(bg);
             } else {
@@ -3761,7 +3761,7 @@ final class SourcePicker {
                                                                                                             error) {
                                                                                                 a
                                                                                                         .notice(
-                                                                                                                "订阅切换失败，已保留当前片源");
+                                                                                                                "订阅切换失败，已保留现有线路");
                                                                                             }
                                                                                         });
                                                                             } catch (
@@ -3771,7 +3771,7 @@ final class SourcePicker {
                                                                                         () ->
                                                                                                 a
                                                                                                         .notice(
-                                                                                                                "无法读取这份订阅，已保留当前片源"));
+                                                                                                                "无法读取这份订阅，已保留现有线路"));
                                                                             }
                                                                         });
                                                             })
@@ -3812,7 +3812,7 @@ final class SourcePicker {
             final String activeId) {
         String[] actions =
                 new String[] {
-                    "⚡ 合并多个已添加源并自动分组（" + mergeable.size() + " 个可选）", "↻ 立即刷新全部在线订阅源", "删除不再使用的订阅源"
+                    "合并多个已添加源并自动分组（" + mergeable.size() + " 个可选）", "↻ 立即刷新全部在线订阅源", "删除不再使用的订阅源"
                 };
         new AppDialog.Builder(a)
                 .wrapChoices()
@@ -3932,7 +3932,7 @@ final class SourcePicker {
         boolean canMergeAll = rows.length() >= 2;
         String[] names = new String[rows.length() + (canMergeAll ? 1 : 0)];
         if (canMergeAll) {
-            names[0] = "⚡ 勾选多个子仓库合并并自动分组…";
+            names[0] = "勾选多个子仓库合并并自动分组…";
         }
         for (int i = 0; i < rows.length(); i++) {
             org.json.JSONObject row = rows.optJSONObject(i);

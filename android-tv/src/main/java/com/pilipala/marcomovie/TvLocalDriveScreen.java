@@ -200,12 +200,12 @@ final class TvLocalDriveScreen {
 
         // Action pills
         Button rescanBtn =
-                addPill(row, "🔄 重新扫描", "local-action:rescan", false, () -> startDriveScan(true));
-        addPill(row, "📂 添加目录", "local-action:add-dir", false, this::openDirectoryPicker);
+                addPill(row, "重新扫描", "local-action:rescan", false, () -> startDriveScan(true));
+        addPill(row, "添加目录", "local-action:add-dir", false, this::openDirectoryPicker);
         if (!a.hasFullStoragePermission()) {
             addPill(
                     row,
-                    "🔐 开启存储权限",
+                    "开启存储权限",
                     "local-action:permission",
                     false,
                     a::openTvStoragePermissionSettings);
@@ -427,15 +427,15 @@ final class TvLocalDriveScreen {
             Button primary =
                     addPill(
                             btnRow,
-                            "🔄 立即扫描硬盘",
+                            "立即扫描硬盘",
                             "local-empty-rescan",
                             true,
                             () -> startDriveScan(true));
-            addPill(btnRow, "📂 手动选择目录", "local-empty-add", false, this::openDirectoryPicker);
+            addPill(btnRow, "手动选择目录", "local-empty-add", false, this::openDirectoryPicker);
             if (!a.hasFullStoragePermission()) {
                 addPill(
                         btnRow,
-                        "🔐 开启全部文件权限",
+                        "开启全部文件权限",
                         "local-empty-perm",
                         false,
                         a::openTvStoragePermissionSettings);

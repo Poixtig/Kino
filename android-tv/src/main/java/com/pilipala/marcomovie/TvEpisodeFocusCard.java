@@ -175,7 +175,7 @@ final class TvEpisodeFocusCard extends LinearLayout {
                     }
                 };
         GradientDrawable matte = new GradientDrawable();
-        matte.setColor(0xff111a23);
+        matte.setColor(0xff111318);
         matte.setCornerRadius(host.dp(5));
         media.setBackground(matte);
         media.setClipToOutline(true);
@@ -199,7 +199,7 @@ final class TvEpisodeFocusCard extends LinearLayout {
         number = field("episode-card-number", 14, 0xfff4f7fb, 1);
         number.setTypeface(null, Typeface.BOLD);
         labels.addView(number, new LayoutParams(0, -2, 1f));
-        status = field("episode-card-status", 11, 0xff93dbbd, 1);
+        status = field("episode-card-status", 11, 0xffd1d5db, 1);
         status.setTypeface(null, Typeface.BOLD);
         labels.addView(status);
         title = field("episode-preview-title", 15, Color.WHITE, 1);
@@ -275,10 +275,10 @@ final class TvEpisodeFocusCard extends LinearLayout {
     private void applyStyle(boolean focus) {
         GradientDrawable panel = new GradientDrawable();
         panel.setCornerRadius(host.dp(8));
-        panel.setColor(focus ? 0xff263e4b : 0xff1c2732);
+        panel.setColor(focus ? 0x38ffffff : 0x1cffffff);
         panel.setStroke(
-                Math.max(1, host.dp(focus ? 3 : 1)),
-                focus ? 0xff8fe7cf : !statusLabel.isEmpty() ? 0xff668f81 : 0xff43505d);
+                Math.max(1, host.dp(focus ? 2 : 1)),
+                focus ? 0xffffffff : !statusLabel.isEmpty() ? 0x80ffffff : 0x33ffffff);
         setBackground(panel);
     }
 
@@ -452,7 +452,7 @@ final class TvEpisodeFocusCard extends LinearLayout {
         number.setText(displayNumber);
         title.setText(distinct ? official : "");
         title.setVisibility(distinct ? VISIBLE : GONE);
-        String plot = synopsisText(info, !lookedUp, metadataAttempts);
+        String plot = synopsisText(info, !lookedUp, metadataAttempts, isSingleMovieCard());
         if (!TextUtils.equals(summary.getText(), plot)) summary.setText(plot);
         setContentDescription(
                 episodeHeading(displayNumber, official)
@@ -461,17 +461,31 @@ final class TvEpisodeFocusCard extends LinearLayout {
                         + summary.getText());
     }
 
+    private boolean isSingleMovieCard() {
+        return line != null && line.episodes != null && line.episodes.size() <= 1;
+    }
+
     static String synopsisText(TvEpisodeMetadata info, boolean loading, int attempts) {
+        return synopsisText(info, loading, attempts, false);
+    }
+
+    static String synopsisText(TvEpisodeMetadata info, boolean loading, int attempts, boolean isMovie) {
         if (!info.overview.isEmpty()) return info.overview;
         if (!loading && !info.broadcastFacts.isEmpty()) {
             String facts = info.broadcastFacts.replace(" · ", "\n");
             return facts
                     + (facts.contains("\n") ? " · " : "\n")
-                    + (info.temporarilyUnavailable ? "简介暂不可用" : "暂无小结");
+                    + (info.temporarilyUnavailable ? "简介暂不可用" : (isMovie ? "暂无影片简介" : "暂无小结"));
         }
-        if (loading) return attempts > 1 ? "正在重试分集资料…" : "正在加载分集资料…";
-        if (info.temporarilyUnavailable) return attempts < 2 ? "分集资料暂未加载，稍后重试" : "分集资料暂不可用，可重新进入重试";
-        return "暂无本集小结";
+        if (loading) {
+            if (isMovie) return attempts > 1 ? "正在重试影片资料…" : "正在加载影片资料…";
+            return attempts > 1 ? "正在重试分集资料…" : "正在加载分集资料…";
+        }
+        if (info.temporarilyUnavailable) {
+            if (isMovie) return attempts < 2 ? "影片资料暂未加载，稍后重试" : "影片资料暂不可用，可重新进入重试";
+            return attempts < 2 ? "分集资料暂未加载，稍后重试" : "分集资料暂不可用，可重新进入重试";
+        }
+        return isMovie ? "暂无影片简介" : "暂无本集小结";
     }
 
     private void updateArtHint() {
@@ -494,10 +508,11 @@ final class TvEpisodeFocusCard extends LinearLayout {
         // A retry can replace a failed picture in this cell. Keep the settled compact layout
         // until real artwork or an overview is available, so focus and scroll do not jump twice.
         applyMissingLayout(compact || media.getVisibility() == GONE && info.overview.isEmpty());
+        boolean isMovie = isSingleMovieCard();
         String text;
-        if (!requestedImage.isEmpty() || frameJob != null || !lookedUp) text = "正在加载本集画面…";
-        else if (frameReadFailed || !failedImages.isEmpty()) text = "本集画面加载失败";
-        else text = "暂无本集画面";
+        if (!requestedImage.isEmpty() || frameJob != null || !lookedUp) text = isMovie ? "正在加载影片画面…" : "正在加载本集画面…";
+        else if (frameReadFailed || !failedImages.isEmpty()) text = isMovie ? "影片画面加载失败" : "本集画面加载失败";
+        else text = isMovie ? "暂无影片画面" : "暂无本集画面";
         if (!TextUtils.equals(placeholder.getText(), text)) placeholder.setText(text);
     }
 

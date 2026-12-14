@@ -216,7 +216,7 @@ class KinoModernIconButton(
                 val active = PlaybackControls.getVideoIntro(host.a, host.site, host.video) > 0
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
-                p.color = if (active) (if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()) else fg
+                p.color = if (active) (if (focused) fg else 0xffffffff.toInt()) else fg
                 path.reset()
                 path.moveTo(cx - r * 0.34f, cy - r * 0.21f)
                 path.lineTo(cx - r * 0.13f, cy)
@@ -234,7 +234,7 @@ class KinoModernIconButton(
                 val active = PlaybackControls.getVideoOutro(host.a, host.site, host.video) > 0
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
-                p.color = if (active) (if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()) else fg
+                p.color = if (active) (if (focused) fg else 0xffffffff.toInt()) else fg
                 c.drawLine(cx - r * 0.30f, cy - r * 0.24f, cx - r * 0.30f, cy + r * 0.24f, p)
                 path.reset()
                 path.moveTo(cx - r * 0.11f, cy - r * 0.21f)
@@ -273,11 +273,11 @@ class KinoModernIconButton(
                 c.drawLine(cx - r * 0.22f, cy + r * 0.12f, cx + r * 0.03f, cy + r * 0.12f, p)
                 if (host.danmuStatus.isFailure()) {
                     p.style = Paint.Style.FILL
-                    p.color = if (focused) 0xffdc2626.toInt() else 0xfff87171.toInt()
+                    p.color = if (focused) 0x990b0f14.toInt() else 0x99ffffff.toInt()
                     c.drawCircle(cx + r * 0.33f, cy - r * 0.26f, r * 0.105f, p)
                 } else if (host.danmaku != null && host.danmaku.enabled && host.danmakuLoaded) {
                     p.style = Paint.Style.FILL
-                    p.color = if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()
+                    p.color = if (focused) fg else 0xffffffff.toInt()
                     c.drawCircle(cx + r * 0.33f, cy - r * 0.26f, r * 0.095f, p)
                 }
             }
@@ -301,7 +301,7 @@ class KinoModernIconButton(
                 c.drawArc(box, 105f, 155f, false, p)
                 if (PlaybackControls.SESSION_SLEEP_TIMER.isActive()) {
                     p.style = Paint.Style.FILL
-                    p.color = if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()
+                    p.color = if (focused) fg else 0xffffffff.toInt()
                     c.drawCircle(cx + r * 0.30f, cy - r * 0.28f, r * 0.095f, p)
                 }
             }

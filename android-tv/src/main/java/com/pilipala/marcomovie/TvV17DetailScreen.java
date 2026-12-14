@@ -2721,9 +2721,9 @@ final class TvV17DetailScreen {
                     .setDuration(host.reduced ? 0 : 130)
                     .start();
         } else {
-            d.setColor(0x30293d5a);
-            d.setStroke(Math.max(1, aDp(1)), 0x688ab4f8);
-            warehousePill.setTextColor(0xffeaf2ff);
+            d.setColor(0x28ffffff);
+            d.setStroke(Math.max(1, aDp(1)), 0x66ffffff);
+            warehousePill.setTextColor(0xfff5f5f7);
             warehousePill.setTypeface(null, Typeface.BOLD);
             warehousePill
                     .animate()

@@ -2541,7 +2541,7 @@ final class SourceController {
         panel.addView(
                 liveDialogAction(
                         a,
-                        "📂 选择本地直播源文件 (TXT / M3U / JSON)",
+                        "选择本地直播源文件 (TXT / M3U / JSON)",
                         false,
                         () -> {
                             if (holder[0] != null) holder[0].dismiss();
@@ -2554,7 +2554,7 @@ final class SourceController {
         panel.addView(
                 liveDialogAction(
                         a,
-                        udpxyCur.isEmpty() ? "🌐 配置路由器 udpxy 组播转单播网关" : "🌐 udpxy 网关：" + udpxyCur,
+                        udpxyCur.isEmpty() ? "配置路由器 udpxy 组播转单播网关" : "udpxy 网关：" + udpxyCur,
                         false,
                         () -> {
                             if (holder[0] != null) holder[0].dismiss();
@@ -2634,7 +2634,7 @@ final class SourceController {
         panel.addView(
                 liveDialogAction(
                         a,
-                        epgCur.isEmpty() ? "📅 配置自定义 XMLTV 节目单 (EPG)" : "📅 自定义 EPG：已配置",
+                        epgCur.isEmpty() ? "配置自定义 XMLTV 节目单 (EPG)" : "自定义 EPG：已配置",
                         false,
                         () -> {
                             if (holder[0] != null) holder[0].dismiss();

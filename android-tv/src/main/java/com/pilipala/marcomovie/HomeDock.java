@@ -982,7 +982,6 @@ final class HomeDock {
                 edgeShade.setAlpha(1f);
             }
             if (brandText != null) brandText.setAlpha(value ? 1f : 0f);
-            if (warehouseStatusView != null && value) warehouseStatusView.setAlpha(1f);
             snapLens();
             return;
         }
@@ -1000,7 +999,6 @@ final class HomeDock {
                         edgeShade.setAlpha(value ? (0.72f + 0.28f * f) : (1f - 0.28f * f));
                     }
                     if (brandText != null && value) brandText.setAlpha(f);
-                    if (warehouseStatusView != null && value) warehouseStatusView.setAlpha(f);
                     snapLens();
                 });
         anim.addListener(

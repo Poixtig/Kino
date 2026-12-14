@@ -2564,8 +2564,8 @@ final class PluginDialogStyler {
             int bg;
             int strokeCol;
             if (checked) {
-                bg = drawFocusStroke ? 0xE6F2F4F8 : 0x33FFFFFF;
-                strokeCol = drawFocusStroke ? 0xffffffff : 0x73FFFFFF;
+                bg = drawFocusStroke ? 0xFF0A84FF : 0xCC0A84FF;
+                strokeCol = drawFocusStroke ? 0xffffffff : 0x8860A5FA;
             } else {
                 bg = drawFocusStroke ? 0xd04f5564 : 0xa63a3a42;
                 strokeCol = drawFocusStroke ? 0xffffffff : 0x38ffffff;
@@ -2585,7 +2585,7 @@ final class PluginDialogStyler {
             canvas.drawCircle(cx, cy, thumbR, thumbPaint);
 
             textPaint.setTextSize(Math.max(dpPx(10f), Math.min(dpPx(12.5f), h * 0.40f)));
-            textPaint.setColor(checked ? (drawFocusStroke ? 0xffffffff : 0xFFE8ECF2) : 0xffeef2f7);
+            textPaint.setColor(checked ? 0xffffffff : 0xffcbd5e1);
             String label = checked ? "开启" : "关闭";
             float textCenterX =
                     checked
@@ -2917,10 +2917,10 @@ final class PluginDialogStyler {
                         a,
                         stateKey,
                         a.dp(999),
-                        enabled ? 0x33FFFFFF : 0xa63a3a42,
-                        enabled ? 0x73FFFFFF : 0x24ffffff,
+                        enabled ? 0xCC0A84FF : 0xa63a3a42,
+                        enabled ? 0x8860A5FA : 0x24ffffff,
                         0.6f,
-                        enabled ? 0x66FFFFFF : 0xd04f5564,
+                        enabled ? 0xFF0A84FF : 0xd04f5564,
                         0xffffffff);
 
         btn.setAllCaps(false);
@@ -2930,7 +2930,7 @@ final class PluginDialogStyler {
         btn.setGravity(Gravity.CENTER);
         btn.setTypeface(null, Typeface.BOLD);
         btn.setTextSize(a.isTvDevice() ? 12.5f : 11.8f);
-        btn.setTextColor(enabled ? 0xFFE8ECF2 : 0xd9f5f5f7);
+        btn.setTextColor(enabled ? 0xffffffff : 0xd9f5f5f7);
         UiCompat.setDefaultFocusHighlightEnabled(btn, false);
         btn.setStateListAnimator(null);
         btn.setElevation(0f);

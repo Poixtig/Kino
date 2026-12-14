@@ -1343,29 +1343,7 @@ final class TvV17DetailScreen {
                     artwork, video.title, video.year, video.actor, video.director, true, likelyTv);
         }
 
-        if (TvMdbListClient.hasApiKey(a) && video.title != null && !video.title.trim().isEmpty()) {
-            final int mdbTicket = a.generation;
-            final String mdbTitle = video.title;
-            final String mdbYear = video.year;
-            final boolean mdbIsTv = likelyTv;
-            a.worker.execute(
-                    () -> {
-                        SeriesScrapeStore.OverrideRecord ov = SeriesScrapeStore.load(a, site == null ? "" : site.key, video == null ? "" : video.id, mdbTitle);
-                        TvMdbListClient.RatingsResult mdb =
-                                TvMdbListClient.fetchRatings(a, mdbTitle, mdbYear, mdbIsTv, ov);
-                        if (mdb == null || !mdb.hasAnyScore()) return;
-                        a.ui.post(
-                                () -> {
-                                    if (a.isFinishing() || a.generation != mdbTicket) return;
-                                    if (mdb.imdb >= 1.0) resolvedImdb = mdb.imdb;
-                                    if (mdb.tmdb >= 1.0) resolvedTmdb = mdb.tmdb;
-                                    if (mdb.rtTomato >= 1 && mdb.rtTomato <= 100) resolvedRt = mdb.rtTomato;
-                                    if (mdb.rtPopcorn >= 1 && mdb.rtPopcorn <= 100) resolvedPopcorn = mdb.rtPopcorn;
-                                    if (mdb.metacritic >= 1 && mdb.metacritic <= 100) resolvedMetacritic = mdb.metacritic;
-                                    rebuildNameplateBadges();
-                                });
-                    });
-        }
+        fetchMdbListRatings(null, null);
 
         ImmersivePoster.resolveSubjectDetails(
                 a,
@@ -1377,6 +1355,11 @@ final class TvV17DetailScreen {
                         applyRatings(details.doubanScore, details.rtPercent);
                     } else {
                         rebuildNameplateBadges();
+                    }
+                    // Anchor cross-platform ratings (IMDb/TMDB/RT/Popcorn/MC) using Douban's full metadata
+                    // (year, countries, genres, originalTitle, episodesCount) whenever not yet populated
+                    if (resolvedImdb < 1.0 && resolvedTmdb < 1.0 && resolvedMetacritic <= 0) {
+                        fetchMdbListRatings(null, details);
                     }
                     String existingSynopsis = cleanSynopsisText(this.video.description);
                     if (!details.intro.isEmpty()
@@ -1505,6 +1488,62 @@ final class TvV17DetailScreen {
             cover.reloadBackdrop(
                     targetArtwork, video.title, video.year, video.actor, video.director, likelyTv);
         }
+        // Immediately refresh all 5 cross-platform ratings for the newly bound scrape override
+        TvMdbListClient.invalidateCache();
+        resolvedImdb = 0.0;
+        resolvedTmdb = 0.0;
+        resolvedRt = -1;
+        resolvedPopcorn = -1;
+        resolvedMetacritic = -1;
+        if (ov != null && ov.doubanScore >= 2.0) {
+            resolvedDouban = ov.doubanScore;
+        }
+        rebuildNameplateBadges();
+        fetchMdbListRatings(ov, officialDetails);
+    }
+
+    private void fetchMdbListRatings(
+            final SeriesScrapeStore.OverrideRecord explicitOv,
+            final ImmersivePoster.SubjectDetails anchorDetails) {
+        if (host == null || video == null || video.title == null || video.title.trim().isEmpty()) {
+            return;
+        }
+        if (!TvMdbListClient.hasApiKey(host)) return;
+        final int mdbTicket = host.generation;
+        final String mdbTitle = video.title;
+        final String mdbYear = video.year;
+        final String siteK = site == null ? "" : site.key;
+        final String vidId = video.id == null ? "" : video.id;
+        final boolean mdbIsTv = ImmersivePoster.likelySeries(video);
+        final TvMdbListClient.AnchorMeta anchor =
+                anchorDetails != null
+                        ? new TvMdbListClient.AnchorMeta(
+                                anchorDetails.originalTitle,
+                                anchorDetails.year,
+                                anchorDetails.countries,
+                                anchorDetails.genres,
+                                anchorDetails.episodesCount)
+                        : null;
+        host.worker.execute(
+                () -> {
+                    SeriesScrapeStore.OverrideRecord ov =
+                            explicitOv != null
+                                    ? explicitOv
+                                    : SeriesScrapeStore.load(host, siteK, vidId, mdbTitle);
+                    TvMdbListClient.RatingsResult mdb =
+                            TvMdbListClient.fetchRatings(host, mdbTitle, mdbYear, mdbIsTv, ov, anchor);
+                    if (mdb == null || !mdb.hasAnyScore()) return;
+                    host.ui.post(
+                            () -> {
+                                if (host.isFinishing() || host.generation != mdbTicket) return;
+                                if (mdb.imdb >= 1.0) resolvedImdb = mdb.imdb;
+                                if (mdb.tmdb >= 1.0) resolvedTmdb = mdb.tmdb;
+                                if (mdb.rtTomato >= 1 && mdb.rtTomato <= 100) resolvedRt = mdb.rtTomato;
+                                if (mdb.rtPopcorn >= 1 && mdb.rtPopcorn <= 100) resolvedPopcorn = mdb.rtPopcorn;
+                                if (mdb.metacritic >= 1 && mdb.metacritic <= 100) resolvedMetacritic = mdb.metacritic;
+                                rebuildNameplateBadges();
+                            });
+                });
     }
 
     private void applyHeaderTitleToCustomView() {
@@ -1556,6 +1595,7 @@ final class TvV17DetailScreen {
     void setPreSearchStatus(String message) {
         String text = message == null ? "" : message.trim();
         tier1StatusView.setText(text);
+        tier1StatusView.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     void setSourceSelectListener(SourceSelectListener listener) {
@@ -2912,8 +2952,8 @@ final class TvV17DetailScreen {
         int iconH = host.dp(19);
         if (brand == RATING_IMDB) iconW = host.dp(34);
         else if (brand == RATING_TMDB) iconW = host.dp(36);
-        else if (brand == RATING_MC || brand == RATING_RT) iconW = host.dp(24);
-        else iconW = host.dp(20);
+        else if (brand == RATING_MC) iconW = host.dp(24);
+        else iconW = host.dp(19);
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconW, iconH);
         iconLp.rightMargin = host.dp(5);
         item.addView(icon, iconLp);
@@ -2940,43 +2980,72 @@ final class TvV17DetailScreen {
             this.brand = brand;
         }
 
-        private void drawGlassChip(android.graphics.Canvas c, float w, float h, String label, float textSize) {
-            float rad = a.dp(4.5f);
-            float inset = Math.max(0.75f, a.dp(0.75f));
-            r.set(inset, inset, w - inset, h - inset);
-            p.setShader(null);
-            p.setStyle(android.graphics.Paint.Style.FILL);
-            p.setColor(0x9E14181F);
-            c.drawRoundRect(r, rad, rad, p);
-            p.setStyle(android.graphics.Paint.Style.STROKE);
-            p.setStrokeWidth(Math.max(1f, a.dp(0.85f)));
-            p.setColor(0x48FFFFFF);
-            c.drawRoundRect(r, rad, rad, p);
-            drawCenteredText(c, label, 0xFFF5F7FA, textSize, w, h);
-        }
-
         @Override
         protected void onDraw(android.graphics.Canvas c) {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
+            float rad = a.dp(4);
+            r.set(0, 0, w, h);
+            p.setShader(null);
             switch (brand) {
                 case RATING_IMDB:
-                    drawGlassChip(c, w, h, "IMDb", h * 0.56f);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(0xfff5c518);
+                    c.drawRoundRect(r, rad, rad, p);
+                    drawCenteredText(c, "IMDb", 0xff0b0d12, h * 0.62f, w, h);
                     break;
                 case RATING_TMDB:
-                    drawGlassChip(c, w, h, "TMDB", h * 0.52f);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setShader(
+                            new android.graphics.LinearGradient(
+                                    0, 0, w, 0, 0xff90cea1, 0xff01b4e4,
+                                    android.graphics.Shader.TileMode.CLAMP));
+                    c.drawRoundRect(r, rad, rad, p);
+                    p.setShader(null);
+                    drawCenteredText(c, "TMDB", 0xff0d253f, h * 0.56f, w, h);
                     break;
                 case RATING_DOUBAN:
-                    drawGlassChip(c, w, h, "豆", h * 0.62f);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(0xff00b51d);
+                    c.drawRoundRect(r, rad, rad, p);
+                    drawCenteredText(c, "豆", 0xffffffff, h * 0.66f, w, h);
                     break;
                 case RATING_MC:
-                    drawGlassChip(c, w, h, "MC", h * 0.56f);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(0xffffcc34);
+                    c.drawRoundRect(r, rad, rad, p);
+                    drawCenteredText(c, "MC", 0xffffffff, h * 0.60f, w, h);
                     break;
                 case RATING_RT:
-                    drawGlassChip(c, w, h, "RT", h * 0.56f);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(0xfffa320a);
+                    c.drawOval(w * 0.08f, h * 0.22f, w * 0.92f, h * 0.96f, p);
+                    p.setColor(0xff22c55e);
+                    android.graphics.Path leaf = new android.graphics.Path();
+                    leaf.moveTo(w * 0.50f, h * 0.06f);
+                    leaf.lineTo(w * 0.66f, h * 0.26f);
+                    leaf.lineTo(w * 0.50f, h * 0.22f);
+                    leaf.lineTo(w * 0.34f, h * 0.26f);
+                    leaf.close();
+                    c.drawPath(leaf, p);
                     break;
                 case RATING_POPCORN:
-                    drawGlassChip(c, w, h, "爆", h * 0.58f);
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    p.setColor(0xfffde68a);
+                    c.drawCircle(w * 0.34f, h * 0.30f, w * 0.17f, p);
+                    c.drawCircle(w * 0.52f, h * 0.22f, w * 0.19f, p);
+                    c.drawCircle(w * 0.68f, h * 0.32f, w * 0.16f, p);
+                    p.setColor(0xffef4444);
+                    android.graphics.Path bucket = new android.graphics.Path();
+                    bucket.moveTo(w * 0.18f, h * 0.38f);
+                    bucket.lineTo(w * 0.82f, h * 0.38f);
+                    bucket.lineTo(w * 0.72f, h * 0.95f);
+                    bucket.lineTo(w * 0.28f, h * 0.95f);
+                    bucket.close();
+                    c.drawPath(bucket, p);
+                    p.setColor(0xffffffff);
+                    c.drawRect(w * 0.36f, h * 0.40f, w * 0.46f, h * 0.93f, p);
+                    c.drawRect(w * 0.54f, h * 0.40f, w * 0.64f, h * 0.93f, p);
                     break;
                 default:
                     break;
@@ -2984,9 +3053,10 @@ final class TvV17DetailScreen {
         }
 
         private void drawCenteredText(
-                android.graphics.Canvas c, String txt, int color, float textSize, float w, float h) {
+                android.graphics.Canvas c, String txt, int color, float sizePx, float w, float h) {
+            p.setStyle(android.graphics.Paint.Style.FILL);
             p.setColor(color);
-            p.setTextSize(textSize);
+            p.setTextSize(sizePx);
             p.setTypeface(Typeface.DEFAULT_BOLD);
             p.setTextAlign(android.graphics.Paint.Align.CENTER);
             android.graphics.Paint.FontMetrics fm = p.getFontMetrics();

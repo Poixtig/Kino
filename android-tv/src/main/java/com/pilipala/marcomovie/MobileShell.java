@@ -109,7 +109,7 @@ final class MobileShell {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
             float radius = h / 2f;
-            int trackColor = blendColor(0x58787880, 0xFFF2F4F8, progress);
+            int trackColor = blendColor(0x58787880, 0xFF0A84FF, progress);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(trackColor);
             trackRect.set(0, 0, w, h);

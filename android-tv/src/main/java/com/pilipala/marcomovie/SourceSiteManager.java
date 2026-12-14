@@ -294,10 +294,14 @@ final class SourceSiteManager {
             }
         }
 
+        LinearLayout manageWrap = a.vertical();
+        int maxListH = Math.min(a.dp(420), Math.max(a.dp(240), Math.round(a.windowHeight() * 0.58f)));
+        manageWrap.addView(scroll, new LinearLayout.LayoutParams(-1, maxListH));
+
         AppDialog dialog =
                 new AppDialog.Builder(a)
                         .setTitle("管理线路（共 " + config.sites.size() + " 条）")
-                        .setView(scroll)
+                        .setView(manageWrap)
                         .setNegativeButton(
                                 "返回",
                                 (d, w) -> {
@@ -463,25 +467,41 @@ final class SourceSiteManager {
                     (v, keyCode, event) -> {
                         if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
                         if (grabbed[0] != idx) return false;
-                        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && idx > 0) {
-                            java.util.Collections.swap(working, idx, idx - 1);
-                            grabbed[0] = idx - 1;
-                            dirty[0] = true;
-                            refreshRowTexts.run();
-                            rows[idx - 1].requestFocus();
-                            int y = Math.max(0, rows[idx - 1].getTop() - a.dp(96));
-                            scroll.smoothScrollTo(0, y);
+                        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP) {
+                            if (idx > 0) {
+                                java.util.Collections.swap(working, idx, idx - 1);
+                                grabbed[0] = idx - 1;
+                                dirty[0] = true;
+                                refreshRowTexts.run();
+                                rows[idx - 1].requestFocus();
+                                int y = Math.max(0, rows[idx - 1].getTop() - a.dp(96));
+                                scroll.smoothScrollTo(0, y);
+                            }
                             return true;
                         }
-                        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
-                                && idx < working.size() - 1) {
-                            java.util.Collections.swap(working, idx, idx + 1);
-                            grabbed[0] = idx + 1;
-                            dirty[0] = true;
+                        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
+                            if (idx < working.size() - 1) {
+                                java.util.Collections.swap(working, idx, idx + 1);
+                                grabbed[0] = idx + 1;
+                                dirty[0] = true;
+                                refreshRowTexts.run();
+                                rows[idx + 1].requestFocus();
+                                int y = Math.max(0, rows[idx + 1].getTop() - a.dp(96));
+                                scroll.smoothScrollTo(0, y);
+                            }
+                            return true;
+                        }
+                        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+                                || keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
+                            return true;
+                        }
+                        if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                            grabbed[0] = -1;
+                            if (dirty[0]) {
+                                persistWorkingOrder(a, config, working);
+                                dirty[0] = false;
+                            }
                             refreshRowTexts.run();
-                            rows[idx + 1].requestFocus();
-                            int y = Math.max(0, rows[idx + 1].getTop() - a.dp(96));
-                            scroll.smoothScrollTo(0, y);
                             return true;
                         }
                         return false;
@@ -508,6 +528,13 @@ final class SourceSiteManager {
                 .setNegativeButton(
                         "取消",
                         (d, w) -> manage(a, lastFocusedKey[0]))
+                .setOnCancelListener(
+                        d -> {
+                            if (dirty[0]) {
+                                persistWorkingOrder(a, config, working);
+                            }
+                            manage(a, lastFocusedKey[0]);
+                        })
                 .show();
 
         scroll.post(

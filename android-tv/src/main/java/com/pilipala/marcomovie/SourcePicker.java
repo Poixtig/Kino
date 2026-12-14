@@ -221,7 +221,13 @@ final class SourcePicker {
                 new AppDialog.Builder(a)
                         .setTitle("开始配置片源")
                         .setView(root)
-                        .setNegativeButton("稍后再说", null)
+                        .setNegativeButton(
+                                "稍后配置（进入订阅页）",
+                                (d, w) -> {
+                                    if (a.config == null && !a.isFinishing()) {
+                                        showManageSubscriptions(a);
+                                    }
+                                })
                         .create();
         holder[0] = dialog;
         dialog.show();

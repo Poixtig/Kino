@@ -260,12 +260,16 @@ final class TvEpisodeMetadata {
                                     && TvTmdbArtworkClient.getImageProxy(a).isEmpty()
                             ? disk
                             : null;
-            // Retrieve verified rows before a fresh search/cross-provider lookup can time out.
-            TvEpisodeMetadata fresh =
-                    source.withFallback(
-                            disk.remembered(tmdbDisk != null, TvPublicEpisodeCache.FRESH));
-            if (fresh.complete()) return access.allowed() ? fresh : fromSource(ep);
-            remembered = disk.remembered(tmdbDisk != null, TvPublicEpisodeCache.RETAIN);
+            boolean hasManualTmdbBinding = !extractBoundTmdbId(boundRec).isEmpty();
+            // Retrieve verified rows before a fresh search/cross-provider lookup can time out,
+            // unless a manual TMDB override is bound (which must always take precedence over stale cache).
+            if (!hasManualTmdbBinding) {
+                TvEpisodeMetadata fresh =
+                        source.withFallback(
+                                disk.remembered(tmdbDisk != null, TvPublicEpisodeCache.FRESH));
+                if (fresh.complete()) return access.allowed() ? fresh : fromSource(ep);
+                remembered = disk.remembered(tmdbDisk != null, TvPublicEpisodeCache.RETAIN);
+            }
             if (tmdbEnabled) {
                 try {
                     source = fromTmdb(a, source, video, identity, names, tmdbDisk, boundRec);
@@ -446,6 +450,7 @@ final class TvEpisodeMetadata {
         String query = norm(title);
         String requiredYear = yearOf(year);
         String exactFallback = "";
+        String fuzzyFallback = "";
         for (int i = 0; i < Math.min(rows.length(), 10); i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
@@ -453,16 +458,28 @@ final class TvEpisodeMetadata {
             if (!id.matches("[1-9][0-9]{0,9}")) continue;
             String n1 = norm(text(row, "title"));
             String n2 = norm(text(row, "original_title"));
+            boolean yearMatch =
+                    !requiredYear.isEmpty()
+                            && text(row, "release_date").startsWith(requiredYear + "-");
             boolean titleMatch = query.equals(n1) || query.equals(n2);
-            if (!titleMatch) continue;
-            if (!requiredYear.isEmpty()) {
-                if (text(row, "release_date").startsWith(requiredYear + "-")) return id;
-                if (exactFallback.isEmpty()) exactFallback = id;
-            } else {
-                return id;
+            if (titleMatch) {
+                if (!requiredYear.isEmpty()) {
+                    if (yearMatch) return id;
+                    if (exactFallback.isEmpty()) exactFallback = id;
+                } else {
+                    return id;
+                }
+            } else if (fuzzyFallback.isEmpty() && !query.isEmpty()) {
+                boolean prefixOrContain =
+                        (!n1.isEmpty() && (n1.contains(query) || query.contains(n1)))
+                                || (!n2.isEmpty() && (n2.contains(query) || query.contains(n2)));
+                if (prefixOrContain && (requiredYear.isEmpty() || yearMatch)) {
+                    fuzzyFallback = id;
+                }
             }
         }
-        return exactFallback;
+        if (!exactFallback.isEmpty()) return exactFallback;
+        return fuzzyFallback;
     }
 
     static TvEpisodeMetadata fromMovieJson(
@@ -542,7 +559,21 @@ final class TvEpisodeMetadata {
                     if (!id.isEmpty()) break;
                 }
             }
-            if (!id.matches("[1-9][0-9]{0,9}")) return source;
+            if (!id.matches("[1-9][0-9]{0,9}")) {
+                String fbTitle =
+                        bound != null && !bound.matchedTitle.isEmpty()
+                                ? bound.matchedTitle
+                                : (video.title == null ? "" : video.title.trim());
+                String fbStill =
+                        bound != null && !bound.backdropUrl.isEmpty()
+                                ? bound.backdropUrl
+                                : (video.poster == null ? "" : video.poster.trim());
+                String fbDesc =
+                        bound != null && !bound.synopsis.isEmpty()
+                                ? bound.synopsis
+                                : (video.description == null ? "" : video.description.trim());
+                return source.fill(fbTitle, fbDesc, fbStill);
+            }
             String images = TvTmdbArtworkClient.getImageBaseUrl(ctx);
             String fbBackdrop = bound != null ? bound.backdropUrl : "";
             String fbSynopsis =

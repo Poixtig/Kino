@@ -36,7 +36,23 @@ final class TvRemoteConfigDialog {
     private TvRemoteConfigDialog() {}
 
     static TvRemoteConfigServer.AdminDelegate createAdminDelegate(final MainActivity a) {
-        return new TvAdminDelegate(a, new AtomicBoolean(false), msg -> {});
+        final AtomicBoolean needsRecreate = new AtomicBoolean(false);
+        return new TvAdminDelegate(
+                a,
+                needsRecreate,
+                msg -> {
+                    if (a == null || a.ui == null || a.isFinishing()) return;
+                    a.ui.post(
+                            () -> {
+                                if (a.isFinishing()) return;
+                                if (needsRecreate.getAndSet(false)) {
+                                    a.recreate();
+                                } else if (msg != null
+                                        && (msg.contains("导航栏") || msg.contains("设置"))) {
+                                    a.refresh();
+                                }
+                            });
+                });
     }
 
     static String appendTabParam(String baseUrl, String initialTab) {

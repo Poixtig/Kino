@@ -52,8 +52,8 @@ final class TvDetailAllSourceSearchDialog {
     private static final int BG_DIALOG = 0xf2101520;
     private static final int BORDER_DIALOG = 0x38ffffff;
     private static final int BG_PILL = 0x24ffffff;
-    private static final int BG_PILL_SELECTED = 0x523b82f6;
-    private static final int BORDER_PILL_SELECTED = 0xaa60a5fa;
+    private static final int BG_PILL_SELECTED = 0x48ffffff;
+    private static final int BORDER_PILL_SELECTED = 0xccffffff;
     private static final int BG_CARD = 0x1effffff;
     private static final int TEXT_PRIMARY = 0xfff5f5f7;
     private static final int TEXT_SECONDARY = 0xc8d7e0ec;
@@ -1062,7 +1062,7 @@ final class TvDetailAllSourceSearchDialog {
                 metaLp.topMargin = a.dp(3);
                 copy.addView(metaTv, metaLp);
 
-                TextView sourceBadge = a.text("", 10.5f, 0xffa8d3e4);
+                TextView sourceBadge = a.text("", 10.5f, 0xffd1d5db);
                 sourceBadge.setTag("popup-result-source");
                 sourceBadge.setSingleLine(true);
                 sourceBadge.setEllipsize(TextUtils.TruncateAt.END);

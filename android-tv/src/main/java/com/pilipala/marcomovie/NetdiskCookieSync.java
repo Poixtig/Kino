@@ -1610,7 +1610,7 @@ final class NetdiskCookieSync {
                                             a.toast(
                                                     remembered.isEmpty()
                                                             ? "没有可同步的网盘凭据，请在账号页扫码或填写凭据"
-                                                            : "当前源显示已登录，但尚无可同步的凭据，请重新扫码或填写凭据");
+                                                            : "该线路显示已登录，但尚无可同步的凭据，请重新扫码或填写凭据");
                                         } else {
                                             a.toast(
                                                     "已同步 "

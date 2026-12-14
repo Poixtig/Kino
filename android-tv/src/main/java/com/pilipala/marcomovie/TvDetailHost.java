@@ -962,12 +962,17 @@ final class TvDetailHost {
         }
         String targetShort = TvMultiSourceStore.stableShortId(subscriptionId.trim());
         List<Cms.Site> matched = new ArrayList<>();
+        boolean anyPrefixed = false;
         for (Cms.Site s : sites) {
             if (s == null || s.key == null) continue;
             String subShort = TvMultiSourceStore.extractShortSubIdFromStable(s.key);
+            if (!subShort.isEmpty()) anyPrefixed = true;
             if (!targetShort.isEmpty() && targetShort.equals(subShort)) {
                 matched.add(s);
             }
+        }
+        if (matched.isEmpty() && !anyPrefixed) {
+            return sites;
         }
         return matched;
     }
@@ -1825,7 +1830,7 @@ final class TvDetailHost {
                                         return;
                                     }
                                     if (finalBuilt.stale) {
-                                        ui.setPreSearchStatus("仓库配置已变更，保留当前片源");
+                                        ui.setPreSearchStatus("仓库配置已变更，保留现有线路");
                                         a.toast("仓库配置已变更，请重试");
                                         return;
                                     }
@@ -1924,7 +1929,7 @@ final class TvDetailHost {
                                             || sessionSerialRef[0] != nextSerial) {
                                         return;
                                     }
-                                    ui.setPreSearchStatus("切换仓库失败，保留当前片源");
+                                    ui.setPreSearchStatus("切换仓库失败，保留现有线路");
                                     a.notice("切换仓库失败：" + a.message(e));
                                 });
                     }

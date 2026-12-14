@@ -476,7 +476,7 @@ final class RemoteInputServer implements Closeable {
             uploadSectionHtml =
                     "<div class=sep><span>或从手机导入本地文件</span></div>"
                             + "<label class=pick for=file id=pickLbl>"
-                            + "<span class=pick-ico>📂</span>"
+                            + "<span class=pick-ico>+</span>"
                             + "<span class=pick-txt><b id=fname>选择文件（TXT / JSON / M3U / M3U8）</b>"
                             + "<small>"
                             + escFileHint

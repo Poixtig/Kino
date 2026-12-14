@@ -944,7 +944,7 @@ final class DetailScreen {
         Button scrapeEpBtn =
                 makeCompactShelfAction(
                         a,
-                        "✨ 剧集刮削",
+                        "剧集刮削",
                         "episodes-scrape",
                         scrapeOverride != null,
                         () ->

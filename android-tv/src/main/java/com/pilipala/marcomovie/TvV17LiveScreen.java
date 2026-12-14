@@ -601,7 +601,7 @@ final class TvV17LiveScreen {
 
         inspectorQrOrderBtn =
                 buildInspectorActionPill(
-                        "📱 手机扫码排台",
+                        "手机扫码排台",
                         "v17-live-inspector-qr-order",
                         this::openQrOrderForActiveGroup);
         LinearLayout.LayoutParams qrOrderLp = new LinearLayout.LayoutParams(-1, a.dp(32));
@@ -1743,7 +1743,7 @@ final class TvV17LiveScreen {
                         pendingFocusChannelKey = orderKey;
                         rebuildDisplay();
                     });
-            items.add("📱 手机扫码拖动排台");
+            items.add("手机扫码拖动排台");
             actions.add(
                     () ->
                             TvLiveChannelDrawer.showOrderQrDialog(

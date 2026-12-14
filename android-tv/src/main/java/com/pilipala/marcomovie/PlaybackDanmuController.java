@@ -606,7 +606,7 @@ final class PlaybackDanmuController {
         rows.add(
                 PlayerBubble.Row.item(0, currentlyShown ? "关闭弹幕…" : "开启弹幕…", currentlyShown));
         rows.add(PlayerBubble.Row.item(1, "重试本集（本集）", false));
-        rows.add(PlayerBubble.Row.item(2, "🔍 手动搜索弹幕（适合网盘加长文件名）", false));
+        rows.add(PlayerBubble.Row.item(2, "手动搜索弹幕（适合网盘加长文件名）", false));
         rows.add(PlayerBubble.Row.item(3, "校正集数 / 更换匹配（本剧）", false));
         rows.add(PlayerBubble.Row.item(4, "导入本地弹幕文件（本集）", false));
         rows.add(
@@ -828,7 +828,7 @@ final class PlaybackDanmuController {
                 host.danmuStatus.markNoMatch();
             }
             if (showUserError) {
-                host.message("当前片源暂未返回可用弹幕，可在「弹幕偏好」配置自定义弹幕服务或导入本地 XML / JSON 文件。");
+                host.message("该线路暂未返回可用弹幕，可在「弹幕偏好」配置自定义弹幕服务或导入本地 XML / JSON 文件。");
             }
             return;
         }

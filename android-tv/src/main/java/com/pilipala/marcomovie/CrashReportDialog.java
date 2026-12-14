@@ -152,7 +152,7 @@ final class CrashReportDialog {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(a.dp(12), a.dp(9), a.dp(10), a.dp(9));
 
-            final TextView checkView = a.text(selected[idx] ? "☑" : "☐", 16f, 0xFFF2F4F8);
+            final TextView checkView = a.text(selected[idx] ? "[✓]" : "[ ]", 16f, 0xFFF2F4F8);
             checkView.setTypeface(null, Typeface.BOLD);
             LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(a.dp(26), -2);
             row.addView(checkView, checkLp);
@@ -206,7 +206,7 @@ final class CrashReportDialog {
                     () -> {
                         boolean focused = toggleBox.hasFocus();
                         boolean checked = selected[idx];
-                        checkView.setText(checked ? "☑" : "☐");
+                        checkView.setText(checked ? "[✓]" : "[ ]");
                         checkView.setTextColor(checked ? 0xFFF2F4F8 : 0x88cbd5e1);
                         GradientDrawable bg = a.bg(focused ? 0x38FFFFFF : 0x1a1e293b, 12);
                         bg.setStroke(

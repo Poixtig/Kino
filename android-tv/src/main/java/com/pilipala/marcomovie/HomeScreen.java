@@ -485,7 +485,7 @@ final class HomeScreen {
         source.setOnFocusChangeListener((v, f) -> styleSource(f));
         styleSource(false);
         source.setMaxWidth(a.dp(Math.round(220 * Math.max(1f, navScale))));
-        source.setContentDescription("当前片源：" + site.name + "，按确认键切换");
+        source.setContentDescription("当前线路：" + site.name + "，按确认键切换");
         LinearLayout.LayoutParams sourceSize =
                 new LinearLayout.LayoutParams(-2, a.dp(Math.round(34 * navScale)));
         sourceSize.leftMargin = a.dp(14);
@@ -977,7 +977,7 @@ final class HomeScreen {
 
         if (source != null) {
             source.setText(nextSite.name);
-            source.setContentDescription("当前片源：" + nextSite.name + "，按确认键切换");
+            source.setContentDescription("当前线路：" + nextSite.name + "，按确认键切换");
         }
         if (filterToggle != null) {
             filterToggle.setVisibility(
@@ -2066,7 +2066,7 @@ final class HomeScreen {
                 return;
             }
             if (state.category.isEmpty()) {
-                a.toast("当前片源暂无可筛选的分类");
+                a.toast("当前线路暂无可筛选的分类");
                 return;
             }
             boolean wasApplying = applyingFilters;
@@ -2534,11 +2534,11 @@ final class HomeScreen {
                         } else if (subMatch != null && !localScan) {
                             filterNote = "已切换至「" + subMatch.categoryName + "」子分类筛选";
                         } else if (remoteIgnored && !sawMetadata && matching.isEmpty()) {
-                            filterNote = "当前片源未响应筛选且列表缺少年代/地区信息，建议切换分类或全局搜索";
+                            filterNote = "当前线路未响应筛选且列表缺少年代/地区信息，建议切换分类或全局搜索";
                         } else if (remoteIgnored) {
                             filterNote = "片源未响应服务端筛选，已按影片资料本地筛选（已扫描至第 " + finalPage + " 页）";
                         } else if (localScan && !sawMetadata && matching.isEmpty()) {
-                            filterNote = "当前片源列表未返回类型/地区/年份字段，建议切换分类或使用全局搜索";
+                            filterNote = "当前线路列表未返回类型/地区/年份字段，建议切换分类或使用全局搜索";
                         } else if (localScan) {
                             filterNote =
                                     (subMatch != null

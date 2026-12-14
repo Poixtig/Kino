@@ -45,7 +45,7 @@ object KinoCompanionServer {
 
     private const val BASE_PORT = 9978
     private const val MAX_PORT = 9985
-    private const val MAX_BODY_BYTES = 128 * 1024
+    private const val MAX_BODY_BYTES = 1024 * 1024
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -58,6 +58,23 @@ object KinoCompanionServer {
 
     @Volatile
     private var activityRef: WeakReference<MainActivity>? = null
+    @Volatile
+    private var cachedAdminHost: WeakReference<MainActivity>? = null
+    @Volatile
+    private var cachedAdminDelegate: TvRemoteConfigServer.AdminDelegate? = null
+
+    private fun obtainAdminDelegate(a: MainActivity): TvRemoteConfigServer.AdminDelegate {
+        val existing = cachedAdminDelegate
+        if (existing != null && cachedAdminHost?.get() === a) return existing
+        synchronized(this) {
+            val again = cachedAdminDelegate
+            if (again != null && cachedAdminHost?.get() === a) return again
+            val created = TvRemoteConfigDialog.createAdminDelegate(a)
+            cachedAdminHost = WeakReference(a)
+            cachedAdminDelegate = created
+            return created
+        }
+    }
 
     @Volatile
     private var lanSession: KinoLanServerRuntime.Session? = null
@@ -517,6 +534,10 @@ object KinoCompanionServer {
             try { socket.tcpNoDelay = true } catch (_: Throwable) {}
             val input = BufferedInputStream(socket.getInputStream())
             val output = socket.getOutputStream()
+            if (!ConfigTransferServer.isAllowedLanPeer(socket.inetAddress)) {
+                writeJson(output, 403, JSONObject().put("ok", false).put("error", "lan_only"))
+                return
+            }
             val req = readHttpRequest(input) ?: return
             when {
                 req.method == "OPTIONS" -> writeResponse(output, 204, "text/plain", ByteArray(0))
@@ -567,28 +588,44 @@ object KinoCompanionServer {
                     writeJson(output, 200, handleTextPost(req.body))
                 req.method == "POST" && req.path == "/api/key" ->
                     writeJson(output, 200, handleKeyPost(req.body))
-                req.method == "POST" && req.path == "/api/config" ->
-                    writeJson(output, 200, handleConfigPost(req.body))
+                req.method == "POST" && req.path == "/api/config" -> {
+                    val a = activityRef?.get()
+                    if (a != null && a.privateMode) {
+                        writeJson(output, 403, JSONObject().put("ok", false).put("error", "private_mode_locked"))
+                    } else {
+                        writeJson(output, 200, handleConfigPost(req.body))
+                    }
+                }
                 req.method == "POST" && req.path == "/api/live" ->
                     writeJson(output, 200, handleLivePost(req.body))
                 req.method == "GET" && (req.path == "/admin" || req.path == "/admin/") -> {
-                    val html = TvRemoteConfigServer.buildConsoleHtml("/admin")
-                    writeResponse(output, 200, "text/html; charset=utf-8", html.toByteArray(StandardCharsets.UTF_8))
+                    val a = activityRef?.get()
+                    if (a != null && a.privateMode) {
+                        val locked = "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><body style='background:#0b0e14;color:#e5e7eb;font-family:-apple-system,sans-serif;padding:32px;text-align:center'><h3>隐私模式已开启</h3><p style='color:#9ca3af;font-size:14px'>为保护隐私，局域网全能控制台已暂停访问。请先在电视端退出隐私模式。</p></body></html>"
+                        writeResponse(output, 403, "text/html; charset=utf-8", locked.toByteArray(StandardCharsets.UTF_8))
+                    } else {
+                        val html = TvRemoteConfigServer.buildConsoleHtml("/admin")
+                        writeResponse(output, 200, "text/html; charset=utf-8", html.toByteArray(StandardCharsets.UTF_8))
+                    }
                 }
                 req.path.startsWith("/admin/api/") -> {
                     val a = activityRef?.get()
-                    val jsonStr = if (a == null || a.isFinishing) {
-                        "{\"ok\":false,\"error\":\"tv_offline\"}"
-                    } else {
-                        val subApi = req.path.removePrefix("/admin/api/")
-                        TvRemoteConfigServer.dispatchAdminApi(
-                            TvRemoteConfigDialog.createAdminDelegate(a),
-                            req.method,
-                            subApi,
-                            req.body,
-                        )
+                    val statusAndJson = when {
+                        a == null || a.isFinishing || a.isDestroyed ->
+                            200 to "{\"ok\":false,\"error\":\"tv_offline\"}"
+                        a.privateMode ->
+                            403 to "{\"ok\":false,\"error\":\"private_mode_locked\"}"
+                        else -> {
+                            val subApi = req.path.removePrefix("/admin/api/")
+                            200 to TvRemoteConfigServer.dispatchAdminApi(
+                                obtainAdminDelegate(a),
+                                req.method,
+                                subApi,
+                                req.body,
+                            )
+                        }
                     }
-                    writeResponse(output, 200, "application/json; charset=utf-8", jsonStr.toByteArray(StandardCharsets.UTF_8))
+                    writeResponse(output, statusAndJson.first, "application/json; charset=utf-8", statusAndJson.second.toByteArray(StandardCharsets.UTF_8))
                 }
                 req.path.startsWith("/sub/") -> {
                     val rest = req.rawPath.removePrefix("/sub/")
@@ -1064,7 +1101,7 @@ pre{background:#0b0e14;border:1px solid #232d40;border-radius:10px;padding:10px;
 </div>
 <div id="routeOverlay" style="display:none;position:fixed;inset:0;z-index:50;background:#090b10;flex-direction:column">
   <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#121722;border-bottom:1px solid #243044">
-    <div id="routeTitle" style="font-size:14px;font-weight:700;color:#6ee7b7">📺 已同步电视操作页</div>
+    <div id="routeTitle" style="font-size:14px;font-weight:700;color:#f3f4f6">已同步电视操作页</div>
     <button onclick="exitRoute()" style="padding:6px 12px;border-radius:999px;border:1px solid #2e3b52;background:#1b2333;color:#e2e8f0;font-size:12px;font-weight:600;cursor:pointer">返回遥控主页</button>
   </div>
   <iframe id="routeFrame" style="flex:1;width:100%;border:0;background:#090b10"></iframe>
@@ -1083,10 +1120,11 @@ async function loadCrash(){try{const r=await fetch('/api/crash');const j=await r
 let lastPromptToken='';
 let lastRouteToken='';
 let dismissedRouteToken='';
-function exitRoute(){dismissedRouteToken=lastRouteToken;document.getElementById('routeOverlay').style.display='none';document.getElementById('routeFrame').src='about:blank';}
-function openAdmin(tab,title){document.getElementById('routeTitle').textContent=title||'Kino 源管理控制台';document.getElementById('routeOverlay').style.display='flex';document.getElementById('routeFrame').src='/admin?tab='+encodeURIComponent(tab||'sites');}
+let manualAdminOpen=false;
+function exitRoute(){manualAdminOpen=false;dismissedRouteToken=lastRouteToken;document.getElementById('routeOverlay').style.display='none';document.getElementById('routeFrame').src='about:blank';}
+function openAdmin(tab,title){manualAdminOpen=true;document.getElementById('routeTitle').textContent=title||'Kino 源管理控制台';document.getElementById('routeOverlay').style.display='flex';document.getElementById('routeFrame').src='/admin?tab='+encodeURIComponent(tab||'sites');}
 function sendPrompt(clr){const el=document.getElementById('promptInput');const v=clr?'':el.value.trim();if(!clr&&!v)return msg('请输入内容');post('/api/text',{text:v,clear:clr});if(clr)el.value='';}
-async function poll(){try{const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;document.getElementById('ver').textContent='v'+s.version+' · 在线';let h='📺 当前页面：'+s.screen;if(s.playingTitle)h+=' ｜ 正在播放：'+s.playingTitle;if(s.focusedInput)h+=' ｜ ⌨️ 电视输入框已就绪';document.getElementById('tvState').textContent=h;const pc=document.getElementById('promptCard');const pi=document.getElementById('promptInput');if(s.activePrompt){pc.style.display='block';document.getElementById('promptTitle').textContent='⌨️ 同步输入：'+s.activePrompt.title;pi.placeholder=s.activePrompt.hint||'在此输入或粘贴内容…';if(s.activePrompt.token!==lastPromptToken){lastPromptToken=s.activePrompt.token;if(s.activePrompt.value&&document.activeElement!==pi)pi.value=s.activePrompt.value;}}else{pc.style.display='none';lastPromptToken='';}const ro=document.getElementById('routeOverlay');const rf=document.getElementById('routeFrame');if(s.activeRoute&&s.activeRoute.subUrl){if(s.activeRoute.token!==lastRouteToken){lastRouteToken=s.activeRoute.token;dismissedRouteToken='';document.getElementById('routeTitle').textContent='📺 同步：'+s.activeRoute.title;ro.style.display='flex';const tabP=new URLSearchParams(location.search).get('tab');rf.src=s.activeRoute.subUrl+(tabP?((s.activeRoute.subUrl.indexOf('?')>=0?'&':'?')+'tab='+encodeURIComponent(tabP)):'');}}else{if(lastRouteToken){lastRouteToken='';dismissedRouteToken='';ro.style.display='none';rf.src='about:blank';}}const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;}catch(e){document.getElementById('ver').textContent='已断开';}}
+async function poll(){try{const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;document.getElementById('ver').textContent='v'+s.version+' · 在线';let h='当前页面：'+s.screen;if(s.playingTitle)h+=' ｜ 正在播放：'+s.playingTitle;if(s.focusedInput)h+=' ｜ 电视输入框已就绪';document.getElementById('tvState').textContent=h;const pc=document.getElementById('promptCard');const pi=document.getElementById('promptInput');if(s.activePrompt){pc.style.display='block';document.getElementById('promptTitle').textContent='同步输入：'+s.activePrompt.title;pi.placeholder=s.activePrompt.hint||'在此输入或粘贴内容…';if(s.activePrompt.token!==lastPromptToken){lastPromptToken=s.activePrompt.token;if(s.activePrompt.value&&document.activeElement!==pi)pi.value=s.activePrompt.value;}}else{pc.style.display='none';lastPromptToken='';}const ro=document.getElementById('routeOverlay');const rf=document.getElementById('routeFrame');if(s.activeRoute&&s.activeRoute.subUrl){if(!manualAdminOpen&&s.activeRoute.token!==lastRouteToken){lastRouteToken=s.activeRoute.token;dismissedRouteToken='';document.getElementById('routeTitle').textContent='同步：'+s.activeRoute.title;ro.style.display='flex';const tabP=new URLSearchParams(location.search).get('tab');rf.src=s.activeRoute.subUrl+(tabP?((s.activeRoute.subUrl.indexOf('?')>=0?'&':'?')+'tab='+encodeURIComponent(tabP)):'');}}else{if(lastRouteToken){lastRouteToken='';dismissedRouteToken='';if(!manualAdminOpen){ro.style.display='none';rf.src='about:blank';}}}const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;}catch(e){document.getElementById('ver').textContent='已断开';}}
 poll();setInterval(poll,1200);
 </script>
 </body>

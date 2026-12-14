@@ -252,7 +252,7 @@ final class TvInPlayerSourceSwitcher {
                             altCount == 0 ? "↻ 后台并发搜索同名片源" : "↻ 刷新 / 扫描更多同名片源",
                             false));
             crossSearchIdx = nextActionIdx++;
-            rows.add(PlayerBubble.Row.item(crossSearchIdx, "🔍 离开播放去全局搜索 · " + video.title, false));
+            rows.add(PlayerBubble.Row.item(crossSearchIdx, "离开播放去全局搜索 · " + video.title, false));
         }
 
         int initialFocus;

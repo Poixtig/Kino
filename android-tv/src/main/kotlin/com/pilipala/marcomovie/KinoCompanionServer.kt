@@ -571,6 +571,25 @@ object KinoCompanionServer {
                     writeJson(output, 200, handleConfigPost(req.body))
                 req.method == "POST" && req.path == "/api/live" ->
                     writeJson(output, 200, handleLivePost(req.body))
+                req.method == "GET" && (req.path == "/admin" || req.path == "/admin/") -> {
+                    val html = TvRemoteConfigServer.buildConsoleHtml("/admin")
+                    writeResponse(output, 200, "text/html; charset=utf-8", html.toByteArray(StandardCharsets.UTF_8))
+                }
+                req.path.startsWith("/admin/api/") -> {
+                    val a = activityRef?.get()
+                    val jsonStr = if (a == null || a.isFinishing) {
+                        "{\"ok\":false,\"error\":\"tv_offline\"}"
+                    } else {
+                        val subApi = req.path.removePrefix("/admin/api/")
+                        TvRemoteConfigServer.dispatchAdminApi(
+                            TvRemoteConfigDialog.createAdminDelegate(a),
+                            req.method,
+                            subApi,
+                            req.body,
+                        )
+                    }
+                    writeResponse(output, 200, "application/json; charset=utf-8", jsonStr.toByteArray(StandardCharsets.UTF_8))
+                }
                 req.path.startsWith("/sub/") -> {
                     val rest = req.rawPath.removePrefix("/sub/")
                     val slash = rest.indexOf('/')
@@ -1021,7 +1040,13 @@ pre{background:#0b0e14;border:1px solid #232d40;border-radius:10px;padding:10px;
   </div>
 </div>
 <div class="panel" id="p1">
-  <label>影视配置源地址（JSON / 多仓链接）</label>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">
+    <button class="primary" style="margin-top:0" onclick="openAdmin('sites','源管理与拖拽排序')">源管理与排序</button>
+    <button class="primary" style="margin-top:0;background:#1e293b;color:#f8fafc;border:1px solid #334155" onclick="openAdmin('health','一键核验与清理')">一键核验与清理</button>
+    <button class="primary" style="margin-top:0;background:#1e293b;color:#f8fafc;border:1px solid #334155" onclick="openAdmin('subs','多仓与订阅管理')">多仓与订阅管理</button>
+    <button class="primary" style="margin-top:0;background:#1e293b;color:#f8fafc;border:1px solid #334155" onclick="openAdmin('settings','全部电视设置')">全部电视设置</button>
+  </div>
+  <label>快速推送影视配置源地址（JSON / 多仓链接）</label>
   <input id="vodUrl" placeholder="https://...">
   <button class="primary" onclick="sendConfig()">推送并加载影视源</button>
   <label style="margin-top:16px">直播订阅源地址（JSON / M3U / TXT）</label>
@@ -1059,8 +1084,9 @@ let lastPromptToken='';
 let lastRouteToken='';
 let dismissedRouteToken='';
 function exitRoute(){dismissedRouteToken=lastRouteToken;document.getElementById('routeOverlay').style.display='none';document.getElementById('routeFrame').src='about:blank';}
+function openAdmin(tab,title){document.getElementById('routeTitle').textContent=title||'Kino 源管理控制台';document.getElementById('routeOverlay').style.display='flex';document.getElementById('routeFrame').src='/admin?tab='+encodeURIComponent(tab||'sites');}
 function sendPrompt(clr){const el=document.getElementById('promptInput');const v=clr?'':el.value.trim();if(!clr&&!v)return msg('请输入内容');post('/api/text',{text:v,clear:clr});if(clr)el.value='';}
-async function poll(){try{const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;document.getElementById('ver').textContent='v'+s.version+' · 在线';let h='📺 当前页面：'+s.screen;if(s.playingTitle)h+=' ｜ 正在播放：'+s.playingTitle;if(s.focusedInput)h+=' ｜ ⌨️ 电视输入框已就绪';document.getElementById('tvState').textContent=h;const pc=document.getElementById('promptCard');const pi=document.getElementById('promptInput');if(s.activePrompt){pc.style.display='block';document.getElementById('promptTitle').textContent='⌨️ 同步输入：'+s.activePrompt.title;pi.placeholder=s.activePrompt.hint||'在此输入或粘贴内容…';if(s.activePrompt.token!==lastPromptToken){lastPromptToken=s.activePrompt.token;if(s.activePrompt.value&&document.activeElement!==pi)pi.value=s.activePrompt.value;}}else{pc.style.display='none';lastPromptToken='';}const ro=document.getElementById('routeOverlay');const rf=document.getElementById('routeFrame');if(s.activeRoute&&s.activeRoute.subUrl){if(s.activeRoute.token!==lastRouteToken){lastRouteToken=s.activeRoute.token;dismissedRouteToken='';document.getElementById('routeTitle').textContent='📺 同步：'+s.activeRoute.title;ro.style.display='flex';rf.src=s.activeRoute.subUrl;}}else{if(lastRouteToken){lastRouteToken='';dismissedRouteToken='';ro.style.display='none';rf.src='about:blank';}}const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;}catch(e){document.getElementById('ver').textContent='已断开';}}
+async function poll(){try{const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;document.getElementById('ver').textContent='v'+s.version+' · 在线';let h='📺 当前页面：'+s.screen;if(s.playingTitle)h+=' ｜ 正在播放：'+s.playingTitle;if(s.focusedInput)h+=' ｜ ⌨️ 电视输入框已就绪';document.getElementById('tvState').textContent=h;const pc=document.getElementById('promptCard');const pi=document.getElementById('promptInput');if(s.activePrompt){pc.style.display='block';document.getElementById('promptTitle').textContent='⌨️ 同步输入：'+s.activePrompt.title;pi.placeholder=s.activePrompt.hint||'在此输入或粘贴内容…';if(s.activePrompt.token!==lastPromptToken){lastPromptToken=s.activePrompt.token;if(s.activePrompt.value&&document.activeElement!==pi)pi.value=s.activePrompt.value;}}else{pc.style.display='none';lastPromptToken='';}const ro=document.getElementById('routeOverlay');const rf=document.getElementById('routeFrame');if(s.activeRoute&&s.activeRoute.subUrl){if(s.activeRoute.token!==lastRouteToken){lastRouteToken=s.activeRoute.token;dismissedRouteToken='';document.getElementById('routeTitle').textContent='📺 同步：'+s.activeRoute.title;ro.style.display='flex';const tabP=new URLSearchParams(location.search).get('tab');rf.src=s.activeRoute.subUrl+(tabP?((s.activeRoute.subUrl.indexOf('?')>=0?'&':'?')+'tab='+encodeURIComponent(tabP)):'');}}else{if(lastRouteToken){lastRouteToken='';dismissedRouteToken='';ro.style.display='none';rf.src='about:blank';}}const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;}catch(e){document.getElementById('ver').textContent='已断开';}}
 poll();setInterval(poll,1200);
 </script>
 </body>

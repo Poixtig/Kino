@@ -106,7 +106,7 @@ final class SourcePicker {
         }
         if (a.config == null) {
             if (a.isTvDevice() && a.configStore != null && !a.privateMode) {
-                showManageSubscriptions(a);
+                showWelcomeOnboarding(a);
                 return;
             }
             a.importDialog();
@@ -118,6 +118,311 @@ final class SourcePicker {
     static void showManageSubscriptions(MainActivity a) {
         if (a == null) return;
         showUnified(a, "全部", TAB_SUBSCRIPTIONS, captureFreshOrigin(a));
+    }
+
+    /**
+     * First-launch / empty-source guided onboarding dialog.
+     * Gives new users a clear, spacious dark frosted-glass welcome with direct CTAs instead of
+     * dropping straight into the dense subscription management list.
+     */
+    static void showWelcomeOnboarding(MainActivity a) {
+        if (a == null || a.isFinishing()) return;
+        final LinearLayout root = a.vertical();
+        root.setPadding(a.dp(24), a.dp(18), a.dp(24), a.dp(18));
+
+        TextView badge = a.text("KINO · 首次配置向导", 12f, 0xffa6b3bf);
+        badge.setTypeface(null, Typeface.BOLD);
+        root.addView(badge);
+
+        TextView headline = a.text("欢迎使用 Kino，先导入你的片源吧", 20f, MainActivity.WHITE);
+        headline.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams hlLp = new LinearLayout.LayoutParams(-1, -2);
+        hlLp.topMargin = a.dp(6);
+        root.addView(headline, hlLp);
+
+        TextView desc =
+                a.text(
+                        "当前还未添加影视订阅或接口。推荐用手机扫码一次性推送多个源链接，也可以直接用遥控器粘贴地址或导入本地配置文件。",
+                        13.5f,
+                        0xffcbd5e1);
+        desc.setLineSpacing(a.dp(3), 1.0f);
+        LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(-1, -2);
+        descLp.topMargin = a.dp(8);
+        descLp.bottomMargin = a.dp(16);
+        root.addView(desc, descLp);
+
+        final AppDialog[] holder = {null};
+        final Button btnQr =
+                createLightweightPillButton(
+                        a,
+                        "手机扫码导入与配置（推荐）",
+                        "onboarding-qr-import",
+                        15f,
+                        true,
+                        18,
+                        12,
+                        48);
+        final Button btnInput =
+                createLightweightPillButton(
+                        a,
+                        "遥控器输入 / 粘贴链接导入",
+                        "onboarding-text-import",
+                        14.5f,
+                        false,
+                        18,
+                        11,
+                        46);
+        final Button btnManage =
+                createLightweightPillButton(
+                        a,
+                        "进入多仓与订阅管理",
+                        "onboarding-manage-subs",
+                        14f,
+                        false,
+                        18,
+                        10,
+                        44);
+
+        final Button[] btns = {btnQr, btnInput, btnManage};
+        for (int i = 0; i < btns.length; i++) {
+            final Button b = btns[i];
+            final boolean primary = (i == 0);
+            b.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) blp.topMargin = a.dp(10);
+            root.addView(b, blp);
+            applyOnboardingButtonStyle(a, b, false, primary);
+            b.setOnFocusChangeListener(
+                    (v, hasFocus) -> applyOnboardingButtonStyle(a, b, hasFocus, primary));
+        }
+
+        btnQr.setOnClickListener(
+                v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    TvRemoteConfigDialog.show(
+                            a,
+                            () -> {
+                                if (a.config != null) a.refresh();
+                            },
+                            "subs");
+                });
+        btnInput.setOnClickListener(
+                v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    a.importDialog();
+                });
+        btnManage.setOnClickListener(
+                v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showManageSubscriptions(a);
+                });
+
+        AppDialog dialog =
+                new AppDialog.Builder(a)
+                        .setTitle("开始配置片源")
+                        .setView(root)
+                        .setNegativeButton("稍后再说", null)
+                        .create();
+        holder[0] = dialog;
+        dialog.show();
+        btnQr.post(btnQr::requestFocus);
+    }
+
+    private static void applyOnboardingButtonStyle(
+            MainActivity a, Button b, boolean focused, boolean primary) {
+        if (b == null) return;
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(a.dp(12));
+        if (focused) {
+            gd.setColor(MainActivity.WHITE);
+            gd.setStroke(a.dp(1), MainActivity.WHITE);
+            b.setTextColor(0xff0b0f14);
+        } else {
+            gd.setColor(primary ? 0x33ffffff : 0x1effffff);
+            gd.setStroke(Math.max(1, a.dp(1)), primary ? 0x66ffffff : 0x33ffffff);
+            b.setTextColor(0xfff4f6fa);
+        }
+        b.setBackground(gd);
+    }
+
+    /** Pure-code monochrome shield-check vector icon for 一键核验 (zero emoji). */
+    static android.graphics.drawable.Drawable createVerifyVectorIcon(
+            android.content.Context ctx, int color) {
+        final float d =
+                ctx != null && ctx.getResources() != null
+                        ? Math.max(1f, ctx.getResources().getDisplayMetrics().density)
+                        : 2f;
+        final int size = Math.max(16, Math.round(15f * d));
+        final android.graphics.drawable.Drawable dr =
+                new android.graphics.drawable.Drawable() {
+                    private final android.graphics.Paint p =
+                            new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                    private int tintColor = color;
+
+                    {
+                        p.setStyle(android.graphics.Paint.Style.STROKE);
+                        p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                        p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+                        p.setStrokeWidth(Math.max(1.6f, 1.55f * d));
+                        p.setColor(tintColor);
+                    }
+
+                    @Override
+                    public void draw(android.graphics.Canvas c) {
+                        android.graphics.Rect b = getBounds();
+                        float w = b.width();
+                        float h = b.height();
+                        float ox = b.left;
+                        float oy = b.top;
+                        android.graphics.Path shield = new android.graphics.Path();
+                        shield.moveTo(ox + w * 0.50f, oy + h * 0.10f);
+                        shield.lineTo(ox + w * 0.84f, oy + h * 0.24f);
+                        shield.lineTo(ox + w * 0.84f, oy + h * 0.52f);
+                        shield.quadTo(
+                                ox + w * 0.84f,
+                                oy + h * 0.78f,
+                                ox + w * 0.50f,
+                                oy + h * 0.90f);
+                        shield.quadTo(
+                                ox + w * 0.16f,
+                                oy + h * 0.78f,
+                                ox + w * 0.16f,
+                                oy + h * 0.52f);
+                        shield.lineTo(ox + w * 0.16f, oy + h * 0.24f);
+                        shield.close();
+                        c.drawPath(shield, p);
+
+                        android.graphics.Path check = new android.graphics.Path();
+                        check.moveTo(ox + w * 0.34f, oy + h * 0.52f);
+                        check.lineTo(ox + w * 0.46f, oy + h * 0.64f);
+                        check.lineTo(ox + w * 0.68f, oy + h * 0.39f);
+                        c.drawPath(check, p);
+                    }
+
+                    @Override
+                    public void setAlpha(int alpha) {
+                        p.setAlpha(alpha);
+                    }
+
+                    @Override
+                    public void setColorFilter(android.graphics.ColorFilter cf) {
+                        p.setColorFilter(cf);
+                    }
+
+                    @Override
+                    public int getOpacity() {
+                        return android.graphics.PixelFormat.TRANSLUCENT;
+                    }
+
+                    @Override
+                    public int getIntrinsicWidth() {
+                        return size;
+                    }
+
+                    @Override
+                    public int getIntrinsicHeight() {
+                        return size;
+                    }
+                };
+        dr.setBounds(0, 0, size, size);
+        return dr;
+    }
+
+    /** Pure-code monochrome broom/sweep vector icon for 一键清理 (zero emoji). */
+    static android.graphics.drawable.Drawable createCleanupVectorIcon(
+            android.content.Context ctx, int color) {
+        final float d =
+                ctx != null && ctx.getResources() != null
+                        ? Math.max(1f, ctx.getResources().getDisplayMetrics().density)
+                        : 2f;
+        final int size = Math.max(16, Math.round(15f * d));
+        final android.graphics.drawable.Drawable dr =
+                new android.graphics.drawable.Drawable() {
+                    private final android.graphics.Paint p =
+                            new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+                    {
+                        p.setStyle(android.graphics.Paint.Style.STROKE);
+                        p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                        p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+                        p.setStrokeWidth(Math.max(1.6f, 1.55f * d));
+                        p.setColor(color);
+                    }
+
+                    @Override
+                    public void draw(android.graphics.Canvas c) {
+                        android.graphics.Rect b = getBounds();
+                        float w = b.width();
+                        float h = b.height();
+                        float ox = b.left;
+                        float oy = b.top;
+                        // Diagonal broom handle
+                        c.drawLine(
+                                ox + w * 0.80f,
+                                oy + h * 0.14f,
+                                ox + w * 0.44f,
+                                oy + h * 0.50f,
+                                p);
+                        // Collar bar
+                        c.drawLine(
+                                ox + w * 0.30f,
+                                oy + h * 0.42f,
+                                ox + w * 0.56f,
+                                oy + h * 0.68f,
+                                p);
+                        // Bristle fan
+                        android.graphics.Path fan = new android.graphics.Path();
+                        fan.moveTo(ox + w * 0.30f, oy + h * 0.42f);
+                        fan.lineTo(ox + w * 0.14f, oy + h * 0.72f);
+                        fan.lineTo(ox + w * 0.36f, oy + h * 0.86f);
+                        fan.lineTo(ox + w * 0.56f, oy + h * 0.68f);
+                        c.drawPath(fan, p);
+                        // Inner bristle line
+                        c.drawLine(
+                                ox + w * 0.38f,
+                                oy + h * 0.56f,
+                                ox + w * 0.25f,
+                                oy + h * 0.79f,
+                                p);
+                    }
+
+                    @Override
+                    public void setAlpha(int alpha) {
+                        p.setAlpha(alpha);
+                    }
+
+                    @Override
+                    public void setColorFilter(android.graphics.ColorFilter cf) {
+                        p.setColorFilter(cf);
+                    }
+
+                    @Override
+                    public int getOpacity() {
+                        return android.graphics.PixelFormat.TRANSLUCENT;
+                    }
+
+                    @Override
+                    public int getIntrinsicWidth() {
+                        return size;
+                    }
+
+                    @Override
+                    public int getIntrinsicHeight() {
+                        return size;
+                    }
+                };
+        dr.setBounds(0, 0, size, size);
+        return dr;
+    }
+
+    static void attachTopToolVectorIcon(
+            MainActivity a, Button button, boolean isVerify, boolean focused) {
+        if (a == null || button == null) return;
+        int color = focused ? 0xff0b0f14 : 0xfff4f6fa;
+        android.graphics.drawable.Drawable icon =
+                isVerify ? createVerifyVectorIcon(a, color) : createCleanupVectorIcon(a, color);
+        button.setCompoundDrawables(icon, null, null, null);
+        button.setCompoundDrawablePadding(a.dp(6));
     }
 
     static void showSavedConfigs(MainActivity a) {
@@ -1268,7 +1573,7 @@ final class SourcePicker {
             final Button btnQrConsole =
                     createLightweightPillButton(
                             a,
-                            "📱 手机扫码管理",
+                            "手机扫码管理",
                             "source-qr-console",
                             tv ? 13.5f : 12.5f,
                             true,
@@ -1286,7 +1591,7 @@ final class SourcePicker {
                                         refreshVisibleShellInPlace(a);
                                     }));
             topToolButtons.add(btnQrConsole);
-            topToolPreviews.add("当前聚焦：📱 手机扫码管理  ·  按确认键扫码管理全部片源与设置  ·  ↓ 选择片源线路");
+            topToolPreviews.add("当前聚焦：手机扫码管理  ·  按确认键扫码管理全部片源与设置  ·  ↓ 选择片源线路");
             if (tv && !a.privateMode) {
                 Button mediaLibraries =
                         createLightweightPillButton(
@@ -1302,7 +1607,8 @@ final class SourcePicker {
 
             final Button btnQuickVerify =
                     createLightweightPillButton(
-                            a, "⚡ 一键核验", "source-quick-verify", tv ? 13f : 12f, false, 13, 6, 36);
+                            a, "一键核验", "source-quick-verify", tv ? 13f : 12f, false, 13, 6, 36);
+            attachTopToolVectorIcon(a, btnQuickVerify, true, false);
             btnQuickVerify.setOnClickListener(
                     v ->
                             TvSourceHealthTools.showVerifyDialog(
@@ -1312,11 +1618,12 @@ final class SourcePicker {
                                         refreshVisibleShellInPlace(a);
                                     }));
             topToolButtons.add(btnQuickVerify);
-            topToolPreviews.add("当前聚焦：⚡ 一键核验  ·  并发检测全部片源连通性与响应耗时");
+            topToolPreviews.add("当前聚焦：一键核验  ·  并发检测全部片源连通性与响应耗时");
 
             final Button btnQuickClean =
                     createLightweightPillButton(
-                            a, "🧹 一键清理", "source-quick-clean", tv ? 13f : 12f, false, 13, 6, 36);
+                            a, "一键清理", "source-quick-clean", tv ? 13f : 12f, false, 13, 6, 36);
+            attachTopToolVectorIcon(a, btnQuickClean, false, false);
             btnQuickClean.setOnClickListener(
                     v ->
                             TvSourceHealthTools.showCleanDialog(
@@ -1326,7 +1633,7 @@ final class SourcePicker {
                                         refreshVisibleShellInPlace(a);
                                     }));
             topToolButtons.add(btnQuickClean);
-            topToolPreviews.add("当前聚焦：🧹 一键清理  ·  清理失效线路、应用缓存或搜索历史");
+            topToolPreviews.add("当前聚焦：一键清理  ·  清理失效线路、应用缓存或搜索历史");
 
             final Button btnManageTop =
                     createLightweightPillButton(
@@ -1426,6 +1733,11 @@ final class SourcePicker {
                 tb.setOnFocusChangeListener(
                         (v, f) -> {
                             tbSpring.setFocused(f);
+                            if ("source-quick-verify".equals(tb.getTag())) {
+                                attachTopToolVectorIcon(a, tb, true, f);
+                            } else if ("source-quick-clean".equals(tb.getTag())) {
+                                attachTopToolVectorIcon(a, tb, false, f);
+                            }
                             if (f) {
                                 if (!previewMsg.equals(lastPreview)) {
                                     lastPreview = previewMsg;
@@ -2501,7 +2813,7 @@ final class SourcePicker {
             if (topToolsScroll != null) topToolsScroll.scrollTo(0, 0);
             topQrBtn.requestFocus();
             if (topQrSpring != null) topQrSpring.setFocused(true);
-            String preview = "当前聚焦：📱 手机扫码管理  ·  按确认键扫码管理全部片源与设置  ·  ↓ 选择片源线路";
+            String preview = "当前聚焦：手机扫码管理  ·  按确认键扫码管理全部片源与设置  ·  ↓ 选择片源线路";
             if (!preview.equals(lastPreview)) {
                 lastPreview = preview;
                 focusPreview.setText(preview);

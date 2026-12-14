@@ -1375,18 +1375,38 @@ final class TvSeriesScrapeDialog {
                         record.officialEpisodeTitles.clear();
                         record.officialEpisodeTitles.putAll(epTitles);
                     }
-                    String backdropUrl = record.backdropUrl;
+                    String backdropUrl = sameWork ? record.backdropUrl : "";
                     String logoUrl = "";
                     if (TvTmdbArtworkClient.hasValidApiKey(a)) {
                         TvSeriesScraper.ParsedScrapeQuery artParsed =
-                                TvSeriesScraper.parseScrapeQuery(cand.title);
-                        String artQueryTitle =
-                                !artParsed.baseTitle.isEmpty() ? artParsed.baseTitle : cand.title;
-                        TvTmdbArtworkClient.ArtworkResult tmdb =
-                                TvTmdbArtworkClient.resolveArtwork(
-                                        a, artQueryTitle, year, !"movie".equals(cand.kind));
+                                TvSeriesScraper.parseScrapeQuery(rawTitle);
+                        int artTargetSeason = artParsed.seasonNumber;
+                        TvTmdbArtworkClient.ArtworkResult tmdb = null;
+                        if ("tmdb".equalsIgnoreCase(cand.source)
+                                && cand.subjectId != null
+                                && !cand.subjectId.trim().isEmpty()) {
+                            tmdb =
+                                    TvTmdbArtworkClient.resolveArtworkById(
+                                            a,
+                                            "movie".equals(cand.kind) ? "movie" : "tv",
+                                            cand.subjectId,
+                                            cand.title,
+                                            artTargetSeason);
+                        }
+                        if (tmdb == null) {
+                            TvSeriesScraper.ParsedScrapeQuery candParsed =
+                                    TvSeriesScraper.parseScrapeQuery(cand.title);
+                            String artQueryTitle =
+                                    !candParsed.baseTitle.isEmpty()
+                                            ? candParsed.baseTitle
+                                            : cand.title;
+                            tmdb =
+                                    TvTmdbArtworkClient.resolveArtwork(
+                                            a, artQueryTitle, year, !"movie".equals(cand.kind));
+                        }
                         if (tmdb != null) {
                             if (tmdb.hasBackdrop()) backdropUrl = tmdb.backdropUrl;
+                            else if (!tmdb.seasonPosterUrl.isEmpty()) backdropUrl = tmdb.seasonPosterUrl;
                             if (tmdb.hasLogo()) logoUrl = tmdb.logoUrl;
                         }
                     }
@@ -1399,7 +1419,10 @@ final class TvSeriesScrapeDialog {
                     }
                     record.backdropUrl = backdropUrl == null ? "" : backdropUrl;
                     record.logoUrl = logoUrl;
-                    TvMdbListClient.invalidateCache(); SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record);
+                    TvMdbListClient.invalidateCache();
+                    ImmersivePoster.invalidateCachedBackdrop(a, rawTitle, video != null ? video.year : "");
+                    ImmersivePoster.invalidateCachedBackdrop(a, cand.title, year);
+                    SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record);
                     if (!record.backdropUrl.isEmpty() || !record.logoUrl.isEmpty()) {
                         SeriesScrapeStore.saveArtworkOverride(
                                 a,

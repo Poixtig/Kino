@@ -612,9 +612,11 @@ final class ImmersivePoster extends FrameLayout {
                             if (name.startsWith("tv_wide_v1_")
                                     || name.startsWith("tv_wide_v2_")
                                     || name.startsWith("tv_wide_v3_")
-                                    || name.startsWith("tv_wide_v4_")) {
+                                    || name.startsWith("tv_wide_v4_")
+                                    || name.startsWith("tv_wide_v5_")
+                                    || name.startsWith("tv_wide_v6_")) {
                                 f.delete();
-                            } else if (name.startsWith("tv_wide_v5_")
+                            } else if (name.startsWith("tv_wide_v7_")
                                     && name.endsWith(".img")
                                     && f.isFile()
                                     && f.length() > 8192L) {
@@ -787,6 +789,31 @@ final class ImmersivePoster extends FrameLayout {
         }
     }
 
+    static void invalidateCachedBackdrop(android.content.Context ctx, String rawTitle, String rawYear) {
+        String cleanTitle = normalizeTitleForBackdrop(rawTitle);
+        if (cleanTitle.isEmpty()) return;
+        String cleanYear = extractFourDigitYear(rawYear);
+        String[] keys =
+                cleanYear.isEmpty()
+                        ? new String[] {wideCacheKey(cleanTitle, "")}
+                        : new String[] {
+                            wideCacheKey(cleanTitle, cleanYear), wideCacheKey(cleanTitle, "")
+                        };
+        for (String key : keys) {
+            WIDE_MEM_CACHE.remove(key);
+            ARTWORK_BUNDLE_CACHE.remove(key);
+            String fn = wideDiskFileName(key);
+            WIDE_DISK_INDEX.remove(fn);
+            if (ctx != null) {
+                try {
+                    File f = new File(ctx.getCacheDir(), fn);
+                    if (f.isFile()) f.delete();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     void reloadBackdrop(
             String address,
             String title,
@@ -794,6 +821,7 @@ final class ImmersivePoster extends FrameLayout {
             String actor,
             String director,
             boolean likelyTvSeries) {
+        invalidateCachedBackdrop(a, title, year);
         backdrop.wideBitmap = null;
         backdrop.wideBlurredBitmap = null;
         backdrop.invalidate();
@@ -1029,7 +1057,7 @@ final class ImmersivePoster extends FrameLayout {
     }
 
     private static String wideDiskFileName(String cacheKey) {
-        return "tv_wide_v6_" + Integer.toHexString(cacheKey.hashCode()) + ".img";
+        return "tv_wide_v7_" + Integer.toHexString(cacheKey.hashCode()) + ".img";
     }
 
     private static final java.util.concurrent.ExecutorService CURATED_PORTRAIT_POOL =
@@ -1910,24 +1938,38 @@ final class ImmersivePoster extends FrameLayout {
         String resolvedLogo = overrideLogo;
         String resolvedBackdrop = overrideBackdrop;
 
-        // Check memory cache first
-        Bitmap wide = WIDE_MEM_CACHE.get(cacheKey);
-        if ((wide == null || wide.isRecycled()) && !cleanYear.isEmpty()) {
-            wide = WIDE_MEM_CACHE.get(wideCacheKey(cleanTitle, ""));
-        }
+        // When an explicit manual scrape overrideBackdrop is bound, ONLY trust memory/disk cache
+        // if ARTWORK_BUNDLE_CACHE confirms the cached bitmap actually came from that exact URL.
+        // Otherwise bypass stale cache so the new overrideBackdrop ALWAYS wins immediately.
+        ArtworkBundle existingBundle = ARTWORK_BUNDLE_CACHE.get(cacheKey);
+        boolean overrideMatchesCache =
+                overrideBackdrop.isEmpty()
+                        || (existingBundle != null
+                                && overrideBackdrop.equals(existingBundle.backdropUrl));
 
-        // Check explicit landscape disk cache (tv_wide_v5_*)
-        if (wide == null || wide.isRecycled()) {
-            boolean mayExistOnDisk =
-                    !wideDiskIndexReady || Boolean.TRUE.equals(WIDE_DISK_INDEX.get(fileName));
-            if (mayExistOnDisk && diskFile.isFile() && diskFile.length() > 8192L) {
-                wide = decodeWideBytes(readFileBytes(diskFile));
-                if (wide != null) {
-                    WIDE_MEM_CACHE.put(cacheKey, wide);
-                    WIDE_DISK_INDEX.put(fileName, Boolean.TRUE);
-                } else {
-                    diskFile.delete();
-                    WIDE_DISK_INDEX.remove(fileName);
+        // Check memory cache first (only when consistent with overrideBackdrop)
+        Bitmap wide = null;
+        if (overrideMatchesCache) {
+            wide = WIDE_MEM_CACHE.get(cacheKey);
+            if ((wide == null || wide.isRecycled())
+                    && !cleanYear.isEmpty()
+                    && overrideBackdrop.isEmpty()) {
+                wide = WIDE_MEM_CACHE.get(wideCacheKey(cleanTitle, ""));
+            }
+
+            // Check explicit landscape disk cache (tv_wide_v7_*)
+            if (wide == null || wide.isRecycled()) {
+                boolean mayExistOnDisk =
+                        !wideDiskIndexReady || Boolean.TRUE.equals(WIDE_DISK_INDEX.get(fileName));
+                if (mayExistOnDisk && diskFile.isFile() && diskFile.length() > 8192L) {
+                    wide = decodeWideBytes(readFileBytes(diskFile));
+                    if (wide != null) {
+                        WIDE_MEM_CACHE.put(cacheKey, wide);
+                        WIDE_DISK_INDEX.put(fileName, Boolean.TRUE);
+                    } else {
+                        diskFile.delete();
+                        WIDE_DISK_INDEX.remove(fileName);
+                    }
                 }
             }
         }
@@ -2054,20 +2096,27 @@ final class ImmersivePoster extends FrameLayout {
         String resolvedLogo = overrideLogo == null ? "" : overrideLogo;
         String resolvedBackdrop = overrideBackdrop == null ? "" : overrideBackdrop;
 
-        Bitmap memRecheck = WIDE_MEM_CACHE.get(cacheKey);
+        ArtworkBundle recheckBundle = ARTWORK_BUNDLE_CACHE.get(cacheKey);
+        boolean recheckAllowed =
+                resolvedBackdrop.isEmpty()
+                        || (recheckBundle != null
+                                && resolvedBackdrop.equals(recheckBundle.backdropUrl));
+        Bitmap memRecheck = recheckAllowed ? WIDE_MEM_CACHE.get(cacheKey) : null;
         if (memRecheck != null && !memRecheck.isRecycled()) {
-            ArtworkBundle cachedBundle = ARTWORK_BUNDLE_CACHE.get(cacheKey);
-            if (cachedBundle != null) {
+            if (recheckBundle != null) {
                 String effLogo =
-                        !cachedBundle.logoUrl.isEmpty()
-                                ? cachedBundle.logoUrl
-                                : TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear);
+                        !resolvedLogo.isEmpty()
+                                ? resolvedLogo
+                                : (!recheckBundle.logoUrl.isEmpty()
+                                        ? recheckBundle.logoUrl
+                                        : TvClearLogoResolver.peekCachedLogoUrl(
+                                                a, cleanTitle, cleanYear));
                 return new ResolvedWideResult(
                         memRecheck,
-                        cachedBundle.backdropUrl,
+                        recheckBundle.backdropUrl,
                         effLogo,
-                        cachedBundle.leftColor,
-                        cachedBundle.rightColor);
+                        recheckBundle.leftColor,
+                        recheckBundle.rightColor);
             }
             if (resolvedLogo.isEmpty()) {
                 resolvedLogo = TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear);

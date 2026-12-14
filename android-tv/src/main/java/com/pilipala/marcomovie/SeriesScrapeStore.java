@@ -288,6 +288,19 @@ final class SeriesScrapeStore {
             String tk = titleKey(title);
             found = tk.isEmpty() ? null : cache.get(tk);
             if (found == null) return null;
+            // Guard against cross-season pollution (e.g. switching from S01 to S02 in Seasons picker)
+            int reqSeason = TvSeriesScraper.parseScrapeQuery(title).seasonNumber;
+            int foundSeason = TvSeriesScraper.parseScrapeQuery(found.matchedTitle).seasonNumber;
+            if (reqSeason != foundSeason && (reqSeason >= 2 || foundSeason >= 2)) {
+                return null;
+            }
+            String reqYearGuard = DoubanScoreRepository.extractYear(year);
+            String foundYearGuard = DoubanScoreRepository.extractYear(found.year);
+            if (!reqYearGuard.isEmpty()
+                    && !foundYearGuard.isEmpty()
+                    && !reqYearGuard.equals(foundYearGuard)) {
+                return null;
+            }
             OverrideRecord copy = found.copy();
             copy.legacyLogoUrl = "";
             copy.previousScreenedLogoUrl = "";

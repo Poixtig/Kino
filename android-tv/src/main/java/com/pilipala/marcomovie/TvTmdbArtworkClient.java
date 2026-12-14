@@ -66,6 +66,11 @@ final class TvTmdbArtworkClient {
         final int width;
         final int height;
         final long fetchedAtMs;
+        final int seasonNumber;
+        final String seasonYear;
+        final double seasonVoteAverage;
+        final int seasonEpisodeCount;
+        final String seasonPosterUrl;
 
         ArtworkResult(
                 String tmdbId,
@@ -78,6 +83,40 @@ final class TvTmdbArtworkClient {
                 int width,
                 int height,
                 long fetchedAtMs) {
+            this(
+                    tmdbId,
+                    mediaType,
+                    backdropUrl,
+                    backdropOriginalUrl,
+                    logoUrl,
+                    localizedWebLogoTitle,
+                    simplifiedLogo,
+                    width,
+                    height,
+                    fetchedAtMs,
+                    0,
+                    "",
+                    0.0,
+                    0,
+                    "");
+        }
+
+        ArtworkResult(
+                String tmdbId,
+                String mediaType,
+                String backdropUrl,
+                String backdropOriginalUrl,
+                String logoUrl,
+                String localizedWebLogoTitle,
+                boolean simplifiedLogo,
+                int width,
+                int height,
+                long fetchedAtMs,
+                int seasonNumber,
+                String seasonYear,
+                double seasonVoteAverage,
+                int seasonEpisodeCount,
+                String seasonPosterUrl) {
             this.tmdbId = tmdbId == null ? "" : tmdbId;
             this.mediaType = mediaType == null ? "" : mediaType;
             this.backdropUrl = backdropUrl == null ? "" : backdropUrl;
@@ -88,6 +127,11 @@ final class TvTmdbArtworkClient {
             this.width = width;
             this.height = height;
             this.fetchedAtMs = fetchedAtMs;
+            this.seasonNumber = Math.max(0, seasonNumber);
+            this.seasonYear = seasonYear == null ? "" : seasonYear.trim();
+            this.seasonVoteAverage = seasonVoteAverage > 0.0 ? seasonVoteAverage : 0.0;
+            this.seasonEpisodeCount = Math.max(0, seasonEpisodeCount);
+            this.seasonPosterUrl = seasonPosterUrl == null ? "" : seasonPosterUrl.trim();
         }
 
         boolean hasBackdrop() {
@@ -113,7 +157,12 @@ final class TvTmdbArtworkClient {
                     simplified,
                     width,
                     height,
-                    fetchedAtMs);
+                    fetchedAtMs,
+                    seasonNumber,
+                    seasonYear,
+                    seasonVoteAverage,
+                    seasonEpisodeCount,
+                    seasonPosterUrl);
         }
     }
 
@@ -407,10 +456,16 @@ final class TvTmdbArtworkClient {
     static final class SourceHints {
         final String areaCode;
         final int explicitKind; // KIND_UNKNOWN / KIND_MOVIE / KIND_TV
+        final int seasonNumber;
 
         SourceHints(String areaCode, int explicitKind) {
+            this(areaCode, explicitKind, 0);
+        }
+
+        SourceHints(String areaCode, int explicitKind, int seasonNumber) {
             this.areaCode = areaCode == null ? "" : areaCode.trim().toUpperCase(Locale.ROOT);
             this.explicitKind = explicitKind;
+            this.seasonNumber = Math.max(0, seasonNumber);
         }
     }
 
@@ -485,7 +540,7 @@ final class TvTmdbArtworkClient {
         } else if (epCount == 1 && !likelyTvSeries) {
             kind = KIND_MOVIE;
         }
-        return new SourceHints(areaCode, kind);
+        return new SourceHints(areaCode, kind, Math.max(0, inferredSeason));
     }
 
     static ArtworkResult resolveArtwork(
@@ -506,6 +561,10 @@ final class TvTmdbArtworkClient {
             List<String> altTitles) {
         if (ctx == null || !hasValidApiKey(ctx)) return null;
         SourceHints hints = extractSourceHints(item, likelyTvSeries);
+        int inferredSeason =
+                hints.seasonNumber > 0
+                        ? hints.seasonNumber
+                        : TvSeriesScraper.parseScrapeQuery(cleanTitle).seasonNumber;
         ArtworkResult metadata =
                 resolveMetadataWithConfig(
                         getApiKey(ctx),
@@ -516,7 +575,8 @@ final class TvTmdbArtworkClient {
                         likelyTvSeries,
                         altTitles,
                         hints.areaCode,
-                        hints.explicitKind);
+                        hints.explicitKind,
+                        inferredSeason);
         return preferSimplifiedLogo(
                 metadata,
                 cleanTitle,
@@ -645,6 +705,30 @@ final class TvTmdbArtworkClient {
             List<String> altTitles,
             String areaCode,
             int explicitKind) {
+        return resolveMetadataWithConfig(
+                rawApiKey,
+                rawApiBase,
+                rawImageBase,
+                cleanTitle,
+                cleanYear,
+                likelyTvSeries,
+                altTitles,
+                areaCode,
+                explicitKind,
+                TvSeriesScraper.parseScrapeQuery(cleanTitle).seasonNumber);
+    }
+
+    static ArtworkResult resolveMetadataWithConfig(
+            String rawApiKey,
+            String rawApiBase,
+            String rawImageBase,
+            String cleanTitle,
+            String cleanYear,
+            boolean likelyTvSeries,
+            List<String> altTitles,
+            String areaCode,
+            int explicitKind,
+            int targetSeason) {
         final String apiKey = rawApiKey == null ? "" : rawApiKey.trim();
         if (apiKey.length() < 16) return null;
         if (cleanTitle == null || cleanTitle.trim().isEmpty()) return null;
@@ -655,10 +739,12 @@ final class TvTmdbArtworkClient {
         final String title = cleanTitle.trim();
         final String year = cleanYear == null ? "" : cleanYear.trim();
         final String normArea = areaCode == null ? "" : areaCode.trim().toUpperCase(Locale.ROOT);
+        final int safeSeason = Math.max(0, targetSeason);
         final List<String> sanitizedAlts = sanitizeAltTitles(title, altTitles);
         final String altSig = sanitizedAlts.isEmpty() ? "" : ("#" + sanitizedAlts.get(0));
         final String hintSig = (explicitKind != KIND_UNKNOWN ? ("#k" + explicitKind) : "")
-                + (!normArea.isEmpty() ? ("#a" + normArea) : "");
+                + (!normArea.isEmpty() ? ("#a" + normArea) : "")
+                + (safeSeason > 0 ? ("#s" + safeSeason) : "");
         final String cacheKey =
                 (title + "#" + year + "#" + (likelyTvSeries ? "tv" : "mv") + hintSig + altSig)
                         .toLowerCase(Locale.ROOT);
@@ -687,7 +773,8 @@ final class TvTmdbArtworkClient {
                             likelyTvSeries,
                             sanitizedAlts,
                             normArea,
-                            explicitKind);
+                            explicitKind,
+                            safeSeason);
             if (outcome != null && outcome.result != null) {
                 return outcome.result;
             }
@@ -703,7 +790,8 @@ final class TvTmdbArtworkClient {
                                 likelyTvSeries,
                                 sanitizedAlts,
                                 normArea,
-                                explicitKind);
+                                explicitKind,
+                                safeSeason);
                 if (retry != null && retry.result != null) {
                     return retry.result;
                 }
@@ -745,6 +833,83 @@ final class TvTmdbArtworkClient {
         return "";
     }
 
+    static String extractAnimeShortPrefix(String title) {
+        if (title == null) return "";
+        String t = title.trim();
+        if (t.length() < 5) return "";
+        int cut = -1;
+        for (int i = 2; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (c == '～' || c == '~' || c == '：' || c == ':' || c == '—' || c == '–'
+                    || c == '（' || c == '(' || c == '【' || c == '[' || c == '!' || c == '！'
+                    || c == '?' || c == '？') {
+                cut = i;
+                break;
+            }
+            if (c == '-' && i > 2 && i + 1 < t.length() && t.charAt(i - 1) == ' ' && t.charAt(i + 1) == ' ') {
+                cut = i - 1;
+                break;
+            }
+        }
+        if (cut >= 2) {
+            String prefix = t.substring(0, cut).trim();
+            if (prefix.length() >= 2 && prefix.length() < t.length()) {
+                return prefix;
+            }
+        }
+        return "";
+    }
+
+    /**
+     * CJK / alphanumeric 2-character shingle Dice similarity (0..100).
+     * Used only for longer titles (len >= 5) so short near-homographs stay strictly blocked.
+     */
+    static int cjkBigramSimilarity(String a, String b) {
+        if (a == null || b == null) return 0;
+        int la = a.length();
+        int lb = b.length();
+        if (la < 2 || lb < 2) return 0;
+        java.util.HashMap<String, Integer> counts = new java.util.HashMap<>();
+        int totalA = la - 1;
+        for (int i = 0; i < totalA; i++) {
+            String bg = a.substring(i, i + 2);
+            Integer prev = counts.get(bg);
+            counts.put(bg, prev == null ? 1 : (prev + 1));
+        }
+        int totalB = lb - 1;
+        int overlap = 0;
+        for (int i = 0; i < totalB; i++) {
+            String bg = b.substring(i, i + 2);
+            Integer prev = counts.get(bg);
+            if (prev != null && prev > 0) {
+                overlap++;
+                counts.put(bg, prev - 1);
+            }
+        }
+        int bigramDice = (int) Math.round((200.0 * overlap) / (totalA + totalB));
+        if (la >= 6 && lb >= 6 && la <= 64 && lb <= 64) {
+            int[] dp = new int[lb + 1];
+            for (int i = 1; i <= la; i++) {
+                int prevDiag = 0;
+                char ca = a.charAt(i - 1);
+                for (int j = 1; j <= lb; j++) {
+                    int temp = dp[j];
+                    if (ca == b.charAt(j - 1)) {
+                        dp[j] = prevDiag + 1;
+                    } else if (dp[j - 1] > dp[j]) {
+                        dp[j] = dp[j - 1];
+                    }
+                    prevDiag = temp;
+                }
+            }
+            int lcsRatio = (int) Math.round((200.0 * dp[lb]) / (la + lb));
+            if (lcsRatio >= 68 && lcsRatio > bigramDice) {
+                return lcsRatio;
+            }
+        }
+        return bigramDice;
+    }
+
     private static FetchOutcome executeInFlight(
             String cacheKey,
             String apiBase,
@@ -755,7 +920,8 @@ final class TvTmdbArtworkClient {
             boolean likelyTvSeries,
             List<String> altTitles,
             String areaCode,
-            int explicitKind)
+            int explicitKind,
+            int targetSeason)
             throws Exception {
         return IN_FLIGHT.get(
                 cacheKey,
@@ -783,7 +949,8 @@ final class TvTmdbArtworkClient {
                                     likelyTvSeries,
                                     altTitles,
                                     areaCode,
-                                    explicitKind);
+                                    explicitKind,
+                                    targetSeason);
                     if (fetched != null
                             && fetched.result != null
                             && !isCallerCancelled(flightScope)) {
@@ -847,7 +1014,8 @@ final class TvTmdbArtworkClient {
             boolean likelyTvSeries,
             List<String> altTitles,
             String areaCode,
-            int explicitKind) {
+            int explicitKind,
+            int targetSeason) {
         final RequestScope callerScope = RequestScope.current();
         boolean bearer = isBearerToken(apiKey);
         try {
@@ -875,15 +1043,25 @@ final class TvTmdbArtworkClient {
                 // Retry with simplified sequel/base title, colon-prefix ("杰克与露：黑帮恋曲" -> "杰克与露"),
                 // and verified alternative/original titles (Douban sub_title / English filename).
                 Set<String> altQueries = new LinkedHashSet<>();
+                TvSeriesScraper.ParsedScrapeQuery parsedQuery =
+                        TvSeriesScraper.parseScrapeQuery(title);
+                if (!parsedQuery.baseTitle.isEmpty() && !parsedQuery.baseTitle.equals(title)) {
+                    altQueries.add(parsedQuery.baseTitle);
+                }
+                String strippedBase = stripSeasonQualifier(title);
+                if (!strippedBase.isEmpty() && !strippedBase.equals(title)) {
+                    altQueries.add(strippedBase);
+                }
+                String animePrefix = extractAnimeShortPrefix(
+                        !parsedQuery.baseTitle.isEmpty() ? parsedQuery.baseTitle : title);
+                if (!animePrefix.isEmpty() && !animePrefix.equals(title)) {
+                    altQueries.add(animePrefix);
+                }
                 String sequelPrefix = ImmersivePoster.extractSequelPrefixBeforeSubtitle(title);
                 if (sequelPrefix != null
                         && !sequelPrefix.isEmpty()
                         && !sequelPrefix.equals(title)) {
                     altQueries.add(sequelPrefix);
-                }
-                String strippedBase = stripSeasonQualifier(title);
-                if (!strippedBase.isEmpty() && !strippedBase.equals(title)) {
-                    altQueries.add(strippedBase);
                 }
                 String colonPrefix = extractColonPrefix(title);
                 if (!colonPrefix.isEmpty() && !colonPrefix.equals(title)) {
@@ -893,14 +1071,14 @@ final class TvTmdbArtworkClient {
                     for (String altTitle : altTitles) {
                         if (altTitle != null && !altTitle.trim().isEmpty()) {
                             altQueries.add(altTitle.trim());
-                            String altColon = extractColonPrefix(altTitle);
-                            if (!altColon.isEmpty()) altQueries.add(altColon);
+                            String altShort = extractAnimeShortPrefix(altTitle);
+                            if (!altShort.isEmpty()) altQueries.add(altShort);
                         }
                     }
                 }
                 int triedAlts = 0;
                 for (String alt : altQueries) {
-                    if (triedAlts >= 4) break;
+                    if (triedAlts >= 6) break;
                     triedAlts++;
                     if (isCallerCancelled(callerScope)) {
                         return new FetchOutcome(null, false, true);
@@ -964,7 +1142,13 @@ final class TvTmdbArtworkClient {
             }
             ArtworkResult parsed =
                     parseTmdbDetailsJson(
-                            tmdbId, mediaType, detailRes.body, imageBase, title, best[2]);
+                            tmdbId,
+                            mediaType,
+                            detailRes.body,
+                            imageBase,
+                            title,
+                            best[2],
+                            targetSeason);
             boolean intr = isCallerCancelled(callerScope);
             return new FetchOutcome(intr ? null : parsed, false, intr);
         } catch (Exception e) {
@@ -1159,18 +1343,43 @@ final class TvTmdbArtworkClient {
                         && !normName.isEmpty()
                         && (normName.contains(normTarget) || normTarget.contains(normName))) {
                     // Reject loose partial substring matches on short 1-3 char titles (e.g. "宝珠"
-                    // must never match "大宝珠传" or "我的宝珠") and require >= 65% length overlap.
+                    // must never match "大宝珠传" or "我的宝珠").
+                    // Allow >= 65% length overlap OR clean prefix match on >= 4-char titles
+                    // (e.g. long-titled Japanese anime like "无职转生" -> "无职转生：到了异世界就拿出真本事").
                     int minLen = Math.min(normTarget.length(), normName.length());
                     int maxLen = Math.max(normTarget.length(), normName.length());
-                    if (minLen < 4 || minLen * 100 < maxLen * 65) {
+                    boolean cleanPrefix =
+                            minLen >= 4
+                                    && (normName.startsWith(normTarget)
+                                            || normTarget.startsWith(normName));
+                    if (minLen < 4 || (minLen * 100 < maxLen * 65 && !cleanPrefix)) {
                         continue;
                     }
-                    score += 50;
+                    score += cleanPrefix && minLen * 100 < maxLen * 65 ? 65 : 50;
                     if (!normBase.isEmpty()
                             && !normBase.equals(normTarget)
                             && normBase.equals(normName)) {
                         matchedViaBaseTitle = true;
                     }
+                } else if (normTarget.length() >= 5
+                        && normName.length() >= 5
+                        && Math.max(
+                                        cjkBigramSimilarity(normTarget, normName),
+                                        !normBase.isEmpty() && normNameBase.length() >= 5
+                                                ? cjkBigramSimilarity(normBase, normNameBase)
+                                                : 0)
+                                >= 62) {
+                    // Long-titled anime/shows with minor Chinese translation variance
+                    // (e.g. "关于我转生变成史莱姆这档事" vs "关于我转生后成为史莱姆的那件事").
+                    // Strictly requires length >= 5 so short near-homographs stay blocked.
+                    int sim =
+                            Math.max(
+                                    cjkBigramSimilarity(normTarget, normName),
+                                    !normBase.isEmpty() && normNameBase.length() >= 5
+                                            ? cjkBigramSimilarity(normBase, normNameBase)
+                                            : 0);
+                    score += (sim >= 75 ? 85 : 70);
+                    matchedViaBaseTitle = !normBase.equals(normTarget);
                 } else if (i == 0
                         && results.length() <= 3
                         && containsCjk(targetTitle)
@@ -1264,6 +1473,18 @@ final class TvTmdbArtworkClient {
             String imageBase,
             String displayedTitle,
             String localizedTitle) {
+        return parseTmdbDetailsJson(
+                tmdbId, mediaType, detailJson, imageBase, displayedTitle, localizedTitle, 0);
+    }
+
+    static ArtworkResult parseTmdbDetailsJson(
+            String tmdbId,
+            String mediaType,
+            String detailJson,
+            String imageBase,
+            String displayedTitle,
+            String localizedTitle,
+            int targetSeason) {
         if (detailJson == null || !detailJson.trim().startsWith("{")) return null;
         String base =
                 (imageBase == null || imageBase.trim().isEmpty())
@@ -1425,6 +1646,37 @@ final class TvTmdbArtworkClient {
                                     + "/t/p/"
                                     + (bestLogoW > 0 && bestLogoW <= 1200 ? "original" : "w500")
                                     + bestLogoPath);
+            int matchedSeasonNum = 0;
+            String seasonYear = "";
+            double seasonVoteAverage = 0.0;
+            int seasonEpisodeCount = 0;
+            String seasonPosterUrl = "";
+            if ("tv".equals(mediaType) && targetSeason > 0) {
+                JSONArray seasons = root.optJSONArray("seasons");
+                if (seasons != null) {
+                    for (int s = 0; s < seasons.length(); s++) {
+                        JSONObject so = seasons.optJSONObject(s);
+                        if (so == null) continue;
+                        if (so.optInt("season_number", -1) == targetSeason) {
+                            matchedSeasonNum = targetSeason;
+                            String airDate = so.optString("air_date", "").trim();
+                            if (airDate.length() >= 4 && airDate.substring(0, 4).matches("\\d{4}")) {
+                                seasonYear = airDate.substring(0, 4);
+                            }
+                            double sv = so.optDouble("vote_average", 0.0);
+                            if (sv >= 1.0 && sv <= 10.0) {
+                                seasonVoteAverage = sv;
+                            }
+                            seasonEpisodeCount = Math.max(0, so.optInt("episode_count", 0));
+                            String sp = so.optString("poster_path", "").trim();
+                            if (!so.isNull("poster_path") && sp.startsWith("/")) {
+                                seasonPosterUrl = base + "/t/p/w500" + sp;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
             return new ArtworkResult(
                     tmdbId,
                     mediaType,
@@ -1435,7 +1687,12 @@ final class TvTmdbArtworkClient {
                     bestLogoLanguage == LOGO_SIMPLIFIED,
                     bestBackdropW,
                     bestBackdropH,
-                    System.currentTimeMillis());
+                    System.currentTimeMillis(),
+                    matchedSeasonNum,
+                    seasonYear,
+                    seasonVoteAverage,
+                    seasonEpisodeCount,
+                    seasonPosterUrl);
         } catch (Exception ignored) {
             return null;
         }

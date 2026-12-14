@@ -2395,7 +2395,11 @@ final class TvSeriesScraper {
 
     private static final Pattern SCRAPE_SEASON_STRIP_PATTERN =
             Pattern.compile(
-                    "(?i)(?:[\\[【(（]\\s*)?(?:第\\s*0*(\\d{1,2})\\s*[季部]|第\\s*([一二三四五六七八九十两兩]{1,3})\\s*[季部]|season\\s*[._\\-]?\\s*0*(\\d{1,2})|(?:^|[\\s._\\-\\[【(（])s0*(\\d{1,2})(?:\\s*e\\d{1,4}(?:\\s*[-~～]\\s*e?\\d{1,4})?)?(?=$|[\\s._\\-\\]】)）]))(?:\\s*[\\]】)）])?");
+                    "(?i)(?:[\\[【(（]\\s*)?(?:第\\s*0*(\\d{1,2})\\s*[季部期]|第\\s*([一二三四五六七八九十两兩]{1,3})\\s*[季部期]|season\\s*[._\\-]?\\s*0*(\\d{1,2})|(\\d{1,2})(?:st|nd|rd|th)\\s*season|part\\s*[._\\-]?\\s*0*(\\d{1,2})|(?:^|[\\s._\\-\\[【(（])s0*(\\d{1,2})(?:\\s*e\\d{1,4}(?:\\s*[-~～]\\s*e?\\d{1,4})?)?(?=$|[\\s._\\-\\]】)）]))(?:\\s*[\\]】)）])?");
+    private static final Pattern SCRAPE_ROMAN_SEASON_PATTERN =
+            Pattern.compile("(?:^|[\\s._\\-·:：])(Ⅱ|Ⅲ|Ⅳ|Ⅴ|Ⅵ|Ⅶ|Ⅷ|II|III|IV)(?=$|[\\s._\\-\\[【(（])");
+    private static final Pattern SCRAPE_TRAILING_SEQUEL_DIGIT_PATTERN =
+            Pattern.compile("([\\u4e00-\\u9fff]{2,})\\s*([2-9])(?=$|[\\s._\\-\\[【(（])");
     private static final Pattern SCRAPE_MULTI_SEASON_RANGE_PATTERN =
             Pattern.compile(
                     "(?i)(?:s0*\\d{1,2}\\s*[-~～]\\s*s?0*\\d{1,2}|全\\s*\\d{1,2}\\s*季|第\\s*\\d{1,2}\\s*[-~～]\\s*\\d{1,2}\\s*季)");
@@ -2450,6 +2454,28 @@ final class TvSeriesScraper {
                     else if (sm.group(2) != null) season = parseChineseNumeral(sm.group(2));
                     else if (sm.group(3) != null) season = parsePositiveInt(sm.group(3));
                     else if (sm.group(4) != null) season = parsePositiveInt(sm.group(4));
+                    else if (sm.group(5) != null) season = parsePositiveInt(sm.group(5));
+                    else if (sm.group(6) != null) season = parsePositiveInt(sm.group(6));
+                }
+            }
+            if (season <= 0) {
+                Matcher rm = SCRAPE_ROMAN_SEASON_PATTERN.matcher(s);
+                if (rm.find()) {
+                    String r = rm.group(1);
+                    if ("Ⅱ".equals(r) || "II".equals(r)) season = 2;
+                    else if ("Ⅲ".equals(r) || "III".equals(r)) season = 3;
+                    else if ("Ⅳ".equals(r) || "IV".equals(r)) season = 4;
+                    else if ("Ⅴ".equals(r)) season = 5;
+                    else if ("Ⅵ".equals(r)) season = 6;
+                    else if ("Ⅶ".equals(r)) season = 7;
+                    else if ("Ⅷ".equals(r)) season = 8;
+                }
+            }
+            if (season <= 0) {
+                String cleanNoTech = TECH_NOISE_PATTERN.matcher(s).replaceAll(" ").trim();
+                Matcher dm = SCRAPE_TRAILING_SEQUEL_DIGIT_PATTERN.matcher(cleanNoTech);
+                if (dm.find()) {
+                    season = parsePositiveInt(dm.group(2));
                 }
             }
         }
@@ -2457,7 +2483,17 @@ final class TvSeriesScraper {
         base = SCRAPE_EP_RANGE_TAIL_PATTERN.matcher(base).replaceAll(" ");
         base = SCRAPE_SIZE_TAIL_PATTERN.matcher(base).replaceAll(" ");
         base = SCRAPE_SEASON_STRIP_PATTERN.matcher(base).replaceAll(" ");
+        base = SCRAPE_ROMAN_SEASON_PATTERN.matcher(base).replaceAll(" ");
         base = cleanWorkTitle(base);
+        if (season >= 2 && season <= 9) {
+            Matcher trailStrip = SCRAPE_TRAILING_SEQUEL_DIGIT_PATTERN.matcher(base);
+            if (trailStrip.find() && parsePositiveInt(trailStrip.group(2)) == season) {
+                String stripped = trailStrip.group(1).replaceAll("[\\s._\\-·•:：/]+$", "").trim();
+                if (stripped.length() >= 2) {
+                    base = stripped;
+                }
+            }
+        }
         base = stripCloudDriveWords(base);
         base = base.replaceAll("^[\\s._\\-·•:：/]+|[\\s._\\-·•:：/]+$", "").trim();
         if (base.isEmpty()) {

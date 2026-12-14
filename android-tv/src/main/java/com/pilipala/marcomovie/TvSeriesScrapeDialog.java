@@ -141,7 +141,7 @@ final class TvSeriesScrapeDialog {
         input.setSelection(defaultQuery.length());
         input.setTextColor(MainActivity.WHITE);
         input.setHintTextColor(0x88ffffff);
-        input.setHint("输入片名关键词（TMDB / 豆瓣 / Bangumi）");
+        input.setHint("输入片名关键词（TMDB 精准刮削）");
         input.setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10));
         input.setBackground(a.bg(0x26ffffff, 12));
         LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -159,19 +159,19 @@ final class TvSeriesScrapeDialog {
         searchRow.addView(searchBtn, new LinearLayout.LayoutParams(-2, -2));
         root.addView(searchRow, new LinearLayout.LayoutParams(-1, -2));
 
-        // 2. Filter tabs: [全部] [TMDB] [豆瓣] [Bangumi] [剧集] [电影] (monochrome frosted glass)
+        // 2. Filter tabs: [全部] [剧集] [电影] (TMDB-only, monochrome frosted glass)
         LinearLayout filterRow = a.row();
         filterRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams filterRowLp = new LinearLayout.LayoutParams(-1, -2);
         filterRowLp.topMargin = a.dp(10);
         filterRowLp.bottomMargin = a.dp(8);
-        final String[] filterKeys = {"all", "tmdb", "douban", "bangumi", "tv", "movie"};
-        final String[] filterLabels = {"全部", "TMDB", "豆瓣", "Bangumi", "剧集", "电影"};
+        final String[] filterKeys = {"all", "tv", "movie"};
+        final String[] filterLabels = {"全部", "剧集", "电影"};
         final String[] activeFilter = {"all"};
         final android.widget.Button[] filterBtns = new android.widget.Button[filterKeys.length];
         final List<MediaCandidate> allCandidates = new ArrayList<>();
         final LinearLayout listContainer = a.vertical();
-        final TextView statusTv = a.text("正在检索 TMDB / 豆瓣 / Bangumi…", 13f, 0xffc7cdd8);
+        final TextView statusTv = a.text("正在检索 TMDB…", 13f, 0xffc7cdd8);
         statusTv.setPadding(a.dp(4), a.dp(6), a.dp(4), a.dp(6));
         final AppDialog[] dlgRef = {null};
 
@@ -271,18 +271,8 @@ final class TvSeriesScrapeDialog {
         renderListRef[0] = () -> {
             listContainer.removeAllViews();
             List<MediaCandidate> filtered = new ArrayList<>();
-            int cntTmdb = 0, cntDouban = 0, cntBgm = 0;
             for (MediaCandidate c : allCandidates) {
-                if ("tmdb".equals(c.source)) cntTmdb++;
-                else if ("douban".equals(c.source)) cntDouban++;
-                else if ("bangumi".equals(c.source)) cntBgm++;
                 if ("all".equals(activeFilter[0])) {
-                    filtered.add(c);
-                } else if ("tmdb".equals(activeFilter[0]) && "tmdb".equals(c.source)) {
-                    filtered.add(c);
-                } else if ("douban".equals(activeFilter[0]) && "douban".equals(c.source)) {
-                    filtered.add(c);
-                } else if ("bangumi".equals(activeFilter[0]) && "bangumi".equals(c.source)) {
                     filtered.add(c);
                 } else if ("movie".equals(activeFilter[0]) && "movie".equals(c.kind)) {
                     filtered.add(c);
@@ -291,13 +281,17 @@ final class TvSeriesScrapeDialog {
                 }
             }
             if (filtered.isEmpty()) {
-                statusTv.setText(allCandidates.isEmpty()
-                        ? "未检索到匹配作品，请缩短或修改关键词后点击「搜索」"
-                        : "当前分类下无匹配项（TMDB " + cntTmdb + " · 豆瓣 " + cntDouban + " · Bangumi " + cntBgm + "）");
+                if (allCandidates.isEmpty() && !TvTmdbArtworkClient.hasValidApiKey(a)) {
+                    statusTv.setText("未配置 TMDB API Key，请先在「设置 → 刮削与海报」配置后使用");
+                } else {
+                    statusTv.setText(allCandidates.isEmpty()
+                            ? "未检索到 TMDB 匹配作品，请缩短或修改关键词后点击「搜索」"
+                            : "当前分类下无匹配项（全部 " + allCandidates.size() + " 条）");
+                }
                 statusTv.setVisibility(android.view.View.VISIBLE);
                 return;
             }
-            statusTv.setText("共 " + filtered.size() + " 条（TMDB " + cntTmdb + " · 豆瓣 " + cntDouban + " · Bangumi " + cntBgm + "）· 点击即应用");
+            statusTv.setText("共 " + filtered.size() + " 条（TMDB）· 点击即应用");
             statusTv.setVisibility(android.view.View.VISIBLE);
             for (int i = 0; i < filtered.size(); i++) {
                 final MediaCandidate cand = filtered.get(i);
@@ -514,7 +508,7 @@ final class TvSeriesScrapeDialog {
                                     ? "0（无偏移）"
                                     : ((rec.episodeOffset > 0 ? "+" : "") + rec.episodeOffset);
                     String[] titles = {
-                        "🔍 搜索并重新刮削剧集（豆瓣 / Bangumi）",
+                        "🔍 手动刮削剧集（TMDB）",
                         "🔢 集数整体偏移校正",
                         "↕ 按刮削集数智能排序",
                         "🏷 选集标题显示",
@@ -524,9 +518,7 @@ final class TvSeriesScrapeDialog {
                         "↺ 清除本剧刮削覆盖（恢复自动识别）"
                     };
                     String[] badges = {
-                        rec.metadataSource.isEmpty()
-                                ? "去搜索"
-                                : ("bangumi".equals(rec.metadataSource) ? "Bangumi" : "豆瓣"),
+                        rec.metadataSource.isEmpty() ? "去搜索" : "TMDB",
                         offsetText,
                         effectiveSort ? "已开启" : "已关闭",
                         rec.preferRawEpisodeNames ? "原始清理名" : "精简刮削名",
@@ -601,7 +593,7 @@ final class TvSeriesScrapeDialog {
                                     if (onUpdated != null) onUpdated.run();
                                 };
                         if (which == 0) {
-                            showMetadataSearchPrompt(a, site, video, line, rec, onSubUpdated);
+                            showUnifiedManualScrapeModal(a, site, video, line, onSubUpdated);
                         } else if (which == 1) {
                             showOffsetPicker(a, siteKey, videoId, rawTitle, rec, onSubUpdated);
                         } else if (which == 2) {
@@ -1671,121 +1663,40 @@ final class TvSeriesScrapeDialog {
     static List<MediaCandidate> searchAllCandidates(
             MainActivity a, String query, boolean preferAnime, int explicitTargetSeason) {
         List<MediaCandidate> merged = new ArrayList<>();
+        if (a == null || !TvTmdbArtworkClient.hasValidApiKey(a)) return merged;
         TvSeriesScraper.ParsedScrapeQuery parsed = TvSeriesScraper.parseScrapeQuery(query);
         final String baseTitle =
                 !parsed.baseTitle.isEmpty() ? parsed.baseTitle : TvSeriesScraper.cleanWorkTitle(query);
         if (baseTitle.isEmpty()) return merged;
         final int targetSeason =
                 explicitTargetSeason > 0 ? explicitTargetSeason : parsed.seasonNumber;
-        final String doubanSeasonQuery =
-                targetSeason >= 2
-                        ? (baseTitle + " 第" + TvSeriesScraper.toChineseNumeral(targetSeason) + "季")
-                        : baseTitle;
-
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
-        try {
-            // TMDB always searches the stripped base title so trailing seasons never zero out results
-            java.util.concurrent.Future<List<MediaCandidate>> tmdbF =
-                    (a != null && TvTmdbArtworkClient.hasValidApiKey(a))
-                            ? pool.submit(() -> searchTmdb(a, baseTitle))
-                            : null;
-            // Douban searches both the season-qualified title (when season >= 2) and base title
-            java.util.concurrent.Future<List<MediaCandidate>> doubanSeasonF =
-                    targetSeason >= 2
-                            ? pool.submit(() -> searchDouban(doubanSeasonQuery))
-                            : null;
-            java.util.concurrent.Future<List<MediaCandidate>> doubanBaseF =
-                    pool.submit(() -> searchDouban(baseTitle));
-            java.util.concurrent.Future<List<MediaCandidate>> bangumiF =
-                    pool.submit(() -> searchBangumi(targetSeason >= 2 ? doubanSeasonQuery : baseTitle));
-
-            java.util.Set<String> seenKeys = new java.util.HashSet<>();
-            if (doubanSeasonF != null) {
-                try {
-                    List<MediaCandidate> r = doubanSeasonF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
-                    if (r != null) {
-                        for (MediaCandidate c : r) {
-                            if (seenKeys.add(c.source + ":" + c.subjectId)) merged.add(c);
-                        }
-                    }
-                } catch (Throwable ignored) {}
-            }
-            if (tmdbF != null) {
-                try {
-                    List<MediaCandidate> r = tmdbF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
-                    if (r != null) {
-                        for (MediaCandidate c : r) {
-                            if (seenKeys.add(c.source + ":" + c.subjectId)) merged.add(c);
-                        }
-                    }
-                } catch (Throwable ignored) {}
-            }
-            try {
-                List<MediaCandidate> r = doubanBaseF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
-                if (r != null) {
-                    for (MediaCandidate c : r) {
-                        if (seenKeys.add(c.source + ":" + c.subjectId)) merged.add(c);
-                    }
+        java.util.Set<String> seenKeys = new java.util.HashSet<>();
+        List<MediaCandidate> primary = searchTmdb(a, baseTitle);
+        for (MediaCandidate c : primary) {
+            if (seenKeys.add(c.source + ":" + c.subjectId)) merged.add(c);
+        }
+        if (merged.isEmpty()) {
+            String shortPrefix = TvTmdbArtworkClient.extractAnimeShortPrefix(baseTitle);
+            if (!shortPrefix.isEmpty() && !shortPrefix.equals(baseTitle)) {
+                List<MediaCandidate> fallback = searchTmdb(a, shortPrefix);
+                for (MediaCandidate c : fallback) {
+                    if (seenKeys.add(c.source + ":" + c.subjectId)) merged.add(c);
                 }
-            } catch (Throwable ignored) {}
-            try {
-                List<MediaCandidate> r = bangumiF.get(4500L, java.util.concurrent.TimeUnit.MILLISECONDS);
-                if (r != null) {
-                    for (MediaCandidate c : r) {
-                        if (seenKeys.add(c.source + ":" + c.subjectId)) merged.add(c);
-                    }
-                }
-            } catch (Throwable ignored) {}
-        } finally {
-            pool.shutdownNow();
+            }
         }
         final String targetYear = !parsed.year.isEmpty() ? parsed.year : extractOptionalYear(query);
-        final String scoringQuery = targetSeason >= 2 ? doubanSeasonQuery : baseTitle;
         if (merged.size() > 1) {
             java.util.Collections.sort(
                     merged,
                     (c1, c2) -> {
                         int sa =
                                 scoreCandidateWithSeason(
-                                        scoringQuery, baseTitle, targetSeason, targetYear, preferAnime, c1);
+                                        baseTitle, baseTitle, targetSeason, targetYear, preferAnime, c1);
                         int sb =
                                 scoreCandidateWithSeason(
-                                        scoringQuery, baseTitle, targetSeason, targetYear, preferAnime, c2);
+                                        baseTitle, baseTitle, targetSeason, targetYear, preferAnime, c2);
                         return Integer.compare(sb, sa);
                     });
-            // Interleave top results across sources (Douban / TMDB / Bangumi) so one source never hides the others
-            List<MediaCandidate> doubanList = new ArrayList<>();
-            List<MediaCandidate> tmdbList = new ArrayList<>();
-            List<MediaCandidate> bgmList = new ArrayList<>();
-            for (MediaCandidate c : merged) {
-                if ("douban".equals(c.source)) doubanList.add(c);
-                else if ("bangumi".equals(c.source)) bgmList.add(c);
-                else tmdbList.add(c);
-            }
-            List<List<MediaCandidate>> buckets = new ArrayList<>();
-            if (preferAnime) {
-                if (!bgmList.isEmpty()) buckets.add(bgmList);
-                if (!doubanList.isEmpty()) buckets.add(doubanList);
-                if (!tmdbList.isEmpty()) buckets.add(tmdbList);
-            } else {
-                if (!doubanList.isEmpty()) buckets.add(doubanList);
-                if (!tmdbList.isEmpty()) buckets.add(tmdbList);
-                if (!bgmList.isEmpty()) buckets.add(bgmList);
-            }
-            List<MediaCandidate> interleaved = new ArrayList<>(merged.size());
-            int[] idx = new int[buckets.size()];
-            boolean progressed = true;
-            while (progressed) {
-                progressed = false;
-                for (int b = 0; b < buckets.size(); b++) {
-                    List<MediaCandidate> bucket = buckets.get(b);
-                    if (idx[b] < bucket.size()) {
-                        interleaved.add(bucket.get(idx[b]++));
-                        progressed = true;
-                    }
-                }
-            }
-            return interleaved;
         }
         return merged;
     }

@@ -105,13 +105,13 @@ final class TvExoLoadControl extends DefaultLoadControl {
         int allocated = selectedAllocator != null ? selectedAllocator.getTotalBytesAllocated() : 0;
         // Break the Media3 StuckPlayerException ("buffering and not loading for 4000 ms") deadlock
         // on 100+ Mbps 4K Blu-ray ISOs: when prioritizeTimeOverSize=false stops loading at the byte
-        // ceiling before bufferedDurationUs reaches rebufferMs, resume immediately once >=85% full.
+        // ceiling before bufferedDurationUs advances (e.g., PGS/secondary track without early PTS),
+        // unconditionally start/resume once >=92% full, or >=85% full with bufferedDurationUs > 0.
         if (selectedBytes > 0
                 && allocated >= (selectedBytes * 85L / 100L)
-                && p.bufferedDurationUs > 0
-                && (!p.rebuffering
-                        || p.bufferedDurationUs >= 1_500_000L
-                        || allocated >= (selectedBytes * 92L / 100L))) {
+                && (allocated >= (selectedBytes * 92L / 100L)
+                        || (p.bufferedDurationUs > 0
+                                && (!p.rebuffering || p.bufferedDurationUs >= 1_500_000L)))) {
             StartupTransferRate rate = startupRate;
             if (rate != null) rate.abandon();
             return true;

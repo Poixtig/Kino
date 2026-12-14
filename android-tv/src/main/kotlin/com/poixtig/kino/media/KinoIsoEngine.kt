@@ -1646,12 +1646,12 @@ object KinoIsoEngine {
 
     private val sharedIsoHttpClient: OkHttpClient by lazy {
         val disp = okhttp3.Dispatcher().apply {
-            maxRequests = 32
-            maxRequestsPerHost = 16
+            maxRequests = 48
+            maxRequestsPerHost = 24
         }
         OkHttpClient.Builder()
             .dispatcher(disp)
-            .connectionPool(okhttp3.ConnectionPool(12, 60, TimeUnit.SECONDS))
+            .connectionPool(okhttp3.ConnectionPool(16, 60, TimeUnit.SECONDS))
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
@@ -1662,8 +1662,9 @@ object KinoIsoEngine {
 
     private val sharedIsoStreamClient: OkHttpClient by lazy {
         sharedIsoHttpClient.newBuilder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
             .build()
     }
 
@@ -1688,21 +1689,22 @@ object KinoIsoEngine {
         }
 
         /**
-         * 4-lane parallel HTTP 206 Range prefetcher (4 × 2 MiB = 8 MiB bounded read-ahead) for
+         * 6-lane parallel HTTP 206 Range prefetcher (6 × 1 MiB = 6 MiB bounded read-ahead) for
          * high-bitrate 40–90 GiB (80–150 Mbps) Blu-ray ISOs. Saturates cloud-drive / NAS bandwidth
-         * when single TCP streams throttle, recycles buffers to avoid GC pauses, and falls back
-         * seamlessly to a single persistent {@link ResumableRangeInputStream} if parallel ranges fail.
+         * when single TCP streams throttle, bounds per-slice head-of-line latency with 12s call
+         * timeouts, recycles buffers to avoid GC pauses, and recovers individual failed slices
+         * locally without permanently downgrading the remaining stream to 1 lane.
          */
         private inner class ParallelIsoPrefetchInputStream(
             startOffset: Long,
             totalLength: Long
         ) : InputStream() {
-            private val sliceSize = 2 * 1024 * 1024
-            private val maxLanes = 4
+            private val sliceSize = 1024 * 1024
+            private val maxLanes = 6
             private val endExclusive = startOffset + totalLength
             private val laneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             private val myCalls = Collections.newSetFromMap(ConcurrentHashMap<okhttp3.Call, Boolean>())
-            private val pending = java.util.ArrayDeque<Pair<Long, kotlinx.coroutines.Deferred<ByteArray?>>>()
+            private val pending = java.util.ArrayDeque<Triple<Long, Int, kotlinx.coroutines.Deferred<ByteArray?>>>()
             private val bufferPool = java.util.concurrent.ArrayBlockingQueue<ByteArray>(maxLanes + 2)
             private var nextRequest = startOffset
             private var sliceIndex = 0
@@ -1718,6 +1720,36 @@ object KinoIsoEngine {
                 0, 1 -> 256 * 1024
                 2, 3 -> 512 * 1024
                 else -> sliceSize
+            }
+
+            private fun fetchSingleSliceFallback(from: Long, count: Int): ByteArray? {
+                if (closed || aborted || count <= 0) return null
+                return try {
+                    ResumableRangeInputStream(from, count.toLong()).use { ins ->
+                        val buf = if (count == sliceSize) borrowBuffer() else ByteArray(count)
+                        var pos = 0
+                        while (pos < count && !closed && !aborted) {
+                            val n = ins.read(buf, pos, count - pos)
+                            if (n < 0) break
+                            if (n == 0) continue
+                            pos += n
+                        }
+                        when {
+                            pos == count -> buf
+                            pos > 0 -> {
+                                val trimmed = buf.copyOf(pos)
+                                recycleBuffer(buf)
+                                trimmed
+                            }
+                            else -> {
+                                recycleBuffer(buf)
+                                null
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
             }
 
             private fun cancelMyCalls() {
@@ -1750,7 +1782,7 @@ object KinoIsoEngine {
                 }
                 rb.header("Range", "bytes=$from-${from + count - 1}")
                 val req = rb.build()
-                for (attempt in 0..1) {
+                for (attempt in 0..2) {
                     if (closed || aborted) return null
                     val call = sharedIsoStreamClient.newCall(req)
                     myCalls.add(call)
@@ -1790,8 +1822,8 @@ object KinoIsoEngine {
                         myCalls.remove(call)
                         activeCalls.remove(call)
                     }
-                    if (attempt == 0 && !closed && !aborted) {
-                        delay(120L)
+                    if (attempt < 2 && !closed && !aborted) {
+                        delay(80L * (attempt + 1))
                     }
                 }
                 return null
@@ -1805,7 +1837,7 @@ object KinoIsoEngine {
                     sliceIndex++
                     nextRequest += count
                     val job = laneScope.async { fetchSlice(startPos, count) }
-                    pending.addLast(Pair(startPos, job))
+                    pending.addLast(Triple(startPos, count, job))
                 }
             }
 
@@ -1852,13 +1884,16 @@ object KinoIsoEngine {
                     if (closed || aborted || curOffset >= endExclusive) return -1
                     fillLanes()
                     val head = pending.pollFirst() ?: return -1
-                    val data = try {
-                        runBlocking { head.second.await() }
+                    var data = try {
+                        runBlocking { head.third.await() }
                     } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
                         return -1
                     } catch (_: Throwable) {
                         null
+                    }
+                    if (data == null || data.isEmpty()) {
+                        data = fetchSingleSliceFallback(head.first, head.second)
                     }
                     if (data == null || data.isEmpty()) {
                         return switchToFallback().read(b, off, len)

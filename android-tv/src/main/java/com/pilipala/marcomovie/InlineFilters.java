@@ -118,11 +118,11 @@ final class InlineFilters extends LinearLayout {
                         a.text(
                                 remoteBacked ? "片源筛选" : "智能筛选",
                                 10.5f * home.navScale,
-                                remoteBacked ? 0xff4ade80 : 0xff7dd3fc);
+                                remoteBacked ? 0xFFE8ECF2 : 0xff7dd3fc);
                 badge.setTypeface(null, Typeface.BOLD);
                 badge.setSingleLine(true);
                 badge.setPadding(a.dp(8), a.dp(2.5f), a.dp(8), a.dp(2.5f));
-                badge.setBackground(a.bg(remoteBacked ? 0x2a30d158 : 0x2a38bdf8, 999));
+                badge.setBackground(a.bg(remoteBacked ? 0x2AFFFFFF : 0x2a38bdf8, 999));
                 header.addView(badge, new LayoutParams(-2, -2));
 
                 TextView hint =

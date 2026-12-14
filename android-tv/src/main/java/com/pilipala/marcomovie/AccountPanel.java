@@ -928,8 +928,8 @@ final class AccountPanel {
         permBtn.setPadding(a.dp(12), 0, a.dp(12), 0);
         permBtn.setMinHeight(a.dp(34));
         permBtn.setMinimumHeight(a.dp(34));
-        int permNormalBg = permOk ? 0x2e30d158 : 0x38ff453a;
-        int permNormalFg = permOk ? 0xff4ade80 : 0xffff8a80;
+        int permNormalBg = permOk ? 0x2EFFFFFF : 0x38ff453a;
+        int permNormalFg = permOk ? 0xFFE8ECF2 : 0xffff8a80;
         permBtn.setBackground(a.bg(permNormalBg, 999));
         permBtn.setTextColor(permNormalFg);
         permBtn.setOnFocusChangeListener(
@@ -1387,7 +1387,7 @@ final class AccountPanel {
                                             || rem.contains("已绑定")
                                             || rem.contains("VIP")
                                             || titleLine.contains("已登录");
-                            final int cBg = cardLogged ? 0x2430d158 : 0x16ffffff;
+                            final int cBg = cardLogged ? 0x24FFFFFF : 0x16ffffff;
                             final int cFg = cardLogged ? 0xffdcfce7 : MainActivity.WHITE;
                             final android.widget.Button actBtn =
                                     a.button(cardLabel, "account-embed-item:" + idx, () -> {});

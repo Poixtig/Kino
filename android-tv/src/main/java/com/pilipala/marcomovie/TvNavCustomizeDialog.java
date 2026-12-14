@@ -143,10 +143,10 @@ final class TvNavCustomizeDialog {
         qrUrlTv.setPadding(0, a.dp(8), 0, a.dp(5));
         qrCol.addView(qrUrlTv, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView qrStatusTv = a.text("等待手机连接…", 10.5f, 0xff34d399);
+        TextView qrStatusTv = a.text("等待手机连接…", 10.5f, 0xFFF2F4F8);
         qrStatusTv.setGravity(Gravity.CENTER);
         qrStatusTv.setPadding(a.dp(10), a.dp(3), a.dp(10), a.dp(3));
-        qrStatusTv.setBackground(TvV17Surface.rounded(0x2234d399, a.dp(99), 0, 0));
+        qrStatusTv.setBackground(TvV17Surface.rounded(0x22FFFFFF, a.dp(99), 0, 0));
         qrCol.addView(qrStatusTv, new LinearLayout.LayoutParams(-2, -2));
 
         columns.addView(
@@ -582,11 +582,11 @@ final class TvNavCustomizeDialog {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(a.dp(10));
         if (focused) {
-            bg.setColor(grabbed ? 0xff34d399 : TvV17Theme.FOCUS);
+            bg.setColor(grabbed ? 0xFFF2F4F8 : TvV17Theme.FOCUS);
             btn.setTextColor(TvV17Theme.FOCUS_TEXT);
         } else if (grabbed) {
-            bg.setColor(0x4034d399);
-            bg.setStroke(Math.max(1, a.dp(1.2f)), 0xaa34d399);
+            bg.setColor(0x40FFFFFF);
+            bg.setStroke(Math.max(1, a.dp(1.2f)), 0xAAFFFFFF);
             btn.setTextColor(0xffa7f3d0);
         } else {
             bg.setColor(0x4a1b222e);

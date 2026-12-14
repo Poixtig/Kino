@@ -962,13 +962,7 @@ final class HomeDock {
             brandMark.setAlpha(value ? 0f : 1f);
         }
         if (warehouseStatusView != null) {
-            if (value) {
-                warehouseStatusView.setText(buildLeftWarehouseStatus());
-                warehouseStatusView.setVisibility(View.VISIBLE);
-                warehouseStatusView.setAlpha(0f);
-            } else {
-                warehouseStatusView.setVisibility(View.GONE);
-            }
+            warehouseStatusView.setVisibility(View.GONE);
         }
         int itemW = value ? ViewGroup.LayoutParams.MATCH_PARENT : a.dp(cellDp);
         for (View item : items) {

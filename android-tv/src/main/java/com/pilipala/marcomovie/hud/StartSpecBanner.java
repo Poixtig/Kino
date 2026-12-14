@@ -505,10 +505,10 @@ public final class StartSpecBanner extends LinearLayout {
                                 "REMUX",
                                 "source_quality",
                                 25,
-                                0x2930d158,
-                                0xeb142e1c,
-                                0x5c30d158,
-                                0xff63e682));
+                                0x29FFFFFF,
+                                0xd8181b22,
+                                0x5CFFFFFF,
+                                0xfff2f4f8));
             } else if (lower.contains("blu-ray")
                     || hasToken(lower, "bluray")
                     || hasToken(lower, "bdmv")
@@ -520,10 +520,10 @@ public final class StartSpecBanner extends LinearLayout {
                                 "BluRay",
                                 "source_quality",
                                 26,
-                                0x2930d158,
-                                0xeb142e1c,
-                                0x5c30d158,
-                                0xff63e682));
+                                0x29FFFFFF,
+                                0xd8181b22,
+                                0x5CFFFFFF,
+                                0xfff2f4f8));
             } else if (lower.contains("web-dl") || hasToken(lower, "webdl")) {
                 out.put(
                         "source_quality",
@@ -532,10 +532,10 @@ public final class StartSpecBanner extends LinearLayout {
                                 "WEB-DL",
                                 "source_quality",
                                 27,
-                                0x265ac8fa,
-                                0xeb152936,
-                                0x525ac8fa,
-                                0xff82d7ff));
+                                0x24ffffff,
+                                0xd8181b22,
+                                0x42ffffff,
+                                0xffe8ecf2));
             }
         }
 

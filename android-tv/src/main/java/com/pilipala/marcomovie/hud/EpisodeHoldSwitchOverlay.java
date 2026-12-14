@@ -263,7 +263,7 @@ public final class EpisodeHoldSwitchOverlay extends View {
         progressPaint.setStyle(Paint.Style.STROKE);
         progressPaint.setStrokeWidth(dp(5.2f));
         progressPaint.setStrokeCap(Paint.Cap.ROUND);
-        progressPaint.setColor(0xff34d399);
+        progressPaint.setColor(0xFFF2F4F8);
 
         spinnerPaint.setStyle(Paint.Style.STROKE);
         spinnerPaint.setStrokeWidth(dp(2.6f));
@@ -274,7 +274,7 @@ public final class EpisodeHoldSwitchOverlay extends View {
         orbPaint.setColor(0xfff0fdf4);
 
         orbHaloPaint.setStyle(Paint.Style.FILL);
-        orbHaloPaint.setColor(0x5534d399);
+        orbHaloPaint.setColor(0x55FFFFFF);
 
         countdownPaint.setColor(0xffffffff);
         countdownPaint.setTextAlign(Paint.Align.CENTER);
@@ -394,9 +394,9 @@ public final class EpisodeHoldSwitchOverlay extends View {
         canvas.drawRoundRect(cardRect, radius, radius, borderPaint);
 
         boolean hasTarget = controller.hasTarget();
-        int accent = hasTarget ? 0xff34d399 : 0xfff59e0b;
+        int accent = hasTarget ? 0xFFF2F4F8 : 0xfff59e0b;
         int spinAccent = hasTarget ? 0xe07dd3fc : 0xd8fde68a;
-        int haloAccent = hasTarget ? 0x5534d399 : 0x55f59e0b;
+        int haloAccent = hasTarget ? 0x55FFFFFF : 0x55f59e0b;
         progressPaint.setColor(accent);
         spinnerPaint.setColor(spinAccent);
         orbHaloPaint.setColor(haloAccent);

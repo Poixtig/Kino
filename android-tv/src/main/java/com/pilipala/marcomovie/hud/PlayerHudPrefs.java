@@ -19,6 +19,8 @@ public final class PlayerHudPrefs {
     public static final String KEY_START_SPEC_HUD = "player_start_spec_hud";
     public static final String KEY_SLIM_PROGRESS = "player_slim_progress";
     public static final String KEY_SKIP_COUNTDOWN = "player_skip_countdown";
+    public static final String KEY_SKIP_INTRO_ENABLED = "player_skip_intro_enabled";
+    public static final String KEY_SKIP_OUTRO_ENABLED = "player_skip_outro_enabled";
 
     public static final String CENTER_PLAY_PAUSE = "play_pause";
     public static final String CENTER_FULLSCREEN = "fullscreen";
@@ -94,8 +96,30 @@ public final class PlayerHudPrefs {
         sp.edit().putBoolean(KEY_SKIP_COUNTDOWN, enabled).apply();
     }
 
+    public static boolean isSkipIntroEnabled(Context context) {
+        SharedPreferences sp = open(context);
+        return sp == null || sp.getBoolean(KEY_SKIP_INTRO_ENABLED, true);
+    }
+
+    public static void setSkipIntroEnabled(Context context, boolean enabled) {
+        SharedPreferences sp = open(context);
+        if (sp == null) return;
+        sp.edit().putBoolean(KEY_SKIP_INTRO_ENABLED, enabled).apply();
+    }
+
+    public static boolean isSkipOutroEnabled(Context context) {
+        SharedPreferences sp = open(context);
+        return sp == null || sp.getBoolean(KEY_SKIP_OUTRO_ENABLED, true);
+    }
+
+    public static void setSkipOutroEnabled(Context context, boolean enabled) {
+        SharedPreferences sp = open(context);
+        if (sp == null) return;
+        sp.edit().putBoolean(KEY_SKIP_OUTRO_ENABLED, enabled).apply();
+    }
+
     public static String skipAutoModeLabel(boolean countdownEnabled) {
-        return countdownEnabled ? "3 秒可取消倒计时" : "静默跳过（5 秒内按 OK 从头看）";
+        return countdownEnabled ? "3 秒可取消倒计时" : "静默跳过（3 秒内按 OK 返回）";
     }
 
     public static String longPressRestoreLabel(String mode) {

@@ -2303,7 +2303,7 @@ final class PluginDialogStyler {
                                 rowStateKey,
                                 a.dp(16),
                                 loggedIn ? 0xcc202d26 : 0xc4262832,
-                                loggedIn ? 0x6030d158 : 0x26ffffff,
+                                loggedIn ? 0x60FFFFFF : 0x26ffffff,
                                 0.8f,
                                 loggedIn ? 0xe0283d32 : 0xe0353a4a,
                                 0xffffffff));
@@ -2317,7 +2317,7 @@ final class PluginDialogStyler {
                 rowCard.setCornerRadius(a.dp(16));
                 rowCard.setStroke(
                         Math.max(1, a.dp(0.8f)),
-                        (loggedIn && enabled) ? 0x7a30d158 : (loggedIn ? 0x4830d158 : 0x24ffffff));
+                        (loggedIn && enabled) ? 0x7AFFFFFF : (loggedIn ? 0x48FFFFFF : 0x24ffffff));
                 row.setBackground(rowCard);
             }
         }
@@ -2564,8 +2564,8 @@ final class PluginDialogStyler {
             int bg;
             int strokeCol;
             if (checked) {
-                bg = drawFocusStroke ? 0xe622c55e : 0x3330d158;
-                strokeCol = drawFocusStroke ? 0xffffffff : 0x7330d158;
+                bg = drawFocusStroke ? 0xE6F2F4F8 : 0x33FFFFFF;
+                strokeCol = drawFocusStroke ? 0xffffffff : 0x73FFFFFF;
             } else {
                 bg = drawFocusStroke ? 0xd04f5564 : 0xa63a3a42;
                 strokeCol = drawFocusStroke ? 0xffffffff : 0x38ffffff;
@@ -2585,7 +2585,7 @@ final class PluginDialogStyler {
             canvas.drawCircle(cx, cy, thumbR, thumbPaint);
 
             textPaint.setTextSize(Math.max(dpPx(10f), Math.min(dpPx(12.5f), h * 0.40f)));
-            textPaint.setColor(checked ? (drawFocusStroke ? 0xffffffff : 0xff4ade80) : 0xffeef2f7);
+            textPaint.setColor(checked ? (drawFocusStroke ? 0xffffffff : 0xFFE8ECF2) : 0xffeef2f7);
             String label = checked ? "开启" : "关闭";
             float textCenterX =
                     checked
@@ -2887,10 +2887,10 @@ final class PluginDialogStyler {
                             a,
                             stateKey,
                             a.dp(11),
-                            loggedIn ? 0x1c30d158 : 0x10ffffff,
-                            loggedIn ? 0x4230d158 : 0x16ffffff,
+                            loggedIn ? 0x1CFFFFFF : 0x10ffffff,
+                            loggedIn ? 0x42FFFFFF : 0x16ffffff,
                             0.6f,
-                            loggedIn ? 0x4230d158 : 0x36ffffff,
+                            loggedIn ? 0x42FFFFFF : 0x36ffffff,
                             0xffffffff);
             btn.setBackground(bg);
         } else {
@@ -2917,10 +2917,10 @@ final class PluginDialogStyler {
                         a,
                         stateKey,
                         a.dp(999),
-                        enabled ? 0x3330d158 : 0xa63a3a42,
-                        enabled ? 0x7330d158 : 0x24ffffff,
+                        enabled ? 0x33FFFFFF : 0xa63a3a42,
+                        enabled ? 0x73FFFFFF : 0x24ffffff,
                         0.6f,
-                        enabled ? 0x6630d158 : 0xd04f5564,
+                        enabled ? 0x66FFFFFF : 0xd04f5564,
                         0xffffffff);
 
         btn.setAllCaps(false);
@@ -2930,7 +2930,7 @@ final class PluginDialogStyler {
         btn.setGravity(Gravity.CENTER);
         btn.setTypeface(null, Typeface.BOLD);
         btn.setTextSize(a.isTvDevice() ? 12.5f : 11.8f);
-        btn.setTextColor(enabled ? 0xff4ade80 : 0xd9f5f5f7);
+        btn.setTextColor(enabled ? 0xFFE8ECF2 : 0xd9f5f5f7);
         UiCompat.setDefaultFocusHighlightEnabled(btn, false);
         btn.setStateListAnimator(null);
         btn.setElevation(0f);
@@ -2970,10 +2970,10 @@ final class PluginDialogStyler {
             focusFill = 0xffffffff;
             textCol = 0xff111114;
         } else if (positive) {
-            fill = 0x3330d158;
-            stroke = 0x7330d158;
-            focusFill = 0x6630d158;
-            textCol = 0xff4ade80;
+            fill = 0x33FFFFFF;
+            stroke = 0x73FFFFFF;
+            focusFill = 0x66FFFFFF;
+            textCol = 0xFFE8ECF2;
         } else if (cancel) {
             fill = 0x8c3a3a42;
             stroke = 0x26ffffff;

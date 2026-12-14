@@ -186,14 +186,14 @@ class KinoModernIconButton(
                 val sw = max(1.75f, r * 0.092f)
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
-                p.color = if (active) (if (focused) 0xff059669.toInt() else 0xff34d399.toInt()) else fg
+                p.color = if (active) (if (focused) 0xff14181f.toInt() else 0xffffffff.toInt()) else fg
                 path.reset()
                 path.moveTo(cx - r * 0.13f, cy - r * 0.28f)
                 path.lineTo(cx - r * 0.33f, cy - r * 0.28f)
                 path.lineTo(cx - r * 0.33f, cy + r * 0.28f)
                 path.lineTo(cx - r * 0.13f, cy + r * 0.28f)
                 c.drawPath(path, p)
-                p.color = if (active && !focused) 0xff6ee7b7.toInt() else fg
+                p.color = if (active && !focused) 0xffe8ecf2.toInt() else fg
                 c.drawLine(cx - r * 0.11f, cy, cx + r * 0.33f, cy, p)
                 path.reset()
                 path.moveTo(cx + r * 0.14f, cy - r * 0.18f)
@@ -206,14 +206,14 @@ class KinoModernIconButton(
                 val sw = max(1.75f, r * 0.092f)
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
-                p.color = if (active) (if (focused) 0xff059669.toInt() else 0xff34d399.toInt()) else fg
+                p.color = if (active) (if (focused) 0xff14181f.toInt() else 0xffffffff.toInt()) else fg
                 path.reset()
                 path.moveTo(cx + r * 0.13f, cy - r * 0.28f)
                 path.lineTo(cx + r * 0.33f, cy - r * 0.28f)
                 path.lineTo(cx + r * 0.33f, cy + r * 0.28f)
                 path.lineTo(cx + r * 0.13f, cy + r * 0.28f)
                 c.drawPath(path, p)
-                p.color = if (active && !focused) 0xff6ee7b7.toInt() else fg
+                p.color = if (active && !focused) 0xffe8ecf2.toInt() else fg
                 c.drawLine(cx + r * 0.11f, cy, cx - r * 0.33f, cy, p)
                 path.reset()
                 path.moveTo(cx - r * 0.14f, cy - r * 0.18f)
@@ -254,7 +254,7 @@ class KinoModernIconButton(
                     c.drawCircle(cx + r * 0.31f, cy - r * 0.27f, r * 0.115f, p)
                 } else if (host.danmaku != null && host.danmaku.enabled && host.danmakuLoaded) {
                     p.style = Paint.Style.FILL
-                    p.color = if (focused) 0xff059669.toInt() else 0xff34d399.toInt()
+                    p.color = if (focused) 0xff14181f.toInt() else 0xffffffff.toInt()
                     c.drawCircle(cx + r * 0.31f, cy - r * 0.27f, r * 0.10f, p)
                 }
             }
@@ -473,10 +473,10 @@ object KinoPlaybackToolbarController {
                 host, row, "定时关闭", TvPlayerToolbarOrder.KEY_SLEEP_TIMER, PlaybackControls.ICON_SLEEP_TIMER, Runnable { host.sleepTimerMenu() },
             )
             TvPlayerToolbarOrder.KEY_SKIP_INTRO -> addModernIcon(
-                host, row, "片头", TvPlayerToolbarOrder.KEY_SKIP_INTRO, PlaybackControls.ICON_SKIP_INTRO, Runnable { host.skip(true) },
+                host, row, "跳过片头", TvPlayerToolbarOrder.KEY_SKIP_INTRO, PlaybackControls.ICON_SKIP_INTRO, Runnable { host.openMergedSkipPanel() },
             )
             TvPlayerToolbarOrder.KEY_SKIP_OUTRO -> addModernIcon(
-                host, row, "片尾", TvPlayerToolbarOrder.KEY_SKIP_OUTRO, PlaybackControls.ICON_SKIP_OUTRO, Runnable { host.skip(false) },
+                host, row, "跳过片头", TvPlayerToolbarOrder.KEY_SKIP_OUTRO, PlaybackControls.ICON_SKIP_INTRO, Runnable { host.openMergedSkipPanel() },
             )
             TvPlayerToolbarOrder.KEY_MORE -> addModernIcon(
                 host, row, "更多", TvPlayerToolbarOrder.KEY_MORE, PlaybackControls.ICON_MORE, Runnable { host.more() },

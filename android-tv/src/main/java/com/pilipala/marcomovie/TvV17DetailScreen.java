@@ -1350,8 +1350,9 @@ final class TvV17DetailScreen {
             final boolean mdbIsTv = likelyTv;
             a.worker.execute(
                     () -> {
+                        SeriesScrapeStore.OverrideRecord ov = SeriesScrapeStore.load(a, site == null ? "" : site.key, video == null ? "" : video.id, mdbTitle);
                         TvMdbListClient.RatingsResult mdb =
-                                TvMdbListClient.fetchRatings(a, mdbTitle, mdbYear, mdbIsTv);
+                                TvMdbListClient.fetchRatings(a, mdbTitle, mdbYear, mdbIsTv, ov);
                         if (mdb == null || !mdb.hasAnyScore()) return;
                         a.ui.post(
                                 () -> {
@@ -2889,14 +2890,19 @@ final class TvV17DetailScreen {
         ratingsRow.setVisibility(ratingsRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
     }
 
-    private static final int RATING_IMDB = 1;
-    private static final int RATING_TMDB = 2;
-    private static final int RATING_DOUBAN = 3;
-    private static final int RATING_RT = 4;
-    private static final int RATING_POPCORN = 5;
-    private static final int RATING_MC = 6;
+    static final int RATING_IMDB = 1;
+    static final int RATING_TMDB = 2;
+    static final int RATING_DOUBAN = 3;
+    static final int RATING_RT = 4;
+    static final int RATING_POPCORN = 5;
+    static final int RATING_MC = 6;
 
     private LinearLayout buildNativeRatingItem(int brand, String scoreText, String tag) {
+        return createRatingItem(host, brand, scoreText, tag);
+    }
+
+    static LinearLayout createRatingItem(
+            MainActivity host, int brand, String scoreText, String tag) {
         LinearLayout item = host.row();
         item.setTag(tag);
         item.setGravity(Gravity.CENTER_VERTICAL);
@@ -2906,13 +2912,13 @@ final class TvV17DetailScreen {
         int iconH = host.dp(19);
         if (brand == RATING_IMDB) iconW = host.dp(34);
         else if (brand == RATING_TMDB) iconW = host.dp(36);
-        else if (brand == RATING_MC) iconW = host.dp(24);
-        else iconW = host.dp(19);
+        else if (brand == RATING_MC || brand == RATING_RT) iconW = host.dp(24);
+        else iconW = host.dp(20);
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconW, iconH);
         iconLp.rightMargin = host.dp(5);
         item.addView(icon, iconLp);
 
-        TextView score = host.text(scoreText, 14.5f, 0xffffffff);
+        TextView score = host.text(scoreText, 14.5f, 0xfff5f7fa);
         score.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         score.setSingleLine(true);
         score.setIncludeFontPadding(false);
@@ -2934,74 +2940,45 @@ final class TvV17DetailScreen {
             this.brand = brand;
         }
 
+        private void drawGlassChip(android.graphics.Canvas c, float w, float h, String label, float textSize) {
+            float rad = a.dp(4.5f);
+            float inset = Math.max(0.75f, a.dp(0.75f));
+            r.set(inset, inset, w - inset, h - inset);
+            p.setShader(null);
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(0x9E14181F);
+            c.drawRoundRect(r, rad, rad, p);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1f, a.dp(0.85f)));
+            p.setColor(0x48FFFFFF);
+            c.drawRoundRect(r, rad, rad, p);
+            drawCenteredText(c, label, 0xFFF5F7FA, textSize, w, h);
+        }
+
         @Override
         protected void onDraw(android.graphics.Canvas c) {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
-            float rad = a.dp(4);
-            r.set(0, 0, w, h);
-            p.setShader(null);
             switch (brand) {
                 case RATING_IMDB:
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setColor(0xfff5c518);
-                    c.drawRoundRect(r, rad, rad, p);
-                    drawCenteredText(c, "IMDb", 0xff0b0d12, h * 0.62f, w, h);
+                    drawGlassChip(c, w, h, "IMDb", h * 0.56f);
                     break;
                 case RATING_TMDB:
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setShader(
-                            new android.graphics.LinearGradient(
-                                    0, 0, w, 0, 0xff90cea1, 0xff01b4e4,
-                                    android.graphics.Shader.TileMode.CLAMP));
-                    c.drawRoundRect(r, rad, rad, p);
-                    p.setShader(null);
-                    drawCenteredText(c, "TMDB", 0xff0d253f, h * 0.56f, w, h);
+                    drawGlassChip(c, w, h, "TMDB", h * 0.52f);
                     break;
                 case RATING_DOUBAN:
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setColor(0xff00b51d);
-                    c.drawRoundRect(r, rad, rad, p);
-                    drawCenteredText(c, "豆", 0xffffffff, h * 0.66f, w, h);
+                    drawGlassChip(c, w, h, "豆", h * 0.62f);
                     break;
                 case RATING_MC:
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setColor(0xffffcc34);
-                    c.drawRoundRect(r, rad, rad, p);
-                    drawCenteredText(c, "MC", 0xffffffff, h * 0.60f, w, h);
+                    drawGlassChip(c, w, h, "MC", h * 0.56f);
                     break;
                 case RATING_RT:
-                    // Vector red tomato with green calyx leaves
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setColor(0xfffa320a);
-                    c.drawOval(w * 0.08f, h * 0.22f, w * 0.92f, h * 0.96f, p);
-                    p.setColor(0xff22c55e);
-                    android.graphics.Path leaf = new android.graphics.Path();
-                    leaf.moveTo(w * 0.50f, h * 0.06f);
-                    leaf.lineTo(w * 0.66f, h * 0.26f);
-                    leaf.lineTo(w * 0.50f, h * 0.22f);
-                    leaf.lineTo(w * 0.34f, h * 0.26f);
-                    leaf.close();
-                    c.drawPath(leaf, p);
+                    drawGlassChip(c, w, h, "RT", h * 0.56f);
                     break;
                 case RATING_POPCORN:
-                    // Vector red-and-white striped popcorn bucket + golden popcorn puffs
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setColor(0xfffde68a);
-                    c.drawCircle(w * 0.34f, h * 0.28f, w * 0.16f, p);
-                    c.drawCircle(w * 0.52f, h * 0.22f, w * 0.18f, p);
-                    c.drawCircle(w * 0.68f, h * 0.29f, w * 0.15f, p);
-                    p.setColor(0xffffffff);
-                    android.graphics.Path bucket = new android.graphics.Path();
-                    bucket.moveTo(w * 0.18f, h * 0.36f);
-                    bucket.lineTo(w * 0.82f, h * 0.36f);
-                    bucket.lineTo(w * 0.72f, h * 0.94f);
-                    bucket.lineTo(w * 0.28f, h * 0.94f);
-                    bucket.close();
-                    c.drawPath(bucket, p);
-                    p.setColor(0xffdc2626);
-                    c.drawRect(w * 0.30f, h * 0.36f, w * 0.44f, h * 0.94f, p);
-                    c.drawRect(w * 0.56f, h * 0.36f, w * 0.70f, h * 0.94f, p);
+                    drawGlassChip(c, w, h, "爆", h * 0.58f);
+                    break;
+                default:
                     break;
             }
         }

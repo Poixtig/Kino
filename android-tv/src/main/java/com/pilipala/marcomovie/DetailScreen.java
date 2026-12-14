@@ -603,12 +603,12 @@ final class DetailScreen {
         row.setTag("detail-rating-row");
         row.setGravity(Gravity.CENTER_VERTICAL);
 
-        final TextView doubanBadge = a.text("", 12, 0xff6ee7b7);
+        final TextView doubanBadge = a.text("", 12, 0xFFE8ECF2);
         doubanBadge.setTag("detail-douban-rating");
         doubanBadge.setSingleLine(true);
         doubanBadge.setTypeface(null, Typeface.BOLD);
         doubanBadge.setPadding(a.dp(10), a.dp(3.5f), a.dp(10), a.dp(3.5f));
-        doubanBadge.setBackground(MobileDetailScreen.glassBg(a, 0x3800b51d, 0x6634d399, 999));
+        doubanBadge.setBackground(MobileDetailScreen.glassBg(a, 0x38FFFFFF, 0x66FFFFFF, 999));
         LinearLayout.LayoutParams dbLp = new LinearLayout.LayoutParams(-2, -2);
         dbLp.rightMargin = a.dp(8);
         row.addView(doubanBadge, dbLp);

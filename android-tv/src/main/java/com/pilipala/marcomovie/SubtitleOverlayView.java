@@ -493,12 +493,12 @@ final class SubtitleOverlayView extends FrameLayout {
         if (showAxisGuides) {
             // Vertical screen center axis line (X = 50%)
             axisPaint.setStrokeWidth(alignedX ? dp(1.8f) : dp(1.1f));
-            axisPaint.setColor(alignedX ? 0xDD34D399 : 0x58FFFFFF);
+            axisPaint.setColor(alignedX ? 0xDDF2F4F8 : 0x58FFFFFF);
             canvas.drawLine(centerX, dp(16), centerX, h - dp(16), axisPaint);
 
             // Horizontal screen center axis line (Y = 50%)
             axisPaint.setStrokeWidth(alignedCenterY ? dp(1.6f) : dp(1.0f));
-            axisPaint.setColor(alignedCenterY ? 0xDD34D399 : 0x38FFFFFF);
+            axisPaint.setColor(alignedCenterY ? 0xDDF2F4F8 : 0x38FFFFFF);
             canvas.drawLine(dp(24), centerY, w - dp(24), centerY, axisPaint);
 
             // Subtitle baseline horizontal guide
@@ -509,7 +509,7 @@ final class SubtitleOverlayView extends FrameLayout {
             // Center crosshair reticle
             boxPaint.setStyle(Paint.Style.STROKE);
             boxPaint.setStrokeWidth(dp(1.2f));
-            boxPaint.setColor(alignedX ? 0xEE34D399 : 0x66FFFFFF);
+            boxPaint.setColor(alignedX ? 0xEEF2F4F8 : 0x66FFFFFF);
             canvas.drawCircle(centerX, subCenterY, dp(5), boxPaint);
         }
 
@@ -581,7 +581,7 @@ final class SubtitleOverlayView extends FrameLayout {
         if (showAxisGuides) {
             boxPaint.setStyle(Paint.Style.STROKE);
             boxPaint.setStrokeWidth(dp(1.2f));
-            boxPaint.setColor(alignedX ? 0xAA34D399 : 0x665AC8FA);
+            boxPaint.setColor(alignedX ? 0xAAFFFFFF : 0x665AC8FA);
             canvas.drawRoundRect(tempRect, dp(10), dp(10), boxPaint);
         }
 
@@ -630,9 +630,9 @@ final class SubtitleOverlayView extends FrameLayout {
             canvas.drawRoundRect(pillRect, dp(12), dp(12), boxPaint);
             boxPaint.setStyle(Paint.Style.STROKE);
             boxPaint.setStrokeWidth(dp(1f));
-            boxPaint.setColor(alignedX ? 0xAA34D399 : 0x55FFFFFF);
+            boxPaint.setColor(alignedX ? 0xAAFFFFFF : 0x55FFFFFF);
             canvas.drawRoundRect(pillRect, dp(12), dp(12), boxPaint);
-            badgePaint.setColor(alignedX ? 0xFF34D399 : 0xFFE5E7EB);
+            badgePaint.setColor(alignedX ? 0xFFF2F4F8 : 0xFFE5E7EB);
             canvas.drawText(alignText, subCenterX, by + bh * 0.68f, badgePaint);
         }
     }

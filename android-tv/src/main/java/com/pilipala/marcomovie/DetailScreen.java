@@ -1483,7 +1483,7 @@ final class DetailScreen {
         if (TvCuratedHome.isCuratedSite(site) || "cast".equals(site.key)) return;
         final MobileDetailScreen.SeasonMeta curMeta =
                 MobileDetailScreen.parseSeasonMeta(currentVideo.title);
-        if (!curMeta.explicit) return;
+        if (!curMeta.explicit && !ImmersivePoster.likelySeries(currentVideo)) return;
         final String baseKey =
                 curMeta.baseTitle == null
                         ? ""

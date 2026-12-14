@@ -75,10 +75,23 @@ final class TvCommunitySkipClient {
             int seasonNumber,
             int episodeNumber,
             int durationSec) {
+        return resolve(ctx, null, title, year, seasonNumber, episodeNumber, durationSec);
+    }
+
+    static SkipWindow resolve(
+            Context ctx,
+            Cms.Video item,
+            String title,
+            String year,
+            int seasonNumber,
+            int episodeNumber,
+            int durationSec) {
         if (ctx == null || !isEnabled(ctx) || title == null || title.trim().isEmpty()) return null;
         if (episodeNumber <= 0) return null;
         int season = Math.max(1, seasonNumber);
-        SeriesScrapeStore.OverrideRecord ov = SeriesScrapeStore.load(ctx, "", "", title);
+        String vidId = item != null && item.id != null ? item.id : "";
+        SeriesScrapeStore.OverrideRecord ov =
+                SeriesScrapeStore.load(ctx, "", vidId, title, year);
         String effectiveTitle =
                 ov != null && ov.matchedTitle != null && !ov.matchedTitle.trim().isEmpty()
                         ? ov.matchedTitle.trim()
@@ -89,12 +102,16 @@ final class TvCommunitySkipClient {
                         : year;
         String cleanTitle = TvSeriesScraper.cleanWorkTitle(effectiveTitle);
         if (cleanTitle.isEmpty()) cleanTitle = effectiveTitle.trim();
+        int effectiveEpisode =
+                ov != null && ov.episodeOffset != 0
+                        ? Math.max(1, episodeNumber + ov.episodeOffset)
+                        : episodeNumber;
         String cacheKey =
                 cleanTitle.toLowerCase(Locale.ROOT)
                         + "|s"
                         + season
                         + "e"
-                        + episodeNumber
+                        + effectiveEpisode
                         + (ov != null && !ov.subjectId.isEmpty() ? ("|" + ov.subjectId) : "");
         long now = System.currentTimeMillis();
         SkipWindow cached = CACHE.get(cacheKey);
@@ -106,16 +123,53 @@ final class TvCommunitySkipClient {
         }
         try {
             String tmdbId = "";
+            TvTmdbArtworkClient.ArtworkResult art = null;
+            if (TvTmdbArtworkClient.hasValidApiKey(ctx)) {
+                art = TvTmdbArtworkClient.resolveArtwork(ctx, item, cleanTitle, effectiveYear, true, null);
+            }
             if (ov != null
                     && "tmdb".equalsIgnoreCase(ov.metadataSource)
                     && ov.subjectId != null
                     && ov.subjectId.trim().matches("\\d+")) {
                 tmdbId = ov.subjectId.trim();
-            } else if (TvTmdbArtworkClient.hasValidApiKey(ctx)) {
-                TvTmdbArtworkClient.ArtworkResult art =
-                        TvTmdbArtworkClient.resolveArtwork(ctx, cleanTitle, effectiveYear, true, null);
-                if (art != null && !art.tmdbId.isEmpty()) {
-                    tmdbId = art.tmdbId;
+            } else if (art != null && !art.tmdbId.isEmpty()) {
+                tmdbId = art.tmdbId;
+            }
+
+            int querySeason = (season == 1 && art != null && art.seasonNumber > 1) ? art.seasonNumber : season;
+            int queryEpisode = effectiveEpisode;
+            int sourceEpCount = 0;
+            if (item != null && item.lines != null) {
+                for (Cms.Line ln : item.lines) {
+                    if (ln != null && ln.episodes != null && ln.episodes.size() > sourceEpCount) {
+                        sourceEpCount = ln.episodes.size();
+                    }
+                }
+            }
+            if (art != null && art.seasonSpans != null && !art.seasonSpans.isEmpty()) {
+                if (season >= 2 && sourceEpCount >= 4 && (ov == null || ov.episodeOffset == 0)) {
+                    TvTmdbArtworkClient.MergedSeasonPlan merged =
+                            TvTmdbArtworkClient.resolveMergedSeasonSplit(
+                                    art.seasonSpans, season, sourceEpCount, effectiveYear);
+                    if (merged != null) {
+                        querySeason = merged.tmdbSeason;
+                        queryEpisode = effectiveEpisode + merged.episodeOffset;
+                    }
+                } else if (season == 1) {
+                    int s1Eps = 0;
+                    for (TvTmdbArtworkClient.SeasonSpan sp : art.seasonSpans) {
+                        if (sp.seasonNumber == 1) {
+                            s1Eps = sp.episodeCount;
+                            break;
+                        }
+                    }
+                    if (s1Eps > 0 && effectiveEpisode > s1Eps) {
+                        int[] mapped =
+                                TvTmdbArtworkClient.mapAbsoluteEpisodeToSeason(
+                                        art.seasonSpans, effectiveEpisode);
+                        querySeason = mapped[0];
+                        queryEpisode = mapped[1];
+                    }
                 }
             }
 
@@ -123,25 +177,29 @@ final class TvCommunitySkipClient {
             String imdbId = "";
             if (!tmdbId.isEmpty()) {
                 // 1. Primary: TheIntroDB v4 -> v3
-                win = queryTheIntroDb(tmdbId, season, episodeNumber, durationSec, now, "v4");
+                win = queryTheIntroDb(tmdbId, querySeason, queryEpisode, durationSec, now, "v4");
                 if (win == null) {
-                    win = queryTheIntroDb(tmdbId, season, episodeNumber, durationSec, now, "v3");
+                    win = queryTheIntroDb(tmdbId, querySeason, queryEpisode, durationSec, now, "v3");
                 }
                 // 2. Secondary: IntroDB (merge missing intro or outro if TheIntroDB only had one)
                 if (win == null || win.introEndSec <= 5 || win.outroLeadSec <= 5) {
                     imdbId = fetchTmdbImdbId(ctx, tmdbId);
                     if (!imdbId.isEmpty()) {
                         SkipWindow idb =
-                                queryIntroDbApp(imdbId, season, episodeNumber, durationSec, now);
+                                queryIntroDbApp(imdbId, querySeason, queryEpisode, durationSec, now);
                         win = mergeWindows(win, idb, now);
                     }
                 }
             }
             // 3. Tertiary (Anime OP/ED boost): AniSkip via Yuna TMDB/IMDb -> MAL ID mapping
+            // AniSkip uses absolute episode number for long-running anime (e.g. One Piece 1050)
             if (win == null || (win.introEndSec <= 5 && win.outroLeadSec <= 5)) {
                 int malId = resolveMalId(tmdbId, imdbId);
                 if (malId > 0) {
-                    SkipWindow ani = queryAniSkip(malId, episodeNumber, durationSec, now);
+                    SkipWindow ani = queryAniSkip(malId, effectiveEpisode, durationSec, now);
+                    if ((ani == null || !ani.valid()) && queryEpisode != effectiveEpisode) {
+                        ani = queryAniSkip(malId, queryEpisode, durationSec, now);
+                    }
                     win = mergeWindows(win, ani, now);
                 }
             }

@@ -1095,14 +1095,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
         rightHeader.addView(tvHeaderMeta, metaLp);
         right.addView(rightHeader, new LinearLayout.LayoutParams(-1, -2));
 
-        // S3 Global Search sweeping cinema focus beam + 3-dot film tally pulse
-        tvSearchBeam = new com.poixtig.kino.ui.KinoSearchBeamView(a, a.reduced);
-        tvSearchBeam.setTag("search-focus-beam");
-        tvSearchBeam.setFocusable(false);
-        tvSearchBeam.setVisibility(View.GONE);
-        LinearLayout.LayoutParams beamLp = new LinearLayout.LayoutParams(-1, a.dp(12));
-        beamLp.topMargin = a.dp(6);
-        right.addView(tvSearchBeam, beamLp);
+        // Search loading animation intentionally removed for clean minimal UI
+        tvSearchBeam = null;
 
         // Horizontal Source Filter Pills
         filterScrollView = new HorizontalScrollView(a);

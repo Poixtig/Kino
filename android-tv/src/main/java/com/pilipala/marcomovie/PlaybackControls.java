@@ -549,7 +549,7 @@ public final class PlaybackControls {
                     MobileDetailScreen.SeasonMeta sm = MobileDetailScreen.parseSeasonMeta(title);
                     int seasonNum = sm != null && sm.seasonNumber > 0 ? sm.seasonNumber : 1;
                     final TvCommunitySkipClient.SkipWindow win =
-                            TvCommunitySkipClient.resolve(a, title, year, seasonNum, epNumber, durSec);
+                            TvCommunitySkipClient.resolve(a, video, title, year, seasonNum, epNumber, durSec);
                     if (win == null || !win.valid()) return;
                     a.ui.post(
                             () -> {

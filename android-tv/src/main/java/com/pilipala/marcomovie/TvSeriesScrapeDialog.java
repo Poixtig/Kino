@@ -1063,7 +1063,21 @@ final class TvSeriesScrapeDialog {
                                             seasons.get(0).seasonNumber);
                                     return;
                                 }
-                                String[] labels = new String[seasons.size()];
+                                int sourceEps = 0;
+                                if (video != null && video.lines != null) {
+                                    for (Cms.Line ln : video.lines) {
+                                        if (ln != null && ln.episodes != null && ln.episodes.size() > sourceEps) {
+                                            sourceEps = ln.episodes.size();
+                                        }
+                                    }
+                                }
+                                final int srcEpSnap = sourceEps;
+                                final boolean offerFullSeries = seasons.size() >= 2;
+                                int offsetIdx = offerFullSeries ? 1 : 0;
+                                String[] labels = new String[seasons.size() + offsetIdx];
+                                if (offerFullSeries) {
+                                    labels[0] = "整部合集（自动跨季映射全部分集名称）";
+                                }
                                 for (int i = 0; i < seasons.size(); i++) {
                                     TmdbSeasonInfo s = seasons.get(i);
                                     StringBuilder sb = new StringBuilder();
@@ -1076,16 +1090,31 @@ final class TvSeriesScrapeDialog {
                                     }
                                     if (s.episodeCount > 0) sb.append(" · ").append(s.episodeCount).append("集");
                                     if (!s.airYear.isEmpty()) sb.append(" · ").append(s.airYear);
-                                    labels[i] = sb.toString();
+                                    labels[i + offsetIdx] = sb.toString();
                                 }
                                 new AppDialog.Builder(a)
                                         .setTitle("选择季数 · " + cand.title)
                                         .setItems(
                                                 labels,
                                                 (d, which) -> {
-                                                    if (which >= 0 && which < seasons.size()) {
-                                                        TmdbSeasonInfo picked = seasons.get(which);
-                                                        MediaCandidate seasonCand =
+                                                    if (offerFullSeries && which == 0) {
+                                                        record.episodeOffset = 0;
+                                                        applyCandidateAsync(
+                                                                a,
+                                                                siteKey,
+                                                                videoId,
+                                                                rawTitle,
+                                                                video,
+                                                                cand,
+                                                                record,
+                                                                onUpdated,
+                                                                -1);
+                                                        return;
+                                                    }
+                                                    int sIdx = which - offsetIdx;
+                                                    if (sIdx >= 0 && sIdx < seasons.size()) {
+                                                        final TmdbSeasonInfo picked = seasons.get(sIdx);
+                                                        final MediaCandidate seasonCand =
                                                                 new MediaCandidate(
                                                                         cand.source,
                                                                         cand.subjectId,
@@ -1104,6 +1133,44 @@ final class TvSeriesScrapeDialog {
                                                                         picked.overview.isEmpty()
                                                                                 ? cand.synopsis
                                                                                 : picked.overview);
+                                                        if (picked.seasonNumber > 0
+                                                                && srcEpSnap >= 6
+                                                                && picked.episodeCount >= srcEpSnap + 6) {
+                                                            final int secondOffset =
+                                                                    Math.max(1, picked.episodeCount - srcEpSnap);
+                                                            String[] splitOpts = {
+                                                                    "前半段（第 1–" + srcEpSnap + " 集）",
+                                                                    "后半段（第 "
+                                                                            + (secondOffset + 1)
+                                                                            + "–"
+                                                                            + picked.episodeCount
+                                                                            + " 集 · 自动偏移 +"
+                                                                            + secondOffset
+                                                                            + "）",
+                                                                    "整季（不拆分 · 共 " + picked.episodeCount + " 集）"
+                                                            };
+                                                            new AppDialog.Builder(a)
+                                                                    .setTitle("TMDB 合并季分段 · " + cand.title)
+                                                                    .setItems(
+                                                                            splitOpts,
+                                                                            (d2, splitIdx) -> {
+                                                                                record.episodeOffset =
+                                                                                        splitIdx == 1 ? secondOffset : 0;
+                                                                                applyCandidateAsync(
+                                                                                        a,
+                                                                                        siteKey,
+                                                                                        videoId,
+                                                                                        rawTitle,
+                                                                                        video,
+                                                                                        seasonCand,
+                                                                                        record,
+                                                                                        onUpdated,
+                                                                                        picked.seasonNumber);
+                                                                            })
+                                                                    .setNegativeButton("取消", null)
+                                                                    .show();
+                                                            return;
+                                                        }
                                                         applyCandidateAsync(
                                                                 a,
                                                                 siteKey,

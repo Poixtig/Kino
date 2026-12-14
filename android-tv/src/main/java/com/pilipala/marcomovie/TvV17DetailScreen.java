@@ -436,6 +436,11 @@ final class TvV17DetailScreen {
     private String headerSubtitleText = "";
     private String headerYearText = "";
     private String resolvedSeasonYear = "";
+    private volatile TvTmdbArtworkClient.ArtworkResult resolvedTmdbArtwork;
+    private final java.util.concurrent.ConcurrentHashMap<Integer, String> autoTmdbEpisodeTitles =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Set<String> fetchedTmdbSeasonKeys =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     private String headerLogoUrl = "";
     private String lastOverrideBackdrop = "";
 
@@ -1494,6 +1499,9 @@ final class TvV17DetailScreen {
         resolvedSeasonYear = (ov != null && ov.year != null && ov.year.trim().matches("\\d{4}"))
                 ? ov.year.trim()
                 : "";
+        autoTmdbEpisodeTitles.clear();
+        fetchedTmdbSeasonKeys.clear();
+        resolvedTmdbArtwork = null;
         resolvedImdb = 0.0;
         resolvedTmdb = 0.0;
         resolvedRt = -1;
@@ -1571,10 +1579,11 @@ final class TvV17DetailScreen {
                                 TvTmdbArtworkClient.resolveArtwork(
                                         host, videoSnap, cleanT, cleanY, mdbIsTv, alts);
                         if (art != null) {
-                            if (targetSeason > 0 && !art.seasonYear.isEmpty()) {
+                            resolvedTmdbArtwork = art;
+                            if ((targetSeason > 0 || art.seasonNumber > 0) && !art.seasonYear.isEmpty()) {
                                 seasonYearSnap = art.seasonYear;
                             }
-                            if (targetSeason > 0 && art.seasonVoteAverage >= 1.0) {
+                            if ((targetSeason > 0 || art.seasonNumber > 0) && art.seasonVoteAverage >= 1.0) {
                                 seasonTmdbScoreSnap = art.seasonVoteAverage;
                             }
                             if (!hasExplicitTmdb && art.tmdbId != null && art.tmdbId.trim().matches("\\d+")) {
@@ -1624,6 +1633,121 @@ final class TvV17DetailScreen {
                                     resolvedTmdb = finalSeasonTmdb;
                                 }
                                 rebuildNameplateBadges();
+                                prefetchVisibleTmdbEpisodeTitles();
+                            });
+                });
+    }
+
+    private void prefetchVisibleTmdbEpisodeTitles() {
+        final TvTmdbArtworkClient.ArtworkResult art = resolvedTmdbArtwork;
+        if (host == null
+                || video == null
+                || art == null
+                || art.tmdbId == null
+                || !art.tmdbId.trim().matches("\\d+")
+                || !"tv".equals(art.mediaType)
+                || video.lines == null
+                || video.lines.isEmpty()) {
+            return;
+        }
+        int lineIdx = Math.max(0, Math.min(activeInlineLineIdx, video.lines.size() - 1));
+        final Cms.Line line = video.lines.get(lineIdx);
+        if (line == null || line.episodes == null || line.episodes.size() <= 1) return;
+        final String siteKey = site != null && site.key != null ? site.key : "";
+        final String videoId = video.id != null ? video.id : "";
+        final String rawTitle = video.title != null ? video.title : "";
+        SeriesScrapeStore.OverrideRecord stored =
+                SeriesScrapeStore.load(host, siteKey, videoId, rawTitle, video.year);
+        if (stored != null && !stored.officialEpisodeTitles.isEmpty()) return;
+
+        final int totalEps = line.episodes.size();
+        final int inferredS = TvSeriesScraper.inferVideoSeasonNumber(video);
+        final int targetSeason = inferredS > 0 ? inferredS : art.seasonNumber;
+        final int safePage = EpisodeSelection.boundPage(activeInlinePage, totalEps);
+        final int pageStartEp = safePage * 50 + 1;
+        final int pageEndEp = Math.min(totalEps, pageStartEp + 49);
+        final TvTmdbArtworkClient.MergedSeasonPlan mergedPlan =
+                targetSeason >= 2
+                        ? TvTmdbArtworkClient.resolveMergedSeasonSplit(
+                                art.seasonSpans, targetSeason, totalEps, video.year)
+                        : null;
+        final boolean crossSeasonMode =
+                targetSeason <= 0
+                        && art.seasonSpans != null
+                        && art.seasonSpans.size() >= 2
+                        && totalEps > art.seasonSpans.get(0).episodeCount;
+
+        final java.util.LinkedHashSet<Integer> neededSeasons = new java.util.LinkedHashSet<>();
+        if (mergedPlan != null) {
+            neededSeasons.add(mergedPlan.tmdbSeason);
+        } else if (crossSeasonMode) {
+            for (int ep = pageStartEp; ep <= pageEndEp; ep++) {
+                int[] mapped = TvTmdbArtworkClient.mapAbsoluteEpisodeToSeason(art.seasonSpans, ep);
+                neededSeasons.add(mapped[0]);
+            }
+        } else {
+            neededSeasons.add(targetSeason > 0 ? targetSeason : 1);
+        }
+
+        final java.util.List<Integer> toFetch = new java.util.ArrayList<>();
+        for (Integer sNum : neededSeasons) {
+            if (sNum == null || sNum <= 0) continue;
+            String k = art.tmdbId + "#s" + sNum;
+            if (fetchedTmdbSeasonKeys.add(k)) {
+                toFetch.add(sNum);
+            }
+        }
+        if (toFetch.isEmpty()) return;
+        final int ticket = host.generation;
+        final String tmdbId = art.tmdbId.trim();
+        host.worker.execute(
+                () -> {
+                    boolean addedAny = false;
+                    for (Integer sNum : toFetch) {
+                        java.util.Map<Integer, String> titles =
+                                TvTmdbArtworkClient.fetchTmdbSeasonEpisodeTitlesCached(
+                                        host, tmdbId, sNum);
+                        if (titles == null || titles.isEmpty()) continue;
+                        if (mergedPlan != null) {
+                            for (java.util.Map.Entry<Integer, String> e : titles.entrySet()) {
+                                int srcEp = e.getKey() - mergedPlan.episodeOffset;
+                                if (srcEp >= 1 && srcEp <= totalEps) {
+                                    autoTmdbEpisodeTitles.put(srcEp, e.getValue());
+                                    addedAny = true;
+                                }
+                            }
+                        } else if (crossSeasonMode) {
+                            int seasonBaseOffset = 0;
+                            for (TvTmdbArtworkClient.SeasonSpan sp : art.seasonSpans) {
+                                if (sp.seasonNumber == sNum) break;
+                                if (sp.seasonNumber > 0) seasonBaseOffset += sp.episodeCount;
+                            }
+                            for (java.util.Map.Entry<Integer, String> e : titles.entrySet()) {
+                                int epNum = e.getKey();
+                                // Support both per-season numbering (1..61) and absolute numbering
+                                int absEp =
+                                        (seasonBaseOffset > 0 && epNum <= seasonBaseOffset)
+                                                ? (seasonBaseOffset + epNum)
+                                                : epNum;
+                                if (absEp >= 1 && absEp <= totalEps) {
+                                    autoTmdbEpisodeTitles.put(absEp, e.getValue());
+                                    addedAny = true;
+                                }
+                            }
+                        } else {
+                            for (java.util.Map.Entry<Integer, String> e : titles.entrySet()) {
+                                if (e.getKey() >= 1) {
+                                    autoTmdbEpisodeTitles.put(e.getKey(), e.getValue());
+                                    addedAny = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!addedAny) return;
+                    host.ui.post(
+                            () -> {
+                                if (host.isFinishing() || host.generation != ticket) return;
+                                renderTier3Episodes(null);
                             });
                 });
     }
@@ -2117,8 +2241,18 @@ final class TvV17DetailScreen {
         final String siteKey = site != null && site.key != null ? site.key : "";
         final String videoId = video.id != null ? video.id : "";
         final String rawTitle = video.title != null ? video.title : "";
-        final SeriesScrapeStore.OverrideRecord scrapeOverride =
-                SeriesScrapeStore.load(host, siteKey, videoId, rawTitle);
+        final SeriesScrapeStore.OverrideRecord storedOverride =
+                SeriesScrapeStore.load(host, siteKey, videoId, rawTitle, video.year);
+        final SeriesScrapeStore.OverrideRecord scrapeOverride;
+        if (!autoTmdbEpisodeTitles.isEmpty()
+                && (storedOverride == null || storedOverride.officialEpisodeTitles.isEmpty())) {
+            SeriesScrapeStore.OverrideRecord mergedOv =
+                    storedOverride != null ? storedOverride.copy() : new SeriesScrapeStore.OverrideRecord();
+            mergedOv.officialEpisodeTitles.putAll(autoTmdbEpisodeTitles);
+            scrapeOverride = mergedOv;
+        } else {
+            scrapeOverride = storedOverride;
+        }
         final TvSeriesScraper.ScrapedLine scrapedLine =
                 TvSeriesScraper.scrapeLine(rawTitle, safeLineName, line.episodes, scrapeOverride);
         final boolean descending =
@@ -2161,10 +2295,59 @@ final class TvV17DetailScreen {
 
         int start = safePage * 50;
         int end = Math.min(start + 50, totalEpisodes);
+        prefetchVisibleTmdbEpisodeTitles();
 
-        // Single horizontal control strip: [1-50] [51-100] ... [↑ 正序 / ↓ 倒序] [✨ 剧集刮削]
+        // Single horizontal control strip: [分页跳转 ▾] [1-50] [51-100] ... [↑ 正序 / ↓ 倒序] [✨ 剧集刮削]
         if (totalEpisodes > 50) {
-            int pageCount = (totalEpisodes + 49) / 50;
+            final int pageCount = (totalEpisodes + 49) / 50;
+            if (pageCount >= 4) {
+                final String[] pageDialogLabels = new String[pageCount];
+                for (int pIdx = 0; pIdx < pageCount; pIdx++) {
+                    int ps = pIdx * 50;
+                    int pe = Math.min((pIdx + 1) * 50, totalEpisodes);
+                    String lbl =
+                            TvSeriesScraper.formatRangeLabel(scrapedLine, orderedIndices, ps, pe);
+                    if (lbl.isEmpty()) lbl = (ps + 1) + "-" + pe;
+                    pageDialogLabels[pIdx] =
+                            (pIdx == safePage ? "● " : "")
+                                    + "第 "
+                                    + (pIdx + 1)
+                                    + " 页 · "
+                                    + lbl;
+                }
+                Button jumpPageBtn =
+                        DetailScreen.makeCompactShelfAction(
+                                host,
+                                "分页 " + (safePage + 1) + "/" + pageCount + " ▾",
+                                "episodes-page-picker",
+                                true,
+                                () ->
+                                        new AppDialog.Builder(host)
+                                                .wrapChoices()
+                                                .setTitle("选择集数分页（共 " + totalEpisodes + " 集）")
+                                                .setItems(
+                                                        pageDialogLabels,
+                                                        (dlg, which) -> {
+                                                            if (which >= 0 && which < pageCount) {
+                                                                selectInlineLine(
+                                                                        activeInlineLineIdx,
+                                                                        which,
+                                                                        false,
+                                                                        "episodes-range:" + which);
+                                                            }
+                                                        })
+                                                .setNegativeButton("取消", null)
+                                                .show());
+                jumpPageBtn.setId(View.generateViewId());
+                jumpPageBtn.setOnFocusChangeListener(
+                        (v, focus) -> {
+                            if (focus) ensureHorizontalReveal(tier3ControlScroll, jumpPageBtn);
+                            DetailScreen.styleAppleShelfPill(host, jumpPageBtn, focus, true);
+                        });
+                LinearLayout.LayoutParams jpLp = new LinearLayout.LayoutParams(-2, aDp(34));
+                tier3ControlStrip.addView(jumpPageBtn, jpLp);
+                tier3ControlButtons.add(jumpPageBtn);
+            }
             for (int p = 0; p < pageCount; p++) {
                 final int targetPage = p;
                 int pStartIdx = p * 50;

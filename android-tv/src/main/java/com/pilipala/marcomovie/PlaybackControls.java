@@ -544,12 +544,18 @@ public final class PlaybackControls {
         final String title = video.title == null ? "" : video.title;
         final String year = video.year == null ? "" : video.year;
         final int durSec = durationMs > 0 ? (durationMs / 1000) : 0;
+        final String siteKey = site != null && site.key != null ? site.key : "";
+        final TvCommunitySkipClient.SkipWindow chapterWin =
+                owner != null
+                        ? TvCommunitySkipClient.resolveFromChapters(owner.getChapters(), durSec)
+                        : null;
         a.worker.execute(
                 () -> {
                     MobileDetailScreen.SeasonMeta sm = MobileDetailScreen.parseSeasonMeta(title);
                     int seasonNum = sm != null && sm.seasonNumber > 0 ? sm.seasonNumber : 1;
                     final TvCommunitySkipClient.SkipWindow win =
-                            TvCommunitySkipClient.resolve(a, video, title, year, seasonNum, epNumber, durSec);
+                            TvCommunitySkipClient.resolve(
+                                    a, siteKey, video, title, year, seasonNum, epNumber, durSec, chapterWin);
                     if (win == null || !win.valid()) return;
                     a.ui.post(
                             () -> {

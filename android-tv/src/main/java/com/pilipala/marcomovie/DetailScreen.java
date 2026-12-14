@@ -1472,6 +1472,110 @@ final class DetailScreen {
         }
     }
 
+    static String extractMainSeriesPrefix(String title) {
+        if (title == null) return "";
+        String t = title.trim();
+        if (t.isEmpty()) return "";
+        String[] parts = t.split("[\\s:：·—\\-]+", 2);
+        if (parts.length >= 2) {
+            String p = parts[0].trim();
+            if (p.length() >= 2) return p;
+        }
+        return t;
+    }
+
+    private static String normalizeSeasonKey(String raw) {
+        if (raw == null) return "";
+        return raw.toLowerCase(Locale.ROOT)
+                .replaceAll("[\\s·:：\\-—_（）()【】\\[\\]《》〈〉\"“”'’!！?？,，.。]", "")
+                .trim();
+    }
+
+    private static String extractArcSubtitle(String fullTitle, String prefix) {
+        if (fullTitle == null) return "";
+        String t = fullTitle.trim();
+        if (prefix != null && !prefix.isEmpty() && t.startsWith(prefix)) {
+            t = t.substring(prefix.length()).trim();
+            t = t.replaceFirst("^[\\s:：·—\\-]+", "").trim();
+        }
+        return t;
+    }
+
+    static RelatedSeasons aggregateRelatedSeasons(
+            Cms.Video currentVideo,
+            List<Cms.Video> candidates,
+            List<TvTmdbArtworkClient.SeasonSpan> tmdbSpans) {
+        if (currentVideo == null || currentVideo.title == null || candidates == null || candidates.isEmpty()) {
+            return null;
+        }
+        MobileDetailScreen.SeasonMeta curMeta = MobileDetailScreen.parseSeasonMeta(currentVideo.title);
+        String baseTitle = curMeta.baseTitle == null ? "" : curMeta.baseTitle.trim();
+        String baseKey = normalizeSeasonKey(baseTitle);
+        String mainPrefix = extractMainSeriesPrefix(baseTitle);
+        String prefixKey = normalizeSeasonKey(mainPrefix);
+        if (baseKey.isEmpty()) return null;
+
+        int curSeason = curMeta.seasonNumber;
+        String curLabel = curMeta.seasonLabel;
+        if (!curMeta.explicit && tmdbSpans != null && !tmdbSpans.isEmpty()) {
+            int arcS = TvTmdbArtworkClient.matchSeasonByArcName(currentVideo.title, tmdbSpans);
+            if (arcS > 0) {
+                curSeason = arcS;
+                String sub = extractArcSubtitle(currentVideo.title, mainPrefix);
+                curLabel = sub.isEmpty() ? ("第" + arcS + "季") : ("第" + arcS + "季 · " + sub);
+            }
+        }
+
+        final Map<Integer, Cms.Video> bySeason = new TreeMap<>();
+        final Map<Integer, String> labels = new TreeMap<>();
+        bySeason.put(curSeason, currentVideo);
+        labels.put(curSeason, curLabel);
+
+        boolean curIsMovie = currentVideo.title.contains("剧场版") || currentVideo.title.contains("电影");
+        for (Cms.Video cand : candidates) {
+            if (cand == null || cand.title == null) continue;
+            if (!curIsMovie && (cand.title.contains("剧场版") || cand.title.contains("大电影") || cand.title.contains("OVA"))) {
+                continue;
+            }
+            MobileDetailScreen.SeasonMeta candMeta = MobileDetailScreen.parseSeasonMeta(cand.title);
+            String candKey = normalizeSeasonKey(candMeta.baseTitle);
+            boolean exactBase = baseKey.equals(candKey);
+            boolean prefixMatch =
+                    !prefixKey.isEmpty()
+                            && prefixKey.length() >= 2
+                            && (candKey.equals(prefixKey) || candKey.startsWith(prefixKey));
+            if (!exactBase && !prefixMatch) continue;
+
+            int candSeason = 0;
+            String candLabel = "";
+            if (candMeta.explicit) {
+                candSeason = candMeta.seasonNumber;
+                candLabel = candMeta.seasonLabel;
+            } else if (tmdbSpans != null && !tmdbSpans.isEmpty()) {
+                int arcS = TvTmdbArtworkClient.matchSeasonByArcName(cand.title, tmdbSpans);
+                if (arcS > 0) {
+                    candSeason = arcS;
+                    String sub = extractArcSubtitle(cand.title, mainPrefix);
+                    candLabel = sub.isEmpty() ? ("第" + arcS + "季") : ("第" + arcS + "季 · " + sub);
+                } else if (candKey.equals(prefixKey)) {
+                    candSeason = 1;
+                    candLabel = "第1季";
+                }
+            } else if (exactBase && curMeta.explicit) {
+                candSeason = 1;
+                candLabel = "第1季";
+            }
+
+            if (candSeason <= 0) continue;
+            if (!bySeason.containsKey(candSeason)) {
+                bySeason.put(candSeason, cand);
+                labels.put(candSeason, candLabel);
+            }
+        }
+        if (bySeason.size() < 2) return null;
+        return new RelatedSeasons(curSeason, new ArrayList<>(bySeason.keySet()), bySeason, labels);
+    }
+
     static void discoverTvRelatedSeasons(
             final MainActivity a,
             final Cms.Site site,
@@ -1484,14 +1588,10 @@ final class DetailScreen {
         final MobileDetailScreen.SeasonMeta curMeta =
                 MobileDetailScreen.parseSeasonMeta(currentVideo.title);
         if (!curMeta.explicit && !ImmersivePoster.likelySeries(currentVideo)) return;
-        final String baseKey =
-                curMeta.baseTitle == null
-                        ? ""
-                        : curMeta.baseTitle
-                                .toLowerCase(Locale.ROOT)
-                                .replaceAll("[\\s·:：\\-—_（）()【】\\[\\]《》〈〉\"“”'’!！?？,，.。]", "")
-                                .trim();
+        final String baseTitle = curMeta.baseTitle == null ? "" : curMeta.baseTitle.trim();
+        final String baseKey = normalizeSeasonKey(baseTitle);
         if (baseKey.isEmpty()) return;
+        final String mainPrefix = extractMainSeriesPrefix(baseTitle);
         final int ticket = a.generation;
         final TvSearchContext searchScope =
                 new TvSearchContext(a.config, a.privateMode, a.engineEpoch);
@@ -1501,48 +1601,43 @@ final class DetailScreen {
                     a.submitPage(
                             () -> {
                                 try {
-                                    List<Cms.Video> found =
+                                    List<Cms.Video> combined = new ArrayList<>();
+                                    String primaryQuery =
+                                            (!mainPrefix.isEmpty() && !mainPrefix.equals(baseTitle))
+                                                    ? mainPrefix
+                                                    : baseTitle;
+                                    List<Cms.Video> foundPrimary =
                                             TvNativeCheckClient.fetchPage(
-                                                            a,
-                                                            searchScope,
-                                                            site,
-                                                            curMeta.baseTitle,
-                                                            1)
+                                                            a, searchScope, site, primaryQuery, 1)
                                                     .videos;
-                                    if (found == null || found.isEmpty()) return;
-                                    final Map<Integer, Cms.Video> bySeason = new TreeMap<>();
-                                    final Map<Integer, String> labels = new TreeMap<>();
-                                    bySeason.put(curMeta.seasonNumber, currentVideo);
-                                    labels.put(curMeta.seasonNumber, curMeta.seasonLabel);
-                                    for (Cms.Video cand : found) {
-                                        if (cand == null || cand.title == null) continue;
-                                        MobileDetailScreen.SeasonMeta candMeta =
-                                                MobileDetailScreen.parseSeasonMeta(cand.title);
-                                        String candKey =
-                                                candMeta.baseTitle
-                                                        .toLowerCase(Locale.ROOT)
-                                                        .replaceAll(
-                                                                "[\\s·:：\\-—_（）()【】\\[\\]《》〈〉\"“”'’!！?？,，.。]",
-                                                                "")
-                                                        .trim();
-                                        if (!baseKey.equals(candKey)) continue;
-                                        if (!curMeta.explicit
-                                                && !candMeta.explicit
-                                                && !Objects.equals(cand.id, currentVideo.id)) {
-                                            continue;
-                                        }
-                                        if (!bySeason.containsKey(candMeta.seasonNumber)) {
-                                            bySeason.put(candMeta.seasonNumber, cand);
-                                            labels.put(candMeta.seasonNumber, candMeta.seasonLabel);
+                                    if (foundPrimary != null) combined.addAll(foundPrimary);
+                                    if (!primaryQuery.equals(baseTitle)) {
+                                        List<Cms.Video> foundBase =
+                                                TvNativeCheckClient.fetchPage(
+                                                                a, searchScope, site, baseTitle, 1)
+                                                        .videos;
+                                        if (foundBase != null) combined.addAll(foundBase);
+                                    }
+                                    if (combined.isEmpty()) return;
+
+                                    List<TvTmdbArtworkClient.SeasonSpan> tmdbSpans =
+                                            java.util.Collections.emptyList();
+                                    if (TvTmdbArtworkClient.hasValidApiKey(a)) {
+                                        TvTmdbArtworkClient.ArtworkResult art =
+                                                TvTmdbArtworkClient.resolveArtwork(
+                                                        a,
+                                                        currentVideo,
+                                                        primaryQuery,
+                                                        currentVideo.year,
+                                                        true,
+                                                        null);
+                                        if (art != null && art.seasonSpans != null) {
+                                            tmdbSpans = art.seasonSpans;
                                         }
                                     }
-                                    if (bySeason.size() < 2) return;
                                     final RelatedSeasons result =
-                                            new RelatedSeasons(
-                                                    curMeta.seasonNumber,
-                                                    new ArrayList<>(bySeason.keySet()),
-                                                    bySeason,
-                                                    labels);
+                                            aggregateRelatedSeasons(currentVideo, combined, tmdbSpans);
+                                    if (result == null) return;
                                     a.ui.post(
                                             () -> {
                                                 if (a.isFinishing()

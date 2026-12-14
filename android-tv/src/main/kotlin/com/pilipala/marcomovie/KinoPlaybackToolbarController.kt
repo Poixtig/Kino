@@ -88,208 +88,231 @@ class KinoModernIconButton(
         p.strokeCap = Paint.Cap.ROUND
         p.strokeJoin = Paint.Join.ROUND
 
+        val sw = max(1.85f, r * 0.095f)
         when (kind) {
             PlaybackControls.ICON_PLAY_PAUSE -> {
-                p.style = Paint.Style.FILL
                 if (host.a.playing) {
-                    val bw = r * 0.14f
-                    val bh = r * 0.29f
-                    val gap = r * 0.105f
-                    val cr = r * 0.065f
+                    p.style = Paint.Style.FILL
+                    val bw = r * 0.145f
+                    val bh = r * 0.31f
+                    val gap = r * 0.10f
+                    val cr = bw * 0.5f
                     box.set(cx - gap - bw, cy - bh, cx - gap, cy + bh)
                     c.drawRoundRect(box, cr, cr, p)
                     box.set(cx + gap, cy - bh, cx + gap + bw, cy + bh)
                     c.drawRoundRect(box, cr, cr, p)
                 } else {
+                    // Optically centered cinema play triangle with soft rounded vertices
                     path.reset()
-                    path.moveTo(cx - r * 0.17f, cy - r * 0.29f)
-                    path.lineTo(cx + r * 0.29f, cy)
-                    path.lineTo(cx - r * 0.17f, cy + r * 0.29f)
+                    path.moveTo(cx - r * 0.16f, cy - r * 0.29f)
+                    path.lineTo(cx + r * 0.30f, cy)
+                    path.lineTo(cx - r * 0.16f, cy + r * 0.29f)
                     path.close()
-                    p.strokeWidth = max(1.5f, r * 0.075f)
                     p.style = Paint.Style.FILL_AND_STROKE
+                    p.strokeWidth = max(2.0f, r * 0.095f)
                     c.drawPath(path, p)
                 }
             }
             PlaybackControls.ICON_NEXT -> {
+                // Sleek play triangle + pill end-stop bar
+                p.style = Paint.Style.FILL_AND_STROKE
+                p.strokeWidth = max(1.6f, r * 0.075f)
+                path.reset()
+                path.moveTo(cx - r * 0.28f, cy - r * 0.24f)
+                path.lineTo(cx + r * 0.08f, cy)
+                path.lineTo(cx - r * 0.28f, cy + r * 0.24f)
+                path.close()
+                c.drawPath(path, p)
+                p.style = Paint.Style.FILL
+                val bw = r * 0.115f
+                box.set(cx + r * 0.18f, cy - r * 0.27f, cx + r * 0.18f + bw, cy + r * 0.27f)
+                c.drawRoundRect(box, bw * 0.5f, bw * 0.5f, p)
+            }
+            PlaybackControls.ICON_EPISODES -> {
+                // Crisp 2x2 rounded media tile grid (Apple TV Episodes style)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = sw
+                val g = r * 0.07f
+                val s = r * 0.27f
+                val cr = r * 0.07f
+                box.set(cx - g - s, cy - g - s, cx - g, cy - g)
+                c.drawRoundRect(box, cr, cr, p)
+                box.set(cx + g, cy - g - s, cx + g + s, cy - g)
+                c.drawRoundRect(box, cr, cr, p)
+                box.set(cx - g - s, cy + g, cx - g, cy + g + s)
+                c.drawRoundRect(box, cr, cr, p)
+                // Active/current episode tile filled for unmistakable visual rhythm
+                p.style = Paint.Style.FILL
+                box.set(cx + g, cy + g, cx + g + s, cy + g + s)
+                c.drawRoundRect(box, cr, cr, p)
+            }
+            PlaybackControls.ICON_SUBTITLES -> {
+                // Sleek 16:9 cinema frame with balanced caption bars
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = sw
+                box.set(cx - r * 0.39f, cy - r * 0.27f, cx + r * 0.39f, cy + r * 0.27f)
+                c.drawRoundRect(box, r * 0.11f, r * 0.11f, p)
+                c.drawLine(cx - r * 0.23f, cy - r * 0.01f, cx + r * 0.08f, cy - r * 0.01f, p)
+                c.drawLine(cx + r * 0.18f, cy - r * 0.01f, cx + r * 0.25f, cy - r * 0.01f, p)
+                c.drawLine(cx - r * 0.23f, cy + r * 0.13f, cx - r * 0.06f, cy + r * 0.13f, p)
+                c.drawLine(cx + r * 0.04f, cy + r * 0.13f, cx + r * 0.25f, cy + r * 0.13f, p)
+            }
+            PlaybackControls.ICON_AUDIO -> {
+                // Solid-body acoustic speaker cone + twin concentric wave arcs
                 p.style = Paint.Style.FILL_AND_STROKE
                 p.strokeWidth = max(1.4f, r * 0.065f)
                 path.reset()
-                path.moveTo(cx - r * 0.27f, cy - r * 0.25f)
-                path.lineTo(cx + r * 0.09f, cy)
-                path.lineTo(cx - r * 0.27f, cy + r * 0.25f)
+                path.moveTo(cx - r * 0.35f, cy - r * 0.10f)
+                path.lineTo(cx - r * 0.19f, cy - r * 0.10f)
+                path.lineTo(cx + r * 0.01f, cy - r * 0.26f)
+                path.lineTo(cx + r * 0.01f, cy + r * 0.26f)
+                path.lineTo(cx - r * 0.19f, cy + r * 0.10f)
+                path.lineTo(cx - r * 0.35f, cy + r * 0.10f)
                 path.close()
                 c.drawPath(path, p)
-                p.style = Paint.Style.FILL
-                box.set(cx + r * 0.17f, cy - r * 0.27f, cx + r * 0.28f, cy + r * 0.27f)
-                c.drawRoundRect(box, r * 0.055f, r * 0.055f, p)
-            }
-            PlaybackControls.ICON_EPISODES -> {
-                val sw = max(1.8f, r * 0.095f)
-                p.strokeWidth = sw
-                drawEpisodeRow(c, cx, cy - r * 0.23f, r)
-                drawEpisodeRow(c, cx, cy, r)
-                drawEpisodeRow(c, cx, cy + r * 0.23f, r)
-            }
-            PlaybackControls.ICON_SUBTITLES -> {
-                // Refined monochrome 16:9 cinema caption frame + two balanced subtitle lines
-                val sw = max(1.75f, r * 0.09f)
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
-                box.set(cx - r * 0.38f, cy - r * 0.27f, cx + r * 0.38f, cy + r * 0.27f)
-                c.drawRoundRect(box, r * 0.11f, r * 0.11f, p)
-                c.drawLine(cx - r * 0.23f, cy + r * 0.02f, cx + r * 0.07f, cy + r * 0.02f, p)
-                c.drawLine(cx + r * 0.16f, cy + r * 0.02f, cx + r * 0.24f, cy + r * 0.02f, p)
-                c.drawLine(cx - r * 0.23f, cy + r * 0.14f, cx - r * 0.07f, cy + r * 0.14f, p)
-                c.drawLine(cx + r * 0.03f, cy + r * 0.14f, cx + r * 0.24f, cy + r * 0.14f, p)
-            }
-            PlaybackControls.ICON_AUDIO -> {
-                // Refined monochrome speaker cone + dual acoustic wave arcs
-                val sw = max(1.75f, r * 0.09f)
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                path.reset()
-                path.moveTo(cx - r * 0.34f, cy - r * 0.11f)
-                path.lineTo(cx - r * 0.18f, cy - r * 0.11f)
-                path.lineTo(cx + r * 0.02f, cy - r * 0.28f)
-                path.lineTo(cx + r * 0.02f, cy + r * 0.28f)
-                path.lineTo(cx - r * 0.18f, cy + r * 0.11f)
-                path.lineTo(cx - r * 0.34f, cy + r * 0.11f)
-                path.close()
-                c.drawPath(path, p)
-                box.set(cx - r * 0.04f, cy - r * 0.17f, cx + r * 0.22f, cy + r * 0.17f)
+                box.set(cx - r * 0.04f, cy - r * 0.16f, cx + r * 0.22f, cy + r * 0.16f)
                 c.drawArc(box, -48f, 96f, false, p)
-                box.set(cx + r * 0.02f, cy - r * 0.29f, cx + r * 0.37f, cy + r * 0.29f)
+                box.set(cx + r * 0.03f, cy - r * 0.28f, cx + r * 0.38f, cy + r * 0.28f)
                 c.drawArc(box, -50f, 100f, false, p)
             }
             PlaybackControls.ICON_LINES -> {
+                // Layered cinema streams / source quality stack (3 sleek isometric planes)
                 p.style = Paint.Style.STROKE
-                p.strokeWidth = max(1.7f, r * 0.088f)
-                val xl = cx - r * 0.34f
-                val xr = cx + r * 0.34f
-                val kh = r * 0.095f
-                drawSliderLine(c, xl, xr, cy - r * 0.23f, cx - r * 0.11f, kh)
-                drawSliderLine(c, xl, xr, cy, cx + r * 0.13f, kh)
-                drawSliderLine(c, xl, xr, cy + r * 0.23f, cx - r * 0.06f, kh)
+                p.strokeWidth = sw
+                path.reset()
+                path.moveTo(cx, cy - r * 0.34f)
+                path.lineTo(cx + r * 0.36f, cy - r * 0.14f)
+                path.lineTo(cx, cy + r * 0.05f)
+                path.lineTo(cx - r * 0.36f, cy - r * 0.14f)
+                path.close()
+                c.drawPath(path, p)
+                path.reset()
+                path.moveTo(cx - r * 0.34f, cy + r * 0.03f)
+                path.lineTo(cx, cy + r * 0.21f)
+                path.lineTo(cx + r * 0.34f, cy + r * 0.03f)
+                c.drawPath(path, p)
+                path.reset()
+                path.moveTo(cx - r * 0.34f, cy + r * 0.18f)
+                path.lineTo(cx, cy + r * 0.36f)
+                path.lineTo(cx + r * 0.34f, cy + r * 0.18f)
+                c.drawPath(path, p)
             }
             PlaybackControls.ICON_SPEED -> {
+                // Precision speedometer dial with tick accents + tapered needle
                 p.style = Paint.Style.STROKE
-                p.strokeWidth = max(1.8f, r * 0.095f)
-                box.set(cx - r * 0.35f, cy - r * 0.31f, cx + r * 0.35f, cy + r * 0.39f)
-                c.drawArc(box, 155f, 230f, false, p)
-                c.drawLine(cx, cy + r * 0.06f, cx + r * 0.20f, cy - r * 0.15f, p)
+                p.strokeWidth = sw
+                box.set(cx - r * 0.36f, cy - r * 0.28f, cx + r * 0.36f, cy + r * 0.44f)
+                c.drawArc(box, 185f, 170f, false, p)
+                c.drawLine(cx, cy - r * 0.27f, cx, cy - r * 0.17f, p)
+                c.drawLine(cx - r * 0.25f, cy - r * 0.14f, cx - r * 0.18f, cy - r * 0.08f, p)
+                c.drawLine(cx, cy + r * 0.10f, cx + r * 0.22f, cy - r * 0.12f, p)
                 p.style = Paint.Style.FILL
-                c.drawCircle(cx, cy + r * 0.06f, r * 0.08f, p)
+                c.drawCircle(cx, cy + r * 0.10f, r * 0.09f, p)
             }
             PlaybackControls.ICON_SKIP_INTRO -> {
+                // Clean Apple TV double-chevron skip-forward >>|
                 val active = PlaybackControls.getVideoIntro(host.a, host.site, host.video) > 0
-                val sw = max(1.75f, r * 0.092f)
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
                 p.color = if (active) (if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()) else fg
                 path.reset()
-                path.moveTo(cx - r * 0.13f, cy - r * 0.28f)
-                path.lineTo(cx - r * 0.33f, cy - r * 0.28f)
-                path.lineTo(cx - r * 0.33f, cy + r * 0.28f)
-                path.lineTo(cx - r * 0.13f, cy + r * 0.28f)
+                path.moveTo(cx - r * 0.34f, cy - r * 0.21f)
+                path.lineTo(cx - r * 0.13f, cy)
+                path.lineTo(cx - r * 0.34f, cy + r * 0.21f)
                 c.drawPath(path, p)
-                p.color = if (active && !focused) 0xff93c5fd.toInt() else fg
-                c.drawLine(cx - r * 0.11f, cy, cx + r * 0.33f, cy, p)
                 path.reset()
-                path.moveTo(cx + r * 0.14f, cy - r * 0.18f)
-                path.lineTo(cx + r * 0.33f, cy)
-                path.lineTo(cx + r * 0.14f, cy + r * 0.18f)
+                path.moveTo(cx - r * 0.08f, cy - r * 0.21f)
+                path.lineTo(cx + r * 0.13f, cy)
+                path.lineTo(cx - r * 0.08f, cy + r * 0.21f)
                 c.drawPath(path, p)
+                c.drawLine(cx + r * 0.30f, cy - r * 0.24f, cx + r * 0.30f, cy + r * 0.24f, p)
             }
             PlaybackControls.ICON_SKIP_OUTRO -> {
+                // Clean end-bar skip-outro |>>
                 val active = PlaybackControls.getVideoOutro(host.a, host.site, host.video) > 0
-                val sw = max(1.75f, r * 0.092f)
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
                 p.color = if (active) (if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()) else fg
+                c.drawLine(cx - r * 0.30f, cy - r * 0.24f, cx - r * 0.30f, cy + r * 0.24f, p)
                 path.reset()
-                path.moveTo(cx + r * 0.13f, cy - r * 0.28f)
-                path.lineTo(cx + r * 0.33f, cy - r * 0.28f)
-                path.lineTo(cx + r * 0.33f, cy + r * 0.28f)
-                path.lineTo(cx + r * 0.13f, cy + r * 0.28f)
+                path.moveTo(cx - r * 0.11f, cy - r * 0.21f)
+                path.lineTo(cx + r * 0.10f, cy)
+                path.lineTo(cx - r * 0.11f, cy + r * 0.21f)
                 c.drawPath(path, p)
-                p.color = if (active && !focused) 0xff93c5fd.toInt() else fg
-                c.drawLine(cx + r * 0.11f, cy, cx - r * 0.33f, cy, p)
                 path.reset()
-                path.moveTo(cx - r * 0.14f, cy - r * 0.18f)
-                path.lineTo(cx - r * 0.33f, cy)
-                path.lineTo(cx - r * 0.14f, cy + r * 0.18f)
+                path.moveTo(cx + r * 0.13f, cy - r * 0.21f)
+                path.lineTo(cx + r * 0.34f, cy)
+                path.lineTo(cx + r * 0.13f, cy + r * 0.21f)
                 c.drawPath(path, p)
             }
             PlaybackControls.ICON_DECODER -> {
-                val sw = max(1.65f, r * 0.085f)
+                // Sleek silicon IC chip with inner die & symmetrical pins
                 p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                val core = r * 0.24f
+                p.strokeWidth = max(1.65f, r * 0.086f)
+                val core = r * 0.25f
                 box.set(cx - core, cy - core, cx + core, cy + core)
-                c.drawRoundRect(box, r * 0.08f, r * 0.08f, p)
+                c.drawRoundRect(box, r * 0.09f, r * 0.09f, p)
+                val inner = r * 0.11f
+                box.set(cx - inner, cy - inner, cx + inner, cy + inner)
+                c.drawRoundRect(box, r * 0.04f, r * 0.04f, p)
                 val pinOut = r * 0.39f
                 val pinOff = r * 0.11f
                 drawChipPins(c, cx, cy, core, pinOut, -pinOff)
                 drawChipPins(c, cx, cy, core, pinOut, pinOff)
-                p.style = Paint.Style.FILL
-                c.drawCircle(cx, cy, r * 0.065f, p)
             }
             PlaybackControls.ICON_DANMAKU -> {
-                val sw = max(1.7f, r * 0.088f)
+                // Sleek cinema screen with 3 staggered flowing danmaku streaks
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
-                box.set(cx - r * 0.38f, cy - r * 0.28f, cx + r * 0.38f, cy + r * 0.22f)
-                c.drawRoundRect(box, r * 0.13f, r * 0.13f, p)
-                path.reset()
-                path.moveTo(cx - r * 0.12f, cy + r * 0.22f)
-                path.lineTo(cx - r * 0.22f, cy + r * 0.35f)
-                path.lineTo(cx + r * 0.04f, cy + r * 0.22f)
-                c.drawPath(path, p)
-                c.drawLine(cx - r * 0.22f, cy - r * 0.09f, cx + r * 0.22f, cy - r * 0.09f, p)
-                c.drawLine(cx - r * 0.22f, cy + r * 0.06f, cx + r * 0.08f, cy + r * 0.06f, p)
+                box.set(cx - r * 0.39f, cy - r * 0.27f, cx + r * 0.39f, cy + r * 0.27f)
+                c.drawRoundRect(box, r * 0.12f, r * 0.12f, p)
+                c.drawLine(cx - r * 0.24f, cy - r * 0.12f, cx + r * 0.09f, cy - r * 0.12f, p)
+                c.drawLine(cx - r * 0.06f, cy, cx + r * 0.25f, cy, p)
+                c.drawLine(cx - r * 0.22f, cy + r * 0.12f, cx + r * 0.03f, cy + r * 0.12f, p)
                 if (host.danmuStatus.isFailure()) {
                     p.style = Paint.Style.FILL
                     p.color = if (focused) 0xffdc2626.toInt() else 0xfff87171.toInt()
-                    c.drawCircle(cx + r * 0.31f, cy - r * 0.27f, r * 0.115f, p)
+                    c.drawCircle(cx + r * 0.33f, cy - r * 0.26f, r * 0.105f, p)
                 } else if (host.danmaku != null && host.danmaku.enabled && host.danmakuLoaded) {
                     p.style = Paint.Style.FILL
                     p.color = if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()
-                    c.drawCircle(cx + r * 0.31f, cy - r * 0.27f, r * 0.10f, p)
+                    c.drawCircle(cx + r * 0.33f, cy - r * 0.26f, r * 0.095f, p)
                 }
             }
             PlaybackControls.ICON_EPG -> {
-                val sw = max(1.65f, r * 0.085f)
+                // Refined TV program guide card with header bar & 2 schedule rows
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
                 box.set(cx - r * 0.36f, cy - r * 0.30f, cx + r * 0.36f, cy + r * 0.30f)
                 c.drawRoundRect(box, r * 0.11f, r * 0.11f, p)
-                c.drawLine(cx - r * 0.36f, cy - r * 0.11f, cx + r * 0.36f, cy - r * 0.11f, p)
-                c.drawLine(cx - r * 0.20f, cy + r * 0.05f, cx + r * 0.20f, cy + r * 0.05f, p)
-                c.drawLine(cx - r * 0.20f, cy + r * 0.18f, cx + r * 0.06f, cy + r * 0.18f, p)
+                c.drawLine(cx - r * 0.36f, cy - r * 0.10f, cx + r * 0.36f, cy - r * 0.10f, p)
+                c.drawLine(cx - r * 0.20f, cy + r * 0.05f, cx + r * 0.21f, cy + r * 0.05f, p)
+                c.drawLine(cx - r * 0.20f, cy + r * 0.18f, cx + r * 0.08f, cy + r * 0.18f, p)
             }
             PlaybackControls.ICON_SLEEP_TIMER -> {
-                val sw = max(1.65f, r * 0.085f)
+                // Sleep crescent moon + delicate timer accent
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
-                box.set(cx - r * 0.33f, cy - r * 0.33f, cx + r * 0.33f, cy + r * 0.33f)
-                c.drawArc(box, -60f, 290f, false, p)
-                c.drawLine(cx, cy, cx, cy - r * 0.19f, p)
-                c.drawLine(cx, cy, cx + r * 0.15f, cy + r * 0.07f, p)
+                box.set(cx - r * 0.32f, cy - r * 0.32f, cx + r * 0.32f, cy + r * 0.32f)
+                c.drawArc(box, 35f, 255f, false, p)
+                box.set(cx - r * 0.12f, cy - r * 0.36f, cx + r * 0.38f, cy + r * 0.14f)
+                c.drawArc(box, 105f, 155f, false, p)
                 if (PlaybackControls.SESSION_SLEEP_TIMER.isActive()) {
                     p.style = Paint.Style.FILL
-                    p.color = if (focused) 0xffd97706.toInt() else 0xfffbbf24.toInt()
-                    c.drawCircle(cx + r * 0.30f, cy - r * 0.28f, r * 0.10f, p)
+                    p.color = if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()
+                    c.drawCircle(cx + r * 0.30f, cy - r * 0.28f, r * 0.095f, p)
                 }
             }
             PlaybackControls.ICON_ASPECT -> {
-                val sw = max(1.65f, r * 0.085f)
+                // Clean cinema frame with crisp corner expand brackets
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
                 val hw = r * 0.38f
-                val hh = r * 0.28f
+                val hh = r * 0.27f
                 box.set(cx - hw, cy - hh, cx + hw, cy + hh)
-                c.drawRoundRect(box, r * 0.08f, r * 0.08f, p)
+                c.drawRoundRect(box, r * 0.09f, r * 0.09f, p)
                 val tk = r * 0.13f
                 val pad = r * 0.10f
                 c.drawLine(cx - hw + pad, cy - hh + pad, cx - hw + pad + tk, cy - hh + pad, p)
@@ -299,10 +322,10 @@ class KinoModernIconButton(
             }
             else -> {
                 p.style = Paint.Style.FILL
-                val dr = max(1.5f, r * 0.08f)
-                c.drawCircle(cx - r * 0.24f, cy, dr, p)
+                val dr = max(1.7f, r * 0.082f)
+                c.drawCircle(cx - r * 0.25f, cy, dr, p)
                 c.drawCircle(cx, cy, dr, p)
-                c.drawCircle(cx + r * 0.24f, cy, dr, p)
+                c.drawCircle(cx + r * 0.25f, cy, dr, p)
             }
         }
     }

@@ -1987,9 +1987,39 @@ final class HomeScreen {
         if (category == null || !category.isShown() || !category.requestFocus()) return false;
         if (a.current != null && category.getTag() != null)
             a.current.focus = String.valueOf(category.getTag());
+        a.smoothHomeScroll(0);
         category.requestRectangleOnScreen(
                 new android.graphics.Rect(0, 0, category.getWidth(), category.getHeight()), true);
         return true;
+    }
+
+    boolean returnHomeToLibraryTop() {
+        if (!active() || a.root == null || a.scroll == null) return false;
+        boolean scrolled = a.scroll.getScrollY() > 0;
+        View focus = a.getCurrentFocus();
+        String tag = focus == null ? "" : String.valueOf(focus.getTag());
+        boolean inContent =
+                tag.startsWith("home-video:")
+                        || tag.startsWith("home-curated-")
+                        || tag.startsWith("home-history")
+                        || tag.startsWith("home-shelf-")
+                        || "home-load-more".equals(tag)
+                        || "home-earlier".equals(tag);
+        if (!scrolled && !inContent) return false;
+        a.smoothHomeScroll(0);
+        View target = selectedTab();
+        if (target == null || !target.isShown()) target = libraryAction;
+        if (target != null && target.isShown() && target.requestFocus()) {
+            if (a.current != null && target.getTag() != null) {
+                a.current.focus = String.valueOf(target.getTag());
+            }
+            return true;
+        }
+        if (a.homeDock != null && a.homeDock.topMode) {
+            a.homeDock.focusFromMenuKey();
+            return true;
+        }
+        return scrolled;
     }
 
     boolean canReturnToCategoriesOnUp() {

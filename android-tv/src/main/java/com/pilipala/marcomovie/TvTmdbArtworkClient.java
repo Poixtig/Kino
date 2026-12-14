@@ -1020,19 +1020,24 @@ final class TvTmdbArtworkClient {
             if (rawName.matches("(?i)^(?:第\\s*[\\d一二三四五六七八九十]+\\s*[季部期]|season\\s*\\d+|特别篇|specials?)$")) {
                 continue;
             }
-            String normSeasonName = ImmersivePoster.normalizeForStrictCompare(rawName);
-            String normArcCore = normSeasonName.endsWith("篇") && normSeasonName.length() >= 3
-                    ? normSeasonName.substring(0, normSeasonName.length() - 1)
-                    : normSeasonName;
-            if (normSeasonName.length() >= 2 && normTitle.contains(normSeasonName)) {
-                if (normSeasonName.length() > bestLen) {
-                    bestLen = normSeasonName.length();
-                    bestSeason = sp.seasonNumber;
-                }
-            } else if (normArcCore.length() >= 3 && normTitle.contains(normArcCore)) {
-                if (normArcCore.length() > bestLen) {
-                    bestLen = normArcCore.length();
-                    bestSeason = sp.seasonNumber;
+            String[] subArcs = rawName.split("[/、|•]+");
+            for (String subArc : subArcs) {
+                String cleanSub = subArc == null ? "" : subArc.trim();
+                if (cleanSub.isEmpty()) continue;
+                String normSeasonName = ImmersivePoster.normalizeForStrictCompare(cleanSub);
+                String normArcCore = normSeasonName.endsWith("篇") && normSeasonName.length() >= 3
+                        ? normSeasonName.substring(0, normSeasonName.length() - 1)
+                        : normSeasonName;
+                if (normSeasonName.length() >= 2 && normTitle.contains(normSeasonName)) {
+                    if (normSeasonName.length() > bestLen) {
+                        bestLen = normSeasonName.length();
+                        bestSeason = sp.seasonNumber;
+                    }
+                } else if (normArcCore.length() >= 3 && normTitle.contains(normArcCore)) {
+                    if (normArcCore.length() > bestLen) {
+                        bestLen = normArcCore.length();
+                        bestSeason = sp.seasonNumber;
+                    }
                 }
             }
         }
@@ -1393,6 +1398,13 @@ final class TvTmdbArtworkClient {
                         TvSeriesScraper.parseScrapeQuery(title);
                 if (!parsedQuery.baseTitle.isEmpty() && !parsedQuery.baseTitle.equals(title)) {
                     altQueries.add(parsedQuery.baseTitle);
+                }
+                String typoBase = parsedQuery.baseTitle.isEmpty() ? title : parsedQuery.baseTitle;
+                if (typoBase.contains("转身")) {
+                    altQueries.add(typoBase.replace("转身", "转生"));
+                }
+                if (typoBase.contains("转生") && typoBase.contains("史莱姆")) {
+                    altQueries.add("关于我转生变成史莱姆这档事");
                 }
                 String strippedLongRun = stripLongRunningAnimeQualifiers(title);
                 if (!strippedLongRun.isEmpty() && !strippedLongRun.equals(title)) {
@@ -2147,6 +2159,12 @@ final class TvTmdbArtworkClient {
                             }
                         }
                     }
+                }
+            }
+            if (seasonPosterUrl.isEmpty()) {
+                String seriesPoster = root.optString("poster_path", "").trim();
+                if (!seriesPoster.isEmpty()) {
+                    seasonPosterUrl = base + "/t/p/w780" + seriesPoster;
                 }
             }
             return new ArtworkResult(

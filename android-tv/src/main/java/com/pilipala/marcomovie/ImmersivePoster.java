@@ -527,6 +527,18 @@ final class ImmersivePoster extends FrameLayout {
     String currentDirector = "";
     String currentSiteKey = "";
     String currentVideoId = "";
+    private Cms.Video sourceVideo;
+
+    void setSourceVideo(Cms.Video video) {
+        this.sourceVideo = video;
+        if (video != null) {
+            if (video.id != null && !video.id.trim().isEmpty()) {
+                this.currentVideoId = video.id.trim();
+            }
+            String dbId = extractDirectDoubanId(video);
+            if (!dbId.isEmpty()) this.currentDoubanId = dbId;
+        }
+    }
     boolean currentLikelyTv = false;
     java.util.List<String> currentAltTitles = java.util.Collections.emptyList();
     AmbientListener onAmbientChanged;
@@ -751,7 +763,12 @@ final class ImmersivePoster extends FrameLayout {
                 stub.year = currentYear;
                 stub.poster = currentAddress;
                 stub.backdrop = currentBackdrop;
-                stub.tag = currentLikelyTv ? "剧集" : "电影";
+                stub.tag = (video.tag != null && !video.tag.trim().isEmpty())
+                        ? video.tag : (currentLikelyTv ? "剧集" : "电影");
+                stub.genre = video.genre;
+                stub.area = video.area;
+                stub.remarks = video.remarks;
+                if (video.lines != null) stub.lines.addAll(video.lines);
                 launchAsyncClearLogoBackfill(
                         a,
                         stub,
@@ -1012,7 +1029,7 @@ final class ImmersivePoster extends FrameLayout {
     }
 
     private static String wideDiskFileName(String cacheKey) {
-        return "tv_wide_v5_" + Integer.toHexString(cacheKey.hashCode()) + ".img";
+        return "tv_wide_v6_" + Integer.toHexString(cacheKey.hashCode()) + ".img";
     }
 
     private static final java.util.concurrent.ExecutorService CURATED_PORTRAIT_POOL =
@@ -2144,14 +2161,17 @@ final class ImmersivePoster extends FrameLayout {
                                         earlyLogoListener.onLogoResolved(tmdb.logoUrl);
                                     }
                                 }
-                                if (tmdb.hasBackdrop()) {
+                                String tmdbImgUrl = tmdb.hasBackdrop()
+                                        ? tmdb.backdropUrl
+                                        : tmdb.seasonPosterUrl;
+                                if (!tmdbImgUrl.isEmpty()) {
                                     byte[] data =
                                             TvTmdbArtworkClient.fetchImageBytes(
-                                                    a, tmdb.backdropUrl, 2400, 3000);
+                                                    a, tmdbImgUrl, 2400, 3000);
                                     Bitmap bmp = decodeWideBytes(data);
                                     if (bmp != null) {
                                         return new CandidateWideHit(
-                                                1, tmdb.backdropUrl, tmdb.logoUrl, data, bmp);
+                                                1, tmdbImgUrl, tmdb.logoUrl, data, bmp);
                                     }
                                 }
                                 if (tmdb.hasLogo()) {
@@ -2545,6 +2565,7 @@ final class ImmersivePoster extends FrameLayout {
                 altTitles == null || altTitles.isEmpty()
                         ? java.util.Collections.emptyList()
                         : new java.util.ArrayList<>(altTitles);
+        final Cms.Video srcSnap = sourceVideo;
         final Cms.Video stub = new Cms.Video();
         stub.id = videoIdSnap;
         stub.doubanId = currentDoubanId;
@@ -2554,7 +2575,14 @@ final class ImmersivePoster extends FrameLayout {
         stub.director = rawDirector;
         stub.poster = posterUrl;
         stub.backdrop = backdropSnap;
-        stub.tag = likelyTvSeries ? "剧集" : "电影";
+        stub.tag = (srcSnap != null && srcSnap.tag != null && !srcSnap.tag.trim().isEmpty())
+                ? srcSnap.tag : (likelyTvSeries ? "剧集" : "电影");
+        if (srcSnap != null) {
+            stub.genre = srcSnap.genre;
+            stub.area = srcSnap.area;
+            stub.remarks = srcSnap.remarks;
+            if (srcSnap.lines != null) stub.lines.addAll(srcSnap.lines);
+        }
 
         Bitmap memCached = WIDE_MEM_CACHE.get(cacheKey);
         if (memCached == null && !cleanYear.isEmpty()) {

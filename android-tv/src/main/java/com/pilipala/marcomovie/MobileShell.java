@@ -189,6 +189,26 @@ final class MobileShell {
         static final int ICON_SPEED_GAUGE = 55;
         static final int ICON_REPEAT_LOOP = 56;
 
+        // Distinct 1-to-1 Semantic Icons (v0.1.0 zero-duplication redraw)
+        static final int ICON_CLOUD_SYNC = 61;
+        static final int ICON_DANMAKU = 62;
+        static final int ICON_TOOLBAR_ORDER = 63;
+        static final int ICON_RESTORE_IMPORT = 64;
+        static final int ICON_HISTORY_CLOCK = 65;
+        static final int ICON_CACHE_BROOM = 66;
+        static final int ICON_FACTORY_RESET = 67;
+        static final int ICON_AMBIENT_GLOW = 68;
+        static final int ICON_PREWARM_BOLT = 69;
+        static final int ICON_COLOR_PALETTE = 70;
+        static final int ICON_BUFFER_WAVES = 71;
+        static final int ICON_THREADS_CPU = 72;
+        static final int ICON_TIMEOUT_TIMER = 73;
+        static final int ICON_AD_SCISSORS = 74;
+        static final int ICON_AUTO_PLAY = 75;
+        static final int ICON_AUDIO_BOOST = 76;
+        static final int ICON_TMDB_KEY = 77;
+        static final int ICON_REMOTE_KEY = 78;
+
         private final MainActivity a;
         private final int kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -212,38 +232,39 @@ final class MobileShell {
             String k = key == null ? "" : key;
             String t = title == null ? "" : title;
             if (k.contains("settings-appearance")) return ICON_APPEARANCE;
-            if (k.contains("settings-subtitle-danmu")
-                    || k.contains("setting-danmu")
-                    || t.contains("弹幕")) return ICON_SUBTITLE;
+            if (k.contains("settings-subtitle-danmu")) return ICON_SUBTITLE;
+            if (k.contains("setting-danmu") || k.contains(Prefs.DANMAKU_DEFAULT) || t.contains("弹幕"))
+                return ICON_DANMAKU;
             if (k.contains("settings-playback")) return ICON_PLAYBACK;
             if (k.contains("settings-data-sync")) return ICON_BACKUP_SAFE;
             if (k.contains("settings-sources") || k.contains("settings-data")) return ICON_SOURCES;
-            if (k.contains("settings-updates")) return ICON_UPDATE_CLOUD;
-            if (k.contains("settings-cloud-sync") || t.contains("同步")) return ICON_NETDISK;
+            if (k.contains("settings-updates") || t.contains("更新")) return ICON_UPDATE_CLOUD;
+            if (k.contains("tmdb") || t.contains("TMDB") || t.contains("刮削")) return ICON_TMDB_KEY;
+            if (k.contains("settings-cloud-sync") || t.contains("同步") || t.contains("WebDAV"))
+                return ICON_CLOUD_SYNC;
             if (k.contains("settings-accounts") || t.contains("网盘")) return ICON_NETDISK;
             if (k.contains("settings-live-import") || t.contains("直播")) return ICON_LIVE_TV;
-            if (k.contains("settings-import") || t.contains("配置源")) return ICON_LINK_CODE;
-            if (k.contains("settings-depots")
-                    || k.contains(Prefs.TV_PLAYER_TOOLBAR_ORDER)
-                    || t.contains("线路")
-                    || t.contains("切换")
+            if (k.contains("settings-import") || t.contains("配置源") || t.contains("订阅"))
+                return ICON_LINK_CODE;
+            if (k.contains(Prefs.TV_PLAYER_TOOLBAR_ORDER)
                     || t.contains("工具条")
-                    || t.contains("按钮顺序")) return ICON_SWITCH_SOURCE;
+                    || t.contains("按钮顺序")) return ICON_TOOLBAR_ORDER;
+            if (k.contains("settings-depots") || t.contains("线路") || t.contains("切换"))
+                return ICON_SWITCH_SOURCE;
             if (k.contains(Prefs.EXPERIMENTAL_CSP) || t.contains("扩展")) return ICON_PLUGIN_EXT;
-            if (k.contains("settings-backup")
-                    || k.contains("settings-restore")
-                    || t.contains("备份")
-                    || t.contains("还原")) return ICON_BACKUP_SAFE;
-            if (k.contains("settings-logs") || t.contains("日志")) return ICON_DIAGNOSTIC_LOG;
+            if (k.contains("settings-restore") || t.contains("还原") || t.contains("导入"))
+                return ICON_RESTORE_IMPORT;
+            if (k.contains("settings-backup") || t.contains("备份") || t.contains("导出"))
+                return ICON_BACKUP_SAFE;
+            if (k.contains("settings-logs") || t.contains("日志") || t.contains("诊断"))
+                return ICON_DIAGNOSTIC_LOG;
+            if (k.contains("clear-images") || t.contains("缓存")) return ICON_CACHE_BROOM;
             if (k.contains("clear-history") || t.contains("清除") || t.contains("清空"))
                 return ICON_TRASH_CLEAR;
-            if (k.contains("settings-history")
-                    || k.contains("clear-images")
-                    || k.contains("settings-reset")
-                    || k.contains(Prefs.REPEAT_MODE)
-                    || t.contains("循环")
-                    || t.contains("历史")
-                    || t.contains("恢复")) return ICON_REPEAT_LOOP;
+            if (k.contains("settings-reset") || t.contains("恢复默认") || t.contains("重置"))
+                return ICON_FACTORY_RESET;
+            if (k.contains("settings-history") || t.contains("历史")) return ICON_HISTORY_CLOCK;
+            if (k.contains(Prefs.REPEAT_MODE) || t.contains("循环")) return ICON_REPEAT_LOOP;
             if (k.contains(Prefs.SHOW_HERO_BANNER)
                     || t.contains("推荐卡片")
                     || t.contains("首推")
@@ -251,14 +272,14 @@ final class MobileShell {
             if (k.contains(Prefs.UI_SCALE_PERCENT) || t.contains("界面大小") || t.contains("缩放"))
                 return ICON_UI_SCALE;
             if (k.contains(Prefs.NAV_SCALE_PERCENT) || t.contains("导航栏")) return ICON_NAV_FONT;
-            if (k.contains(Prefs.HOME_COLUMNS) || t.contains("每行海报")) return ICON_GRID_COLS;
-            if (k.contains("wallpaper")
-                    || k.contains(Prefs.HOME_AMBIENT)
-                    || t.contains("壁纸")
-                    || t.contains("图片")
-                    || t.contains("柔光")
-                    || t.contains("压暗")) return ICON_WALLPAPER;
-            if (k.contains(Prefs.REDUCED_TRANSPARENCY) || t.contains("透明")) return ICON_GLASS_BLUR;
+            if (k.contains(Prefs.HOME_COLUMNS) || t.contains("每行海报") || t.contains("片库视图"))
+                return ICON_GRID_COLS;
+            if (k.contains(Prefs.HOME_AMBIENT) || t.contains("柔光") || t.contains("压暗"))
+                return ICON_AMBIENT_GLOW;
+            if (k.contains("wallpaper") || t.contains("壁纸") || t.contains("图片"))
+                return ICON_WALLPAPER;
+            if (k.contains(Prefs.REDUCED_TRANSPARENCY) || t.contains("透明") || t.contains("玻璃"))
+                return ICON_GLASS_BLUR;
             if (k.contains(Prefs.REDUCED)
                     || k.contains(Prefs.STARTUP_ANIMATION)
                     || t.contains("动画")
@@ -267,34 +288,38 @@ final class MobileShell {
                     || k.contains(Prefs.TUNNELED_PLAYBACK)
                     || t.contains("HDR")
                     || t.contains("画面输出")) return ICON_HDR_TUNNEL;
-            if (k.contains(Prefs.PLAYER_ENGINE) || k.contains(Prefs.PLAYER_PREWARM) || t.contains("播放器") || t.contains("内核预热")) return ICON_ENGINE_CORE;
+            if (k.contains(Prefs.PLAYER_PREWARM) || t.contains("预热") || t.contains("加速"))
+                return ICON_PREWARM_BOLT;
+            if (k.contains(Prefs.PLAYER_ENGINE) || t.contains("播放器")) return ICON_ENGINE_CORE;
             if (k.contains(Prefs.DECODER_MODE) || k.contains("decoders") || t.contains("解码"))
                 return ICON_DECODER_CHIP;
+            if (k.contains(Prefs.AUDIO_EFFECT) || k.contains(Prefs.LOUDNESS_BOOST) || t.contains("音效") || t.contains("响度"))
+                return ICON_AUDIO_BOOST;
             if (k.contains(Prefs.SOFTWARE_AUDIO)
                     || k.contains(Prefs.PREFER_AAC)
-                    || k.contains(Prefs.AUDIO_EFFECT)
                     || t.contains("音轨")
-                    || t.contains("音效")
                     || t.contains("音频")) return ICON_AUDIO_WAVE;
-            if (k.contains(Prefs.ASPECT)
-                    || k.contains(Prefs.PICTURE_EFFECT)
-                    || t.contains("画面比例")
-                    || t.contains("色彩")) return ICON_ASPECT_RATIO;
-            if (k.contains(Prefs.PLAY_SPEED)
-                    || k.contains(Prefs.BUFFER_SECONDS)
-                    || k.contains(Prefs.SEARCH_THREADS)
-                    || k.contains(Prefs.SEARCH_TIMEOUT)
-                    || t.contains("速度")
-                    || t.contains("缓冲")) return ICON_SPEED_GAUGE;
-            if (k.contains(Prefs.AUTO_NEXT) || k.contains(Prefs.AUTO_PLAY_DETAIL) || t.contains("下一集") || t.contains("自动播放")) return ICON_AUTO_NEXT;
-            if (k.contains(Prefs.HLS_AD_STRIP) || t.contains("m3u8")) return ICON_SKIP_TIMELINE;
+            if (k.contains(Prefs.PICTURE_EFFECT) || t.contains("色彩") || t.contains("画质"))
+                return ICON_COLOR_PALETTE;
+            if (k.contains(Prefs.ASPECT) || t.contains("画面比例")) return ICON_ASPECT_RATIO;
+            if (k.contains(Prefs.BUFFER_SECONDS) || t.contains("缓冲")) return ICON_BUFFER_WAVES;
+            if (k.contains(Prefs.SEARCH_THREADS) || t.contains("线程") || t.contains("并发"))
+                return ICON_THREADS_CPU;
+            if (k.contains(Prefs.SEARCH_TIMEOUT) || t.contains("超时")) return ICON_TIMEOUT_TIMER;
+            if (k.contains(Prefs.PLAY_SPEED) || t.contains("倍速") || t.contains("速度"))
+                return ICON_SPEED_GAUGE;
+            if (k.contains(Prefs.AUTO_PLAY_DETAIL) || t.contains("自动播放")) return ICON_AUTO_PLAY;
+            if (k.contains(Prefs.AUTO_NEXT) || t.contains("下一集") || t.contains("连播"))
+                return ICON_AUTO_NEXT;
+            if (k.contains(Prefs.HLS_AD_STRIP) || t.contains("m3u8") || t.contains("广告"))
+                return ICON_AD_SCISSORS;
             if (k.contains(Prefs.SKIP_INTRO) || k.contains(Prefs.SKIP_OUTRO) || t.contains("跳过片"))
                 return ICON_SKIP_TIMELINE;
             if (k.contains(Prefs.SUBTITLE_SIZE)
                     || k.contains(Prefs.SUBTITLE_STYLE)
-                    || k.contains(Prefs.DANMAKU_DEFAULT)
-                    || t.contains("字幕")
-                    || t.contains("弹幕")) return ICON_SUBTITLE;
+                    || t.contains("字幕")) return ICON_SUBTITLE;
+            if (t.contains("遥控") || t.contains("按键") || t.contains("快捷"))
+                return ICON_REMOTE_KEY;
             return ICON_SOURCES;
         }
 
@@ -1058,6 +1083,204 @@ final class MobileShell {
                                 paint);
                         c.drawLine(cx, cy - a.dp(3.5f), cx, cy + a.dp(0.5f), paint);
                         c.drawLine(cx, cy + a.dp(0.5f), cx + a.dp(2.8f), cy + a.dp(2.2f), paint);
+                        break;
+                    }
+                case ICON_CLOUD_SYNC:
+                    {
+                        // Cloud with opposing sync arcs
+                        c.drawArc(rect(cx - a.dp(7.5f), cy - a.dp(6.5f), cx + a.dp(2.5f), cy + a.dp(2.5f)), 170, 175, false, paint);
+                        c.drawArc(rect(cx - a.dp(1.5f), cy - a.dp(4.5f), cx + a.dp(7.8f), cy + a.dp(4.8f)), -80, 175, false, paint);
+                        c.drawLine(cx - a.dp(6.2f), cy + a.dp(4.8f), cx + a.dp(5.5f), cy + a.dp(4.8f), paint);
+                        c.drawLine(cx - a.dp(3.2f), cy + a.dp(1.2f), cx + a.dp(3.2f), cy + a.dp(1.2f), paint);
+                        c.drawLine(cx + a.dp(1.2f), cy - a.dp(0.8f), cx + a.dp(3.2f), cy + a.dp(1.2f), paint);
+                        c.drawLine(cx + a.dp(1.2f), cy + a.dp(3.2f), cx + a.dp(3.2f), cy + a.dp(1.2f), paint);
+                        break;
+                    }
+                case ICON_DANMAKU:
+                    {
+                        // Floating screen frame with 3 staggered danmaku streaks
+                        c.drawRoundRect(rect(cx - a.dp(8.2f), cy - a.dp(6f), cx + a.dp(8.2f), cy + a.dp(6f)), a.dp(2.8f), a.dp(2.8f), paint);
+                        c.drawLine(cx - a.dp(5.2f), cy - a.dp(2.5f), cx + a.dp(1.8f), cy - a.dp(2.5f), paint);
+                        c.drawLine(cx - a.dp(1.2f), cy, cx + a.dp(5.4f), cy, paint);
+                        c.drawLine(cx - a.dp(4.5f), cy + a.dp(2.5f), cx + a.dp(0.5f), cy + a.dp(2.5f), paint);
+                        break;
+                    }
+                case ICON_TOOLBAR_ORDER:
+                    {
+                        // Horizontal pill toolbar with 3 reorder slots
+                        c.drawRoundRect(rect(cx - a.dp(8.5f), cy - a.dp(4.2f), cx + a.dp(8.5f), cy + a.dp(4.2f)), a.dp(4.2f), a.dp(4.2f), paint);
+                        paint.setStyle(Paint.Style.FILL);
+                        c.drawCircle(cx - a.dp(4.2f), cy, a.dp(1.5f), paint);
+                        c.drawCircle(cx, cy, a.dp(1.5f), paint);
+                        c.drawCircle(cx + a.dp(4.2f), cy, a.dp(1.5f), paint);
+                        paint.setStyle(Paint.Style.STROKE);
+                        c.drawLine(cx - a.dp(3.5f), cy - a.dp(7.2f), cx + a.dp(3.5f), cy - a.dp(7.2f), paint);
+                        c.drawLine(cx + a.dp(1.8f), cy - a.dp(8.6f), cx + a.dp(3.5f), cy - a.dp(7.2f), paint);
+                        break;
+                    }
+                case ICON_RESTORE_IMPORT:
+                    {
+                        // Tray with downward import arrow
+                        c.drawLine(cx - a.dp(7.5f), cy + a.dp(2.5f), cx - a.dp(7.5f), cy + a.dp(6.8f), paint);
+                        c.drawLine(cx - a.dp(7.5f), cy + a.dp(6.8f), cx + a.dp(7.5f), cy + a.dp(6.8f), paint);
+                        c.drawLine(cx + a.dp(7.5f), cy + a.dp(6.8f), cx + a.dp(7.5f), cy + a.dp(2.5f), paint);
+                        c.drawLine(cx, cy - a.dp(7.5f), cx, cy + a.dp(2.8f), paint);
+                        c.drawLine(cx - a.dp(3.4f), cy - a.dp(0.6f), cx, cy + a.dp(2.8f), paint);
+                        c.drawLine(cx + a.dp(3.4f), cy - a.dp(0.6f), cx, cy + a.dp(2.8f), paint);
+                        break;
+                    }
+                case ICON_HISTORY_CLOCK:
+                    {
+                        // Minimalist clock face with hands
+                        c.drawCircle(cx, cy, a.dp(7.5f), paint);
+                        c.drawLine(cx, cy, cx, cy - a.dp(4.2f), paint);
+                        c.drawLine(cx, cy, cx + a.dp(3.4f), cy + a.dp(2.2f), paint);
+                        break;
+                    }
+                case ICON_CACHE_BROOM:
+                    {
+                        // Sparkle clean star + twin dust specks
+                        Path star = path1();
+                        star.moveTo(cx - a.dp(1.2f), cy - a.dp(7.8f));
+                        star.quadTo(cx - a.dp(1.2f), cy - a.dp(1.2f), cx + a.dp(5.4f), cy - a.dp(1.2f));
+                        star.quadTo(cx - a.dp(1.2f), cy - a.dp(1.2f), cx - a.dp(1.2f), cy + a.dp(5.4f));
+                        star.quadTo(cx - a.dp(1.2f), cy - a.dp(1.2f), cx - a.dp(7.8f), cy - a.dp(1.2f));
+                        star.quadTo(cx - a.dp(1.2f), cy - a.dp(1.2f), cx - a.dp(1.2f), cy - a.dp(7.8f));
+                        c.drawPath(star, paint);
+                        paint.setStyle(Paint.Style.FILL);
+                        c.drawCircle(cx + a.dp(5.8f), cy + a.dp(4.8f), a.dp(1.5f), paint);
+                        c.drawCircle(cx + a.dp(6.5f), cy - a.dp(6.2f), a.dp(1.1f), paint);
+                        break;
+                    }
+                case ICON_FACTORY_RESET:
+                    {
+                        // Counter-clockwise reset ring + center origin dot
+                        c.drawArc(rect(cx - a.dp(7.2f), cy - a.dp(7.2f), cx + a.dp(7.2f), cy + a.dp(7.2f)), -150, 285, false, paint);
+                        c.drawLine(cx - a.dp(6.8f), cy - a.dp(3.5f), cx - a.dp(3.5f), cy - a.dp(3.5f), paint);
+                        c.drawLine(cx - a.dp(6.8f), cy - a.dp(3.5f), cx - a.dp(6.8f), cy - a.dp(6.8f), paint);
+                        paint.setStyle(Paint.Style.FILL);
+                        c.drawCircle(cx, cy, a.dp(2f), paint);
+                        break;
+                    }
+                case ICON_AMBIENT_GLOW:
+                    {
+                        // Soft ambient halo sun
+                        c.drawCircle(cx, cy, a.dp(3.6f), paint);
+                        for (int deg = 0; deg < 360; deg += 45) {
+                            double rad = Math.toRadians(deg);
+                            float r1 = a.dp(5.8f), r2 = a.dp(8.2f);
+                            c.drawLine(cx + (float) (Math.cos(rad) * r1), cy + (float) (Math.sin(rad) * r1),
+                                    cx + (float) (Math.cos(rad) * r2), cy + (float) (Math.sin(rad) * r2), paint);
+                        }
+                        break;
+                    }
+                case ICON_PREWARM_BOLT:
+                    {
+                        // Crisp lightning bolt
+                        Path bolt = path1();
+                        bolt.moveTo(cx + a.dp(1.2f), cy - a.dp(8.2f));
+                        bolt.lineTo(cx - a.dp(5.2f), cy + a.dp(0.6f));
+                        bolt.lineTo(cx - a.dp(0.4f), cy + a.dp(0.6f));
+                        bolt.lineTo(cx - a.dp(1.6f), cy + a.dp(8.2f));
+                        bolt.lineTo(cx + a.dp(5.2f), cy - a.dp(0.8f));
+                        bolt.lineTo(cx + a.dp(0.4f), cy - a.dp(0.8f));
+                        bolt.close();
+                        c.drawPath(bolt, paint);
+                        break;
+                    }
+                case ICON_COLOR_PALETTE:
+                    {
+                        // Venn triad circles (RGB / color tuning)
+                        c.drawCircle(cx, cy - a.dp(3f), a.dp(4.4f), paint);
+                        c.drawCircle(cx - a.dp(3.2f), cy + a.dp(2.6f), a.dp(4.4f), paint);
+                        c.drawCircle(cx + a.dp(3.2f), cy + a.dp(2.6f), a.dp(4.4f), paint);
+                        break;
+                    }
+                case ICON_BUFFER_WAVES:
+                    {
+                        // Hourglass buffer
+                        Path hg = path1();
+                        hg.moveTo(cx - a.dp(5.5f), cy - a.dp(7.5f));
+                        hg.lineTo(cx + a.dp(5.5f), cy - a.dp(7.5f));
+                        hg.lineTo(cx - a.dp(5.5f), cy + a.dp(7.5f));
+                        hg.lineTo(cx + a.dp(5.5f), cy + a.dp(7.5f));
+                        hg.close();
+                        c.drawPath(hg, paint);
+                        break;
+                    }
+                case ICON_THREADS_CPU:
+                    {
+                        // 3 parallel speed arrows (concurrency)
+                        for (float dy : new float[] {-a.dp(4.6f), 0f, a.dp(4.6f)}) {
+                            c.drawLine(cx - a.dp(7.2f), cy + dy, cx + a.dp(6.5f), cy + dy, paint);
+                            c.drawLine(cx + a.dp(4.2f), cy + dy - a.dp(2f), cx + a.dp(6.5f), cy + dy, paint);
+                            c.drawLine(cx + a.dp(4.2f), cy + dy + a.dp(2f), cx + a.dp(6.5f), cy + dy, paint);
+                        }
+                        break;
+                    }
+                case ICON_TIMEOUT_TIMER:
+                    {
+                        // Stopwatch with top crown
+                        c.drawCircle(cx, cy + a.dp(1.2f), a.dp(6.6f), paint);
+                        c.drawLine(cx - a.dp(2.4f), cy - a.dp(7.8f), cx + a.dp(2.4f), cy - a.dp(7.8f), paint);
+                        c.drawLine(cx, cy - a.dp(7.8f), cx, cy - a.dp(5.4f), paint);
+                        c.drawLine(cx, cy + a.dp(1.2f), cx + a.dp(2.8f), cy - a.dp(2f), paint);
+                        break;
+                    }
+                case ICON_AD_SCISSORS:
+                    {
+                        // Shield with diagonal cut (ad strip filter)
+                        Path sh = path1();
+                        sh.moveTo(cx, cy - a.dp(8f));
+                        sh.lineTo(cx + a.dp(6.8f), cy - a.dp(4.8f));
+                        sh.lineTo(cx + a.dp(6.8f), cy + a.dp(1.2f));
+                        sh.quadTo(cx + a.dp(6.8f), cy + a.dp(6.2f), cx, cy + a.dp(8.4f));
+                        sh.quadTo(cx - a.dp(6.8f), cy + a.dp(6.2f), cx - a.dp(6.8f), cy + a.dp(1.2f));
+                        sh.lineTo(cx - a.dp(6.8f), cy - a.dp(4.8f));
+                        sh.close();
+                        c.drawPath(sh, paint);
+                        c.drawLine(cx - a.dp(3.4f), cy + a.dp(3.4f), cx + a.dp(3.4f), cy - a.dp(3.4f), paint);
+                        break;
+                    }
+                case ICON_AUTO_PLAY:
+                    {
+                        // Play triangle inside circular ring
+                        c.drawCircle(cx, cy, a.dp(7.6f), paint);
+                        paint.setStyle(Paint.Style.FILL);
+                        Path pl = path1();
+                        pl.moveTo(cx - a.dp(2.2f), cy - a.dp(3.6f));
+                        pl.lineTo(cx + a.dp(4.2f), cy);
+                        pl.lineTo(cx - a.dp(2.2f), cy + a.dp(3.6f));
+                        pl.close();
+                        c.drawPath(pl, paint);
+                        break;
+                    }
+                case ICON_AUDIO_BOOST:
+                    {
+                        // 4-band equalizer bars
+                        c.drawLine(cx - a.dp(5.8f), cy + a.dp(5.5f), cx - a.dp(5.8f), cy - a.dp(1.5f), paint);
+                        c.drawLine(cx - a.dp(2f), cy + a.dp(5.5f), cx - a.dp(2f), cy - a.dp(6.8f), paint);
+                        c.drawLine(cx + a.dp(2f), cy + a.dp(5.5f), cx + a.dp(2f), cy - a.dp(3.8f), paint);
+                        c.drawLine(cx + a.dp(5.8f), cy + a.dp(5.5f), cx + a.dp(5.8f), cy - a.dp(5.5f), paint);
+                        break;
+                    }
+                case ICON_TMDB_KEY:
+                    {
+                        // Key icon (API / metadata binding)
+                        c.drawCircle(cx - a.dp(3.6f), cy, a.dp(3.8f), paint);
+                        c.drawLine(cx + a.dp(0.2f), cy, cx + a.dp(8f), cy, paint);
+                        c.drawLine(cx + a.dp(4.5f), cy, cx + a.dp(4.5f), cy + a.dp(3.2f), paint);
+                        c.drawLine(cx + a.dp(7.5f), cy, cx + a.dp(7.5f), cy + a.dp(2.5f), paint);
+                        break;
+                    }
+                case ICON_REMOTE_KEY:
+                    {
+                        // Sleek TV remote silhouette
+                        c.drawRoundRect(rect(cx - a.dp(4.6f), cy - a.dp(8.2f), cx + a.dp(4.6f), cy + a.dp(8.2f)), a.dp(3.2f), a.dp(3.2f), paint);
+                        c.drawCircle(cx, cy - a.dp(3f), a.dp(2.2f), paint);
+                        paint.setStyle(Paint.Style.FILL);
+                        c.drawCircle(cx - a.dp(1.6f), cy + a.dp(3.2f), a.dp(1f), paint);
+                        c.drawCircle(cx + a.dp(1.6f), cy + a.dp(3.2f), a.dp(1f), paint);
                         break;
                     }
                 case ICON_SYSTEM:

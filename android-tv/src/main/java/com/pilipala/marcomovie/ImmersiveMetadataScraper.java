@@ -1326,10 +1326,21 @@ final class ImmersiveMetadataScraper {
             Cms.Video v, SubjectDetails official, int detectedSeasons) {
         java.util.List<String> parts = new java.util.ArrayList<>();
         java.util.Set<String> seenTokens = new java.util.LinkedHashSet<>();
-        String year =
-                official != null && !official.year.isEmpty()
-                        ? official.year
-                        : (v == null ? "" : extractFourDigitYear(v.year));
+        String videoYear = v == null ? "" : extractFourDigitYear(v.year);
+        String officialYear = official != null ? extractFourDigitYear(official.year) : "";
+        String year = !officialYear.isEmpty() ? officialYear : videoYear;
+        if (v != null && !videoYear.isEmpty() && !officialYear.isEmpty()) {
+            int inferredS = TvSeriesScraper.inferVideoSeasonNumber(v);
+            try {
+                int vy = Integer.parseInt(videoYear);
+                int oy = Integer.parseInt(officialYear);
+                if (inferredS >= 2 && oy + 1 < vy) {
+                    // Do not let a Season-1 Douban record clobber a later season's release year
+                    year = videoYear;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
         if (!year.isEmpty() && seenTokens.add(normalizeFactTokenKey(year))) {
             parts.add(year);
         }

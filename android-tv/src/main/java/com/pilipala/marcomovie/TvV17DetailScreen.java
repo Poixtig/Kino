@@ -435,6 +435,7 @@ final class TvV17DetailScreen {
     private String headerTitleText = "";
     private String headerSubtitleText = "";
     private String headerYearText = "";
+    private String resolvedSeasonYear = "";
     private String headerLogoUrl = "";
     private String lastOverrideBackdrop = "";
 
@@ -1490,6 +1491,9 @@ final class TvV17DetailScreen {
         }
         // Immediately refresh all 5 cross-platform ratings for the newly bound scrape override
         TvMdbListClient.invalidateCache();
+        resolvedSeasonYear = (ov != null && ov.year != null && ov.year.trim().matches("\\d{4}"))
+                ? ov.year.trim()
+                : "";
         resolvedImdb = 0.0;
         resolvedTmdb = 0.0;
         resolvedRt = -1;
@@ -1508,7 +1512,9 @@ final class TvV17DetailScreen {
         if (host == null || video == null || video.title == null || video.title.trim().isEmpty()) {
             return;
         }
-        if (!TvMdbListClient.hasApiKey(host)) return;
+        final boolean hasMdbKey = TvMdbListClient.hasApiKey(host);
+        final boolean hasTmdbKey = TvTmdbArtworkClient.hasValidApiKey(host);
+        if (!hasMdbKey && !hasTmdbKey) return;
         final int mdbTicket = host.generation;
         final String mdbTitle = video.title;
         final String mdbYear = video.year;
@@ -1516,6 +1522,7 @@ final class TvV17DetailScreen {
         final String vidId = video.id == null ? "" : video.id;
         final boolean mdbIsTv = ImmersivePoster.likelySeries(video);
         final Cms.Video videoSnap = video;
+        final int targetSeason = TvSeriesScraper.inferVideoSeasonNumber(videoSnap);
         final TvMdbListClient.AnchorMeta anchor =
                 anchorDetails != null
                         ? new TvMdbListClient.AnchorMeta(
@@ -1540,14 +1547,20 @@ final class TvV17DetailScreen {
                     SeriesScrapeStore.OverrideRecord ov =
                             explicitOv != null
                                     ? explicitOv
-                                    : SeriesScrapeStore.load(host, siteK, vidId, mdbTitle);
+                                    : SeriesScrapeStore.load(host, siteK, vidId, mdbTitle, mdbYear);
                     SeriesScrapeStore.OverrideRecord effectiveOv = ov;
                     boolean hasExplicitTmdb =
                             effectiveOv != null
                                     && "tmdb".equalsIgnoreCase(effectiveOv.metadataSource)
                                     && effectiveOv.subjectId != null
                                     && effectiveOv.subjectId.trim().matches("\\d+");
-                    if (!hasExplicitTmdb && TvTmdbArtworkClient.hasValidApiKey(host)) {
+                    String seasonYearSnap = "";
+                    double seasonTmdbScoreSnap = 0.0;
+                    if (effectiveOv != null && effectiveOv.year != null
+                            && effectiveOv.year.trim().matches("\\d{4}")) {
+                        seasonYearSnap = effectiveOv.year.trim();
+                    }
+                    if (hasTmdbKey) {
                         String cleanT = ImmersivePoster.normalizeTitleForBackdrop(mdbTitle);
                         String cleanY = ImmersivePoster.extractFourDigitYear(mdbYear);
                         java.util.List<String> alts =
@@ -1557,29 +1570,59 @@ final class TvV17DetailScreen {
                         TvTmdbArtworkClient.ArtworkResult art =
                                 TvTmdbArtworkClient.resolveArtwork(
                                         host, videoSnap, cleanT, cleanY, mdbIsTv, alts);
-                        if (art != null && art.tmdbId != null && art.tmdbId.trim().matches("\\d+")) {
-                            SeriesScrapeStore.OverrideRecord locked = new SeriesScrapeStore.OverrideRecord();
-                            locked.metadataSource = "tmdb";
-                            locked.subjectId = art.tmdbId.trim();
-                            locked.matchedTitle =
-                                    (effectiveOv != null && !effectiveOv.matchedTitle.isEmpty())
-                                            ? effectiveOv.matchedTitle
-                                            : mdbTitle;
-                            locked.year = cleanY;
-                            effectiveOv = locked;
+                        if (art != null) {
+                            if (targetSeason > 0 && !art.seasonYear.isEmpty()) {
+                                seasonYearSnap = art.seasonYear;
+                            }
+                            if (targetSeason > 0 && art.seasonVoteAverage >= 1.0) {
+                                seasonTmdbScoreSnap = art.seasonVoteAverage;
+                            }
+                            if (!hasExplicitTmdb && art.tmdbId != null && art.tmdbId.trim().matches("\\d+")) {
+                                SeriesScrapeStore.OverrideRecord locked = new SeriesScrapeStore.OverrideRecord();
+                                locked.metadataSource = "tmdb";
+                                locked.subjectId = art.tmdbId.trim();
+                                locked.matchedTitle =
+                                        (effectiveOv != null && !effectiveOv.matchedTitle.isEmpty())
+                                                ? effectiveOv.matchedTitle
+                                                : mdbTitle;
+                                locked.year = !seasonYearSnap.isEmpty() ? seasonYearSnap : cleanY;
+                                effectiveOv = locked;
+                            }
                         }
                     }
-                    TvMdbListClient.RatingsResult mdb =
-                            TvMdbListClient.fetchRatings(host, mdbTitle, mdbYear, mdbIsTv, effectiveOv, anchor);
-                    if (mdb == null || !mdb.hasAnyScore()) return;
+                    final TvMdbListClient.RatingsResult mdb =
+                            hasMdbKey
+                                    ? TvMdbListClient.fetchRatings(
+                                            host,
+                                            mdbTitle,
+                                            !seasonYearSnap.isEmpty() ? seasonYearSnap : mdbYear,
+                                            mdbIsTv,
+                                            effectiveOv,
+                                            anchor)
+                                    : null;
+                    final String finalSeasonYear = seasonYearSnap;
+                    final double finalSeasonTmdb = seasonTmdbScoreSnap;
+                    boolean hasSeasonUpdates = !finalSeasonYear.isEmpty() || finalSeasonTmdb >= 1.0;
+                    if ((mdb == null || !mdb.hasAnyScore()) && !hasSeasonUpdates) return;
                     host.ui.post(
                             () -> {
                                 if (host.isFinishing() || host.generation != mdbTicket) return;
-                                if (mdb.imdb >= 1.0) resolvedImdb = mdb.imdb;
-                                if (mdb.tmdb >= 1.0) resolvedTmdb = mdb.tmdb;
-                                if (mdb.rtTomato >= 1 && mdb.rtTomato <= 100) resolvedRt = mdb.rtTomato;
-                                if (mdb.rtPopcorn >= 1 && mdb.rtPopcorn <= 100) resolvedPopcorn = mdb.rtPopcorn;
-                                if (mdb.metacritic >= 1 && mdb.metacritic <= 100) resolvedMetacritic = mdb.metacritic;
+                                if (!finalSeasonYear.isEmpty() && !finalSeasonYear.equals(resolvedSeasonYear)) {
+                                    resolvedSeasonYear = finalSeasonYear;
+                                    if (video != null) video.year = finalSeasonYear;
+                                    headerYearText = finalSeasonYear;
+                                    applyHeaderTitleToCustomView();
+                                }
+                                if (mdb != null) {
+                                    if (mdb.imdb >= 1.0) resolvedImdb = mdb.imdb;
+                                    if (mdb.tmdb >= 1.0 && finalSeasonTmdb < 1.0) resolvedTmdb = mdb.tmdb;
+                                    if (mdb.rtTomato >= 1 && mdb.rtTomato <= 100) resolvedRt = mdb.rtTomato;
+                                    if (mdb.rtPopcorn >= 1 && mdb.rtPopcorn <= 100) resolvedPopcorn = mdb.rtPopcorn;
+                                    if (mdb.metacritic >= 1 && mdb.metacritic <= 100) resolvedMetacritic = mdb.metacritic;
+                                }
+                                if (finalSeasonTmdb >= 1.0) {
+                                    resolvedTmdb = finalSeasonTmdb;
+                                }
                                 rebuildNameplateBadges();
                             });
                 });
@@ -2845,6 +2888,14 @@ final class TvV17DetailScreen {
         List<String> factTokens =
                 ImmersivePoster.buildOfficialFactBadges(
                         video, officialDetails, detectedSeasonCount);
+        if (!resolvedSeasonYear.isEmpty()) {
+            if (!factTokens.isEmpty() && factTokens.get(0) != null
+                    && factTokens.get(0).trim().matches("\\d{4}")) {
+                factTokens.set(0, resolvedSeasonYear);
+            } else {
+                factTokens.add(0, resolvedSeasonYear);
+            }
+        }
         StringBuilder factLine = new StringBuilder();
         int factCount = 0;
         for (String token : factTokens) {

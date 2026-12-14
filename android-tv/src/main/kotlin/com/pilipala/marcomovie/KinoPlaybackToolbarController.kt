@@ -132,28 +132,35 @@ class KinoModernIconButton(
                 drawEpisodeRow(c, cx, cy + r * 0.23f, r)
             }
             PlaybackControls.ICON_SUBTITLES -> {
-                p.style = Paint.Style.FILL
-                box.set(cx - r * 0.37f, cy - r * 0.275f, cx + r * 0.37f, cy + r * 0.275f)
+                // Refined monochrome 16:9 cinema caption frame + two balanced subtitle lines
+                val sw = max(1.75f, r * 0.09f)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = sw
+                box.set(cx - r * 0.38f, cy - r * 0.27f, cx + r * 0.38f, cy + r * 0.27f)
                 c.drawRoundRect(box, r * 0.11f, r * 0.11f, p)
-                p.color = cut
-                val cr = r * 0.04f
-                box.set(cx - r * 0.26f, cy + r * 0.005f, cx + r * 0.09f, cy + r * 0.085f)
-                c.drawRoundRect(box, cr, cr, p)
-                box.set(cx + r * 0.15f, cy + r * 0.005f, cx + r * 0.26f, cy + r * 0.085f)
-                c.drawRoundRect(box, cr, cr, p)
-                box.set(cx - r * 0.26f, cy + r * 0.13f, cx - r * 0.01f, cy + r * 0.21f)
-                c.drawRoundRect(box, cr, cr, p)
-                box.set(cx + r * 0.05f, cy + r * 0.13f, cx + r * 0.26f, cy + r * 0.21f)
-                c.drawRoundRect(box, cr, cr, p)
+                c.drawLine(cx - r * 0.23f, cy + r * 0.02f, cx + r * 0.07f, cy + r * 0.02f, p)
+                c.drawLine(cx + r * 0.16f, cy + r * 0.02f, cx + r * 0.24f, cy + r * 0.02f, p)
+                c.drawLine(cx - r * 0.23f, cy + r * 0.14f, cx - r * 0.07f, cy + r * 0.14f, p)
+                c.drawLine(cx + r * 0.03f, cy + r * 0.14f, cx + r * 0.24f, cy + r * 0.14f, p)
             }
             PlaybackControls.ICON_AUDIO -> {
+                // Refined monochrome speaker cone + dual acoustic wave arcs
+                val sw = max(1.75f, r * 0.09f)
                 p.style = Paint.Style.STROKE
-                p.strokeWidth = max(1.8f, r * 0.095f)
-                c.drawLine(cx - r * 0.29f, cy - r * 0.11f, cx - r * 0.29f, cy + r * 0.11f, p)
-                c.drawLine(cx - r * 0.145f, cy - r * 0.22f, cx - r * 0.145f, cy + r * 0.22f, p)
-                c.drawLine(cx, cy - r * 0.33f, cx, cy + r * 0.33f, p)
-                c.drawLine(cx + r * 0.145f, cy - r * 0.20f, cx + r * 0.145f, cy + r * 0.20f, p)
-                c.drawLine(cx + r * 0.29f, cy - r * 0.11f, cx + r * 0.29f, cy + r * 0.11f, p)
+                p.strokeWidth = sw
+                path.reset()
+                path.moveTo(cx - r * 0.34f, cy - r * 0.11f)
+                path.lineTo(cx - r * 0.18f, cy - r * 0.11f)
+                path.lineTo(cx + r * 0.02f, cy - r * 0.28f)
+                path.lineTo(cx + r * 0.02f, cy + r * 0.28f)
+                path.lineTo(cx - r * 0.18f, cy + r * 0.11f)
+                path.lineTo(cx - r * 0.34f, cy + r * 0.11f)
+                path.close()
+                c.drawPath(path, p)
+                box.set(cx - r * 0.04f, cy - r * 0.17f, cx + r * 0.22f, cy + r * 0.17f)
+                c.drawArc(box, -48f, 96f, false, p)
+                box.set(cx + r * 0.02f, cy - r * 0.29f, cx + r * 0.37f, cy + r * 0.29f)
+                c.drawArc(box, -50f, 100f, false, p)
             }
             PlaybackControls.ICON_LINES -> {
                 p.style = Paint.Style.STROKE
@@ -250,17 +257,6 @@ class KinoModernIconButton(
                     p.color = if (focused) 0xff059669.toInt() else 0xff34d399.toInt()
                     c.drawCircle(cx + r * 0.31f, cy - r * 0.27f, r * 0.10f, p)
                 }
-            }
-            PlaybackControls.ICON_TRACKS -> {
-                val sw = max(1.65f, r * 0.085f)
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                box.set(cx - r * 0.40f, cy - r * 0.26f, cx + r * 0.06f, cy + r * 0.26f)
-                c.drawRoundRect(box, r * 0.10f, r * 0.10f, p)
-                c.drawLine(cx - r * 0.28f, cy + r * 0.02f, cx - r * 0.06f, cy + r * 0.02f, p)
-                c.drawLine(cx - r * 0.28f, cy + r * 0.14f, cx - r * 0.13f, cy + r * 0.14f, p)
-                c.drawLine(cx + r * 0.22f, cy - r * 0.22f, cx + r * 0.22f, cy + r * 0.22f, p)
-                c.drawLine(cx + r * 0.36f, cy - r * 0.13f, cx + r * 0.36f, cy + r * 0.13f, p)
             }
             PlaybackControls.ICON_EPG -> {
                 val sw = max(1.65f, r * 0.085f)
@@ -457,9 +453,6 @@ object KinoPlaybackToolbarController {
             )
             TvPlayerToolbarOrder.KEY_SPEED -> addModernIcon(
                 host, row, "倍速", TvPlayerToolbarOrder.KEY_SPEED, PlaybackControls.ICON_SPEED, Runnable { host.speed() },
-            )
-            TvPlayerToolbarOrder.KEY_TRACKS -> addModernIcon(
-                host, row, "字幕 / 音轨", TvPlayerToolbarOrder.KEY_TRACKS, PlaybackControls.ICON_TRACKS, Runnable { host.tracksCombinedMenu() },
             )
             TvPlayerToolbarOrder.KEY_ASPECT -> addModernIcon(
                 host, row, "画面比例", TvPlayerToolbarOrder.KEY_ASPECT, PlaybackControls.ICON_ASPECT, Runnable { host.aspect() },
@@ -1047,7 +1040,6 @@ object KinoPlaybackToolbarController {
             TvPlayerToolbarOrder.KEY_DANMAKU,
             !live && (host.modernTv || host.danmuController.playbackDanmuConfig().enabled),
         )
-        setVis(TvPlayerToolbarOrder.KEY_TRACKS, !live)
         setVis(TvPlayerToolbarOrder.KEY_SUBTITLES, !live)
         setVis(TvPlayerToolbarOrder.KEY_AUDIO_TRACKS, !live)
         setVis(TvPlayerToolbarOrder.KEY_EPG, hasLiveEpgCapability(host, live))

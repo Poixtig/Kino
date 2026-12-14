@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.math.max
@@ -42,7 +43,7 @@ object KinoIsoEngine {
     private const val M2TS_PACKET_SIZE = 192
     private const val TS_PACKET_SIZE = 188
     private const val SYNC_SCAN_PACKETS = 16
-    private const val STREAM_CHUNK = 64 * 1024
+    private const val STREAM_CHUNK = 256 * 1024
     private const val MAX_SESSIONS = 2
     private const val SESSION_CACHE_TTL_MS = 5L * 60L * 1000L
 
@@ -517,7 +518,7 @@ object KinoIsoEngine {
         session.activeStreams.add(out)
         try {
             if (session.plan.bdav192) {
-                val batchPackets = 340 // 340 * 192 = 65,280 bytes (~64 KiB aligned to BDAV packets)
+                val batchPackets = 1360 // 1360 * 192 = 261,120 bytes (~256 KiB aligned to BDAV packets)
                 val rawBuf = ByteArray(batchPackets * M2TS_PACKET_SIZE)
                 val tsBuf = ByteArray(batchPackets * TS_PACKET_SIZE)
                 var pktIdx = virtualOffset / TS_PACKET_SIZE.toLong()
@@ -1642,12 +1643,12 @@ object KinoIsoEngine {
 
     private val sharedIsoHttpClient: OkHttpClient by lazy {
         val disp = okhttp3.Dispatcher().apply {
-            maxRequests = 12
-            maxRequestsPerHost = 6
+            maxRequests = 24
+            maxRequestsPerHost = 12
         }
         OkHttpClient.Builder()
             .dispatcher(disp)
-            .connectionPool(okhttp3.ConnectionPool(6, 45, TimeUnit.SECONDS))
+            .connectionPool(okhttp3.ConnectionPool(12, 60, TimeUnit.SECONDS))
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
@@ -1672,35 +1673,210 @@ object KinoIsoEngine {
         private val maxBlocks = 16 // 2 MiB bounded metadata cache (video streaming uses persistent HTTP Range streams)
 
         override fun openStream(offset: Long, length: Long): InputStream {
+            if (length >= 2L * 1024L * 1024L) {
+                return ParallelIsoPrefetchInputStream(offset, length)
+            }
             val base = ResumableRangeInputStream(offset, length)
             return if (length >= 512L * 1024L) {
-                AsyncPrefetchInputStream(base, chunkSize = 64 * 1024, maxQueuedChunks = 64)
+                AsyncPrefetchInputStream(base, chunkSize = 128 * 1024, maxQueuedChunks = 16)
             } else {
                 base
             }
         }
 
         /**
-         * Bounded 4 MiB producer-consumer read-ahead ring buffer decoupling upstream cloud-CDN TCP
-         * jitter from ExoPlayer's loopback reads on 70-90 GiB (100+ Mbps) Blu-ray ISOs.
+         * 4-lane parallel HTTP 206 Range prefetcher (4 × 2 MiB = 8 MiB bounded read-ahead) for
+         * high-bitrate 40–90 GiB (80–150 Mbps) Blu-ray ISOs. Saturates cloud-drive / NAS bandwidth
+         * when single TCP streams throttle, recycles buffers to avoid GC pauses, and falls back
+         * seamlessly to a single persistent {@link ResumableRangeInputStream} if parallel ranges fail.
+         */
+        private inner class ParallelIsoPrefetchInputStream(
+            startOffset: Long,
+            totalLength: Long
+        ) : InputStream() {
+            private val sliceSize = 2 * 1024 * 1024
+            private val maxLanes = 4
+            private val endExclusive = startOffset + totalLength
+            private val laneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            private val pending = java.util.ArrayDeque<Pair<Long, kotlinx.coroutines.Deferred<ByteArray?>>>()
+            private val bufferPool = java.util.concurrent.ArrayBlockingQueue<ByteArray>(maxLanes + 2)
+            private var nextRequest = startOffset
+            private var curOffset = startOffset
+            private var curBuf: ByteArray? = null
+            private var curLen = 0
+            private var curPos = 0
+            private var fallback: InputStream? = null
+            @Volatile private var closed = false
+            private val oneByte = ByteArray(1)
+
+            private fun borrowBuffer(): ByteArray = bufferPool.poll() ?: ByteArray(sliceSize)
+
+            private fun recycleBuffer(buf: ByteArray?) {
+                if (buf != null && buf.size == sliceSize && !closed && !aborted) {
+                    bufferPool.offer(buf)
+                }
+            }
+
+            private fun fetchSlice(from: Long, count: Int): ByteArray? {
+                val rb = Request.Builder().url(url)
+                var hasUa = false
+                for ((k, v) in reqHeaders) {
+                    if (!k.equals("range", ignoreCase = true) && !k.equals("host", ignoreCase = true)) {
+                        if (k.equals("user-agent", ignoreCase = true)) hasUa = true
+                        rb.header(k, v)
+                    }
+                }
+                if (!hasUa) {
+                    rb.header("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
+                }
+                rb.header("Range", "bytes=$from-${from + count - 1}")
+                val req = rb.build()
+                for (attempt in 0..1) {
+                    if (closed || aborted) return null
+                    val call = sharedIsoStreamClient.newCall(req)
+                    activeCalls.add(call)
+                    try {
+                        call.execute().use { resp ->
+                            val code = resp.code
+                            if (code != 206 && !(code == 200 && from == 0L)) return null
+                            val body = resp.body ?: return null
+                            val buf = if (count == sliceSize) borrowBuffer() else ByteArray(count)
+                            var pos = 0
+                            body.byteStream().use { ins ->
+                                while (pos < count && !closed && !aborted) {
+                                    val n = ins.read(buf, pos, count - pos)
+                                    if (n < 0) break
+                                    if (n == 0) continue
+                                    pos += n
+                                }
+                            }
+                            if (pos == count) return buf
+                            if (pos > 0 && from + pos >= endExclusive) {
+                                val trimmed = buf.copyOf(pos)
+                                recycleBuffer(buf)
+                                return trimmed
+                            }
+                            recycleBuffer(buf)
+                        }
+                    } catch (_: Throwable) {
+                        if (closed || aborted) return null
+                    } finally {
+                        activeCalls.remove(call)
+                    }
+                    if (attempt == 0 && !closed && !aborted) {
+                        try { Thread.sleep(120L) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return null
+                        }
+                    }
+                }
+                return null
+            }
+
+            private fun fillLanes() {
+                while (!closed && !aborted && pending.size < maxLanes && nextRequest < endExclusive) {
+                    val startPos = nextRequest
+                    val count = min(sliceSize.toLong(), endExclusive - startPos).toInt()
+                    nextRequest += count
+                    val job = laneScope.async { fetchSlice(startPos, count) }
+                    pending.addLast(Pair(startPos, job))
+                }
+            }
+
+            private fun switchToFallback(): InputStream {
+                fallback?.let { return it }
+                laneScope.cancel()
+                pending.clear()
+                bufferPool.clear()
+                val rem = max(0L, endExclusive - curOffset)
+                val fb = AsyncPrefetchInputStream(
+                    ResumableRangeInputStream(curOffset, rem),
+                    chunkSize = 128 * 1024,
+                    maxQueuedChunks = 32
+                )
+                fallback = fb
+                return fb
+            }
+
+            override fun read(): Int {
+                val n = read(oneByte, 0, 1)
+                return if (n <= 0) -1 else (oneByte[0].toInt() and 0xFF)
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len <= 0) return 0
+                if (closed || aborted || curOffset >= endExclusive) return -1
+                fallback?.let { return it.read(b, off, len) }
+                while (true) {
+                    val c = curBuf
+                    if (c != null && curPos < curLen) {
+                        val copy = min(len, curLen - curPos)
+                        System.arraycopy(c, curPos, b, off, copy)
+                        curPos += copy
+                        curOffset += copy
+                        if (curPos >= curLen) {
+                            curBuf = null
+                            curLen = 0
+                            curPos = 0
+                            recycleBuffer(c)
+                        }
+                        return copy
+                    }
+                    if (closed || aborted || curOffset >= endExclusive) return -1
+                    fillLanes()
+                    val head = pending.pollFirst() ?: return -1
+                    val data = try {
+                        runBlocking { head.second.await() }
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return -1
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (data == null || data.isEmpty()) {
+                        return switchToFallback().read(b, off, len)
+                    }
+                    curBuf = data
+                    curLen = data.size
+                    curPos = 0
+                    fillLanes()
+                }
+            }
+
+            override fun close() {
+                if (closed) return
+                closed = true
+                runCatching { laneScope.cancel() }
+                pending.clear()
+                curBuf = null
+                bufferPool.clear()
+                runCatching { fallback?.close() }
+                fallback = null
+            }
+        }
+
+        /**
+         * Pooled-buffer producer-consumer read-ahead ring buffer (zero per-chunk allocation churn).
          * Releases all queued buffers immediately on close() or session abort.
          */
         private inner class AsyncPrefetchInputStream(
             private val upstream: InputStream,
-            private val chunkSize: Int = 64 * 1024,
-            maxQueuedChunks: Int = 64
+            private val chunkSize: Int = 128 * 1024,
+            maxQueuedChunks: Int = 32
         ) : InputStream() {
             private val eofSentinel = ByteArray(0)
-            private val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(maxQueuedChunks)
+            private val queue = java.util.concurrent.ArrayBlockingQueue<Pair<ByteArray, Int>>(maxQueuedChunks)
+            private val pool = java.util.concurrent.ArrayBlockingQueue<ByteArray>(maxQueuedChunks + 2)
             @Volatile private var closed = false
             @Volatile private var upstreamError: IOException? = null
             private var curChunk: ByteArray? = null
+            private var curLen = 0
             private var curPos = 0
             private val oneByte = ByteArray(1)
             private val producer: Thread = Thread({
                 try {
                     while (!closed && !aborted) {
-                        val buf = ByteArray(chunkSize)
+                        val buf = pool.poll() ?: ByteArray(chunkSize)
                         var filled = 0
                         while (filled < chunkSize && !closed && !aborted) {
                             val n = upstream.read(buf, filled, chunkSize - filled)
@@ -1709,9 +1885,9 @@ object KinoIsoEngine {
                             filled += n
                         }
                         if (filled <= 0) break
-                        val out = if (filled == chunkSize) buf else buf.copyOf(filled)
+                        val item = Pair(buf, filled)
                         while (!closed && !aborted) {
-                            if (queue.offer(out, 150L, TimeUnit.MILLISECONDS)) break
+                            if (queue.offer(item, 150L, TimeUnit.MILLISECONDS)) break
                         }
                     }
                 } catch (e: IOException) {
@@ -1722,7 +1898,8 @@ object KinoIsoEngine {
                     if (!closed && !aborted) upstreamError = IOException("ISO prefetch failed: ${t.message}", t)
                 } finally {
                     runCatching { upstream.close() }
-                    while (!queue.offer(eofSentinel)) {
+                    val eofItem = Pair(eofSentinel, 0)
+                    while (!queue.offer(eofItem)) {
                         if (closed || aborted) break
                         queue.poll()
                     }
@@ -1742,13 +1919,15 @@ object KinoIsoEngine {
                 if (closed || aborted) return -1
                 while (true) {
                     val c = curChunk
-                    if (c != null && curPos < c.size) {
-                        val copy = min(len, c.size - curPos)
+                    if (c != null && curPos < curLen) {
+                        val copy = min(len, curLen - curPos)
                         System.arraycopy(c, curPos, b, off, copy)
                         curPos += copy
-                        if (curPos >= c.size) {
+                        if (curPos >= curLen) {
                             curChunk = null
+                            curLen = 0
                             curPos = 0
+                            if (!closed && !aborted) pool.offer(c)
                         }
                         return copy
                     }
@@ -1759,12 +1938,13 @@ object KinoIsoEngine {
                         Thread.currentThread().interrupt()
                         return -1
                     } ?: continue
-                    if (next === eofSentinel) {
+                    if (next.first === eofSentinel) {
                         val err = upstreamError
                         if (err != null && !closed && !aborted) throw err
                         return -1
                     }
-                    curChunk = next
+                    curChunk = next.first
+                    curLen = next.second
                     curPos = 0
                 }
             }
@@ -1775,7 +1955,9 @@ object KinoIsoEngine {
                 producer.interrupt()
                 runCatching { upstream.close() }
                 queue.clear()
+                pool.clear()
                 curChunk = null
+                curLen = 0
             }
         }
 

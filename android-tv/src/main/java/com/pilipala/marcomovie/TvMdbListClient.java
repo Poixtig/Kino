@@ -140,13 +140,87 @@ final class TvMdbListClient {
                 .show();
     }
 
+    static final class AnchorMeta {
+        final String originalTitle;
+        final String year;
+        final String countries;
+        final String genres;
+        final int episodesCount;
+
+        AnchorMeta(
+                String originalTitle,
+                String year,
+                String countries,
+                String genres,
+                int episodesCount) {
+            this.originalTitle = originalTitle == null ? "" : originalTitle.trim();
+            this.year = year == null ? "" : year.trim();
+            this.countries = countries == null ? "" : countries.trim();
+            this.genres = genres == null ? "" : genres.trim();
+            this.episodesCount = episodesCount;
+        }
+    }
+
     static void invalidateCache() {
         CACHE.evictAll();
     }
 
+    private static boolean containsCjk(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if ((ch >= 0x4E00 && ch <= 0x9FFF)
+                    || (ch >= 0x3400 && ch <= 0x4DBF)
+                    || (ch >= 0x3040 && ch <= 0x30FF)
+                    || (ch >= 0xAC00 && ch <= 0xD7AF)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String normalizeRegionCode(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        String s = raw.trim().toLowerCase(Locale.ROOT);
+        if (s.contains("中国大陆") || s.contains("内地") || s.equals("cn") || s.contains("china")) return "CN";
+        if (s.contains("中国香港") || s.contains("香港") || s.equals("hk") || s.contains("hong kong")) return "HK";
+        if (s.contains("中国台湾") || s.contains("台湾") || s.equals("tw") || s.contains("taiwan")) return "TW";
+        if (s.contains("美国") || s.equals("us") || s.equals("usa") || s.contains("united states")) return "US";
+        if (s.contains("日本") || s.equals("jp") || s.contains("japan")) return "JP";
+        if (s.contains("韩国") || s.equals("kr") || s.contains("korea")) return "KR";
+        if (s.contains("英国") || s.equals("gb") || s.equals("uk") || s.contains("united kingdom")) return "GB";
+        if (s.contains("法国") || s.equals("fr") || s.contains("france")) return "FR";
+        if (s.contains("德国") || s.equals("de") || s.contains("germany")) return "DE";
+        if (s.contains("泰国") || s.equals("th") || s.contains("thailand")) return "TH";
+        if (s.contains("印度") || s.equals("in") || s.contains("india")) return "IN";
+        return "";
+    }
+
+    private static boolean isRegionCompatible(String anchorCountries, String candCountry) {
+        if (anchorCountries == null || anchorCountries.trim().isEmpty()) return true;
+        if (candCountry == null || candCountry.trim().isEmpty()) return true;
+        String candCode = normalizeRegionCode(candCountry);
+        if (candCode.isEmpty()) return true;
+        String[] parts = anchorCountries.split("[/、,，\s]+");
+        boolean anyKnown = false;
+        for (String part : parts) {
+            String code = normalizeRegionCode(part);
+            if (code.isEmpty()) continue;
+            anyKnown = true;
+            if (code.equals(candCode)) return true;
+            // Mainland China / HK / TW co-productions frequently appear as CN/HK/TW on TMDB/MDBList
+            boolean anchorGreaterChina = "CN".equals(code) || "HK".equals(code) || "TW".equals(code);
+            boolean candGreaterChina = "CN".equals(candCode) || "HK".equals(candCode) || "TW".equals(candCode);
+            if (anchorGreaterChina && candGreaterChina) return true;
+        }
+        return !anyKnown;
+    }
+
     /**
-     * Strict title + year + media-type verification guard to prevent binding unrelated works with
-     * similar names (e.g. "请记得我" must NEVER bind to "请记住我" 4.4 documentary).
+     * Strict + cross-language anchored verification guard:
+     * - CJK vs CJK: requires exact normalized title equality (blocks "请记得我" vs "请记住我").
+     * - CJK vs Latin/English (e.g. MDBList returning "Joy of Life" for "庆余年"): matches when
+     *   candidate equals Douban's originalTitle, OR when year (±1) + media type + country align.
      */
     static boolean isStrictCandidateMatch(
             String wantTitle,
@@ -155,6 +229,19 @@ final class TvMdbListClient {
             String candTitle,
             int candYear,
             String candType) {
+        return isAnchoredCandidateMatch(
+                wantTitle, wantYear, wantTv, null, candTitle, candYear, candType, "");
+    }
+
+    static boolean isAnchoredCandidateMatch(
+            String wantTitle,
+            String wantYear,
+            boolean wantTv,
+            AnchorMeta anchor,
+            String candTitle,
+            int candYear,
+            String candType,
+            String candCountry) {
         if (wantTitle == null || candTitle == null) return false;
         String normWant = ImmersivePoster.normalizeForStrictCompare(wantTitle);
         String normCand = ImmersivePoster.normalizeForStrictCompare(candTitle);
@@ -176,6 +263,10 @@ final class TvMdbListClient {
         if (wantYearInt > 1900 && candYear > 1900 && Math.abs(wantYearInt - candYear) > 1) {
             return false;
         }
+        if (anchor != null && !isRegionCompatible(anchor.countries, candCountry)) {
+            return false;
+        }
+        // 1. Direct normalized title match (or season-stripped base title match)
         if (normWant.equals(normCand)) return true;
         String wantBase =
                 ImmersivePoster.normalizeForStrictCompare(
@@ -183,13 +274,40 @@ final class TvMdbListClient {
         String candBase =
                 ImmersivePoster.normalizeForStrictCompare(
                         TvTmdbArtworkClient.stripSeasonQualifier(candTitle));
-        return !wantBase.isEmpty() && wantBase.length() >= 2 && wantBase.equals(candBase);
+        if (!wantBase.isEmpty() && wantBase.length() >= 2 && wantBase.equals(candBase)) {
+            return true;
+        }
+        // 2. Match against Douban anchor originalTitle / English title
+        if (anchor != null && !anchor.originalTitle.isEmpty()) {
+            String normOrig = ImmersivePoster.normalizeForStrictCompare(anchor.originalTitle);
+            String normOrigBase =
+                    ImmersivePoster.normalizeForStrictCompare(
+                            TvTmdbArtworkClient.stripSeasonQualifier(anchor.originalTitle));
+            if (!normOrig.isEmpty()
+                    && (normOrig.equals(normCand)
+                            || (!normOrigBase.isEmpty() && normOrigBase.equals(candBase)))) {
+                return true;
+            }
+        }
+        // 3. Cross-language fallback: when querying CJK and MDBList returns a Latin/English title,
+        //    accept ONLY if year is verified (±1) AND country/region is compatible (and anchor exists).
+        if (containsCjk(wantTitle)
+                && !containsCjk(candTitle)
+                && wantYearInt > 1900
+                && candYear > 1900
+                && Math.abs(wantYearInt - candYear) <= 1
+                && anchor != null
+                && !anchor.countries.isEmpty()
+                && isRegionCompatible(anchor.countries, candCountry)) {
+            return true;
+        }
+        return false;
     }
 
     static RatingsResult fetchRatings(Context ctx, String title, String year, boolean isTv) {
         SeriesScrapeStore.OverrideRecord ov =
                 ctx != null && title != null ? SeriesScrapeStore.load(ctx, "", "", title) : null;
-        return fetchRatings(ctx, title, year, isTv, ov);
+        return fetchRatings(ctx, title, year, isTv, ov, null);
     }
 
     static RatingsResult fetchRatings(
@@ -198,6 +316,16 @@ final class TvMdbListClient {
             String year,
             boolean isTv,
             SeriesScrapeStore.OverrideRecord override) {
+        return fetchRatings(ctx, title, year, isTv, override, null);
+    }
+
+    static RatingsResult fetchRatings(
+            Context ctx,
+            String title,
+            String year,
+            boolean isTv,
+            SeriesScrapeStore.OverrideRecord override,
+            AnchorMeta anchor) {
         String key = apiKey(ctx);
         if (key.isEmpty() || title == null || title.trim().isEmpty()) return null;
         String effectiveTitle =
@@ -207,7 +335,11 @@ final class TvMdbListClient {
         String effectiveYear =
                 override != null && override.year != null && !override.year.trim().isEmpty()
                         ? override.year.trim()
-                        : year;
+                        : (anchor != null && !anchor.year.isEmpty() ? anchor.year : year);
+        boolean effectiveIsTv = isTv;
+        if (anchor != null && anchor.episodesCount > 1) {
+            effectiveIsTv = true;
+        }
         String cleanTitle = TvSeriesScraper.cleanWorkTitle(effectiveTitle);
         if (cleanTitle.isEmpty()) cleanTitle = effectiveTitle.trim();
         String cleanYear = effectiveYear == null ? "" : effectiveYear.replaceAll("[^0-9]", "");
@@ -216,12 +348,17 @@ final class TvMdbListClient {
                 override != null && override.subjectId != null && !override.subjectId.trim().isEmpty()
                         ? ("|" + override.metadataSource + ":" + override.subjectId.trim())
                         : "";
+        String anchorTag =
+                anchor != null && !anchor.originalTitle.isEmpty()
+                        ? ("|orig:" + anchor.originalTitle.toLowerCase(Locale.ROOT))
+                        : "";
         String cacheKey =
-                (isTv ? "show|" : "movie|")
+                (effectiveIsTv ? "show|" : "movie|")
                         + cleanTitle.toLowerCase(Locale.ROOT)
                         + "|"
                         + cleanYear
-                        + ovTag;
+                        + ovTag
+                        + anchorTag;
         long now = System.currentTimeMillis();
         RatingsResult cached = CACHE.get(cacheKey);
         if (cached != null) {
@@ -231,13 +368,19 @@ final class TvMdbListClient {
             }
         }
         try {
-            // Path 0: If user manually bound a TMDB entry in 纠错, query that exact TMDB ID directly.
+            // Path 0: User manually bound a TMDB entry in 纠偏 -> query exact TMDB ID directly
+            // (try primary mediaType first, then fallback to alternate show<->movie so manual pick NEVER misses)
             if (override != null
                     && "tmdb".equalsIgnoreCase(override.metadataSource)
                     && override.subjectId != null
                     && override.subjectId.trim().matches("\\d+")) {
-                String mdbType = isTv ? "show" : "movie";
-                RatingsResult direct = fetchByTmdbId(key, mdbType, override.subjectId.trim(), now);
+                String tid = override.subjectId.trim();
+                String primaryType = effectiveIsTv ? "show" : "movie";
+                String altType = effectiveIsTv ? "movie" : "show";
+                RatingsResult direct = fetchByTmdbId(key, primaryType, tid, now);
+                if (direct == null || !direct.hasAnyScore()) {
+                    direct = fetchByTmdbId(key, altType, tid, now);
+                }
                 if (direct != null && direct.hasAnyScore()) {
                     CACHE.put(cacheKey, direct);
                     return direct;
@@ -245,84 +388,94 @@ final class TvMdbListClient {
             }
 
             // Path A (Primary, works for Chinese/Japanese/English titles): resolve TMDB ID via
-            // TvTmdbArtworkClient (using user's TMDB proxy) and query MDBList /tmdb/{type}/{id} directly!
+            // TvTmdbArtworkClient (passing Douban originalTitle as altTitle!) and query MDBList /tmdb/{type}/{id}
             if (TvTmdbArtworkClient.hasValidApiKey(ctx)) {
+                java.util.List<String> alts = null;
+                if (anchor != null && !anchor.originalTitle.isEmpty()) {
+                    alts = new java.util.ArrayList<>(1);
+                    alts.add(anchor.originalTitle);
+                }
                 TvTmdbArtworkClient.ArtworkResult art =
-                        TvTmdbArtworkClient.resolveArtwork(ctx, cleanTitle, cleanYear, isTv, null);
+                        TvTmdbArtworkClient.resolveArtwork(
+                                ctx, cleanTitle, cleanYear, effectiveIsTv, alts);
                 if (art != null && !art.tmdbId.isEmpty()) {
-                    boolean typeMatches =
-                            isTv
-                                    ? "tv".equalsIgnoreCase(art.mediaType)
-                                    : "movie".equalsIgnoreCase(art.mediaType);
-                    if (typeMatches) {
-                        String mdbType = "tv".equalsIgnoreCase(art.mediaType) ? "show" : "movie";
-                        RatingsResult direct = fetchByTmdbId(key, mdbType, art.tmdbId, now);
-                        if (direct != null && direct.hasAnyScore()) {
-                            CACHE.put(cacheKey, direct);
-                            return direct;
-                        }
+                    String mdbType = "tv".equalsIgnoreCase(art.mediaType) ? "show" : "movie";
+                    RatingsResult direct = fetchByTmdbId(key, mdbType, art.tmdbId, now);
+                    if (direct != null && direct.hasAnyScore()) {
+                        CACHE.put(cacheKey, direct);
+                        return direct;
                     }
                 }
             }
 
-            // Path B (Fallback when TMDB key isn't configured): search MDBList with STRICT match verification
-            String mediaType = isTv ? "show" : "movie";
-            StringBuilder q = new StringBuilder(API_BASE)
-                    .append("/search/")
-                    .append(mediaType)
-                    .append("?query=")
-                    .append(URLEncoder.encode(cleanTitle, "UTF-8"))
-                    .append("&limit=5&apikey=")
-                    .append(URLEncoder.encode(key, "UTF-8"));
-            if (cleanYear.length() == 4) q.append("&year=").append(cleanYear);
-            String searchBody = httpGet(q.toString(), 4500);
-            JSONArray hits =
-                    (searchBody != null && searchBody.trim().startsWith("{"))
-                            ? new JSONObject(searchBody).optJSONArray("search")
-                            : null;
-            if (hits == null || hits.length() == 0) {
-                CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
-                return null;
+            // Path B (Fallback when TMDB key isn't configured or TMDB search missed):
+            // search MDBList using Douban originalTitle first (if available), then cleanTitle, with anchored verification
+            String mediaType = effectiveIsTv ? "show" : "movie";
+            java.util.List<String> queries = new java.util.ArrayList<>(2);
+            if (anchor != null && !anchor.originalTitle.isEmpty() && !anchor.originalTitle.equalsIgnoreCase(cleanTitle)) {
+                queries.add(anchor.originalTitle);
             }
-            JSONObject best = null;
-            for (int i = 0; i < hits.length(); i++) {
-                JSONObject cand = hits.optJSONObject(i);
-                if (cand == null) continue;
-                String candTitle = cand.optString("title", "").trim();
-                int candYear = cand.optInt("year", 0);
-                String candType = cand.optString("type", mediaType);
-                if (isStrictCandidateMatch(
-                        cleanTitle, cleanYear, isTv, candTitle, candYear, candType)) {
-                    best = cand;
-                    break;
+            queries.add(cleanTitle);
+            for (String queryText : queries) {
+                StringBuilder q = new StringBuilder(API_BASE)
+                        .append("/search/")
+                        .append(mediaType)
+                        .append("?query=")
+                        .append(URLEncoder.encode(queryText, "UTF-8"))
+                        .append("&limit=5&apikey=")
+                        .append(URLEncoder.encode(key, "UTF-8"));
+                if (cleanYear.length() == 4) q.append("&year=").append(cleanYear);
+                String searchBody = httpGet(q.toString(), 4500);
+                JSONArray hits =
+                        (searchBody != null && searchBody.trim().startsWith("{"))
+                                ? new JSONObject(searchBody).optJSONArray("search")
+                                : null;
+                if (hits == null || hits.length() == 0) continue;
+                JSONObject best = null;
+                for (int i = 0; i < hits.length(); i++) {
+                    JSONObject cand = hits.optJSONObject(i);
+                    if (cand == null) continue;
+                    String candTitle = cand.optString("title", "").trim();
+                    int candYear = cand.optInt("year", 0);
+                    String candType = cand.optString("type", mediaType);
+                    String candCountry = cand.optString("country", "");
+                    if (isAnchoredCandidateMatch(
+                            cleanTitle,
+                            cleanYear,
+                            effectiveIsTv,
+                            anchor,
+                            candTitle,
+                            candYear,
+                            candType,
+                            candCountry)) {
+                        best = cand;
+                        break;
+                    }
                 }
-            }
-            if (best == null) {
-                CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
-                return null;
-            }
-            int tmdbId = best.optInt("tmdbid", 0);
-            String imdbId = best.optString("imdbid", "").trim();
-            RatingsResult parsed = null;
-            if (tmdbId > 0) {
-                parsed = fetchByTmdbId(key, mediaType, String.valueOf(tmdbId), now);
-            } else if (!imdbId.isEmpty()) {
-                String url =
-                        API_BASE
-                                + "/imdb/"
-                                + mediaType
-                                + "/"
-                                + URLEncoder.encode(imdbId, "UTF-8")
-                                + "?apikey="
-                                + URLEncoder.encode(key, "UTF-8");
-                String body = httpGet(url, 4500);
-                if (body != null && body.trim().startsWith("{")) {
-                    parsed = parseRatings(new JSONObject(body), now);
+                if (best == null) continue;
+                int tmdbId = best.optInt("tmdbid", 0);
+                String imdbId = best.optString("imdbid", "").trim();
+                RatingsResult parsed = null;
+                if (tmdbId > 0) {
+                    parsed = fetchByTmdbId(key, mediaType, String.valueOf(tmdbId), now);
+                } else if (!imdbId.isEmpty()) {
+                    String url =
+                            API_BASE
+                                    + "/imdb/"
+                                    + mediaType
+                                    + "/"
+                                    + URLEncoder.encode(imdbId, "UTF-8")
+                                    + "?apikey="
+                                    + URLEncoder.encode(key, "UTF-8");
+                    String body = httpGet(url, 4500);
+                    if (body != null && body.trim().startsWith("{")) {
+                        parsed = parseRatings(new JSONObject(body), now);
+                    }
                 }
-            }
-            if (parsed != null && parsed.hasAnyScore()) {
-                CACHE.put(cacheKey, parsed);
-                return parsed;
+                if (parsed != null && parsed.hasAnyScore()) {
+                    CACHE.put(cacheKey, parsed);
+                    return parsed;
+                }
             }
         } catch (Throwable ignored) {
         }

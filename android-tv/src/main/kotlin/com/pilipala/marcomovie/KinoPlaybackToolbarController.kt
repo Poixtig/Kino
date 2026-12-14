@@ -186,14 +186,14 @@ class KinoModernIconButton(
                 val sw = max(1.75f, r * 0.092f)
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
-                p.color = if (active) (if (focused) 0xff14181f.toInt() else 0xffffffff.toInt()) else fg
+                p.color = if (active) (if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()) else fg
                 path.reset()
                 path.moveTo(cx - r * 0.13f, cy - r * 0.28f)
                 path.lineTo(cx - r * 0.33f, cy - r * 0.28f)
                 path.lineTo(cx - r * 0.33f, cy + r * 0.28f)
                 path.lineTo(cx - r * 0.13f, cy + r * 0.28f)
                 c.drawPath(path, p)
-                p.color = if (active && !focused) 0xffe8ecf2.toInt() else fg
+                p.color = if (active && !focused) 0xff93c5fd.toInt() else fg
                 c.drawLine(cx - r * 0.11f, cy, cx + r * 0.33f, cy, p)
                 path.reset()
                 path.moveTo(cx + r * 0.14f, cy - r * 0.18f)
@@ -206,14 +206,14 @@ class KinoModernIconButton(
                 val sw = max(1.75f, r * 0.092f)
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
-                p.color = if (active) (if (focused) 0xff14181f.toInt() else 0xffffffff.toInt()) else fg
+                p.color = if (active) (if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()) else fg
                 path.reset()
                 path.moveTo(cx + r * 0.13f, cy - r * 0.28f)
                 path.lineTo(cx + r * 0.33f, cy - r * 0.28f)
                 path.lineTo(cx + r * 0.33f, cy + r * 0.28f)
                 path.lineTo(cx + r * 0.13f, cy + r * 0.28f)
                 c.drawPath(path, p)
-                p.color = if (active && !focused) 0xffe8ecf2.toInt() else fg
+                p.color = if (active && !focused) 0xff93c5fd.toInt() else fg
                 c.drawLine(cx + r * 0.11f, cy, cx - r * 0.33f, cy, p)
                 path.reset()
                 path.moveTo(cx - r * 0.14f, cy - r * 0.18f)
@@ -254,7 +254,7 @@ class KinoModernIconButton(
                     c.drawCircle(cx + r * 0.31f, cy - r * 0.27f, r * 0.115f, p)
                 } else if (host.danmaku != null && host.danmaku.enabled && host.danmakuLoaded) {
                     p.style = Paint.Style.FILL
-                    p.color = if (focused) 0xff14181f.toInt() else 0xffffffff.toInt()
+                    p.color = if (focused) 0xff0a84ff.toInt() else 0xff60a5fa.toInt()
                     c.drawCircle(cx + r * 0.31f, cy - r * 0.27f, r * 0.10f, p)
                 }
             }

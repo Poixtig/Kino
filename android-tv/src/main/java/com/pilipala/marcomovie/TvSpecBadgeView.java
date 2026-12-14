@@ -113,11 +113,11 @@ final class TvSpecBadgeView extends View {
         this.secondaryText = sub;
 
         fillPaint.setStyle(Paint.Style.FILL);
-        fillPaint.setColor(0x9E14181F);
+        fillPaint.setColor(0xDC1E222A);
 
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(Math.max(1f, u * 0.9f));
-        strokePaint.setColor(0x33FFFFFF);
+        strokePaint.setColor(0x42FFFFFF);
 
         glyphPaint.setStyle(Paint.Style.FILL);
         glyphPaint.setColor(0xF2FFFFFF);

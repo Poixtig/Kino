@@ -240,7 +240,7 @@ final class PlaybackDialogs {
             TextView title = a.text("全屏字幕实时预览与调节", 17, MainActivity.WHITE);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             headerRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView posStatus = a.text("", 12.5f, 0xFFF2F4F8);
+            TextView posStatus = a.text("", 12.5f, 0xFF60A5FA);
             posValRef[0] = posStatus;
             headerRow.addView(posStatus);
             tvPanel.addView(headerRow, new LinearLayout.LayoutParams(-1, -2));
@@ -402,7 +402,7 @@ final class PlaybackDialogs {
             tvSizeBar.setKeyProgressIncrement(2);
             UiCompat.setDefaultFocusHighlightEnabled(tvSizeBar, false);
             tvSizeBar.setFocusable(true);
-            UiCompat.tintSeekBar(tvSizeBar, 0xFFF2F4F8, Color.WHITE);
+            UiCompat.tintSeekBar(tvSizeBar, 0xFF0A84FF, Color.WHITE);
             tvSizeBar.setOnFocusChangeListener(
                     (v, f) ->
                             FocusMotion.style(
@@ -410,7 +410,7 @@ final class PlaybackDialogs {
                                     sizeRow,
                                     f,
                                     0x1fffffff,
-                                    0x38FFFFFF,
+                                    0x330A84FF,
                                     12,
                                     MainActivity.WHITE,
                                     MainActivity.WHITE,
@@ -418,7 +418,7 @@ final class PlaybackDialogs {
                                     1.01f));
             sizeBarRef[0] = tvSizeBar;
             sizeRow.addView(tvSizeBar, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView tvSizeVal = a.text("45", 13.5f, 0xFFF2F4F8);
+            TextView tvSizeVal = a.text("45", 13.5f, 0xFF60A5FA);
             tvSizeVal.setGravity(Gravity.RIGHT);
             sizeValRef[0] = tvSizeVal;
             sizeRow.addView(tvSizeVal, new LinearLayout.LayoutParams(a.dp(40), -2));
@@ -803,7 +803,7 @@ final class PlaybackDialogs {
         scope.setSingleLine(true);
         headRow.addView(scope, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        final TextView valueLabel = a.text("", 15.5f, 0xFFF2F4F8);
+        final TextView valueLabel = a.text("", 15.5f, 0xFF60A5FA);
         valueLabel.setTypeface(null, android.graphics.Typeface.BOLD);
         valueLabel.setSingleLine(true);
         valueLabel.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -836,7 +836,7 @@ final class PlaybackDialogs {
         bar.setId(View.generateViewId());
         bar.setMax(VideoSkipStore.MAX_SKIP_SECONDS);
         bar.setKeyProgressIncrement(5);
-        UiCompat.tintSeekBar(bar, 0xFFF2F4F8, Color.WHITE);
+        UiCompat.tintSeekBar(bar, 0xFF0A84FF, Color.WHITE);
         UiCompat.setDefaultFocusHighlightEnabled(bar, false);
         bar.setProgress(savedSec);
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(0, a.dp(30), 1f);
@@ -867,7 +867,7 @@ final class PlaybackDialogs {
                     } else {
                         String fmt = PlaybackController.formatTime(clamped * 1000);
                         valueLabel.setText(intro ? fmt : "结束前 " + fmt);
-                        valueLabel.setTextColor(0xFFF2F4F8);
+                        valueLabel.setTextColor(0xFF60A5FA);
                     }
                 };
         final PlayerBubble.IntAction commitSec =
@@ -1076,7 +1076,7 @@ final class PlaybackDialogs {
             MainActivity a, TextView b, boolean focused, int idleBg, int idleFg) {
         android.graphics.drawable.GradientDrawable gd =
                 a.bg(focused ? MainActivity.WHITE : idleBg, 11);
-        gd.setStroke(Math.max(1, a.dp(focused ? 1.5f : 0.7f)), focused ? 0xFFF2F4F8 : 0x24ffffff);
+        gd.setStroke(Math.max(1, a.dp(focused ? 1.5f : 0.7f)), focused ? 0xFF60A5FA : 0x24ffffff);
         b.setBackground(gd);
         b.setTextColor(focused ? 0xff101614 : idleFg);
     }

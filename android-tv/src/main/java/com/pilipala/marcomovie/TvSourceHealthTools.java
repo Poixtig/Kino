@@ -534,7 +534,7 @@ final class TvSourceHealthTools {
                         int col;
                         if (STATUS_OK.equals(it.status)) {
                             badge = "✓ " + it.latencyMs + "ms";
-                            col = 0xff6ee7b7;
+                            col = 0xFFE8ECF2;
                         } else if (STATUS_EMPTY.equals(it.status)) {
                             badge = "○ 空内容";
                             col = 0xfffcd34d;

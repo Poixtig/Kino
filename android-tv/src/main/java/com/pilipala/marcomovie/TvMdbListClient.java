@@ -140,18 +140,88 @@ final class TvMdbListClient {
                 .show();
     }
 
+    static void invalidateCache() {
+        CACHE.evictAll();
+    }
+
+    /**
+     * Strict title + year + media-type verification guard to prevent binding unrelated works with
+     * similar names (e.g. "请记得我" must NEVER bind to "请记住我" 4.4 documentary).
+     */
+    static boolean isStrictCandidateMatch(
+            String wantTitle,
+            String wantYear,
+            boolean wantTv,
+            String candTitle,
+            int candYear,
+            String candType) {
+        if (wantTitle == null || candTitle == null) return false;
+        String normWant = ImmersivePoster.normalizeForStrictCompare(wantTitle);
+        String normCand = ImmersivePoster.normalizeForStrictCompare(candTitle);
+        if (normWant.isEmpty() || normCand.isEmpty()) return false;
+        if (candType != null && !candType.trim().isEmpty()) {
+            String ct = candType.trim().toLowerCase(Locale.ROOT);
+            boolean candIsTv = "show".equals(ct) || "tv".equals(ct) || "series".equals(ct);
+            boolean candIsMovie = "movie".equals(ct) || "film".equals(ct);
+            if (wantTv && candIsMovie) return false;
+            if (!wantTv && candIsTv) return false;
+        }
+        int wantYearInt = 0;
+        if (wantYear != null && wantYear.length() >= 4) {
+            try {
+                wantYearInt = Integer.parseInt(wantYear.substring(0, 4));
+            } catch (Throwable ignored) {
+            }
+        }
+        if (wantYearInt > 1900 && candYear > 1900 && Math.abs(wantYearInt - candYear) > 1) {
+            return false;
+        }
+        if (normWant.equals(normCand)) return true;
+        String wantBase =
+                ImmersivePoster.normalizeForStrictCompare(
+                        TvTmdbArtworkClient.stripSeasonQualifier(wantTitle));
+        String candBase =
+                ImmersivePoster.normalizeForStrictCompare(
+                        TvTmdbArtworkClient.stripSeasonQualifier(candTitle));
+        return !wantBase.isEmpty() && wantBase.length() >= 2 && wantBase.equals(candBase);
+    }
+
     static RatingsResult fetchRatings(Context ctx, String title, String year, boolean isTv) {
+        SeriesScrapeStore.OverrideRecord ov =
+                ctx != null && title != null ? SeriesScrapeStore.load(ctx, "", "", title) : null;
+        return fetchRatings(ctx, title, year, isTv, ov);
+    }
+
+    static RatingsResult fetchRatings(
+            Context ctx,
+            String title,
+            String year,
+            boolean isTv,
+            SeriesScrapeStore.OverrideRecord override) {
         String key = apiKey(ctx);
         if (key.isEmpty() || title == null || title.trim().isEmpty()) return null;
-        String cleanTitle = TvSeriesScraper.cleanWorkTitle(title);
-        if (cleanTitle.isEmpty()) cleanTitle = title.trim();
-        String cleanYear = year == null ? "" : year.replaceAll("[^0-9]", "");
+        String effectiveTitle =
+                override != null && override.matchedTitle != null && !override.matchedTitle.trim().isEmpty()
+                        ? override.matchedTitle.trim()
+                        : title;
+        String effectiveYear =
+                override != null && override.year != null && !override.year.trim().isEmpty()
+                        ? override.year.trim()
+                        : year;
+        String cleanTitle = TvSeriesScraper.cleanWorkTitle(effectiveTitle);
+        if (cleanTitle.isEmpty()) cleanTitle = effectiveTitle.trim();
+        String cleanYear = effectiveYear == null ? "" : effectiveYear.replaceAll("[^0-9]", "");
         if (cleanYear.length() > 4) cleanYear = cleanYear.substring(0, 4);
+        String ovTag =
+                override != null && override.subjectId != null && !override.subjectId.trim().isEmpty()
+                        ? ("|" + override.metadataSource + ":" + override.subjectId.trim())
+                        : "";
         String cacheKey =
                 (isTv ? "show|" : "movie|")
                         + cleanTitle.toLowerCase(Locale.ROOT)
                         + "|"
-                        + cleanYear;
+                        + cleanYear
+                        + ovTag;
         long now = System.currentTimeMillis();
         RatingsResult cached = CACHE.get(cacheKey);
         if (cached != null) {
@@ -161,22 +231,41 @@ final class TvMdbListClient {
             }
         }
         try {
+            // Path 0: If user manually bound a TMDB entry in 纠错, query that exact TMDB ID directly.
+            if (override != null
+                    && "tmdb".equalsIgnoreCase(override.metadataSource)
+                    && override.subjectId != null
+                    && override.subjectId.trim().matches("\\d+")) {
+                String mdbType = isTv ? "show" : "movie";
+                RatingsResult direct = fetchByTmdbId(key, mdbType, override.subjectId.trim(), now);
+                if (direct != null && direct.hasAnyScore()) {
+                    CACHE.put(cacheKey, direct);
+                    return direct;
+                }
+            }
+
             // Path A (Primary, works for Chinese/Japanese/English titles): resolve TMDB ID via
             // TvTmdbArtworkClient (using user's TMDB proxy) and query MDBList /tmdb/{type}/{id} directly!
             if (TvTmdbArtworkClient.hasValidApiKey(ctx)) {
                 TvTmdbArtworkClient.ArtworkResult art =
                         TvTmdbArtworkClient.resolveArtwork(ctx, cleanTitle, cleanYear, isTv, null);
                 if (art != null && !art.tmdbId.isEmpty()) {
-                    String mdbType = "tv".equalsIgnoreCase(art.mediaType) ? "show" : "movie";
-                    RatingsResult direct = fetchByTmdbId(key, mdbType, art.tmdbId, now);
-                    if (direct != null && direct.hasAnyScore()) {
-                        CACHE.put(cacheKey, direct);
-                        return direct;
+                    boolean typeMatches =
+                            isTv
+                                    ? "tv".equalsIgnoreCase(art.mediaType)
+                                    : "movie".equalsIgnoreCase(art.mediaType);
+                    if (typeMatches) {
+                        String mdbType = "tv".equalsIgnoreCase(art.mediaType) ? "show" : "movie";
+                        RatingsResult direct = fetchByTmdbId(key, mdbType, art.tmdbId, now);
+                        if (direct != null && direct.hasAnyScore()) {
+                            CACHE.put(cacheKey, direct);
+                            return direct;
+                        }
                     }
                 }
             }
 
-            // Path B (Fallback when TMDB key isn't configured): search MDBList directly
+            // Path B (Fallback when TMDB key isn't configured): search MDBList with STRICT match verification
             String mediaType = isTv ? "show" : "movie";
             StringBuilder q = new StringBuilder(API_BASE)
                     .append("/search/")
@@ -195,7 +284,19 @@ final class TvMdbListClient {
                 CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
                 return null;
             }
-            JSONObject best = hits.optJSONObject(0);
+            JSONObject best = null;
+            for (int i = 0; i < hits.length(); i++) {
+                JSONObject cand = hits.optJSONObject(i);
+                if (cand == null) continue;
+                String candTitle = cand.optString("title", "").trim();
+                int candYear = cand.optInt("year", 0);
+                String candType = cand.optString("type", mediaType);
+                if (isStrictCandidateMatch(
+                        cleanTitle, cleanYear, isTv, candTitle, candYear, candType)) {
+                    best = cand;
+                    break;
+                }
+            }
             if (best == null) {
                 CACHE.put(cacheKey, new RatingsResult(0.0, 0.0, -1, -1, -1, now));
                 return null;

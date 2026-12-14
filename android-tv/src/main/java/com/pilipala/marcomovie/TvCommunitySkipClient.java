@@ -78,14 +78,24 @@ final class TvCommunitySkipClient {
         if (ctx == null || !isEnabled(ctx) || title == null || title.trim().isEmpty()) return null;
         if (episodeNumber <= 0) return null;
         int season = Math.max(1, seasonNumber);
-        String cleanTitle = TvSeriesScraper.cleanWorkTitle(title);
-        if (cleanTitle.isEmpty()) cleanTitle = title.trim();
+        SeriesScrapeStore.OverrideRecord ov = SeriesScrapeStore.load(ctx, "", "", title);
+        String effectiveTitle =
+                ov != null && ov.matchedTitle != null && !ov.matchedTitle.trim().isEmpty()
+                        ? ov.matchedTitle.trim()
+                        : title;
+        String effectiveYear =
+                ov != null && ov.year != null && !ov.year.trim().isEmpty()
+                        ? ov.year.trim()
+                        : year;
+        String cleanTitle = TvSeriesScraper.cleanWorkTitle(effectiveTitle);
+        if (cleanTitle.isEmpty()) cleanTitle = effectiveTitle.trim();
         String cacheKey =
                 cleanTitle.toLowerCase(Locale.ROOT)
                         + "|s"
                         + season
                         + "e"
-                        + episodeNumber;
+                        + episodeNumber
+                        + (ov != null && !ov.subjectId.isEmpty() ? ("|" + ov.subjectId) : "");
         long now = System.currentTimeMillis();
         SkipWindow cached = CACHE.get(cacheKey);
         if (cached != null) {
@@ -96,27 +106,43 @@ final class TvCommunitySkipClient {
         }
         try {
             String tmdbId = "";
-            if (TvTmdbArtworkClient.hasValidApiKey(ctx)) {
+            if (ov != null
+                    && "tmdb".equalsIgnoreCase(ov.metadataSource)
+                    && ov.subjectId != null
+                    && ov.subjectId.trim().matches("\\d+")) {
+                tmdbId = ov.subjectId.trim();
+            } else if (TvTmdbArtworkClient.hasValidApiKey(ctx)) {
                 TvTmdbArtworkClient.ArtworkResult art =
-                        TvTmdbArtworkClient.resolveArtwork(ctx, cleanTitle, year, true, null);
+                        TvTmdbArtworkClient.resolveArtwork(ctx, cleanTitle, effectiveYear, true, null);
                 if (art != null && !art.tmdbId.isEmpty()) {
                     tmdbId = art.tmdbId;
                 }
             }
-            if (tmdbId.isEmpty()) {
-                CACHE.put(cacheKey, new SkipWindow(0, 0, 0, "", now));
-                return null;
+
+            SkipWindow win = null;
+            String imdbId = "";
+            if (!tmdbId.isEmpty()) {
+                // 1. Primary: TheIntroDB v4 -> v3
+                win = queryTheIntroDb(tmdbId, season, episodeNumber, durationSec, now, "v4");
+                if (win == null) {
+                    win = queryTheIntroDb(tmdbId, season, episodeNumber, durationSec, now, "v3");
+                }
+                // 2. Secondary: IntroDB (merge missing intro or outro if TheIntroDB only had one)
+                if (win == null || win.introEndSec <= 5 || win.outroLeadSec <= 5) {
+                    imdbId = fetchTmdbImdbId(ctx, tmdbId);
+                    if (!imdbId.isEmpty()) {
+                        SkipWindow idb =
+                                queryIntroDbApp(imdbId, season, episodeNumber, durationSec, now);
+                        win = mergeWindows(win, idb, now);
+                    }
+                }
             }
-            // Primary: TheIntroDB v4 (live) -> fallback to v3
-            SkipWindow win = queryTheIntroDb(tmdbId, season, episodeNumber, durationSec, now, "v4");
-            if (win == null) {
-                win = queryTheIntroDb(tmdbId, season, episodeNumber, durationSec, now, "v3");
-            }
-            // Secondary: IntroDB (api.introdb.app/segments) via TMDB external_ids imdb_id
-            if (win == null) {
-                String imdbId = fetchTmdbImdbId(ctx, tmdbId);
-                if (!imdbId.isEmpty()) {
-                    win = queryIntroDbApp(imdbId, season, episodeNumber, durationSec, now);
+            // 3. Tertiary (Anime OP/ED boost): AniSkip via Yuna TMDB/IMDb -> MAL ID mapping
+            if (win == null || (win.introEndSec <= 5 && win.outroLeadSec <= 5)) {
+                int malId = resolveMalId(tmdbId, imdbId);
+                if (malId > 0) {
+                    SkipWindow ani = queryAniSkip(malId, episodeNumber, durationSec, now);
+                    win = mergeWindows(win, ani, now);
                 }
             }
             if (win != null && win.valid()) {
@@ -285,4 +311,115 @@ final class TvCommunitySkipClient {
             if (conn != null) conn.disconnect();
         }
     }
+
+    static String formatSec(int sec) {
+        int s = Math.max(0, sec);
+        int m = s / 60;
+        int r = s % 60;
+        return String.format(Locale.US, "%02d:%02d", m, r);
+    }
+
+    static String formatRange(int startSec, int endSec) {
+        return formatSec(startSec) + "–" + formatSec(endSec);
+    }
+
+    static SkipWindow mergeWindows(SkipWindow primary, SkipWindow secondary, long now) {
+        if (primary == null || !primary.valid()) return secondary;
+        if (secondary == null || !secondary.valid()) return primary;
+        int iStart = primary.introEndSec > 5 ? primary.introStartSec : secondary.introStartSec;
+        int iEnd = primary.introEndSec > 5 ? primary.introEndSec : secondary.introEndSec;
+        int oLead = primary.outroLeadSec > 5 ? primary.outroLeadSec : secondary.outroLeadSec;
+        String src = primary.source;
+        if ((primary.introEndSec <= 5 && secondary.introEndSec > 5)
+                || (primary.outroLeadSec <= 5 && secondary.outroLeadSec > 5)) {
+            src = primary.source.isEmpty() ? secondary.source : (primary.source + "+" + secondary.source);
+        }
+        return new SkipWindow(iStart, iEnd, oLead, src, now);
+    }
+
+    private static int resolveMalId(String tmdbId, String imdbId) {
+        try {
+            if (tmdbId != null && !tmdbId.isEmpty()) {
+                String body = httpGet("https://relations.yuna.moe/api/v2/ids?source=themoviedb&id=" + tmdbId);
+                int mal = extractMalId(body);
+                if (mal > 0) return mal;
+            }
+            if (imdbId != null && !imdbId.isEmpty()) {
+                String body = httpGet("https://relations.yuna.moe/api/v2/ids?source=imdb&id=" + imdbId);
+                int mal = extractMalId(body);
+                if (mal > 0) return mal;
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0;
+    }
+
+    static int extractMalId(String body) {
+        if (body == null || !body.trim().startsWith("{")) return 0;
+        try {
+            JSONObject obj = new JSONObject(body);
+            int mal = obj.optInt("myanimelist", 0);
+            if (mal > 0) return mal;
+            return obj.optInt("mal", 0);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static SkipWindow queryAniSkip(int malId, int episode, int durationSec, long now) {
+        try {
+            StringBuilder url =
+                    new StringBuilder("https://api.aniskip.com/v2/skip-times/")
+                            .append(malId)
+                            .append("/")
+                            .append(episode)
+                            .append("?types=op&types=ed&types=mixed-op&types=mixed-ed");
+            if (durationSec > 60) {
+                url.append("&episodeLength=").append(durationSec);
+            }
+            return parseAniSkipJson(httpGet(url.toString()), durationSec, now);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static SkipWindow parseAniSkipJson(String body, int durationSec, long now) {
+        if (body == null || !body.trim().startsWith("{")) return null;
+        try {
+            JSONObject root = new JSONObject(body);
+            if (!root.optBoolean("found", false)) return null;
+            JSONArray results = root.optJSONArray("results");
+            if (results == null || results.length() == 0) return null;
+            int introStartSec = 0;
+            int introEndSec = 0;
+            int outroLeadSec = 0;
+            for (int i = 0; i < results.length(); i++) {
+                JSONObject item = results.optJSONObject(i);
+                if (item == null) continue;
+                String type = item.optString("skipType", "").toLowerCase(Locale.ROOT);
+                JSONObject interval = item.optJSONObject("interval");
+                if (interval == null) continue;
+                int start = (int) Math.round(interval.optDouble("startTime", 0));
+                int end = (int) Math.round(interval.optDouble("endTime", 0));
+                int epLen = durationSec > 60 ? durationSec : (int) Math.round(item.optDouble("episodeLength", 0));
+                if (("op".equals(type) || "mixed-op".equals(type)) && end > start + 5 && end <= 900) {
+                    if (introEndSec == 0) {
+                        introStartSec = Math.max(0, start);
+                        introEndSec = end;
+                    }
+                } else if (("ed".equals(type) || "mixed-ed".equals(type)) && epLen > 120 && start > epLen / 2 && start < epLen) {
+                    int lead = epLen - start;
+                    if (lead >= 15 && lead <= 360 && outroLeadSec == 0) {
+                        outroLeadSec = lead;
+                    }
+                }
+            }
+            if (introEndSec > 5 || outroLeadSec > 5) {
+                return new SkipWindow(introStartSec, introEndSec, outroLeadSec, "AniSkip", now);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
 }

@@ -152,7 +152,7 @@ final class CrashReportDialog {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(a.dp(12), a.dp(9), a.dp(10), a.dp(9));
 
-            final TextView checkView = a.text(selected[idx] ? "☑" : "☐", 16f, 0xff34d399);
+            final TextView checkView = a.text(selected[idx] ? "☑" : "☐", 16f, 0xFFF2F4F8);
             checkView.setTypeface(null, Typeface.BOLD);
             LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(a.dp(26), -2);
             row.addView(checkView, checkLp);
@@ -207,11 +207,11 @@ final class CrashReportDialog {
                         boolean focused = toggleBox.hasFocus();
                         boolean checked = selected[idx];
                         checkView.setText(checked ? "☑" : "☐");
-                        checkView.setTextColor(checked ? 0xff34d399 : 0x88cbd5e1);
-                        GradientDrawable bg = a.bg(focused ? 0x3834d399 : 0x1a1e293b, 12);
+                        checkView.setTextColor(checked ? 0xFFF2F4F8 : 0x88cbd5e1);
+                        GradientDrawable bg = a.bg(focused ? 0x38FFFFFF : 0x1a1e293b, 12);
                         bg.setStroke(
                                 Math.max(1, a.dp(focused ? 1.5f : 0.8f)),
-                                focused ? 0xff6ee7b7 : (checked ? 0x5534d399 : 0x26ffffff));
+                                focused ? 0xFFE8ECF2 : (checked ? 0x55FFFFFF : 0x26ffffff));
                         toggleBox.setBackground(bg);
                     };
             restyleRow.run();
@@ -434,7 +434,7 @@ final class CrashReportDialog {
             panel.addView(qr, new LinearLayout.LayoutParams(qrSize, qrSize));
         }
 
-        TextView urlTv = a.text(qrTargetUrl, 13f, 0xff6ee7b7);
+        TextView urlTv = a.text(qrTargetUrl, 13f, 0xFFE8ECF2);
         urlTv.setTypeface(Typeface.MONOSPACE);
         urlTv.setGravity(Gravity.CENTER);
         urlTv.setSingleLine(false);
@@ -543,7 +543,7 @@ final class CrashReportDialog {
                                 ? qrTargetUrl
                                 : CrashReportStore.GITHUB_ISSUES_NEW_URL,
                         13f,
-                        0xff6ee7b7);
+                        0xFFE8ECF2);
         urlTv.setTypeface(Typeface.MONOSPACE);
         urlTv.setGravity(Gravity.CENTER);
         urlTv.setSingleLine(false);

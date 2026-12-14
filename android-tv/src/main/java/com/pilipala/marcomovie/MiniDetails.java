@@ -288,7 +288,7 @@ final class MiniDetails {
             hero.addView(metaRow, metaLp);
         }
 
-        LinearLayout ratingRow = DetailScreen.buildRatingAndCastRow(a, site, video);
+        LinearLayout ratingRow = buildUnifiedMiniRatingRow(a, video);
         LinearLayout.LayoutParams ratingLp = new LinearLayout.LayoutParams(-2, -2);
         ratingLp.gravity = Gravity.LEFT;
         ratingLp.topMargin = a.dp(6);
@@ -576,4 +576,132 @@ final class MiniDetails {
             }
         }
     }
+
+    private static LinearLayout buildUnifiedMiniRatingRow(MainActivity a, Cms.Video v) {
+        final LinearLayout row = a.row();
+        row.setTag("detail-rating-row");
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        final double[] scores = new double[] {
+            0.0, // 0: imdb
+            0.0, // 1: tmdb
+            Cms.parseValidDoubanScore(v == null ? null : v.doubanScore), // 2: douban
+        };
+        final int[] percents = new int[] {-1, -1, -1}; // 0: rt, 1: popcorn, 2: mc
+
+        final Runnable render =
+                () -> {
+                    row.removeAllViews();
+                    int gap = a.dp(12);
+                    Runnable addGap =
+                            () -> {
+                                if (row.getChildCount() > 0) {
+                                    View last = row.getChildAt(row.getChildCount() - 1);
+                                    if (last.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                                        ((LinearLayout.LayoutParams) last.getLayoutParams())
+                                                .rightMargin = gap;
+                                    }
+                                }
+                            };
+                    if (scores[0] >= 1.0 && scores[0] <= 10.0) {
+                        addGap.run();
+                        row.addView(
+                                TvV17DetailScreen.createRatingItem(
+                                        a,
+                                        TvV17DetailScreen.RATING_IMDB,
+                                        String.format(java.util.Locale.US, "%.1f", scores[0]),
+                                        "detail-imdb-rating"));
+                    }
+                    if (scores[1] >= 1.0 && scores[1] <= 10.0) {
+                        addGap.run();
+                        row.addView(
+                                TvV17DetailScreen.createRatingItem(
+                                        a,
+                                        TvV17DetailScreen.RATING_TMDB,
+                                        String.format(java.util.Locale.US, "%.1f", scores[1]),
+                                        "detail-tmdb-rating"));
+                    }
+                    if (scores[2] >= 2.0 && scores[2] <= 9.9) {
+                        addGap.run();
+                        row.addView(
+                                TvV17DetailScreen.createRatingItem(
+                                        a,
+                                        TvV17DetailScreen.RATING_DOUBAN,
+                                        String.format(java.util.Locale.US, "%.1f", scores[2]),
+                                        "detail-douban-rating"));
+                    }
+                    if (percents[0] >= 1 && percents[0] <= 100) {
+                        addGap.run();
+                        row.addView(
+                                TvV17DetailScreen.createRatingItem(
+                                        a,
+                                        TvV17DetailScreen.RATING_RT,
+                                        percents[0] + "%",
+                                        "detail-rt-rating"));
+                    }
+                    if (percents[1] >= 1 && percents[1] <= 100) {
+                        addGap.run();
+                        row.addView(
+                                TvV17DetailScreen.createRatingItem(
+                                        a,
+                                        TvV17DetailScreen.RATING_POPCORN,
+                                        percents[1] + "%",
+                                        "detail-popcorn-rating"));
+                    }
+                    if (percents[2] >= 1 && percents[2] <= 100) {
+                        addGap.run();
+                        row.addView(
+                                TvV17DetailScreen.createRatingItem(
+                                        a,
+                                        TvV17DetailScreen.RATING_MC,
+                                        String.valueOf(percents[2]),
+                                        "detail-mc-rating"));
+                    }
+                    if (v != null && v.actor != null && !v.actor.trim().isEmpty()) {
+                        String cast = v.actor.trim().replaceAll("\\s+", " / ");
+                        if (cast.length() > 28) cast = cast.substring(0, 28) + "…";
+                        TextView actorTv = a.text((row.getChildCount() > 0 ? "   " : "") + "主演: " + cast, 13, 0xc8d8d8e2);
+                        actorTv.setSingleLine(true);
+                        actorTv.setEllipsize(TextUtils.TruncateAt.END);
+                        row.addView(actorTv);
+                    }
+                    row.setVisibility(row.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+                };
+
+        render.run();
+        if (v != null && v.title != null && !v.title.trim().isEmpty()) {
+            ImmersivePoster.resolveMediaRatings(
+                    a,
+                    v,
+                    ratings -> {
+                        if (ratings == null) return;
+                        if (ratings.douban >= 2.0) scores[2] = ratings.douban;
+                        if (ratings.rtPercent > 0 && percents[0] <= 0) percents[0] = ratings.rtPercent;
+                        render.run();
+                    });
+            if (TvMdbListClient.hasApiKey(a)) {
+                final int ticket = a.generation;
+                final boolean isTv = ImmersivePoster.likelySeries(v);
+                a.worker.execute(
+                        () -> {
+                            SeriesScrapeStore.OverrideRecord ov = SeriesScrapeStore.load(a, "", v == null ? "" : v.id, v == null ? "" : v.title);
+                            TvMdbListClient.RatingsResult mdb =
+                                    TvMdbListClient.fetchRatings(a, v.title, v.year, isTv, ov);
+                            if (mdb == null || !mdb.hasAnyScore()) return;
+                            a.ui.post(
+                                    () -> {
+                                        if (a.isFinishing() || a.generation != ticket) return;
+                                        if (mdb.imdb >= 1.0) scores[0] = mdb.imdb;
+                                        if (mdb.tmdb >= 1.0) scores[1] = mdb.tmdb;
+                                        if (mdb.rtTomato >= 1 && mdb.rtTomato <= 100) percents[0] = mdb.rtTomato;
+                                        if (mdb.rtPopcorn >= 1 && mdb.rtPopcorn <= 100) percents[1] = mdb.rtPopcorn;
+                                        if (mdb.metacritic >= 1 && mdb.metacritic <= 100) percents[2] = mdb.metacritic;
+                                        render.run();
+                                    });
+                        });
+            }
+        }
+        return row;
+    }
+
 }

@@ -308,7 +308,7 @@ public final class SkipCountdownPill extends LinearLayout {
         CountdownBar(Context context) {
             super(context);
             trackPaint.setColor(0x33ffffff);
-            fillPaint.setColor(0xff34d399);
+            fillPaint.setColor(0xFFF2F4F8);
         }
 
         void setFraction(float f) {
@@ -518,7 +518,7 @@ public final class SkipCountdownPill extends LinearLayout {
             b.setTextColor(0xff101013);
         } else if (primary) {
             gd.setColor(0xff1f6f4a);
-            gd.setStroke(dp(1), 0x6634d399);
+            gd.setStroke(dp(1), 0x66FFFFFF);
             b.setTextColor(0xffffffff);
         } else {
             gd.setColor(0x28ffffff);

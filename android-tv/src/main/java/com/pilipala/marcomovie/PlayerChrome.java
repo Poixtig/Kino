@@ -618,16 +618,26 @@ final class PlayerChrome {
         float badgeUnit = u * (modernTv ? 0.96f : 1.12f);
         int gapPx = Math.round(u * (modernTv ? 9.5f : 12.0f));
         int obsidianH = Math.round(badgeUnit * 22f);
+        java.util.LinkedHashSet<String> expanded = new java.util.LinkedHashSet<>();
         for (int i = 0; i < badges.size(); i++) {
             String label = badges.get(i);
             if (label == null || label.isEmpty()) continue;
-            View badge = KinoObsidianBadges.createBadgeView(a, label, obsidianH);
-            if (badge == null) {
-                badge = new TvSpecBadgeView(a, label, badgeUnit);
+            for (String token : KinoObsidianBadges.expandBadgeTokens(label)) {
+                if (token != null && !token.isEmpty()) expanded.add(token);
             }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, badge instanceof android.widget.ImageView ? obsidianH : -2);
-            if (i > 0) lp.leftMargin = gapPx;
+        }
+        int addedIdx = 0;
+        for (String token : expanded) {
+            View badge = KinoObsidianBadges.createBadgeView(a, token, obsidianH);
+            if (badge == null) {
+                badge = new TvSpecBadgeView(a, token, badgeUnit);
+            }
+            LinearLayout.LayoutParams lp =
+                    new LinearLayout.LayoutParams(
+                            -2, badge instanceof android.widget.ImageView ? obsidianH : -2);
+            if (addedIdx > 0) lp.leftMargin = gapPx;
             badgeRow.addView(badge, lp);
+            addedIdx++;
         }
     }
 

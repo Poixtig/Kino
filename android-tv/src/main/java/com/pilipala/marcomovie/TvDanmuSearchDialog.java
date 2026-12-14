@@ -522,7 +522,7 @@ final class TvDanmuSearchDialog {
             tv.setTypeface(null, Typeface.BOLD);
         } else if (isPreMatched) {
             tv.setBackground(
-                    TvV17Surface.rounded(0x2e30d158, a.dp(8), 0x7330d158, Math.max(1, a.dp(1))));
+                    TvV17Surface.rounded(0x2EFFFFFF, a.dp(8), 0x73FFFFFF, Math.max(1, a.dp(1))));
             tv.setTextColor(0xffe8fff0);
             tv.setTypeface(null, Typeface.BOLD);
         } else {

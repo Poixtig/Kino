@@ -737,7 +737,7 @@ final class NetdiskQrBubble {
         if (a != null && !a.isFinishing()) {
             if (session.statusView != null) {
                 session.statusView.setText("✓ 扫码成功");
-                session.statusView.setTextColor(0xff34d399);
+                session.statusView.setTextColor(0xFFF2F4F8);
             }
             if (session.onLoginSuccess != null) {
                 session.onLoginSuccess.run();

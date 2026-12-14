@@ -344,7 +344,7 @@ final class TvLiveChannelDrawer {
         GradientDrawable d =
                 new GradientDrawable(
                         GradientDrawable.Orientation.LEFT_RIGHT,
-                        new int[] {0x2234d399, 0x0c34d399, 0x0034d399});
+                        new int[] {0x22FFFFFF, 0x0CFFFFFF, 0x00FFFFFF});
         d.setCornerRadius(a.dp(radiusDp));
         return d;
     }
@@ -1079,13 +1079,13 @@ final class TvLiveChannelDrawer {
         row.setPadding(a.dp(6), a.dp(6), a.dp(10), a.dp(6));
         row.setBackground(
                 isGrabbed
-                        ? TvV17Surface.rounded(0x4234d399, a.dp(12), 0xff34d399, a.dp(2))
+                        ? TvV17Surface.rounded(0x42FFFFFF, a.dp(12), 0xFFF2F4F8, a.dp(2))
                         : (isPlaying ? playingIdleWash(11f) : null));
 
         // Glowing left vertical focus accent bar (visible on focus / playing)
         View focusBar = new View(a);
         focusBar.setBackground(
-                isPlaying ? TvV17Surface.rounded(0xff34d399, a.dp(999), 0, 0) : null);
+                isPlaying ? TvV17Surface.rounded(0xFFF2F4F8, a.dp(999), 0, 0) : null);
         focusBar.setAlpha(isPlaying ? 0.9f : 0f);
         LinearLayout.LayoutParams fbLp = new LinearLayout.LayoutParams(a.dp(3.5f), a.dp(26));
         fbLp.rightMargin = a.dp(6);
@@ -1093,7 +1093,7 @@ final class TvLiveChannelDrawer {
 
         Integer numObj = globalChannelNumbers.get(channel);
         String numLabel = isPlaying ? "▶" : (numObj != null ? String.valueOf(numObj) : "");
-        TextView numTv = a.text(numLabel, 11f, isPlaying ? 0xff34d399 : 0x99cbd5e1);
+        TextView numTv = a.text(numLabel, 11f, isPlaying ? 0xFFF2F4F8 : 0x99cbd5e1);
         numTv.setTypeface(null, Typeface.BOLD);
         numTv.setGravity(Gravity.CENTER);
         UiCompat.setShadowLayer(numTv, a.dp(2), 0, a.dp(1), 0xaa000000);
@@ -1225,15 +1225,15 @@ final class TvLiveChannelDrawer {
                     if (isGrabbed) {
                         row.setBackground(
                                 TvV17Surface.rounded(
-                                        focused ? 0xff34d399 : 0x4234d399,
+                                        focused ? 0xFFF2F4F8 : 0x42FFFFFF,
                                         a.dp(12),
-                                        focused ? 0xffffffff : 0xff34d399,
+                                        focused ? 0xffffffff : 0xFFF2F4F8,
                                         a.dp(2)));
                         nameTv.setTextColor(focused ? 0xff06231a : 0xffecfdf5);
                         subTv.setTextColor(focused ? 0xff064e3b : 0xffa7f3d0);
                         numTv.setTextColor(focused ? 0xff06231a : 0xffa7f3d0);
                     } else {
-                        int focusAccent = isPlaying ? 0xff34d399 : 0xff38bdf8;
+                        int focusAccent = isPlaying ? 0xFFF2F4F8 : 0xff38bdf8;
                         row.setBackground(
                                 focused
                                         ? auroraFocusRibbon(12f, focusAccent)
@@ -1248,7 +1248,7 @@ final class TvLiveChannelDrawer {
                             focusBarRef.setAlpha(1f);
                         } else if (isPlaying) {
                             focusBarRef.setBackground(
-                                    TvV17Surface.rounded(0xff34d399, a.dp(999), 0, 0));
+                                    TvV17Surface.rounded(0xFFF2F4F8, a.dp(999), 0, 0));
                             focusBarRef.setAlpha(0.9f);
                         } else {
                             focusBarRef.setBackground(null);
@@ -1262,8 +1262,8 @@ final class TvLiveChannelDrawer {
                                         : unfocusedSubColor);
                         numTv.setTextColor(
                                 focused
-                                        ? (isPlaying ? 0xff6ee7b7 : Color.WHITE)
-                                        : (isPlaying ? 0xff34d399 : 0x99cbd5e1));
+                                        ? (isPlaying ? 0xFFE8ECF2 : Color.WHITE)
+                                        : (isPlaying ? 0xFFF2F4F8 : 0x99cbd5e1));
                         mono.setTextColor(focused ? Color.WHITE : 0xffeef4ff);
                         if (progFillRef != null) {
                             progFillRef.setBackground(
@@ -1660,7 +1660,7 @@ final class TvLiveChannelDrawer {
         urlTv.setPadding(0, a.dp(8), 0, a.dp(4));
         root.addView(urlTv, new LinearLayout.LayoutParams(-1, -2));
 
-        final TextView statusTv = a.text("等待手机连接…", 12f, 0xff34d399);
+        final TextView statusTv = a.text("等待手机连接…", 12f, 0xFFF2F4F8);
         statusTv.setGravity(Gravity.CENTER);
         root.addView(statusTv, new LinearLayout.LayoutParams(-1, -2));
 

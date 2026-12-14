@@ -639,7 +639,7 @@ final class TvQrInputHelper {
                                                         resultMsg != null && !resultMsg.isEmpty()
                                                                 ? "✓ " + resultMsg
                                                                 : "✓ 文件已导入");
-                                                statusHolder[0].setTextColor(0xff34d399);
+                                                statusHolder[0].setTextColor(0xFFF2F4F8);
                                             }
                                             a.ui.postDelayed(
                                                     () -> {
@@ -665,7 +665,7 @@ final class TvQrInputHelper {
                                         if (statusHolder[0] != null) {
                                             statusHolder[0].setText(
                                                     clear ? "✓ 已清空" : "✓ 已填入输入框");
-                                            statusHolder[0].setTextColor(0xff34d399);
+                                            statusHolder[0].setTextColor(0xFFF2F4F8);
                                         }
                                         a.toast(clear ? "已清空输入内容" : "已接收手机同步输入");
                                         if (onSubmitted != null) {

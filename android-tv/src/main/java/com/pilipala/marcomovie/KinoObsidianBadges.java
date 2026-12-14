@@ -6,7 +6,9 @@ import android.graphics.BitmapFactory;
 import android.util.LruCache;
 import android.widget.ImageView;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -139,8 +141,80 @@ final class KinoObsidianBadges {
         if (norm.contains("avc") || norm.contains("264")) return KEY_TO_FILE.get("avc");
         if (norm.contains("av1")) return KEY_TO_FILE.get("av1");
         if (norm.contains("eac3") || norm.contains("dd+")) return KEY_TO_FILE.get("ddp");
-        if (norm.contains("ac3")) return KEY_TO_FILE.get("dd");
+        if (norm.contains("ac3") || norm.contains("dolby audio")) return KEY_TO_FILE.get("dd");
+        if (norm.contains("hlg")) return KEY_TO_FILE.get("hlg");
+        if (norm.contains("flac")) return KEY_TO_FILE.get("flac");
+        if (norm.contains("lpcm") || norm.contains("pcm")) return KEY_TO_FILE.get("lpcm");
+        if (norm.contains("opus")) return KEY_TO_FILE.get("opus");
+        if (norm.contains("aac")) return KEY_TO_FILE.get("aac");
+        if (norm.contains("mp3")) return KEY_TO_FILE.get("mp3");
+        if (norm.contains("dts")) return KEY_TO_FILE.get("dts");
+        if (norm.contains("8k")) return KEY_TO_FILE.get("8k");
+        if (norm.contains("4k") || norm.contains("2160p")) return KEY_TO_FILE.get("4k");
+        if (norm.contains("1440p") || norm.contains("2k")) return KEY_TO_FILE.get("2k");
+        if (norm.contains("1080p")) return KEY_TO_FILE.get("1080p");
+        if (norm.contains("720p")) return KEY_TO_FILE.get("720p");
+        if (norm.contains("7.1")) return KEY_TO_FILE.get("7.1");
+        if (norm.contains("6.1")) return KEY_TO_FILE.get("6.1");
+        if (norm.contains("5.1")) return KEY_TO_FILE.get("5.1");
+        if (norm.contains("2.0")) return KEY_TO_FILE.get("2.0");
         return null;
+    }
+
+    /**
+     * Splits compound player badge strings (e.g. "AAC 2.0", "DD+ ATMOS 7.1", "DOLBY P8 · 4K")
+     * into discrete Obsidian badge keys when all parts are recognized, so individual bundled
+     * monochrome .webp icons are rendered instead of falling back to plain text capsules.
+     */
+    static List<String> expandBadgeTokens(String rawLabel) {
+        List<String> out = new ArrayList<>(3);
+        if (rawLabel == null) return out;
+        String trimmed = rawLabel.trim();
+        if (trimmed.isEmpty()) return out;
+        String norm = trimmed.toLowerCase(Locale.ROOT);
+        if (KEY_TO_FILE.containsKey(norm)) {
+            out.add(norm);
+            return out;
+        }
+        // Compound Dolby Vision profile + resolution (e.g. "DOLBY P8 · 4K")
+        if (norm.contains("dolby") && (norm.contains("·") || norm.contains("p5") || norm.contains("p7") || norm.contains("p8"))) {
+            out.add("dolby vision");
+            if (norm.contains("4k") || norm.contains("2160")) out.add("4k");
+            else if (norm.contains("2k") || norm.contains("1440")) out.add("2k");
+            else if (norm.contains("1080")) out.add("1080p");
+            else if (norm.contains("720")) out.add("720p");
+            return out;
+        }
+        // Extract trailing channel layout if paired with an audio codec (e.g. "AAC 2.0", "DD+ 5.1")
+        String channel = null;
+        if (norm.contains("7.1")) channel = "7.1";
+        else if (norm.contains("6.1")) channel = "6.1";
+        else if (norm.contains("5.1")) channel = "5.1";
+        else if (norm.contains("2.0")) channel = "2.0";
+
+        boolean hasAtmos = norm.contains("atmos");
+        String codec = null;
+        if (norm.contains("truehd")) codec = "truehd";
+        else if (norm.contains("dts:x") || norm.contains("dtsx")) codec = "dtsx";
+        else if (norm.contains("dts-hd ma")) codec = "dts-hd ma";
+        else if (norm.contains("dts-hd")) codec = "dts-hd";
+        else if (norm.contains("dd+") || norm.contains("ddp") || norm.contains("eac3")) codec = "ddp";
+        else if (norm.contains("dolby audio") || norm.contains("ac3") || norm.equals("dd")) codec = "dd";
+        else if (norm.contains("flac")) codec = "flac";
+        else if (norm.contains("lpcm") || norm.contains("pcm")) codec = "lpcm";
+        else if (norm.contains("opus")) codec = "opus";
+        else if (norm.contains("aac")) codec = "aac";
+        else if (norm.contains("mp3")) codec = "mp3";
+        else if (norm.contains("dts")) codec = "dts";
+
+        if (codec != null || hasAtmos || channel != null) {
+            if (codec != null) out.add(codec);
+            if (hasAtmos) out.add("atmos");
+            if (channel != null) out.add(channel);
+            if (!out.isEmpty()) return out;
+        }
+        out.add(trimmed);
+        return out;
     }
 
     static Bitmap loadBitmap(Context context, String idOrLabel) {

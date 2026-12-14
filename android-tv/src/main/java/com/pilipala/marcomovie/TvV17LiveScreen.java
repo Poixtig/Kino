@@ -1213,7 +1213,7 @@ final class TvV17LiveScreen {
         card.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
         card.setBackground(
                 isGrabbed
-                        ? TvV17Surface.rounded(0x4234d399, a.dp(15), 0xff34d399, a.dp(2))
+                        ? TvV17Surface.rounded(0x42FFFFFF, a.dp(15), 0xFFF2F4F8, a.dp(2))
                         : glassSurface(0x52161c26, 15, 0x18ffffff));
 
         // Logo / Monogram avatar
@@ -1296,7 +1296,7 @@ final class TvV17LiveScreen {
             metaPill.setTypeface(null, Typeface.BOLD);
             metaPill.setPadding(a.dp(7), a.dp(3), a.dp(7), a.dp(3));
             metaPill.setBackground(
-                    TvV17Surface.rounded(isGrabbed ? 0xff34d399 : 0x2260a5fa, a.dp(999), 0, 0));
+                    TvV17Surface.rounded(isGrabbed ? 0xFFF2F4F8 : 0x2260a5fa, a.dp(999), 0, 0));
             LinearLayout.LayoutParams mpLp = new LinearLayout.LayoutParams(-2, -2);
             mpLp.leftMargin = a.dp(6);
             card.addView(metaPill, mpLp);
@@ -1330,9 +1330,9 @@ final class TvV17LiveScreen {
                     if (isGrabbed) {
                         card.setBackground(
                                 TvV17Surface.rounded(
-                                        focused ? 0xff34d399 : 0x4234d399,
+                                        focused ? 0xFFF2F4F8 : 0x42FFFFFF,
                                         a.dp(15),
-                                        focused ? 0xffffffff : 0xff34d399,
+                                        focused ? 0xffffffff : 0xFFF2F4F8,
                                         a.dp(2)));
                         nameView.setTextColor(focused ? 0xff06231a : 0xffecfdf5);
                         subView.setTextColor(focused ? 0xff064e3b : 0xffa7f3d0);

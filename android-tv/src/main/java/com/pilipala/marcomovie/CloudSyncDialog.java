@@ -1768,8 +1768,8 @@ final class CloudSyncDialog {
                 this.statePill.setTextColor(this.checked ? 0xff15803d : MainActivity.DARK);
             } else if (this.checked) {
                 this.statePill.setBackground(
-                        TvV17Surface.rounded(0x3330d158, a.dp(999), 0x7330d158, 1));
-                this.statePill.setTextColor(0xff4ade80);
+                        TvV17Surface.rounded(0x33FFFFFF, a.dp(999), 0x73FFFFFF, 1));
+                this.statePill.setTextColor(0xFFE8ECF2);
             } else {
                 this.statePill.setBackground(
                         TvV17Surface.rounded(0xa63a3a42, a.dp(999), 0x28ffffff, 1));

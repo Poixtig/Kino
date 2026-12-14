@@ -1111,7 +1111,7 @@ final class TvDetailHost {
                     String histCap = formatHistoryCaption(a, bm, fileCap);
 
                     ui.setLoadingStatus("");
-                    ui.setPreSearchStatus("当前片源：" + cand.site.name);
+                    ui.setPreSearchStatus("");
                     ui.updateSourceCandidates(snapForCache);
                     ui.bindResolvedVideo(
                             cand.site,

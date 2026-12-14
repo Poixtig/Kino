@@ -433,7 +433,7 @@ object KinoCompanionServer {
             }
             val urlView = TextView(a).apply {
                 text = url
-                setTextColor(0xff6ee7b7.toInt())
+                setTextColor(0xFFE8ECF2.toInt())
                 textSize = 15f
                 typeface = Typeface.MONOSPACE
                 gravity = Gravity.CENTER

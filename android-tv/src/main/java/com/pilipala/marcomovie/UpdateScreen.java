@@ -160,10 +160,10 @@ final class UpdateScreen {
         heading.setTypeface(null, Typeface.BOLD);
         titleRow.addView(heading, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView mirrorBadge = a.text("镜像站优先 · 自动校验签名", 12f, 0xff34d399);
+        TextView mirrorBadge = a.text("镜像站优先 · 自动校验签名", 12f, 0xFFF2F4F8);
         mirrorBadge.setTypeface(null, Typeface.BOLD);
         mirrorBadge.setPadding(a.dp(12), a.dp(5), a.dp(12), a.dp(5));
-        mirrorBadge.setBackground(cardSurface(0x2630d158, 0x1a30d158, 999, 0x5534d399));
+        mirrorBadge.setBackground(cardSurface(0x26FFFFFF, 0x1AFFFFFF, 999, 0x55FFFFFF));
         titleRow.addView(mirrorBadge, new LinearLayout.LayoutParams(-2, -2));
         a.body.addView(titleRow, new LinearLayout.LayoutParams(-1, -2));
         a.gap(a.body, 16);
@@ -213,7 +213,7 @@ final class UpdateScreen {
         headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
         leftCard.addView(headerRow, new LinearLayout.LayoutParams(-1, -2));
 
-        status = a.text("", 12.5f, 0xff34d399);
+        status = a.text("", 12.5f, 0xFFF2F4F8);
         status.setTag("update-status");
         status.setPadding(0, a.dp(12), 0, 0);
         status.setLineSpacing(a.dp(3), 1f);
@@ -471,7 +471,7 @@ final class UpdateScreen {
         instLp.rightMargin = a.dp(8);
         bottomStrip.addView(installRow, instLp);
 
-        TextView sourceVal = a.text("线路：镜像站优先 · GitHub 备用", 12f, 0xff34d399);
+        TextView sourceVal = a.text("线路：镜像站优先 · GitHub 备用", 12f, 0xFFF2F4F8);
         sourceVal.setPadding(a.dp(10), 0, a.dp(10), 0);
         bottomStrip.addView(sourceVal, new LinearLayout.LayoutParams(-2, -2));
 
@@ -540,7 +540,7 @@ final class UpdateScreen {
             if (updates.lastCheckFailed && !updates.busy && rel == null) {
                 status.setTextColor(0xfff59e0b);
             } else if (updates.ready() || (rel == null && !updates.busy)) {
-                status.setTextColor(0xff34d399);
+                status.setTextColor(0xFFF2F4F8);
             } else if (updates.busy) {
                 status.setTextColor(0xff5ac8fa);
             } else {

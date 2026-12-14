@@ -410,8 +410,8 @@ public final class MotionTokens {
         styles.put(
                 "discEmerald",
                 new BadgeStyle(
-                        0x2930D158,
-                        0x5C30D158,
+                        0x29FFFFFF,
+                        0x5CFFFFFF,
                         0xFF63E682,
                         0xEB142E1C,
                         0xFFF5F5F7,

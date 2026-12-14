@@ -525,14 +525,14 @@ final class TvSeriesScrapeDialog {
                                             : scrapedRef[0].sourceOrderScrambled;
                             rec.sortPreferenceExplicit = true;
                             rec.sortByScrapedEpisode = !curSort;
-                            SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, rec);
+                            TvMdbListClient.invalidateCache(); SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, rec);
                             a.toast(rec.sortByScrapedEpisode ? "已开启按刮削集数智能排序" : "已切换为片源原始顺序");
                             refreshRows.run();
                             row.requestFocus();
                             if (onUpdated != null) onUpdated.run();
                         } else if (which == 3) {
                             rec.preferRawEpisodeNames = !rec.preferRawEpisodeNames;
-                            SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, rec);
+                            TvMdbListClient.invalidateCache(); SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, rec);
                             a.toast(
                                     rec.preferRawEpisodeNames
                                             ? "已切换为原始清理名显示（适合复杂综艺/合集）"
@@ -542,7 +542,7 @@ final class TvSeriesScrapeDialog {
                             if (onUpdated != null) onUpdated.run();
                         } else if (which == 4) {
                             rec.hideSpecials = !rec.hideSpecials;
-                            SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, rec);
+                            TvMdbListClient.invalidateCache(); SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, rec);
                             a.toast(rec.hideSpecials ? "已隐藏预告与特辑" : "已恢复显示全部条目");
                             refreshRows.run();
                             row.requestFocus();
@@ -647,8 +647,8 @@ final class TvSeriesScrapeDialog {
                 badgeTv.setBackground(TvV17Surface.rounded(0x1f000000, a.dp(999), 0x33000000, 1));
                 badgeTv.setTextColor(MainActivity.DARK);
             } else if (positive) {
-                badgeTv.setBackground(TvV17Surface.rounded(0x3330d158, a.dp(999), 0x7330d158, 1));
-                badgeTv.setTextColor(0xff4ade80);
+                badgeTv.setBackground(TvV17Surface.rounded(0x33FFFFFF, a.dp(999), 0x73FFFFFF, 1));
+                badgeTv.setTextColor(0xFFE8ECF2);
             } else {
                 badgeTv.setBackground(TvV17Surface.rounded(0x1effffff, a.dp(999), 0x26ffffff, 1));
                 badgeTv.setTextColor(0xffd0d6e2);
@@ -684,7 +684,7 @@ final class TvSeriesScrapeDialog {
                         checked,
                         (d, idx) -> {
                             record.episodeOffset = OFFSET_PRESETS[idx];
-                            SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record);
+                            TvMdbListClient.invalidateCache(); SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record);
                             a.toast(
                                     record.episodeOffset == 0
                                             ? "已恢复集数偏移为 0"
@@ -792,7 +792,7 @@ final class TvSeriesScrapeDialog {
                                 record.episodeNumberOverrides.put(sourceIndex, num);
                                 a.toast("已将该集校正为第 " + num + " 集");
                             }
-                            SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record);
+                            TvMdbListClient.invalidateCache(); SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record);
                             if (onUpdated != null) onUpdated.run();
                         })
                 .setNegativeButton("取消", null)
@@ -1205,7 +1205,7 @@ final class TvSeriesScrapeDialog {
                     }
                     record.backdropUrl = backdropUrl == null ? "" : backdropUrl;
                     record.logoUrl = logoUrl;
-                    SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record);
+                    TvMdbListClient.invalidateCache(); SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record);
                     if (!record.backdropUrl.isEmpty() || !record.logoUrl.isEmpty()) {
                         SeriesScrapeStore.saveArtworkOverride(
                                 a,
@@ -1348,7 +1348,7 @@ final class TvSeriesScrapeDialog {
                                                                                     picked.animeTitle;
                                                                             record.danmuOrigin =
                                                                                     picked.sourceOrigin;
-                                                                            SeriesScrapeStore.save(
+                                                                            TvMdbListClient.invalidateCache(); SeriesScrapeStore.save(
                                                                                     a, siteKey,
                                                                                     videoId,
                                                                                     rawTitle,

@@ -82,9 +82,9 @@ public final class DanmuSettingsPanel {
     private static final int COLOR_ACCENT = 0xFF0A84FF;
     private static final int COLOR_ACCENT_SOFT = 0x240A84FF;
     private static final int COLOR_ACCENT_TEXT = 0xFF7AC0FF;
-    private static final int COLOR_GREEN = 0xFF30D158;
-    private static final int COLOR_GREEN_SOFT = 0x2B30D158;
-    private static final int COLOR_GREEN_STROKE = 0x6630D158;
+    private static final int COLOR_GREEN = 0xFFF2F4F8;
+    private static final int COLOR_GREEN_SOFT = 0x2BFFFFFF;
+    private static final int COLOR_GREEN_STROKE = 0x66FFFFFF;
     private static final int COLOR_FOCUS_FILL = 0xFFF5F5F7;
     private static final int COLOR_FOCUS_TEXT = 0xFF101013;
     private static final int COLOR_TEXT_PRIMARY = 0xFFF5F5F7;

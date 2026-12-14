@@ -28,7 +28,7 @@ public final class SlimProgressBar extends View {
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         trackPaint.setColor(0x38ffffff);
         trackPaint.setStyle(Paint.Style.FILL);
-        progressPaint.setColor(tv ? 0xddf5f7fb : 0xe634d399);
+        progressPaint.setColor(tv ? 0xddf5f7fb : 0xE6F2F4F8);
         progressPaint.setStyle(Paint.Style.FILL);
         setVisibility(View.GONE);
         setAlpha(0f);

@@ -62,7 +62,7 @@ final class TvRemoteConfigDialog {
                                 () -> {
                                     if (!a.isFinishing() && statusRef[0] != null) {
                                         statusRef[0].setText("✓ " + msg);
-                                        statusRef[0].setTextColor(0xff6ee7b7);
+                                        statusRef[0].setTextColor(0xFFE8ECF2);
                                     }
                                 });
                     }

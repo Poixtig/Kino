@@ -636,7 +636,7 @@ final class TvCacheManager {
         final TextView usedTitleTv = a.text("正在统计缓存占用…", 15f, MainActivity.WHITE);
         usedTitleTv.setTypeface(null, Typeface.BOLD);
         meterTop.addView(usedTitleTv, new LinearLayout.LayoutParams(0, -2, 1f));
-        final TextView capBadgeTv = a.text("", 12.5f, 0xff93c5fd);
+        final TextView capBadgeTv = a.text("", 12.5f, 0xffd1d5db);
         meterTop.addView(capBadgeTv, new LinearLayout.LayoutParams(-2, -2));
         meterCard.addView(meterTop, new LinearLayout.LayoutParams(-1, -2));
 
@@ -645,7 +645,7 @@ final class TvCacheManager {
         barTrack.setBackground(a.bg(0x28ffffff, 5));
         final View barFill = new View(a);
         final GradientDrawable barFillBg = new GradientDrawable();
-        barFillBg.setColor(0xff38bdf8);
+        barFillBg.setColor(0xd8ffffff);
         barFillBg.setCornerRadius(a.dp(5));
         barFill.setBackground(barFillBg);
         barTrack.addView(barFill, new FrameLayout.LayoutParams(a.dp(6), a.dp(8)));
@@ -661,8 +661,8 @@ final class TvCacheManager {
         a.gap(body, 12);
 
         // 2. Policy Settings (Auto Clean Mode + Cache Limit)
-        final TextView autoSubTv = a.text("", 12.5f, 0xff93c5fd);
-        final TextView limitSubTv = a.text("", 12.5f, 0xff93c5fd);
+        final TextView autoSubTv = a.text("", 12.5f, 0xffd1d5db);
+        final TextView limitSubTv = a.text("", 12.5f, 0xffd1d5db);
 
         final Runnable[] refreshHolder = new Runnable[1];
 
@@ -786,10 +786,10 @@ final class TvCacheManager {
                                                 capBadgeTv.setText(capText);
                                                 barFillBg.setColor(
                                                         ratio >= 0.92f
-                                                                ? 0xfff87171
+                                                                ? 0xffffffff
                                                                 : (ratio >= 0.72f
-                                                                        ? 0xfffbbf24
-                                                                        : 0xff38bdf8));
+                                                                        ? 0xd8e5e7eb
+                                                                        : 0xa8d1d5db));
                                                 final float finalRatio = ratio;
                                                 barTrack.post(
                                                         () -> {

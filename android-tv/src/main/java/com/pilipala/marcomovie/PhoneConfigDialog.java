@@ -109,10 +109,13 @@ final class PhoneConfigDialog {
             throw new java.io.IOException("配置为空");
         CountDownLatch applied = new CountDownLatch(1);
         AtomicReference<Exception> failure = new AtomicReference<>();
+        if (a.isFinishing() || a.isDestroyed()) {
+            throw new java.io.IOException("Session closed");
+        }
         a.ui.post(
                 () -> {
                     try {
-                        if (server.expired() || a.isFinishing() || a.phoneConfig != this)
+                        if (server.expired() || a.isFinishing() || a.isDestroyed() || a.phoneConfig != this)
                             throw new java.io.IOException("Session closed");
                         a.saveConfig(config, "");
                         finished = true;
@@ -123,7 +126,9 @@ final class PhoneConfigDialog {
                         applied.countDown();
                     }
                 });
-        applied.await();
+        if (!applied.await(12, java.util.concurrent.TimeUnit.SECONDS)) {
+            throw new java.io.IOException("电视响应超时");
+        }
         if (failure.get() != null) throw failure.get();
     }
 

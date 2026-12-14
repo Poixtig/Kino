@@ -1283,7 +1283,7 @@ final class TvClearLogoResolver {
         if (tmdbConfigured) {
             TvTmdbArtworkClient.ArtworkResult tmdb =
                     TvTmdbArtworkClient.resolveArtwork(
-                            ctx, cleanTitle, cleanYear, likelyTvSeries, altTitles);
+                            ctx, item, cleanTitle, cleanYear, likelyTvSeries, altTitles);
             if (tmdb != null) localizedWebTitle = tmdb.localizedWebLogoTitle;
             if (tmdb != null && tmdb.hasLogo()) {
                 Bitmap selected = loadSelectedLogo(ctx, tmdb.logoUrl);

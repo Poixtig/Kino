@@ -1515,6 +1515,7 @@ final class TvV17DetailScreen {
         final String siteK = site == null ? "" : site.key;
         final String vidId = video.id == null ? "" : video.id;
         final boolean mdbIsTv = ImmersivePoster.likelySeries(video);
+        final Cms.Video videoSnap = video;
         final TvMdbListClient.AnchorMeta anchor =
                 anchorDetails != null
                         ? new TvMdbListClient.AnchorMeta(
@@ -1523,15 +1524,53 @@ final class TvV17DetailScreen {
                                 anchorDetails.countries,
                                 anchorDetails.genres,
                                 anchorDetails.episodesCount)
-                        : null;
+                        : (videoSnap != null
+                                        && ((videoSnap.area != null && !videoSnap.area.trim().isEmpty())
+                                                || (videoSnap.genre != null
+                                                        && !videoSnap.genre.trim().isEmpty()))
+                                ? new TvMdbListClient.AnchorMeta(
+                                        "",
+                                        mdbYear,
+                                        videoSnap.area,
+                                        videoSnap.genre,
+                                        0)
+                                : null);
         host.worker.execute(
                 () -> {
                     SeriesScrapeStore.OverrideRecord ov =
                             explicitOv != null
                                     ? explicitOv
                                     : SeriesScrapeStore.load(host, siteK, vidId, mdbTitle);
+                    SeriesScrapeStore.OverrideRecord effectiveOv = ov;
+                    boolean hasExplicitTmdb =
+                            effectiveOv != null
+                                    && "tmdb".equalsIgnoreCase(effectiveOv.metadataSource)
+                                    && effectiveOv.subjectId != null
+                                    && effectiveOv.subjectId.trim().matches("\\d+");
+                    if (!hasExplicitTmdb && TvTmdbArtworkClient.hasValidApiKey(host)) {
+                        String cleanT = ImmersivePoster.normalizeTitleForBackdrop(mdbTitle);
+                        String cleanY = ImmersivePoster.extractFourDigitYear(mdbYear);
+                        java.util.List<String> alts =
+                                (anchor != null && !anchor.originalTitle.isEmpty())
+                                        ? java.util.Collections.singletonList(anchor.originalTitle)
+                                        : null;
+                        TvTmdbArtworkClient.ArtworkResult art =
+                                TvTmdbArtworkClient.resolveArtwork(
+                                        host, videoSnap, cleanT, cleanY, mdbIsTv, alts);
+                        if (art != null && art.tmdbId != null && art.tmdbId.trim().matches("\\d+")) {
+                            SeriesScrapeStore.OverrideRecord locked = new SeriesScrapeStore.OverrideRecord();
+                            locked.metadataSource = "tmdb";
+                            locked.subjectId = art.tmdbId.trim();
+                            locked.matchedTitle =
+                                    (effectiveOv != null && !effectiveOv.matchedTitle.isEmpty())
+                                            ? effectiveOv.matchedTitle
+                                            : mdbTitle;
+                            locked.year = cleanY;
+                            effectiveOv = locked;
+                        }
+                    }
                     TvMdbListClient.RatingsResult mdb =
-                            TvMdbListClient.fetchRatings(host, mdbTitle, mdbYear, mdbIsTv, ov, anchor);
+                            TvMdbListClient.fetchRatings(host, mdbTitle, mdbYear, mdbIsTv, effectiveOv, anchor);
                     if (mdb == null || !mdb.hasAnyScore()) return;
                     host.ui.post(
                             () -> {

@@ -154,52 +154,62 @@ final class TvSeriesScrapeDialog {
         searchBtn.setTextSize(13.5f);
         searchBtn.setTextColor(MainActivity.WHITE);
         searchBtn.setPadding(a.dp(18), a.dp(10), a.dp(18), a.dp(10));
-        DetailScreen.styleGlassButton(a, searchBtn, false, true);
-        searchBtn.setOnFocusChangeListener((v, hasFocus) -> DetailScreen.styleGlassButton(a, searchBtn, hasFocus, true));
+        DetailScreen.styleGlassButton(a, searchBtn, false, false);
+        searchBtn.setOnFocusChangeListener((v, hasFocus) -> DetailScreen.styleGlassButton(a, searchBtn, hasFocus, false));
         searchRow.addView(searchBtn, new LinearLayout.LayoutParams(-2, -2));
         root.addView(searchRow, new LinearLayout.LayoutParams(-1, -2));
 
-        // 2. Filter tabs: [全部] [剧集] [电影]
+        // 2. Filter tabs: [全部] [TMDB] [豆瓣] [Bangumi] [剧集] [电影] (monochrome frosted glass)
         LinearLayout filterRow = a.row();
         filterRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams filterRowLp = new LinearLayout.LayoutParams(-1, -2);
         filterRowLp.topMargin = a.dp(10);
         filterRowLp.bottomMargin = a.dp(8);
-        final String[] filterKeys = {"all", "tv", "movie"};
-        final String[] filterLabels = {"全部", "剧集", "电影"};
+        final String[] filterKeys = {"all", "tmdb", "douban", "bangumi", "tv", "movie"};
+        final String[] filterLabels = {"全部", "TMDB", "豆瓣", "Bangumi", "剧集", "电影"};
         final String[] activeFilter = {"all"};
-        final android.widget.Button[] filterBtns = new android.widget.Button[3];
+        final android.widget.Button[] filterBtns = new android.widget.Button[filterKeys.length];
         final List<MediaCandidate> allCandidates = new ArrayList<>();
         final LinearLayout listContainer = a.vertical();
-        final TextView statusTv = a.text("正在检索 TMDB / 豆瓣 / Bangumi…", 13f, 0xff9fb0c8);
+        final TextView statusTv = a.text("正在检索 TMDB / 豆瓣 / Bangumi…", 13f, 0xffc7cdd8);
         statusTv.setPadding(a.dp(4), a.dp(6), a.dp(4), a.dp(6));
         final AppDialog[] dlgRef = {null};
 
         final Runnable[] renderListRef = {null};
         final Runnable refreshFilterStyles = () -> {
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < filterKeys.length; i++) {
                 boolean selected = filterKeys[i].equals(activeFilter[0]);
                 boolean focused = filterBtns[i].hasFocus();
                 android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
                 bg.setCornerRadius(a.dp(18));
-                bg.setColor(selected ? 0xff0a84ff : (focused ? 0x38ffffff : 0x1effffff));
-                bg.setStroke(a.dp(focused ? 2 : 1), focused ? 0xffffffff : (selected ? 0xff60a5fa : 0x2cffffff));
+                if (focused) {
+                    bg.setColor(0xffffffff);
+                    bg.setStroke(a.dp(2), 0xffffffff);
+                    filterBtns[i].setTextColor(0xff090c14);
+                } else if (selected) {
+                    bg.setColor(0x42ffffff);
+                    bg.setStroke(a.dp(1), 0xb8ffffff);
+                    filterBtns[i].setTextColor(0xffffffff);
+                } else {
+                    bg.setColor(0x1affffff);
+                    bg.setStroke(a.dp(1), 0x2cffffff);
+                    filterBtns[i].setTextColor(0xffcbd2dd);
+                }
                 filterBtns[i].setBackground(bg);
-                filterBtns[i].setTextColor(selected || focused ? 0xffffffff : 0xffcfd8e6);
             }
         };
 
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < filterKeys.length; i++) {
             final int idx = i;
             android.widget.Button b = new android.widget.Button(a);
             b.setText(filterLabels[i]);
             b.setAllCaps(false);
-            b.setTextSize(13f);
+            b.setTextSize(12.5f);
             b.setMinHeight(0);
             b.setMinimumHeight(0);
             b.setMinWidth(0);
             b.setMinimumWidth(0);
-            b.setPadding(a.dp(16), a.dp(6), a.dp(16), a.dp(6));
+            b.setPadding(a.dp(13), a.dp(6), a.dp(13), a.dp(6));
             b.setOnClickListener(v -> {
                 activeFilter[0] = filterKeys[idx];
                 refreshFilterStyles.run();
@@ -207,30 +217,36 @@ final class TvSeriesScrapeDialog {
             });
             b.setOnFocusChangeListener((v, f) -> refreshFilterStyles.run());
             LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, -2);
-            if (i > 0) bLp.leftMargin = a.dp(8);
+            if (i > 0) bLp.leftMargin = a.dp(6);
             filterRow.addView(b, bLp);
             filterBtns[i] = b;
         }
         final android.widget.Button seasonChipBtn = new android.widget.Button(a);
         seasonChipBtn.setAllCaps(false);
-        seasonChipBtn.setTextSize(12.5f);
+        seasonChipBtn.setTextSize(12f);
         seasonChipBtn.setMinHeight(0);
         seasonChipBtn.setMinimumHeight(0);
         seasonChipBtn.setMinWidth(0);
         seasonChipBtn.setMinimumWidth(0);
-        seasonChipBtn.setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6));
+        seasonChipBtn.setPadding(a.dp(11), a.dp(6), a.dp(11), a.dp(6));
         final Runnable refreshSeasonChip = () -> {
             int sNum = activeSeasonFilter[0];
             if (sNum > 0) {
                 seasonChipBtn.setVisibility(android.view.View.VISIBLE);
-                seasonChipBtn.setText("已识季：第 " + sNum + " 季  ×");
+                seasonChipBtn.setText("第 " + sNum + " 季 ×");
                 boolean focused = seasonChipBtn.hasFocus();
                 android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
                 bg.setCornerRadius(a.dp(18));
-                bg.setColor(focused ? 0xff0a84ff : 0x330a84ff);
-                bg.setStroke(a.dp(focused ? 2 : 1), focused ? 0xffffffff : 0xaa60a5fa);
+                if (focused) {
+                    bg.setColor(0xffffffff);
+                    bg.setStroke(a.dp(2), 0xffffffff);
+                    seasonChipBtn.setTextColor(0xff090c14);
+                } else {
+                    bg.setColor(0x36ffffff);
+                    bg.setStroke(a.dp(1), 0x99ffffff);
+                    seasonChipBtn.setTextColor(0xffffffff);
+                }
                 seasonChipBtn.setBackground(bg);
-                seasonChipBtn.setTextColor(0xffffffff);
             } else {
                 seasonChipBtn.setVisibility(android.view.View.GONE);
             }
@@ -255,8 +271,18 @@ final class TvSeriesScrapeDialog {
         renderListRef[0] = () -> {
             listContainer.removeAllViews();
             List<MediaCandidate> filtered = new ArrayList<>();
+            int cntTmdb = 0, cntDouban = 0, cntBgm = 0;
             for (MediaCandidate c : allCandidates) {
+                if ("tmdb".equals(c.source)) cntTmdb++;
+                else if ("douban".equals(c.source)) cntDouban++;
+                else if ("bangumi".equals(c.source)) cntBgm++;
                 if ("all".equals(activeFilter[0])) {
+                    filtered.add(c);
+                } else if ("tmdb".equals(activeFilter[0]) && "tmdb".equals(c.source)) {
+                    filtered.add(c);
+                } else if ("douban".equals(activeFilter[0]) && "douban".equals(c.source)) {
+                    filtered.add(c);
+                } else if ("bangumi".equals(activeFilter[0]) && "bangumi".equals(c.source)) {
                     filtered.add(c);
                 } else if ("movie".equals(activeFilter[0]) && "movie".equals(c.kind)) {
                     filtered.add(c);
@@ -267,11 +293,11 @@ final class TvSeriesScrapeDialog {
             if (filtered.isEmpty()) {
                 statusTv.setText(allCandidates.isEmpty()
                         ? "未检索到匹配作品，请缩短或修改关键词后点击「搜索」"
-                        : "当前分类下无匹配项，请切换「全部」查看");
+                        : "当前分类下无匹配项（TMDB " + cntTmdb + " · 豆瓣 " + cntDouban + " · Bangumi " + cntBgm + "）");
                 statusTv.setVisibility(android.view.View.VISIBLE);
                 return;
             }
-            statusTv.setText("找到 " + filtered.size() + " 条候选结果 · 点击即应用海报、简介与评分");
+            statusTv.setText("共 " + filtered.size() + " 条（TMDB " + cntTmdb + " · 豆瓣 " + cntDouban + " · Bangumi " + cntBgm + "）· 点击即应用");
             statusTv.setVisibility(android.view.View.VISIBLE);
             for (int i = 0; i < filtered.size(); i++) {
                 final MediaCandidate cand = filtered.get(i);
@@ -284,13 +310,13 @@ final class TvSeriesScrapeDialog {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8));
                 android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
-                cardBg.setColor(isCurrent ? 0x2638bdf8 : 0x16ffffff);
+                cardBg.setColor(isCurrent ? 0x2cffffff : 0x14ffffff);
                 cardBg.setCornerRadius(a.dp(10));
-                cardBg.setStroke(a.dp(1), isCurrent ? 0x8038bdf8 : 0x26ffffff);
+                cardBg.setStroke(a.dp(1), isCurrent ? 0x88ffffff : 0x24ffffff);
                 row.setBackground(cardBg);
                 row.setOnFocusChangeListener((v, hasFocus) -> {
-                    cardBg.setColor(hasFocus ? 0x380a84ff : (isCurrent ? 0x260a84ff : 0x16ffffff));
-                    cardBg.setStroke(a.dp(hasFocus ? 2 : 1), hasFocus ? 0xff60a5fa : (isCurrent ? 0x8060a5fa : 0x26ffffff));
+                    cardBg.setColor(hasFocus ? 0x38ffffff : (isCurrent ? 0x2cffffff : 0x14ffffff));
+                    cardBg.setStroke(a.dp(hasFocus ? 2 : 1), hasFocus ? 0xffffffff : (isCurrent ? 0x88ffffff : 0x24ffffff));
                     v.setScaleX(hasFocus ? 1.012f : 1f);
                     v.setScaleY(hasFocus ? 1.012f : 1f);
                 });
@@ -1537,9 +1563,9 @@ final class TvSeriesScrapeDialog {
             row.setBackground(cardBg);
             row.setOnFocusChangeListener(
                     (v, hasFocus) -> {
-                        cardBg.setColor(hasFocus ? 0x33ff3b30 : 0x18ffffff);
+                        cardBg.setColor(hasFocus ? 0x38ffffff : 0x16ffffff);
                         cardBg.setStroke(
-                                a.dp(hasFocus ? 2 : 1), hasFocus ? 0xffff3b30 : 0x26ffffff);
+                                a.dp(hasFocus ? 2 : 1), hasFocus ? 0xffffffff : 0x26ffffff);
                         v.setScaleX(hasFocus ? 1.015f : 1f);
                         v.setScaleY(hasFocus ? 1.015f : 1f);
                     });
@@ -1727,6 +1753,39 @@ final class TvSeriesScrapeDialog {
                                         scoringQuery, baseTitle, targetSeason, targetYear, preferAnime, c2);
                         return Integer.compare(sb, sa);
                     });
+            // Interleave top results across sources (Douban / TMDB / Bangumi) so one source never hides the others
+            List<MediaCandidate> doubanList = new ArrayList<>();
+            List<MediaCandidate> tmdbList = new ArrayList<>();
+            List<MediaCandidate> bgmList = new ArrayList<>();
+            for (MediaCandidate c : merged) {
+                if ("douban".equals(c.source)) doubanList.add(c);
+                else if ("bangumi".equals(c.source)) bgmList.add(c);
+                else tmdbList.add(c);
+            }
+            List<List<MediaCandidate>> buckets = new ArrayList<>();
+            if (preferAnime) {
+                if (!bgmList.isEmpty()) buckets.add(bgmList);
+                if (!doubanList.isEmpty()) buckets.add(doubanList);
+                if (!tmdbList.isEmpty()) buckets.add(tmdbList);
+            } else {
+                if (!doubanList.isEmpty()) buckets.add(doubanList);
+                if (!tmdbList.isEmpty()) buckets.add(tmdbList);
+                if (!bgmList.isEmpty()) buckets.add(bgmList);
+            }
+            List<MediaCandidate> interleaved = new ArrayList<>(merged.size());
+            int[] idx = new int[buckets.size()];
+            boolean progressed = true;
+            while (progressed) {
+                progressed = false;
+                for (int b = 0; b < buckets.size(); b++) {
+                    List<MediaCandidate> bucket = buckets.get(b);
+                    if (idx[b] < bucket.size()) {
+                        interleaved.add(bucket.get(idx[b]++));
+                        progressed = true;
+                    }
+                }
+            }
+            return interleaved;
         }
         return merged;
     }
@@ -1865,13 +1924,14 @@ final class TvSeriesScrapeDialog {
         java.util.Set<String> seenIds = new java.util.HashSet<>();
         final String ua =
                 "Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+        final String bidCookie = "bid=KinoTV96ab7";
         // Channel 1: Douban Rexxar search API (returns rating + cover directly)
         try {
             String url =
                     "https://m.douban.com/rexxar/api/v2/search/weixin?q="
                             + URLEncoder.encode(query, StandardCharsets.UTF_8.name())
-                            + "&start=0&count=8";
-            String body = httpGet(url, "https://m.douban.com/search/", ua);
+                            + "&start=0&count=10";
+            String body = httpGetWithCookie(url, "https://m.douban.com/search/", ua, bidCookie);
             if (body != null && body.trim().startsWith("{")) {
                 JSONObject root = new JSONObject(body);
                 JSONObject subjects = root.optJSONObject("subjects");
@@ -1905,7 +1965,7 @@ final class TvSeriesScrapeDialog {
                 String url =
                         "https://movie.douban.com/j/subject_suggest?q="
                                 + URLEncoder.encode(query, StandardCharsets.UTF_8.name());
-                String body = httpGet(url, "https://movie.douban.com/", ua);
+                String body = httpGetWithCookie(url, "https://movie.douban.com/", ua, bidCookie);
                 if (body != null && body.trim().startsWith("[")) {
                     JSONArray arr = new JSONArray(body);
                     for (int i = 0; i < arr.length() && out.size() < 6; i++) {
@@ -1943,12 +2003,78 @@ final class TvSeriesScrapeDialog {
 
     private static List<MediaCandidate> searchBangumi(String query) {
         List<MediaCandidate> out = new ArrayList<>();
+        final String bgmUa = "Kino/1.0 (https://github.com/Poixtig/Kino)";
+        // Primary: Bangumi v0 POST search API with server-side type filter [2=anime, 6=real TV]
+        try {
+            JSONObject reqObj = new JSONObject();
+            reqObj.put("keyword", query);
+            JSONObject filterObj = new JSONObject();
+            JSONArray types = new JSONArray();
+            types.put(2);
+            types.put(6);
+            filterObj.put("type", types);
+            reqObj.put("filter", filterObj);
+            okhttp3.RequestBody rb =
+                    okhttp3.RequestBody.create(
+                            reqObj.toString(),
+                            okhttp3.MediaType.parse("application/json; charset=utf-8"));
+            Request req =
+                    new Request.Builder()
+                            .url("https://api.bgm.tv/v0/search/subjects?limit=8")
+                            .header("User-Agent", bgmUa)
+                            .header("Accept", "application/json")
+                            .post(rb)
+                            .build();
+            try (Response resp = HTTP.newCall(req).execute()) {
+                if (resp.isSuccessful() && resp.body() != null) {
+                    String body = resp.body().string();
+                    if (body != null && body.trim().startsWith("{")) {
+                        JSONObject root = new JSONObject(body);
+                        JSONArray data = root.optJSONArray("data");
+                        if (data != null) {
+                            for (int i = 0; i < data.length() && out.size() < 6; i++) {
+                                JSONObject item = data.optJSONObject(i);
+                                if (item == null) continue;
+                                int type = item.optInt("type", 0);
+                                if (type != 2 && type != 6) continue;
+                                String id = String.valueOf(item.optInt("id", 0));
+                                if ("0".equals(id)) continue;
+                                String nameCn = item.optString("name_cn", "").trim();
+                                String name = nameCn.isEmpty() ? item.optString("name", "").trim() : nameCn;
+                                if (name.isEmpty()) continue;
+                                String dateStr = item.optString("date", "").trim();
+                                String year = dateStr.length() >= 4 ? dateStr.substring(0, 4) : "";
+                                double score = item.optDouble("score", 0.0);
+                                JSONObject rating = item.optJSONObject("rating");
+                                if (score <= 0.1 && rating != null) score = rating.optDouble("score", 0.0);
+                                int eps = item.optInt("eps", item.optInt("total_episodes", 0));
+                                String poster = item.optString("image", "").trim();
+                                JSONObject images = item.optJSONObject("images");
+                                if (poster.isEmpty() && images != null) {
+                                    poster = images.optString("large", images.optString("common", "")).trim();
+                                }
+                                String summary = item.optString("summary", "").trim();
+                                String platform = item.optString("platform", "").trim();
+                                String kind =
+                                        (platform.contains("剧场") || "剧场版".equals(platform))
+                                                ? "movie"
+                                                : (type == 2 ? "anime" : "tv");
+                                out.add(new MediaCandidate("bangumi", id, kind, name, year, score, eps, poster, summary));
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (!out.isEmpty()) return out;
+        // Fallback: legacy GET search with larger max_results so books/music don't crowd out anime
         try {
             String url =
                     "https://api.bgm.tv/search/subject/"
                             + URLEncoder.encode(query, StandardCharsets.UTF_8.name())
-                            + "?responseGroup=large&max_results=6";
-            String body = httpGet(url, null, "Kino/0.0.1 (AndroidTV)");
+                            + "?responseGroup=large&max_results=16";
+            String body = httpGet(url, null, bgmUa);
             if (body == null || body.isEmpty()) return out;
             JSONObject root = new JSONObject(body);
             JSONArray list = root.optJSONArray("list");
@@ -1957,7 +2083,7 @@ final class TvSeriesScrapeDialog {
                 JSONObject item = list.optJSONObject(i);
                 if (item == null) continue;
                 int type = item.optInt("type", 0);
-                if (type != 2 && type != 6) continue; // 2=anime, 6=real TV/drama
+                if (type != 2 && type != 6) continue;
                 String id = String.valueOf(item.optInt("id", 0));
                 if ("0".equals(id)) continue;
                 String nameCn = item.optString("name_cn", "").trim();
@@ -1977,7 +2103,7 @@ final class TvSeriesScrapeDialog {
                 String summary = item.optString("summary", "").trim();
                 out.add(
                         new MediaCandidate(
-                                "bangumi", id, "tv", name, year, score, eps, poster, summary));
+                                "bangumi", id, type == 2 ? "anime" : "tv", name, year, score, eps, poster, summary));
             }
         } catch (Exception ignored) {
         }
@@ -2031,9 +2157,21 @@ final class TvSeriesScrapeDialog {
     }
 
     private static String httpGet(String url, String referer, String ua) throws IOException {
-        Request.Builder rb = new Request.Builder().url(url).header("User-Agent", ua);
+        return httpGetWithCookie(url, referer, ua, null);
+    }
+
+    private static String httpGetWithCookie(String url, String referer, String ua, String cookie)
+            throws IOException {
+        Request.Builder rb =
+                new Request.Builder()
+                        .url(url)
+                        .header("User-Agent", ua)
+                        .header("Accept", "application/json, text/plain, */*");
         if (referer != null && !referer.isEmpty()) {
             rb.header("Referer", referer);
+        }
+        if (cookie != null && !cookie.isEmpty()) {
+            rb.header("Cookie", cookie);
         }
         try (Response resp = HTTP.newCall(rb.build()).execute()) {
             if (!resp.isSuccessful() || resp.body() == null) return "";

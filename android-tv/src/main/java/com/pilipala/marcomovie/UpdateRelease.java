@@ -21,6 +21,15 @@ class UpdateRelease {
         // Legacy feeds contain TV metadata at the root. A phone MUST have its own
         // mobile artifact; absence is not permission to use the TV package.
         JSONObject artifact = !dedicated && mobile ? data.getJSONObject("mobile") : data;
+        if (!mobile) {
+            JSONObject abis = artifact.optJSONObject("abis");
+            if (abis != null) {
+                JSONObject abiArtifact = abis.optJSONObject(UpdatePolicy.preferredTvAbi());
+                if (abiArtifact != null && abiArtifact.has("url") && abiArtifact.has("sha256")) {
+                    artifact = abiArtifact;
+                }
+            }
+        }
         code =
                 artifact.has("versionCode")
                         ? artifact.getInt("versionCode")

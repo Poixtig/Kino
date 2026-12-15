@@ -286,6 +286,8 @@ final class NetdiskCookieSync {
                     "uc_cookie.txt",
                     "uc_cookie",
                     "uc_token.txt",
+                    "uc_openapi_token.txt",
+                    "uc_tv_token.txt",
                     "ucck.txt",
                     "ucpan.txt"
                 };
@@ -377,7 +379,7 @@ final class NetdiskCookieSync {
             case "quark":
                 return new String[] {"quark_cookie", "quarkCookie", "quark"};
             case "uc":
-                return new String[] {"uc_cookie", "ucCookie", "uc_token", "uc"};
+                return new String[] {"uc_cookie", "ucCookie", "uc_token", "uc_openapi_token", "ucOpenApiToken", "uc_tv_token", "uc"};
             case "ali":
                 return new String[] {"ali_token", "aliToken", "refresh_token", "token", "ali"};
             case "baidu":

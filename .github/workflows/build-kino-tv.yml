@@ -78,35 +78,47 @@ jobs:
               ver_info = json.load(f)["android-tv"]
           version_name = ver_info["versionName"]
           version_code = int(ver_info["versionCode"])
-          apks = sorted(glob.glob("dist/Kino-v*-armeabi-v7a-tv.apk"))
-          if not apks:
-              raise SystemExit("No APK found in dist/")
-          apk_path = apks[-1]
-          apk_name = os.path.basename(apk_path)
-          size = os.path.getsize(apk_path)
-          h = hashlib.sha256()
-          with open(apk_path, "rb") as f:
-              for chunk in iter(lambda: f.read(65536), b""):
-                  h.update(chunk)
-          sha256 = h.hexdigest()
+          def describe_apk(pattern):
+              apks = sorted(glob.glob(pattern))
+              if not apks:
+                  raise SystemExit(f"No APK matching {pattern} found in dist/")
+              apk_path = apks[-1]
+              apk_name = os.path.basename(apk_path)
+              size = os.path.getsize(apk_path)
+              h = hashlib.sha256()
+              with open(apk_path, "rb") as f:
+                  for chunk in iter(lambda: f.read(65536), b""):
+                      h.update(chunk)
+              gh_url = f"https://github.com/Poixtig/Kino/releases/download/v{version_name}/{apk_name}"
+              return {
+                  "size": size,
+                  "sha256": h.hexdigest(),
+                  "url": f"https://ghfast.top/{gh_url}",
+                  "githubUrl": gh_url,
+              }
+          arm32 = describe_apk("dist/Kino-v*-armeabi-v7a-tv.apk")
+          arm64 = describe_apk("dist/Kino-v*-arm64-v8a-tv.apk")
           notes = ""
           if os.path.exists("RELEASE_NOTES.md"):
               with open("RELEASE_NOTES.md", "r", encoding="utf-8") as f:
                   notes = f.read().strip()
           if len(notes) > 7500:
               notes = notes[:7480] + "\n..."
-          gh_url = f"https://github.com/Poixtig/Kino/releases/download/v{version_name}/{apk_name}"
           meta = {
               "schema": 1,
               "platform": "android-tv",
               "versionCode": version_code,
               "versionName": version_name,
               "minSdk": 23,
-              "size": size,
-              "sha256": sha256,
+              "size": arm32["size"],
+              "sha256": arm32["sha256"],
               "prerelease": False,
-              "url": f"https://ghfast.top/{gh_url}",
-              "githubUrl": gh_url,
+              "url": arm32["url"],
+              "githubUrl": arm32["githubUrl"],
+              "abis": {
+                  "armeabi-v7a": arm32,
+                  "arm64-v8a": arm64,
+              },
               "notes": notes,
           }
           with open("dist/android-tv.json", "w", encoding="utf-8") as f:
@@ -132,4 +144,6 @@ jobs:
           files: |
             dist/Kino-v*-armeabi-v7a-tv.apk
             dist/Kino-v*-armeabi-v7a-tv.apk.sha256
+            dist/Kino-v*-arm64-v8a-tv.apk
+            dist/Kino-v*-arm64-v8a-tv.apk.sha256
             dist/android-tv.json

@@ -150,6 +150,7 @@ final class TvRemoteConfigServer implements Closeable {
                 else if ("verify".equals(sub)) res = delegate.handleVerifyAction(req);
                 else if ("clean".equals(sub)) res = delegate.handleCleanAction(req);
                 else if ("settings".equals(sub)) res = delegate.handleSettingsSave(req);
+                else if ("tmdb/test".equals(sub)) res = delegate.handleTmdbTest(req);
                 else return "{\"ok\":false,\"error\":\"unknown_endpoint\"}";
                 if (res == null) res = new JSONObject().put("ok", true);
                 if (!res.has("ok")) res.put("ok", true);

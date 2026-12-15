@@ -460,6 +460,7 @@ final class CrashReportDialog {
                 d -> {
                     a.ui.removeCallbacks(expiry);
                     if (activeShareDialog == dlg) activeShareDialog = null;
+                    KinoCompanionServer.clearExportRoute("runtime");
                     CrashReportShareServer s = activeShareServer;
                     activeShareServer = null;
                     if (s != null) s.close();
@@ -578,6 +579,7 @@ final class CrashReportDialog {
                 d -> {
                     a.ui.removeCallbacks(expiry);
                     if (activeShareDialog == dlg) activeShareDialog = null;
+                    KinoCompanionServer.clearExportRoute("crash");
                     CrashReportShareServer s = activeShareServer;
                     activeShareServer = null;
                     if (s != null) s.close();

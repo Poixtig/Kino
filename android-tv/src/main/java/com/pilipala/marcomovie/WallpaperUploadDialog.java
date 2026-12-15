@@ -21,6 +21,7 @@ final class WallpaperUploadDialog {
     final Runnable onUploaded;
     WallpaperUploadServer server;
     AppDialog dialog;
+    String companionRouteToken;
     boolean finished;
     final Runnable expiry = this::expire;
 
@@ -82,7 +83,20 @@ final class WallpaperUploadDialog {
                                 if (failure.get() != null) throw failure.get();
                             });
 
+            if (!KinoCompanionServer.isRunning()) {
+                try {
+                    KinoCompanionServer.start(a);
+                } catch (Throwable ignored) {
+                }
+            }
             String urlStr = server.address(ip);
+            if (KinoCompanionServer.isRunning() && server.port() > 0) {
+                companionRouteToken =
+                        KinoCompanionServer.registerActiveRoute(
+                                "wallpaper", "上传首页壁纸", server.port());
+                String cUrl = KinoCompanionServer.currentRouteUrl("wallpaper");
+                if (cUrl != null && !cUrl.isEmpty()) urlStr = cUrl;
+            }
             LinearLayout panel = a.vertical();
             panel.setGravity(Gravity.CENTER_HORIZONTAL);
             panel.setPadding(a.dp(8), a.dp(4), a.dp(8), a.dp(4));
@@ -148,6 +162,10 @@ final class WallpaperUploadDialog {
 
     void close() {
         a.ui.removeCallbacks(expiry);
+        if (companionRouteToken != null && !companionRouteToken.isEmpty()) {
+            KinoCompanionServer.clearActiveRoute(companionRouteToken);
+            companionRouteToken = null;
+        }
         if (server != null) {
             server.close();
             server = null;

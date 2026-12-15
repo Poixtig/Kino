@@ -82,7 +82,7 @@ final class TvV17DetailScreen {
         int focusedTier2Idx = 0;
 
         int totalEpisodes = 0;
-        int pageSize = 50;
+        int pageSize = EpisodeSelection.SMALL_PAGE_SIZE;
         int activePage = 0;
         int columns = 5;
         boolean descending = false;
@@ -115,6 +115,7 @@ final class TvV17DetailScreen {
             activeLineIdx = lineCount > 0 ? Math.max(0, Math.min(activeLine, lineCount - 1)) : 0;
             focusedTier2Idx = activeLineIdx;
             totalEpisodes = Math.max(0, episodesOnLine);
+            pageSize = EpisodeSelection.pageSizeFor(totalEpisodes);
             columns = Math.max(1, cols);
             activePage = EpisodeSelection.boundPage(activePage, totalEpisodes);
             focusedEpisodeIndex = 0;
@@ -127,6 +128,7 @@ final class TvV17DetailScreen {
                 focusedTier2Idx = activeLineIdx;
             }
             totalEpisodes = Math.max(0, episodesOnLine);
+            pageSize = EpisodeSelection.pageSizeFor(totalEpisodes);
             activePage = EpisodeSelection.boundPage(page, totalEpisodes);
             columns = Math.max(1, cols);
             focusedEpisodeIndex = 0;
@@ -1682,8 +1684,9 @@ final class TvV17DetailScreen {
         final int inferredS = TvSeriesScraper.inferVideoSeasonNumber(video);
         final int targetSeason = inferredS > 0 ? inferredS : art.seasonNumber;
         final int safePage = EpisodeSelection.boundPage(activeInlinePage, totalEps);
-        final int pageStartEp = safePage * 50 + 1;
-        final int pageEndEp = Math.min(totalEps, pageStartEp + 49);
+        final int epPageSize = EpisodeSelection.pageSizeFor(totalEps);
+        final int pageStartEp = safePage * epPageSize + 1;
+        final int pageEndEp = Math.min(totalEps, pageStartEp + epPageSize - 1);
         final TvTmdbArtworkClient.MergedSeasonPlan mergedPlan =
                 targetSeason >= 2
                         ? TvTmdbArtworkClient.resolveMergedSeasonSplit(
@@ -2288,7 +2291,7 @@ final class TvV17DetailScreen {
         if (focusTag != null && focusTag.startsWith("episode:")) {
             for (int i = 0; i < totalEpisodes; i++) {
                 if (focusTag.equals("episode:" + safeLineName + ":" + orderedIndices.get(i))) {
-                    activeInlinePage = i / 50;
+                    activeInlinePage = i / EpisodeSelection.pageSizeFor(totalEpisodes);
                     break;
                 }
             }
@@ -2311,18 +2314,19 @@ final class TvV17DetailScreen {
                                 : ""));
         if (Cms.pendingLine(line)) renderPendingLinkActions();
 
-        int start = safePage * 50;
-        int end = Math.min(start + 50, totalEpisodes);
+        final int epPageSize = EpisodeSelection.pageSizeFor(totalEpisodes);
+        int start = safePage * epPageSize;
+        int end = Math.min(start + epPageSize, totalEpisodes);
         prefetchVisibleTmdbEpisodeTitles();
 
         // Single horizontal control strip: [分页跳转 ▾] [1-50] [51-100] ... [↑ 正序 / ↓ 倒序] [✨ 剧集刮削]
-        if (totalEpisodes > 50) {
-            final int pageCount = (totalEpisodes + 49) / 50;
+        if (totalEpisodes > epPageSize) {
+            final int pageCount = EpisodeSelection.pageCountFor(totalEpisodes);
             if (pageCount >= 4) {
                 final String[] pageDialogLabels = new String[pageCount];
                 for (int pIdx = 0; pIdx < pageCount; pIdx++) {
-                    int ps = pIdx * 50;
-                    int pe = Math.min((pIdx + 1) * 50, totalEpisodes);
+                    int ps = pIdx * epPageSize;
+                    int pe = Math.min((pIdx + 1) * epPageSize, totalEpisodes);
                     String lbl =
                             TvSeriesScraper.formatRangeLabel(scrapedLine, orderedIndices, ps, pe);
                     if (lbl.isEmpty()) lbl = (ps + 1) + "-" + pe;
@@ -2368,8 +2372,8 @@ final class TvV17DetailScreen {
             }
             for (int p = 0; p < pageCount; p++) {
                 final int targetPage = p;
-                int pStartIdx = p * 50;
-                int pEndIdx = Math.min((p + 1) * 50, totalEpisodes);
+                int pStartIdx = p * epPageSize;
+                int pEndIdx = Math.min((p + 1) * epPageSize, totalEpisodes);
                 String segLabel =
                         TvSeriesScraper.formatRangeLabel(
                                 scrapedLine, orderedIndices, pStartIdx, pEndIdx);

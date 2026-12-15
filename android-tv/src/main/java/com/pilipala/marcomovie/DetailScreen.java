@@ -318,7 +318,7 @@ final class DetailScreen {
                                                                         - 1
                                                                         - n
                                                                 : n)
-                                                        / 50;
+                                                        / EpisodeSelection.pageSizeFor(v.lines.get(i).episodes.size());
                                 break;
                             }
                     if (a.current != null && a.current.selection.selected)
@@ -981,10 +981,11 @@ final class DetailScreen {
         orderRow.addView(order);
         panel.addView(orderRow, new LinearLayout.LayoutParams(-1, -2));
 
-        int start = safePage * 50, end = Math.min(start + 50, totalEpisodes);
+        final int epPageSize = EpisodeSelection.pageSizeFor(totalEpisodes);
+        int start = safePage * epPageSize, end = Math.min(start + epPageSize, totalEpisodes);
 
         // Apple TV segmented range pills when there are > 50 episodes
-        if (totalEpisodes > 50) {
+        if (totalEpisodes > epPageSize) {
             android.widget.HorizontalScrollView rangeScroll =
                     new android.widget.HorizontalScrollView(a);
             rangeScroll.setHorizontalScrollBarEnabled(false);
@@ -996,11 +997,11 @@ final class DetailScreen {
             pages.setClipToPadding(false);
             pages.setPadding(0, a.dp(2), 0, a.dp(12));
 
-            int pageCount = (totalEpisodes + 49) / 50;
+            int pageCount = EpisodeSelection.pageCountFor(totalEpisodes);
             for (int p = 0; p < pageCount; p++) {
                 final int targetPage = p;
-                int pStartIdx = p * 50;
-                int pEndIdx = Math.min((p + 1) * 50, totalEpisodes);
+                int pStartIdx = p * epPageSize;
+                int pEndIdx = Math.min((p + 1) * epPageSize, totalEpisodes);
                 String segLabel =
                         TvSeriesScraper.formatRangeLabel(
                                 scrapedLine, orderedIndices, pStartIdx, pEndIdx);
@@ -1074,9 +1075,9 @@ final class DetailScreen {
                                 String[] labels = new String[pageCount];
                                 for (int n = 0; n < pageCount; n++) {
                                     labels[n] =
-                                            (n * 50 + 1)
+                                            (n * epPageSize + 1)
                                                     + " – "
-                                                    + Math.min((n + 1) * 50, totalEpisodes);
+                                                    + Math.min((n + 1) * epPageSize, totalEpisodes);
                                 }
                                 new AppDialog.Builder(a)
                                         .setTitle("跳到选集分组")
@@ -1094,7 +1095,7 @@ final class DetailScreen {
                                                                         + safeLineName
                                                                         + ":"
                                                                         + orderedIndices.get(
-                                                                                n * 50)))
+                                                                                n * epPageSize)))
                                         .setNegativeButton("取消", null)
                                         .show();
                             });

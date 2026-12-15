@@ -609,6 +609,7 @@ final class SourcePicker {
 
         SiteRow(
                 Cms.Site site,
+                String displayName,
                 String group,
                 boolean available,
                 boolean current,
@@ -616,7 +617,7 @@ final class SourcePicker {
                 boolean showGroupSuffix) {
             this.site = site;
             this.key = site.key == null ? "" : site.key;
-            this.name = SourceDisplayName.format(a, site.name);
+            this.name = displayName == null ? "" : displayName;
             this.group = group;
             this.available = available;
             this.current = current;
@@ -686,6 +687,7 @@ final class SourcePicker {
             int sup = 0;
             boolean hasLong = false;
             java.util.Set<String> preferredSet = parsePreferredSet(this.preferredRaw);
+            boolean cleanNames = SourceDisplayName.isEnabled(a);
             if (cfg != null) {
                 for (Cms.Site s : cfg.sites) {
                     if (s == null) continue;
@@ -694,8 +696,11 @@ final class SourcePicker {
                     if (avail) sup++;
                     boolean cur = this.selectedKey.equals(s.key);
                     boolean pref = preferredSet.contains(s.key);
-                    if (s.name != null && s.name.length() > 16) hasLong = true;
-                    SiteRow row = new SiteRow(s, g, avail, cur, pref, showGroupSuffix);
+                    String displayName = cleanNames
+                            ? SourceDisplayName.clean(s.name)
+                            : (s.name == null ? "" : s.name.trim());
+                    if (displayName.length() > 16) hasLong = true;
+                    SiteRow row = new SiteRow(s, displayName, g, avail, cur, pref, showGroupSuffix);
                     all.add(row);
                     java.util.List<SiteRow> list = byGrp.get(g);
                     if (list == null) {

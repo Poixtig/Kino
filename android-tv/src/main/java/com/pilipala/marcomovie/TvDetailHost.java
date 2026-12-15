@@ -572,7 +572,7 @@ final class TvDetailHost {
                     if (foundIdx >= 0) {
                         page =
                                 (descending ? candidate.episodes.size() - 1 - foundIdx : foundIdx)
-                                        / 50;
+                                        / EpisodeSelection.pageSizeFor(candidate.episodes.size());
                     }
                 }
                 break;

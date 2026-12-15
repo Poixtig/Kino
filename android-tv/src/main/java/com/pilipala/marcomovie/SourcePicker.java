@@ -616,7 +616,7 @@ final class SourcePicker {
                 boolean showGroupSuffix) {
             this.site = site;
             this.key = site.key == null ? "" : site.key;
-            this.name = site.name == null ? "" : site.name;
+            this.name = SourceDisplayName.format(a, site.name);
             this.group = group;
             this.available = available;
             this.current = current;
@@ -1355,6 +1355,64 @@ final class SourcePicker {
     }
 
     /** O(1) uniform span lookup so scrolling to item #185+ never walks 0..N on the UI thread. */
+    /**
+     * Locks D-Pad DOWN/UP focus inside the RecyclerView while more rows exist below/above,
+     * preventing rapid long-press bursts from outrunning async ViewHolder layout and
+     * escaping focus back to the top tab bar.
+     */
+    private static final class TvFocusLockGridLayoutManager extends GridLayoutManager {
+        private RecyclerView hostRv;
+
+        TvFocusLockGridLayoutManager(android.content.Context ctx, int spanCount) {
+            super(ctx, spanCount);
+        }
+
+        void attachRecyclerView(RecyclerView rv) {
+            this.hostRv = rv;
+        }
+
+        @Override
+        public View onInterceptFocusSearch(View focused, int direction) {
+            if (focused != null && (direction == View.FOCUS_DOWN || direction == View.FOCUS_UP)) {
+                View itemView = findContainingItemView(focused);
+                if (itemView != null) {
+                    int pos = getPosition(itemView);
+                    int span = Math.max(1, getSpanCount());
+                    int count = getItemCount();
+                    if (direction == View.FOCUS_DOWN && pos >= 0 && pos + span < count) {
+                        int target = Math.min(count - 1, pos + span);
+                        View next = findViewByPosition(target);
+                        if (next != null && next.isFocusable()) return next;
+                        scrollToPosition(target);
+                        if (hostRv != null) {
+                            final int t = target;
+                            hostRv.post(() -> {
+                                View v = findViewByPosition(t);
+                                if (v != null && v.isFocusable()) v.requestFocus();
+                            });
+                        }
+                        return focused;
+                    }
+                    if (direction == View.FOCUS_UP && pos >= span) {
+                        int target = Math.max(0, pos - span);
+                        View prev = findViewByPosition(target);
+                        if (prev != null && prev.isFocusable()) return prev;
+                        scrollToPosition(target);
+                        if (hostRv != null) {
+                            final int t = target;
+                            hostRv.post(() -> {
+                                View v = findViewByPosition(t);
+                                if (v != null && v.isFocusable()) v.requestFocus();
+                            });
+                        }
+                        return focused;
+                    }
+                }
+            }
+            return super.onInterceptFocusSearch(focused, direction);
+        }
+    }
+
     private static final class UniformSpanSizeLookup extends GridLayoutManager.SpanSizeLookup {
         @Override
         public int getSpanSize(int position) {
@@ -1918,10 +1976,13 @@ final class SourcePicker {
             sitesRv.getRecycledViewPool().setMaxRecycledViews(0, 24);
             sitesRv.addItemDecoration(new GapItemDecoration(cardGap));
             sitesRv.setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(4));
-            this.sitesLm = new GridLayoutManager(a, columns);
+            TvFocusLockGridLayoutManager lockSitesLm = new TvFocusLockGridLayoutManager(a, columns);
+            lockSitesLm.attachRecyclerView(sitesRv);
+            this.sitesLm = lockSitesLm;
             sitesLm.setSpanSizeLookup(new UniformSpanSizeLookup());
-            sitesLm.setInitialPrefetchItemCount(8);
+            sitesLm.setInitialPrefetchItemCount(12);
             sitesRv.setLayoutManager(sitesLm);
+            sitesRv.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
 
             // Lazily populate subsPane contents only when the user actually switches to
             // TAB_SUBSCRIPTIONS so first TAB_LINES open avoids inflating a second RecyclerView.
@@ -2649,9 +2710,13 @@ final class SourcePicker {
             subsRv.setHasFixedSize(true);
             subsRv.setItemViewCacheSize(4);
             subsRv.setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(4));
-            this.subsLm = new GridLayoutManager(a, columns);
+            TvFocusLockGridLayoutManager lockSubsLm = new TvFocusLockGridLayoutManager(a, columns);
+            lockSubsLm.attachRecyclerView(subsRv);
+            this.subsLm = lockSubsLm;
             subsLm.setSpanSizeLookup(new UniformSpanSizeLookup());
+            subsLm.setInitialPrefetchItemCount(8);
             subsRv.setLayoutManager(subsLm);
+            subsRv.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             subsPane.addView(subsRv, new LinearLayout.LayoutParams(-1, 0, 1f));
 
             this.subsAdapter =
@@ -3238,7 +3303,7 @@ final class SourcePicker {
         final Cms.Site site = row.site;
         if (!row.available) {
             new AppDialog.Builder(a)
-                    .setTitle(site.name)
+                    .setTitle(SourceDisplayName.format(a, site.name))
                     .setMessage(SourceController.siteSupportSummary(a, a.config, site))
                     .setNeutralButton("知道了", null)
                     .setPositiveButton(
@@ -3255,7 +3320,7 @@ final class SourcePicker {
                                 dialog.dismiss();
                                 new AppDialog.Builder(a)
                                         .wrapChoices()
-                                        .setTitle("删除「" + site.name + "」？")
+                                        .setTitle("删除「" + SourceDisplayName.format(a, site.name) + "」？")
                                         .setNegativeButton("取消", (c, w3) -> show(a, activeGroup))
                                         .setPositiveButton(
                                                 "删除",
@@ -3293,7 +3358,7 @@ final class SourcePicker {
             SourceSiteManager.saveSelectedSiteOnly(a, site.key);
             if (a.activePickerOrigin == origin) a.activePickerOrigin = null;
             dialog.dismiss();
-            a.toast("已切换默认片源：" + site.name);
+            a.toast("已切换默认片源：" + SourceDisplayName.format(a, site.name));
             return;
         }
         SourceSiteManager.SITE_PERSIST_SEQ.incrementAndGet();

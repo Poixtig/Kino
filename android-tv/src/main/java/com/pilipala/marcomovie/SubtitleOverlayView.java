@@ -285,26 +285,55 @@ final class SubtitleOverlayView extends FrameLayout {
     private static boolean isBottomClusterCue(Cue cue) {
         if (cue.line == Cue.DIMEN_UNSET) return true;
         if (cue.lineType == Cue.LINE_TYPE_NUMBER) {
-            return cue.line < 0f;
+            return cue.line < 0f || cue.line > 2f;
         }
         if (cue.lineType == Cue.LINE_TYPE_FRACTION) {
-            return cue.line >= 0.55f;
+            return cue.line >= 0.45f;
         }
         return true;
     }
 
-    private static String joinUniqueSlots(List<TextCueSlot> slots) {
+    private static boolean containsCjk(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x3040 && c <= 0x30FF)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static CharSequence joinUniqueSlots(List<TextCueSlot> slots) {
         LinkedHashSet<String> seenLines = new LinkedHashSet<>();
-        StringBuilder sb = new StringBuilder();
+        List<String> ordered = new ArrayList<>();
+        boolean hasCjkLine = false;
+        boolean hasNonCjkLine = false;
         for (TextCueSlot slot : slots) {
             for (String part : slot.text.split("\n")) {
                 String trimmed = part.trim();
                 if (trimmed.isEmpty() || !seenLines.add(trimmed)) continue;
-                if (sb.length() > 0) sb.append('\n');
-                sb.append(trimmed);
+                ordered.add(trimmed);
+                if (containsCjk(trimmed)) hasCjkLine = true;
+                else hasNonCjkLine = true;
             }
         }
-        return sb.toString();
+        if (ordered.isEmpty()) return "";
+        boolean bilingual = hasCjkLine && hasNonCjkLine;
+        android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder();
+        for (int i = 0; i < ordered.size(); i++) {
+            String line = ordered.get(i);
+            if (i > 0) ssb.append('\n');
+            int start = ssb.length();
+            ssb.append(line);
+            if (bilingual && !containsCjk(line)) {
+                ssb.setSpan(
+                        new android.text.style.RelativeSizeSpan(0.78f),
+                        start,
+                        ssb.length(),
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return ssb;
     }
 
     /**
@@ -354,12 +383,13 @@ final class SubtitleOverlayView extends FrameLayout {
                             return Integer.compare(a.order, b.order);
                         }
                     });
-            String joined = joinUniqueSlots(topSlots);
-            if (!joined.isEmpty()) {
+            CharSequence joined = joinUniqueSlots(topSlots);
+            if (joined.length() > 0) {
                 out.add(
                         new Cue.Builder()
                                 .setText(joined)
                                 .setTextAlignment(Layout.Alignment.ALIGN_CENTER)
+                                .setSize(0.92f)
                                 .setLine(0.05f, Cue.LINE_TYPE_FRACTION)
                                 .setLineAnchor(Cue.ANCHOR_TYPE_START)
                                 .build());
@@ -398,12 +428,13 @@ final class SubtitleOverlayView extends FrameLayout {
                         break;
                     }
                 }
-                String joined = joinUniqueSlots(group);
-                if (!joined.isEmpty()) {
+                CharSequence joined = joinUniqueSlots(group);
+                if (joined.length() > 0) {
                     Cue.Builder cb =
                             new Cue.Builder()
                                     .setText(joined)
-                                    .setTextAlignment(Layout.Alignment.ALIGN_CENTER);
+                                    .setTextAlignment(Layout.Alignment.ALIGN_CENTER)
+                                    .setSize(0.92f);
                     if (anchor.hasFracLine) {
                         cb.setLine(anchor.sortLine, Cue.LINE_TYPE_FRACTION)
                                 .setLineAnchor(Cue.ANCHOR_TYPE_MIDDLE);
@@ -428,15 +459,15 @@ final class SubtitleOverlayView extends FrameLayout {
                             return Integer.compare(a.order, b.order);
                         }
                     });
-            String joined = joinUniqueSlots(bottomSlots);
-            if (!joined.isEmpty()) {
+            CharSequence joined = joinUniqueSlots(bottomSlots);
+            if (joined.length() > 0) {
                 // Leave line = DIMEN_UNSET so Media3 SubtitlePainter renders all bilingual lines in
-                // one StaticLayout with zero overlap AND honors user bottomPaddingFraction
-                // uniformly.
+                // one StaticLayout with zero overlap, wide 92% bounds, and honors bottomPaddingFraction.
                 out.add(
                         new Cue.Builder()
                                 .setText(joined)
                                 .setTextAlignment(Layout.Alignment.ALIGN_CENTER)
+                                .setSize(0.92f)
                                 .build());
             }
         }

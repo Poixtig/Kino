@@ -71,7 +71,18 @@ final class PlayerChrome {
     private boolean persistentLogoEnabled;
     final boolean automaticEpisode;
     boolean quietStartup;
+    static final String[] LOGO_MODES = {"关闭", "自适应（非铺满常显）", "始终常显"};
+    static final String[] LOGO_MODE_SHORT = {"关闭", "自适应", "常显"};
     static final String[] LOGO_POSITIONS = {"左上角", "左下角", "右下角"};
+
+    static int resolvePersistentLogoMode(android.content.SharedPreferences prefs) {
+        if (prefs == null) return 0;
+        if (prefs.contains(Prefs.TV_PLAYBACK_TITLE_LOGO_MODE)) {
+            int m = prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_MODE, 0);
+            return m >= 0 && m <= 2 ? m : 0;
+        }
+        return prefs.getBoolean(Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, false) ? 2 : 0;
+    }
     static final String[] LOGO_SIZES = {"小", "中", "大"};
     final Button fsBtn;
     final StateGlyph state;
@@ -2451,10 +2462,32 @@ final class PlayerChrome {
         return Gravity.LEFT | Gravity.TOP;
     }
 
+    private int persistentLogoMode;
+    private boolean videoFillsScreen = true;
+
+    private boolean isEffectivePersistentLogo() {
+        if (persistentLogoMode == 2) return true;
+        if (persistentLogoMode == 1) return !videoFillsScreen;
+        return false;
+    }
+
+    void updateVideoScreenCoverage(boolean fillsScreen) {
+        if (this.videoFillsScreen == fillsScreen) return;
+        boolean prevActive = isEffectivePersistentLogo();
+        this.videoFillsScreen = fillsScreen;
+        boolean nextActive = isEffectivePersistentLogo();
+        persistentLogoEnabled = nextActive;
+        if (prevActive != nextActive && !a.controlsVisible) {
+            cornerEligible = false;
+            syncPersistentLogoVisibility();
+        }
+    }
+
     void applyPersistentLogoSettings() {
         if (persistentTitleLogo == null) return;
         boolean wasEnabled = persistentLogoEnabled;
-        persistentLogoEnabled = a.prefs.getBoolean(Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, false);
+        persistentLogoMode = resolvePersistentLogoMode(a.prefs);
+        persistentLogoEnabled = isEffectivePersistentLogo();
         int position = logoOption(a.prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_POSITION, 0), 0);
         int size = logoOption(a.prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_SIZE, 1), 1);
         persistentTitleLogo.setMaxLogoBoundsDp(96 + 48 * size, 32 + 16 * size);
@@ -2474,7 +2507,7 @@ final class PlayerChrome {
     private final Runnable fadeCorner = () -> fadeCornerTitle();
 
     private void fadeCornerTitle() {
-        if (!cornerEligible || persistentLogoEnabled) return;
+        if (!cornerEligible || isEffectivePersistentLogo()) return;
         if (a.reduced) persistentTitleLogo.setVisibility(View.GONE);
         else persistentTitleLogo.animate().alpha(0f).setDuration(250).start();
     }
@@ -2482,8 +2515,10 @@ final class PlayerChrome {
     private void syncPersistentLogoVisibility() {
         if (persistentTitleLogo == null) return;
         if (a.controlsVisible && a.playerChrome == this) manualHudShown = true;
+        boolean effectivePersist = isEffectivePersistentLogo();
+        persistentLogoEnabled = effectivePersist;
         boolean eligible = !a.controlsVisible && a.prepared && !quietStartup && !a.miniMode
-                && (!automaticEpisode || manualHudShown || persistentLogoEnabled)
+                && (!automaticEpisode || manualHudShown || effectivePersist)
                 && (android.os.Build.VERSION.SDK_INT < 24 || !a.isInPictureInPictureMode());
         if (eligible == cornerEligible && (eligible || persistentTitleLogo.getVisibility() == View.GONE)) return;
         cornerEligible = eligible;
@@ -2493,7 +2528,7 @@ final class PlayerChrome {
         if (!eligible) return;
         persistentTitleLogo.setAlpha(a.reduced ? 1f : 0f);
         if (!a.reduced) persistentTitleLogo.animate().alpha(1f).setDuration(250).start();
-        if (!persistentLogoEnabled) persistentTitleLogo.postDelayed(fadeCorner, 3500);
+        if (!effectivePersist) persistentTitleLogo.postDelayed(fadeCorner, 3500);
     }
 
     void syncClockViews() {

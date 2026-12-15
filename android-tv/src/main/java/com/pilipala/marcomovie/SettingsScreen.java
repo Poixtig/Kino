@@ -1047,7 +1047,18 @@ final class SettingsScreen {
         toggle("内核预热", "启动后后台预加载解码与原盘代理，加快首帧起播", Prefs.PLAYER_PREWARM, true, null);
         toggle("进详情页自动播放", "进入详情页加载剧集后自动开始续播或第 1 集", Prefs.AUTO_PLAY_DETAIL, false, null);
         toggle("自动播放下一集", Prefs.AUTO_NEXT, true, null);
-        toggle("常显片名艺术字", "点播时在画面角落显示本片已有的艺术字", Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, false, null);
+        ints(
+                "常显片名艺术字",
+                Prefs.TV_PLAYBACK_TITLE_LOGO_MODE,
+                PlayerChrome.LOGO_MODES,
+                new int[] {0, 1, 2},
+                PlayerChrome.resolvePersistentLogoMode(a.prefs));
+        toggle(
+                "纯净片源名称",
+                "显示层自动屏蔽片源名中的花哨图标，仅保留源名称与规格/类型（不改原订阅数据）",
+                Prefs.CLEAN_SOURCE_NAMES,
+                true,
+                SourcePicker::invalidatePickerCache);
         ints(
                 "艺术字位置",
                 Prefs.TV_PLAYBACK_TITLE_LOGO_POSITION,

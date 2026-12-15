@@ -101,6 +101,7 @@ object KinoCompanionServer {
         val route: String,
         val title: String,
         val targetPort: Int,
+        val directSubUrl: String = "",
     )
 
     @Volatile
@@ -143,9 +144,25 @@ object KinoCompanionServer {
         val gh = githubUrl.orEmpty().trim()
         val html = buildExportHtml(pageHeading, subtitle, bodyText, dlHref, gh)
         exportPayloads[cleanSlot] = ExportPayload(html, bodyText, downloadFilename)
+        activeRoute = ActiveRoute(
+            token = UUID.randomUUID().toString(),
+            route = "export-$cleanSlot",
+            title = pageHeading.trim().ifEmpty { "导出日志" },
+            targetPort = 0,
+            directSubUrl = "/export/$cleanSlot",
+        )
         val exportUrl = "http://$ip:$activePort/export/$cleanSlot"
         AppLog.i("KinoCompanion", "Registered export page -> $exportUrl")
         return exportUrl
+    }
+
+    @JvmStatic
+    fun clearExportRoute(slot: String?) {
+        val cleanSlot = slot?.trim()?.lowercase(Locale.ROOT)?.replace(Regex("[^a-z0-9_-]"), "").orEmpty()
+        val cur = activeRoute
+        if (cur != null && (cleanSlot.isEmpty() || cur.route == "export-$cleanSlot")) {
+            activeRoute = null
+        }
     }
 
     private fun buildExportHtml(
@@ -254,8 +271,6 @@ object KinoCompanionServer {
         val cur = activePrompt
         if (cur != null && cur.token == token) {
             activePrompt = null
-        activeRoute = null
-        routePortMap.clear()
         }
     }
 
@@ -398,8 +413,15 @@ object KinoCompanionServer {
 
     @JvmStatic
     fun showQrDialog(a: MainActivity) {
+        showQrDialog(a, null)
+    }
+
+    @JvmStatic
+    fun showQrDialog(a: MainActivity, initialTab: String?) {
         start(a)
-        val url = currentUrl()
+        val baseUrl = currentUrl()
+        val cleanTab = initialTab?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val url = if (baseUrl.isNotEmpty() && cleanTab.isNotEmpty()) "${baseUrl}?tab=$cleanTab" else baseUrl
         val dialog = Dialog(a)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val root = LinearLayout(a).apply {
@@ -731,12 +753,12 @@ object KinoCompanionServer {
             obj.put("activePrompt", pObj)
         }
         val route = activeRoute
-        if (route != null && route.targetPort > 0) {
+        if (route != null && (route.targetPort > 0 || route.directSubUrl.isNotEmpty())) {
             val rObj = JSONObject()
             rObj.put("token", route.token)
             rObj.put("route", route.route)
             rObj.put("title", route.title)
-            rObj.put("subUrl", "/sub/${route.route}/")
+            rObj.put("subUrl", route.directSubUrl.ifEmpty { "/sub/${route.route}/" })
             obj.put("activeRoute", rObj)
         }
         return obj
@@ -1104,123 +1126,654 @@ object KinoCompanionServer {
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Kino TV 手机伴侣</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#09090b">
+<title>Kino TV 全局伴侣</title>
 <style>
+:root{
+  --bg:#09090b;--surface:#121216;--surface2:#18181d;--surface3:#222229;
+  --line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.15);
+  --text:#f5f5f7;--muted:#8e8e93;--muted2:#636366;
+  --accent:#0a84ff;--accent-soft:rgba(10,132,255,.16);
+  --ok:#30d158;--warn:#ff9f0a;--danger:#ff453a;
+  --r-lg:20px;--r-md:14px;--r-sm:10px;
+}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:#0d1117;color:#f0f4fa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:16px;max-width:520px;margin:0 auto}
-.hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
-.brand{font-size:20px;font-weight:700;letter-spacing:.4px}
-.badge{font-size:12px;padding:4px 10px;border-radius:999px;background:#1c2536;color:#6ee7b7;border:1px solid #2b3a55}
-.state{background:#141a24;border:1px solid #232d40;border-radius:14px;padding:12px 14px;font-size:13px;color:#a8b6cc;margin-bottom:14px;line-height:1.5}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px}
-.tab{padding:10px 4px;border-radius:10px;border:1px solid #232d40;background:#141a24;color:#9eb0ca;font-size:13px;font-weight:600;cursor:pointer;text-align:center}
-.tab.active{background:#f0f4fa;color:#0d1117;border-color:#f0f4fa}
-.panel{display:none;background:#141a24;border:1px solid #232d40;border-radius:16px;padding:16px}
-.panel.active{display:block}
-label{display:block;font-size:13px;color:#9eb0ca;margin-bottom:6px;margin-top:10px}
-label:first-child{margin-top:0}
-input,textarea{width:100%;background:#0d1117;color:#f0f4fa;border:1px solid #2c384e;border-radius:10px;padding:11px 12px;font-size:15px;outline:none}
-input:focus,textarea:focus{border-color:#6ee7b7}
-button.primary{width:100%;margin-top:10px;padding:12px;border-radius:10px;border:0;background:#6ee7b7;color:#0a1512;font-size:15px;font-weight:700;cursor:pointer}
-.dpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px;max-width:260px;margin-left:auto;margin-right:auto}
-.kbtn{padding:14px 0;border-radius:12px;border:1px solid #2c384e;background:#1a2232;color:#f0f4fa;font-size:15px;font-weight:600;cursor:pointer}
-.kbtn:active{background:#6ee7b7;color:#0a1512}
-.row2{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
-.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1f2937;color:#f9fafb;padding:10px 18px;border-radius:999px;font-size:13px;border:1px solid #374151;opacity:0;transition:opacity .2s;pointer-events:none}
-.toast.show{opacity:1}
-pre{background:#0b0e14;border:1px solid #232d40;border-radius:10px;padding:10px;font-size:12px;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#cbd5e1}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body{padding-bottom:calc(84px + env(safe-area-inset-bottom));min-height:100vh}
+.wrap{max-width:560px;margin:0 auto;padding:0 16px}
+.topbar{position:sticky;top:0;z-index:30;background:rgba(9,9,11,.82);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border-bottom:1px solid var(--line);padding:12px 16px 10px}
+.topbar-in{max-width:560px;margin:0 auto}
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.brand-row{display:flex;align-items:center;gap:10px}
+.logo-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(145deg,#ffffff,#a1a1aa);color:#09090b;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;letter-spacing:-.5px;box-shadow:0 4px 14px rgba(255,255,255,.12)}
+.brand{font-size:17px;font-weight:700;letter-spacing:-.2px}
+.pill-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:5px 11px;border-radius:999px;background:var(--surface2);border:1px solid var(--line);color:var(--text)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.dot.on{background:var(--ok);box-shadow:0 0 8px rgba(48,209,88,.65)}
+.dot.off{background:var(--danger)}
+.tv-strip{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:10px;padding:7px 11px}
+.tv-strip-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sync-banner{display:none;margin-top:8px;align-items:center;justify-content:space-between;gap:8px;background:var(--accent-soft);border:1px solid rgba(10,132,255,.4);border-radius:12px;padding:8px 12px;font-size:12.5px;color:#dbeafe}
+.sync-banner button{border:0;background:var(--accent);color:#fff;font-size:12px;font-weight:600;padding:5px 11px;border-radius:999px;cursor:pointer}
+main.wrap{padding-top:14px}
+.page{display:none;animation:fadeIn .18s ease}
+.page.active{display:block}
+@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px;margin-bottom:14px}
+.card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.card-title{font-size:15px;font-weight:700;letter-spacing:-.1px}
+.card-sub{font-size:12px;color:var(--muted);margin-top:2px}
+.sec-label{font-size:12px;font-weight:600;color:var(--muted);margin:12px 0 6px;display:block}
+.sec-label:first-child{margin-top:0}
+input,textarea,select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:12px;padding:11px 13px;font-size:14.5px;font-family:inherit;outline:none;transition:border-color .15s,box-shadow .15s}
+input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(10,132,255,.18)}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{min-width:0}
+.btn{border:0;border-radius:12px;padding:11px 14px;font-size:14px;font-weight:600;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:transform .1s,opacity .15s,background .15s}
+.btn:active{transform:scale(.97)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn-pri{background:var(--text);color:#09090b}
+.btn-acc{background:var(--accent);color:#fff}
+.btn-sec{background:var(--surface2);color:var(--text);border:1px solid var(--line2)}
+.btn-danger{background:rgba(255,69,58,.14);color:#ff6961;border:1px solid rgba(255,69,58,.3)}
+.btn-sm{padding:7px 11px;font-size:12.5px;border-radius:9px}
+.btn-full{width:100%;margin-top:10px}
+.dpad-shell{margin:10px auto 14px;width:236px;height:236px;border-radius:50%;background:radial-gradient(circle at 50% 35%,#1d1d24,#111115);border:1px solid var(--line2);position:relative;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 14px 36px rgba(0,0,0,.5)}
+.dpad-btn{position:absolute;border:0;background:transparent;color:var(--text);font-size:18px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:50%;transition:background .12s,transform .08s}
+.dpad-btn:active{background:rgba(255,255,255,.14);transform:scale(.92)}
+.d-up{top:10px;left:50%;transform:translateX(-50%);width:74px;height:62px}
+.d-dn{bottom:10px;left:50%;transform:translateX(-50%);width:74px;height:62px}
+.d-lt{left:10px;top:50%;transform:translateY(-50%);width:62px;height:74px}
+.d-rt{right:10px;top:50%;transform:translateY(-50%);width:62px;height:74px}
+.d-ok{top:50%;left:50%;transform:translate(-50%,-50%);width:86px;height:86px;background:linear-gradient(145deg,#2a2a33,#1b1b22);border:1px solid rgba(255,255,255,.16);font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.d-ok:active{background:var(--text);color:#09090b;transform:translate(-50%,-50%) scale(.94)}
+.quick-keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.qk{padding:11px 6px;border-radius:12px;border:1px solid var(--line);background:var(--surface2);color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer;text-align:center}
+.qk:active{background:var(--surface3)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface2);color:var(--muted);font-size:12.5px;font-weight:600;cursor:pointer}
+.chip.active{background:var(--text);color:#09090b;border-color:var(--text)}
+.list{display:flex;flex-direction:column;gap:8px}
+.item{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.item-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.item-name{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item-meta{font-size:11.5px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item-acts{display:flex;flex-wrap:wrap;gap:6px}
+.tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(255,255,255,.07);color:var(--muted)}
+.tag.ok{background:rgba(48,209,88,.14);color:#6ee7b7}
+.tag.acc{background:var(--accent-soft);color:#93c5fd}
+.tag.bad{background:rgba(255,69,58,.14);color:#fca5a5}
+.switch{position:relative;width:44px;height:26px;flex:0 0 auto;cursor:pointer}
+.switch input{opacity:0;width:0;height:0;position:absolute}
+.slider{position:absolute;inset:0;border-radius:999px;background:#3a3a42;transition:.2s}
+.slider:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.switch input:checked+.slider{background:var(--accent)}
+.switch input:checked+.slider:before{transform:translateX(18px)}
+.dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:18px 14px;border-radius:14px;border:1.5px dashed rgba(255,255,255,.22);background:rgba(255,255,255,.025);cursor:pointer;text-align:center}
+.dropzone:active{background:rgba(255,255,255,.06)}
+.prog{height:6px;border-radius:999px;background:var(--surface3);overflow:hidden;margin-top:8px}
+.prog-bar{height:100%;width:0;background:var(--accent);transition:width .25s}
+pre.logbox{background:#070709;border:1px solid var(--line);border-radius:12px;padding:11px;font-size:11.5px;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#cbd5e1;margin:8px 0 0}
+.bnav{position:fixed;left:0;right:0;bottom:0;z-index:35;background:rgba(12,12,16,.88);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border-top:1px solid var(--line);padding:6px 8px calc(8px + env(safe-area-inset-bottom))}
+.bnav-in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.ntab{border:0;background:transparent;color:var(--muted);padding:6px 2px;border-radius:12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;transition:color .15s,background .15s}
+.ntab svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ntab.active{color:var(--text);background:rgba(255,255,255,.08)}
+#routeOverlay{display:none;position:fixed;inset:0;z-index:50;background:var(--bg);flex-direction:column}
+.ro-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;background:rgba(18,18,22,.94);backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
+.ro-title{font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#routeFrame{flex:1;width:100%;border:0;background:var(--bg)}
+#promptSheet{display:none;position:fixed;left:0;right:0;bottom:0;z-index:90;padding:14px 16px calc(18px + env(safe-area-inset-bottom));background:rgba(20,20,26,.96);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);border-top:1px solid rgba(10,132,255,.45);box-shadow:0 -18px 48px rgba(0,0,0,.65)}
+.ps-in{max-width:560px;margin:0 auto}
+.ps-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.ps-ttl{font-size:13.5px;font-weight:700;color:#93c5fd}
+.toast{position:fixed;top:68px;left:50%;transform:translateX(-50%) translateY(-8px);z-index:100;background:rgba(28,28,34,.96);color:var(--text);padding:9px 16px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid var(--line2);opacity:0;transition:opacity .18s,transform .18s;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.empty{text-align:center;color:var(--muted);font-size:13px;padding:24px 12px}
 </style>
 </head>
 <body>
-<div class="hdr"><div class="brand">Kino TV 伴侣</div><div class="badge" id="ver">连接中…</div></div>
-<div class="state" id="tvState">正在同步电视状态…（可收藏本页书签，以后免重扫）</div>
-<div id="promptCard" style="display:none;background:#10221c;border:1px solid #2e6b54;border-radius:16px;padding:14px;margin-bottom:14px">
-  <div style="font-size:13px;font-weight:700;color:#6ee7b7;margin-bottom:6px" id="promptTitle">⌨️ 电视正在等待输入</div>
-  <input id="promptInput" placeholder="在此输入或粘贴内容…" onkeydown="if(event.key==='Enter')sendPrompt(false)">
-  <div style="display:grid;grid-template-columns:3fr 1fr;gap:8px;margin-top:8px">
-    <button class="primary" style="margin-top:0" onclick="sendPrompt(false)">发送到当前电视框</button>
-    <button class="kbtn" style="padding:10px 0" onclick="sendPrompt(true)">清空</button>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="hdr">
+      <div class="brand-row">
+        <div class="logo-mark">K</div>
+        <div class="brand">Kino 全局伴侣</div>
+      </div>
+      <div class="pill-status"><span class="dot" id="connDot"></span><span id="ver">连接中…</span></div>
+    </div>
+    <div class="tv-strip">
+      <div class="tv-strip-txt" id="tvState">正在同步电视状态…（收藏书签免重扫）</div>
+      <span class="tag" id="siteCountBadge">--</span>
+    </div>
+    <div class="sync-banner" id="syncBanner">
+      <span id="syncBannerTxt">电视端已打开同步操作页</span>
+      <button type="button" onclick="reopenActiveRoute()">立即前往</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="page active" id="pg-remote">
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">电视全局搜索</div><div class="card-sub">输入片名、演员或关键词直接推送到电视</div></div>
+      </div>
+      <div class="row">
+        <input id="q" placeholder="搜索电影、剧集、动漫…" onkeydown="if(event.key==='Enter')sendSearch()">
+        <button class="btn btn-pri" style="flex:0 0 auto;padding:11px 18px" onclick="sendSearch()">搜索</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">触控遥控器</div><div class="card-sub">局域网低延迟直控电视焦点与播放</div></div>
+      </div>
+      <div class="dpad-shell">
+        <button class="dpad-btn d-up" onclick="sendKey('up')">▲</button>
+        <button class="dpad-btn d-lt" onclick="sendKey('left')">◀</button>
+        <button class="dpad-btn d-ok" onclick="sendKey('ok')">确认</button>
+        <button class="dpad-btn d-rt" onclick="sendKey('right')">▶</button>
+        <button class="dpad-btn d-dn" onclick="sendKey('down')">▼</button>
+      </div>
+      <div class="quick-keys">
+        <button class="qk" onclick="sendKey('back')">返回</button>
+        <button class="qk" onclick="sendKey('play_pause')">播放/暂停</button>
+        <button class="qk" onclick="sendKey('menu')">菜单</button>
+        <button class="qk" onclick="sendKey('home')">主页</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">焦点输入框同步填字</div><div class="card-sub">向电视当前聚焦的任意输入框直接上屏</div></div>
+      </div>
+      <textarea id="txt" rows="3" placeholder="粘贴网盘 Cookie、代理地址、EPG 或任意文字…"></textarea>
+      <button class="btn btn-sec btn-full" onclick="sendText()">同步上屏</button>
+    </div>
+  </section>
+
+  <section class="page" id="pg-sources">
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">快速导入影视 / 直播源</div><div class="card-sub">支持 JSON、多仓链接、M3U / TXT 订阅</div></div>
+      </div>
+      <label class="sec-label">影视配置源地址</label>
+      <div class="row">
+        <input id="vodUrl" placeholder="https://...">
+        <button class="btn btn-acc" style="flex:0 0 auto" onclick="sendConfig()">导入</button>
+      </div>
+      <label class="sec-label">电视直播源地址</label>
+      <div class="row">
+        <input id="liveUrl" placeholder="https://...">
+        <button class="btn btn-sec" style="flex:0 0 auto" onclick="sendLive()">导入</button>
+      </div>
+      <label class="sec-label">手机本地文件直传（.zip / .py / .json / .js / .txt / .m3u / .m3u8）</label>
+      <label class="dropzone" for="srcFiles">
+        <strong style="font-size:13.5px" id="filePickLabel">点击选择手机本地源文件（可多选，单文件 ≤ 28 MB）</strong>
+        <span style="font-size:11.5px;color:var(--muted)">导入时自动保留原有订阅与删除记录</span>
+      </label>
+      <input type="file" id="srcFiles" multiple accept=".zip,.py,.json,.js,.mjs,.txt,.m3u,.m3u8" style="display:none" onchange="onFilesPicked()">
+      <button class="btn btn-pri btn-full" id="uploadFilesBtn" onclick="sendFiles()">上传并导入所选文件</button>
+      <pre class="logbox" id="uploadFilesRes" style="display:none"></pre>
+    </div>
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">已导入订阅与多仓</div><div class="card-sub" id="subsSummary">加载中…</div></div>
+        <button class="btn btn-sec btn-sm" onclick="subAction('refreshAll',{})">全部刷新</button>
+      </div>
+      <div class="list" id="subsList"><div class="empty">正在读取订阅源…</div></div>
+    </div>
+  </section>
+
+  <section class="page" id="pg-sites">
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">线路管理</div><div class="card-sub" id="sitesSummary">加载中…</div></div>
+        <button class="btn btn-sec btn-sm" onclick="openAdmin('sites','拖拽排序与高级编辑')">拖拽排序</button>
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <input id="siteSearch" placeholder="按线路名筛选…" oninput="renderSites()">
+      </div>
+      <div class="chips" id="groupChips"></div>
+      <div class="list" id="sitesList"><div class="empty">正在读取线路…</div></div>
+    </div>
+    <div class="card" id="removedCard" style="display:none">
+      <div class="card-hd">
+        <div><div class="card-title">回收站（已删除线路）</div><div class="card-sub" id="removedSummary">已永久屏蔽，导入新源不会自动复活</div></div>
+        <button class="btn btn-sec btn-sm" onclick="restoreSite(null)">全部恢复</button>
+      </div>
+      <div class="list" id="removedList"></div>
+    </div>
+  </section>
+
+  <section class="page" id="pg-tools">
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">一键核验与清理</div><div class="card-sub" id="verifyStatusTxt">检测全量线路可用性与响应速度</div></div>
+      </div>
+      <div class="row">
+        <button class="btn btn-acc" style="flex:1" id="verifyStartBtn" onclick="startVerify()">开始全量核验</button>
+        <button class="btn btn-sec" id="verifyCancelBtn" style="display:none" onclick="cancelVerify()">停止</button>
+      </div>
+      <div class="prog" id="verifyProgWrap" style="display:none"><div class="prog-bar" id="verifyProgBar"></div></div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap">
+        <button class="btn btn-danger btn-sm" onclick="cleanAction('failedSites')">清理失效线路</button>
+        <button class="btn btn-sec btn-sm" onclick="cleanAction('caches')">清理图片与播放缓存</button>
+        <button class="btn btn-sec btn-sm" onclick="cleanAction('searchHistory')">清空搜索记录</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">快捷控制台</div><div class="card-sub">免重扫直达导航编排与高级设置</div></div>
+      </div>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn btn-sec" style="flex:1 1 46%" onclick="openAdmin('nav','导航栏自定义')">导航栏自定义</button>
+        <button class="btn btn-sec" style="flex:1 1 46%" onclick="openAdmin('subs','多仓高级管理')">多仓高级管理</button>
+        <button class="btn btn-sec" style="flex:1 1 46%" onclick="openAdmin('health','核验与缓存策略')">缓存策略</button>
+        <button class="btn btn-sec" style="flex:1 1 46%" onclick="openAdmin('settings','全部电视设置')">全部电视设置</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">脱敏运行与崩溃日志</div><div class="card-sub">不含片源地址与账号凭证</div></div>
+        <div class="row">
+          <button class="btn btn-sec btn-sm" onclick="loadCrash()">刷新</button>
+          <button class="btn btn-pri btn-sm" onclick="copyCrash()">复制</button>
+        </div>
+      </div>
+      <pre class="logbox" id="crashBox">点击「刷新」获取最新脱敏日志…</pre>
+    </div>
+  </section>
+
+  <section class="page" id="pg-settings">
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">电视端全部设置</div><div class="card-sub">播放解码、字幕弹幕、TMDB 刮削、网络代理与隐私锁</div></div>
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn btn-acc" style="flex:1" onclick="openAdmin('settings','全部电视设置')">打开完整设置面板</button>
+      </div>
+      <div class="row">
+        <button class="btn btn-sec" style="flex:1" onclick="testTmdb()">测试 TMDB 连通性</button>
+        <button class="btn btn-sec" style="flex:1" onclick="loadAdminState(true)">刷新电视状态</button>
+      </div>
+      <div id="tmdbRes" style="font-size:12.5px;color:var(--muted);margin-top:8px;min-height:18px"></div>
+    </div>
+    <div class="card">
+      <div class="card-hd">
+        <div><div class="card-title">当前电视概览</div><div class="card-sub">实时同步自电视端</div></div>
+      </div>
+      <div class="list" id="overviewList"><div class="empty">正在读取配置概览…</div></div>
+    </div>
+  </section>
+</main>
+
+<nav class="bnav">
+  <div class="bnav-in">
+    <button class="ntab active" data-tab="remote" onclick="swTab('remote')">
+      <svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="4"/><circle cx="12" cy="9" r="2.2"/><path d="M9 16h6"/></svg>
+      <span>遥控</span>
+    </button>
+    <button class="ntab" data-tab="sources" onclick="swTab('sources')">
+      <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="18" cy="17" r="2"/></svg>
+      <span>片源</span>
+    </button>
+    <button class="ntab" data-tab="sites" onclick="swTab('sites')">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="7" rx="2"/><rect x="13" y="4" width="8" height="7" rx="2"/><rect x="3" y="13" width="8" height="7" rx="2"/><rect x="13" y="13" width="8" height="7" rx="2"/></svg>
+      <span>线路</span>
+    </button>
+    <button class="ntab" data-tab="tools" onclick="swTab('tools')">
+      <svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/></svg>
+      <span>工具</span>
+    </button>
+    <button class="ntab" data-tab="settings" onclick="swTab('settings')">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>
+      <span>设置</span>
+    </button>
+  </div>
+</nav>
+
+<div id="routeOverlay">
+  <div class="ro-bar">
+    <div class="ro-title" id="routeTitle">已同步电视操作页</div>
+    <button class="btn btn-sec btn-sm" onclick="exitRoute()">返回伴侣</button>
+  </div>
+  <iframe id="routeFrame"></iframe>
+</div>
+
+<div id="promptSheet">
+  <div class="ps-in">
+    <div class="ps-hd">
+      <div class="ps-ttl" id="promptTitle">同步输入：电视等待输入</div>
+      <button class="btn btn-sec btn-sm" onclick="sendPrompt(true)">清空</button>
+    </div>
+    <div class="row">
+      <input id="promptInput" placeholder="在此输入或粘贴内容…" onkeydown="if(event.key==='Enter')sendPrompt(false)">
+      <button class="btn btn-acc" style="flex:0 0 auto;padding:11px 18px" onclick="sendPrompt(false)">发送</button>
+    </div>
   </div>
 </div>
-<div class="tabs">
-  <button class="tab active" onclick="sw(0)">搜索遥控</button>
-  <button class="tab" onclick="sw(1)">影视/直播</button>
-  <button class="tab" onclick="sw(2)">焦点输入</button>
-  <button class="tab" onclick="sw(3)">状态日志</button>
-</div>
-<div class="panel active" id="p0">
-  <label>推送影片名到电视全局搜索</label>
-  <input id="q" placeholder="输入片名、演员或关键词" onkeydown="if(event.key==='Enter')sendSearch()">
-  <button class="primary" onclick="sendSearch()">立即在电视搜索</button>
-  <div class="dpad">
-    <div></div><button class="kbtn" onclick="sendKey('up')">▲</button><div></div>
-    <button class="kbtn" onclick="sendKey('left')">◀</button><button class="kbtn" onclick="sendKey('ok')">确认</button><button class="kbtn" onclick="sendKey('right')">▶</button>
-    <div></div><button class="kbtn" onclick="sendKey('down')">▼</button><div></div>
-  </div>
-  <div class="row2">
-    <button class="kbtn" onclick="sendKey('back')">返回</button>
-    <button class="kbtn" onclick="sendKey('play_pause')">播放/暂停</button>
-    <button class="kbtn" onclick="sendKey('menu')">菜单</button>
-  </div>
-</div>
-<div class="panel" id="p1">
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">
-    <button class="primary" style="margin-top:0" onclick="openAdmin('sites','源管理与拖拽排序')">源管理与排序</button>
-    <button class="primary" style="margin-top:0;background:#1e293b;color:#f8fafc;border:1px solid #334155" onclick="openAdmin('health','一键核验与清理')">一键核验与清理</button>
-    <button class="primary" style="margin-top:0;background:#1e293b;color:#f8fafc;border:1px solid #334155" onclick="openAdmin('subs','多仓与订阅管理')">多仓与订阅管理</button>
-    <button class="primary" style="margin-top:0;background:#1e293b;color:#f8fafc;border:1px solid #334155" onclick="openAdmin('settings','全部电视设置')">全部电视设置</button>
-  </div>
-  <label>快速推送影视配置源地址（JSON / 多仓链接）</label>
-  <input id="vodUrl" placeholder="https://...">
-  <button class="primary" onclick="sendConfig()">推送并加载影视源</button>
-  <label style="margin-top:16px">直播订阅源地址（JSON / M3U / TXT）</label>
-  <input id="liveUrl" placeholder="https://...">
-  <button class="primary" onclick="sendLive()">推送并导入直播源</button>
-  <div style="margin-top:18px;padding-top:14px;border-top:1px solid #242936">
-    <label>直接上传手机本地源文件（支持 .zip / .py / .json / .js / .mjs / .txt / .m3u / .m3u8，可多选，单文件最大 28 MB）</label>
-    <input type="file" id="srcFiles" multiple accept=".zip,.py,.json,.js,.mjs,.txt,.m3u,.m3u8" style="padding:10px;border:1px dashed #3e4556;background:#141821">
-    <button class="primary" id="uploadFilesBtn" onclick="sendFiles()">上传并导入所选文件</button>
-    <pre id="uploadFilesRes" style="display:none;white-space:pre-wrap;font-size:12px;color:#d1d5db;background:#11151f;border:1px solid #262d3d;border-radius:10px;padding:10px;margin-top:8px;max-height:160px;overflow:auto"></pre>
-  </div>
-</div>
-<div class="panel" id="p2">
-  <label>向电视当前聚焦的输入框同步填字</label>
-  <textarea id="txt" rows="4" placeholder="粘贴网盘 Cookie、代理地址、EPG 或任意文字…"></textarea>
-  <button class="primary" onclick="sendText()">同步上屏</button>
-</div>
-<div class="panel" id="p3">
-  <button class="primary" style="margin-top:0;margin-bottom:10px" onclick="loadCrash()">刷新脱敏崩溃日志</button>
-  <pre id="crashBox">点击上方按钮获取最新日志…</pre>
-</div>
-<div id="routeOverlay" style="display:none;position:fixed;inset:0;z-index:50;background:#090b10;flex-direction:column">
-  <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#121722;border-bottom:1px solid #243044">
-    <div id="routeTitle" style="font-size:14px;font-weight:700;color:#f3f4f6">已同步电视操作页</div>
-    <button onclick="exitRoute()" style="padding:6px 12px;border-radius:999px;border:1px solid #2e3b52;background:#1b2333;color:#e2e8f0;font-size:12px;font-weight:600;cursor:pointer">返回遥控主页</button>
-  </div>
-  <iframe id="routeFrame" style="flex:1;width:100%;border:0;background:#090b10"></iframe>
-</div>
+
 <div class="toast" id="toast"></div>
 <script>
-function sw(i){document.querySelectorAll('.tab').forEach((t,idx)=>t.classList.toggle('active',idx===i));document.querySelectorAll('.panel').forEach((p,idx)=>p.classList.toggle('active',idx===i));if(i===3)loadCrash();}
-function msg(s){const el=document.getElementById('toast');el.textContent=s;el.classList.add('show');clearTimeout(window._t);window._t=setTimeout(()=>el.classList.remove('show'),2400);}
-async function post(u,d){try{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});const j=await r.json();msg(j.ok?(j.message||'已发送到电视'):(j.error||'操作失败'));}catch(e){msg('连接电视失败，请确认同一 Wi-Fi');}}
+let manualAdminOpen=false;
+let activeTab='remote';
+let adminData=null;
+let selectedGroup='全部';
+let lastPromptToken='';
+let lastRouteToken='';
+let lastRouteObj=null;
+let dismissedRouteToken='';
+let verifyTimer=null;
+
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function msg(s){const el=document.getElementById('toast');el.textContent=s;el.classList.add('show');clearTimeout(window._t);window._t=setTimeout(()=>el.classList.remove('show'),2300);}
+
+function swTab(tab){
+  activeTab=tab;
+  document.querySelectorAll('.ntab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='pg-'+tab));
+  if(tab==='sources'||tab==='sites'||tab==='settings')loadAdminState(false);
+  if(tab==='tools'){loadCrash();pollVerify();}
+}
+
+async function post(u,d){
+  try{
+    const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d||{})});
+    const j=await r.json();
+    msg(j.ok?(j.message||'已同步到电视'):(j.error||'操作失败'));
+    return j;
+  }catch(e){msg('连接电视失败，请确认同一 Wi-Fi');return {ok:false};}
+}
+
+async function adminApi(path,body){
+  const opt=body===undefined?{method:'GET'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+  const r=await fetch('/admin/api/'+path,opt);
+  return await r.json();
+}
+
 function sendSearch(){const v=document.getElementById('q').value.trim();if(!v)return msg('请输入关键词');post('/api/search',{query:v});}
 function sendText(){const v=document.getElementById('txt').value.trim();if(!v)return msg('请输入内容');post('/api/text',{text:v});}
 function sendKey(k){post('/api/key',{key:k});}
-function sendConfig(){const v=document.getElementById('vodUrl').value.trim();if(!v)return msg('请输入影视源地址');post('/api/config',{url:v});}
+async function sendConfig(){const v=document.getElementById('vodUrl').value.trim();if(!v)return msg('请输入影视源地址');const j=await post('/api/config',{url:v});if(j.ok)setTimeout(()=>loadAdminState(true),900);}
 function sendLive(){const v=document.getElementById('liveUrl').value.trim();if(!v)return msg('请输入直播源地址');post('/api/live',{url:v});}
-function sendFiles(){const inp=document.getElementById('srcFiles');const out=document.getElementById('uploadFilesRes');const btn=document.getElementById('uploadFilesBtn');const files=inp.files||[];const parts=[],errors=[];let totalBytes=0;const maxSingle=28*1024*1024;const maxBatch=32*1024*1024;for(let i=0;i<files.length;i++){const f=files[i];if(!f.size||f.size>maxSingle){errors.push(f.name+'：文件为空或超过 28 MB');continue;}if(totalBytes+f.size>maxBatch){errors.push(f.name+'：单次总大小超过 32 MB，请分批上传');continue;}totalBytes+=f.size;parts.push(f.size+' '+encodeURIComponent(f.name)+'\n',f);}if(!parts.length){const tip=errors.join('\n')||'请先选择要导入的本地文件';out.style.display='block';out.textContent=tip;return msg(errors.length?'所选文件不符合限制':'请先选择文件');}btn.disabled=true;out.style.display='block';out.textContent='正在上传并导入到电视…';const xhr=new XMLHttpRequest();xhr.open('POST','/api/upload-files');xhr.setRequestHeader('Content-Type','application/octet-stream');xhr.upload.onprogress=function(e){if(e.lengthComputable&&e.total>0){const pct=Math.min(99,Math.round(e.loaded*100/e.total));out.textContent='正在上传 '+pct+'%…';}};xhr.onloadend=function(){btn.disabled=false;const txt=(xhr.responseText||'传输中断，请检查局域网连接后重试');out.textContent=[txt].concat(errors).join('\n');if(xhr.status===200){inp.value='';msg('本地源文件已导入电视');}else{msg('部分或全部文件导入失败');}};xhr.send(new Blob(parts));}
-async function loadCrash(){try{const r=await fetch('/api/crash');const j=await r.json();document.getElementById('crashBox').textContent=j.report||'无记录';}catch(e){document.getElementById('crashBox').textContent='拉取失败';}}
-let lastPromptToken='';
-let lastRouteToken='';
-let dismissedRouteToken='';
-let manualAdminOpen=false;
-function exitRoute(){manualAdminOpen=false;dismissedRouteToken=lastRouteToken;document.getElementById('routeOverlay').style.display='none';document.getElementById('routeFrame').src='about:blank';}
-function openAdmin(tab,title){manualAdminOpen=true;document.getElementById('routeTitle').textContent=title||'Kino 源管理控制台';document.getElementById('routeOverlay').style.display='flex';document.getElementById('routeFrame').src='/admin?tab='+encodeURIComponent(tab||'sites');}
-function sendPrompt(clr){const el=document.getElementById('promptInput');const v=clr?'':el.value.trim();if(!clr&&!v)return msg('请输入内容');post('/api/text',{text:v,clear:clr});if(clr)el.value='';}
-async function poll(){try{const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;document.getElementById('ver').textContent='v'+s.version+' · 在线';let h='当前页面：'+s.screen;if(s.playingTitle)h+=' ｜ 正在播放：'+s.playingTitle;if(s.focusedInput)h+=' ｜ 电视输入框已就绪';document.getElementById('tvState').textContent=h;const pc=document.getElementById('promptCard');const pi=document.getElementById('promptInput');if(s.activePrompt){pc.style.display='block';document.getElementById('promptTitle').textContent='同步输入：'+s.activePrompt.title;pi.placeholder=s.activePrompt.hint||'在此输入或粘贴内容…';if(s.activePrompt.token!==lastPromptToken){lastPromptToken=s.activePrompt.token;if(s.activePrompt.value&&document.activeElement!==pi)pi.value=s.activePrompt.value;}}else{pc.style.display='none';lastPromptToken='';}const ro=document.getElementById('routeOverlay');const rf=document.getElementById('routeFrame');if(s.activeRoute&&s.activeRoute.subUrl){if(!manualAdminOpen&&s.activeRoute.token!==lastRouteToken){lastRouteToken=s.activeRoute.token;dismissedRouteToken='';document.getElementById('routeTitle').textContent='同步：'+s.activeRoute.title;ro.style.display='flex';const tabP=new URLSearchParams(location.search).get('tab');rf.src=s.activeRoute.subUrl+(tabP?((s.activeRoute.subUrl.indexOf('?')>=0?'&':'?')+'tab='+encodeURIComponent(tabP)):'');}}else{if(lastRouteToken){lastRouteToken='';dismissedRouteToken='';if(!manualAdminOpen){ro.style.display='none';rf.src='about:blank';}}}const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;}catch(e){document.getElementById('ver').textContent='已断开';}}
-poll();setInterval(poll,1200);
+function onFilesPicked(){const f=document.getElementById('srcFiles').files||[];document.getElementById('filePickLabel').textContent=f.length?('已选择 '+f.length+' 个文件，点击下方按钮导入'):'点击选择手机本地源文件（可多选，单文件 ≤ 28 MB）';}
+
+function sendFiles(){
+  const inp=document.getElementById('srcFiles'),out=document.getElementById('uploadFilesRes'),btn=document.getElementById('uploadFilesBtn');
+  const files=inp.files||[];const parts=[],errors=[];let totalBytes=0;
+  const maxSingle=28*1024*1024,maxBatch=32*1024*1024;
+  for(let i=0;i<files.length;i++){
+    const f=files[i];
+    if(!f.size||f.size>maxSingle){errors.push(f.name+'：文件为空或超过 28 MB');continue;}
+    if(totalBytes+f.size>maxBatch){errors.push(f.name+'：单次总大小超过 32 MB，请分批上传');continue;}
+    totalBytes+=f.size;parts.push(f.size+' '+encodeURIComponent(f.name)+'\n',f);
+  }
+  if(!parts.length){const tip=errors.join('\n')||'请先选择要导入的本地文件';out.style.display='block';out.textContent=tip;return msg(errors.length?'文件超出限制':'请先选择文件');}
+  btn.disabled=true;out.style.display='block';out.textContent='正在上传并导入到电视…';
+  const xhr=new XMLHttpRequest();xhr.open('POST','/api/upload-files');xhr.setRequestHeader('Content-Type','application/octet-stream');
+  xhr.upload.onprogress=function(e){if(e.lengthComputable&&e.total>0)out.textContent='正在上传 '+Math.min(99,Math.round(e.loaded*100/e.total))+'%…';};
+  xhr.onloadend=function(){
+    btn.disabled=false;
+    out.textContent=[xhr.responseText||'传输中断，请检查网络'].concat(errors).join('\n');
+    if(xhr.status===200){inp.value='';onFilesPicked();msg('本地源文件已导入电视');setTimeout(()=>loadAdminState(true),900);}
+    else msg('部分或全部文件导入失败');
+  };
+  xhr.send(new Blob(parts));
+}
+
+async function loadAdminState(showToast){
+  try{
+    const j=await adminApi('state');
+    if(!j||!j.ok){if(j&&j.error==='private_mode_locked')msg('电视端已开启隐私模式');return;}
+    adminData=j.data||j;
+    renderSubs();
+    renderSites();
+    renderOverview();
+    if(showToast)msg('已刷新电视数据');
+  }catch(e){}
+}
+
+function renderSubs(){
+  const listEl=document.getElementById('subsList');
+  if(!adminData)return;
+  const subs=Array.isArray(adminData.subs)?adminData.subs:((adminData.subs&&adminData.subs.items)||[]);
+  document.getElementById('subsSummary').textContent='共 '+subs.length+' 个订阅源';
+  if(!subs.length){listEl.innerHTML='<div class="empty">暂无订阅源，可在上方粘贴网址或上传本地文件</div>';return;}
+  listEl.innerHTML=subs.map(s=>{
+    const id=esc(s.id||'');const en=!!s.enabled;
+    const kind=s.http?'在线':'本地';
+    const cnt=(s.loadedSiteCount!=null?s.loadedSiteCount:s.totalSiteCount)!=null?((s.loadedSiteCount!=null?s.loadedSiteCount:s.totalSiteCount)+' 条线路'):'';
+    return '<div class="item"><div class="item-top"><div style="min-width:0"><div class="item-name">'+esc(s.name||s.url||'未命名订阅')+'</div><div class="item-meta">'+kind+(cnt?' · '+cnt:'')+(s.currentDepot?' · 子仓：'+esc(s.currentDepot):'')+'</div></div>'
+      +'<label class="switch"><input type="checkbox" '+(en?'checked':'')+' onchange="subAction(\'toggle\',{id:\''+id+'\',enabled:this.checked})"><span class="slider"></span></label></div>'
+      +'<div class="item-acts">'
+      +'<button class="btn btn-sec btn-sm" onclick="subAction(\'refresh\',{id:\''+id+'\'})">刷新</button>'
+      +'<button class="btn btn-sec btn-sm" onclick="renameSub(\''+id+'\',\''+esc(s.name||'')+'\')">重命名</button>'
+      +'<button class="btn btn-danger btn-sm" onclick="delSub(\''+id+'\',\''+esc(s.name||'')+'\')">删除</button>'
+      +'</div></div>';
+  }).join('');
+}
+
+async function subAction(action,payload){
+  const j=await adminApi('subs',Object.assign({action:action},payload||{}));
+  msg(j.ok?(j.message||'已更新订阅'):(j.error||'操作失败'));
+  loadAdminState(false);
+}
+function renameSub(id,oldName){const n=prompt('输入新的订阅名称',oldName||'');if(n&&n.trim())subAction('rename',{id:id,name:n.trim()});}
+function delSub(id,name){if(confirm('确定删除订阅「'+(name||id)+'」吗？'))subAction('delete',{id:id});}
+
+function renderSites(){
+  if(!adminData)return;
+  const sObj=adminData.sites||{};
+  const sites=Array.isArray(sObj)?sObj:(sObj.items||[]);
+  const removed=sObj.removed||adminData.removedSites||[];
+  const activeKey=adminData.currentSiteKey||sObj.activeKey||'';
+  document.getElementById('siteCountBadge').textContent=sites.length+' 线路';
+  document.getElementById('sitesSummary').textContent='共 '+sites.length+' 条可用线路'+(removed.length?(' · 回收站 '+removed.length+' 条'):'');
+
+  const groups=['全部'];
+  sites.forEach(x=>{const g=x.group||'默认';if(groups.indexOf(g)<0)groups.push(g);});
+  if(groups.indexOf(selectedGroup)<0)selectedGroup='全部';
+  document.getElementById('groupChips').innerHTML=groups.map(g=>'<button class="chip '+(g===selectedGroup?'active':'')+'" onclick="pickGroup(\''+esc(g)+'\')">'+esc(g)+'</button>').join('');
+
+  const q=(document.getElementById('siteSearch').value||'').trim().toLowerCase();
+  const filtered=sites.filter(x=>{
+    if(selectedGroup!=='全部'&&(x.group||'默认')!==selectedGroup)return false;
+    if(q&&String(x.name||'').toLowerCase().indexOf(q)<0)return false;
+    return true;
+  });
+  const listEl=document.getElementById('sitesList');
+  if(!filtered.length){listEl.innerHTML='<div class="empty">当前筛选下没有线路</div>';}
+  else{
+    listEl.innerHTML=filtered.slice(0,120).map(x=>{
+      const k=esc(x.key||'');const isAct=!!x.current||(activeKey&&x.key===activeKey);const isPref=!!x.preferred;
+      const meta=[x.group||'默认',x.originName||''].filter(Boolean).join(' · ');
+      return '<div class="item"><div class="item-top"><div style="min-width:0"><div class="item-name">'+(isPref?'★ ':'')+esc(x.name||k)+'</div><div class="item-meta">'+esc(meta)+'</div></div>'
+        +(isAct?'<span class="tag acc">使用中</span>':'<button class="btn btn-pri btn-sm" onclick="siteAction(\'select\',{key:\''+k+'\'})">切换</button>')
+        +'</div><div class="item-acts">'
+        +'<button class="btn btn-sec btn-sm" onclick="siteAction(\'prefer\',{key:\''+k+'\'})">'+(isPref?'取消置顶':'置顶优先')+'</button>'
+        +'<button class="btn btn-sec btn-sm" onclick="siteAction(\'move\',{key:\''+k+'\',direction:\'up\'})">上移</button>'
+        +'<button class="btn btn-sec btn-sm" onclick="siteAction(\'move\',{key:\''+k+'\',direction:\'down\'})">下移</button>'
+        +'<button class="btn btn-danger btn-sm" onclick="siteAction(\'delete\',{keys:[\''+k+'\']})">删除</button>'
+        +'</div></div>';
+    }).join('');
+  }
+
+  const rc=document.getElementById('removedCard');
+  if(removed.length){
+    rc.style.display='block';
+    document.getElementById('removedList').innerHTML=removed.map(r=>{
+      const rid=esc(r.id||r.key||'');
+      return '<div class="item"><div class="item-top"><div style="min-width:0"><div class="item-name">'+esc(r.name||rid)+'</div><div class="item-meta">'+esc(r.group||'已删除')+'</div></div>'
+        +'<button class="btn btn-acc btn-sm" onclick="restoreSite(\''+rid+'\')">恢复</button></div></div>';
+    }).join('');
+  }else{rc.style.display='none';}
+}
+
+function pickGroup(g){selectedGroup=g;renderSites();}
+async function siteAction(action,payload){
+  const j=await adminApi('sites',Object.assign({action:action},payload||{}));
+  msg(j.ok?(j.message||'已更新线路'):(j.error||'操作失败'));
+  loadAdminState(false);
+}
+async function restoreSite(id){
+  const j=await adminApi('sites',{action:'restore',id:id||''});
+  msg(j.ok?(j.message||'已恢复线路'):(j.error||'恢复失败'));
+  loadAdminState(false);
+}
+
+async function startVerify(){
+  const j=await adminApi('verify',{action:'start'});
+  msg(j.ok?'已启动全量核验':(j.error||'启动失败'));
+  pollVerify();
+}
+async function cancelVerify(){await adminApi('verify',{action:'cancel'});msg('已停止核验');pollVerify();}
+async function pollVerify(){
+  clearTimeout(verifyTimer);
+  try{
+    const j=await adminApi('verify/status');
+    const st=j.data||j;
+    const running=!!st.running;
+    const done=st.checked||0,tot=st.total||0;
+    document.getElementById('verifyStartBtn').disabled=running;
+    document.getElementById('verifyCancelBtn').style.display=running?'inline-flex':'none';
+    document.getElementById('verifyProgWrap').style.display=(running||tot>0)?'block':'none';
+    if(tot>0)document.getElementById('verifyProgBar').style.width=Math.min(100,Math.round(done*100/tot))+'%';
+    if(running){
+      document.getElementById('verifyStatusTxt').textContent='核验中：'+done+' / '+tot+'（正常 '+(st.okCount||0)+' · 异常 '+(st.failCount||0)+'）';
+      verifyTimer=setTimeout(pollVerify,1200);
+    }else if(tot>0){
+      document.getElementById('verifyStatusTxt').textContent='上次核验完成：正常 '+(st.okCount||0)+' · 异常 '+(st.failCount||0);
+    }
+  }catch(e){}
+}
+async function cleanAction(action){
+  const j=await adminApi('clean',{action:action});
+  msg(j.ok?(j.message||'清理完成'):(j.error||'清理失败'));
+  loadAdminState(false);
+}
+async function testTmdb(){
+  const el=document.getElementById('tmdbRes');el.textContent='正在测试 TMDB 连通性…';
+  try{
+    const j=await adminApi('tmdb/test',{});
+    el.textContent=j.ok?('✓ '+(j.message||'TMDB 连接正常')):('✕ '+(j.error||'测试失败'));
+  }catch(e){el.textContent='✕ 请求失败';}
+}
+function renderOverview(){
+  const el=document.getElementById('overviewList');
+  if(!adminData)return;
+  const subs=Array.isArray(adminData.subs)?adminData.subs:((adminData.subs&&adminData.subs.items)||[]);
+  const sObj=adminData.sites||{};
+  const sites=Array.isArray(sObj)?sObj:(sObj.items||[]);
+  const removed=sObj.removed||adminData.removedSites||[];
+  el.innerHTML=''
+    +'<div class="item"><div class="item-top"><span class="item-name">订阅源总数</span><span class="tag">'+subs.length+' 个</span></div></div>'
+    +'<div class="item"><div class="item-top"><span class="item-name">有效线路数</span><span class="tag ok">'+sites.length+' 条</span></div></div>'
+    +'<div class="item"><div class="item-top"><span class="item-name">回收站屏蔽线路</span><span class="tag">'+removed.length+' 条</span></div></div>';
+}
+
+async function loadCrash(){try{const r=await fetch('/api/crash');const j=await r.json();document.getElementById('crashBox').textContent=j.report||'暂无崩溃日志记录';}catch(e){document.getElementById('crashBox').textContent='拉取失败';}}
+function copyCrash(){const t=document.getElementById('crashBox').textContent||'';if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>msg('已复制日志'),()=>msg('复制失败'));}else msg('请长按日志复制');}
+
+function exitRoute(){
+  manualAdminOpen=false;
+  dismissedRouteToken=lastRouteToken;
+  document.getElementById('routeOverlay').style.display='none';
+  document.getElementById('routeFrame').src='about:blank';
+  updateSyncBanner();
+}
+function reopenActiveRoute(){
+  if(!lastRouteObj||!lastRouteObj.subUrl)return;
+  manualAdminOpen=false;
+  dismissedRouteToken='';
+  openRouteFrame('同步：'+lastRouteObj.title,lastRouteObj.subUrl);
+  updateSyncBanner();
+}
+function openRouteFrame(title,url){
+  document.getElementById('routeTitle').textContent=title||'已同步电视操作页';
+  document.getElementById('routeOverlay').style.display='flex';
+  document.getElementById('routeFrame').src=url;
+}
+function openAdmin(tab,title){
+  manualAdminOpen=true;
+  openRouteFrame(title||'Kino 控制台','/admin?tab='+encodeURIComponent(tab||'sites'));
+}
+function updateSyncBanner(){
+  const b=document.getElementById('syncBanner');
+  if(lastRouteObj&&lastRouteObj.subUrl&&dismissedRouteToken===lastRouteObj.token){
+    b.style.display='flex';
+    document.getElementById('syncBannerTxt').textContent='电视正在显示：'+lastRouteObj.title;
+  }else{b.style.display='none';}
+}
+function sendPrompt(clr){
+  const el=document.getElementById('promptInput');
+  const v=clr?'':el.value.trim();
+  if(!clr&&!v)return msg('请输入内容');
+  post('/api/text',{text:v,clear:clr});
+  if(clr)el.value='';
+}
+
+async function poll(){
+  try{
+    const r=await fetch('/api/state');const s=await r.json();if(!s.ok)return;
+    document.getElementById('connDot').className='dot on';
+    document.getElementById('ver').textContent='v'+s.version+' · 在线';
+    let h='电视：'+(s.screen||'主页');
+    if(s.playingTitle)h+=' ｜ 播放：'+s.playingTitle;
+    if(s.focusedInput)h+=' ｜ 输入框就绪';
+    document.getElementById('tvState').textContent=h;
+
+    const ps=document.getElementById('promptSheet'),pi=document.getElementById('promptInput');
+    if(s.activePrompt){
+      ps.style.display='block';
+      document.getElementById('promptTitle').textContent='同步输入：'+s.activePrompt.title;
+      pi.placeholder=s.activePrompt.hint||'在此输入或粘贴内容…';
+      if(s.activePrompt.token!==lastPromptToken){
+        lastPromptToken=s.activePrompt.token;
+        if(s.activePrompt.value&&document.activeElement!==pi)pi.value=s.activePrompt.value;
+      }
+    }else{ps.style.display='none';lastPromptToken='';}
+
+    const ro=document.getElementById('routeOverlay'),rf=document.getElementById('routeFrame');
+    if(s.activeRoute&&s.activeRoute.subUrl){
+      lastRouteObj=s.activeRoute;
+      if(s.activeRoute.token!==lastRouteToken){
+        lastRouteToken=s.activeRoute.token;
+        dismissedRouteToken='';
+        manualAdminOpen=false;
+        const tabP=new URLSearchParams(location.search).get('tab');
+        const target=s.activeRoute.subUrl+(tabP?((s.activeRoute.subUrl.indexOf('?')>=0?'&':'?')+'tab='+encodeURIComponent(tabP)):'');
+        openRouteFrame('同步：'+s.activeRoute.title,target);
+      }
+      updateSyncBanner();
+    }else{
+      lastRouteObj=null;
+      if(lastRouteToken){
+        lastRouteToken='';dismissedRouteToken='';
+        if(!manualAdminOpen){ro.style.display='none';rf.src='about:blank';}
+      }
+      updateSyncBanner();
+    }
+    const ve=document.getElementById('vodUrl');if(s.vodOrigin&&!ve.value&&document.activeElement!==ve)ve.placeholder=s.vodOrigin;
+    const le=document.getElementById('liveUrl');if(s.liveUrl&&!le.value&&document.activeElement!==le)le.placeholder=s.liveUrl;
+  }catch(e){
+    document.getElementById('connDot').className='dot off';
+    document.getElementById('ver').textContent='已断开';
+  }
+}
+
+(function init(){
+  const t=(new URLSearchParams(location.search).get('tab')||'').toLowerCase();
+  if(t==='subs'||t==='sources')swTab('sources');
+  else if(t==='sites')swTab('sites');
+  else if(t==='health'||t==='tools')swTab('tools');
+  else if(t==='settings')swTab('settings');
+  else if(t==='nav')openAdmin('nav','导航栏自定义');
+  poll();
+  loadAdminState(false);
+  setInterval(poll,1200);
+})();
 </script>
 </body>
 </html>"""

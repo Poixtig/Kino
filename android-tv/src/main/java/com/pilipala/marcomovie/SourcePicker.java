@@ -870,7 +870,9 @@ final class SourcePicker {
     private static final class SiteViewHolder extends RecyclerView.ViewHolder {
         final LinearLayout card;
         final TextView titleView;
+        final TextView statusPill;
         final TextView subView;
+        final TextView hintView;
         final GradientDrawable cardBg;
         final int strokePx;
         final FocusMotion.SpringHandle focusSpring;
@@ -878,6 +880,7 @@ final class SourcePicker {
         SiteRow boundRow;
         String boundTitle = "";
         String boundSub = "";
+        String boundBadge = "";
         boolean lastFocusedState;
         boolean visualInitialized;
 
@@ -891,54 +894,79 @@ final class SourcePicker {
                             ViewGroup.LayoutParams.WRAP_CONTENT));
 
             strokePx = Math.max(1, a.dp(tv ? 2 : 1));
-            cardBg = makeCardDrawable(a, tv ? 0xff1e2734 : 0xff222a36, 0, 0, tv ? 10 : 14);
+            cardBg = makeCardDrawable(a, 0x1affffff, 0x26ffffff, 1, 14);
 
             card.setFocusable(true);
             card.setFocusableInTouchMode(tv);
             card.setClickable(true);
             card.setGravity(Gravity.CENTER_VERTICAL);
             card.setPadding(
-                    a.dp(tv ? 16 : 12), a.dp(tv ? 11 : 9), a.dp(tv ? 16 : 12), a.dp(tv ? 11 : 9));
-            card.setMinimumHeight(a.dp(tv ? 74 : 60));
+                    a.dp(tv ? 16 : 12), a.dp(tv ? 12 : 10), a.dp(tv ? 16 : 12), a.dp(tv ? 12 : 10));
+            card.setMinimumHeight(a.dp(tv ? 78 : 64));
             UiCompat.setDefaultFocusHighlightEnabled(card, false);
             card.setBackground(cardBg);
 
-            titleView = a.text("", tv ? 16.5f : 14.5f, MainActivity.WHITE);
+            LinearLayout headerRow = a.row();
+            headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            titleView = a.text("", tv ? 16f : 14.5f, MainActivity.WHITE);
             titleView.setTypeface(null, Typeface.BOLD);
             titleView.setMaxLines(2);
             titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
             titleView.setLineSpacing(a.dp(2), 1.05f);
             applyFastTextProps(titleView);
-            card.addView(titleView, new LinearLayout.LayoutParams(-1, -2));
+            headerRow.addView(titleView, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            subView = a.text("", tv ? 13f : 11.5f, 0xff9fb0c4);
+            statusPill = a.text("", tv ? 11.5f : 10.5f, 0xfff5f5f7);
+            statusPill.setTypeface(null, Typeface.BOLD);
+            statusPill.setSingleLine(true);
+            statusPill.setPadding(a.dp(8), a.dp(2), a.dp(8), a.dp(2));
+            statusPill.setBackground(a.bg(0x2effffff, 999));
+            statusPill.setVisibility(View.GONE);
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-2, -2);
+            badgeLp.leftMargin = a.dp(8);
+            headerRow.addView(statusPill, badgeLp);
+            card.addView(headerRow, new LinearLayout.LayoutParams(-1, -2));
+
+            LinearLayout metaRow = a.row();
+            metaRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+            mlp.topMargin = a.dp(5);
+
+            subView = a.text("", tv ? 12.5f : 11.5f, 0xffa6a6ad);
             subView.setSingleLine(true);
             subView.setEllipsize(android.text.TextUtils.TruncateAt.END);
             applyFastTextProps(subView);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-            slp.topMargin = a.dp(4);
-            card.addView(subView, slp);
+            metaRow.addView(subView, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            hintView = a.text("菜单管理", tv ? 11f : 10f, 0xffd1d1d6);
+            hintView.setSingleLine(true);
+            hintView.setVisibility(View.GONE);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-2, -2);
+            hlp.leftMargin = a.dp(8);
+            metaRow.addView(hintView, hlp);
+            card.addView(metaRow, mlp);
 
             focusSpring =
                     FocusMotion.bindCustomSpring(
                             a,
                             card,
-                            tv ? 1.018f : 1.015f,
+                            tv ? 1.022f : 1.015f,
                             p -> {
                                 SiteRow r = boundRow;
                                 if (r == null) return;
                                 int idleFill =
-                                        r.current ? 0x2cffffff : (tv ? 0x18ffffff : 0x1effffff);
-                                int focusFill = r.current ? 0x42ffffff : 0x30ffffff;
+                                        r.current ? 0x2effffff : (tv ? 0x16ffffff : 0x1cffffff);
+                                int focusFill = r.current ? 0x46ffffff : 0x32ffffff;
                                 int idleStroke =
-                                        r.current ? 0x99ffffff : (tv ? 0x00000000 : 0x33ffffff);
+                                        r.current ? 0x99ffffff : 0x24ffffff;
                                 int focusStroke = MainActivity.WHITE;
-                                int idleTitle = r.available ? 0xfff5f5f7 : 0xff8e949f;
+                                int idleTitle = r.available ? 0xfff5f5f7 : 0xff8e8e93;
                                 int idleSub =
                                         r.current
-                                                ? 0xffe5e7eb
-                                                : (r.available ? 0xffa1a8b3 : 0xff7a828e);
-                                int focusSub = r.current ? 0xffffffff : 0xffe5e7eb;
+                                                ? 0xffe5e5ea
+                                                : (r.available ? 0xffa1a1a8 : 0xff787880);
+                                int focusSub = r.current ? 0xffffffff : 0xffe5e5ea;
                                 cardBg.setColor(FocusMotion.lerpColor(idleFill, focusFill, p));
                                 cardBg.setStroke(
                                         strokePx,
@@ -954,6 +982,7 @@ final class SourcePicker {
             if (r == null) return;
             visualInitialized = true;
             lastFocusedState = focused;
+            hintView.setVisibility(tv && focused ? View.VISIBLE : View.GONE);
             focusSpring.setFocused(focused);
             focusSpring.refresh();
         }
@@ -1053,6 +1082,19 @@ final class SourcePicker {
                 vh.boundTitle = row.name;
                 vh.titleView.setText(row.name);
             }
+            String badgeText =
+                    row.current
+                            ? "使用中"
+                            : (row.preferred ? "★ 置顶" : (!row.available ? "暂不可用" : ""));
+            if (!badgeText.equals(vh.boundBadge)) {
+                vh.boundBadge = badgeText;
+                if (badgeText.isEmpty()) {
+                    vh.statusPill.setVisibility(View.GONE);
+                } else {
+                    vh.statusPill.setText(badgeText);
+                    vh.statusPill.setVisibility(View.VISIBLE);
+                }
+            }
             String sub = allGroupView ? row.subtitleMultiGroup : row.subtitleSingleGroup;
             if (sub.isEmpty()) {
                 if (vh.subView.getVisibility() != View.GONE) {
@@ -1103,7 +1145,7 @@ final class SourcePicker {
                             ViewGroup.LayoutParams.WRAP_CONTENT));
 
             strokePx = Math.max(1, a.dp(2));
-            cardBg = makeCardDrawable(a, 0xff202c38, 0x3854687d, 1, 14);
+            cardBg = makeCardDrawable(a, 0x18ffffff, 0x2cffffff, 1, 14);
 
             card = a.vertical();
             card.setFocusable(true);
@@ -1145,6 +1187,12 @@ final class SourcePicker {
             LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(-2, -2);
             cbLp.leftMargin = a.dp(8);
             statesRow.addView(currentBadge, cbLp);
+
+            TextView subHint = a.text("确认管理 · 菜单开关", tv ? 11f : 10f, 0xff9e9ea6);
+            subHint.setSingleLine(true);
+            LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(-2, -2);
+            shLp.leftMargin = a.dp(10);
+            statesRow.addView(subHint, shLp);
 
             card.addView(statesRow, srLp);
             wrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
@@ -1579,7 +1627,7 @@ final class SourcePicker {
             final Button btnQrConsole =
                     createLightweightPillButton(
                             a,
-                            "手机扫码管理",
+                            "全局手机伴侣",
                             "source-qr-console",
                             tv ? 13.5f : 12.5f,
                             true,
@@ -1654,6 +1702,34 @@ final class SourcePicker {
                     });
             topToolButtons.add(btnManageTop);
             topToolPreviews.add("当前聚焦：管理线路  ·  批量分组、排序、编辑或恢复已删线路");
+
+            final Button btnReorderTop =
+                    createLightweightPillButton(
+                            a, "调序模式", "source-reorder-top", tv ? 13f : 12f, false, 13, 6, 36);
+            btnReorderTop.setOnClickListener(
+                    v -> {
+                        if (a.config == null || a.config.sites.isEmpty()) {
+                            a.toast("暂无可调序的线路");
+                            return;
+                        }
+                        SourceSiteManager.showReorderModeDialog(a, a.config, null);
+                    });
+            topToolButtons.add(btnReorderTop);
+            topToolPreviews.add("当前聚焦：调序模式  ·  方向键直接上下调整线路顺序并即时保存");
+
+            final java.util.List<String[]> removedSnapshot =
+                    SourceSiteManager.listRemovedSitesProgrammatic(a);
+            final String restoreLabel =
+                    removedSnapshot.isEmpty()
+                            ? "回收站"
+                            : "回收站 (" + removedSnapshot.size() + ")";
+            final Button btnRestoreTop =
+                    createLightweightPillButton(
+                            a, restoreLabel, "source-restore-top", tv ? 13f : 12f, false, 13, 6, 36);
+            btnRestoreTop.setOnClickListener(
+                    v -> SourceSiteManager.showRestoreRemovedDialog(a, a.config));
+            topToolButtons.add(btnRestoreTop);
+            topToolPreviews.add("当前聚焦：回收站  ·  查看或一键恢复之前删除屏蔽的线路");
 
             final Button btnAddTop =
                     createLightweightPillButton(

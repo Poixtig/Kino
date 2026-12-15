@@ -79,6 +79,16 @@ final class TvRemoteConfigDialog {
 
     static void show(final MainActivity a, final Runnable onDone, final String initialTab) {
         if (a == null || a.isFinishing()) return;
+        if (!KinoCompanionServer.isRunning()) {
+            try {
+                KinoCompanionServer.start(a);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (KinoCompanionServer.isRunning()) {
+            KinoCompanionServer.showQrDialog(a, initialTab);
+            return;
+        }
         final String ip;
         try {
             ip = PhoneConfigDialog.lanAddress();

@@ -253,9 +253,10 @@ final class RemoteInputServer implements Closeable {
                 reqPath = rawTarget.substring(0, qIdx);
                 queryString = rawTarget.substring(qIdx + 1);
             }
-            boolean isMain = reqPath.equals(path);
-            boolean isPush = reqPath.equals(path + "/push");
-            boolean isUpload = fileListener != null && reqPath.equals(path + "/upload");
+            boolean loopback = peer.isLoopbackAddress();
+            boolean isMain = reqPath.equals(path) || (loopback && ("/".equals(reqPath) || reqPath.isEmpty()));
+            boolean isPush = reqPath.equals(path + "/push") || (loopback && "/push".equals(reqPath));
+            boolean isUpload = fileListener != null && (reqPath.equals(path + "/upload") || (loopback && "/upload".equals(reqPath)));
             if (!isMain && !isPush && !isUpload) {
                 reply(out, 404, "text/plain", "页面不存在");
                 return;
@@ -493,9 +494,7 @@ final class RemoteInputServer implements Closeable {
                             + MAX_FILE_BYTES
                             + "){fm.className='err';fm.textContent='文件超过 8MB 限制';return;}"
                             + "ub.disabled=true;fm.className='';fm.textContent='正在上传并解析 '+selFile.name+'…';"
-                            + "fetch('"
-                            + escPath
-                            + "/upload?name='+encodeURIComponent(selFile.name),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:selFile})"
+                            + "fetch((location.pathname.replace(/\\/+$/,''))+'/upload?name='+encodeURIComponent(selFile.name),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:selFile})"
                             + ".then(function(r){return r.json().then(function(d){return {ok:r.ok&&d.ok,msg:d.message,err:d.error};});})"
                             + ".then(function(res){ub.disabled=false;if(res.ok){fm.textContent='✓ '+(res.msg||'导入成功');selFile=null;if(fi)fi.value='';fn.textContent='继续选择其他文件（TXT / JSON / M3U / M3U8）';ub.disabled=true;}"
                             + "else{fm.className='err';fm.textContent=res.err||'导入失败';}})"
@@ -534,9 +533,7 @@ final class RemoteInputServer implements Closeable {
                         ? "手机输入/粘贴直播源网址，或直接选择本地 TXT / JSON / M3U 文件上传到电视。仅限同一局域网有效。"
                         : "手机输入或粘贴内容后，将实时填入电视端当前输入框。仅限同一局域网有效。")
                 + "</p>"
-                + "<form id=f method=post action='"
-                + escPath
-                + "/push'>"
+                + "<form id=f method=post action='./push'>"
                 + fieldHtml
                 + "<div class=row><button class=pri type=submit>发送到电视</button>"
                 + "<button class=sec type=button id=clr>清空</button></div></form>"
@@ -547,9 +544,7 @@ final class RemoteInputServer implements Closeable {
                 + "</main><script>"
                 + "var f=document.getElementById('f'),t=document.getElementById('txt'),m=document.getElementById('msg');"
                 + "function send(clear){m.className='';m.textContent=clear?'正在清空…':'正在发送…';"
-                + "fetch('"
-                + escPath
-                + "/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:clear?'':t.value,clear:!!clear})})"
+                + "fetch((location.pathname.replace(/\\/+$/,''))+'/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:clear?'':t.value,clear:!!clear})})"
                 + ".then(function(r){return r.json().then(function(d){return {ok:r.ok&&d.ok,err:d.error};});})"
                 + ".then(function(res){if(res.ok){m.textContent=clear?'✓ 已清空电视输入框':'✓ 已发送到电视';if(clear)t.value='';}"
                 + "else{m.className='err';m.textContent=res.err||'发送失败';}})"

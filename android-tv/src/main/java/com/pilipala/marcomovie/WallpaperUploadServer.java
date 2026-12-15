@@ -63,6 +63,10 @@ final class WallpaperUploadServer implements Closeable {
         accept.start();
     }
 
+    int port() {
+        return socket.getLocalPort();
+    }
+
     String address(String host) {
         return "http://" + host + ":" + socket.getLocalPort() + path;
     }
@@ -119,7 +123,11 @@ final class WallpaperUploadServer implements Closeable {
                             row.substring(0, colon).trim().toLowerCase(Locale.ROOT),
                             row.substring(colon + 1).trim());
             }
-            if (!first[1].equals(path)) {
+            String reqPath = first[1];
+            int qIdx = reqPath.indexOf('?');
+            if (qIdx >= 0) reqPath = reqPath.substring(0, qIdx);
+            boolean loopbackProxy = peer.isLoopbackAddress() && ("/".equals(reqPath) || reqPath.isEmpty());
+            if (!reqPath.equals(path) && !loopbackProxy) {
                 reply(out, 404, "text/plain", "页面不存在");
                 return;
             }

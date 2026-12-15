@@ -78,6 +78,7 @@ final class TvQrInputHelper {
         final View anchor;
         final View.OnAttachStateChangeListener detachListener;
         String companionToken;
+        String companionRouteToken;
         boolean dismissed;
 
         ActiveBubble(
@@ -104,6 +105,10 @@ final class TvQrInputHelper {
             if (companionToken != null && !companionToken.isEmpty()) {
                 KinoCompanionServer.clearActivePrompt(companionToken);
                 companionToken = null;
+            }
+            if (companionRouteToken != null && !companionRouteToken.isEmpty()) {
+                KinoCompanionServer.clearActiveRoute(companionRouteToken);
+                companionRouteToken = null;
             }
             if (server != null) {
                 try {
@@ -682,7 +687,7 @@ final class TvQrInputHelper {
                                                     350L);
                                         }
                                     });
-            if (fileListener == null && !KinoCompanionServer.isRunning()) {
+            if (!KinoCompanionServer.isRunning()) {
                 try {
                     KinoCompanionServer.start(a);
                 } catch (Throwable ignored) {
@@ -716,11 +721,20 @@ final class TvQrInputHelper {
                             spec,
                             textDelivery::onText,
                             wrappedFileHandler);
+            String routeToken = "";
             String url = server.address(ip);
+            if (KinoCompanionServer.isRunning() && server.port() > 0) {
+                routeToken = KinoCompanionServer.registerActiveRoute("input", label, server.port());
+                String cUrl = KinoCompanionServer.currentRouteUrl("input");
+                if (cUrl != null && !cUrl.isEmpty()) url = cUrl;
+            }
             String bubbleHint =
-                    fileListener != null ? "扫码输入或上传 TXT / JSON / M3U" : "手机同 Wi-Fi 扫码发送 · 返回键关闭";
+                    fileListener != null ? "伴侣已同步 · 扫码输入或上传文件" : "手机同 Wi-Fi 扫码发送 · 返回键关闭";
             showAnchoredBubble(
                     a, anchor, label, url, bubbleHint, false, server, statusHolder, bubbleRef);
+            if (bubbleRef[0] != null && !routeToken.isEmpty()) {
+                bubbleRef[0].companionRouteToken = routeToken;
+            }
         } catch (Exception err) {
             a.toast("未检测到局域网连接，请确认电视已连网");
         }

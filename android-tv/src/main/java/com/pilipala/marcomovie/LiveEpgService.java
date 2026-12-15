@@ -245,7 +245,7 @@ public final class LiveEpgService {
             throw new IOException("EPG 节目单地址无效");
         }
         List<String> candidates = new ArrayList<>();
-        for (String part : epgUrl.split("[,;\n\r]+")) {
+        for (String part : epgUrl.split("[,;\\n\\r]+")) {
             String trimmed = part.trim();
             if (Cms.isHttp(trimmed)) {
                 candidates.add(Cms.normalizeHttp(trimmed));

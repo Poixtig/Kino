@@ -2130,8 +2130,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
     static boolean isLowRamMemoryClass(boolean lowRamFlag, int memoryClassMb, long maxHeapBytes) {
         if (lowRamFlag) return true;
-        if (memoryClassMb > 0 && memoryClassMb <= 256) return true;
-        return maxHeapBytes > 0L && maxHeapBytes <= 256L * 1024L * 1024L;
+        if (memoryClassMb > 0 && memoryClassMb <= 128) return true;
+        return maxHeapBytes > 0L && maxHeapBytes <= 128L * 1024L * 1024L;
     }
 
     boolean isLowRamTv() {
@@ -2778,10 +2778,10 @@ public final class GlobalSearchScreen implements AutoCloseable {
         long rawSearchTimeoutMs =
                 Prefs.clampSearchTimeoutSeconds(a.prefs.getInt(Prefs.SEARCH_TIMEOUT, 20)) * 1000L;
         long effectiveSearchTimeoutMs =
-                total >= 80
-                        ? Math.min(8000L, rawSearchTimeoutMs)
+                total >= 40
+                        ? Math.min(5500L, rawSearchTimeoutMs)
                         : (sources.size() > 3
-                                ? Math.min(10000L, rawSearchTimeoutMs)
+                                ? Math.min(6500L, rawSearchTimeoutMs)
                                 : rawSearchTimeoutMs);
         long effectiveSessionMs =
                 SearchCoordinator.computeSessionTimeoutMs(

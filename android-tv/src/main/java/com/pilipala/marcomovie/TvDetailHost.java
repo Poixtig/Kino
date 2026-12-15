@@ -28,7 +28,7 @@ final class TvDetailHost {
     static final int CURATED_MAX_SOURCES = 4;
     static final int CURATED_MAX_CONCURRENCY = 1;
 
-    static final int INLINE_PRE_SEARCH_CONCURRENCY = 5;
+    static final int INLINE_PRE_SEARCH_CONCURRENCY = 8;
     static final int INLINE_PRE_SEARCH_MAX_SOURCES = 16;
     static final int INLINE_PRE_SEARCH_SITE_TIMEOUT_MS = 4500;
     static final int INLINE_PRE_SEARCH_SESSION_TIMEOUT_MS = 12000;
@@ -1388,7 +1388,7 @@ final class TvDetailHost {
                 Math.max(
                         4,
                         Math.min(
-                                6,
+                                8,
                                 a.prefs.getInt(
                                         Prefs.SEARCH_THREADS, INLINE_PRE_SEARCH_CONCURRENCY))));
         final SearchCoordinator.Runner search = (site, q) -> {
@@ -2805,7 +2805,7 @@ final class TvDetailHost {
     static long cardSearchRequestMs(MainActivity a, int siteCount) {
         long configured =
                 Prefs.clampSearchTimeoutSeconds(a.prefs.getInt(Prefs.SEARCH_TIMEOUT, 20)) * 1000L;
-        return Math.min(configured, siteCount >= 80 ? 8_000L : 10_000L);
+        return Math.min(configured, siteCount >= 40 ? 5_500L : 6_500L);
     }
 
     static List<Cms.Video> searchCardMatches(

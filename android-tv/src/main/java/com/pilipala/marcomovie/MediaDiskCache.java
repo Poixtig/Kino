@@ -44,7 +44,32 @@ public final class MediaDiskCache {
     private static final long PARALLEL_MIN_FILE_BYTES = 32L * 1024L * 1024L;
     private static final int MAX_PENDING_BLOCKS = 24;
     private static final int MAX_SESSIONS = 64;
+    private static final int MAX_REDIRECT_CACHE = 64;
+    private static final long REDIRECT_CACHE_TTL_MS = 180_000L;
+    private static final int NETDISK_PARALLEL_LANES = 3;
+    private static final String QUARK_DEFAULT_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 "
+                    + "Safari/537.36 Channel/pckk_other_ch";
+    private static final String BAIDU_DEFAULT_UA = "netdisk;P2SP;3.0.10.22";
+    private static final String CHROME_DEFAULT_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Chrome/124.0.0.0 Safari/537.36";
+    private static final ConcurrentHashMap<String, CachedRedirect> REDIRECT_CACHE =
+            new ConcurrentHashMap<>();
     private static volatile MediaDiskCache shared;
+
+    private static final class CachedRedirect {
+        final String targetUrl;
+        final boolean crossOrigin;
+        final long expiresAtMs;
+
+        CachedRedirect(String targetUrl, boolean crossOrigin, long expiresAtMs) {
+            this.targetUrl = targetUrl;
+            this.crossOrigin = crossOrigin;
+            this.expiresAtMs = expiresAtMs;
+        }
+    }
 
     static final class Session {
         final String id;
@@ -52,6 +77,8 @@ public final class MediaDiskCache {
         final Map<String, String> headers;
         final String cacheKey;
         final boolean quark;
+        final boolean baidu;
+        final boolean uc;
 
         Session(String id, String url, Map<String, String> headers, String cacheKey) {
             this.id = id;
@@ -61,23 +88,34 @@ public final class MediaDiskCache {
                             ? Collections.emptyMap()
                             : Collections.unmodifiableMap(new LinkedHashMap<>(headers));
             this.cacheKey = cacheKey;
-            boolean namedOrigin = quarkHost(url);
+            boolean isQuark = matchHost(url, "quark.cn");
+            boolean isBaidu = matchHost(url, "baidupcs.com") || matchHost(url, "pcs.baidu.com");
+            boolean isUc = matchHost(url, "uc.cn");
             for (Map.Entry<String, String> header : this.headers.entrySet()) {
                 if ("Referer".equalsIgnoreCase(header.getKey())
                         || "Origin".equalsIgnoreCase(header.getKey())) {
-                    namedOrigin |= quarkHost(header.getValue());
+                    String hv = header.getValue();
+                    isQuark |= matchHost(hv, "quark.cn");
+                    isBaidu |= matchHost(hv, "baidupcs.com") || matchHost(hv, "pcs.baidu.com");
+                    isUc |= matchHost(hv, "uc.cn");
                 }
             }
-            this.quark = namedOrigin;
+            this.quark = isQuark;
+            this.baidu = isBaidu;
+            this.uc = isUc;
         }
 
-        private static boolean quarkHost(String value) {
-            if (value == null) return false;
+        boolean isMajorNetdisk() {
+            return quark || baidu || uc;
+        }
+
+        static boolean matchHost(String value, String suffix) {
+            if (value == null || suffix == null) return false;
             try {
                 String host = new URI(value).getHost();
-                return host != null
-                        && ("quark.cn".equalsIgnoreCase(host)
-                                || host.toLowerCase(Locale.ROOT).endsWith(".quark.cn"));
+                if (host == null) return false;
+                String lower = host.toLowerCase(Locale.ROOT);
+                return lower.equals(suffix) || lower.endsWith("." + suffix);
             } catch (Exception ignored) {
                 return false;
             }
@@ -514,7 +552,7 @@ public final class MediaDiskCache {
                 }
                 if (cr != null && cr[2] == meta.contentLength) {
                     long size = cr[1] - cr[0] + 1;
-                    if ((tryParallel || meta.cappedRanges || session.quark)
+                    if ((tryParallel || meta.cappedRanges || session.isMajorNetdisk())
                             && QuarkRangeReadAhead.suitableSlice(cr[2], size)) {
                         parallelSlice = (int) size;
                     }
@@ -544,6 +582,7 @@ public final class MediaDiskCache {
                             pos,
                             windowEnd + 1,
                             parallelSlice,
+                            NETDISK_PARALLEL_LANES,
                             (offset, count) ->
                                     readQuarkRange(
                                             session, meta.contentLength, etag, offset, count))) {
@@ -890,15 +929,92 @@ public final class MediaDiskCache {
         }
     }
 
+    private static boolean sameHostIgnoreCase(String urlA, String urlB) {
+        if (urlA == null || urlB == null) return false;
+        try {
+            String hostA = new URI(urlA).getHost();
+            String hostB = new URI(urlB).getHost();
+            return hostA != null && hostB != null && hostA.equalsIgnoreCase(hostB);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static String defaultUserAgentForUrl(String url, Map<String, String> headers) {
+        boolean isQuark = Session.matchHost(url, "quark.cn");
+        boolean isBaidu =
+                Session.matchHost(url, "baidupcs.com") || Session.matchHost(url, "pcs.baidu.com");
+        if (!isQuark && !isBaidu && headers != null) {
+            for (Map.Entry<String, String> e : headers.entrySet()) {
+                if ("Referer".equalsIgnoreCase(e.getKey())
+                        || "Origin".equalsIgnoreCase(e.getKey())) {
+                    isQuark |= Session.matchHost(e.getValue(), "quark.cn");
+                    isBaidu |=
+                            Session.matchHost(e.getValue(), "baidupcs.com")
+                                    || Session.matchHost(e.getValue(), "pcs.baidu.com");
+                }
+            }
+        }
+        if (isBaidu) return BAIDU_DEFAULT_UA;
+        if (isQuark) return QUARK_DEFAULT_UA;
+        return CHROME_DEFAULT_UA;
+    }
+
     static UpstreamCall openUpstreamCall(
             String url, Map<String, String> headers, String rangeHeader) throws IOException {
         if (!Cms.isHttp(url)) {
             throw new IOException("不支持的媒体地址");
         }
         RequestScope.checkCurrent();
+        long nowMs = System.currentTimeMillis();
+        CachedRedirect cached = REDIRECT_CACHE.get(url);
+        boolean usedCachedRedirect = false;
+        String effectiveUrl = url;
+        boolean stripCookie = false;
+        if (cached != null) {
+            if (cached.expiresAtMs > nowMs) {
+                effectiveUrl = cached.targetUrl;
+                stripCookie = cached.crossOrigin;
+                usedCachedRedirect = true;
+            } else {
+                REDIRECT_CACHE.remove(url, cached);
+            }
+        }
+        UpstreamCall result =
+                executeUpstreamRequest(url, effectiveUrl, headers, rangeHeader, stripCookie);
+        int code = result.response.code();
+        if (usedCachedRedirect && (code == 401 || code == 403 || code == 404 || code == 410)) {
+            REDIRECT_CACHE.remove(url);
+            result.close();
+            result = executeUpstreamRequest(url, url, headers, rangeHeader, false);
+            code = result.response.code();
+        }
+        if (code == 200 || code == 206) {
+            String finalUrl = result.response.request().url().toString();
+            if (finalUrl != null && !finalUrl.equals(url) && Cms.isHttp(finalUrl)) {
+                if (REDIRECT_CACHE.size() >= MAX_REDIRECT_CACHE) {
+                    REDIRECT_CACHE.clear();
+                }
+                boolean crossOrigin = !sameHostIgnoreCase(url, finalUrl);
+                REDIRECT_CACHE.put(
+                        url,
+                        new CachedRedirect(finalUrl, crossOrigin, nowMs + REDIRECT_CACHE_TTL_MS));
+            }
+        }
+        return result;
+    }
+
+    private static UpstreamCall executeUpstreamRequest(
+            String originUrl,
+            String targetUrl,
+            Map<String, String> headers,
+            String rangeHeader,
+            boolean stripCrossOriginCookie)
+            throws IOException {
         OkHttpClient client = MoviePlayer.mediaHttpClient();
-        Request.Builder rb = new Request.Builder().url(url);
+        Request.Builder rb = new Request.Builder().url(targetUrl);
         boolean hasUa = false;
+        boolean hasReferer = false;
         if (headers != null) {
             for (Map.Entry<String, String> entry : headers.entrySet()) {
                 String k = entry.getKey();
@@ -910,12 +1026,19 @@ public final class MediaDiskCache {
                         || k.equalsIgnoreCase("Accept-Encoding")) {
                     continue;
                 }
+                if (stripCrossOriginCookie && k.equalsIgnoreCase("Cookie")) {
+                    continue;
+                }
                 if (k.equalsIgnoreCase("User-Agent")) hasUa = true;
+                if (k.equalsIgnoreCase("Referer")) hasReferer = true;
                 rb.header(k, v);
             }
         }
         if (!hasUa) {
-            rb.header("User-Agent", "Kino/1.0");
+            rb.header("User-Agent", defaultUserAgentForUrl(originUrl, headers));
+        }
+        if (!hasReferer && Session.matchHost(originUrl, "quark.cn")) {
+            rb.header("Referer", "https://pan.quark.cn/");
         }
         rb.header("Accept-Encoding", "identity");
         if (rangeHeader != null && !rangeHeader.isEmpty()) {

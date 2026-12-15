@@ -265,8 +265,8 @@ final class Prefs {
         ranges.put(SUBTITLE_OFFSET_X, new int[] {-100, 100});
         ranges.put(PICTURE_EFFECT, new int[] {0, 3});
         ranges.put(AUDIO_EFFECT, new int[] {0, 3});
-        ranges.put(SEARCH_THREADS, new int[] {2, 6});
-        ranges.put(SEARCH_TIMEOUT, new int[] {10, 30});
+        ranges.put(SEARCH_THREADS, new int[] {2, 8});
+        ranges.put(SEARCH_TIMEOUT, new int[] {5, 30});
         ranges.put(MEDIA_CACHE_MB, new int[] {0, 1024});
         ranges.put(LOUDNESS_BOOST, new int[] {0, 15});
         INT_RANGES = Collections.unmodifiableMap(ranges);
@@ -376,7 +376,7 @@ final class Prefs {
     }
 
     static int clampSearchTimeoutSeconds(int seconds) {
-        return Math.max(10, Math.min(30, seconds));
+        return Math.max(5, Math.min(30, seconds));
     }
 
     static boolean isBackupObject(String format, String schema, int version) {

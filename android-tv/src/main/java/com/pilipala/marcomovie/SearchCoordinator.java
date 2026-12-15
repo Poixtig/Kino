@@ -108,12 +108,12 @@ public final class SearchCoordinator implements AutoCloseable {
     }
 
     static synchronized void configureThreads(int count) {
-        baseThreads = Math.max(2, Math.min(6, count));
+        baseThreads = Math.max(2, Math.min(8, count));
         syncPoolCapacity();
     }
 
     static synchronized void configureMaxPoolThreads(int cap) {
-        boolean lowRam = Runtime.getRuntime().maxMemory() <= 200L * 1024L * 1024L;
+        boolean lowRam = Runtime.getRuntime().maxMemory() <= 132L * 1024L * 1024L;
         maxPoolThreads = com.poixtig.kino.core.KinoSearchDispatcher.clampMaxPoolThreads(cap, lowRam);
         syncPoolCapacity();
     }
@@ -389,6 +389,7 @@ public final class SearchCoordinator implements AutoCloseable {
         final AtomicBoolean exited = new AtomicBoolean();
         final AtomicBoolean wedged = new AtomicBoolean();
         volatile boolean started;
+        volatile long startedAtNanos;
         volatile Thread runningThread;
         boolean allocatedHttp;
         boolean allocatedPlugin;
@@ -411,6 +412,7 @@ public final class SearchCoordinator implements AutoCloseable {
                 return;
             }
             runningThread = Thread.currentThread();
+            startedAtNanos = System.nanoTime();
             started = true;
             timeout =
                     com.poixtig.kino.core.KinoSearchAggregator.scheduleDeadline(
@@ -473,6 +475,22 @@ public final class SearchCoordinator implements AutoCloseable {
             if (outcome == Outcome.TIMEOUT || outcome == Outcome.BUSY) {
                 if (future != null) future.cancel(true);
                 markWedgedIfRunning();
+            }
+            if (site != null && site.key != null && !site.key.isEmpty()) {
+                long elapsedMs =
+                        startedAtNanos > 0L
+                                ? Math.max(
+                                        1L,
+                                        TimeUnit.NANOSECONDS.toMillis(
+                                                System.nanoTime() - startedAtNanos))
+                                : 1L;
+                if (outcome == Outcome.RESULT || outcome == Outcome.EMPTY) {
+                    com.poixtig.kino.core.KinoSearchAggregator.recordSiteOutcome(
+                            site.key, elapsedMs, true, "");
+                } else if (outcome == Outcome.TIMEOUT || outcome == Outcome.FAILED) {
+                    com.poixtig.kino.core.KinoSearchAggregator.recordSiteOutcome(
+                            site.key, elapsedMs, false, outcome.name());
+                }
             }
             synchronized (SearchCoordinator.this) {
                 if (allocatedHttp) {

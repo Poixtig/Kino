@@ -1435,7 +1435,7 @@ final class TvLiveChannelDrawer {
         if (favActionLabel != null) {
             favActionLabel.setText(fav ? "★ 取消收藏" : "☆ 收藏频道");
         }
-        epgChannelTitleView.setText(channel.name);
+        epgChannelTitleView.setText(LivePreferences.stripChannelSpecTags(channel.name));
 
         LiveEpgService.Program prog = findLiveProgram(channel);
         String inlineEpg = channel.options.get("epg");

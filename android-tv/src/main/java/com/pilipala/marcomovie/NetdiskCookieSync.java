@@ -1290,7 +1290,7 @@ final class NetdiskCookieSync {
             new File(Environment.getExternalStorageDirectory(), "Download/TV")
         };
         String[] subs = {
-            "TV", "tv", "wex", "pan", "pg", "ok", "cfg", "config", "token", "cookie", "drive",
+            "TV", "tv", "TVData", "tvdata", "wex", "aiwex", "catpaw", "drpy", "guard", "cpython", "pan", "pg", "ok", "cfg", "config", "token", "cookie", "drive",
             "catvod", "box"
         };
         for (File r : roots) {

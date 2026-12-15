@@ -1218,10 +1218,10 @@ public final class GlobalSearchScreen implements AutoCloseable {
         tvResultRecycler.setHasFixedSize(true);
         tvResultRecycler.setItemViewCacheSize(8);
         tvResultRecycler.setClipToPadding(false);
-        tvResultRecycler.setClipChildren(true);
+        tvResultRecycler.setClipChildren(false);
         tvResultRecycler.setItemAnimator(null);
         tvResultRecycler.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        tvResultRecycler.setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(12));
+        tvResultRecycler.setPadding(a.dp(12), a.dp(14), a.dp(12), a.dp(14));
         tvResultLayout = new GridLayoutManager(a, columns);
         tvResultLayout.setSpanSizeLookup(
                 new GridLayoutManager.SpanSizeLookup() {
@@ -1554,6 +1554,9 @@ public final class GlobalSearchScreen implements AutoCloseable {
                     }
                 });
         field.setOnKeyListener((v, key, event) -> physicalKey(key, event));
+        if (tvStyle && android.os.Build.VERSION.SDK_INT >= 21) {
+            field.setShowSoftInputOnFocus(false);
+        }
         return field;
     }
 

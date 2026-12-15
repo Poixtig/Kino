@@ -224,7 +224,7 @@ public final class LiveEpgService {
             return userEpgUrl.trim();
         }
         if (catalog == null) return "";
-        for (String key : new String[] {"x-tvg-url", "url-tvg", "tvg-url"}) {
+        for (String key : new String[] {"epg", "x-tvg-url", "url-tvg", "tvg-url"}) {
             String raw = catalog.options.get(key);
             if (raw != null && !raw.trim().isEmpty()) {
                 for (String part : raw.split("[,\\s]+")) {
@@ -241,26 +241,62 @@ public final class LiveEpgService {
     }
 
     public static Guide load(String epgUrl, long nowMs) throws Exception {
-        if (epgUrl == null || !Cms.isHttp(epgUrl.trim())) {
+        if (epgUrl == null || epgUrl.trim().isEmpty()) {
             throw new IOException("EPG 节目单地址无效");
         }
-        String normUrl = Cms.normalizeHttp(epgUrl.trim());
-        synchronized (CACHE) {
-            CachedGuide hit = CACHE.get(normUrl);
-            if (hit != null && nowMs - hit.fetchedAt < CACHE_TTL_MS) {
-                return hit.guide;
+        List<String> candidates = new ArrayList<>();
+        for (String part : epgUrl.split("[,;\n\r]+")) {
+            String trimmed = part.trim();
+            if (Cms.isHttp(trimmed)) {
+                candidates.add(Cms.normalizeHttp(trimmed));
             }
         }
-        byte[] rawBytes = downloadBytes(normUrl);
-        Guide guide = parseXmltv(rawBytes, nowMs);
-        synchronized (CACHE) {
-            if (CACHE.size() >= 6) CACHE.clear();
-            CACHE.put(normUrl, new CachedGuide(guide, nowMs));
+        if (candidates.isEmpty()) {
+            throw new IOException("EPG 节目单地址无效");
         }
-        return guide;
+        String primaryKey = candidates.get(0);
+        CachedGuide staleFallback = null;
+        synchronized (CACHE) {
+            CachedGuide hit = CACHE.get(primaryKey);
+            if (hit != null) {
+                if (nowMs - hit.fetchedAt < CACHE_TTL_MS) {
+                    return hit.guide;
+                }
+                staleFallback = hit;
+            }
+        }
+        Exception lastErr = null;
+        for (String candidateUrl : candidates) {
+            try {
+                byte[] rawBytes = downloadBytes(candidateUrl);
+                Guide guide = parseXmltv(rawBytes, nowMs);
+                synchronized (CACHE) {
+                    if (CACHE.size() >= 6) CACHE.clear();
+                    CACHE.put(primaryKey, new CachedGuide(guide, nowMs));
+                }
+                return guide;
+            } catch (Exception err) {
+                lastErr = err;
+            }
+        }
+        if (staleFallback != null) {
+            return staleFallback.guide;
+        }
+        throw lastErr != null ? lastErr : new IOException("EPG 节目单加载失败");
     }
 
     private static byte[] downloadBytes(String urlStr) throws IOException {
+        try {
+            return downloadBytesInternal(urlStr, true);
+        } catch (IOException err) {
+            if (err.getMessage() != null && err.getMessage().contains("HTTP 403")) {
+                return downloadBytesInternal(urlStr, false);
+            }
+            throw err;
+        }
+    }
+
+    private static byte[] downloadBytesInternal(String urlStr, boolean sendReferer) throws IOException {
         URL next = new URL(urlStr);
         for (int hop = 0; hop < 5; hop++) {
             HttpURLConnection conn = (HttpURLConnection) next.openConnection();
@@ -269,6 +305,7 @@ public final class LiveEpgService {
             conn.setInstanceFollowRedirects(false);
             conn.setRequestProperty("User-Agent", Cms.USER_AGENT);
             conn.setRequestProperty("Accept-Encoding", "gzip");
+            if (!sendReferer) conn.setRequestProperty("Referer", "");
             try {
                 RequestScope.attach(conn);
                 int status = conn.getResponseCode();
@@ -309,23 +346,84 @@ public final class LiveEpgService {
         throw new IOException("EPG 重定向次数过多");
     }
 
-    /** Parses plain XMLTV or GZIP-compressed {@code .xml.gz} bytes into a {@link Guide}. */
+    /** Parses plain XMLTV, single/double GZIP, ZIP archive, UTF-16, or GBK/GB18030 XMLTV bytes. */
     public static Guide parseXmltv(byte[] rawBytes, long nowMs) throws IOException {
         if (rawBytes == null || rawBytes.length == 0) return new Guide();
-        InputStream in = new BufferedInputStream(new ByteArrayInputStream(rawBytes));
-        if (rawBytes.length >= 2 && (rawBytes[0] & 0xFF) == 0x1F && (rawBytes[1] & 0xFF) == 0x8B) {
-            in = new GZIPInputStream(in);
+        byte[] unpacked = rawBytes;
+        // Unwrap up to 2 layers of GZIP or a ZIP archive containing an XML file.
+        for (int layer = 0; layer < 2; layer++) {
+            if (unpacked.length >= 2
+                    && (unpacked[0] & 0xFF) == 0x1F
+                    && (unpacked[1] & 0xFF) == 0x8B) {
+                unpacked = readBounded(new GZIPInputStream(new ByteArrayInputStream(unpacked)), MAX_XML_BYTES);
+            } else if (unpacked.length >= 4
+                    && unpacked[0] == 'P'
+                    && unpacked[1] == 'K'
+                    && unpacked[2] == 3
+                    && unpacked[3] == 4) {
+                try (java.util.zip.ZipInputStream zis =
+                        new java.util.zip.ZipInputStream(new ByteArrayInputStream(unpacked))) {
+                    java.util.zip.ZipEntry ze;
+                    byte[] extracted = null;
+                    while ((ze = zis.getNextEntry()) != null) {
+                        if (!ze.isDirectory()) {
+                            extracted = readBounded(zis, MAX_XML_BYTES);
+                            if (ze.getName().toLowerCase(Locale.ROOT).endsWith(".xml")) break;
+                        }
+                    }
+                    if (extracted != null && extracted.length > 0) unpacked = extracted;
+                }
+            } else {
+                break;
+            }
         }
-        ByteArrayOutputStream xmlOut = new ByteArrayOutputStream();
+        String xml = decodeXmlBytes(unpacked);
+        return parseXmltvString(xml, nowMs);
+    }
+
+    private static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;
-        while ((n = in.read(buf)) != -1) {
-            if (xmlOut.size() + n > MAX_XML_BYTES) break;
-            xmlOut.write(buf, 0, n);
+        try {
+            while ((n = in.read(buf)) != -1) {
+                int remain = maxBytes - out.size();
+                if (remain <= 0) break;
+                out.write(buf, 0, Math.min(n, remain));
+            }
+        } finally {
+            try {
+                in.close();
+            } catch (Throwable ignored) {
+            }
         }
-        in.close();
-        String xml = new String(xmlOut.toByteArray(), StandardCharsets.UTF_8);
-        return parseXmltvString(xml, nowMs);
+        return out.toByteArray();
+    }
+
+    private static String decodeXmlBytes(byte[] bytes) {
+        if (bytes.length >= 2) {
+            int b0 = bytes[0] & 0xFF;
+            int b1 = bytes[1] & 0xFF;
+            if (b0 == 0xFF && b1 == 0xFE) {
+                return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16LE);
+            }
+            if (b0 == 0xFE && b1 == 0xFF) {
+                return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16BE);
+            }
+        }
+        String utf8 = new String(bytes, StandardCharsets.UTF_8);
+        int headLen = Math.min(256, utf8.length());
+        String head = utf8.substring(0, headLen).toLowerCase(Locale.ROOT);
+        if (head.contains("encoding="gbk"")
+                || head.contains("encoding='gbk'")
+                || head.contains("encoding="gb2312"")
+                || head.contains("encoding="gb18030"")) {
+            try {
+                return new String(bytes, java.nio.charset.Charset.forName("GB18030"));
+            } catch (Throwable ignored) {
+            }
+        }
+        return utf8;
     }
 
     public static Guide parseXmltvString(String xml, long nowMs) {

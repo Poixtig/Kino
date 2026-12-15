@@ -26,6 +26,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import java.util.ArrayList;
@@ -982,10 +983,60 @@ final class TvDetailAllSourceSearchDialog {
         private final class CompactResultAdapter extends RecyclerView.Adapter<CompactCardHolder> {
             List<TvSearchMatcher.Hit> items = Collections.emptyList();
 
+            CompactResultAdapter() {
+                setHasStableIds(true);
+            }
+
+            private String hitStableKey(TvSearchMatcher.Hit h) {
+                if (h == null) return "";
+                String sk = h.site != null && h.site.key != null ? h.site.key : "";
+                String vid = h.video != null && h.video.id != null ? h.video.id : "";
+                String vt = h.video != null && h.video.title != null ? h.video.title : "";
+                return sk + "|" + vid + "|" + vt;
+            }
+
+            @Override
+            public long getItemId(int position) {
+                if (position < 0 || position >= items.size()) return RecyclerView.NO_ID;
+                return hitStableKey(items.get(position)).hashCode() & 0xffffffffL;
+            }
+
             void setItems(List<TvSearchMatcher.Hit> next) {
-                if (items == next) return;
-                items = next;
-                notifyDataSetChanged();
+                final List<TvSearchMatcher.Hit> safeNext =
+                        next == null ? Collections.emptyList() : new ArrayList<>(next);
+                final List<TvSearchMatcher.Hit> prev = items;
+                if (prev.isEmpty() && safeNext.isEmpty()) return;
+                DiffUtil.DiffResult diff =
+                        DiffUtil.calculateDiff(
+                                new DiffUtil.Callback() {
+                                    @Override
+                                    public int getOldListSize() {
+                                        return prev.size();
+                                    }
+
+                                    @Override
+                                    public int getNewListSize() {
+                                        return safeNext.size();
+                                    }
+
+                                    @Override
+                                    public boolean areItemsTheSame(int oldPos, int newPos) {
+                                        return hitStableKey(prev.get(oldPos))
+                                                .equals(hitStableKey(safeNext.get(newPos)));
+                                    }
+
+                                    @Override
+                                    public boolean areContentsTheSame(int oldPos, int newPos) {
+                                        TvSearchMatcher.Hit aHit = prev.get(oldPos);
+                                        TvSearchMatcher.Hit bHit = safeNext.get(newPos);
+                                        String aRem = aHit.video != null && aHit.video.remarks != null ? aHit.video.remarks : "";
+                                        String bRem = bHit.video != null && bHit.video.remarks != null ? bHit.video.remarks : "";
+                                        return aRem.equals(bRem);
+                                    }
+                                },
+                                false);
+                items = safeNext;
+                diff.dispatchUpdatesTo(this);
             }
 
             @Override

@@ -1119,9 +1119,6 @@ public class MoviePlayer {
                                         onMain(
                                                 () -> {
                                                     if (!released && preparation == retryTicket) {
-                                                        if (targetResumeMs > 0L) {
-                                                            pendingSeekMs = targetResumeMs;
-                                                        }
                                                         startExoPrepare(
                                                                 retryUri,
                                                                 retryHeaders,
@@ -1129,6 +1126,12 @@ public class MoviePlayer {
                                                                 null,
                                                                 false,
                                                                 retryTicket);
+                                                        if (targetResumeMs > 0L && exo != null) {
+                                                            try {
+                                                                exo.seekTo(targetResumeMs);
+                                                            } catch (Throwable ignored) {
+                                                            }
+                                                        }
                                                     }
                                                     return null;
                                                 });

@@ -26,7 +26,7 @@ import java.util.concurrent.RejectedExecutionException;
 
 /** One real episode per focusable tile, with still imagery independent of focus. */
 final class TvEpisodeFocusCard extends LinearLayout {
-    static final float SUMMARY_SP = 12.5f;
+    static final float SUMMARY_SP = 11.5f;
     private static final int IMAGE_WAIT_MS = 6000;
     private static final long FAILURE_COOLDOWN_MS = 60_000L;
     private static final WeakHashMap<View, Viewport> VIEWPORTS = new WeakHashMap<>();
@@ -185,7 +185,7 @@ final class TvEpisodeFocusCard extends LinearLayout {
         art.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         art.setScaleType(ImageView.ScaleType.FIT_CENTER);
         media.addView(art, new FrameLayout.LayoutParams(-1, -1));
-        placeholder = host.text("暂无本集画面", 12, 0xffaab4c1);
+        placeholder = host.text("暂无本集画面", 11, 0xffaab4c1);
         placeholder.setTag("episode-card-no-art");
         placeholder.setGravity(Gravity.CENTER);
         media.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
@@ -196,13 +196,13 @@ final class TvEpisodeFocusCard extends LinearLayout {
         LinearLayout labels = new LinearLayout(host);
         labels.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(labels, new LayoutParams(-1, -2));
-        number = field("episode-card-number", 14, 0xfff4f7fb, 1);
+        number = field("episode-card-number", 12.5f, 0xfff4f7fb, 1);
         number.setTypeface(null, Typeface.BOLD);
         labels.addView(number, new LayoutParams(0, -2, 1f));
-        status = field("episode-card-status", 11, 0xffd1d5db, 1);
+        status = field("episode-card-status", 10.5f, 0xffd1d5db, 1);
         status.setTypeface(null, Typeface.BOLD);
         labels.addView(status);
-        title = field("episode-preview-title", 15, Color.WHITE, 1);
+        title = field("episode-preview-title", 13.5f, Color.WHITE, 1);
         title.setTypeface(null, Typeface.BOLD);
         body.addView(title, new LayoutParams(-1, -2));
         summary = field("episode-preview-summary", SUMMARY_SP, 0xffcdd5df, 2);

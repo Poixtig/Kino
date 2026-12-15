@@ -106,6 +106,10 @@ object KinoCompanionServer {
 
     @Volatile
     private var activeRoute: ActiveRoute? = null
+    @Volatile
+    private var activeTabToken: String = ""
+    @Volatile
+    private var activeTabName: String = ""
 
     private val routePortMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
@@ -421,6 +425,10 @@ object KinoCompanionServer {
         start(a)
         val baseUrl = currentUrl()
         val cleanTab = initialTab?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (cleanTab.isNotEmpty()) {
+            activeTabName = cleanTab
+            activeTabToken = System.currentTimeMillis().toString()
+        }
         val url = if (baseUrl.isNotEmpty() && cleanTab.isNotEmpty()) "${baseUrl}?tab=$cleanTab" else baseUrl
         val dialog = Dialog(a)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -764,6 +772,11 @@ object KinoCompanionServer {
             pObj.put("hint", prompt.hint)
             pObj.put("value", prompt.initialValue)
             obj.put("activePrompt", pObj)
+        }
+        val tTok = activeTabToken
+        val tName = activeTabName
+        if (tTok.isNotEmpty() && tName.isNotEmpty()) {
+            obj.put("activeTab", JSONObject().put("token", tTok).put("tab", tName))
         }
         val route = activeRoute
         if (route != null && (route.targetPort > 0 || route.directSubUrl.isNotEmpty())) {
@@ -1482,7 +1495,7 @@ pre.logbox{background:#070709;border:1px solid var(--line);border-radius:12px;pa
 
 <div class="toast" id="toast"></div>
 <script>
-let manualAdminOpen=false;
+let manualAdminOpen=false;let lastTabToken='';
 let activeTab='remote';
 let adminData=null;
 let selectedGroup='全部';
@@ -1750,6 +1763,7 @@ async function poll(){
     if(s.focusedInput)h+=' ｜ 输入框就绪';
     document.getElementById('tvState').textContent=h;
 
+    if(s.activeTab&&s.activeTab.token&&s.activeTab.token!==lastTabToken){const firstInit=!lastTabToken;lastTabToken=s.activeTab.token;if(!firstInit&&s.activeTab.tab){go(s.activeTab.tab);if(s.activeTab.tab==='tools')loadCrash();}}
     const ps=document.getElementById('promptSheet'),pi=document.getElementById('promptInput');
     if(s.activePrompt){
       ps.style.display='block';

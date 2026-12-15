@@ -377,18 +377,8 @@ final class CrashReportDialog {
             KinoCompanionServer.start(a);
         }
         if (KinoCompanionServer.isRunning() && KinoCompanionServer.listeningPort() > 0) {
-            String companionExport =
-                    KinoCompanionServer.registerExportPage(
-                            "runtime",
-                            "Kino 运行日志（已脱敏）",
-                            "版本 " + version + " · 完整运行日志",
-                            body,
-                            "Kino-runtime-log.txt",
-                            "");
-            if (!companionExport.isEmpty()) {
-                qrTargetUrl = companionExport;
-                lanMode = true;
-            }
+            KinoCompanionServer.showQrDialog(a, "tools");
+            return;
         }
         if (!lanMode) {
             try {
@@ -483,14 +473,8 @@ final class CrashReportDialog {
             KinoCompanionServer.start(a);
         }
         if (KinoCompanionServer.isRunning() && KinoCompanionServer.listeningPort() > 0) {
-            companionExport =
-                    KinoCompanionServer.registerExportPage(
-                            "crash",
-                            "Kino 崩溃日志（已脱敏）",
-                            CrashReportStore.formatIssueTitle(chosen),
-                            CrashReportStore.formatIssueMarkdown(chosen),
-                            "Kino-crash-report.txt",
-                            CrashReportStore.buildGithubNewIssueUrl(chosen));
+            KinoCompanionServer.showQrDialog(a, "tools");
+            return;
         }
         if (!companionExport.isEmpty()) {
             qrTargetUrl = companionExport;

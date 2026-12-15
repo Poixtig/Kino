@@ -990,9 +990,17 @@ public class MoviePlayer {
                                             errWhere = sb.toString();
                                         }
                                     }
-                                    long errBufMs = exo != null ? Math.max(0L, exo.getBufferedPosition() - exo.getCurrentPosition()) : -1L;
-                                    int errAllocMb = loadControl != null ? loadControl.allocatedBytes() / (1024 * 1024) : -1;
-                                    int errTargetMb = loadControl != null ? loadControl.targetBufferBytes() / (1024 * 1024) : -1;
+                                    long errBufMs = -1L;
+                                    int errAllocMb = -1;
+                                    int errTargetMb = -1;
+                                    try {
+                                        if (exo != null) errBufMs = Math.max(0L, exo.getBufferedPosition() - exo.getCurrentPosition());
+                                        if (loadControl != null) {
+                                            errAllocMb = loadControl.allocatedBytes() / (1024 * 1024);
+                                            errTargetMb = loadControl.targetBufferBytes() / (1024 * 1024);
+                                        }
+                                    } catch (Throwable ignored) {
+                                    }
                                     AppLog.w(
                                             "MoviePlayer",
                                             "onPlayerError code="

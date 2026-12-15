@@ -116,10 +116,12 @@ def check_api23_and_android14() -> None:
 
 def check_embedded_web_js_and_security() -> None:
     kcs_path = os.path.join(SRC_MAIN, "kotlin/com/pilipala/marcomovie/KinoCompanionServer.kt")
+    comp_html_path = os.path.join(SRC_MAIN, "assets/companion.html")
     rcs_path = os.path.join(SRC_MAIN, "java/com/pilipala/marcomovie/TvRemoteConfigServer.java")
     rcd_path = os.path.join(SRC_MAIN, "java/com/pilipala/marcomovie/TvRemoteConfigDialog.java")
 
     kcs = open(kcs_path, "r", encoding="utf-8").read()
+    comp_html = open(comp_html_path, "r", encoding="utf-8").read() if os.path.isfile(comp_html_path) else kcs
     rcs = open(rcs_path, "r", encoding="utf-8").read()
     rcd = open(rcd_path, "r", encoding="utf-8").read()
 
@@ -129,11 +131,15 @@ def check_embedded_web_js_and_security() -> None:
         ("privateMode lock", "private_mode_locked"),
         ("isDestroyed guard", "a.isDestroyed"),
         ("1MB body limit", "1024 * 1024"),
-        ("manualAdminOpen poll guard", "let manualAdminOpen=false;"),
+        ("HttpOnly pair cookie", "HttpOnly; SameSite=Strict"),
     ]
     for label, needle in required_kcs:
         if needle not in kcs:
             fail("SECURITY_KCS", f"Missing {label} ({needle}) in KinoCompanionServer.kt")
+    if "Access-Control-Allow-Origin: *" in kcs:
+        fail("SECURITY_KCS", "Wildcard Access-Control-Allow-Origin: * must not appear in KinoCompanionServer.kt")
+    if "let manualAdminOpen=false;" not in comp_html:
+        fail("SECURITY_KCS", "Missing manualAdminOpen poll guard (let manualAdminOpen=false;) in assets/companion.html")
 
     if "a.isFinishing() || a.isDestroyed()" not in rcd:
         fail("LIFECYCLE_RCD", "TvRemoteConfigDialog.java runOnUiSync missing isFinishing/isDestroyed guard")
@@ -147,13 +153,13 @@ def check_embedded_web_js_and_security() -> None:
             fail("CONSOLE_RCS", f"Missing {label} in TvRemoteConfigServer.java")
 
     # Node.js syntax check for inline JS in both web consoles
-    idx = kcs.rfind("<script>")
-    idx2 = kcs.rfind("</script>")
+    idx = comp_html.rfind("<script>")
+    idx2 = comp_html.rfind("</script>")
     if idx < 0 or idx2 <= idx:
-        fail("JS_SYNTAX", "Could not locate COMPANION_HTML <script> block in KinoCompanionServer.kt")
+        fail("JS_SYNTAX", "Could not locate <script> block in assets/companion.html")
     else:
-        js_kcs = kcs[idx + 8 : idx2]
-        run_node_check("KinoCompanionServer.kt", js_kcs)
+        js_kcs = comp_html[idx + 8 : idx2]
+        run_node_check("assets/companion.html", js_kcs)
 
     m = re.search(r"private static String buildConsoleJs\(\) \{(.*?)^\s*\}", rcs, re.S | re.M)
     if not m:

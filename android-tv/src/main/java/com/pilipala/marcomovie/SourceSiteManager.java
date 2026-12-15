@@ -1450,7 +1450,7 @@ final class SourceSiteManager {
         }
     }
 
-    private static void showRestoreRemovedDialog(MainActivity a, Cms.Config config) {
+    static void showRestoreRemovedDialog(MainActivity a, Cms.Config config) {
         java.util.LinkedHashMap<String, String> removedMap = mergedRemovedMap(a, config);
         if (removedMap.isEmpty()) {
             a.notice("没有已删除的线路");

@@ -400,7 +400,7 @@ final class TvRemoteConfigDialog {
                     JSONObject o = new JSONObject();
                     o.put("key", s.key == null ? "" : s.key);
                     o.put("siteId", sid);
-                    o.put("name", s.name == null ? "" : s.name);
+                    o.put("name", SourceDisplayName.format(a, s.name));
                     o.put("group", SourcePicker.siteGroup(s));
                     o.put("api", s.api == null ? "" : s.api);
                     o.put("playUrl", s.playUrl == null ? "" : s.playUrl);

@@ -478,14 +478,14 @@ final class HomeScreen {
         TextView title = a.text("片库", 22, MainActivity.WHITE);
         title.setTypeface(null, Typeface.BOLD);
         heading.addView(title, new LinearLayout.LayoutParams(-2, -2));
-        source = pill(site.name, "source-switcher", a::chooseSources);
+        source = pill(SourceDisplayName.format(a, site.name), "source-switcher", a::chooseSources);
         source.setPadding(a.dp(Math.round(14 * navScale)), 0, a.dp(Math.round(14 * navScale)), 0);
         source.setCompoundDrawablePadding(a.dp(9));
         source.setCompoundDrawables(null, null, new KinoSourceChevronDrawable(a.dp(1.4f), a.dp(10)), null);
         source.setOnFocusChangeListener((v, f) -> styleSource(f));
         styleSource(false);
         source.setMaxWidth(a.dp(Math.round(220 * Math.max(1f, navScale))));
-        source.setContentDescription("当前线路：" + site.name + "，按确认键切换");
+        source.setContentDescription("当前线路：" + SourceDisplayName.format(a, site.name) + "，按确认键切换");
         LinearLayout.LayoutParams sourceSize =
                 new LinearLayout.LayoutParams(-2, a.dp(Math.round(34 * navScale)));
         sourceSize.leftMargin = a.dp(14);
@@ -2975,7 +2975,7 @@ final class HomeScreen {
                                     (site != null
                                                     && site.name != null
                                                     && !site.name.trim().isEmpty())
-                                            ? ("片库 · " + site.name.trim())
+                                            ? ("片库 · " + SourceDisplayName.format(a, site.name))
                                             : "片库";
                             scheduleHeroPreview(v, video, libEyebrow, true);
                         }

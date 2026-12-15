@@ -461,7 +461,7 @@ final class SourceSiteManager {
         for (int i = 0; i < config.sites.size(); i++) {
             final Cms.Site site = config.sites.get(i);
             if (activeGroup != null && !activeGroup.equals(siteGroup(site))) continue;
-            final String rowLabel = (i + 1) + ". [" + siteGroup(site) + "] " + site.name;
+            final String rowLabel = (i + 1) + ". [" + siteGroup(site) + "] " + SourceDisplayName.format(a, site.name);
             Button row =
                     addManageRow(
                             a,

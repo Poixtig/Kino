@@ -577,6 +577,19 @@ object KinoCompanionServer {
                     writeJson(output, 200, buildStateJson())
                 req.method == "GET" && req.path == "/api/crash" ->
                     writeJson(output, 200, buildCrashJson())
+                req.method == "GET" && req.path == "/api/crash/download" -> {
+                    val txt = buildFullLogText()
+                    val bytes = txt.toByteArray(StandardCharsets.UTF_8)
+                    val hdr = "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: text/plain; charset=utf-8\r\n" +
+                        "Content-Disposition: attachment; filename=\"Kino-runtime-log.txt\"\r\n" +
+                        "Content-Length: ${bytes.size}\r\n" +
+                        "Cache-Control: no-store\r\n" +
+                        "Connection: close\r\n\r\n"
+                    output.write(hdr.toByteArray(StandardCharsets.US_ASCII))
+                    output.write(bytes)
+                    output.flush()
+                }
                 req.method == "GET" && req.path == "/api/logs" ->
                     writeJson(output, 200, JSONObject().put("ok", true).put("logs", CrashReportStore.sanitize(AppLog.dump())))
                 (req.method == "GET" || req.method == "HEAD") && req.path.startsWith("/export/") -> {
@@ -764,23 +777,34 @@ object KinoCompanionServer {
         return obj
     }
 
-    private fun buildCrashJson(): JSONObject {
-        val a = activityRef?.get() ?: return JSONObject().put("ok", false).put("report", "")
-        val report = try {
-            var reports = CrashReportStore.loadUnsubmittedReports(a.filesDir)
-            if (reports == null || reports.isEmpty()) {
-                reports = CrashReportStore.loadReports(a.filesDir)
-            }
-            if (reports == null || reports.isEmpty()) {
-                val logs = CrashReportStore.sanitize(AppLog.dump())
-                if (logs.isEmpty()) "当前无崩溃记录与异常运行日志。" else "【运行日志（已脱敏）】\n$logs"
-            } else {
-                CrashReportStore.formatIssueMarkdown(reports)
-            }
+    private fun buildFullLogText(): String {
+        val a = activityRef?.get()
+        val sb = StringBuilder()
+        try {
+            val runtime = CrashReportStore.sanitize(AppLog.dump())
+            sb.append("【运行日志（已脱敏）】\n")
+            sb.append(if (runtime.isNullOrEmpty()) "当前运行正常，暂无异常或告警记录。" else runtime)
         } catch (t: Throwable) {
-            "读取崩溃日志失败: ${t.message}"
+            sb.append("读取运行日志失败：").append(t.message)
         }
-        return JSONObject().put("ok", true).put("report", report)
+        if (a != null) {
+            try {
+                var reports = CrashReportStore.loadUnsubmittedReports(a.filesDir)
+                if (reports == null || reports.isEmpty()) {
+                    reports = CrashReportStore.loadReports(a.filesDir)
+                }
+                if (reports != null && reports.isNotEmpty()) {
+                    sb.append("\n\n【崩溃日志（已脱敏）】\n")
+                    sb.append(CrashReportStore.formatIssueMarkdown(reports))
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun buildCrashJson(): JSONObject {
+        return JSONObject().put("ok", true).put("report", buildFullLogText())
     }
 
     private fun handleSearchPost(body: String): JSONObject {
@@ -1380,6 +1404,7 @@ pre.logbox{background:#070709;border:1px solid var(--line);border-radius:12px;pa
         <div class="row">
           <button class="btn btn-sec btn-sm" onclick="loadCrash()">刷新</button>
           <button class="btn btn-pri btn-sm" onclick="copyCrash()">复制</button>
+          <a class="btn btn-acc btn-sm" style="text-decoration:none" href="/api/crash/download" download="Kino-runtime-log.txt">下载 .txt</a>
         </div>
       </div>
       <pre class="logbox" id="crashBox">点击「刷新」获取最新脱敏日志…</pre>
@@ -1674,7 +1699,8 @@ function renderOverview(){
 }
 
 async function loadCrash(){try{const r=await fetch('/api/crash');const j=await r.json();document.getElementById('crashBox').textContent=j.report||'暂无崩溃日志记录';}catch(e){document.getElementById('crashBox').textContent='拉取失败';}}
-function copyCrash(){const t=document.getElementById('crashBox').textContent||'';if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>msg('已复制日志'),()=>msg('复制失败'));}else msg('请长按日志复制');}
+function fallbackCopy(t){const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:-9999px;left:-9999px;opacity:0';document.body.appendChild(ta);ta.focus();ta.select();try{ta.setSelectionRange(0,t.length);}catch(_){}let ok=false;try{ok=document.execCommand('copy');}catch(_){}document.body.removeChild(ta);msg(ok?'已复制完整脱敏日志':'复制受限，请点右侧「下载 .txt」');}
+function copyCrash(){const t=document.getElementById('crashBox').textContent||'';if(!t||t.indexOf('点击「刷新」')===0)return msg('请先点「刷新」获取日志');if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(()=>msg('已复制完整脱敏日志'),()=>fallbackCopy(t));}else{fallbackCopy(t);}}
 
 function exitRoute(){
   manualAdminOpen=false;

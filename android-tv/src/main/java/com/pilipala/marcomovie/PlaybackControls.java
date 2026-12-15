@@ -2761,7 +2761,7 @@ public final class PlaybackControls {
     }
 
     private void titleLogoMenu(int focus, Runnable back) {
-        boolean enabled = a.prefs.getBoolean(Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, false);
+        int mode = PlayerChrome.resolvePersistentLogoMode(a.prefs);
         int position =
                 PlayerChrome.logoOption(
                         a.prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_POSITION, 0), 0);
@@ -2769,16 +2769,18 @@ public final class PlaybackControls {
         choose(
                 "常显片名艺术字",
                 new String[] {
-                    "常显片名艺术字 · " + (enabled ? "开启" : "关闭"),
+                    "显示模式 · " + PlayerChrome.LOGO_MODES[mode],
                     "位置 · " + PlayerChrome.LOGO_POSITIONS[position],
                     "大小 · " + PlayerChrome.LOGO_SIZES[size]
                 },
                 focus,
                 i -> {
                     if (i == 0) {
+                        int nextMode = (mode + 1) % 3;
                         a.prefs
                                 .edit()
-                                .putBoolean(Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, !enabled)
+                                .putInt(Prefs.TV_PLAYBACK_TITLE_LOGO_MODE, nextMode)
+                                .putBoolean(Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, nextMode != 0)
                                 .apply();
                         if (a.playerChrome != null) a.playerChrome.applyPersistentLogoSettings();
                         titleLogoMenu(0, back);
@@ -3044,10 +3046,10 @@ public final class PlaybackControls {
 
         if (a.isTvDevice()) {
             final int logoIdx = idx++;
-            boolean logoEnabled = a.prefs.getBoolean(Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, false);
+            int logoMode = PlayerChrome.resolvePersistentLogoMode(a.prefs);
             rows.add(
                     PlayerBubble.Row.item(
-                            logoIdx, "常显片名艺术字 · " + (logoEnabled ? "开启" : "关闭"), logoEnabled));
+                            logoIdx, "片名艺术字 · " + PlayerChrome.LOGO_MODE_SHORT[logoMode], logoMode != 0));
             actions.add(() -> titleLogoMenu(0, () -> more(logoIdx)));
         }
 
@@ -3462,6 +3464,13 @@ public final class PlaybackControls {
             else h = Math.round(w / ratio);
         }
         surface.setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
+        if (a.playerChrome != null) {
+            int screenW = a.playbackLayer.getWidth();
+            int screenH = a.playbackLayer.getHeight();
+            int tol = Math.max(8, Math.round(Math.min(screenW, screenH) * 0.04f));
+            boolean fillsScreen = (w >= screenW - tol) && (h >= screenH - tol);
+            a.playerChrome.updateVideoScreenCoverage(fillsScreen);
+        }
     }
 
     private void syncTimelineView(int position, int duration) {

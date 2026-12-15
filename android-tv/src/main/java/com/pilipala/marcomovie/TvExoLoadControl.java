@@ -24,11 +24,19 @@ final class TvExoLoadControl extends DefaultLoadControl {
             new androidx.media3.common.Timeline.Period();
     private boolean demandingVideo;
     private int selectedBytes;
-    private Allocator selectedAllocator;
+    private final DefaultAllocator rawAllocator;
 
     TvExoLoadControl(MoviePlayer.LoadControlProfile profile, int memoryClassMb, boolean lowRam) {
+        this(new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE), profile, memoryClassMb, lowRam);
+    }
+
+    private TvExoLoadControl(
+            DefaultAllocator allocator,
+            MoviePlayer.LoadControlProfile profile,
+            int memoryClassMb,
+            boolean lowRam) {
         super(
-                new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+                allocator,
                 profile.minBufferMs,
                 profile.minBufferMs,
                 profile.maxBufferMs,
@@ -42,6 +50,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
                 profile.prioritizeTimeOverSize,
                 0,
                 false);
+        this.rawAllocator = allocator;
         this.baseBytes = profile.targetBufferBytes;
         this.memoryClassMb = memoryClassMb;
         this.lowRam = lowRam;
@@ -50,7 +59,6 @@ final class TvExoLoadControl extends DefaultLoadControl {
     @Override
     protected int calculateTargetBufferBytes(
             Parameters parameters, ExoTrackSelection[] selections) {
-        selectedAllocator = getAllocator(parameters.playerId);
         demandingVideo = isoSource;
         selectedBps = 0;
         durationUs = C.TIME_UNSET;
@@ -83,7 +91,11 @@ final class TvExoLoadControl extends DefaultLoadControl {
     }
 
     int allocatedBytes() {
-        return selectedAllocator != null ? selectedAllocator.getTotalBytesAllocated() : 0;
+        try {
+            return rawAllocator.getTotalBytesAllocated();
+        } catch (Throwable ignored) {
+            return 0;
+        }
     }
 
     int targetBufferBytes() {
@@ -102,7 +114,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
 
     @Override
     public boolean shouldStartPlayback(Parameters p) {
-        int allocated = selectedAllocator != null ? selectedAllocator.getTotalBytesAllocated() : 0;
+        int allocated = allocatedBytes();
         // Break the Media3 StuckPlayerException ("buffering and not loading for 4000 ms") deadlock
         // on 100+ Mbps 4K Blu-ray ISOs: when prioritizeTimeOverSize=false stops loading at the byte
         // ceiling before bufferedDurationUs advances (e.g., PGS/secondary track without early PTS),
@@ -115,6 +127,11 @@ final class TvExoLoadControl extends DefaultLoadControl {
             StartupTransferRate rate = startupRate;
             if (rate != null) rate.abandon();
             return true;
+        }
+        // For 50-90 GiB high-bitrate Blu-ray ISOs, build an 8s rebuffer cushion (unless buffer
+        // already reached >=85% above) so playback does not repeatedly drain every 6 seconds.
+        if (isoSource && p.rebuffering && p.bufferedDurationUs < 8_000_000L) {
+            return false;
         }
         if (!super.shouldStartPlayback(p)) return false;
         StartupTransferRate rate = startupRate;

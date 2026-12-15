@@ -31,6 +31,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 import kotlin.math.min
 
@@ -1663,8 +1665,8 @@ object KinoIsoEngine {
     private val sharedIsoStreamClient: OkHttpClient by lazy {
         sharedIsoHttpClient.newBuilder()
             .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .callTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(9, TimeUnit.SECONDS)
             .build()
     }
 
@@ -1699,7 +1701,7 @@ object KinoIsoEngine {
             startOffset: Long,
             totalLength: Long
         ) : InputStream() {
-            private val sliceSize = 1024 * 1024
+            private val sliceSize = 2 * 1024 * 1024
             private val maxLanes = 6
             private val endExclusive = startOffset + totalLength
             private val laneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1719,6 +1721,7 @@ object KinoIsoEngine {
             private fun nextSliceSize(): Int = when (sliceIndex) {
                 0, 1 -> 256 * 1024
                 2, 3 -> 512 * 1024
+                4, 5 -> 1024 * 1024
                 else -> sliceSize
             }
 
@@ -1885,7 +1888,26 @@ object KinoIsoEngine {
                     fillLanes()
                     val head = pending.pollFirst() ?: return -1
                     var data = try {
-                        runBlocking { head.third.await() }
+                        runBlocking {
+                            withTimeoutOrNull(3_500L) { head.third.await() }
+                                ?: run {
+                                    // Speculative hedged retry when head-of-line slice stalls >3.5s
+                                    val hedge = laneScope.async { fetchSlice(head.first, head.second) }
+                                    val winner = select<ByteArray?> {
+                                        head.third.onAwait { it }
+                                        hedge.onAwait { it }
+                                    }
+                                    if (winner != null && winner.isNotEmpty()) {
+                                        if (!head.third.isCompleted) head.third.cancel()
+                                        if (!hedge.isCompleted) hedge.cancel()
+                                        winner
+                                    } else if (!head.third.isCompleted) {
+                                        head.third.await()
+                                    } else {
+                                        hedge.await()
+                                    }
+                                }
+                        }
                     } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
                         return -1

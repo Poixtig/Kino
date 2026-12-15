@@ -36,8 +36,8 @@ final class TvPreviewRangeFile implements Closeable {
         String validator;
         long length = -1;
         byte[] first;
-        long tailBase = -1;
-        byte[] tail;
+        byte[] second;
+        final LinkedHashMap<Long, byte[]> pinnedTail = new LinkedHashMap<>(4, .75f, true);
         final LinkedHashMap<Long, byte[]> recent = new LinkedHashMap<>(10, .75f, true);
 
         Pages(String address) {
@@ -46,15 +46,20 @@ final class TvPreviewRangeFile implements Closeable {
 
         byte[] get(long at) {
             if (at == 0) return first;
-            if (tail != null && at == tailBase) return tail;
+            if (at == BLOCK) return second;
+            byte[] t = pinnedTail.get(at);
+            if (t != null) return t;
             return recent.get(at);
         }
 
         void put(long at, byte[] bytes) {
             if (at == 0) first = bytes;
+            else if (at == BLOCK) second = bytes;
             else if (length > BLOCK && at >= length - BLOCK * 2L && at % BLOCK == 0) {
-                tailBase = at;
-                tail = bytes;
+                pinnedTail.put(at, bytes);
+                if (pinnedTail.size() > 2) {
+                    pinnedTail.remove(pinnedTail.keySet().iterator().next());
+                }
             } else if (at % BLOCK == 0) {
                 recent.put(at, bytes);
                 if (recent.size() > 8) recent.remove(recent.keySet().iterator().next());

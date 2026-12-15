@@ -887,10 +887,22 @@ final class SettingsScreen {
                 "settings-source-check",
                 () -> TvSourceCheckDialog.show(a));
         link(
-                "全局手机伴侣（扫码一次 · 全程自动同步）",
-                "收藏书签免重扫：遥控、搜索、源/线路管理、多仓订阅、一键核验清理、壁纸、日志与全部设置一站直达",
+                "全局手机伴侣（按需配对 · 扫码同步）",
+                "按需开启并生成 128 位配对令牌，支持遥控、搜索、源/线路管理、多仓订阅与日志导出",
                 "settings-qr-remote-console",
                 () -> KinoCompanionServer.showQrDialog(a));
+        toggle(
+                "开机自动启用手机伴侣服务",
+                Prefs.COMPANION_AUTO_START,
+                false,
+                () -> {
+                    boolean autoStart = a.prefs.getBoolean(Prefs.COMPANION_AUTO_START, false);
+                    if (autoStart && !a.privateMode) {
+                        KinoCompanionServer.start(a);
+                    } else {
+                        KinoCompanionServer.stop();
+                    }
+                });
         link(
                 "立即刷新全部订阅源",
                 SourceController.subscriptionAutoUpdateSummary(a) + "（刷新片源列表，非软件升级）",

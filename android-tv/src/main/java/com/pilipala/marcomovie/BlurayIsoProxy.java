@@ -54,6 +54,14 @@ final class BlurayIsoProxy {
         }
     }
 
+    static String diagnose(Throwable err) {
+        return KinoIsoEngine.diagnoseFailureReason(err);
+    }
+
+    static String consumeDiagnostic() {
+        return KinoIsoEngine.consumeLastDiagnosticMessage();
+    }
+
     static void abort(String mountedUrl) {
         if (mountedUrl == null || mountedUrl.isEmpty()) return;
         try {

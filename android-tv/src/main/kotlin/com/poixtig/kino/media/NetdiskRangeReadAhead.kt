@@ -96,8 +96,28 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Immediately cancels all in-flight read-ahead slices (e.g. on audio track switch or large seek)
+     * so stale ranges stop consuming CDN bandwidth.
+     */
+    @Synchronized
+    fun abortInFlight() {
+        while (pending.isNotEmpty()) {
+            val job = pending.removeFirst()
+            runCatching { job.cancel() }
+        }
+        nextRequest = nextConsume
+    }
+
+    @Synchronized
+    fun reposition(newOffset: Long) {
+        abortInFlight()
+        nextConsume = newOffset
+        nextRequest = newOffset
+    }
+
     override fun close() {
+        abortInFlight()
         scope.cancel()
-        pending.clear()
     }
 }

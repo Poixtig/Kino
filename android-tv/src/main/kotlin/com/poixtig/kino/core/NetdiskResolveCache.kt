@@ -9,21 +9,34 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
+import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Single-flight Kotlin coroutine cache for netdisk & spider playback URL resolution.
  *
- * <p>Speculatively pre-resolves the active episode on the detail page and serves cached JSON
- * instantaneously (< 1 ms) when the user presses OK, avoiding duplicate netdisk API round-trips.
+ * - Dynamically derives 302 CDN TTL from URL expiry parameters (Expires / x-oss-expires / auth_key /
+ *   exp / deadline), capped at min(180s, remaining - 30s) to avoid stale Quark/UC/Baidu URLs.
+ * - Promotes HEVC/H.265 or original streams ahead of transcoded 4K60 H.264 streams for MT9653 HW decode.
+ * - Supports single-shot silent re-sign on HTTP 403/410 responses.
  */
 object NetdiskResolveCache {
-    private const val TTL_MS = 5L * 60L * 1000L // 5 minutes
+    private const val MAX_TTL_MS = 180L * 1000L // 180s hard cap for 302 CDN links
+    private const val MIN_TTL_MS = 15L * 1000L
+    private const val SAFETY_MARGIN_MS = 30L * 1000L
     private const val MAX_ENTRIES = 48
 
-    private data class CacheEntry(val json: String, val storedAtMs: Long)
+    private data class CacheEntry(
+        val json: String,
+        val storedAtMs: Long,
+        val expiresAtMs: Long,
+    )
 
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -32,6 +45,137 @@ object NetdiskResolveCache {
 
     private fun makeKey(siteKey: String?, flag: String?, id: String?): String =
         "${siteKey.orEmpty()}|${flag.orEmpty()}|${id.orEmpty()}"
+
+    @JvmStatic
+    fun shouldResignHttpStatus(httpStatus: Int): Boolean =
+        httpStatus == 403 || httpStatus == 410
+
+    @JvmStatic
+    fun isUcDualChannelAvailable(vault: Map<String, String>?): Boolean {
+        if (vault == null || vault.isEmpty()) return false
+        val hasWebCookie = !vault["uc"].isNullOrBlank()
+        val hasOpenApiToken = !vault["uc_token"].isNullOrBlank() ||
+            !vault["uc_tv_token"].isNullOrBlank() ||
+            !vault["uctoken"].isNullOrBlank()
+        return hasWebCookie && hasOpenApiToken
+    }
+
+    private fun extractPrimaryUrl(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        return try {
+            val obj = JSONObject(raw)
+            val u = obj.opt("url")
+            when (u) {
+                is String -> u.trim()
+                is JSONArray -> {
+                    for (i in 0 until u.length()) {
+                        val s = u.optString(i, "").trim()
+                        if (s.startsWith("http://", true) || s.startsWith("https://", true)) {
+                            return s
+                        }
+                    }
+                    ""
+                }
+                else -> ""
+            }
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    /**
+     * Parses CDN expiry parameters from a resolved URL and computes a safe cache TTL:
+     * min(180s, actualRemaining - 30s), clamped to [15s, 180s].
+     */
+    @JvmStatic
+    fun computeEffectiveTtlMs(rawJson: String?, nowMs: Long = System.currentTimeMillis()): Long {
+        val url = extractPrimaryUrl(rawJson)
+        if (url.isEmpty()) return MAX_TTL_MS
+        val query = try {
+            URI(url).rawQuery.orEmpty()
+        } catch (_: Throwable) {
+            val q = url.indexOf('?')
+            if (q >= 0 && q + 1 < url.length) url.substring(q + 1) else ""
+        }
+        if (query.isEmpty()) return MAX_TTL_MS
+
+        var earliestRemainingMs = MAX_TTL_MS
+        val nowSec = nowMs / 1000L
+        for (pair in query.split('&')) {
+            val eq = pair.indexOf('=')
+            if (eq <= 0 || eq + 1 >= pair.length) continue
+            val key = pair.substring(0, eq).trim().lowercase(Locale.ROOT)
+            val value = pair.substring(eq + 1).trim()
+            val candidateRemainMs: Long? = when (key) {
+                "expires", "exp", "deadline", "e", "x-oss-expires", "time" -> {
+                    val num = value.toLongOrNull()
+                    if (num != null && num > 0L) {
+                        val secDelta = if (num > 1_000_000_000L) num - nowSec else num
+                        secDelta * 1000L
+                    } else null
+                }
+                "auth_key" -> {
+                    val ts = value.substringBefore('-').toLongOrNull()
+                    if (ts != null && ts > 1_000_000_000L) {
+                        (ts - nowSec) * 1000L
+                    } else null
+                }
+                else -> null
+            }
+            if (candidateRemainMs != null) {
+                val safeMs = candidateRemainMs - SAFETY_MARGIN_MS
+                earliestRemainingMs = min(earliestRemainingMs, safeMs)
+            }
+        }
+        return max(MIN_TTL_MS, min(MAX_TTL_MS, earliestRemainingMs))
+    }
+
+    /**
+     * Promotes HEVC / H.265 / 原画 stream ahead of transcoded 4K60 H.264 stream when a netdisk
+     * spider returns a paired label/url array (e.g. ["4K60 H264", url1, "原画 HEVC", url2]).
+     */
+    @JvmStatic
+    fun promoteHevc4kUrl(rawJson: String?): String? {
+        if (rawJson.isNullOrBlank()) return rawJson
+        return try {
+            val obj = JSONObject(rawJson)
+            val arr = obj.optJSONArray("url") ?: return rawJson
+            if (arr.length() < 4 || arr.length() % 2 != 0) return rawJson
+
+            val firstLabel = arr.optString(0, "").lowercase(Locale.ROOT)
+            val firstUrl = arr.optString(1, "").lowercase(Locale.ROOT)
+            val firstIsH264Transcode =
+                (firstLabel.contains("264") || firstLabel.contains("avc") || firstLabel.contains("转码") || firstUrl.contains("h264")) &&
+                    (firstLabel.contains("4k") || firstLabel.contains("60") || firstLabel.contains("超清"))
+            if (!firstIsH264Transcode) return rawJson
+
+            var bestIdx = -1
+            for (i in 2 until arr.length() step 2) {
+                val label = arr.optString(i, "").lowercase(Locale.ROOT)
+                val u = arr.optString(i + 1, "").lowercase(Locale.ROOT)
+                val isHevcOrOrig = label.contains("hevc") || label.contains("265") ||
+                    label.contains("原画") || u.contains("hevc") || u.contains("h265")
+                if (isHevcOrOrig && u.startsWith("http")) {
+                    bestIdx = i
+                    break
+                }
+            }
+            if (bestIdx < 2) return rawJson
+
+            val reordered = JSONArray()
+            reordered.put(arr.get(bestIdx))
+            reordered.put(arr.get(bestIdx + 1))
+            for (i in 0 until arr.length() step 2) {
+                if (i == bestIdx) continue
+                reordered.put(arr.get(i))
+                reordered.put(arr.get(i + 1))
+            }
+            obj.put("url", reordered)
+            obj.toString()
+        } catch (_: Throwable) {
+            rawJson
+        }
+    }
 
     private fun isPlayableJson(raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
@@ -44,11 +188,10 @@ object NetdiskResolveCache {
         }
     }
 
-    private fun evictIfNeeded() {
+    private fun evictIfNeeded(now: Long) {
         if (cache.size <= MAX_ENTRIES) return
-        val now = System.currentTimeMillis()
         for ((k, v) in cache) {
-            if (now - v.storedAtMs > TTL_MS) {
+            if (now >= v.expiresAtMs) {
                 cache.remove(k)
             }
         }
@@ -58,16 +201,21 @@ object NetdiskResolveCache {
         }
     }
 
-    /**
-     * Fires a background single-flight prefetch for an episode's netdisk/spider play URL.
-     * Safe to call repeatedly when D-Pad focus moves across episodes.
-     */
+    private fun putPlayable(key: String, raw: String): String {
+        val promoted = promoteHevc4kUrl(raw) ?: raw
+        val now = System.currentTimeMillis()
+        val ttl = computeEffectiveTtlMs(promoted, now)
+        cache[key] = CacheEntry(promoted, now, now + ttl)
+        evictIfNeeded(now)
+        return promoted
+    }
+
     @JvmStatic
     fun prefetch(siteKey: String?, flag: String?, id: String?, resolver: Callable<String?>) {
         if (id.isNullOrBlank()) return
         val key = makeKey(siteKey, flag, id)
         val now = System.currentTimeMillis()
-        cache[key]?.let { if (now - it.storedAtMs < TTL_MS) return }
+        cache[key]?.let { if (now < it.expiresAtMs) return }
 
         val deferred = CompletableDeferred<String?>()
         if (inFlight.putIfAbsent(key, deferred) != null) return
@@ -75,11 +223,8 @@ object NetdiskResolveCache {
         scope.launch {
             try {
                 val raw = resolver.call()
-                if (isPlayableJson(raw)) {
-                    cache[key] = CacheEntry(raw!!, System.currentTimeMillis())
-                    evictIfNeeded()
-                }
-                deferred.complete(raw)
+                val stored = if (isPlayableJson(raw)) putPlayable(key, raw!!) else raw
+                deferred.complete(stored)
             } catch (_: Throwable) {
                 deferred.complete(null)
             } finally {
@@ -88,10 +233,6 @@ object NetdiskResolveCache {
         }
     }
 
-    /**
-     * Returns a fresh cached resolution immediately, joins any in-flight prefetch, or resolves
-     * synchronously on the calling worker thread and populates the cache.
-     */
     @JvmStatic
     @Throws(Exception::class)
     fun resolveOrAwait(
@@ -99,31 +240,43 @@ object NetdiskResolveCache {
         flag: String?,
         id: String?,
         resolver: Callable<String?>
-    ): String? {
-        if (id.isNullOrBlank()) return resolver.call()
-        val key = makeKey(siteKey, flag, id)
-        val now = System.currentTimeMillis()
-        cache[key]?.let { entry ->
-            if (now - entry.storedAtMs < TTL_MS) {
-                return entry.json
-            }
-            cache.remove(key, entry)
-        }
+    ): String? = resolveOrResign(siteKey, flag, id, false, resolver)
 
-        // Join an in-flight prefetch if one is already running
-        inFlight[key]?.let { existing ->
-            val prefetched = runBlocking { existing.await() }
-            if (isPlayableJson(prefetched)) {
-                return prefetched
+    @JvmStatic
+    @Throws(Exception::class)
+    fun resolveOrResign(
+        siteKey: String?,
+        flag: String?,
+        id: String?,
+        forceResign: Boolean,
+        resolver: Callable<String?>
+    ): String? {
+        if (id.isNullOrBlank()) return promoteHevc4kUrl(resolver.call())
+        val key = makeKey(siteKey, flag, id)
+        if (forceResign) {
+            cache.remove(key)
+        } else {
+            val now = System.currentTimeMillis()
+            cache[key]?.let { entry ->
+                if (now < entry.expiresAtMs) {
+                    return entry.json
+                }
+                cache.remove(key, entry)
+            }
+            inFlight[key]?.let { existing ->
+                val prefetched = runBlocking { existing.await() }
+                if (isPlayableJson(prefetched)) {
+                    return prefetched
+                }
             }
         }
 
         val fresh = resolver.call()
-        if (isPlayableJson(fresh)) {
-            cache[key] = CacheEntry(fresh!!, System.currentTimeMillis())
-            evictIfNeeded()
+        return if (isPlayableJson(fresh)) {
+            putPlayable(key, fresh!!)
+        } else {
+            fresh
         }
-        return fresh
     }
 
     @JvmStatic

@@ -135,6 +135,54 @@ object KinoIsoEngine {
      * checks UDF AVDP at sector 256 (byte offset 524,288, tag == 2) or ISO-9660 PVD at sector 16
      * (byte offset 32,768, bytes 1..5 == "CD001").
      */
+    private const val MAX_ENTRY_BYTES = 8L * 1024L * 1024L
+
+    @Volatile
+    private var lastDiagnosticMessage: String = ""
+
+    @JvmStatic
+    fun consumeLastDiagnosticMessage(): String {
+        val msg = lastDiagnosticMessage
+        lastDiagnosticMessage = ""
+        return msg
+    }
+
+    /**
+     * Detects pseudo-ISO files that are actually Matroska/WebM (EBML) or MP4/MOV containers
+     * renamed with a .iso suffix, so the player can fall back to direct playback immediately.
+     */
+    @JvmStatic
+    fun isPseudoIsoHeader(head: ByteArray?): Boolean {
+        if (head == null || head.size < 8) return false
+        val isEbml = (head[0].toInt() and 0xFF) == 0x1A &&
+            (head[1].toInt() and 0xFF) == 0x45 &&
+            (head[2].toInt() and 0xFF) == 0xDF &&
+            (head[3].toInt() and 0xFF) == 0xA3
+        if (isEbml) return true
+        val isFtyp = head[4] == 'f'.code.toByte() &&
+            head[5] == 't'.code.toByte() &&
+            head[6] == 'y'.code.toByte() &&
+            head[7] == 'p'.code.toByte()
+        return isFtyp
+    }
+
+    @JvmStatic
+    fun diagnoseFailureReason(t: Throwable?): String {
+        val raw = t?.message.orEmpty()
+        val lower = raw.lowercase(Locale.ROOT)
+        return when {
+            raw.contains("安全上限") || lower.contains("outofmemory") ->
+                "蓝光 ISO 元数据过大或异常，已中止加载防止闪退"
+            lower.contains("403") || lower.contains("410") || lower.contains("forbidden") ->
+                "网盘直链已失效或拒绝访问，请刷新重试"
+            lower.contains("timeout") || lower.contains("timed out") ->
+                "远程 ISO 读取超时，请检查网络或切换线路"
+            lower.contains("not an iso") || lower.contains("no playlist") || lower.contains("bdmv") ->
+                "未识别到有效蓝光/DVD 目录，已切换直连模式"
+            else -> "远程 ISO 解析失败，已尝试切换直连模式"
+        }
+    }
+
     @JvmStatic
     fun probeIsIsoMagic(uri: Uri?, requestHeaders: Map<String, String>?): Boolean {
         if (uri == null) return false
@@ -145,6 +193,11 @@ object KinoIsoEngine {
             if (!f.isFile || f.length() < 64L * 1024L) return false
             return runCatching {
                 RandomAccessFile(f, "r").use { raf ->
+                    val head = ByteArray(12)
+                    if (raf.read(head) >= 8 && isPseudoIsoHeader(head)) {
+                        lastDiagnosticMessage = "检测到伪 ISO（MKV/MP4 容器），已切换直连模式"
+                        return@use false
+                    }
                     if (f.length() >= 257L * SECTOR_SIZE) {
                         val avdp = ByteArray(16)
                         raf.seek(256L * SECTOR_SIZE)
@@ -973,6 +1026,9 @@ object KinoIsoEngine {
         entry: FsEntry
     ): ByteArray {
         entry.inlineData?.let { return it }
+        if (entry.size < 0L || entry.size > MAX_ENTRY_BYTES) {
+            throw IOException("ISO 元数据节点超出 8 MiB 安全上限（${entry.size} B），已中止防止内存溢出")
+        }
         val out = ByteArray(entry.size.toInt())
         var pos = 0
         for (ext in entry.extents) {

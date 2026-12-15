@@ -10,6 +10,11 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -295,7 +300,7 @@ final class KinoOnlineSubtitleClient {
                                         + "."
                                         + best.ext);
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                    fos.write(best.bytes);
+                    fos.write(normalizeSubtitleToUtf8(best.bytes));
                 }
                 return Uri.fromFile(outFile);
             }
@@ -315,7 +320,7 @@ final class KinoOnlineSubtitleClient {
         String ext = item.format.isEmpty() ? "srt" : item.format;
         File outFile = new File(dir, "sub_" + Math.abs(item.downloadUrl.hashCode()) + "." + ext);
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
-            fos.write(finalBytes);
+            fos.write(normalizeSubtitleToUtf8(finalBytes));
         }
         return Uri.fromFile(outFile);
     }
@@ -400,7 +405,51 @@ final class KinoOnlineSubtitleClient {
         return bos.toByteArray();
     }
 
+    /**
+     * Auto-detects subtitle text encoding (UTF-8 BOM, UTF-16LE/BE BOM, strict UTF-8, GB18030/GBK)
+     * and returns decoded text without garbled Chinese characters.
+     */
+    static String decodeSubtitleText(byte[] raw) {
+        if (raw == null || raw.length == 0) return "";
+        // UTF-8 BOM
+        if (raw.length >= 3
+                && (raw[0] & 0xFF) == 0xEF
+                && (raw[1] & 0xFF) == 0xBB
+                && (raw[2] & 0xFF) == 0xBF) {
+            return new String(raw, 3, raw.length - 3, StandardCharsets.UTF_8);
+        }
+        // UTF-16LE BOM
+        if (raw.length >= 2 && (raw[0] & 0xFF) == 0xFF && (raw[1] & 0xFF) == 0xFE) {
+            return new String(raw, 2, raw.length - 2, StandardCharsets.UTF_16LE);
+        }
+        // UTF-16BE BOM
+        if (raw.length >= 2 && (raw[0] & 0xFF) == 0xFE && (raw[1] & 0xFF) == 0xFF) {
+            return new String(raw, 2, raw.length - 2, StandardCharsets.UTF_16BE);
+        }
+        // Strict UTF-8 validation
+        try {
+            CharsetDecoder decoder =
+                    StandardCharsets.UTF_8
+                            .newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(CodingErrorAction.REPORT);
+            return decoder.decode(ByteBuffer.wrap(raw)).toString();
+        } catch (CharacterCodingException ignored) {
+            // Fall through to GB18030 (superset of GBK/GB2312)
+        }
+        try {
+            return new String(raw, Charset.forName("GB18030"));
+        } catch (Exception ignored) {
+            return new String(raw, StandardCharsets.UTF_8);
+        }
+    }
+
+    static byte[] normalizeSubtitleToUtf8(byte[] raw) {
+        if (raw == null || raw.length == 0) return new byte[0];
+        return decodeSubtitleText(raw).getBytes(StandardCharsets.UTF_8);
+    }
+
     private static String readUtf8(InputStream is) throws Exception {
-        return new String(readBytesBounded(is, 2 * 1024 * 1024), StandardCharsets.UTF_8);
+        return decodeSubtitleText(readBytesBounded(is, 2 * 1024 * 1024));
     }
 }

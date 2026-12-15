@@ -1178,12 +1178,12 @@ final class DetailScreen {
         return computeColumnsPerRow(innerWidthPx, metrics.density, summaryPx);
     }
 
-    /** Preserve space for roughly 12 full-width CJK glyphs on each line at the viewer's font size. */
+    /** Target 5 compact thumbnail cards per row on standard TV widths while adapting gracefully on smaller screens. */
     static int computeColumnsPerRow(int innerWidthPx, float density, float summaryPx) {
         int minCard =
                 Math.max(
-                        Math.round(180 * density),
-                        Math.round(24 * density) + (int) Math.ceil(12 * summaryPx));
+                        Math.round(148 * density),
+                        Math.round(16 * density) + (int) Math.ceil(10 * summaryPx));
         // Each inner edge of a card contributes 5dp. Round per edge exactly as LayoutParams does.
         int gap = 2 * Math.round(5 * density);
         return Math.max(

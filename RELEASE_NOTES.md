@@ -1,3 +1,6 @@
+## v0.1.10 (versionCode 119)
+- **选集剧照缩略图优化为一排 5 个**：调整 `DetailScreen.computeColumnsPerRow` 卡片最小宽度与 `TvEpisodeFocusCard` 紧凑字号比例，在电视标准宽屏下稳定展示 **每行 5 张** 精致 16:9 剧照缩略图，与动态分页（10 集 = 刚好 2 行、20 集 = 刚好 4 行）完美整除满排。
+
 ## v0.1.9 (versionCode 118)
 - **选集动态智能分页（10 / 20 集自适应）**：通过 `EpisodeSelection.pageSizeFor(totalEpisodes)` 统一按总集数动态分页——总集数 ≤ 100 集时按 **每页 10 集** 分页，总集数 > 100 集时按 **每页 20 集** 分页（4 列剧照卡片刚好 5 行满排），大幅减少单页翻页滚动与剧照解码开销。
 

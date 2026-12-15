@@ -17,8 +17,149 @@ final class SourceSiteManager {
 
     private SourceSiteManager() {}
 
+    private static final String GLOBAL_REMOVED_KEY = "source-picker:global-removed";
+
     private static String profile(String origin) {
         return "source-picker:" + (origin == null ? "" : origin);
+    }
+
+    static java.util.LinkedHashMap<String, String> loadGlobalRemoved(MainActivity a) {
+        java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
+        if (a == null || a.prefs == null) return out;
+        String raw = a.prefs.getString(GLOBAL_REMOVED_KEY, "");
+        if (raw == null || raw.trim().isEmpty()) return out;
+        try {
+            org.json.JSONObject obj = new org.json.JSONObject(raw);
+            java.util.Iterator<String> it = obj.keys();
+            while (it.hasNext()) {
+                String id = it.next();
+                if (id == null || id.trim().isEmpty()) continue;
+                String name = obj.optString(id, "").trim();
+                out.put(id.trim(), name.isEmpty() ? id.trim() : name);
+            }
+        } catch (org.json.JSONException ignored) {
+        }
+        return out;
+    }
+
+    private static void saveGlobalRemoved(MainActivity a, java.util.Map<String, String> map) {
+        if (a == null || a.prefs == null) return;
+        org.json.JSONObject obj = new org.json.JSONObject();
+        if (map != null) {
+            for (java.util.Map.Entry<String, String> e : map.entrySet()) {
+                if (e.getKey() == null || e.getKey().trim().isEmpty()) continue;
+                try {
+                    String title = e.getValue() == null || e.getValue().trim().isEmpty()
+                            ? e.getKey().trim()
+                            : e.getValue().trim();
+                    obj.put(e.getKey().trim(), title);
+                } catch (org.json.JSONException ignored) {
+                }
+            }
+        }
+        a.prefs.edit().putString(GLOBAL_REMOVED_KEY, obj.toString()).apply();
+    }
+
+    private static void recordRemovedSites(MainActivity a, java.util.Collection<Cms.Site> sites) {
+        if (a == null || a.prefs == null || sites == null || sites.isEmpty()) return;
+        java.util.LinkedHashMap<String, String> global = loadGlobalRemoved(a);
+        boolean changed = false;
+        for (Cms.Site s : sites) {
+            if (s == null) continue;
+            String id = s.siteId();
+            if (id == null || id.trim().isEmpty()) continue;
+            String title = (s.name != null && !s.name.trim().isEmpty()) ? s.name.trim() : id;
+            String prev = global.put(id.trim(), title);
+            if (!title.equals(prev)) changed = true;
+        }
+        if (changed) saveGlobalRemoved(a, global);
+    }
+
+    private static java.util.LinkedHashMap<String, String> mergedRemovedMap(
+            MainActivity a, Cms.Config config) {
+        java.util.LinkedHashMap<String, String> merged = loadGlobalRemoved(a);
+        java.util.Map<String, String> nameById = new java.util.LinkedHashMap<>();
+        if (config != null && config.raw != null && !config.raw.isEmpty()) {
+            try {
+                String origin = !config.origin.isEmpty() ? config.origin : (a != null ? a.configOrigin : "");
+                Cms.Config rawParsed = Cms.parseConfig(config.raw, origin);
+                for (Cms.Site s : rawParsed.sites) {
+                    if (s != null && s.name != null && !s.name.trim().isEmpty()) {
+                        nameById.put(s.siteId(), s.name.trim());
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (a != null && config != null) {
+            org.json.JSONObject saved = loadSavedProfile(a, config);
+            org.json.JSONArray arr = saved.optJSONArray("removed");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    String id = arr.optString(i, "").trim();
+                    if (id.isEmpty()) continue;
+                    if (!merged.containsKey(id)) {
+                        merged.put(id, nameById.containsKey(id) ? nameById.get(id) : id);
+                    }
+                }
+            }
+        }
+        for (java.util.Map.Entry<String, String> e : merged.entrySet()) {
+            String id = e.getKey();
+            if ((e.getValue() == null || e.getValue().equals(id)) && nameById.containsKey(id)) {
+                e.setValue(nameById.get(id));
+            }
+        }
+        return merged;
+    }
+
+    private static int clearRemovedSite(MainActivity a, Cms.Config config, String siteIdOrNullForAll) {
+        if (a == null || a.prefs == null) return 0;
+        java.util.LinkedHashMap<String, String> global = loadGlobalRemoved(a);
+        org.json.JSONObject saved = config != null ? loadSavedProfile(a, config) : new org.json.JSONObject();
+        org.json.JSONArray profileRemoved = saved.optJSONArray("removed");
+        int restored = 0;
+        if (siteIdOrNullForAll == null || siteIdOrNullForAll.trim().isEmpty()) {
+            java.util.Set<String> allIds = new java.util.LinkedHashSet<>(global.keySet());
+            if (profileRemoved != null) {
+                for (int i = 0; i < profileRemoved.length(); i++) {
+                    String id = profileRemoved.optString(i, "").trim();
+                    if (!id.isEmpty()) allIds.add(id);
+                }
+            }
+            restored = allIds.size();
+            global.clear();
+            saveGlobalRemoved(a, global);
+            if (config != null) {
+                saved.remove("removed");
+                a.prefs.edit().putString(activeProfileKey(a, config), saved.toString()).apply();
+            }
+            return restored;
+        }
+        String target = siteIdOrNullForAll.trim();
+        if (global.remove(target) != null) {
+            restored++;
+            saveGlobalRemoved(a, global);
+        }
+        if (config != null && profileRemoved != null) {
+            org.json.JSONArray next = new org.json.JSONArray();
+            boolean profileMatched = false;
+            for (int i = 0; i < profileRemoved.length(); i++) {
+                String id = profileRemoved.optString(i, "").trim();
+                if (id.isEmpty()) continue;
+                if (id.equals(target)) profileMatched = true;
+                else next.put(id);
+            }
+            if (profileMatched) {
+                if (restored == 0) restored = 1;
+                try {
+                    saved.put("removed", next);
+                    a.prefs.edit().putString(activeProfileKey(a, config), saved.toString()).apply();
+                } catch (org.json.JSONException ignored) {
+                }
+            }
+        }
+        return restored;
     }
 
     static String siteGroup(Cms.Site site) {
@@ -79,24 +220,42 @@ final class SourceSiteManager {
     }
 
     static void applyEditsToConfig(Cms.Config config, org.json.JSONObject saved) {
-        if (config == null || saved == null) return;
-        org.json.JSONObject overrides = saved.optJSONObject("overrides");
-        org.json.JSONArray order = saved.optJSONArray("order"),
-                removed = saved.optJSONArray("removed");
+        applyEditsToConfig(config, saved, null);
+    }
+
+    static void applyEditsToConfig(
+            Cms.Config config,
+            org.json.JSONObject saved,
+            java.util.Set<String> globalRemovedIds) {
+        if (config == null || config.sites == null) return;
+        org.json.JSONArray removed = saved != null ? saved.optJSONArray("removed") : null;
+        org.json.JSONArray order = saved != null ? saved.optJSONArray("order") : null;
+        org.json.JSONObject overrides = saved != null ? saved.optJSONObject("overrides") : null;
+        java.util.Set<String> allRemoved = new java.util.LinkedHashSet<>();
+        if (removed != null) {
+            for (int i = 0; i < removed.length(); i++) {
+                String id = removed.optString(i, "").trim();
+                if (!id.isEmpty()) allRemoved.add(id);
+            }
+        }
+        if (globalRemovedIds != null) {
+            for (String id : globalRemovedIds) {
+                if (id != null && !id.trim().isEmpty()) allRemoved.add(id.trim());
+            }
+        }
         java.util.Map<String, Cms.Site> byKey = new java.util.LinkedHashMap<>();
         for (Cms.Site site : config.sites) {
             String id = site.siteId();
+            if (allRemoved.contains(id)
+                    || (site.key != null && !site.key.isEmpty() && allRemoved.contains(site.key))) {
+                continue;
+            }
             if (overrides != null) {
                 org.json.JSONObject ov = overrides.optJSONObject(id);
                 if (ov == null && !id.equals(site.key)) ov = overrides.optJSONObject(site.key);
                 if (ov != null) applySiteOverride(site, ov);
             }
             byKey.put(id, site);
-        }
-        if (removed != null) {
-            for (int i = 0; i < removed.length(); i++) {
-                byKey.remove(removed.optString(i));
-            }
         }
         config.sites.clear();
         if (order != null) {
@@ -118,13 +277,31 @@ final class SourceSiteManager {
             String old = a.prefs.getString(legacyProfile, "{}");
             a.prefs.edit().putString(currentProfile, old).remove(legacyProfile).apply();
         }
+        org.json.JSONObject saved = new org.json.JSONObject();
         try {
-            org.json.JSONObject saved =
-                    new org.json.JSONObject(a.prefs.getString(currentProfile, "{}"));
-            applyEditsToConfig(config, saved);
+            saved = new org.json.JSONObject(a.prefs.getString(currentProfile, "{}"));
         } catch (org.json.JSONException ignored) {
-            /* Keep the imported order. */
         }
+        java.util.LinkedHashMap<String, String> globalRemoved = loadGlobalRemoved(a);
+        org.json.JSONArray profileRemoved = saved.optJSONArray("removed");
+        if (profileRemoved != null && profileRemoved.length() > 0) {
+            boolean migrated = false;
+            java.util.Map<String, String> nameById = new java.util.LinkedHashMap<>();
+            for (Cms.Site s : config.sites) {
+                if (s != null && s.name != null && !s.name.trim().isEmpty()) {
+                    nameById.put(s.siteId(), s.name.trim());
+                }
+            }
+            for (int i = 0; i < profileRemoved.length(); i++) {
+                String id = profileRemoved.optString(i, "").trim();
+                if (!id.isEmpty() && !globalRemoved.containsKey(id)) {
+                    globalRemoved.put(id, nameById.containsKey(id) ? nameById.get(id) : id);
+                    migrated = true;
+                }
+            }
+            if (migrated) saveGlobalRemoved(a, globalRemoved);
+        }
+        applyEditsToConfig(config, saved, globalRemoved.keySet());
     }
 
     private static String activeProfileKey(MainActivity a, Cms.Config config) {
@@ -220,9 +397,7 @@ final class SourceSiteManager {
             a.notice("暂无可管理的线路");
             return;
         }
-        org.json.JSONObject saved = loadSavedProfile(a, config);
-        org.json.JSONArray removedArr = saved.optJSONArray("removed");
-        final int removedCount = removedArr != null ? removedArr.length() : 0;
+        final int removedCount = mergedRemovedMap(a, config).size();
         if (config.sites.isEmpty() && removedCount == 0) {
             a.notice("暂无可管理的线路");
             return;
@@ -1249,6 +1424,7 @@ final class SourceSiteManager {
             java.util.Set<String> hiddenSet = new java.util.LinkedHashSet<>();
             for (int i = 0; i < hidden.length(); i++) hiddenSet.add(hidden.optString(i));
             GlobalSearchScreen.invalidateContext(a);
+            recordRemovedSites(a, toRemove);
             for (Cms.Site s : toRemove) {
                 hiddenSet.add(s.siteId());
                 config.sites.remove(s);
@@ -1275,32 +1451,18 @@ final class SourceSiteManager {
     }
 
     private static void showRestoreRemovedDialog(MainActivity a, Cms.Config config) {
-        org.json.JSONObject saved = loadSavedProfile(a, config);
-        org.json.JSONArray removed = saved.optJSONArray("removed");
-        if (removed == null || removed.length() == 0) {
+        java.util.LinkedHashMap<String, String> removedMap = mergedRemovedMap(a, config);
+        if (removedMap.isEmpty()) {
             a.notice("没有已删除的线路");
             return;
         }
-        java.util.Map<String, String> nameById = new java.util.LinkedHashMap<>();
-        if (config.raw != null && !config.raw.isEmpty()) {
-            try {
-                String origin = !config.origin.isEmpty() ? config.origin : a.configOrigin;
-                Cms.Config rawParsed = Cms.parseConfig(config.raw, origin);
-                for (Cms.Site s : rawParsed.sites) nameById.put(s.siteId(), s.name);
-            } catch (Exception ignored) {
-            }
-        }
-        final java.util.List<String> ids = new java.util.ArrayList<>();
-        for (int i = 0; i < removed.length(); i++) {
-            String id = removed.optString(i);
-            if (!id.isEmpty()) ids.add(id);
-        }
+        final java.util.List<String> ids = new java.util.ArrayList<>(removedMap.keySet());
         String[] labels = new String[ids.size() + 1];
         labels[0] = "↺ 全部恢复（共 " + ids.size() + " 条）";
         for (int i = 0; i < ids.size(); i++) {
             String id = ids.get(i);
-            String title = nameById.containsKey(id) ? nameById.get(id) : id;
-            labels[i + 1] = "恢复 · " + title;
+            String title = removedMap.get(id);
+            labels[i + 1] = "恢复 · " + (title != null && !title.isEmpty() ? title : id);
         }
         new AppDialog.Builder(a)
                 .wrapChoices()
@@ -1308,21 +1470,7 @@ final class SourceSiteManager {
                 .setItems(
                         labels,
                         (d, idx) -> {
-                            String key = activeProfileKey(a, config);
-                            if (idx == 0) {
-                                saved.remove("removed");
-                            } else {
-                                String restoreId = ids.get(idx - 1);
-                                org.json.JSONArray next = new org.json.JSONArray();
-                                for (String id : ids) {
-                                    if (!id.equals(restoreId)) next.put(id);
-                                }
-                                try {
-                                    saved.put("removed", next);
-                                } catch (org.json.JSONException ignored) {
-                                }
-                            }
-                            a.prefs.edit().putString(key, saved.toString()).apply();
+                            clearRemovedSite(a, config, idx == 0 ? null : ids.get(idx - 1));
                             a.toast("已恢复线路");
                             reloadAndReopen(a, config, "全部");
                         })
@@ -1340,6 +1488,7 @@ final class SourceSiteManager {
             sites.remove(site);
             if (target >= 0) sites.add(target, site);
             else {
+                recordRemovedSites(a, java.util.Collections.singletonList(site));
                 org.json.JSONArray hidden = saved.optJSONArray("removed");
                 if (hidden == null) hidden = new org.json.JSONArray();
                 saved.put("removed", hidden.put(site.siteId()));
@@ -1581,6 +1730,7 @@ final class SourceSiteManager {
                 String v = hidden.optString(i);
                 if (!v.isEmpty()) hiddenSet.add(v);
             }
+            recordRemovedSites(a, toRemove);
             for (Cms.Site s : toRemove) {
                 hiddenSet.add(s.siteId());
                 config.sites.remove(s);
@@ -1604,24 +1754,9 @@ final class SourceSiteManager {
     static java.util.List<String[]> listRemovedSitesProgrammatic(MainActivity a) {
         java.util.List<String[]> out = new java.util.ArrayList<>();
         if (a == null || a.config == null || a.prefs == null) return out;
-        Cms.Config config = a.config;
-        org.json.JSONObject saved = loadSavedProfile(a, config);
-        org.json.JSONArray removed = saved.optJSONArray("removed");
-        if (removed == null || removed.length() == 0) return out;
-        java.util.Map<String, String> nameById = new java.util.LinkedHashMap<>();
-        if (config.raw != null && !config.raw.isEmpty()) {
-            try {
-                String origin = !config.origin.isEmpty() ? config.origin : a.configOrigin;
-                Cms.Config rawParsed = Cms.parseConfig(config.raw, origin);
-                for (Cms.Site s : rawParsed.sites) nameById.put(s.siteId(), s.name);
-            } catch (Exception ignored) {
-            }
-        }
-        for (int i = 0; i < removed.length(); i++) {
-            String id = removed.optString(i, "").trim();
-            if (id.isEmpty()) continue;
-            String title = nameById.containsKey(id) ? nameById.get(id) : id;
-            out.add(new String[] {id, title});
+        java.util.LinkedHashMap<String, String> removedMap = mergedRemovedMap(a, a.config);
+        for (java.util.Map.Entry<String, String> e : removedMap.entrySet()) {
+            out.add(new String[] {e.getKey(), e.getValue()});
         }
         return out;
     }
@@ -1629,30 +1764,8 @@ final class SourceSiteManager {
     static int restoreSitesProgrammatic(MainActivity a, String siteIdOrNullForAll) {
         if (a == null || a.config == null || a.prefs == null) return 0;
         Cms.Config config = a.config;
-        org.json.JSONObject saved = loadSavedProfile(a, config);
-        org.json.JSONArray removed = saved.optJSONArray("removed");
-        if (removed == null || removed.length() == 0) return 0;
-        String key = activeProfileKey(a, config);
-        int restoredCount = 0;
-        if (siteIdOrNullForAll == null || siteIdOrNullForAll.trim().isEmpty()) {
-            restoredCount = removed.length();
-            saved.remove("removed");
-        } else {
-            String target = siteIdOrNullForAll.trim();
-            org.json.JSONArray next = new org.json.JSONArray();
-            for (int i = 0; i < removed.length(); i++) {
-                String id = removed.optString(i, "").trim();
-                if (id.isEmpty()) continue;
-                if (id.equals(target)) restoredCount++;
-                else next.put(id);
-            }
-            try {
-                saved.put("removed", next);
-            } catch (org.json.JSONException ignored) {
-            }
-        }
+        int restoredCount = clearRemovedSite(a, config, siteIdOrNullForAll);
         if (restoredCount <= 0) return 0;
-        a.prefs.edit().putString(key, saved.toString()).apply();
         String origin = !config.origin.isEmpty() ? config.origin : a.configOrigin;
         if (config.raw != null && !config.raw.isEmpty()) {
             try {

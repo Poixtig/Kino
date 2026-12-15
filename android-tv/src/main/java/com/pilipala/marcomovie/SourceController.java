@@ -3014,7 +3014,7 @@ final class SourceController {
     }
 
     static void saveConfig(MainActivity a, Cms.Config c, String origin) throws Exception {
-        saveConfig(a, c, origin, false);
+        saveConfig(a, c, origin, true);
     }
 
     static void saveConfig(MainActivity a, Cms.Config c, String origin, boolean appendToExisting)

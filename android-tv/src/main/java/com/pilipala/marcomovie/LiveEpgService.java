@@ -414,10 +414,10 @@ public final class LiveEpgService {
         String utf8 = new String(bytes, StandardCharsets.UTF_8);
         int headLen = Math.min(256, utf8.length());
         String head = utf8.substring(0, headLen).toLowerCase(Locale.ROOT);
-        if (head.contains("encoding="gbk"")
+        if (head.contains("encoding=\"gbk\"")
                 || head.contains("encoding='gbk'")
-                || head.contains("encoding="gb2312"")
-                || head.contains("encoding="gb18030"")) {
+                || head.contains("encoding=\"gb2312\"")
+                || head.contains("encoding=\"gb18030\"")) {
             try {
                 return new String(bytes, java.nio.charset.Charset.forName("GB18030"));
             } catch (Throwable ignored) {

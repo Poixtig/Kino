@@ -793,14 +793,36 @@ final class UpdateScreen {
 
     static final String XIAOMI_TV_SECURITY_ACTION = "com.xiaomi.mitv.settings.SECURITY_SETTINGS";
 
+    @SuppressWarnings("deprecation")
+    static boolean hasGlobalUnknownSourcesEnabled(Context c) {
+        if (c == null || c.getContentResolver() == null) return false;
+        try {
+            if (Settings.Secure.getInt(
+                            c.getContentResolver(), Settings.Secure.INSTALL_NON_MARKET_APPS, 0)
+                    == 1) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (Settings.Global.getInt(
+                            c.getContentResolver(), Settings.Global.INSTALL_NON_MARKET_APPS, 0)
+                    == 1) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     static boolean canRequestPackageInstallsCompat(Context c) {
         if (Build.VERSION.SDK_INT < 26) return true;
         if (c == null || c.getPackageManager() == null) return false;
         try {
-            return c.getPackageManager().canRequestPackageInstalls();
+            if (c.getPackageManager().canRequestPackageInstalls()) return true;
         } catch (RuntimeException ignored) {
-            return false;
         }
+        return hasGlobalUnknownSourcesEnabled(c);
     }
 
     /**
@@ -922,87 +944,37 @@ final class UpdateScreen {
             a.toast("请先下载并校验新版");
             return;
         }
-        String deviceName = a.isTvDevice() ? "电视" : "手机";
         if (!canRequestPackageInstallsCompat(a)) {
             boolean hasPerAppSettings =
                     hasUnknownSourcesSettingsActivity(a.getPackageManager(), a.getPackageName());
-            if (shouldPreferDirectInstallOnTv(a.isTvDevice(), false)) {
-                // OEM Android TV ROMs (Android 9/11 Xiaomi/Hisense/TCL/etc.) often expose a stub or
-                // non-functional MANAGE_UNKNOWN_APP_SOURCES page while allowing global unknown
-                // sources or local media-center APK installs. Always make direct install primary
-                // and keep both Settings & Save-to-Downloads one click away!
-                AppDialog dlg =
-                        new AppDialog.Builder(a)
-                                .setTitle("安装 " + updates.available.version)
-                                .setMessage(
-                                        hasPerAppSettings
-                                                ? "可先点击「直接尝试安装」；若电视系统拦截安装，可点击「打开授权页面」开启允许未知来源，或点击「保存到本机下载」后在电视媒体中心/电视管家中安装。"
-                                                : "该电视未提供应用级安装授权页（如小米澎湃 OS 电视）。可先点「确认安装」；若系统拦截，请前往「设置 → 账号与安全 → 安装未知来源的应用」开启允许，或点击「保存到本机下载」后在电视「媒体中心 / 电视管家」中直接安装。")
-                                .setPositiveButton(
-                                        hasPerAppSettings ? "直接尝试安装" : "确认安装",
-                                        (d, n) -> prepareInstall())
-                                .setNeutralButton(
-                                        hasPerAppSettings ? "打开授权页面" : "打开安全设置",
-                                        (d, n) -> {
-                                            if (!openUnknownSourcesSettings()) {
-                                                a.notice(
-                                                        "请使用遥控器打开电视「设置 → 账号与安全 → 安装未知来源的应用」并设为允许。");
-                                            }
-                                        })
-                                .setNegativeButton(
-                                        "保存到本机下载", (d, n) -> exportVerifiedApkToDownloads())
-                                .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
-                                .show();
-                Button pos = dlg.getButton(DialogInterface.BUTTON_POSITIVE);
-                if (pos != null) pos.requestFocus();
-            } else if (hasPerAppSettings) {
-                AppDialog dlg =
-                        new AppDialog.Builder(a)
-                                .setTitle("允许安装更新")
-                                .setMessage(
-                                        deviceName
-                                                + "需要允许 Kino 安装应用。打开系统授权后返回本页再次点击安装；若已在系统安全设置中开启全局未知来源，也可直接尝试安装。")
-                                .setPositiveButton(
-                                        "打开授权页面",
-                                        (d, n) -> {
-                                            if (!openUnknownSourcesSettings()) {
-                                                a.notice("当前设备未提供授权页面，请前往系统设置开启未知来源安装，或直接尝试安装。");
-                                            }
-                                        })
-                                .setNeutralButton("直接尝试安装", (d, n) -> prepareInstall())
-                                .setNegativeButton("稍后", null)
-                                .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
-                                .show();
-                Button pos = dlg.getButton(DialogInterface.BUTTON_POSITIVE);
-                if (pos != null) pos.requestFocus();
-            } else {
-                AppDialog dlg =
-                        new AppDialog.Builder(a)
-                                .setTitle("安装 " + updates.available.version)
-                                .setMessage("当前系统未提供应用级安装授权页，可先点击「确认安装」，或点击「保存到本机下载」后在文件管理器中安装。")
-                                .setPositiveButton("确认安装", (d, n) -> prepareInstall())
-                                .setNeutralButton(
-                                        "打开安全设置",
-                                        (d, n) -> {
-                                            if (!openUnknownSourcesSettings()) {
-                                                a.notice("请前往系统安全设置开启未知来源应用安装。");
-                                            }
-                                        })
-                                .setNegativeButton(
-                                        "保存到本机下载", (d, n) -> exportVerifiedApkToDownloads())
-                                .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
-                                .show();
-                Button pos = dlg.getButton(DialogInterface.BUTTON_POSITIVE);
-                if (pos != null) pos.requestFocus();
-            }
+            AppDialog dlg =
+                    new AppDialog.Builder(a)
+                            .setTitle("需要安装权限")
+                            .setMessage(
+                                    hasPerAppSettings
+                                            ? "尚未开启允许 Kino 安装应用的权限。请先前往系统授权页面开启，返回后再点击安装。"
+                                            : "尚未开启未知来源安装权限。请前往「设置 → 账号与安全 → 安装未知来源的应用」开启允许，返回后再点击安装。")
+                            .setPositiveButton(
+                                    hasPerAppSettings ? "打开授权页面" : "打开安全设置",
+                                    (d, n) -> {
+                                        if (!openUnknownSourcesSettings()) {
+                                            a.notice(
+                                                    "请前往系统「设置 → 账号与安全 → 安装未知来源的应用」开启允许。");
+                                        }
+                                    })
+                            .setNegativeButton("取消", null)
+                            .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
+                            .show();
+            Button pos = dlg.getButton(DialogInterface.BUTTON_POSITIVE);
+            if (pos != null) pos.requestFocus();
             return;
         }
         AppDialog confirmDlg =
                 new AppDialog.Builder(a)
                         .setTitle("安装 " + updates.available.version + "？")
-                        .setMessage("将打开系统的安装确认页面。覆盖升级保留配置、收藏和观看记录。")
-                        .setPositiveButton("确认安装", (d, n) -> prepareInstall())
-                        .setNegativeButton("稍后", null)
+                        .setMessage("覆盖升级将保留所有配置、收藏与观看记录。")
+                        .setPositiveButton("确定", (d, n) -> prepareInstall())
+                        .setNegativeButton("取消", null)
                         .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
                         .show();
         Button confirmBtn = confirmDlg.getButton(DialogInterface.BUTTON_POSITIVE);
@@ -1063,7 +1035,7 @@ final class UpdateScreen {
                                 a.notice("请前往电视「设置 → 账号与安全 → 安装未知来源的应用」开启允许。");
                             }
                         })
-                .setNegativeButton("关闭", null)
+                .setNegativeButton("取消", null)
                 .show();
     }
 

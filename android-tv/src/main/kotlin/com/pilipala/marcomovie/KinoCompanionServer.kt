@@ -46,6 +46,8 @@ object KinoCompanionServer {
     private const val BASE_PORT = 9978
     private const val MAX_PORT = 9985
     private const val MAX_BODY_BYTES = 1024 * 1024
+    private const val MAX_UPLOAD_BYTES = 32 * 1024 * 1024
+    private val uploadingFiles = java.util.concurrent.atomic.AtomicBoolean(false)
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -530,7 +532,7 @@ object KinoCompanionServer {
 
     private fun handleClient(socket: Socket) {
         try {
-            socket.soTimeout = 10_000
+            socket.soTimeout = 30_000
             try { socket.tcpNoDelay = true } catch (_: Throwable) {}
             val input = BufferedInputStream(socket.getInputStream())
             val output = socket.getOutputStream()
@@ -539,6 +541,10 @@ object KinoCompanionServer {
                 return
             }
             val req = readHttpRequest(input) ?: return
+            if (req.bodyTooLarge) {
+                writeJson(output, 413, JSONObject().put("ok", false).put("error", "上传内容超过大小限制（单次最大 32 MB）"))
+                return
+            }
             when {
                 req.method == "OPTIONS" -> writeResponse(output, 204, "text/plain", ByteArray(0))
                 req.method == "HEAD" && (req.path == "/" || req.path == "/index.html") ->
@@ -598,6 +604,19 @@ object KinoCompanionServer {
                 }
                 req.method == "POST" && req.path == "/api/live" ->
                     writeJson(output, 200, handleLivePost(req.body))
+                req.method == "POST" && req.path == "/api/upload-files" -> {
+                    val a = activityRef?.get()
+                    when {
+                        a == null || a.isFinishing || a.isDestroyed ->
+                            writeResponse(output, 503, "text/plain; charset=utf-8", "电视端未就绪，请先打开 Kino".toByteArray(StandardCharsets.UTF_8))
+                        a.privateMode ->
+                            writeResponse(output, 403, "text/plain; charset=utf-8", "隐私模式已开启，已暂停局域网导入".toByteArray(StandardCharsets.UTF_8))
+                        else -> {
+                            val res = handleFilesUpload(a, req.contentType, req.bodyBytes)
+                            writeResponse(output, res.first, "text/plain; charset=utf-8", res.second.toByteArray(StandardCharsets.UTF_8))
+                        }
+                    }
+                }
                 req.method == "GET" && (req.path == "/admin" || req.path == "/admin/") -> {
                     val a = activityRef?.get()
                     if (a != null && a.privateMode) {
@@ -869,6 +888,63 @@ object KinoCompanionServer {
         return JSONObject().put("ok", true).put("message", "已推送直播源到电视，正在解析导入")
     }
 
+    private fun handleFilesUpload(
+        a: MainActivity,
+        contentType: String,
+        bodyBytes: ByteArray,
+    ): Pair<Int, String> {
+        if (!contentType.startsWith("application/octet-stream", ignoreCase = true)) {
+            return 415 to "请使用手机传源页面选择文件上传"
+        }
+        if (bodyBytes.isEmpty()) {
+            return 400 to "请选择要导入的文件"
+        }
+        if (!uploadingFiles.compareAndSet(false, true)) {
+            return 409 to "电视正在导入文件，请稍候重试"
+        }
+        return try {
+            val importerLatch = java.util.concurrent.CountDownLatch(1)
+            val importerRef = java.util.concurrent.atomic.AtomicReference<TvLocalSourceImporter?>()
+            a.runOnUiThread {
+                try {
+                    if (!a.isFinishing && !a.isDestroyed && !a.privateMode) {
+                        importerRef.set(TvLocalSourceImporter(a))
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    importerLatch.countDown()
+                }
+            }
+            if (!importerLatch.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                return 500 to "电视端响应超时，请重试"
+            }
+            val files = importerRef.get() ?: return 409 to "电视端当前不可导入"
+            val result = ConfigTransferServer.importFramedDocuments(
+                bodyBytes,
+                object : ConfigTransferServer.DocumentImporter {
+                    override fun add(name: String, bytes: ByteArray) {
+                        files.add(name, bytes, "", false)
+                    }
+
+                    override fun finish() {
+                        files.refresh()
+                        a.runOnUiThread {
+                            if (!a.isFinishing && !a.isDestroyed) {
+                                Toast.makeText(a, "手机本地源文件已导入并刷新", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                },
+            )
+            (if (result.imported == 0) 400 else 200) to result.message
+        } catch (t: Throwable) {
+            AppLog.w("KinoCompanion", "handleFilesUpload failed: ${t.message}")
+            500 to "导入失败：${t.message ?: "请检查文件格式后重试"}"
+        } finally {
+            uploadingFiles.set(false)
+        }
+    }
+
     private data class HttpRequest(
         val method: String,
         val path: String,
@@ -876,6 +952,7 @@ object KinoCompanionServer {
         val contentType: String,
         val body: String,
         val bodyBytes: ByteArray,
+        val bodyTooLarge: Boolean = false,
     )
 
     private fun readHttpRequest(input: InputStream): HttpRequest? {
@@ -922,9 +999,13 @@ object KinoCompanionServer {
                 }
             }
         }
+        val bodyLimit = if (path.startsWith("/sub/") || path == "/api/upload-files") MAX_UPLOAD_BYTES else MAX_BODY_BYTES
+        if (contentLength > bodyLimit) {
+            return HttpRequest(method, path, rawPath, contentType, "", ByteArray(0), bodyTooLarge = true)
+        }
         var body = ""
         var rawBody = ByteArray(0)
-        if (contentLength > 0 && contentLength <= MAX_BODY_BYTES) {
+        if (contentLength > 0) {
             val buf = ByteArray(contentLength)
             var read = 0
             while (read < contentLength) {
@@ -933,9 +1014,11 @@ object KinoCompanionServer {
                 read += n
             }
             rawBody = if (read == buf.size) buf else buf.copyOf(read)
-            body = String(rawBody, StandardCharsets.UTF_8)
+            if (!contentType.startsWith("application/octet-stream", ignoreCase = true)) {
+                body = String(rawBody, StandardCharsets.UTF_8)
+            }
         }
-        return HttpRequest(method, path, rawPath, contentType, body, rawBody)
+        return HttpRequest(method, path, rawPath, contentType, body, rawBody, bodyTooLarge = false)
     }
 
     private fun proxyToLocalServer(
@@ -953,7 +1036,7 @@ object KinoCompanionServer {
             conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 4000
-                readTimeout = 10000
+                readTimeout = 45000
                 requestMethod = method
                 if (contentType.isNotEmpty()) setRequestProperty("Content-Type", contentType)
                 if (method != "GET" && method != "HEAD") {
@@ -987,7 +1070,12 @@ object KinoCompanionServer {
             400 -> "Bad Request"
             403 -> "Forbidden"
             404 -> "Not Found"
+            409 -> "Conflict"
+            413 -> "Payload Too Large"
+            415 -> "Unsupported Media Type"
+            500 -> "Internal Server Error"
             502 -> "Bad Gateway"
+            503 -> "Service Unavailable"
             else -> "Error"
         }
         val headers = buildString {
@@ -1089,6 +1177,12 @@ pre{background:#0b0e14;border:1px solid #232d40;border-radius:10px;padding:10px;
   <label style="margin-top:16px">直播订阅源地址（JSON / M3U / TXT）</label>
   <input id="liveUrl" placeholder="https://...">
   <button class="primary" onclick="sendLive()">推送并导入直播源</button>
+  <div style="margin-top:18px;padding-top:14px;border-top:1px solid #242936">
+    <label>直接上传手机本地源文件（支持 .zip / .py / .json / .js / .mjs / .txt / .m3u / .m3u8，可多选，单文件最大 28 MB）</label>
+    <input type="file" id="srcFiles" multiple accept=".zip,.py,.json,.js,.mjs,.txt,.m3u,.m3u8" style="padding:10px;border:1px dashed #3e4556;background:#141821">
+    <button class="primary" id="uploadFilesBtn" onclick="sendFiles()">上传并导入所选文件</button>
+    <pre id="uploadFilesRes" style="display:none;white-space:pre-wrap;font-size:12px;color:#d1d5db;background:#11151f;border:1px solid #262d3d;border-radius:10px;padding:10px;margin-top:8px;max-height:160px;overflow:auto"></pre>
+  </div>
 </div>
 <div class="panel" id="p2">
   <label>向电视当前聚焦的输入框同步填字</label>
@@ -1116,6 +1210,7 @@ function sendText(){const v=document.getElementById('txt').value.trim();if(!v)re
 function sendKey(k){post('/api/key',{key:k});}
 function sendConfig(){const v=document.getElementById('vodUrl').value.trim();if(!v)return msg('请输入影视源地址');post('/api/config',{url:v});}
 function sendLive(){const v=document.getElementById('liveUrl').value.trim();if(!v)return msg('请输入直播源地址');post('/api/live',{url:v});}
+function sendFiles(){const inp=document.getElementById('srcFiles');const out=document.getElementById('uploadFilesRes');const btn=document.getElementById('uploadFilesBtn');const files=inp.files||[];const parts=[],errors=[];let totalBytes=0;const maxSingle=28*1024*1024;const maxBatch=32*1024*1024;for(let i=0;i<files.length;i++){const f=files[i];if(!f.size||f.size>maxSingle){errors.push(f.name+'：文件为空或超过 28 MB');continue;}if(totalBytes+f.size>maxBatch){errors.push(f.name+'：单次总大小超过 32 MB，请分批上传');continue;}totalBytes+=f.size;parts.push(f.size+' '+encodeURIComponent(f.name)+'\n',f);}if(!parts.length){const tip=errors.join('\n')||'请先选择要导入的本地文件';out.style.display='block';out.textContent=tip;return msg(errors.length?'所选文件不符合限制':'请先选择文件');}btn.disabled=true;out.style.display='block';out.textContent='正在上传并导入到电视…';const xhr=new XMLHttpRequest();xhr.open('POST','/api/upload-files');xhr.setRequestHeader('Content-Type','application/octet-stream');xhr.upload.onprogress=function(e){if(e.lengthComputable&&e.total>0){const pct=Math.min(99,Math.round(e.loaded*100/e.total));out.textContent='正在上传 '+pct+'%…';}};xhr.onloadend=function(){btn.disabled=false;const txt=(xhr.responseText||'传输中断，请检查局域网连接后重试');out.textContent=[txt].concat(errors).join('\n');if(xhr.status===200){inp.value='';msg('本地源文件已导入电视');}else{msg('部分或全部文件导入失败');}};xhr.send(new Blob(parts));}
 async function loadCrash(){try{const r=await fetch('/api/crash');const j=await r.json();document.getElementById('crashBox').textContent=j.report||'无记录';}catch(e){document.getElementById('crashBox').textContent='拉取失败';}}
 let lastPromptToken='';
 let lastRouteToken='';

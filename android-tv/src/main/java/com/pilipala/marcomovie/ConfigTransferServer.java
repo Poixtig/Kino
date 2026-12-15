@@ -209,14 +209,28 @@ final class ConfigTransferServer implements Closeable {
                             row.substring(0, colon).trim().toLowerCase(Locale.ROOT),
                             row.substring(colon + 1).trim());
             }
+            boolean proxied = peer != null && peer.isLoopbackAddress();
             String reqPath = first[1];
             int qIdx = reqPath.indexOf('?');
             if (qIdx >= 0) reqPath = reqPath.substring(0, qIdx);
-            boolean isSyncRequest = syncHandler != null && reqPath.equals(path + "/sync");
-            boolean isBindRequest = bindHandler != null && reqPath.equals(path + "/bind");
-            boolean uploadScript = documentImporter != null && reqPath.equals(path + "/upload.js");
-            boolean batch = documentImporter != null && reqPath.equals(path + "/files");
-            if (!reqPath.equals(path)
+            boolean isRootPage = reqPath.equals(path) || (proxied && "/".equals(reqPath));
+            boolean isSyncRequest =
+                    syncHandler != null
+                            && (reqPath.equals(path + "/sync")
+                                    || (proxied && "/sync".equals(reqPath)));
+            boolean isBindRequest =
+                    bindHandler != null
+                            && (reqPath.equals(path + "/bind")
+                                    || (proxied && "/bind".equals(reqPath)));
+            boolean uploadScript =
+                    documentImporter != null
+                            && (reqPath.equals(path + "/upload.js")
+                                    || (proxied && "/upload.js".equals(reqPath)));
+            boolean batch =
+                    documentImporter != null
+                            && (reqPath.equals(path + "/files")
+                                    || (proxied && "/files".equals(reqPath)));
+            if (!isRootPage
                     && !isSyncRequest
                     && !isBindRequest
                     && !uploadScript
@@ -249,7 +263,12 @@ final class ConfigTransferServer implements Closeable {
                 return;
             }
             if (!batch && first[0].equals("GET")) {
-                reply(out, 200, "text/html", importer == null ? syncOnlyPage() : page(""));
+                reply(
+                        out,
+                        200,
+                        "text/html",
+                        importer == null ? syncOnlyPage() : page("", proxied),
+                        proxied);
                 return;
             }
             if (importer == null) {
@@ -316,30 +335,30 @@ final class ConfigTransferServer implements Closeable {
                 try {
                     address = SubscriptionManager.validateTransferAddressInput(address);
                 } catch (Exception bad) {
-                    reply(out, 400, "text/html", page("请输入有效的 HTTP 或 HTTPS 配置地址（多源请每行粘贴一个地址）"));
+                    reply(out, 400, "text/html", page("请输入有效的 HTTP 或 HTTPS 配置地址（多源请每行粘贴一个地址）", proxied), proxied);
                     return;
                 }
             }
             if (applied.get()) {
-                reply(out, 409, "text/html", page("电视已完成导入，请关闭此页面"));
+                reply(out, 409, "text/html", page("电视已完成导入，请关闭此页面", proxied), proxied);
                 return;
             }
             if (!importing.compareAndSet(false, true)) {
-                reply(out, 409, "text/html", page("正在导入，请稍候查看电视"));
+                reply(out, 409, "text/html", page("正在导入，请稍候查看电视", proxied), proxied);
                 return;
             }
             try {
                 if (applied.get()) {
-                    reply(out, 409, "text/html", page("电视已完成导入，请关闭此页面"));
+                    reply(out, 409, "text/html", page("电视已完成导入，请关闭此页面", proxied), proxied);
                     return;
                 }
                 if (expired()) throw new IOException();
                 if (file) fileImporter.apply(new String(body, "UTF-8"));
                 else importer.apply(address, appendMerge);
                 applied.set(true);
-                reply(out, 200, "text/html", page("配置已导入电视，可以关闭此页面"));
+                reply(out, 200, "text/html", page("配置已导入电视，可以关闭此页面", proxied), proxied);
             } catch (Exception error) {
-                reply(out, 400, "text/html", page("导入未完成，请检查配置地址与电视网络后重试"));
+                reply(out, 400, "text/html", page("导入未完成，请检查配置地址与电视网络后重试", proxied), proxied);
             } finally {
                 importing.set(false);
             }
@@ -423,6 +442,74 @@ final class ConfigTransferServer implements Closeable {
                 good == 0 ? 400 : 200,
                 "text/plain",
                 "已导入 " + good + "/" + total + " 个文件" + details);
+    }
+
+    /**
+     * Reusable length-prefixed multi-file importer for direct Companion API uploads.
+     * Frame format: "<size> <urlEncodedName>\n<rawBytes>" repeated.
+     */
+    static final class FramedImportResult {
+        final int imported;
+        final int total;
+        final String message;
+
+        FramedImportResult(int imported, int total, String message) {
+            this.imported = imported;
+            this.total = total;
+            this.message = message;
+        }
+    }
+
+    static FramedImportResult importFramedDocuments(byte[] payload, DocumentImporter importer) {
+        if (payload == null || payload.length == 0) {
+            return new FramedImportResult(0, 0, "请选择文件");
+        }
+        int good = 0, total = 0;
+        StringBuilder details = new StringBuilder();
+        long remaining = payload.length;
+        try (InputStream in = new java.io.ByteArrayInputStream(payload)) {
+            while (remaining > 0) {
+                String row = line(in, 4096);
+                remaining -= row.length() + 1L;
+                int space = row.indexOf(' ');
+                if (space <= 0) throw new IOException("文件信息不完整");
+                int size = Integer.parseInt(row.substring(0, space));
+                String name = URLDecoder.decode(row.substring(space + 1), "UTF-8");
+                if (name.isEmpty()
+                        || name.length() > 255
+                        || size <= 0
+                        || size > MAX_FILE_BYTES
+                        || size > remaining
+                        || name.matches("(?s).*[\\p{Cntrl}/\\\\].*")) {
+                    throw new IOException("文件名称或大小无效");
+                }
+                byte[] bytes = new byte[size];
+                new DataInputStream(in).readFully(bytes);
+                remaining -= size;
+                total++;
+                try {
+                    importer.add(name, bytes);
+                    good++;
+                } catch (Exception error) {
+                    details.append("\n")
+                            .append(name)
+                            .append("：")
+                            .append(error.getMessage() == null ? "无法导入" : error.getMessage());
+                }
+            }
+        } catch (Exception bad) {
+            details.append("\n").append("传输未完成，请重新选择剩余文件");
+        } finally {
+            if (good > 0) {
+                try {
+                    importer.finish();
+                } catch (Exception failure) {
+                    details.append("\n片源已保存，刷新失败");
+                }
+            }
+        }
+        return new FramedImportResult(
+                good, total, "已导入 " + good + "/" + total + " 个文件" + details);
     }
 
     private void serveSync(
@@ -569,21 +656,33 @@ final class ConfigTransferServer implements Closeable {
     }
 
     static void reply(OutputStream out, int code, String type, String text) throws IOException {
+        reply(out, code, type, text, false);
+    }
+
+    static void reply(OutputStream out, int code, String type, String text, boolean allowFrameSelf)
+            throws IOException {
+        String framePolicy = allowFrameSelf ? "'self'" : "'none'";
         KinoLanServerRuntime.writeResponse(
                 out,
                 code,
                 type,
                 text,
-                "Referrer-Policy: same-origin\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'\r\n");
+                "Referrer-Policy: same-origin\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors "
+                        + framePolicy
+                        + "\r\n");
     }
 
     String page(String note) {
-        return "<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Kino 配置</title><style>body{margin:0;background:#101013;color:#f5f5f7;font:17px system-ui;padding:28px}main{max-width:520px;margin:8vh auto}h1{font-size:30px}p{line-height:1.7;color:#bfbfc7}textarea,button{box-sizing:border-box;width:100%;border:0;border-radius:18px;padding:16px;font:inherit;margin:10px 0}textarea{background:#292930;color:white;min-height:124px;resize:vertical}button{background:#f5f5f7;color:#101013;font-weight:600}label.opt{display:flex;align-items:center;gap:10px;color:#d8e8ff;font-size:15px;margin:6px 2px 12px}label.opt input{width:20px;height:20px}.note{color:#d8e8ff}</style><main><h1>Kino</h1><p>粘贴 1 个或多个自行获取的配置地址到下方（每行一个，可选「分组名,网址」格式），多源导入将自动按源分组。</p><p class=note>"
+        return page(note, false);
+    }
+
+    String page(String note, boolean proxied) {
+        String scriptSrc = proxied ? "upload.js" : (path + "/upload.js");
+        return "<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Kino 配置</title><style>body{margin:0;background:#0d0e12;color:#f5f5f7;font:16px system-ui;padding:22px}main{max-width:520px;margin:2vh auto}h1{font-size:26px;margin:0 0 10px}p{line-height:1.65;color:#b4b6be;font-size:14px}textarea,button{box-sizing:border-box;width:100%;border:0;border-radius:16px;padding:14px 16px;font:inherit;margin:8px 0}textarea{background:#1b1d24;color:#f5f5f7;border:1px solid #2c2f3a;min-height:112px;resize:vertical}button{background:#f5f5f7;color:#101013;font-weight:600;cursor:pointer}button:disabled{opacity:.5}label.opt{display:flex;align-items:center;gap:10px;color:#d8dce6;font-size:14px;margin:6px 2px 10px}label.opt input{width:18px;height:18px}.card{margin-top:18px;padding:16px;border-radius:16px;background:#16181f;border:1px solid #2a2d38}.card h2{margin:0 0 6px;font-size:16px;color:#f5f5f7}.card p{margin:0 0 10px;font-size:13px;color:#a0a4b0}input[type=file]{display:block;width:100%;box-sizing:border-box;padding:12px;border-radius:12px;background:#1e2029;color:#e5e7eb;border:1px dashed #3e4252;font-size:13px;margin:8px 0}.note{color:#e5e7eb;font-weight:500}#result{white-space:pre-wrap;font-size:13px;color:#d1d5db;margin:8px 0 0;line-height:1.6}</style><main><h1>Kino 扫码传源</h1><p>粘贴 1 个或多个自行获取的配置地址到下方（每行一个，可选「分组名,网址」格式），多源导入将自动按源分组。</p><p class=note>"
                 + note
-                + "</p><form method=post accept-charset=UTF-8><textarea name=address required maxlength=16384 autocomplete=off autocapitalize=off spellcheck=false placeholder='粘贴配置地址，支持多行导入多个源，如：&#10;源A,https://source-a.example/a.json&#10;源B,https://source-b.example/b.json'></textarea><label class=opt><input type=checkbox name=merge value=1>追加到电视已有片源并按源自动分组</label><button>导入到电视</button></form><label>选择本地配置、ZIP 包或 PY 脚本，可多选（每个最大 28 MB）<input type=file id=cfg multiple accept='.zip,.py,.json,.js,.mjs,.txt,.m3u,.m3u8'></label><button type=button id=send>追加所选文件</button><pre id=result role=status style='white-space:pre-wrap'></pre>"
+                + "</p><form method=post accept-charset=UTF-8><textarea name=address required maxlength=16384 autocomplete=off autocapitalize=off spellcheck=false placeholder='粘贴配置地址，支持多行导入多个源，如：&#10;源A,https://source-a.example/a.json&#10;源B,https://source-b.example/b.json'></textarea><label class=opt><input type=checkbox name=merge value=1>追加到电视已有片源并按源自动分组</label><button>导入网址到电视</button></form><section class=card><h2>上传本地文件到电视</h2><p>支持 .zip / .py / .json / .js / .mjs / .txt / .m3u / .m3u8，可多选（单文件最大 28 MB）。</p><input type=file id=cfg multiple accept='.zip,.py,.json,.js,.mjs,.txt,.m3u,.m3u8'><button type=button id=send>上传并导入所选文件</button><pre id=result role=status></pre></section>"
                 + "<script src='"
-                + path
-                + "/upload.js"
+                + scriptSrc
                 + "'></script><p>本产品仅为工具，不内置影视资源。此页面只在本次扫码配置期间可用。</p></main></html>";
     }
 
@@ -594,9 +693,11 @@ final class ConfigTransferServer implements Closeable {
                 + MAX_FILE_BYTES
                 + "){errors.push(f.name+'：文件为空或超过 28 MB');continue;}parts.push(f.size+' '+encodeURIComponent(f.name)+'\\n',f);}"
                 + "if(!parts.length){s.textContent=errors.join('\\n')||'请选择文件';return;}"
-                + "b.disabled=true;s.textContent='正在导入…';var x=new XMLHttpRequest();"
-                + "x.open('POST',location.pathname+'/files');x.setRequestHeader('Content-Type','application/octet-stream');"
-                + "x.onloadend=function(){b.disabled=x.status===200;s.textContent=[x.responseText||'传输中断'].concat(errors).join('\\n');};"
+                + "b.disabled=true;s.textContent='正在上传并导入…';var x=new XMLHttpRequest();"
+                + "var base=location.pathname.replace(/\\/+$/,'');"
+                + "x.open('POST',base+'/files');x.setRequestHeader('Content-Type','application/octet-stream');"
+                + "x.upload.onprogress=function(e){if(e.lengthComputable&&e.total>0){var pct=Math.min(99,Math.round(e.loaded*100/e.total));s.textContent='正在上传 '+pct+'%…';}};"
+                + "x.onloadend=function(){b.disabled=x.status===200;s.textContent=[x.responseText||'传输中断，请重试'].concat(errors).join('\\n');};"
                 + "x.send(new Blob(parts));};";
     }
 

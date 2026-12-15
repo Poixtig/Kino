@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.ArrayDeque
@@ -16,17 +17,17 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Structured-concurrency 6-lane parallel HTTP 206 read-ahead engine.
- *
- * <p>Tuned for 32-bit Android TV devices with constrained Dalvik heap: caps total in-flight read-ahead
- * memory to 24 MB across up to 6 concurrent coroutine lanes, and cancels all pending fetches
- * immediately on seek/close so stale sockets never starve new playback.
+ * Structured-concurrency parallel HTTP 206 read-ahead engine tuned for 32-bit Android TV (192 MB
+ * Dalvik heap) and Quark/Baidu/UC CDN rate-limit protection:
+ * - Caps concurrency to 3-4 lanes and 12 MiB in-flight memory to prevent CDN throttling & GC spikes.
+ * - Enforces an 8s per-slice timeout so a stalled CDN lane never deadlocks ExoPlayer for 30s.
  */
-class NetdiskRangeReadAhead(
+class NetdiskRangeReadAhead @JvmOverloads constructor(
     start: Long,
     private val limit: Long,
     private val stride: Int,
-    private val reader: SliceReader
+    private val reader: SliceReader,
+    maxLanes: Int = MAX_LANES,
 ) : AutoCloseable {
 
     fun interface SliceReader {
@@ -35,8 +36,9 @@ class NetdiskRangeReadAhead(
     }
 
     companion object {
-        const val MAX_LANES = 6
-        const val MAX_INFLIGHT_BYTES = 24L * 1024L * 1024L
+        const val MAX_LANES = 4
+        const val MAX_INFLIGHT_BYTES = 12L * 1024L * 1024L
+        const val SLICE_TIMEOUT_MS = 8_000L
 
         @JvmStatic
         fun isSuitableSlice(total: Long, size: Long): Boolean =
@@ -44,9 +46,10 @@ class NetdiskRangeReadAhead(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val effectiveLanes = max(2, min(MAX_LANES, maxLanes))
     private val maxPending: Int =
-        if (stride > 0) min(MAX_LANES, max(2, (MAX_INFLIGHT_BYTES / stride).toInt()))
-        else MAX_LANES
+        if (stride > 0) min(effectiveLanes, max(2, (MAX_INFLIGHT_BYTES / stride).toInt()))
+        else effectiveLanes
 
     private val pending = ArrayDeque<Deferred<ByteArray?>>()
     private var nextConsume: Long = start
@@ -58,11 +61,13 @@ class NetdiskRangeReadAhead(
         fill()
         val first = pending.peekFirst() ?: return null
         return try {
-            val bytes = runBlocking { first.await() }
+            val bytes = runBlocking { withTimeoutOrNull(SLICE_TIMEOUT_MS) { first.await() } }
             pending.removeFirst()
             if (bytes != null) {
                 nextConsume += bytes.size
                 fill()
+            } else {
+                first.cancel()
             }
             bytes
         } catch (_: InterruptedException) {
@@ -70,6 +75,7 @@ class NetdiskRangeReadAhead(
             throw InterruptedIOException("Interrupted during Kotlin range read")
         } catch (_: Throwable) {
             pending.removeFirst()
+            first.cancel()
             null
         }
     }

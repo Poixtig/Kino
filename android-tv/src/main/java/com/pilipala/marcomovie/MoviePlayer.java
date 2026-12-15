@@ -387,6 +387,8 @@ public class MoviePlayer {
     private boolean hlsFallbackAttempted;
     private boolean isoFallbackAttempted;
     private boolean isoSafeTsFallbackAttempted;
+    private boolean netdiskStuckFallbackAttempted;
+    private volatile boolean disableChunkReadAhead;
     private final boolean ijkMode;
 
     public interface OnVideoOutputListener {
@@ -1082,6 +1084,56 @@ public class MoviePlayer {
                                                 });
                                         return;
                                     }
+                                    if (activeIsoMountedUrl == null
+                                            && !netdiskStuckFallbackAttempted
+                                            && uri != null
+                                            && error != null
+                                            && (error.errorCode
+                                                            == PlaybackException.ERROR_CODE_TIMEOUT
+                                                    || isIsoStuck)
+                                            && (options == null
+                                                    || !options.optBoolean("live", false))) {
+                                        netdiskStuckFallbackAttempted = true;
+                                        disableChunkReadAhead = true;
+                                        long resumeMs = 0L;
+                                        try {
+                                            if (exo != null) {
+                                                resumeMs = Math.max(0L, exo.getCurrentPosition());
+                                            }
+                                        } catch (Throwable ignored) {
+                                        }
+                                        final long targetResumeMs = resumeMs;
+                                        final Uri retryUri = uri;
+                                        final Map<String, String> retryHeaders = headers;
+                                        final int retryTicket = preparation;
+                                        final RequestScope retryScope =
+                                                probeScope != null
+                                                        ? probeScope
+                                                        : new RequestScope();
+                                        AppLog.w(
+                                                "MoviePlayer",
+                                                "Netdisk StuckPlayer detected; retrying single-lane at "
+                                                        + targetResumeMs
+                                                        + "ms",
+                                                null);
+                                        onMain(
+                                                () -> {
+                                                    if (!released && preparation == retryTicket) {
+                                                        if (targetResumeMs > 0L) {
+                                                            pendingSeekMs = targetResumeMs;
+                                                        }
+                                                        startExoPrepare(
+                                                                retryUri,
+                                                                retryHeaders,
+                                                                retryScope,
+                                                                null,
+                                                                false,
+                                                                retryTicket);
+                                                    }
+                                                    return null;
+                                                });
+                                        return;
+                                    }
                                     if (!isoFallbackAttempted
                                             && activeIsoMountedUrl == null
                                             && uri != null
@@ -1594,6 +1646,8 @@ public class MoviePlayer {
                     hlsFallbackAttempted = false;
                     isoFallbackAttempted = false;
                     isoSafeTsFallbackAttempted = false;
+                    netdiskStuckFallbackAttempted = false;
+                    disableChunkReadAhead = false;
                     maxKnownDurationMs = 0;
                     prepareStarted = android.os.SystemClock.elapsedRealtime();
                     firstFrameMs = -1;
@@ -1908,7 +1962,7 @@ public class MoviePlayer {
             StartupState startupState = () -> readySent;
             DefaultDataSource.Factory data =
                     new DefaultDataSource.Factory(
-                            context, new ChunkedProxyDataSource.Factory(http, startupState));
+                            context, new ChunkedProxyDataSource.Factory(http, startupState, () -> disableChunkReadAhead));
             mediaMime = resolvedMime;
             explicitMediaMime = probed;
             boolean isIsoMounted = addrStr.contains("/iso/");
@@ -3268,24 +3322,38 @@ public class MoviePlayer {
         static final int MAX_CHUNK_RETRIES =
                 com.poixtig.kino.media.KinoStallRecoveryPolicy.MAX_CHUNK_RETRIES;
 
+        interface BooleanSupplierCompat {
+            boolean getAsBoolean();
+        }
+
         static final class Factory implements androidx.media3.datasource.DataSource.Factory {
             private final androidx.media3.datasource.DataSource.Factory innerFactory;
             private final StartupState startupState;
+            private final BooleanSupplierCompat disableReadAheadSupplier;
 
             Factory(androidx.media3.datasource.DataSource.Factory innerFactory) {
-                this(innerFactory, null);
+                this(innerFactory, null, null);
             }
 
             Factory(
                     androidx.media3.datasource.DataSource.Factory innerFactory,
                     StartupState startupState) {
+                this(innerFactory, startupState, null);
+            }
+
+            Factory(
+                    androidx.media3.datasource.DataSource.Factory innerFactory,
+                    StartupState startupState,
+                    BooleanSupplierCompat disableReadAheadSupplier) {
                 this.innerFactory = innerFactory;
                 this.startupState = startupState;
+                this.disableReadAheadSupplier = disableReadAheadSupplier;
             }
 
             @Override
             public androidx.media3.datasource.DataSource createDataSource() {
-                return new ChunkedProxyDataSource(innerFactory, startupState);
+                return new ChunkedProxyDataSource(
+                        innerFactory, startupState, disableReadAheadSupplier);
             }
         }
 
@@ -3296,6 +3364,7 @@ public class MoviePlayer {
         private QuarkRangeReadAhead readAhead;
         private java.io.ByteArrayInputStream bufferedSlice;
         private final StartupState startupState;
+        private final BooleanSupplierCompat disableReadAheadSupplier;
         private androidx.media3.datasource.DataSpec baseSpec;
         private Uri lastUri;
         private Map<String, java.util.List<String>> lastHeaders = Collections.emptyMap();
@@ -3308,10 +3377,12 @@ public class MoviePlayer {
 
         ChunkedProxyDataSource(
                 androidx.media3.datasource.DataSource.Factory innerFactory,
-                StartupState startupState) {
+                StartupState startupState,
+                BooleanSupplierCompat disableReadAheadSupplier) {
             this.innerFactory = innerFactory;
             this.inner = innerFactory.createDataSource();
             this.startupState = startupState;
+            this.disableReadAheadSupplier = disableReadAheadSupplier;
         }
 
         static int resolveOpenMaxRetries(long position, boolean playbackStarted, Throwable error) {
@@ -3406,7 +3477,10 @@ public class MoviePlayer {
                         chunkMode = true;
                         totalLength = cr[2];
                         chunkRemaining = (cr[1] - currentPos) + 1L;
-                        if (QuarkRangeReadAhead.applies(spec, cr)) {
+                        boolean readAheadDisabled =
+                                disableReadAheadSupplier != null
+                                        && disableReadAheadSupplier.getAsBoolean();
+                        if (!readAheadDisabled && QuarkRangeReadAhead.applies(spec, cr)) {
                             readAhead =
                                     QuarkRangeReadAhead.forProxy(
                                             innerFactory,

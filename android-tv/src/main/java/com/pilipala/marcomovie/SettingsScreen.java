@@ -955,15 +955,15 @@ final class SettingsScreen {
                     ints(
                             "同时搜索的来源数",
                             Prefs.SEARCH_THREADS,
-                            new String[] {"2 个 · 轻量", "4 个 · 均衡", "6 个 · 快速"},
-                            new int[] {2, 4, 6},
-                            6);
+                            new String[] {"2 个 · 轻量", "4 个 · 均衡", "6 个 · 快速", "8 个 · 极速"},
+                            new int[] {2, 4, 6, 8},
+                            8);
                     ints(
                             "单个来源等待时间",
                             Prefs.SEARCH_TIMEOUT,
-                            new String[] {"10 秒", "20 秒", "30 秒"},
-                            new int[] {10, 20, 30},
-                            20);
+                            new String[] {"6 秒 · 极速", "10 秒 · 均衡", "20 秒 · 宽松", "30 秒"},
+                            new int[] {6, 10, 20, 30},
+                            10);
                     toggle(
                             "异步 JS 源 WebView 兜底引擎",
                             Prefs.WEBVIEW_JS_FALLBACK,
@@ -2540,15 +2540,15 @@ final class SettingsScreen {
         ints(
                 "同时搜索的来源数",
                 Prefs.SEARCH_THREADS,
-                new String[] {"2 个 · 轻量", "4 个 · 均衡", "6 个 · 快速"},
-                new int[] {2, 4, 6},
-                6);
+                new String[] {"2 个 · 轻量", "4 个 · 均衡", "6 个 · 快速", "8 个 · 极速"},
+                new int[] {2, 4, 6, 8},
+                8);
         ints(
                 "单个来源等待时间",
                 Prefs.SEARCH_TIMEOUT,
-                new String[] {"10 秒", "20 秒", "30 秒"},
-                new int[] {10, 20, 30},
-                20);
+                new String[] {"6 秒 · 极速", "10 秒 · 均衡", "20 秒 · 宽松", "30 秒"},
+                new int[] {6, 10, 20, 30},
+                10);
         link(
                 "导入或更新配置源",
                 a.isTvDevice()

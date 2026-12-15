@@ -12,7 +12,7 @@ import kotlin.math.min
  */
 object KinoSiteHealthTracker {
 
-    private const val DEGRADE_FAILURE_THRESHOLD = 3
+    private const val DEGRADE_FAILURE_THRESHOLD = 2
     private const val DEGRADE_COOLDOWN_MS = 90_000L
     private const val MAX_TRACKED_SITES = 128
 
@@ -93,7 +93,7 @@ object KinoSiteHealthTracker {
     fun recommendedTimeoutMs(siteKey: String?, defaultMs: Long): Long {
         val safeDefault = max(1_500L, defaultMs)
         if (!isDegraded(siteKey)) return safeDefault
-        return min(safeDefault, 5_000L)
+        return min(safeDefault, 3_500L)
     }
 
     @JvmStatic

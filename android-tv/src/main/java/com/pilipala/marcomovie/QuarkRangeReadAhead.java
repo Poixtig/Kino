@@ -77,7 +77,11 @@ final class QuarkRangeReadAhead implements AutoCloseable {
     }
 
     QuarkRangeReadAhead(long start, long limit, int stride, RangeReader reader) {
-        this.delegate = new NetdiskRangeReadAhead(start, limit, stride, reader::read);
+        this(start, limit, stride, 3, reader);
+    }
+
+    QuarkRangeReadAhead(long start, long limit, int stride, int maxLanes, RangeReader reader) {
+        this.delegate = new NetdiskRangeReadAhead(start, limit, stride, reader::read, maxLanes);
     }
 
     byte[] take(long offset) throws IOException {

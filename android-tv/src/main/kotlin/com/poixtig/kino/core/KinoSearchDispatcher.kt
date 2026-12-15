@@ -11,13 +11,13 @@ object KinoSearchDispatcher {
 
     @JvmStatic
     fun clampMaxPoolThreads(cap: Int, lowRam: Boolean): Int {
-        val hardwareCeiling = if (lowRam) 6 else 10
+        val hardwareCeiling = if (lowRam) 8 else 14
         return max(4, min(hardwareCeiling, cap))
     }
 
     @JvmStatic
     fun computePoolCapacity(base: Int, wedged: Int, maxCap: Int): Int {
-        val safeBase = max(2, min(6, base))
+        val safeBase = max(2, min(8, base))
         val safeCap = max(safeBase, min(16, maxCap))
         return max(2, min(safeCap, safeBase + max(0, wedged)))
     }

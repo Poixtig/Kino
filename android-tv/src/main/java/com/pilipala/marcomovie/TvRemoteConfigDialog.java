@@ -361,7 +361,7 @@ final class TvRemoteConfigDialog {
                 for (TvMultiSourceStore.SubscriptionRecord r : st.subscriptions) {
                     JSONObject o = new JSONObject();
                     o.put("id", r.id);
-                    o.put("name", r.name);
+                    o.put("name", SourceDisplayName.format(a, r.name));
                     o.put("origin", r.origin == null ? "" : r.origin);
                     o.put("http", r.origin != null && Cms.isHttp(r.origin));
                     o.put("enabled", r.enabled);
@@ -381,7 +381,7 @@ final class TvRemoteConfigDialog {
                     if (d == null) continue;
                     String dUrl = d.optString("url", "");
                     JSONObject out = new JSONObject();
-                    out.put("name", d.optString("name", "子仓库 " + (i + 1)));
+                    out.put("name", SourceDisplayName.format(a, d.optString("name", "子仓库 " + (i + 1))));
                     out.put("url", dUrl);
                     out.put("active", !dUrl.isEmpty() && dUrl.equals(a.config.origin));
                     depotsArr.put(out);
@@ -401,7 +401,7 @@ final class TvRemoteConfigDialog {
                     o.put("key", s.key == null ? "" : s.key);
                     o.put("siteId", sid);
                     o.put("name", SourceDisplayName.format(a, s.name));
-                    o.put("group", SourcePicker.siteGroup(s));
+                    o.put("group", SourceDisplayName.format(a, SourcePicker.siteGroup(s)));
                     o.put("api", s.api == null ? "" : s.api);
                     o.put("playUrl", s.playUrl == null ? "" : s.playUrl);
                     o.put("ext", s.ext == null ? "" : String.valueOf(s.ext));
@@ -420,7 +420,7 @@ final class TvRemoteConfigDialog {
 
             JSONArray removedArr = new JSONArray();
             for (String[] pair : SourcePicker.listRemovedSitesProgrammatic(a)) {
-                removedArr.put(new JSONObject().put("id", pair[0]).put("name", pair[1]));
+                removedArr.put(new JSONObject().put("id", pair[0]).put("name", SourceDisplayName.format(a, pair[1])));
             }
             root.put("removedSites", removedArr);
 
@@ -695,8 +695,9 @@ final class TvRemoteConfigDialog {
                 if (pick == null) throw new Exception("该订阅内暂无可用线路");
                 String stableKey = TvMultiSourceStore.stableSiteKey(rec.id, pick.key);
                 store.setCurrentSite(stableKey, rec.id, pick.key);
-                applyMultiSourceBuild(store, lib, "当前浏览已切换为「" + rec.name + "」");
-                return okMsg("当前浏览已切换为「" + rec.name + "」");
+                String cleanRec = SourceDisplayName.format(a, rec.name);
+                applyMultiSourceBuild(store, lib, "当前浏览已切换为「" + cleanRec + "」");
+                return okMsg("当前浏览已切换为「" + cleanRec + "」");
             }
             if ("rename".equals(action)) {
                 String name = body.optString("name", "").trim();

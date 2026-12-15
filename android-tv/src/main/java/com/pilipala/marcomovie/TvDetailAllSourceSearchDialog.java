@@ -124,7 +124,7 @@ final class TvDetailAllSourceSearchDialog {
 
     static String resultSourceLabel(Cms.Site site) {
         if (site == null) return "未知片源";
-        String label = site.name == null ? "" : site.name.trim();
+        String label = SourceDisplayName.format(site.name);
         if (label.isEmpty()) label = TvMultiSourceStore.extractRawKeyFromStable(site.key);
         if (label == null || label.trim().isEmpty()) return "未知片源";
         String trimmed =
@@ -728,10 +728,8 @@ final class TvDetailAllSourceSearchDialog {
                 List<TvSearchMatcher.Hit> group = rankedBySite.get(site.key);
                 if (group == null) continue;
                 int count = group.size();
-                String baseName =
-                        site.name == null || site.name.trim().isEmpty()
-                                ? site.key
-                                : site.name.trim();
+                String cleanBase = SourceDisplayName.format(site.name);
+                String baseName = cleanBase.isEmpty() ? site.key : cleanBase;
                 if (baseName.length() > 10) baseName = baseName.substring(0, 10);
                 String label = baseName + " (" + count + ")";
                 Button btn = filterButtons.get(site.key);

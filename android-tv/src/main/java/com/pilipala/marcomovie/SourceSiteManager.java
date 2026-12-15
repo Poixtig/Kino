@@ -936,7 +936,7 @@ final class SourceSiteManager {
 
         new AppDialog.Builder(a)
                 .wrapChoices()
-                .setTitle(site.name)
+                .setTitle(SourceDisplayName.format(a, site.name))
                 .setItems(
                         items.toArray(new String[0]),
                         (action, choice) -> {
@@ -977,7 +977,7 @@ final class SourceSiteManager {
                             } else if ("delete".equals(code)) {
                                 new AppDialog.Builder(a)
                                         .wrapChoices()
-                                        .setTitle("删除「" + site.name + "」？")
+                                        .setTitle("删除「" + SourceDisplayName.format(a, site.name) + "」？")
                                         .setMessage("删除后该线路不会在刷新订阅时重现；可在「管理线路 → 恢复已删除的线路」中找回。")
                                         .setNegativeButton(
                                                 "取消",
@@ -1178,7 +1178,7 @@ final class SourceSiteManager {
 
         AppDialog.Builder builder =
                 new AppDialog.Builder(a)
-                        .setTitle("编辑线路 · " + site.name)
+                        .setTitle("编辑线路 · " + SourceDisplayName.format(a, site.name))
                         .setView(scroll)
                         .setOnCancelListener(
                                 d -> {

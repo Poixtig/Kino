@@ -417,7 +417,7 @@ final class TvInPlayerSourceSwitcher {
     private static String formatAltSourceRow(TvDetailHost.SourceCandidate cand) {
         if (cand == null || cand.site == null) return "";
         StringBuilder sb = new StringBuilder();
-        sb.append(cand.site.name);
+        sb.append(SourceDisplayName.format(cand.site.name));
         if (cand.qualityTag != null && !cand.qualityTag.isEmpty()) {
             sb.append(" · ").append(cand.qualityTag);
         }
@@ -499,7 +499,7 @@ final class TvInPlayerSourceSwitcher {
             void next() {
                 if (!current()) return;
                 if (index == attempts.size()) {
-                    a.toast("「" + picked.site.name + "」没有当前可播剧集，已保持当前播放");
+                    a.toast("「" + SourceDisplayName.format(a, picked.site.name) + "」没有当前可播剧集，已保持当前播放");
                     return;
                 }
                 TvDetailHost.SourceCandidate c = attempts.get(index++);
@@ -532,7 +532,7 @@ final class TvInPlayerSourceSwitcher {
                 TvDetailHost.publishAggregatedSource(
                         epoch, title, fromVideo, c.withResolvedDetail(detail, 0L));
                 PlaybackControls.markSleepTimerInPlaceSwitch();
-                a.toast("正在切至「" + c.site.name + "」· " + res.episode.name);
+                a.toast("正在切至「" + SourceDisplayName.format(a, c.site.name) + "」· " + res.episode.name);
                 a.changeEpisode(c.site, detail, res.line, res.episode, res.resumePosMs);
             }
         }.next();

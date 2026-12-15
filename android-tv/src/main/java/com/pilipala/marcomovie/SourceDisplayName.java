@@ -4,24 +4,40 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * Display-layer sanitizer for source/site/subscription names.
+ * Display-layer sanitizer for source/site/subscription/group names.
  *
- * <p>Strips decorative emojis, dingbats, variation selectors, and orphaned decorative brackets while
- * preserving the real source name and technical/type qualifiers (e.g. 4K, HDR, 网盘, 夸克, 直连, 原盘)
- * without mutating stored subscription JSON or site keys.
+ * <p>Strips decorative emojis, dingbats, variation selectors, box-drawing vertical/dashed lines,
+ * and orphaned decorative brackets while preserving the real source name and technical/type
+ * qualifiers (e.g. 4K, HDR, 网盘, 夸克, 直连, 原盘) without mutating stored subscription JSON or
+ * site keys.
  */
 final class SourceDisplayName {
+
+    private static volatile boolean cachedEnabled = true;
 
     private SourceDisplayName() {}
 
     static boolean isEnabled(Context context) {
-        if (context == null) return true;
+        if (context == null) return cachedEnabled;
         try {
-            SharedPreferences prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE);
-            return prefs == null || prefs.getBoolean(Prefs.CLEAN_SOURCE_NAMES, true);
+            SharedPreferences prefs =
+                    context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE);
+            boolean enabled = prefs == null || prefs.getBoolean(Prefs.CLEAN_SOURCE_NAMES, true);
+            cachedEnabled = enabled;
+            return enabled;
         } catch (Throwable ignored) {
-            return true;
+            return cachedEnabled;
         }
+    }
+
+    static void refreshFromPrefs(Context context) {
+        isEnabled(context);
+    }
+
+    static String format(String raw) {
+        if (raw == null) return "";
+        if (!cachedEnabled) return raw.trim();
+        return clean(raw);
     }
 
     static String format(Context context, String raw) {
@@ -52,7 +68,7 @@ final class SourceDisplayName {
         }
 
         String out = collapseSpaces(sb.toString());
-        // Clean empty decorative brackets left behind after stripping emojis (e.g. "【】", "()", "[]")
+        // Clean empty decorative brackets left behind after stripping emojis
         out = out.replace("【】", "")
                 .replace("「」", "")
                 .replace("『』", "")
@@ -75,9 +91,13 @@ final class SourceDisplayName {
         if (cp >= 0x2600 && cp <= 0x27BF) return true;
         // Misc Technical symbols used as emojis (watch, hourglass, play icons, etc.)
         if (cp >= 0x2300 && cp <= 0x23FF) return true;
-        // Geometric decorative shapes & arrows commonly stuffed into source names
-        if (cp >= 0x25A0 && cp <= 0x25FF) return true;
+        // Box Drawing vertical/dashed/horizontal lines (e.g. ┃ │ ┆ ┇ ┊ ┋ ─ ┄ ┅)
+        if (cp >= 0x2500 && cp <= 0x257F) return true;
+        // Block elements & geometric decorative shapes/arrows
+        if (cp >= 0x2580 && cp <= 0x25FF) return true;
         if (cp >= 0x2B00 && cp <= 0x2BFF) return true;
+        // ASCII / full-width vertical bar & broken bar separators
+        if (cp == '|' || cp == 0xFF5C || cp == 0x00A6 || cp == 0x2016) return true;
         // Enclosed alphanumerics / CJK pictograph boxes
         if (cp >= 0x1F100 && cp <= 0x1F2FF) return true;
         if (cp == 0x00A9 || cp == 0x00AE || cp == 0x2122 || cp == 0x3030 || cp == 0x303D

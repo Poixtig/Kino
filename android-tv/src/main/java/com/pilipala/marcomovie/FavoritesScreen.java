@@ -231,8 +231,8 @@ final class FavoritesScreen {
                     final TvMultiSourceStore.SubscriptionRecord sub = res.subscription;
                     final String targetStableKey = res.stableSiteKey;
                     new AppDialog.Builder(a)
-                            .setTitle("「" + sub.name + "」当前已停用")
-                            .setMessage("这条收藏来自已停用的订阅源「" + sub.name + "」。可重新启用来源并打开，或选择其他来源搜索。")
+                            .setTitle("「" + SourceDisplayName.format(a, sub.name) + "」当前已停用")
+                            .setMessage("这条收藏来自已停用的订阅源「" + SourceDisplayName.format(a, sub.name) + "」。可重新启用来源并打开，或选择其他来源搜索。")
                             .setPositiveButton(
                                     "启用来源",
                                     (d, w) -> {
@@ -247,7 +247,7 @@ final class FavoritesScreen {
                                                                     SourceController.available(
                                                                             a, cfg, st));
                                             a.applyMultiSourceEffectiveBuild(
-                                                    built, false, 0, 0, "已重新启用「" + sub.name + "」");
+                                                    built, false, 0, 0, "已重新启用「" + SourceDisplayName.format(a, sub.name) + "」");
                                             if (a.config != null) {
                                                 for (Cms.Site s : a.config.sites) {
                                                     if (s != null
@@ -279,7 +279,7 @@ final class FavoritesScreen {
                     final String rawKey = res.rawSiteKey;
                     final String targetStableKey = res.stableSiteKey;
                     new AppDialog.Builder(a)
-                            .setTitle("线路「" + res.siteName + "」已停用")
+                            .setTitle("线路「" + SourceDisplayName.format(a, res.siteName) + "」已停用")
                             .setMessage("该收藏对应的线路已单独停用。可重新启用并打开，或从其他来源搜索。")
                             .setPositiveButton(
                                     "启用线路",

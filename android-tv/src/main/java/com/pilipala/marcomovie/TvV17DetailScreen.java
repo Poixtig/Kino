@@ -1927,10 +1927,8 @@ final class TvV17DetailScreen {
         if (cand == null || cand.site == null) return "";
         StringBuilder sb = new StringBuilder();
         if (isActive) sb.append("● ");
-        sb.append(
-                cand.site.name == null || cand.site.name.trim().isEmpty()
-                        ? cand.site.key
-                        : cand.site.name.trim());
+        String cleanName = SourceDisplayName.format(cand.site.name);
+        sb.append(cleanName.isEmpty() ? cand.site.key : cleanName);
         List<String> meta = new ArrayList<>();
         if (cand.qualityTag != null && !cand.qualityTag.isEmpty()) meta.add(cand.qualityTag);
         if (cand.deliveryTag != null && !cand.deliveryTag.isEmpty()) meta.add(cand.deliveryTag);

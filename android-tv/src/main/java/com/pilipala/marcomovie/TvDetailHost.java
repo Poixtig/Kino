@@ -1078,7 +1078,7 @@ final class TvDetailHost {
                     }
                     if (!hasPlayableLines(loaded)) {
                         if (manualSelection && session.nextSameSite(cand) == null)
-                            a.toast("「" + cand.site.name + "」暂无可播放线路");
+                            a.toast("「" + SourceDisplayName.format(a, cand.site.name) + "」暂无可播放线路");
                         ui.updateSourceCandidates(session.snapshot(activeSite[0].key));
                         if (onFailedCallback != null) onFailedCallback.run();
                         return;
@@ -1194,12 +1194,12 @@ final class TvDetailHost {
         } else if (cand.listing == null
                 || cand.listing.id == null
                 || cand.listing.id.trim().isEmpty()) {
-            a.toast("「" + cand.site.name + "」缺少详情标识");
+            a.toast("「" + SourceDisplayName.format(a, cand.site.name) + "」缺少详情标识");
             ui.updateSourceCandidates(session.snapshot(activeSite[0].key));
             if (onFailedCallback != null) onFailedCallback.run();
         } else {
             cand.detailLoading = true;
-            ui.setLoadingStatus("正在切换至「" + cand.site.name + "」…");
+            ui.setLoadingStatus("正在切换至「" + SourceDisplayName.format(a, cand.site.name) + "」…");
             ui.updateSourceCandidates(session.snapshot(activeSite[0].key));
             a.loadDetail(
                     cand.site,
@@ -1215,7 +1215,7 @@ final class TvDetailHost {
                         ui.setLoadingStatus("");
                         ui.updateSourceCandidates(session.snapshot(activeSite[0].key));
                         if (manualSelection && session.nextSameSite(cand) == null)
-                            a.toast("「" + cand.site.name + "」加载失败：" + a.message(err));
+                            a.toast("「" + SourceDisplayName.format(a, cand.site.name) + "」加载失败：" + a.message(err));
                         if (onFailedCallback != null) onFailedCallback.run();
                     });
         }
@@ -2564,7 +2564,7 @@ final class TvDetailHost {
             if (onRecoverFailed != null) onRecoverFailed.run();
             return;
         }
-        ui.setSourceLoading("正在从「" + site.name + "」恢复剧集与上次进度…");
+        ui.setSourceLoading("正在从「" + SourceDisplayName.format(a, site.name) + "」恢复剧集与上次进度…");
         a.details.execute(
                 () -> {
                     Cms.Video recovered = null;

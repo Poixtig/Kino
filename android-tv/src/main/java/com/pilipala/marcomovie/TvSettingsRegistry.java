@@ -177,6 +177,7 @@ final class TvSettingsRegistry {
                     "settings-import",
                     "settings-source-manager",
                     "settings-qr-remote-console",
+                    "setting-" + Prefs.COMPANION_AUTO_START,
                     "settings-source-check",
                     "settings-library-view",
                     "settings-refresh-subs",

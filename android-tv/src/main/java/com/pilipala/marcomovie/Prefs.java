@@ -150,6 +150,7 @@ final class Prefs {
     static final String NATIVE_PYTHON_ENABLED = "native_python_enabled";
     static final String MPV_UNSAFE_DIRECT_CODECS = "mpv_unsafe_direct_codecs";
     static final String SUBSCRIPTION_AUTO_UPDATE = "subscription_auto_update";
+    static final String COMPANION_AUTO_START = "companion_auto_start";
     static final String SUBSCRIPTION_LAST_AUTO_UPDATE = "subscription_last_auto_update";
     static final String SUBSCRIPTION_LAST_AUTO_STATUS = "subscription_last_auto_status";
     static final String ACCOUNT_CONFIG_CENTER_KEY = "account_config_center_key";

@@ -1093,8 +1093,8 @@ final class AccountPanel {
         body.addView(
                 buildTvSectionHeader(a, "全局顺序与同步工具区", "多源凭据同步与网盘优先级排序"),
                 new LinearLayout.LayoutParams(-1, -2));
-        String[] labels = {"同步到全部源", "Cookie 凭据", "网盘优先顺序", "网盘搜索顺序"};
-        String[] actions = {"syncAllSources", "pushCkShow", "panSortShow", "panSourceSortShow"};
+        String[] labels = {"一键体检与测速", "同步到全部源", "Cookie 凭据", "网盘优先顺序", "网盘搜索顺序"};
+        String[] actions = {"netdiskHealthCheck", "syncAllSources", "pushCkShow", "panSortShow", "panSourceSortShow"};
         LinearLayout actRow = a.row();
         actRow.setClipChildren(false);
         actRow.setClipToPadding(false);
@@ -1109,6 +1109,10 @@ final class AccountPanel {
                         savedTvFocusRef = new WeakReference<>(item);
                         a.ensureStoragePermissionForNetdisk(
                                 () -> {
+                                    if ("netdiskHealthCheck".equals(action)) {
+                                        KinoNetdiskHealthChecker.showDialog(a);
+                                        return;
+                                    }
                                     if ("syncAllSources".equals(action)) {
                                         NetdiskCookieSync.confirmSyncAllSources(a);
                                         return;

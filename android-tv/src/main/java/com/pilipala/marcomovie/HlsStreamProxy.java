@@ -17,6 +17,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -262,7 +264,8 @@ public final class HlsStreamProxy {
                 hasDiscontinuity = true;
             }
         }
-        if (!isVod || !hasDiscontinuity) return lines;
+        if (!isVod) return lines;
+        if (!hasDiscontinuity) return stripMinorityClusterAds(lines, baseUrl);
 
         List<String> header = new ArrayList<>();
         List<String> footer = new ArrayList<>();
@@ -369,7 +372,7 @@ public final class HlsStreamProxy {
             }
         }
         if (kept.isEmpty() || removedDuration <= 0.0 || removedDuration > totalDuration * 0.40) {
-            return lines;
+            return stripMinorityClusterAds(lines, baseUrl);
         }
         List<String> rebuilt = new ArrayList<>(lines.size());
         rebuilt.addAll(header);
@@ -379,6 +382,142 @@ public final class HlsStreamProxy {
         }
         rebuilt.addAll(footer);
         return rebuilt;
+    }
+
+
+    /**
+     * Conservative non-discontinuity ad filter: detects isolated minority runs (1..12 segments,
+     * <=45s) whose host/dir/filename-stem signature differs from a dominant cluster (>=75% of all
+     * segments) and total removed duration <= 20%.
+     */
+    static List<String> stripMinorityClusterAds(List<String> lines, String baseUrl) {
+        if (lines == null || lines.size() < 20) return lines;
+        List<String> header = new ArrayList<>();
+        List<String> footer = new ArrayList<>();
+        List<List<String>> segLines = new ArrayList<>();
+        List<String> segSigs = new ArrayList<>();
+        List<Double> segDurs = new ArrayList<>();
+        List<String> pending = new ArrayList<>();
+        double pendingDur = 0.0;
+        boolean seenFirstSeg = false;
+
+        for (String line : lines) {
+            String t = line == null ? "" : line.trim();
+            if (t.isEmpty()) continue;
+            if (t.startsWith("#")) {
+                if ("#EXT-X-ENDLIST".equals(t)) {
+                    footer.add(line);
+                } else if (!seenFirstSeg
+                        && !t.startsWith("#EXTINF:")
+                        && !t.startsWith("#EXT-X-BYTERANGE")
+                        && !t.startsWith("#EXT-X-PROGRAM-DATE-TIME")) {
+                    header.add(line);
+                } else {
+                    if (t.startsWith("#EXTINF:")) {
+                        int comma = t.indexOf(',');
+                        String num = comma > 8 ? t.substring(8, comma).trim() : t.substring(8).trim();
+                        try {
+                            pendingDur = Double.parseDouble(num);
+                        } catch (Exception ignored) {
+                            pendingDur = 0.0;
+                        }
+                    }
+                    pending.add(line);
+                }
+            } else {
+                seenFirstSeg = true;
+                List<String> entry = new ArrayList<>(pending.size() + 1);
+                entry.addAll(pending);
+                entry.add(line);
+                pending.clear();
+                segLines.add(entry);
+                segDurs.add(pendingDur > 0.0 ? pendingDur : 4.0);
+                pendingDur = 0.0;
+                String resolved = resolveUrl(baseUrl, t);
+                segSigs.add(segmentStemSignature(resolved));
+            }
+        }
+        int n = segLines.size();
+        if (n < 15) return lines;
+
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        double totalDur = 0.0;
+        for (int i = 0; i < n; i++) {
+            String sig = segSigs.get(i);
+            Integer prev = counts.get(sig);
+            counts.put(sig, prev == null ? 1 : prev + 1);
+            totalDur += segDurs.get(i);
+        }
+        String dominant = "";
+        int dominantCount = 0;
+        for (Map.Entry<String, Integer> e : counts.entrySet()) {
+            if (e.getValue() > dominantCount) {
+                dominantCount = e.getValue();
+                dominant = e.getKey();
+            }
+        }
+        if (dominant.isEmpty() || dominantCount * 100 < n * 75) return lines;
+
+        boolean[] drop = new boolean[n];
+        double removedDur = 0.0;
+        int removedCount = 0;
+        int i = 0;
+        while (i < n) {
+            if (dominant.equals(segSigs.get(i))) {
+                i++;
+                continue;
+            }
+            int start = i;
+            double runDur = 0.0;
+            while (i < n && !dominant.equals(segSigs.get(i))) {
+                runDur += segDurs.get(i);
+                i++;
+            }
+            int runLen = i - start;
+            if (runLen >= 1 && runLen <= 12 && runDur <= 45.0) {
+                for (int k = start; k < i; k++) drop[k] = true;
+                removedDur += runDur;
+                removedCount += runLen;
+            }
+        }
+        if (removedCount == 0 || removedDur > totalDur * 0.20 || removedCount * 100 > n * 15) {
+            return lines;
+        }
+        List<String> rebuilt = new ArrayList<>(lines.size());
+        rebuilt.addAll(header);
+        for (int idx = 0; idx < n; idx++) {
+            if (!drop[idx]) rebuilt.addAll(segLines.get(idx));
+        }
+        rebuilt.addAll(footer);
+        return rebuilt;
+    }
+
+    private static String segmentStemSignature(String url) {
+        try {
+            URI u = new URI(url);
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+            String path = u.getPath() == null ? "/" : u.getPath();
+            int slash = path.lastIndexOf('/');
+            String dir = slash > 0 ? path.substring(0, slash) : "/";
+            String file = slash >= 0 ? path.substring(slash + 1) : path;
+            int dot = file.lastIndexOf('.');
+            String stem = dot > 0 ? file.substring(0, dot) : file;
+            String normalizedStem = stem.replaceAll("[0-9]+", "#");
+            return host + dir + "/" + normalizedStem;
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static final int SINGLE_FLIGHT_MAX_BYTES = 6 * 1024 * 1024;
+    private static final ConcurrentHashMap<String, SegmentFlight> IN_FLIGHT_SEGMENTS =
+            new ConcurrentHashMap<>();
+
+    private static final class SegmentFlight {
+        final CountDownLatch done = new CountDownLatch(1);
+        volatile byte[] payload;
+        volatile String contentType;
+        volatile int statusCode;
     }
 
     private static String urlPrefixSignature(String url) {
@@ -537,6 +676,39 @@ public final class HlsStreamProxy {
             OutputStream out)
             throws IOException {
         String range = requestHeaders != null ? requestHeaders.get("range") : null;
+        boolean canCoalesce = "GET".equals(method) && range == null && !raw;
+        String flightKey = canCoalesce ? (session.id + "|" + targetUrl) : null;
+        SegmentFlight joinedFlight = null;
+        SegmentFlight ownFlight = null;
+        if (flightKey != null) {
+            SegmentFlight candidate = new SegmentFlight();
+            SegmentFlight existing = IN_FLIGHT_SEGMENTS.putIfAbsent(flightKey, candidate);
+            if (existing != null) {
+                joinedFlight = existing;
+            } else {
+                ownFlight = candidate;
+            }
+        }
+        if (joinedFlight != null) {
+            try {
+                if (joinedFlight.done.await(12, TimeUnit.SECONDS)
+                        && joinedFlight.payload != null
+                        && joinedFlight.statusCode >= 200
+                        && joinedFlight.statusCode < 300) {
+                    byte[] data = joinedFlight.payload;
+                    String mime = joinedFlight.contentType != null ? joinedFlight.contentType : "video/mp2t";
+                    String head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: "
+                            + mime + "\r\nContent-Length: " + data.length + "\r\n\r\n";
+                    out.write(head.getBytes(StandardCharsets.ISO_8859_1));
+                    out.write(data);
+                    out.flush();
+                    return false;
+                }
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        try {
         try (MediaDiskCache.UpstreamCall up =
                 MediaDiskCache.openUpstreamCall(targetUrl, session.headers, range)) {
             int code = up.response.code();
@@ -617,6 +789,11 @@ public final class HlsStreamProxy {
                 }
                 out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
 
+                ByteArrayOutputStream flightCapture =
+                        (ownFlight != null && (finalLength < 0 || finalLength <= SINGLE_FLIGHT_MAX_BYTES))
+                                ? new ByteArrayOutputStream(
+                                        finalLength > 0 ? (int) Math.min(finalLength, 256 * 1024) : 64 * 1024)
+                                : null;
                 byte[] buf = new byte[64 * 1024];
                 int n;
                 if (finalLength >= 0) {
@@ -626,6 +803,13 @@ public final class HlsStreamProxy {
                                     != -1) {
                         if (n > 0) {
                             out.write(buf, 0, n);
+                            if (flightCapture != null) {
+                                if (flightCapture.size() + n <= SINGLE_FLIGHT_MAX_BYTES) {
+                                    flightCapture.write(buf, 0, n);
+                                } else {
+                                    flightCapture = null;
+                                }
+                            }
                             remaining -= n;
                         }
                     }
@@ -637,11 +821,29 @@ public final class HlsStreamProxy {
                                         .getBytes(StandardCharsets.US_ASCII));
                         out.write(buf, 0, n);
                         out.write(new byte[] {13, 10});
+                        if (flightCapture != null) {
+                            if (flightCapture.size() + n <= SINGLE_FLIGHT_MAX_BYTES) {
+                                flightCapture.write(buf, 0, n);
+                            } else {
+                                flightCapture = null;
+                            }
+                        }
                     }
                     out.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
                 }
                 out.flush();
+                if (ownFlight != null && flightCapture != null) {
+                    ownFlight.statusCode = code;
+                    ownFlight.contentType = responseMime;
+                    ownFlight.payload = flightCapture.toByteArray();
+                }
                 return false;
+            }
+        }
+        } finally {
+            if (ownFlight != null && flightKey != null) {
+                IN_FLIGHT_SEGMENTS.remove(flightKey, ownFlight);
+                ownFlight.done.countDown();
             }
         }
     }

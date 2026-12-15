@@ -3517,7 +3517,7 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     tvBackgroundServiceDeferCount = 0;
-            if (isTvDevice()) KinoCompanionServer.start(MainActivity.this);
+            if (isTvDevice() && !privateMode && prefs.getBoolean(Prefs.COMPANION_AUTO_START, false)) KinoCompanionServer.start(MainActivity.this);
                 }
             };
 
@@ -3616,6 +3616,7 @@ public final class MainActivity extends Activity {
             if (session.dialog != null) session.dialog.dismiss();
         }
         CrashReportDialog.closeActiveShareSession();
+        KinoCompanionServer.stop();
         TvQrInputHelper.dismissActive();
         if (searchScreen != null) {
             searchScreen.closeQrServer();

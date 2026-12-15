@@ -334,7 +334,7 @@ final class TvSeekFramePreview {
         if (network && storyboard == null && !index && isPlayerBuffering()) {
             // Yield upstream bandwidth while primary playback is actively buffering.
             ui.removeCallbacks(dispatch);
-            ui.postDelayed(dispatch, 350L);
+            ui.postDelayed(dispatch, 180L);
             return;
         }
         if (!commit.reserve(index, now)) return;

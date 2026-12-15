@@ -45,6 +45,7 @@ final class DecoderRenderersFactory extends DefaultRenderersFactory {
     private final Context appContext;
     private final int mode;
     private final boolean displaySupportsDolbyVision;
+    volatile boolean dvProfile5GlFallbackActive;
     private final TvAudioEffectProcessor audioEffectProcessor;
 
     DecoderRenderersFactory(Context context, int decoderMode) {
@@ -664,9 +665,19 @@ final class DecoderRenderersFactory extends DefaultRenderersFactory {
                             throws MediaCodecUtil.DecoderQueryException {
                         if (format != null && isDolbyVisionProfile5(format)) {
                             Format dvFormat = ensureDolbyVisionMime(format);
-                            if (mode == 2 || !hasNativeDolbyVisionDecoder(dvFormat)) {
+                            if (mode == 2) {
                                 return RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE);
                             }
+                            if (!displaySupportsDolbyVision || !hasNativeDolbyVisionDecoder(dvFormat)) {
+                                // Zero-copy GLES20 hardware tone-mapping via HEVC hardware decoder.
+                                int hevcCap = super.supportsFormat(mediaCodecSelector, toBaseLayerFormat(format));
+                                if ((hevcCap & 7) >= C.FORMAT_HANDLED) {
+                                    dvProfile5GlFallbackActive = true;
+                                    return hevcCap;
+                                }
+                                return RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE);
+                            }
+                            dvProfile5GlFallbackActive = false;
                             return super.supportsFormat(mediaCodecSelector, dvFormat);
                         }
                         if (format != null
@@ -697,9 +708,24 @@ final class DecoderRenderersFactory extends DefaultRenderersFactory {
                             throws MediaCodecUtil.DecoderQueryException {
                         if (format != null && isDolbyVisionProfile5(format)) {
                             Format dvFormat = ensureDolbyVisionMime(format);
-                            if (mode == 2 || !hasNativeDolbyVisionDecoder(dvFormat)) {
+                            if (mode == 2) {
                                 return Collections.emptyList();
                             }
+                            if (!displaySupportsDolbyVision || !hasNativeDolbyVisionDecoder(dvFormat)) {
+                                dvProfile5GlFallbackActive = true;
+                                List<MediaCodecInfo> hevcHw = new ArrayList<>();
+                                for (MediaCodecInfo info :
+                                        super.getDecoderInfos(
+                                                mediaCodecSelector,
+                                                toBaseLayerFormat(format),
+                                                requiresSecureDecoder)) {
+                                    if (!isSoftwareCodec(info)) {
+                                        hevcHw.add(info);
+                                    }
+                                }
+                                return hevcHw;
+                            }
+                            dvProfile5GlFallbackActive = false;
                             List<MediaCodecInfo> dvOnly = new ArrayList<>();
                             for (MediaCodecInfo info :
                                     super.getDecoderInfos(

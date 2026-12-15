@@ -57,15 +57,16 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
         switch (streamType) {
             case STREAM_TYPE_HDMV_TRUEHD:
                 // Blu-ray TrueHD/Atmos (0x83) carries an interleaved AC-3 5.1 core on the same PID.
-                // Media3's Ac3Reader syncs on 0x0B77 frames and skips MLP packets cleanly.
-                return delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_AC3, esInfo);
+                // Wrap in SafeTsPayloadReader so malformed/interleaved MLP packets never throw
+                // ArrayIndexOutOfBoundsException inside Media3 Ac3Util and abort ISO playback.
+                return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_AC3, esInfo));
             case STREAM_TYPE_HDMV_EAC3:
             case STREAM_TYPE_HDMV_SECONDARY_EAC3:
-                return delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo);
+                return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
             case STREAM_TYPE_HDMV_DTS_HD_HR:
             case STREAM_TYPE_HDMV_DTS_HD_MA:
             case STREAM_TYPE_HDMV_SECONDARY_DTS:
-                return delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo);
+                return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
             case STREAM_TYPE_HDMV_PGS:
                 return new PesReader(
                         new BluRayPgsElementaryStreamReader(
@@ -74,6 +75,36 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
             default:
                 return null;
         }
+    }
+
+    @Nullable
+    private static TsPayloadReader wrapSafe(@Nullable TsPayloadReader delegate) {
+        if (delegate == null) return null;
+        return new TsPayloadReader() {
+            @Override
+            public void init(
+                    androidx.media3.common.util.TimestampAdjuster timestampAdjuster,
+                    ExtractorOutput extractorOutput,
+                    TrackIdGenerator idGenerator) {
+                delegate.init(timestampAdjuster, extractorOutput, idGenerator);
+            }
+
+            @Override
+            public void seek() {
+                delegate.seek();
+            }
+
+            @Override
+            public void consume(ParsableByteArray data, @Flags int flags)
+                    throws androidx.media3.common.ParserException {
+                try {
+                    delegate.consume(data, flags);
+                } catch (IndexOutOfBoundsException ignored) {
+                    // Drop corrupt/interleaved Blu-ray HDMV audio sub-packet safely.
+                    data.setPosition(data.limit());
+                }
+            }
+        };
     }
 
     /**

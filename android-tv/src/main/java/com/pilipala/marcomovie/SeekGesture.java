@@ -5,8 +5,8 @@ package com.pilipala.marcomovie;
  * controls.
  */
 final class SeekGesture {
-    static final int TAP_MS = 15000, HOLD_DELAY_MS = 500;
-    static final int BASE_SPEED = 30, ACCELERATION = 30, MAX_SPEED = 240;
+    static final int TAP_MS = 15000, HOLD_DELAY_MS = 380;
+    static final int BASE_SPEED = 45, ACCELERATION = 55, MAX_SPEED = 360;
     static final int RAMP_MS = (MAX_SPEED - BASE_SPEED) * 1000 / ACCELERATION;
     static final int MODE_NONE = 0, MODE_SEEK = 1, MODE_BRIGHTNESS = 2, MODE_VOLUME = 3;
     boolean active;

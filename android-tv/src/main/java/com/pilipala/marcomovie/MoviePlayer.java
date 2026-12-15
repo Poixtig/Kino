@@ -237,6 +237,8 @@ public class MoviePlayer {
     private final Context context;
     private ExoPlayer exo;
     private TvExoLoadControl loadControl;
+    private DecoderRenderersFactory activeRenderers;
+    private DvProfile5GlToneMapSurface dvToneMapSurface;
     private TvAudioEffectProcessor audioEffects;
     private Uri uri;
     private Map<String, String> headers = Collections.emptyMap();
@@ -644,8 +646,9 @@ public class MoviePlayer {
                             new TvAudioEffectProcessor(
                                     initialPrefs.getInt(Prefs.AUDIO_EFFECT, 0),
                                     initialPrefs.getInt(Prefs.LOUDNESS_BOOST, 0));
-                    DefaultRenderersFactory renderers =
+                    DecoderRenderersFactory renderers =
                             new DecoderRenderersFactory(this.context, decoderMode, audioEffects);
+                    activeRenderers = renderers;
                     renderers.setMediaCodecSelector(
                             (mime, secure, tunneling) -> {
                                 java.util.List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo>
@@ -739,6 +742,7 @@ public class MoviePlayer {
                                             new ExoPlayer.Builder(this.context, renderers)
                                                     .setVideoChangeFrameRateStrategy(
                                                             C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+                                                    .setDetachSurfaceTimeoutMs(4_000L)
                                                     .setLoadControl(loadControl)
                                                     .setLooper(Looper.getMainLooper()),
                                             this.ijkMode)
@@ -938,6 +942,13 @@ public class MoviePlayer {
                                     }
                                     if (hasAudio && audioTracksChangedListener != null) {
                                         audioTracksChangedListener.onAudioTracksChanged();
+                                    }
+                                    if (detectedDvP5
+                                            && activeRenderers != null
+                                            && activeRenderers.dvProfile5GlFallbackActive
+                                            && currentSurface != null
+                                            && dvToneMapSurface == null) {
+                                        exo.setVideoSurface(resolveOutputSurface(currentSurface));
                                     }
                                     if (hdrVideo != detectedHdr) {
                                         hdrVideo = detectedHdr;
@@ -1339,6 +1350,30 @@ public class MoviePlayer {
                 });
     }
 
+    private Surface resolveOutputSurface(Surface displaySurface) {
+        if (displaySurface == null || !displaySurface.isValid()) {
+            releaseDvToneMapSurface();
+            return displaySurface;
+        }
+        if (activeRenderers != null && activeRenderers.dvProfile5GlFallbackActive) {
+            if (dvToneMapSurface == null) {
+                dvToneMapSurface = DvProfile5GlToneMapSurface.create(displaySurface);
+            }
+            if (dvToneMapSurface != null && dvToneMapSurface.getInputSurface() != null) {
+                return dvToneMapSurface.getInputSurface();
+            }
+        }
+        return displaySurface;
+    }
+
+    private void releaseDvToneMapSurface() {
+        DvProfile5GlToneMapSurface pipe = dvToneMapSurface;
+        dvToneMapSurface = null;
+        if (pipe != null) {
+            pipe.release();
+        }
+    }
+
     public void setSurface(Surface surface) {
         onMain(
                 () -> {
@@ -1351,10 +1386,11 @@ public class MoviePlayer {
                         check();
                     }
                     if (surface != currentSurface) {
+                        releaseDvToneMapSurface();
                         currentSurface = surface;
                         firstFrameRenderedOnCurrentSurface = false;
                     }
-                    exo.setVideoSurface(surface);
+                    exo.setVideoSurface(resolveOutputSurface(surface));
                     return null;
                 });
     }
@@ -3022,6 +3058,7 @@ public class MoviePlayer {
                 () -> {
                     if (!released) {
                         released = true;
+                    releaseDvToneMapSurface();
                         main.removeCallbacks(checkDecoderStartup);
                         preparation++;
                         RequestScope current = probeScope;

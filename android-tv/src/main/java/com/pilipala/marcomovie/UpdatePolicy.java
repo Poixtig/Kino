@@ -39,6 +39,20 @@ final class UpdatePolicy {
         };
     }
 
+
+    static String preferredTvAbi() {
+        try {
+            String[] abis = android.os.Build.SUPPORTED_64_BIT_ABIS;
+            if (abis != null) {
+                for (String abi : abis) {
+                    if ("arm64-v8a".equals(abi)) return "arm64-v8a";
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return "armeabi-v7a";
+    }
+
     static String platform(boolean mobile) {
         return mobile ? "android-mobile" : "android-tv";
     }
@@ -83,6 +97,7 @@ final class UpdatePolicy {
         String[] files =
                 new String[] {
                     "Kino-v" + version + "-armeabi-v7a-tv.apk",
+                    "Kino-v" + version + "-arm64-v8a-tv.apk",
                     "Kino-" + version + "-" + platform + ".apk",
                     "Kino-v" + version + ".apk"
                 };

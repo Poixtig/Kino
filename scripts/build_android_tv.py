@@ -329,38 +329,11 @@ def main():
         BUILD / 'classes.jar', *dependencies,
     )
 
-    with zipfile.ZipFile(BUILD / 'resources.apk') as source, zipfile.ZipFile(BUILD / 'unsigned.apk', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as dest:
-        for entry in source.infolist():
-            dest.writestr(entry, source.read(entry.filename))
-        for dex in (BUILD / 'dex').glob('*.dex'):
-            dest.write(dex, dex.name)
-        for name, data in java_resources.items():
-            dest.writestr(name, data)
-        for name, data in native_files.items():
-            dest.writestr(name, data)
-
-    run(exe(SDK, 'zipalign'), '-f', '4', BUILD / 'unsigned.apk', BUILD / 'aligned.apk')
-
     key = resolve_signing_key(MODULE)
-    apk = DIST / package_name(version, 'tv')
-    run(
-        exe(JDK / 'bin', 'java'), '-jar', SDK / 'lib/apksigner.jar', 'sign',
-        '--ks', key, '--ks-key-alias', 'marcomovie', '--ks-pass', 'env:MARCOMOVIE_KEY_PASSWORD',
-        '--out', apk, BUILD / 'aligned.apk',
-    )
-    signature = run(exe(JDK / 'bin', 'java'), '-jar', SDK / 'lib/apksigner.jar', 'verify', '--verbose', '--print-certs', apk, capture=True)
-    cert_match = re.search(r'certificate SHA-256 digest:\s*([0-9a-fA-F]{64})', signature)
-    signer_sha256 = cert_match.group(1).lower() if cert_match else ''
     expected_signer = os.environ.get(
         'MARCOMOVIE_EXPECTED_SIGNER_SHA256',
         RELEASE_SIGNER_SHA256 if os.environ.get('MARCOMOVIE_RELEASE', '') == '1' else '',
     ).strip().lower()
-    if expected_signer and signer_sha256 != expected_signer:
-        raise RuntimeError(f'APK signer certificate mismatch: got {signer_sha256}, expected {expected_signer}')
-
-    run(exe(SDK, 'zipalign'), '-c', '4', apk, capture=True)
-    badging = run(exe(SDK, 'aapt'), 'dump', 'badging', apk, capture=True)
-    digest = hashlib.sha256(apk.read_bytes()).hexdigest()
 
     git_commit = ''
     git_dirty = False
@@ -371,19 +344,68 @@ def main():
         except Exception:
             pass
 
-    (DIST / (apk.name + '.sha256')).write_text(digest + '  ' + apk.name + '\n', encoding='ascii')
-    compatibility_alias(apk, version, 'tv')
-    (BUILD / 'apk-signature.txt').write_text(signature, encoding='utf-8')
-    (BUILD / 'apk-badging.txt').write_text(badging, encoding='utf-8')
+    abi_artifacts = {}
+    primary_apk = None
+    primary_digest = ''
+    primary_signer = ''
+
+    for target_abi in ABIS:
+        unsigned_apk = BUILD / f'unsigned-{target_abi}.apk'
+        aligned_apk = BUILD / f'aligned-{target_abi}.apk'
+        abi_prefix = f'lib/{target_abi}/'
+        with zipfile.ZipFile(BUILD / 'resources.apk') as source, zipfile.ZipFile(unsigned_apk, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as dest:
+            for entry in source.infolist():
+                dest.writestr(entry, source.read(entry.filename))
+            for dex in (BUILD / 'dex').glob('*.dex'):
+                dest.write(dex, dex.name)
+            for name, data in java_resources.items():
+                dest.writestr(name, data)
+            for name, data in native_files.items():
+                if name.startswith('lib/') and not name.startswith(abi_prefix):
+                    continue
+                dest.writestr(name, data)
+
+        run(exe(SDK, 'zipalign'), '-f', '4', unsigned_apk, aligned_apk)
+
+        apk = DIST / package_name(version, 'tv', target_abi)
+        run(
+            exe(JDK / 'bin', 'java'), '-jar', SDK / 'lib/apksigner.jar', 'sign',
+            '--ks', key, '--ks-key-alias', 'marcomovie', '--ks-pass', 'env:MARCOMOVIE_KEY_PASSWORD',
+            '--out', apk, aligned_apk,
+        )
+        signature = run(exe(JDK / 'bin', 'java'), '-jar', SDK / 'lib/apksigner.jar', 'verify', '--verbose', '--print-certs', apk, capture=True)
+        cert_match = re.search(r'certificate SHA-256 digest:\s*([0-9a-fA-F]{64})', signature)
+        signer_sha256 = cert_match.group(1).lower() if cert_match else ''
+        if expected_signer and signer_sha256 != expected_signer:
+            raise RuntimeError(f'APK signer certificate mismatch ({target_abi}): got {signer_sha256}, expected {expected_signer}')
+
+        run(exe(SDK, 'zipalign'), '-c', '4', apk, capture=True)
+        badging = run(exe(SDK, 'aapt'), 'dump', 'badging', apk, capture=True)
+        digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+        (DIST / (apk.name + '.sha256')).write_text(digest + '  ' + apk.name + '\n', encoding='ascii')
+
+        abi_artifacts[target_abi] = {
+            'apk': apk.name,
+            'sha256': digest,
+            'bytes': apk.stat().st_size,
+        }
+        if target_abi == 'armeabi-v7a':
+            primary_apk = apk
+            primary_digest = digest
+            primary_signer = signer_sha256
+            compatibility_alias(apk, version, 'tv')
+            (BUILD / 'apk-signature.txt').write_text(signature, encoding='utf-8')
+            (BUILD / 'apk-badging.txt').write_text(badging, encoding='utf-8')
 
     result = {
         'edition': 'tv',
         'module': 'android-tv',
-        'apk': apk.name,
-        'sha256': digest,
-        'bytes': apk.stat().st_size,
+        'apk': primary_apk.name,
+        'sha256': primary_digest,
+        'bytes': primary_apk.stat().st_size,
+        'abis': abi_artifacts,
         'signature_verified': True,
-        'signer_sha256': signer_sha256,
+        'signer_sha256': primary_signer,
         'zipalign_verified': True,
         'package': 'com.poixtig.kino',
         'version': version,

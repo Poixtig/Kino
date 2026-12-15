@@ -128,13 +128,15 @@ final class DanmakuData {
                     if (list != null) break;
                 }
                 if (list == null) {
-                    JSONObject inner = obj.optJSONObject("data");
-                    if (inner != null) {
+                    for (String wrap : new String[] {"data", "result", "body", "payload"}) {
+                        JSONObject inner = obj.optJSONObject(wrap);
+                        if (inner == null) continue;
                         for (String key :
-                                new String[] {"danmuku", "danmaku", "danmu", "comments", "list"}) {
+                                new String[] {"danmuku", "danmaku", "danmu", "comments", "list", "items"}) {
                             list = inner.optJSONArray(key);
                             if (list != null) break;
                         }
+                        if (list != null) break;
                     }
                 }
             }
@@ -145,10 +147,24 @@ final class DanmakuData {
                     Object item = list.get(i);
                     if (item instanceof JSONArray) {
                         JSONArray a = (JSONArray) item;
-                        c.time = (long) (a.getDouble(0) * 1000);
-                        c.mode = a.optInt(1, 1);
-                        c.color = a.optInt(2, 0xffffff);
-                        c.text = a.optString(3);
+                        int len = a.length();
+                        if (len < 3) continue;
+                        c.time = Math.round(a.getDouble(0) * 1000.0);
+                        if (len >= 5) {
+                            // 5-tuple / DPlayer: [time, mode/type, color, author, text]
+                            c.mode = parseDanmuMode(a.opt(1));
+                            c.color = parseDanmuColor(a.opt(2));
+                            c.text = a.optString(4);
+                        } else if (len == 4) {
+                            c.mode = parseDanmuMode(a.opt(1));
+                            c.color = parseDanmuColor(a.opt(2));
+                            c.text = a.optString(3);
+                        } else {
+                            // 3-tuple: [time, colorOrMode, text]
+                            c.mode = 1;
+                            c.color = parseDanmuColor(a.opt(1));
+                            c.text = a.optString(2);
+                        }
                     } else if (item instanceof JSONObject) {
                         JSONObject o = (JSONObject) item;
                         if (o.has("timeMs") && !o.isNull("timeMs")) {
@@ -190,6 +206,51 @@ final class DanmakuData {
         }
         Collections.sort(out, (a, b) -> a.time < b.time ? -1 : (a.time > b.time ? 1 : 0));
         return out;
+    }
+
+    private static int parseDanmuMode(Object raw) {
+        if (raw == null) return 1;
+        if (raw instanceof Number) {
+            int v = ((Number) raw).intValue();
+            if (v == 0) return 1;
+            if (v == 1) return 5;
+            if (v == 2) return 4;
+            return v;
+        }
+        String s = String.valueOf(raw).trim().toLowerCase(Locale.ROOT);
+        if ("top".equals(s)) return 5;
+        if ("bottom".equals(s)) return 4;
+        if ("right".equals(s) || "scroll".equals(s)) return 1;
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException ignored) {
+            return 1;
+        }
+    }
+
+    private static int parseDanmuColor(Object raw) {
+        if (raw == null) return 0xffffff;
+        if (raw instanceof Number) return ((Number) raw).intValue() & 0xffffff;
+        String s = String.valueOf(raw).trim();
+        if (s.startsWith("#")) {
+            try {
+                return Integer.parseInt(s.substring(1), 16) & 0xffffff;
+            } catch (NumberFormatException ignored) {
+                return 0xffffff;
+            }
+        }
+        if (s.startsWith("0x") || s.startsWith("0X")) {
+            try {
+                return Integer.parseInt(s.substring(2), 16) & 0xffffff;
+            } catch (NumberFormatException ignored) {
+                return 0xffffff;
+            }
+        }
+        try {
+            return Integer.parseInt(s) & 0xffffff;
+        } catch (NumberFormatException ignored) {
+            return 0xffffff;
+        }
     }
 
     static void add(List<Comment> out, Comment c) {

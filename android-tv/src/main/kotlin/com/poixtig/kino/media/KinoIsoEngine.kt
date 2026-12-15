@@ -1677,6 +1677,27 @@ object KinoIsoEngine {
         private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
         private val blockSize = 128 * 1024 // 128 KiB lightweight blocks for fast UDF / MPLS metadata parsing
         private val maxBlocks = 16 // 2 MiB bounded metadata cache (video streaming uses persistent HTTP Range streams)
+        private val isLoopbackProxy: Boolean = runCatching {
+            val u = Uri.parse(url)
+            val host = u.host?.lowercase(Locale.ROOT).orEmpty()
+            (host == "127.0.0.1" || host == "localhost") && u.path == "/proxy"
+        }.getOrDefault(false)
+        @Volatile private var cachedDirectUrl: String? = null
+        @Volatile private var cachedDirectUrlExpiresMs: Long = 0L
+        @Volatile private var observedProxyChunkSize: Int = 0
+
+        private fun resolveStreamingUrl(): String {
+            val cached = cachedDirectUrl
+            if (cached != null && System.currentTimeMillis() < cachedDirectUrlExpiresMs) {
+                return cached
+            }
+            return url
+        }
+
+        private fun invalidateDirectUrlCache() {
+            cachedDirectUrl = null
+            cachedDirectUrlExpiresMs = 0L
+        }
 
         override fun openStream(offset: Long, length: Long): InputStream {
             if (length >= 2L * 1024L * 1024L) {
@@ -1718,11 +1739,17 @@ object KinoIsoEngine {
             @Volatile private var closed = false
             private val oneByte = ByteArray(1)
 
-            private fun nextSliceSize(): Int = when (sliceIndex) {
-                0, 1 -> 256 * 1024
-                2, 3 -> 512 * 1024
-                4, 5 -> 1024 * 1024
-                else -> sliceSize
+            private fun nextSliceSize(): Int {
+                val proxyChunk = observedProxyChunkSize
+                if (isLoopbackProxy && proxyChunk in (256 * 1024)..sliceSize && sliceIndex >= 4) {
+                    return proxyChunk
+                }
+                return when (sliceIndex) {
+                    0, 1 -> 256 * 1024
+                    2, 3 -> 512 * 1024
+                    4, 5 -> 1024 * 1024
+                    else -> sliceSize
+                }
             }
 
             private fun fetchSingleSliceFallback(from: Long, count: Int): ByteArray? {
@@ -1772,21 +1799,30 @@ object KinoIsoEngine {
             }
 
             private suspend fun fetchSlice(from: Long, count: Int): ByteArray? {
-                val rb = Request.Builder().url(url)
-                var hasUa = false
-                for ((k, v) in reqHeaders) {
-                    if (!k.equals("range", ignoreCase = true) && !k.equals("host", ignoreCase = true)) {
-                        if (k.equals("user-agent", ignoreCase = true)) hasUa = true
-                        rb.header(k, v)
+                val buf = if (count == sliceSize) borrowBuffer() else ByteArray(count)
+                var pos = 0
+                var subErrors = 0
+                while (pos < count && !closed && !aborted) {
+                    val curFrom = from + pos
+                    val targetUrl = resolveStreamingUrl()
+                    val rb = Request.Builder().url(targetUrl)
+                    var hasUa = false
+                    for ((k, v) in reqHeaders) {
+                        if (!k.equals("range", ignoreCase = true) && !k.equals("host", ignoreCase = true)) {
+                            if (k.equals("user-agent", ignoreCase = true)) hasUa = true
+                            rb.header(k, v)
+                        }
                     }
-                }
-                if (!hasUa) {
-                    rb.header("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
-                }
-                rb.header("Range", "bytes=$from-${from + count - 1}")
-                val req = rb.build()
-                for (attempt in 0..2) {
-                    if (closed || aborted) return null
+                    if (!hasUa) {
+                        rb.header("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
+                    }
+                    if (isLoopbackProxy && targetUrl == url) {
+                        // Signal LocalProxy to skip serial chainChunks and preserve HTTP Keep-Alive
+                        // so ISO 6-lane throughput matches 90GB MKV QuarkRangeReadAhead speed.
+                        rb.header("X-Movie-Chunked-Client", "1")
+                    }
+                    rb.header("Range", "bytes=$curFrom-${from + count - 1}")
+                    val req = rb.build()
                     val call = sharedIsoStreamClient.newCall(req)
                     myCalls.add(call)
                     activeCalls.add(call)
@@ -1794,41 +1830,74 @@ object KinoIsoEngine {
                         myCalls.remove(call)
                         activeCalls.remove(call)
                         runCatching { call.cancel() }
+                        recycleBuffer(buf)
                         return null
                     }
+                    var gotThisCall = 0
+                    var hardFail = false
                     try {
                         call.execute().use { resp ->
                             val code = resp.code
-                            if (code != 206 && !(code == 200 && from == 0L)) return null
-                            val body = resp.body ?: return null
-                            val buf = if (count == sliceSize) borrowBuffer() else ByteArray(count)
-                            var pos = 0
-                            body.byteStream().use { ins ->
-                                while (pos < count && !closed && !aborted) {
-                                    val n = ins.read(buf, pos, count - pos)
-                                    if (n < 0) break
-                                    if (n == 0) continue
-                                    pos += n
+                            if (code == 403 || code == 404 || code == 410) {
+                                if (targetUrl != url) {
+                                    invalidateDirectUrlCache()
+                                } else {
+                                    hardFail = true
+                                }
+                            } else if (code == 206 || (code == 200 && curFrom == 0L)) {
+                                val finalUrl = resp.request.url.toString()
+                                if (finalUrl != url && !finalUrl.contains("127.0.0.1") && !finalUrl.contains("localhost")) {
+                                    cachedDirectUrl = finalUrl
+                                    cachedDirectUrlExpiresMs = System.currentTimeMillis() + 180_000L
+                                }
+                                val body = resp.body
+                                if (body != null) {
+                                    body.byteStream().use { ins ->
+                                        while (pos < count && !closed && !aborted) {
+                                            val n = ins.read(buf, pos, count - pos)
+                                            if (n < 0) break
+                                            if (n == 0) continue
+                                            pos += n
+                                            gotThisCall += n
+                                        }
+                                    }
+                                }
+                                if (isLoopbackProxy && gotThisCall in (256 * 1024) until count && observedProxyChunkSize == 0) {
+                                    observedProxyChunkSize = gotThisCall
                                 }
                             }
-                            if (pos == count) return buf
-                            if (pos > 0 && from + pos >= endExclusive) {
-                                val trimmed = buf.copyOf(pos)
-                                recycleBuffer(buf)
-                                return trimmed
-                            }
-                            recycleBuffer(buf)
                         }
                     } catch (_: Throwable) {
-                        if (closed || aborted) return null
+                        if (targetUrl != url) invalidateDirectUrlCache()
+                        if (closed || aborted) {
+                            recycleBuffer(buf)
+                            return null
+                        }
                     } finally {
                         myCalls.remove(call)
                         activeCalls.remove(call)
                     }
-                    if (attempt < 2 && !closed && !aborted) {
-                        delay(80L * (attempt + 1))
+                    if (pos == count) return buf
+                    if (pos > 0 && from + pos >= endExclusive) {
+                        val trimmed = buf.copyOf(pos)
+                        recycleBuffer(buf)
+                        return trimmed
+                    }
+                    if (hardFail) break
+                    if (gotThisCall <= 0) {
+                        subErrors++
+                        if (subErrors > 3) break
+                        delay(80L * subErrors)
+                    } else {
+                        subErrors = 0
                     }
                 }
+                if (pos > 0) {
+                    val trimmed = buf.copyOf(pos)
+                    recycleBuffer(buf)
+                    return trimmed
+                }
+                recycleBuffer(buf)
                 return null
             }
 
@@ -1916,11 +1985,25 @@ object KinoIsoEngine {
                     }
                     if (closed || aborted) return -1
                     if (data == null || data.isEmpty()) {
+                        invalidateDirectUrlCache()
                         data = fetchSingleSliceFallback(head.first, head.second)
                     }
                     if (closed || aborted) return -1
                     if (data == null || data.isEmpty()) {
-                        return switchToFallback().read(b, off, len)
+                        // Retry once more locally without permanently downgrading all 6 lanes to 1 TCP stream.
+                        data = fetchSingleSliceFallback(head.first, min(head.second, 512 * 1024))
+                    }
+                    if (closed || aborted) return -1
+                    if (data == null || data.isEmpty()) {
+                        throw IOException("ISO slice fetch stalled at offset ${head.first}")
+                    }
+                    // If a partial slice was returned (e.g. proxy sub-chunk), re-queue the remainder
+                    // ahead of subsequent lanes so stream byte continuity stays 100% intact.
+                    if (data.size < head.second && head.first + data.size < endExclusive) {
+                        val remStart = head.first + data.size
+                        val remCount = head.second - data.size
+                        val remJob = laneScope.async { fetchSlice(remStart, remCount) }
+                        pending.addFirst(Triple(remStart, remCount, remJob))
                     }
                     curBuf = data
                     curLen = data.size

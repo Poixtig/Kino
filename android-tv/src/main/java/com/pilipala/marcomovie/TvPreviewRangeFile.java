@@ -36,21 +36,28 @@ final class TvPreviewRangeFile implements Closeable {
         String validator;
         long length = -1;
         byte[] first;
-        final LinkedHashMap<Long, byte[]> recent = new LinkedHashMap<>(8, .75f, true);
+        long tailBase = -1;
+        byte[] tail;
+        final LinkedHashMap<Long, byte[]> recent = new LinkedHashMap<>(10, .75f, true);
 
         Pages(String address) {
             this.address = address;
         }
 
         byte[] get(long at) {
-            return at == 0 ? first : recent.get(at);
+            if (at == 0) return first;
+            if (tail != null && at == tailBase) return tail;
+            return recent.get(at);
         }
 
         void put(long at, byte[] bytes) {
             if (at == 0) first = bytes;
-            else if (at % BLOCK == 0) {
+            else if (length > BLOCK && at >= length - BLOCK * 2L && at % BLOCK == 0) {
+                tailBase = at;
+                tail = bytes;
+            } else if (at % BLOCK == 0) {
                 recent.put(at, bytes);
-                if (recent.size() > 6) recent.remove(recent.keySet().iterator().next());
+                if (recent.size() > 8) recent.remove(recent.keySet().iterator().next());
             }
         }
     }
@@ -60,7 +67,7 @@ final class TvPreviewRangeFile implements Closeable {
                 com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-preview-disconnect", 1, 32);
         final String userAgent;
         final boolean seekHls;
-        private volatile int available = 4 * 1024 * 1024;
+        private volatile int available = 8 * 1024 * 1024;
         private volatile boolean cancelled;
         private HttpURLConnection current;
         private Pages sharedPages;
@@ -157,7 +164,15 @@ final class TvPreviewRangeFile implements Closeable {
                     && uri.getHost() != null
                     && uri.getUserInfo() == null
                     && uri.getRawFragment() == null
-                    && (path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mkv"));
+                    && (path.endsWith(".mp4")
+                            || path.endsWith(".m4v")
+                            || path.endsWith(".mkv")
+                            || path.endsWith(".webm")
+                            || path.endsWith(".mov")
+                            || path.equals("/proxy")
+                            || path.contains("/videos/")
+                            || path.contains("/stream")
+                            || path.contains("/download"));
         } catch (RuntimeException invalid) {
             return false;
         }

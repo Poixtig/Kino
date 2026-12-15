@@ -906,7 +906,7 @@ final class UpdateScreen {
             cleanVer = cleanVer.substring(0, cleanVer.length() - 1);
         }
         if (cleanVer.isEmpty()) cleanVer = "update";
-        return "Kino-v" + cleanVer + (tvDevice ? "-armeabi-v7a-tv.apk" : "-android-mobile.apk");
+        return "Kino-v" + cleanVer + (tvDevice ? ("-" + UpdatePolicy.preferredTvAbi() + "-tv.apk") : "-android-mobile.apk");
     }
 
     private boolean openUnknownSourcesSettings() {

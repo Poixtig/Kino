@@ -43,14 +43,16 @@ public final class FastForwardScrubCapsule extends LinearLayout {
         timeLine.setFontFeatureSettings("tnum");
         timeLine.setSingleLine(true);
         timeLine.setIncludeFontPadding(false);
+        timeLine.setShadowLayer(dp(4), 0f, dp(1.5f), 0xcc000000);
         addView(timeLine, new LayoutParams(-2, -2));
 
         detailLine = new TextView(context);
         detailLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        detailLine.setTextColor(0xff70d7ff);
+        detailLine.setTextColor(0xffd1d1d6);
         detailLine.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         detailLine.setSingleLine(true);
         detailLine.setIncludeFontPadding(false);
+        detailLine.setShadowLayer(dp(3), 0f, dp(1f), 0xcc000000);
         LayoutParams dLp = new LayoutParams(-2, -2);
         dLp.topMargin = dp(4);
         addView(detailLine, dLp);
@@ -67,11 +69,8 @@ public final class FastForwardScrubCapsule extends LinearLayout {
     }
 
     private void applySurface() {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(16));
-        bg.setColor(reducedTransparency ? 0xf516161a : 0xd916161a);
-        bg.setStroke(Math.max(1, dp(1.5f)), reducedTransparency ? 0x73ffffff : 0x38ffffff);
-        setBackground(bg);
+        // Frameless compact shadowed text for unobtrusive TV fast-forward/rewind feedback.
+        setBackground(null);
     }
 
     public void setReducedTransparency(boolean reducedTransparency) {

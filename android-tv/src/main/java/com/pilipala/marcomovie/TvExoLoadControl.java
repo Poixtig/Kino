@@ -119,19 +119,25 @@ final class TvExoLoadControl extends DefaultLoadControl {
         // on 100+ Mbps 4K Blu-ray ISOs: when prioritizeTimeOverSize=false stops loading at the byte
         // ceiling before bufferedDurationUs advances (e.g., PGS/secondary track without early PTS),
         // unconditionally start/resume once >=92% full, or >=85% full with bufferedDurationUs > 0.
-        if (selectedBytes > 0
-                && allocated >= (selectedBytes * 85L / 100L)
-                && (allocated >= (selectedBytes * 92L / 100L)
-                        || (p.bufferedDurationUs > 0
-                                && (!p.rebuffering || p.bufferedDurationUs >= 1_500_000L)))) {
+        // Hard ceiling guard (>=92% heap budget): break Media3 StuckPlayerException deadlock
+        // when prioritizeTimeOverSize=false stops loading before bufferedDurationUs advances.
+        if (selectedBytes > 0 && allocated >= (selectedBytes * 92L / 100L)) {
             StartupTransferRate rate = startupRate;
             if (rate != null) rate.abandon();
             return true;
         }
-        // For 50-90 GiB high-bitrate Blu-ray ISOs, build an 8s rebuffer cushion (unless buffer
-        // already reached >=85% above) so playback does not repeatedly drain every 6 seconds.
+        // For high-bitrate Blu-ray ISOs, always build an 8s rebuffer cushion (unless >=92% full)
+        // so playback does not repeatedly drain every few seconds.
         if (isoSource && p.rebuffering && p.bufferedDurationUs < 8_000_000L) {
             return false;
+        }
+        if (selectedBytes > 0
+                && allocated >= (selectedBytes * 85L / 100L)
+                && p.bufferedDurationUs > 0
+                && (!p.rebuffering || p.bufferedDurationUs >= 1_500_000L)) {
+            StartupTransferRate rate = startupRate;
+            if (rate != null) rate.abandon();
+            return true;
         }
         if (!super.shouldStartPlayback(p)) return false;
         StartupTransferRate rate = startupRate;

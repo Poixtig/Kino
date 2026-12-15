@@ -31,6 +31,37 @@ final class LivePreferences {
     static final String ORDER_BOTTOM = "bottom";
     static final String ORDER_RESET = "reset";
 
+    private static final java.util.regex.Pattern CHANNEL_SPEC_TAG_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "(?i)(?:\b(?:3840x2160|2560x1440|1920x1080|1280x720|2160p|1080p|1080i|720p|576i|480p|4k|8k|uhd|fhd|hd|hevc|h\.?265|h\.?264|hdr10\+?|hdr|hlg|60fps|50fps|30fps|25fps|50p|60p|25p)\b|隔行|逐行|超清|高清|蓝光|原画|高码)");
+
+    static String stripChannelSpecTags(String rawName) {
+        if (rawName == null) return "";
+        String cleaned =
+                CHANNEL_SPEC_TAG_PATTERN
+                        .matcher(rawName)
+                        .replaceAll(" ")
+                        .replaceAll("[\[【(（]\s*[\]】)）]", "")
+                        .replaceAll("\s*[-_|/·]+\s*$", "")
+                        .replaceAll("\s{2,}", " ")
+                        .trim();
+        return cleaned.isEmpty() ? rawName.trim() : cleaned;
+    }
+
+    static List<String> extractChannelSpecTags(String rawName) {
+        List<String> out = new ArrayList<>();
+        if (rawName == null || rawName.isEmpty()) return out;
+        java.util.regex.Matcher m = CHANNEL_SPEC_TAG_PATTERN.matcher(rawName);
+        Set<String> seen = new LinkedHashSet<>();
+        while (m.find()) {
+            String tok = m.group().trim();
+            if (!tok.isEmpty() && seen.add(tok.toUpperCase(Locale.ROOT))) {
+                out.add(tok);
+            }
+        }
+        return out;
+    }
+
     private LivePreferences() {}
 
     static String channelFavoriteKey(LiveCatalog.Channel channel) {

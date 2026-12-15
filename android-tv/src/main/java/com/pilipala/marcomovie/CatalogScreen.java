@@ -428,9 +428,9 @@ final class CatalogScreen {
                     final TvMultiSourceStore.SubscriptionRecord sub = res.subscription;
                     final String targetStableKey = res.stableSiteKey;
                     new AppDialog.Builder(a)
-                            .setTitle("「" + sub.name + "」当前已停用")
+                            .setTitle("「" + SourceDisplayName.format(a, sub.name) + "」当前已停用")
                             .setMessage(
-                                    "这条观看历史来自已停用的订阅源「" + sub.name + "」。可直接重新启用来源并继续播放，或从其他已启用片源查找。")
+                                    "这条观看历史来自已停用的订阅源「" + SourceDisplayName.format(a, sub.name) + "」。可直接重新启用来源并继续播放，或从其他已启用片源查找。")
                             .setPositiveButton(
                                     "启用来源",
                                     (d, w) -> {
@@ -445,7 +445,7 @@ final class CatalogScreen {
                                                                     SourceController.available(
                                                                             a, cfg, st));
                                             a.applyMultiSourceEffectiveBuild(
-                                                    built, false, 0, 0, "已重新启用「" + sub.name + "」");
+                                                    built, false, 0, 0, "已重新启用「" + SourceDisplayName.format(a, sub.name) + "」");
                                             Cms.Site target =
                                                     findSiteByKey(a.config, targetStableKey);
                                             if (target != null && a.available(target)) {
@@ -472,7 +472,7 @@ final class CatalogScreen {
                     final String rawKey = res.rawSiteKey;
                     final String targetStableKey = res.stableSiteKey;
                     new AppDialog.Builder(a)
-                            .setTitle("线路「" + res.siteName + "」已停用")
+                            .setTitle("线路「" + SourceDisplayName.format(a, res.siteName) + "」已停用")
                             .setMessage("该历史记录对应的线路已单独停用。可重新启用该线路并继续观看，或从其他来源搜索。")
                             .setPositiveButton(
                                     "启用线路",
@@ -493,7 +493,7 @@ final class CatalogScreen {
                                                     false,
                                                     0,
                                                     0,
-                                                    "已重新启用线路「" + res.siteName + "」");
+                                                    "已重新启用线路「" + SourceDisplayName.format(a, res.siteName) + "」");
                                             Cms.Site target =
                                                     findSiteByKey(a.config, targetStableKey);
                                             if (target != null && a.available(target)) {
@@ -809,7 +809,7 @@ final class CatalogScreen {
                     }
                     detailChecking[0] = true;
                     final AltHistoryHit hit = hits.remove(0);
-                    statusText.setText("已匹配到「" + hit.site.name + "」，正在拉取剧集并恢复上次进度…");
+                    statusText.setText("已匹配到「" + SourceDisplayName.format(a, hit.site.name) + "」，正在拉取剧集并恢复上次进度…");
                     final HistoryDetailResult verifyDetail =
                             detail -> {
                                 detailChecking[0] = false;

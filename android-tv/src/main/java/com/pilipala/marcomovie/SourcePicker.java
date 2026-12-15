@@ -622,13 +622,14 @@ final class SourcePicker {
             this.available = available;
             this.current = current;
             this.preferred = preferred;
+            String displayGroup = SourceDisplayName.format(group);
             this.subtitleMultiGroup =
-                    formatSiteSubtitle(group, showGroupSuffix, current, preferred, available);
+                    formatSiteSubtitle(displayGroup, showGroupSuffix, current, preferred, available);
             this.subtitleSingleGroup =
-                    formatSiteSubtitle(group, false, current, preferred, available);
+                    formatSiteSubtitle(displayGroup, false, current, preferred, available);
             StringBuilder prev = new StringBuilder(this.name);
-            if (group != null && !group.isEmpty() && !DEFAULT_GROUP.equals(group)) {
-                prev.append("  ·  ").append(group);
+            if (displayGroup != null && !displayGroup.isEmpty() && !DEFAULT_GROUP.equals(displayGroup)) {
+                prev.append("  ·  ").append(displayGroup);
             }
             if (current) prev.append("  ·  当前");
             if (preferred) prev.append("  ·  常用");
@@ -1310,7 +1311,8 @@ final class SourcePicker {
             vh.boundRec = rec;
             vh.boundCurrent = rec.enabled && rec.id.equals(currentSubId);
             vh.card.setTag("sub-card:" + rec.id);
-            vh.titleView.setText(rec.name.isEmpty() ? "未命名订阅" : rec.name);
+            String cleanSubName = SourceDisplayName.format(rec.name);
+            vh.titleView.setText(cleanSubName.isEmpty() ? "未命名订阅" : cleanSubName);
 
             StringBuilder meta = new StringBuilder();
             String recoveryHint =
@@ -1350,7 +1352,7 @@ final class SourcePicker {
             vh.enabledBadge.setBackground(a.bg(rec.enabled ? 0x26ffffff : 0x18ffffff, 999));
             vh.currentBadge.setVisibility(vh.boundCurrent ? View.VISIBLE : View.GONE);
 
-            StringBuilder desc = new StringBuilder(rec.name);
+            StringBuilder desc = new StringBuilder(cleanSubName.isEmpty() ? "未命名订阅" : cleanSubName);
             desc.append(" · ").append(rec.enabled ? "已启用" : "已停用");
             if (vh.boundCurrent) desc.append(" · 当前浏览");
             if (meta.length() > 0) desc.append(" · ").append(meta);
@@ -1376,6 +1378,21 @@ final class SourcePicker {
             this.hostRv = rv;
         }
 
+        private static View resolveFocusableTarget(View itemView) {
+            if (itemView == null) return null;
+            if (itemView.isFocusable()) return itemView;
+            if (itemView instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) itemView;
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    View c = vg.getChildAt(i);
+                    if (c != null && c.getVisibility() == View.VISIBLE && c.isFocusable()) {
+                        return c;
+                    }
+                }
+            }
+            return null;
+        }
+
         @Override
         public View onInterceptFocusSearch(View focused, int direction) {
             if (focused != null && (direction == View.FOCUS_DOWN || direction == View.FOCUS_UP)) {
@@ -1386,28 +1403,28 @@ final class SourcePicker {
                     int count = getItemCount();
                     if (direction == View.FOCUS_DOWN && pos >= 0 && pos + span < count) {
                         int target = Math.min(count - 1, pos + span);
-                        View next = findViewByPosition(target);
-                        if (next != null && next.isFocusable()) return next;
+                        View next = resolveFocusableTarget(findViewByPosition(target));
+                        if (next != null) return next;
                         scrollToPosition(target);
                         if (hostRv != null) {
                             final int t = target;
                             hostRv.post(() -> {
-                                View v = findViewByPosition(t);
-                                if (v != null && v.isFocusable()) v.requestFocus();
+                                View v = resolveFocusableTarget(findViewByPosition(t));
+                                if (v != null) v.requestFocus();
                             });
                         }
                         return focused;
                     }
                     if (direction == View.FOCUS_UP && pos >= span) {
                         int target = Math.max(0, pos - span);
-                        View prev = findViewByPosition(target);
-                        if (prev != null && prev.isFocusable()) return prev;
+                        View prev = resolveFocusableTarget(findViewByPosition(target));
+                        if (prev != null) return prev;
                         scrollToPosition(target);
                         if (hostRv != null) {
                             final int t = target;
                             hostRv.post(() -> {
-                                View v = findViewByPosition(t);
-                                if (v != null && v.isFocusable()) v.requestFocus();
+                                View v = resolveFocusableTarget(findViewByPosition(t));
+                                if (v != null) v.requestFocus();
                             });
                         }
                         return focused;
@@ -2238,10 +2255,12 @@ final class SourcePicker {
                                             nextSnap.groupCounts.containsKey(grp)
                                                     ? nextSnap.groupCounts.get(grp)
                                                     : 0;
+                                    String grpLabel = "全部".equals(grp) ? grp : SourceDisplayName.format(a, grp);
+                                    if (grpLabel.isEmpty()) grpLabel = grp;
                                     final Button pill =
                                             createLightweightPillButton(
                                                     a,
-                                                    grp + " (" + gCnt + ")",
+                                                    grpLabel + " (" + gCnt + ")",
                                                     "source-group:" + grp,
                                                     12.5f,
                                                     false,
@@ -2681,9 +2700,11 @@ final class SourcePicker {
             final MainActivity a = this.activity;
             final TextView subsNotice =
                     a.text("启用的订阅可参与选线路与跨源搜索。按确定键可停用、启用、管理单条线路或设为当前浏览源。", 12.5f, 0xffc9d6e2);
-            subsNotice.setPadding(a.dp(2), a.dp(6), a.dp(2), a.dp(4));
+            subsNotice.setPadding(a.dp(2), a.dp(4), a.dp(2), a.dp(10));
             applyFastTextProps(subsNotice);
-            subsPane.addView(subsNotice, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams snLp = new LinearLayout.LayoutParams(-1, -2);
+            snLp.bottomMargin = a.dp(4);
+            subsPane.addView(subsNotice, snLp);
 
             this.subsZeroBanner = a.text("所有订阅均已停用。选择下方任一卡片即可重新启用，配置、收藏与历史均已保留。", 13f, 0xffe8e4c4);
             subsZeroBanner.setTag("subs-zero-enabled-banner");
@@ -2714,7 +2735,7 @@ final class SourcePicker {
             subsRv.setItemAnimator(null);
             subsRv.setHasFixedSize(true);
             subsRv.setItemViewCacheSize(4);
-            subsRv.setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(4));
+            subsRv.setPadding(a.dp(4), a.dp(6), a.dp(4), a.dp(6));
             TvFocusLockGridLayoutManager lockSubsLm = new TvFocusLockGridLayoutManager(a, columns);
             lockSubsLm.attachRecyclerView(subsRv);
             this.subsLm = lockSubsLm;
@@ -2750,7 +2771,7 @@ final class SourcePicker {
                                         TvMultiSourceStore.SubscriptionRecord rec, int position) {
                                     String text =
                                             "订阅："
-                                                    + rec.name
+                                                    + SourceDisplayName.format(a, rec.name)
                                                     + (rec.origin.isEmpty()
                                                             ? "（本地）"
                                                             : "  ·  " + rec.origin);
@@ -3476,7 +3497,7 @@ final class SourcePicker {
 
         new AppDialog.Builder(a)
                 .wrapChoices()
-                .setTitle(rec.name)
+                .setTitle(SourceDisplayName.format(a, rec.name))
                 .setMessage(statusDesc)
                 .setItems(
                         actionLabels.toArray(new String[0]),
@@ -3491,8 +3512,8 @@ final class SourcePicker {
                                         origin,
                                         () -> store.setSubscriptionEnabled(rec.id, nextEnabled),
                                         nextEnabled
-                                                ? ("已启用「" + rec.name + "」")
-                                                : ("已停用「" + rec.name + "」"),
+                                                ? ("已启用「" + SourceDisplayName.format(a, rec.name) + "」")
+                                                : ("已停用「" + SourceDisplayName.format(a, rec.name) + "」"),
                                         onStateChanged);
                             } else if ("set-current".equals(act)) {
                                 applySetCurrentSubscriptionAsync(
@@ -3507,7 +3528,7 @@ final class SourcePicker {
                                         lib,
                                         origin,
                                         () -> store.moveSubscription(rec.id, -1),
-                                        "已上移「" + rec.name + "」",
+                                        "已上移「" + SourceDisplayName.format(a, rec.name) + "」",
                                         onStateChanged);
                             } else if ("move-down".equals(act)) {
                                 applySubscriptionMutationAsync(
@@ -3516,10 +3537,10 @@ final class SourcePicker {
                                         lib,
                                         origin,
                                         () -> store.moveSubscription(rec.id, 1),
-                                        "已下移「" + rec.name + "」",
+                                        "已下移「" + SourceDisplayName.format(a, rec.name) + "」",
                                         onStateChanged);
                             } else if ("refresh".equals(act)) {
-                                a.toast("正在刷新「" + rec.name + "」…");
+                                a.toast("正在刷新「" + SourceDisplayName.format(a, rec.name) + "」…");
                                 a.worker.execute(
                                         () -> {
                                             try {
@@ -3549,8 +3570,8 @@ final class SourcePicker {
                                                                 ? ("刷新失败（已保留上次可用配置）："
                                                                         + afterRec.lastError)
                                                                 : (updated
-                                                                        ? "已刷新「" + rec.name + "」"
-                                                                        : "「" + rec.name + "」已是最新");
+                                                                        ? "已刷新「" + SourceDisplayName.format(a, rec.name) + "」"
+                                                                        : "「" + SourceDisplayName.format(a, rec.name) + "」已是最新");
                                                 a.ui.post(
                                                         () -> {
                                                             if (a.isFinishing()) return;
@@ -3620,7 +3641,7 @@ final class SourcePicker {
                                         .show();
                             } else if ("delete".equals(act)) {
                                 new AppDialog.Builder(a)
-                                        .setTitle("删除订阅「" + rec.name + "」？")
+                                        .setTitle("删除订阅「" + SourceDisplayName.format(a, rec.name) + "」？")
                                         .setMessage("将永久移除该订阅文件；你的观看历史和收藏记录仍会保留。")
                                         .setNegativeButton("取消", null)
                                         .setPositiveButton(
@@ -3634,7 +3655,7 @@ final class SourcePicker {
                                                                 () ->
                                                                         store.deleteSubscription(
                                                                                 lib, rec.id),
-                                                                "已删除订阅「" + rec.name + "」",
+                                                                "已删除订阅「" + SourceDisplayName.format(a, rec.name) + "」",
                                                                 onStateChanged))
                                         .show();
                             }
@@ -3746,7 +3767,7 @@ final class SourcePicker {
                                             origin.fromRetainedHome,
                                             origin.sourceRelTopPx,
                                             origin.scrollY,
-                                            "当前浏览已切换为「" + rec.name + "」");
+                                            "当前浏览已切换为「" + SourceDisplayName.format(a, rec.name) + "」");
                                     if (onStateChanged != null) onStateChanged.run();
                                 });
                     } catch (Throwable err) {

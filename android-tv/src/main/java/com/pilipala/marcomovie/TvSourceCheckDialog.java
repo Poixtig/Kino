@@ -274,7 +274,7 @@ final class TvSourceCheckDialog {
             String line =
                     (skipped.contains(id) ? "已跳过" : "参与搜索")
                             + "　"
-                            + site.name
+                            + SourceDisplayName.format(a, site.name)
                             + " · "
                             + result.state.label;
             if (result.ms > 0) line += " · " + result.ms + " ms";

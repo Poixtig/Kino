@@ -358,7 +358,7 @@ final class PlayerChrome {
         return a.playbackControls != null
                         && a.playbackControls.site != null
                         && a.playbackControls.site.name != null
-                ? a.playbackControls.site.name
+                ? SourceDisplayName.format(a, a.playbackControls.site.name)
                 : "";
     }
 

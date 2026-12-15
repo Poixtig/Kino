@@ -1058,7 +1058,10 @@ final class SettingsScreen {
                 "显示层自动屏蔽片源名中的花哨图标，仅保留源名称与规格/类型（不改原订阅数据）",
                 Prefs.CLEAN_SOURCE_NAMES,
                 true,
-                SourcePicker::invalidatePickerCache);
+                () -> {
+                    SourceDisplayName.refreshFromPrefs(a);
+                    SourcePicker.invalidatePickerCache();
+                });
         ints(
                 "艺术字位置",
                 Prefs.TV_PLAYBACK_TITLE_LOGO_POSITION,

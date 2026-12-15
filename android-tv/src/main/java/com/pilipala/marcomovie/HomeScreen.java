@@ -976,8 +976,9 @@ final class HomeScreen {
                         fallbackScrollY);
 
         if (source != null) {
-            source.setText(nextSite.name);
-            source.setContentDescription("当前线路：" + nextSite.name + "，按确认键切换");
+            String cleanNext = SourceDisplayName.format(a, nextSite.name);
+            source.setText(cleanNext);
+            source.setContentDescription("当前线路：" + cleanNext + "，按确认键切换");
         }
         if (filterToggle != null) {
             filterToggle.setVisibility(

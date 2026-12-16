@@ -1469,8 +1469,17 @@ public final class MpvPlayer extends MoviePlayer {
                                     mpv.setPropertyString(
                                             "demuxer-readahead-secs",
                                             isLive ? "4" : (android.os.Process.is64Bit() ? "20" : "8"));
+                                    String effectiveTarget = targetPath;
+                                    if (!isLive
+                                            && com.poixtig.kino.media.NetdiskRangeReadAhead
+                                                    .isLocalThreadProxyUrl(targetPath)) {
+                                        effectiveTarget =
+                                                com.poixtig.kino.media.NetdiskRangeReadAhead
+                                                        .resolveAdaptiveProxyUrl(
+                                                                targetPath, sourceHeaders);
+                                    }
                                     mpv.setPropertyString("cache-pause-wait", isLive ? "0.5" : "1");
-                                    mpv.command(new String[] {"loadfile", targetPath, "replace"});
+                                    mpv.command(new String[] {"loadfile", effectiveTarget, "replace"});
                                 } catch (Throwable cmdErr) {
                                     AppLog.w("MpvPlayer", "Async loadfile failed: " + cmdErr.getMessage(), null);
                                 }

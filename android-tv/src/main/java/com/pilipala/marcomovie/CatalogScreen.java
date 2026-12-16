@@ -963,8 +963,8 @@ final class CatalogScreen {
                     }
                 };
 
-        int maxConc = Math.max(2, Math.min(4, a.prefs.getInt(Prefs.SEARCH_THREADS, 6)));
-        SearchCoordinator.configureThreads(a.prefs.getInt(Prefs.SEARCH_THREADS, 6));
+        int maxConc = Math.max(2, Math.min(4, a.prefs.getInt(Prefs.SEARCH_THREADS, 8)));
+        SearchCoordinator.configureThreads(a.prefs.getInt(Prefs.SEARCH_THREADS, 8));
         long requestMs = TvDetailHost.cardSearchRequestMs(a, candidates.size());
         SearchCoordinator coordinator =
                 new SearchCoordinator(

@@ -1844,21 +1844,32 @@ object KinoIsoEngine {
 
         override fun openStream(offset: Long, length: Long, tierSizeHint: Long): InputStream {
             if (isLocalMultiThreadProxy && length >= 2L * 1024L * 1024L) {
+                val effectiveTierBytes = max(length, tierSizeHint)
+                val tier = NetdiskRangeReadAhead.resolveTier(effectiveTierBytes)
+                val rateLimited = NetdiskRangeReadAhead.isQuarkRateLimitedUrl(url)
+                val tierCap = if (rateLimited) min(tier.lanes, NetdiskRangeReadAhead.QUARK_RATE_LIMIT_THREADS) else tier.lanes
+                val targetThreads =
+                    if (proxyOriginalThreads > 0) min(proxyOriginalThreads, tierCap) else tierCap
+                val streamUrl = rewriteProxyThreadParam(url, targetThreads)
                 if (length > 4L * 1024L * 1024L) {
-                    val effectiveTierBytes = max(length, tierSizeHint)
                     val totalSuffix =
                         if (effectiveTierBytes > length) {
                             " total=${NetdiskRangeReadAhead.formatBytesGiB(effectiveTierBytes)}"
                         } else {
                             ""
                         }
-                    val tInfo = if (proxyOriginalThreads > 0) " threads=$proxyOriginalThreads" else ""
+                    val tInfo =
+                        if (proxyOriginalThreads > targetThreads) {
+                            " threads=$proxyOriginalThreads->$targetThreads"
+                        } else {
+                            " threads=$targetThreads"
+                        }
                     logWarn(
                         "RateTier",
-                        "iso tier=PROXY_DIRECT size=${NetdiskRangeReadAhead.formatBytesGiB(length)}$totalSuffix window=16MiB$tInfo"
+                        "iso tier=PROXY_DIRECT(${tier.name}) size=${NetdiskRangeReadAhead.formatBytesGiB(length)}$totalSuffix window=16MiB$tInfo"
                     )
                 }
-                val base = ResumableRangeInputStream(offset, length, openEndedRange = true)
+                val base = ResumableRangeInputStream(offset, length, openEndedRange = true, streamUrl = streamUrl)
                 return AsyncPrefetchInputStream(base, chunkSize = 256 * 1024, maxQueuedChunks = 64)
             }
             if (length >= 2L * 1024L * 1024L) {
@@ -2355,7 +2366,8 @@ object KinoIsoEngine {
         private inner class ResumableRangeInputStream(
             startOffset: Long,
             private val totalLength: Long,
-            private val openEndedRange: Boolean = false
+            private val openEndedRange: Boolean = false,
+            private val streamUrl: String = url
         ) : InputStream() {
             private var curOffset = startOffset
             private var remaining = totalLength
@@ -2366,7 +2378,7 @@ object KinoIsoEngine {
             private val oneByte = ByteArray(1)
 
             private fun buildRequest(from: Long, toInclusive: Long): Request {
-                val rb = Request.Builder().url(url)
+                val rb = Request.Builder().url(streamUrl)
                 var hasUa = false
                 for ((k, v) in reqHeaders) {
                     if (!k.equals("range", ignoreCase = true) && !k.equals("host", ignoreCase = true)) {

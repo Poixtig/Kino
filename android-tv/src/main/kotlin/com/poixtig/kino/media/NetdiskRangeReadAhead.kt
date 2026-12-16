@@ -80,26 +80,48 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
             }
         }
 
+        const val DEFAULT_UNKNOWN_PROXY_THREADS: Int = 6
+        const val QUARK_RATE_LIMIT_THREADS: Int = 2
+        private const val SIZE_CACHE_TTL_MS: Long = 5L * 60L * 1000L
+        private const val SIZE_CACHE_MAX_ENTRIES: Int = 64
+        private val THREAD_PARAM_REGEX = Regex("([?&]thread=)(\d+)")
+        private val QUARK_RATE_LIMIT_TOKEN_REGEX = Regex("(?:-500-0-0-0-|token=[^&]*-500-)")
+        private val proxySizeCache = object : LinkedHashMap<String, Pair<Long, Long>>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, Long>>?): Boolean {
+                return size > SIZE_CACHE_MAX_ENTRIES
+            }
+        }
+
+        @JvmStatic
+        fun isQuarkRateLimitedUrl(rawUrl: String?): Boolean {
+            if (rawUrl.isNullOrBlank()) return false
+            return QUARK_RATE_LIMIT_TOKEN_REGEX.containsMatchIn(rawUrl)
+        }
+
         /**
-         * 6-tier file-size adaptive concurrency allocator:
-         * - < 1 GiB / unknown : LITE  (4 lanes,  8 MiB)
-         * - 1..5 GiB          : STD   (6 lanes, 12 MiB)
-         * - 5..20 GiB         : HIGH  (8 lanes, 20 MiB)
-         * - 20..45 GiB        : REMUX (10 lanes, 28 MiB)
-         * - 45..70 GiB        : BD66  (12 lanes, 36 MiB)
-         * - >= 70 GiB         : BD100 (14 lanes, 44 MiB)
+         * 8-tier file-size adaptive concurrency allocator (anti-rate-limit + BD-100 ready):
+         * - < 1 GiB / unknown : T1_MINI      (2 lanes,  4 MiB)
+         * - 1..5 GiB          : T2_STD       (3 lanes,  8 MiB)
+         * - 5..15 GiB         : T3_HIGH      (4 lanes, 12 MiB)
+         * - 15..30 GiB        : T4_REMUX_S   (5 lanes, 16 MiB)
+         * - 30..50 GiB        : T5_REMUX_L   (6 lanes, 20 MiB)
+         * - 50..70 GiB        : T6_BD66      (8 lanes, 24 MiB)
+         * - 70..90 GiB        : T7_BD100     (9 lanes, 28 MiB)
+         * - >= 90 GiB         : T8_BD100_MAX (10 lanes, 32 MiB)
          * Automatically halves caps on low-heap (<=192 MiB) devices to prevent OOM.
          */
         @JvmStatic
         @JvmOverloads
         fun resolveTier(totalBytes: Long, maxHeapMb: Int = currentMaxHeapMb()): LaneTier {
             val raw = when {
-                totalBytes >= 70L * GIB -> LaneTier("BD100", 14, 44L * MIB)
-                totalBytes >= 45L * GIB -> LaneTier("BD66", 12, 36L * MIB)
-                totalBytes >= 20L * GIB -> LaneTier("REMUX", 10, 28L * MIB)
-                totalBytes >= 5L * GIB -> LaneTier("HIGH", 8, 20L * MIB)
-                totalBytes >= 1L * GIB -> LaneTier("STD", 6, 12L * MIB)
-                else -> LaneTier("LITE", 4, 8L * MIB)
+                totalBytes >= 90L * GIB -> LaneTier("T8_BD100_MAX", 10, 32L * MIB)
+                totalBytes >= 70L * GIB -> LaneTier("T7_BD100", 9, 28L * MIB)
+                totalBytes >= 50L * GIB -> LaneTier("T6_BD66", 8, 24L * MIB)
+                totalBytes >= 30L * GIB -> LaneTier("T5_REMUX_L", 6, 20L * MIB)
+                totalBytes >= 15L * GIB -> LaneTier("T4_REMUX_S", 5, 16L * MIB)
+                totalBytes >= 5L * GIB -> LaneTier("T3_HIGH", 4, 12L * MIB)
+                totalBytes >= 1L * GIB -> LaneTier("T2_STD", 3, 8L * MIB)
+                else -> LaneTier("T1_MINI", 2, 4L * MIB)
             }
             if (maxHeapMb in 1..192) {
                 val safeLanes = max(2, min(6, raw.lanes / 2))
@@ -107,6 +129,107 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
                 return LaneTier(raw.name + "_LOWMEM", safeLanes, safeWindow)
             }
             return raw
+        }
+
+        @JvmStatic
+        fun isLocalThreadProxyUrl(rawUrl: String?): Boolean {
+            if (rawUrl.isNullOrBlank()) return false
+            return try {
+                val u = android.net.Uri.parse(rawUrl.trim())
+                val host = u.host?.lowercase(Locale.ROOT).orEmpty()
+                val loopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
+                if (!loopback) return false
+                val path = u.path?.lowercase(Locale.ROOT).orEmpty()
+                path.contains("kaiser") || !u.getQueryParameter("thread").isNullOrBlank()
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        @JvmStatic
+        fun rewriteLocalProxyThreadParam(rawUrl: String, totalBytes: Long): String {
+            if (!isLocalThreadProxyUrl(rawUrl)) return rawUrl
+            val target = if (totalBytes > 0L) resolveTier(totalBytes).lanes else DEFAULT_UNKNOWN_PROXY_THREADS
+            val match = THREAD_PARAM_REGEX.find(rawUrl) ?: return rawUrl
+            val existing = match.groupValues[2].toIntOrNull() ?: 0
+            if (existing in 1..target) return rawUrl
+            return rawUrl.replaceRange(match.range, "${match.groupValues[1]}$target")
+        }
+
+        private fun rewriteThreadParamForce(rawUrl: String, target: Int): String {
+            val match = THREAD_PARAM_REGEX.find(rawUrl) ?: return rawUrl
+            return rawUrl.replaceRange(match.range, "${match.groupValues[1]}$target")
+        }
+
+        @JvmStatic
+        fun resolveAdaptiveProxyUrl(rawUrl: String?, headers: Map<String, String>?): String {
+            if (rawUrl.isNullOrBlank() || !isLocalThreadProxyUrl(rawUrl)) return rawUrl ?: ""
+            val probeUrl = rewriteThreadParamForce(rawUrl, 1)
+            val now = System.currentTimeMillis()
+            var totalBytes = -1L
+            var rateLimited = isQuarkRateLimitedUrl(rawUrl)
+            synchronized(proxySizeCache) {
+                val cached = proxySizeCache[probeUrl]
+                if (cached != null && now - cached.second <= SIZE_CACHE_TTL_MS) {
+                    totalBytes = cached.first
+                }
+            }
+            if (totalBytes <= 0L) {
+                try {
+                    val conn = java.net.URL(probeUrl).openConnection() as java.net.HttpURLConnection
+                    conn.requestMethod = "GET"
+                    conn.connectTimeout = 2500
+                    conn.readTimeout = 3500
+                    conn.instanceFollowRedirects = true
+                    if (headers != null) {
+                        for ((k, v) in headers) {
+                            if (!k.equals("range", ignoreCase = true) && !k.equals("host", ignoreCase = true)) {
+                                conn.setRequestProperty(k, v)
+                            }
+                        }
+                    }
+                    conn.setRequestProperty("Range", "bytes=0-0")
+                    val code = conn.responseCode
+                    val finalUrl = conn.url?.toString()
+                    if (!rateLimited && isQuarkRateLimitedUrl(finalUrl)) {
+                        rateLimited = true
+                    }
+                    val cr = conn.getHeaderField("Content-Range")
+                    if (!cr.isNullOrBlank()) {
+                        val slash = cr.lastIndexOf('/')
+                        if (slash > 0 && slash + 1 < cr.length) {
+                            val parsed = cr.substring(slash + 1).trim().toLongOrNull()
+                            if (parsed != null && parsed > 0L) totalBytes = parsed
+                        }
+                    }
+                    if (totalBytes <= 0L && code == 200) {
+                        val cl = conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+                        if (cl > 0L) totalBytes = cl
+                    }
+                    try { conn.inputStream?.close() } catch (_: Throwable) {}
+                    conn.disconnect()
+                } catch (_: Throwable) {
+                }
+                if (totalBytes > 0L) {
+                    synchronized(proxySizeCache) {
+                        proxySizeCache[probeUrl] = Pair(totalBytes, now)
+                    }
+                }
+            }
+            val tier = if (totalBytes > 0L) resolveTier(totalBytes) else null
+            val baseTarget = tier?.lanes ?: DEFAULT_UNKNOWN_PROXY_THREADS
+            val targetThreads = if (rateLimited) min(baseTarget, QUARK_RATE_LIMIT_THREADS) else baseTarget
+            val origMatch = THREAD_PARAM_REGEX.find(rawUrl)
+            val origThreads = origMatch?.groupValues?.get(2)?.toIntOrNull() ?: 0
+            val rewritten =
+                if (origThreads in 1..targetThreads) rawUrl else rewriteThreadParamForce(rawUrl, targetThreads)
+            val tierLabel = if (rateLimited) "QUARK_RATE_LIMIT_BRAKE" else (tier?.name ?: "UNKNOWN_FALLBACK")
+            val tInfo = if (origThreads > targetThreads) "$origThreads->$targetThreads" else "$targetThreads"
+            logInfo(
+                "RateTier",
+                "proxy tier=$tierLabel size=${formatBytesGiB(totalBytes)} threads=$tInfo"
+            )
+            return rewritten
         }
 
         @JvmStatic

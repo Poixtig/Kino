@@ -54,6 +54,22 @@ object KinoIsoEngine {
         fun warn(tag: String, message: String)
     }
 
+    private val upstreamBytesCounter = java.util.concurrent.atomic.AtomicLong(0L)
+
+    @JvmStatic
+    fun totalUpstreamBytes(): Long = upstreamBytesCounter.get()
+
+    @Volatile
+    private var lastSliceWarnMs: Long = 0L
+
+    private fun logSliceWarnThrottled(msg: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastSliceWarnMs >= 3000L) {
+            lastSliceWarnMs = now
+            logWarn("UpstreamHttp", msg)
+        }
+    }
+
     @Volatile
     private var logSink: LogSink? = null
 
@@ -98,7 +114,7 @@ object KinoIsoEngine {
         declaredMime: String?
     ): Boolean {
         val mime = declaredMime?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        if (mime == "application/x-iso9660-image" || mime.contains("iso9660")) return true
+        if (mime == "application/x-iso9660-image" || mime.contains("iso9660") || mime == "video/x-iso" || mime.endsWith("/x-iso")) return true
         if (endsWithIso(uri?.path)) return true
         if (uri != null && uri.isHierarchical && uri.encodedQuery != null) {
             if (endsWithIso(uri.getQueryParameter("filename")) ||
@@ -107,6 +123,18 @@ object KinoIsoEngine {
                 endsWithIso(uri.getQueryParameter("path"))
             ) {
                 return true
+            }
+            val nestedUrl = uri.getQueryParameter("url")
+            if (!nestedUrl.isNullOrBlank()) {
+                if (endsWithIso(nestedUrl)) return true
+                val inner = runCatching { Uri.parse(nestedUrl) }.getOrNull()
+                if (inner != null && (endsWithIso(inner.path) ||
+                        endsWithIso(inner.getQueryParameter("filename")) ||
+                        endsWithIso(inner.getQueryParameter("fileName")) ||
+                        endsWithIso(inner.getQueryParameter("name")))
+                ) {
+                    return true
+                }
             }
         }
         return endsWithIso(episodeName) || endsWithIso(fileName)
@@ -1739,6 +1767,14 @@ object KinoIsoEngine {
             .build()
     }
 
+    private val sharedIsoLongStreamClient: OkHttpClient by lazy {
+        sharedIsoHttpClient.newBuilder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     private class HttpRangeIsoReader(
         private val url: String,
         headers: Map<String, String>?
@@ -1750,6 +1786,17 @@ object KinoIsoEngine {
             val u = Uri.parse(url)
             val host = u.host?.lowercase(Locale.ROOT).orEmpty()
             (host == "127.0.0.1" || host == "localhost") && u.path == "/proxy"
+        }.getOrDefault(false)
+        private val isLocalMultiThreadProxy: Boolean = runCatching {
+            val u = Uri.parse(url)
+            val host = u.host?.lowercase(Locale.ROOT).orEmpty()
+            val loopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
+            if (!loopback) {
+                false
+            } else {
+                val path = u.path?.lowercase(Locale.ROOT).orEmpty()
+                path.contains("kaiser") || !u.getQueryParameter("thread").isNullOrBlank()
+            }
         }.getOrDefault(false)
         @Volatile private var cachedDirectUrl: String? = null
         @Volatile private var cachedDirectUrlExpiresMs: Long = 0L
@@ -1769,6 +1816,20 @@ object KinoIsoEngine {
         }
 
         override fun openStream(offset: Long, length: Long, tierSizeHint: Long): InputStream {
+            if (isLocalMultiThreadProxy) {
+                if (length > 4L * 1024L * 1024L) {
+                    logWarn(
+                        "RateTier",
+                        "iso tier=PROXY_SINGLE size=${NetdiskRangeReadAhead.formatBytesGiB(length)} lanes=1 window=12MiB (local multi-thread proxy)"
+                    )
+                }
+                val base = ResumableRangeInputStream(offset, length)
+                return if (length >= 512L * 1024L) {
+                    AsyncPrefetchInputStream(base, chunkSize = 256 * 1024, maxQueuedChunks = 48)
+                } else {
+                    base
+                }
+            }
             if (length >= 2L * 1024L * 1024L) {
                 return ParallelIsoPrefetchInputStream(offset, length, tierSizeHint)
             }
@@ -1933,11 +1994,14 @@ object KinoIsoEngine {
                                     logWarn("RateTier", "iso HTTP $code backoff: lanes $prev -> $next")
                                 }
                             } else if (code == 403 || code == 404 || code == 410) {
+                                logSliceWarnThrottled("iso slice HTTP $code at offset $curFrom")
                                 if (targetUrl != url) {
                                     invalidateDirectUrlCache()
                                 } else {
                                     hardFail = true
                                 }
+                            } else if (code != 206 && !(code == 200 && curFrom == 0L)) {
+                                logSliceWarnThrottled("iso slice unexpected HTTP $code at offset $curFrom")
                             } else if (code == 206 || (code == 200 && curFrom == 0L)) {
                                 val finalUrl = resp.request.url.toString()
                                 if (finalUrl != url && !finalUrl.contains("127.0.0.1") && !finalUrl.contains("localhost")) {
@@ -1953,6 +2017,7 @@ object KinoIsoEngine {
                                             if (n == 0) continue
                                             pos += n
                                             gotThisCall += n
+                                            upstreamBytesCounter.addAndGet(n.toLong())
                                         }
                                     }
                                 }
@@ -1961,12 +2026,13 @@ object KinoIsoEngine {
                                 }
                             }
                         }
-                    } catch (_: Throwable) {
+                    } catch (err: Throwable) {
                         if (targetUrl != url) invalidateDirectUrlCache()
                         if (closed || aborted) {
                             recycleBuffer(buf)
                             return null
                         }
+                        logSliceWarnThrottled("iso slice err=${err.javaClass.simpleName}: ${err.message} at offset $curFrom")
                     } finally {
                         myCalls.remove(call)
                         activeCalls.remove(call)
@@ -1980,7 +2046,7 @@ object KinoIsoEngine {
                     if (hardFail) break
                     if (gotThisCall <= 0) {
                         subErrors++
-                        if (subErrors > 3) break
+                        if (subErrors > 1) break
                         delay(80L * subErrors)
                     } else {
                         subErrors = 0
@@ -2089,7 +2155,8 @@ object KinoIsoEngine {
                     }
                     if (closed || aborted) return -1
                     if (data == null || data.isEmpty()) {
-                        throw IOException("ISO slice fetch stalled at offset ${head.first}")
+                        logSliceWarnThrottled("iso parallel lane stalled at offset ${head.first}; switching to single-lane prefetch")
+                        return switchToFallback().read(b, off, len)
                     }
                     // If a partial slice was returned (e.g. proxy sub-chunk), re-queue the remainder
                     // ahead of subsequent lanes so stream byte continuity stays 100% intact.
@@ -2273,7 +2340,7 @@ object KinoIsoEngine {
                 if (currentBody != null) return
                 if (closed || aborted) throw IOException("ISO stream aborted")
                 val endInclusive = curOffset + remaining - 1L
-                val call = sharedIsoStreamClient.newCall(buildRequest(curOffset, endInclusive))
+                val call = sharedIsoLongStreamClient.newCall(buildRequest(curOffset, endInclusive))
                 currentCall = call
                 activeCalls.add(call)
                 val resp = try {
@@ -2317,6 +2384,7 @@ object KinoIsoEngine {
                         ensureConnected()
                         val n = currentBody?.read(b, off, want) ?: -1
                         if (n > 0) {
+                            upstreamBytesCounter.addAndGet(n.toLong())
                             curOffset += n
                             remaining -= n
                             if (remaining <= 0L) closeCurrent()
@@ -2503,6 +2571,7 @@ object KinoIsoEngine {
                                     val n = input.read(out, pos, count - pos)
                                     if (n < 0) break
                                     pos += n
+                                    if (n > 0) upstreamBytesCounter.addAndGet(n.toLong())
                                 }
                                 if (pos == count) out else out.copyOf(pos)
                             }

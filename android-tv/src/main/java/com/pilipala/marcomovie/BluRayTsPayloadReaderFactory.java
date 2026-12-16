@@ -38,16 +38,25 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
 
     private final DefaultTsPayloadReaderFactory delegate;
     private final boolean bluRayIsoMode;
+    private final boolean safeAudioMode;
     private boolean primaryHevcCreated;
 
     BluRayTsPayloadReaderFactory(@DefaultTsPayloadReaderFactory.Flags int flags) {
-        this(flags, false);
+        this(flags, false, false);
     }
 
     BluRayTsPayloadReaderFactory(
             @DefaultTsPayloadReaderFactory.Flags int flags, boolean bluRayIsoMode) {
+        this(flags, bluRayIsoMode, false);
+    }
+
+    BluRayTsPayloadReaderFactory(
+            @DefaultTsPayloadReaderFactory.Flags int flags,
+            boolean bluRayIsoMode,
+            boolean safeAudioMode) {
         this.delegate = new DefaultTsPayloadReaderFactory(flags);
         this.bluRayIsoMode = bluRayIsoMode;
+        this.safeAudioMode = safeAudioMode;
     }
 
     @Override
@@ -75,8 +84,11 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
         switch (streamType) {
             case STREAM_TYPE_HDMV_TRUEHD:
                 // Blu-ray TrueHD/Atmos (0x83) carries an interleaved AC-3 5.1 core on the same PID.
-                // Wrap in SafeTsPayloadReader so malformed/interleaved MLP packets never throw
-                // ArrayIndexOutOfBoundsException inside Media3 Ac3Util and abort ISO playback.
+                // In safeAudioMode (after an FfmpegAudioDecoder NPE), skip 0x83 while preserving
+                // all PGS subtitles (0x90), DTS-HD, E-AC-3, and standard AC-3 tracks.
+                if (safeAudioMode) {
+                    return null;
+                }
                 return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_AC3, esInfo));
             case STREAM_TYPE_HDMV_EAC3:
             case STREAM_TYPE_HDMV_SECONDARY_EAC3:

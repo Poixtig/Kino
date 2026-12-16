@@ -363,18 +363,39 @@ final class DetailScreen {
                     // Kick off or upgrade poster/HD backdrop AFTER episodes and focus are ready
                     cover.load(v.poster, v.title, v.year, v.actor, v.director, true);
                 };
+        final MainActivity.Done<String> showDetailErrorActions =
+                msg -> {
+                    info.removeAllViews();
+                    info.addView(a.text(msg, 15, MainActivity.MUTED));
+                    LinearLayout row = a.row();
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+                    rlp.topMargin = a.dp(14);
+                    Button retryBtn =
+                            a.addButton(
+                                    row,
+                                    "重新加载",
+                                    () -> {
+                                        info.removeAllViews();
+                                        info.addView(a.text("正在重新加载详情…", 15, MainActivity.MUTED));
+                                        a.loadDetail(s, listing.id, present);
+                                    });
+                    a.addButton(row, "返回上一页", a::onBackPressed);
+                    info.addView(row, rlp);
+                    retryBtn.post(retryBtn::requestFocus);
+                };
         if (ready != null) {
             try {
                 present.accept(ready);
             } catch (Throwable error) {
                 AppLog.w("DetailScreen", "present ready detail failed", error);
-                info.addView(a.text("详情数据无法显示，请返回后重试。", 15, MainActivity.MUTED));
+                showDetailErrorActions.accept("详情数据无法显示，请重试或返回。");
             }
         } else if (hasPlayableLines(listing)) {
             try {
                 present.accept(listing);
             } catch (Throwable error) {
                 AppLog.w("DetailScreen", "present listing detail failed", error);
+                showDetailErrorActions.accept("详情数据解析异常，请重试或返回。");
             }
             if (!a.reduced
                     && (listing.description == null || listing.description.trim().isEmpty())) {
@@ -382,7 +403,13 @@ final class DetailScreen {
             }
         } else {
             // Start episode/detail fetching and poster loading strictly in parallel
-            a.loadDetail(s, listing.id, present);
+            a.loadDetail(
+                    s,
+                    listing.id,
+                    present,
+                    err ->
+                            showDetailErrorActions.accept(
+                                    "详情加载失败：" + a.message(err) + "，请重试或返回。"));
             cover.load(
                     listing.poster,
                     listing.title,

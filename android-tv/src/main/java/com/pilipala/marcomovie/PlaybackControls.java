@@ -2831,7 +2831,7 @@ public final class PlaybackControls {
     void more(int initialFocusActionIndex) {
         if ("live".equals(site.key)) {
             final String clockKey =
-                    a.isTvDevice() ? Prefs.TV_PLAYER_TOP_RIGHT_HUD : Prefs.PLAYER_ALWAYS_SHOW_CLOCK;
+                    a.isTvDevice() ? Prefs.TV_LIVE_TOP_RIGHT_CLOCK : Prefs.PLAYER_ALWAYS_SHOW_CLOCK;
             boolean alwaysClock = a.prefs.getBoolean(clockKey, a.isTvDevice());
             String sleepSummary =
                     SESSION_SLEEP_TIMER.summaryLabel(android.os.SystemClock.elapsedRealtime());

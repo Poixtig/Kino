@@ -467,6 +467,132 @@ final class NetdiskQrBubble {
      * cloud drives whose upstream spider lacks native QR polling (e.g. when active config center is
      * {@code csp_MyDrive} and user taps 115 / PikPak / Thunder / 189 / 139 / 123).
      */
+    static boolean showNativeDirectQrBubble(
+            final MainActivity a,
+            final View anchor,
+            final String driveKey,
+            final String driveLabel,
+            final Runnable onLoginSuccess) {
+        if (a == null || anchor == null || !anchor.isAttachedToWindow()) return false;
+        if (!TvNetdiskDirectQr.supports(driveKey)) return false;
+        dismissActive(false);
+        final ActiveSession session =
+                new ActiveSession(
+                        a,
+                        anchor,
+                        driveKey,
+                        driveLabel,
+                        new java.util.HashSet<String>(),
+                        onLoginSuccess);
+        active = session;
+        final String hint = TvNetdiskDirectQr.scanPromptHint(driveKey);
+        showBubbleWindow(a, anchor, session, "正在获取官方二维码…");
+        com.poixtig.kino.core.KinoExecutors.executeNetdisk(
+                () -> {
+                    final TvNetdiskDirectQr qr = new TvNetdiskDirectQr();
+                    TvNetdiskDirectQr.QrSession qrSession = null;
+                    try {
+                        qrSession = qr.startSession(driveKey);
+                        final String qrUrl = qrSession.qrUrl;
+                        if (qrUrl == null || qrUrl.isEmpty()) {
+                            throw new java.io.IOException("未获取到有效二维码地址");
+                        }
+                        final Bitmap bmp = TvQrInputHelper.renderQrBitmap(qrUrl, a.dp(188));
+                        a.ui.post(
+                                () -> {
+                                    if (active != session) return;
+                                    if (session.qrView != null && bmp != null) {
+                                        session.qrView.setImageBitmap(bmp);
+                                    }
+                                    if (session.statusView != null) {
+                                        session.statusView.setText(hint);
+                                    }
+                                });
+                        long deadline = System.currentTimeMillis() + 180_000L;
+                        while (active == session
+                                && System.currentTimeMillis() < deadline) {
+                            try {
+                                Thread.sleep(2_000L);
+                            } catch (InterruptedException ie) {
+                                break;
+                            }
+                            if (active != session) break;
+                            TvNetdiskDirectQr.PollResult res = qr.pollSession(qrSession);
+                            if (res.state == TvNetdiskDirectQr.PollState.SCANNED) {
+                                a.ui.post(
+                                        () -> {
+                                            if (active != session) return;
+                                            if (session.statusView != null) {
+                                                session.statusView.setText("已扫码 · 请在手机上确认登录");
+                                            }
+                                        });
+                            } else if (res.state == TvNetdiskDirectQr.PollState.CONFIRMED) {
+                                boolean saved =
+                                        NetdiskCookieSync.writeVaultCredential(
+                                                a, driveKey, res.credential);
+                                if ("quark".equalsIgnoreCase(driveKey)
+                                        && res.quarkMobileTicket != null
+                                        && !res.quarkMobileTicket.isEmpty()) {
+                                    try {
+                                        a.getApplicationContext()
+                                                .getSharedPreferences(
+                                                        NetdiskCookieSync.VAULT_PREF_NAME,
+                                                        android.content.Context.MODE_PRIVATE)
+                                                .edit()
+                                                .putString("quark_st_val", res.quarkMobileTicket)
+                                                .apply();
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                                final boolean ok = saved;
+                                a.ui.post(
+                                        () -> {
+                                            if (active != session) return;
+                                            dismissActive(true);
+                                            a.toast(
+                                                    ok
+                                                            ? (driveLabel + " 已官方直连入库 · 可点击「同步到全部源」")
+                                                            : (driveLabel + " 凭据保存失败，请重试"));
+                                            if (ok && onLoginSuccess != null) {
+                                                onLoginSuccess.run();
+                                            }
+                                        });
+                                return;
+                            } else if (res.state == TvNetdiskDirectQr.PollState.EXPIRED
+                                    || res.state == TvNetdiskDirectQr.PollState.ERROR) {
+                                final String msg =
+                                        (res.message != null && !res.message.isEmpty())
+                                                ? res.message
+                                                : "二维码已过期，请重新打开";
+                                a.ui.post(
+                                        () -> {
+                                            if (active != session) return;
+                                            if (session.statusView != null) {
+                                                session.statusView.setText(msg);
+                                            }
+                                        });
+                                return;
+                            }
+                        }
+                    } catch (Throwable err) {
+                        final String msg =
+                                err.getMessage() != null && !err.getMessage().isEmpty()
+                                        ? err.getMessage()
+                                        : "获取官方二维码失败";
+                        a.ui.post(
+                                () -> {
+                                    if (active != session) return;
+                                    if (session.statusView != null) {
+                                        session.statusView.setText(msg);
+                                    }
+                                });
+                    } finally {
+                        if (qrSession != null) qrSession.abort();
+                    }
+                });
+        return true;
+    }
+
     static boolean showLanCookieBubble(
             final MainActivity a,
             final View anchor,

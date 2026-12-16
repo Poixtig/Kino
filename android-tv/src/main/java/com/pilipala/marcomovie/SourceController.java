@@ -110,15 +110,7 @@ final class SourceController {
         if (lowerApi.startsWith("catpaw://") || ext.startsWith("catpaw://")) {
             return "当前轻量 TV 版未内置 CatPaw/Node 引擎，请切换标准源";
         }
-        if (lowerApi.contains("csp_drpy")
-                || lowerApi.endsWith("/drpy")
-                || ext.contains("drpy_libs")
-                || ext.contains("drpy2.min.js")) {
-            return "当前轻量 TV 版未内置 Drpy 引擎，请切换标准源";
-        }
-        if (lowerApi.endsWith("guard") && lowerApi.contains("spider")) {
-            return "当前轻量 TV 版未内置 Guard 扩展引擎，请切换标准源";
-        }
+
         return "";
     }
 

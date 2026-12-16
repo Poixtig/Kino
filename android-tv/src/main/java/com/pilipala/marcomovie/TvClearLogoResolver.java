@@ -89,7 +89,7 @@ final class TvClearLogoResolver {
     private static final Pattern SIMPLIFIED_LOGO =
             Pattern.compile("(?i)(?:简体|簡體|简中|zh[-_](?:Hans|CN)|simplified\\s+Chinese)");
     private static final Pattern TITLE_LETTERING =
-            Pattern.compile("(?:片名|剧名)(?:手写|题字|書法|书法|字标|字標|艺术字)|(?:手写|手寫|书法|書法)(?:片名|剧名)");
+            Pattern.compile("(?:片名|剧名)(?:透明|免抠|高清|官方|中文)?(?:手写|题字|書法|书法|字标|字標|艺术字|藝術字)|(?:手写|手寫|书法|書法|艺术字|藝術字)(?:片名|剧名)");
     private static final Pattern LOGO_HINT_PATTERN =
             Pattern.compile("(?i)(?:logo|片名|剧名|标题|艺术字|透明|png|免抠|官宣|字标)");
 
@@ -386,8 +386,9 @@ final class TvClearLogoResolver {
     }
 
     static String peekCachedLogoUrl(Context context, String cleanTitle, String cleanYear) {
-        if (cleanTitle == null || cleanTitle.trim().isEmpty()) return "";
-        String key = logoCacheKey(cleanTitle, cleanYear);
+        String normalizedTitle = ImmersivePoster.normalizeTitleForBackdrop(cleanTitle);
+        if (normalizedTitle.isEmpty()) return "";
+        String key = logoCacheKey(normalizedTitle, cleanYear);
         String mem = LOGO_URI_CACHE.get(key);
         if (mem != null && !mem.isEmpty()) {
             if (!mem.startsWith("file:") || isExistingFileUri(mem)) {

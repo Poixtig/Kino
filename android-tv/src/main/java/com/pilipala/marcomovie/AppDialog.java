@@ -10,6 +10,19 @@ import java.util.*;
 
 /** Shared app-owned dialog chrome for lists, confirmations, text and forms. */
 final class AppDialog extends TvRemoteDialog {
+    private static volatile AppDialog activeNonSecurityDialog;
+    private boolean securityDialog;
+
+    static AppDialog activeNonSecurityDialog() {
+        AppDialog d = activeNonSecurityDialog;
+        return (d != null && d.isShowing()) ? d : null;
+    }
+
+    AppDialog markSecurityDialog(boolean value) {
+        this.securityDialog = value;
+        if (value && activeNonSecurityDialog == this) activeNonSecurityDialog = null;
+        return this;
+    }
     // Application-scoped View tag IDs (package byte 0x7f >= 0x02). Android's View.setTag(int,
     // Object) rejects framework android.R.id.* (0x01xxxxxx) with IllegalArgumentException on real
     // Android devices.
@@ -531,6 +544,7 @@ final class AppDialog extends TvRemoteDialog {
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, this, null, null);
         super.show();
         a.appDialog = this;
+        if (!securityDialog) activeNonSecurityDialog = this;
         Window w = getWindow();
         w.setBackgroundDrawableResource(android.R.color.transparent);
         w.getDecorView().setMinimumWidth(0);
@@ -627,6 +641,7 @@ final class AppDialog extends TvRemoteDialog {
     public void dismiss() {
         super.dismiss();
         if (a.appDialog == this) a.appDialog = null;
+        if (activeNonSecurityDialog == this) activeNonSecurityDialog = null;
         if (a.isTvDevice()) {
             AccountPanel.setTvOverlaySuspended(a, false);
         }

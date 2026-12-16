@@ -68,19 +68,24 @@ final class SourcePreferences {
         return trimmed;
     }
 
-    private static String detectLineProviderToken(String name) {
+    static String detectLineProviderToken(String name) {
         if (name == null) return "";
         String lower = name.toLowerCase(java.util.Locale.ROOT);
-        if (lower.contains("夸克") || lower.contains("quark")) return "quark";
-        if (lower.contains("阿里") || lower.contains("alipan") || lower.contains("aliyun"))
-            return "ali";
-        if (lower.contains("百度") || lower.contains("baidu")) return "baidu";
+        if (lower.contains("夸克") || lower.contains("夸父") || lower.contains("quark")) return "quark";
+        if (lower.contains("阿里")
+                || lower.contains("阿狸")
+                || lower.contains("alipan")
+                || lower.contains("aliyun")) return "ali";
+        if (lower.contains("百度") || lower.contains("嘟嘟") || lower.contains("baidu")) return "baidu";
         if (lower.contains("天翼") || lower.contains("189")) return "189";
         if (lower.contains("移动") || lower.contains("139") || lower.contains("和彩云")) return "139";
-        if (lower.contains("迅雷") || lower.contains("xunlei")) return "xunlei";
+        if (lower.contains("迅雷") || lower.contains("xunlei") || lower.contains("thunder"))
+            return "thunder";
+        if (lower.contains("光鸭") || lower.contains("光雅") || lower.contains("pikpak"))
+            return "pikpak";
         if (lower.contains("115")) return "115";
         if (lower.contains("123")) return "123";
-        if (lower.contains("uc")) return "uc";
+        if (lower.contains("uc") || lower.contains("优汐") || lower.contains("优视")) return "uc";
         return "";
     }
 
@@ -133,14 +138,39 @@ final class SourcePreferences {
         return -1;
     }
 
+    static int pickDefaultLineIndex(
+            List<Cms.Line> lines, String preferred, java.util.Set<String> loggedInDrives) {
+        if (lines == null || lines.isEmpty()) return 0;
+        int matched = matchPreferredLineIndex(lines, preferred);
+        if (matched >= 0) return matched;
+        int firstPlayable = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            Cms.Line line = lines.get(i);
+            if (line == null || line.episodes == null || line.episodes.isEmpty()) continue;
+            if (firstPlayable < 0) firstPlayable = i;
+            if (line.name != null && line.name.contains("待补链")) continue;
+            String provider = detectLineProviderToken(line.name);
+            if (provider.isEmpty()) {
+                return i;
+            }
+            if (loggedInDrives != null
+                    && (loggedInDrives.contains(provider)
+                            || ("uc".equals(provider) && loggedInDrives.contains("uc_tv")))) {
+                return i;
+            }
+        }
+        return firstPlayable >= 0 ? firstPlayable : 0;
+    }
+
     static int lineIndex(MainActivity a, Cms.Video video) {
         if (video == null || video.lines == null || video.lines.isEmpty()) return 0;
         String preferred = a.prefs.getString(Prefs.PREFERRED_LINE, "");
-        int matched = matchPreferredLineIndex(video.lines, preferred);
-        if (matched >= 0) return matched;
-        for (int i = 0; i < video.lines.size(); i++)
-            if (!video.lines.get(i).episodes.isEmpty()) return i;
-        return 0;
+        java.util.Set<String> loggedIn = new java.util.HashSet<>();
+        try {
+            loggedIn.addAll(NetdiskCookieSync.readVaultMap(a).keySet());
+        } catch (Throwable ignored) {
+        }
+        return pickDefaultLineIndex(video.lines, preferred, loggedIn);
     }
 
     static List<Cms.Site> prioritized(MainActivity a, List<Cms.Site> sites) {

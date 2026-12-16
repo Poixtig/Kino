@@ -75,6 +75,23 @@ public final class LiveCatalog {
         }
     }
 
+    public static List<String> declaredEpgUrls(Catalog catalog) {
+        if (catalog == null) return Collections.emptyList();
+        LinkedHashSet<String> urls = new LinkedHashSet<>();
+        String[] keys = {"x-tvg-url", "url-tvg", "tvg-url", "epg"};
+        for (String key : keys) {
+            String raw = catalog.options.get(key);
+            if (raw == null || raw.trim().isEmpty()) continue;
+            for (String part : raw.trim().split("[,\\s]+")) {
+                String trimmed = part.trim();
+                if (trimmed.isEmpty()) continue;
+                String resolved = resolve(catalog.origin, trimmed);
+                if (Cms.isHttp(resolved)) urls.add(resolved);
+            }
+        }
+        return new ArrayList<>(urls);
+    }
+
     public static final class Group {
         public String name;
         public final List<Channel> channels = new ArrayList<>();

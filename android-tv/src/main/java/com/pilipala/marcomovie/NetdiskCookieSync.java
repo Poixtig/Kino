@@ -34,6 +34,25 @@ import java.util.Map;
  */
 final class NetdiskCookieSync {
     static final String VAULT_PREF_NAME = "marco_netdisk_vault";
+    static final String[] EXTRA_WEX_PREFS = {"AiWex_preferences", "AiWex", "WexFnw_preferences"};
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.Set<String>>
+            OBSERVED_PLUGIN_PREF_KEYS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static java.util.Set<String> observedPluginPrefNames() {
+        return new java.util.LinkedHashSet<>(OBSERVED_PLUGIN_PREF_KEYS.keySet());
+    }
+
+    static void recordObservedPluginPrefKey(String prefName, String key) {
+        if (prefName == null || prefName.isEmpty()) return;
+        java.util.Set<String> set = OBSERVED_PLUGIN_PREF_KEYS.get(prefName);
+        if (set == null) {
+            java.util.Set<String> created = java.util.Collections.newSetFromMap(
+                    new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
+            java.util.Set<String> prev = OBSERVED_PLUGIN_PREF_KEYS.putIfAbsent(prefName, created);
+            set = prev != null ? prev : created;
+        }
+        if (key != null && !key.isEmpty()) set.add(key);
+    }
     private static final String KEY_CRED_PREFIX = "cred_";
     private static final String KEY_TS_PREFIX = "ts_";
 
@@ -197,6 +216,29 @@ final class NetdiskCookieSync {
             changed = entry.getValue();
         }
         return changed;
+    }
+
+    static boolean writeVaultCredential(Context ctx, String driveKey, String rawCred) {
+        if (ctx == null || driveKey == null || rawCred == null) return false;
+        String drive = driveKey.trim().toLowerCase(Locale.ROOT);
+        String norm = normalizeCredentialValue(drive, rawCred);
+        if (norm.isEmpty() || !isValidCredentialForDrive(drive, norm)) return false;
+        try {
+            SharedPreferences prefs =
+                    ctx.getApplicationContext()
+                            .getSharedPreferences(VAULT_PREF_NAME, Context.MODE_PRIVATE);
+            String existing = prefs.getString(KEY_CRED_PREFIX + drive, "");
+            if ("uc_tv".equals(drive) && isRedundantUcTvDowngrade(existing, norm)) {
+                return true;
+            }
+            prefs.edit()
+                    .putString(KEY_CRED_PREFIX + drive, norm)
+                    .putLong(KEY_TS_PREFIX + drive, System.currentTimeMillis())
+                    .apply();
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     static boolean hasVaultCredential(Context ctx, String driveKey) {
@@ -642,6 +684,53 @@ final class NetdiskCookieSync {
         }
     }
 
+    private static String extractUcTvField(String jsonText, String field) {
+        if (jsonText == null || field == null) return "";
+        try {
+            JSONObject obj = new JSONObject(jsonText.trim());
+            String direct = obj.optString(field, "").trim();
+            if (!direct.isEmpty()) return direct;
+            JSONObject data = obj.optJSONObject("data");
+            if (data != null) {
+                String nested = data.optString(field, "").trim();
+                if (!nested.isEmpty()) return nested;
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    private static int ucTvRichness(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return 0;
+        String s = raw.trim();
+        if (!s.startsWith("{")) return 1;
+        boolean hasRt = !extractUcTvField(s, "refresh_token").isEmpty();
+        boolean hasDev = !extractUcTvField(s, "device_id").isEmpty();
+        boolean hasAt = !extractUcTvField(s, "access_token").isEmpty();
+        if (hasAt && hasRt && hasDev) return 4;
+        if (hasRt && hasDev) return 3;
+        if (hasRt || hasAt) return 2;
+        return 0;
+    }
+
+    private static String ucTvRefreshTokenValue(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (s.isEmpty()) return "";
+        if (s.startsWith("{")) return extractUcTvField(s, "refresh_token");
+        return s;
+    }
+
+    static boolean isRedundantUcTvDowngrade(String richerExisting, String candidate) {
+        if (richerExisting == null || candidate == null) return false;
+        int exRank = ucTvRichness(richerExisting);
+        int candRank = ucTvRichness(candidate);
+        if (exRank <= candRank) return false;
+        String exRt = ucTvRefreshTokenValue(richerExisting);
+        String candRt = ucTvRefreshTokenValue(candidate);
+        return !exRt.isEmpty() && exRt.equals(candRt);
+    }
+
     private static void considerCandidate(
             Map<String, String> best,
             Map<String, Long> bestMtime,
@@ -649,6 +738,18 @@ final class NetdiskCookieSync {
             String val,
             long mtime) {
         if (drive == null || val == null || val.isEmpty()) return;
+        String prev = best.get(drive);
+        if ("uc_tv".equals(drive)) {
+            if (isRedundantUcTvDowngrade(prev, val)) {
+                return;
+            }
+            if (isRedundantUcTvDowngrade(val, prev)) {
+                best.put(drive, val);
+                Long prevTs = bestMtime.get(drive);
+                bestMtime.put(drive, prevTs == null ? mtime : Math.max(prevTs, mtime));
+                return;
+            }
+        }
         Long prevTs = bestMtime.get(drive);
         if (prevTs == null || mtime >= prevTs) {
             best.put(drive, val);
@@ -663,6 +764,19 @@ final class NetdiskCookieSync {
         if (!trimmed.startsWith("{")) return;
         try {
             JSONObject obj = new JSONObject(trimmed);
+            String pairedRt = obj.optString("uc_refresh_token", "").trim();
+            String pairedDev = obj.optString("Wex_ucpan_device_id", "").trim();
+            if (!pairedRt.isEmpty()
+                    && !pairedDev.isEmpty()
+                    && isValidCredentialForDrive("uc_tv", pairedRt)) {
+                JSONObject bundle = new JSONObject();
+                bundle.put("refresh_token", pairedRt);
+                bundle.put("device_id", pairedDev);
+                String normBundle = normalizeCredentialValue("uc_tv", bundle.toString());
+                if (!normBundle.isEmpty()) {
+                    considerCandidate(best, bestMtime, "uc_tv", normBundle, mtime);
+                }
+            }
             harvestJsonObjectRecursive(obj, "", mtime, best, bestMtime, 0);
         } catch (Throwable ignored) {
         }

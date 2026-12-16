@@ -1065,12 +1065,26 @@ final class AccountPanel {
                     for (DriveSpec drive : DRIVES) {
                         android.widget.Button btn = driveButtons.get(drive.key);
                         if (btn == null) continue;
-                        boolean loggedIn = isDriveLoggedIn(a, drive.key);
+                        boolean inVault = NetdiskCookieSync.hasVaultCredential(a, drive.key);
+                        boolean ucDualReady =
+                                "uc".equals(drive.key)
+                                        && inVault
+                                        && NetdiskCookieSync.hasVaultCredential(a, "uc_tv");
+                        boolean loggedIn = inVault || isDriveLoggedIn(a, drive.key);
                         String titleLine =
                                 drive.providerName.equals(drive.tvAlias)
                                         ? drive.providerName
                                         : (drive.providerName + " · " + drive.tvAlias);
-                        String stateBadge = loggedIn ? "已配置 · 点击重新扫码" : "未登录 · 点击扫码登录";
+                        String stateBadge;
+                        if (ucDualReady) {
+                            stateBadge = "已入库 · 双端加速已就绪";
+                        } else if (inVault) {
+                            stateBadge = "已入库 · 可同步全源";
+                        } else if (loggedIn) {
+                            stateBadge = "站源已登录 · 待同步全源";
+                        } else {
+                            stateBadge = "未登录 · 点击扫码登录";
+                        }
                         android.text.SpannableString label =
                                 new android.text.SpannableString(titleLine + "\n" + stateBadge);
                         label.setSpan(
@@ -1878,10 +1892,13 @@ final class AccountPanel {
             savedTvFocusRef = new WeakReference<>(driveCard);
         }
         final boolean logged = isDriveLoggedIn(a, drive.key);
-        final String[] options =
-                logged
-                        ? new String[] {"扫码登录 / 获取二维码", "手机扫码粘贴 Cookie / Token", "清除该网盘登录凭据"}
-                        : new String[] {"扫码登录 / 获取二维码", "手机扫码粘贴 Cookie / Token"};
+        final boolean directSupported = TvNetdiskDirectQr.supports(drive.key);
+        final java.util.List<String> optList = new java.util.ArrayList<>();
+        if (directSupported) optList.add("官方直连扫码登录（推荐）");
+        optList.add("站源弹窗扫码 / 获取二维码");
+        optList.add("手机扫码粘贴 Cookie / Token");
+        if (logged) optList.add("清除该网盘登录凭据");
+        final String[] options = optList.toArray(new String[0]);
         Runnable afterChange =
                 () -> {
                     if (refreshDriveStates != null) refreshDriveStates.run();
@@ -1894,7 +1911,11 @@ final class AccountPanel {
                         options,
                         (d, idx) -> {
                             d.dismiss();
-                            if (idx == 0) {
+                            String picked = options[idx];
+                            if (picked.startsWith("官方直连扫码")) {
+                                NetdiskQrBubble.showNativeDirectQrBubble(
+                                        a, driveCard, drive.key, drive.providerName, afterChange);
+                            } else if (picked.startsWith("站源弹窗扫码")) {
                                 a.ensureStoragePermissionForNetdisk(
                                         () -> {
                                             NetdiskQrBubble.arm(
@@ -1906,7 +1927,7 @@ final class AccountPanel {
                                                     afterChange);
                                             dispatchDriveLoginAction(a, activeSite, drive, false);
                                         });
-                            } else if (idx == 1) {
+                            } else if (picked.startsWith("手机扫码粘贴")) {
                                 a.ensureStoragePermissionForNetdisk(
                                         () ->
                                                 NetdiskQrBubble.showLanCookieBubble(
@@ -1915,7 +1936,7 @@ final class AccountPanel {
                                                         drive.key,
                                                         drive.providerName,
                                                         afterChange));
-                            } else if (idx == 2 && logged) {
+                            } else if (picked.startsWith("清除该网盘") && logged) {
                                 NetdiskCookieSync.purgeDriveCredentialsEverywhere(
                                         a, drive.key, afterChange);
                             }

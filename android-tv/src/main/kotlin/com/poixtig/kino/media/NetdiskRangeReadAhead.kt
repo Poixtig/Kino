@@ -223,6 +223,9 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
             val origThreads = origMatch?.groupValues?.get(2)?.toIntOrNull() ?: 0
             val rewritten =
                 if (origThreads in 1..targetThreads) rawUrl else rewriteThreadParamForce(rawUrl, targetThreads)
+            if (rateLimited) {
+                KinoPlaybackStageTracker.markRateLimited("当前夸克线路疑似限速，建议切换线路")
+            }
             val tierLabel = if (rateLimited) "QUARK_RATE_LIMIT_BRAKE" else (tier?.name ?: "UNKNOWN_FALLBACK")
             val tInfo = if (origThreads > targetThreads) "$origThreads->$targetThreads" else "$targetThreads"
             logInfo(

@@ -970,6 +970,7 @@ public class MoviePlayer {
                                                                     - prepareStarted)
                                                     : 0L;
                                     if (!firstFrameRenderedOnCurrentSurface) {
+                                        com.poixtig.kino.media.KinoPlaybackStageTracker.clearStage();
                                         AppLog.i(
                                                 "PlaybackMetrics",
                                                 "FirstFrame "
@@ -1228,6 +1229,10 @@ public class MoviePlayer {
                                             if (switchToMultiPmt) {
                                                 isoSafeTsFallbackAttempted = true;
                                             }
+                                            com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
+                                                    isoStuckRecoveryCount >= 2
+                                                            ? "正在精简音轨重试 (" + isoStuckRecoveryCount + "/3)…"
+                                                            : "正在切换兼容音轨重试 (" + isoStuckRecoveryCount + "/3)…");
                                             AppLog.w(
                                                     "MoviePlayer",
                                                     "ISO StuckPlayer #"
@@ -1890,6 +1895,7 @@ public class MoviePlayer {
                     isoFallbackAttempted = false;
                     isoSafeTsFallbackAttempted = false;
                     isoStuckRecoveryCount = 0;
+                    com.poixtig.kino.media.KinoPlaybackStageTracker.reset();
                     netdiskStuckFallbackAttempted = false;
                     disableChunkReadAhead = false;
                     maxKnownDurationMs = 0;
@@ -1954,6 +1960,8 @@ public class MoviePlayer {
                         com.poixtig.kino.core.KinoExecutors.executeIo(
                                 () -> {
                                             try {
+                                                com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
+                                                        "正在解析蓝光原盘目录…");
                                                 String mountedUrl =
                                                         BlurayIsoProxy.mount(
                                                                 address, requestHeaders);
@@ -2755,11 +2763,11 @@ public class MoviePlayer {
     static String detailedAudioCodec(String mime, String codecs) {
         String m = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
         String c = codecs == null ? "" : codecs.toLowerCase(Locale.ROOT);
-        if (m.contains("truehd") || c.contains("truehd") || c.contains("mlp")) return "Dolby TrueHD";
-        if (m.contains("eac3-joc") || c.contains("ec+3")) return "Dolby Digital Plus Atmos";
-        if (m.contains("eac3") || c.contains("ec-3")) return "Dolby Digital Plus (E-AC-3)";
-        if (m.contains("ac3") || c.contains("ac-3")) return "Dolby Digital (AC-3)";
-        if (m.contains("dts-hd") || m.contains("dtshd") || c.contains("dtsh") || c.contains("dtsl")) return "DTS-HD MA";
+        if (m.contains("truehd") || c.contains("truehd") || c.contains("mlp")) return "杜比 TrueHD";
+        if (m.contains("eac3-joc") || c.contains("ec+3")) return "杜比全景声";
+        if (m.contains("eac3") || c.contains("ec-3")) return "杜比 E-AC-3";
+        if (m.contains("ac3") || c.contains("ac-3")) return "杜比 AC-3";
+        if (m.contains("dts.hd") || m.contains("dts-hd") || m.contains("dtshd") || c.contains("dtsh") || c.contains("dtsl")) return "DTS-HD";
         if (m.contains("dts-x") || c.contains("dtsx")) return "DTS:X";
         if (m.contains("dts") || c.contains("dtsc")) return "DTS";
         if (m.contains("pcm") || m.contains("raw")) return "LPCM 无损";

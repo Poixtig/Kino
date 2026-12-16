@@ -101,6 +101,10 @@ final class AppLog {
     }
 
     static String dump() {
+        return dump(true);
+    }
+
+    static String dump(boolean includeDeviceInfo) {
         List<String> snapshot = entries();
         String nowStr;
         synchronized (FULL_TIME_FMT) {
@@ -113,6 +117,7 @@ final class AppLog {
         }
         out.append("导出时间: ").append(nowStr)
                 .append(" · 共 ").append(snapshot.size()).append(" 条\n");
+        if (includeDeviceInfo) {
         try {
             out.append("系统环境: Android ")
                     .append(android.os.Build.VERSION.RELEASE)
@@ -158,6 +163,7 @@ final class AppLog {
                     .append(pct)
                     .append("%)\n");
         } catch (Throwable ignored) {
+        }
         }
         out.append("========================\n");
         for (int i = 0; i < snapshot.size(); i++) {

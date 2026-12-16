@@ -84,7 +84,7 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         const val QUARK_RATE_LIMIT_THREADS: Int = 2
         private const val SIZE_CACHE_TTL_MS: Long = 5L * 60L * 1000L
         private const val SIZE_CACHE_MAX_ENTRIES: Int = 64
-        private val THREAD_PARAM_REGEX = Regex("([?&]thread=)(\d+)")
+        private val THREAD_PARAM_REGEX = Regex("([?&]thread=)(\\d+)")
         private val QUARK_RATE_LIMIT_TOKEN_REGEX = Regex("(?:-500-0-0-0-|token=[^&]*-500-)")
         private val proxySizeCache = object : LinkedHashMap<String, Pair<Long, Long>>(32, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, Long>>?): Boolean {

@@ -1847,6 +1847,13 @@ object KinoIsoEngine {
                 val effectiveTierBytes = max(length, tierSizeHint)
                 val tier = NetdiskRangeReadAhead.resolveTier(effectiveTierBytes)
                 val rateLimited = NetdiskRangeReadAhead.isQuarkRateLimitedUrl(url)
+                if (rateLimited) {
+                    KinoPlaybackStageTracker.markRateLimited("当前夸克线路疑似限速，建议切换线路")
+                } else if (length > 4L * 1024L * 1024L) {
+                    KinoPlaybackStageTracker.setStage(
+                        "正在加载蓝光主片 (${NetdiskRangeReadAhead.formatBytesGiB(effectiveTierBytes)})…"
+                    )
+                }
                 val tierCap = if (rateLimited) min(tier.lanes, NetdiskRangeReadAhead.QUARK_RATE_LIMIT_THREADS) else tier.lanes
                 val targetThreads =
                     if (proxyOriginalThreads > 0) min(proxyOriginalThreads, tierCap) else tierCap

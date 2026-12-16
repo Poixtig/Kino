@@ -1122,7 +1122,31 @@ final class PlayerChrome {
                         },
                         (bps, formatted) -> {
                             if (loadingSpeedText != null) {
-                                loadingSpeedText.setText(formatted);
+                                String stage =
+                                        com.poixtig.kino.media.KinoPlaybackStageTracker
+                                                .currentBannerText();
+                                String speedStr = formatted == null ? "" : formatted.trim();
+                                if (a.prepared && overlayState.buffering) {
+                                    String bufPrefix =
+                                            overlayState.bufferingPercent >= 0
+                                                            && overlayState.bufferingPercent < 100
+                                                    ? ("正在缓冲 " + overlayState.bufferingPercent + "%")
+                                                    : "正在缓冲";
+                                    if (com.poixtig.kino.media.KinoPlaybackStageTracker.isRateLimited()) {
+                                        bufPrefix = "疑似限速 · " + bufPrefix;
+                                    }
+                                    loadingSpeedText.setText(
+                                            speedStr.isEmpty()
+                                                    ? bufPrefix
+                                                    : (bufPrefix + " · " + speedStr));
+                                } else if (!stage.isEmpty()) {
+                                    loadingSpeedText.setText(
+                                            speedStr.isEmpty()
+                                                    ? stage
+                                                    : (stage + " · " + speedStr));
+                                } else {
+                                    loadingSpeedText.setText(speedStr);
+                                }
                             }
                         });
         loadingPill.addOnAttachStateChangeListener(
@@ -1582,7 +1606,36 @@ final class PlayerChrome {
                         : (a.playStatus != null && a.playStatus.getText() != null
                                 ? a.playStatus.getText().toString().trim()
                                 : "播放异常，请重试或切换线路");
-        errorTitleView.setText(detail.contains("未正常出画") ? "画面未就绪" : "播放失败");
+        boolean rateLimitedErr =
+                com.poixtig.kino.media.KinoPlaybackStageTracker.isRateLimited()
+                        || detail.contains("限速")
+                        || detail.contains("超时")
+                        || detail.contains("SocketTimeout")
+                        || detail.contains("timed out")
+                        || detail.contains("429")
+                        || detail.contains("503");
+        boolean codecOrIsoErr =
+                !rateLimitedErr
+                        && (detail.contains("未正常出画")
+                                || detail.contains("DECODING")
+                                || detail.contains("FORMAT")
+                                || detail.contains("StuckPlayer")
+                                || detail.contains("ISO")
+                                || detail.contains("不兼容")
+                                || detail.contains("1004"));
+        if (rateLimitedErr) {
+            errorTitleView.setText("线路疑似限速或超时");
+            if (!detail.contains("限速")
+                    && com.poixtig.kino.media.KinoPlaybackStageTracker.isRateLimited()) {
+                detail = "当前夸克线路疑似触发临时限速，建议直接切换其他线路。\n" + detail;
+            }
+        } else if (detail.contains("未正常出画")) {
+            errorTitleView.setText("画面未就绪");
+        } else if (codecOrIsoErr) {
+            errorTitleView.setText("当前内核不兼容该片源");
+        } else {
+            errorTitleView.setText("播放失败");
+        }
         errorDetailView.setText(detail);
         boolean hasAltLines =
                 a.playbackControls != null && a.playbackControls.hasAlternativeLines();
@@ -1624,21 +1677,89 @@ final class PlayerChrome {
         return v == errorRetryBtn || v == errorSwitchLineBtn || v == errorDecoderBtn;
     }
 
+    private Button resolveRecommendedErrorButton() {
+        String title =
+                errorTitleView != null && errorTitleView.getText() != null
+                        ? errorTitleView.getText().toString()
+                        : "";
+        if (title.contains("限速") || title.contains("超时")) {
+            if (errorSwitchLineBtn != null && errorSwitchLineBtn.getVisibility() == View.VISIBLE) {
+                return errorSwitchLineBtn;
+            }
+        } else if (title.contains("不兼容") || title.contains("未就绪")) {
+            if (errorDecoderBtn != null && errorDecoderBtn.getVisibility() == View.VISIBLE) {
+                return errorDecoderBtn;
+            }
+        }
+        return errorRetryBtn;
+    }
+
     void focusPrimaryErrorAction() {
         if (errorCard == null || !terminalError || a.miniMode) return;
         syncErrorPanel();
-        if (errorRetryBtn != null && errorRetryBtn.getVisibility() == View.VISIBLE) {
-            errorRetryBtn.requestFocus();
-            errorRetryBtn.post(
+        final Button primary = resolveRecommendedErrorButton();
+        if (primary != null && primary.getVisibility() == View.VISIBLE) {
+            primary.requestFocus();
+            primary.post(
                     () -> {
                         if (terminalError
                                 && errorCard.getVisibility() == View.VISIBLE
                                 && (a.playbackControls == null || !a.playbackControls.dialogOpen)
                                 && !errorCard.hasFocus()) {
-                            errorRetryBtn.requestFocus();
+                            primary.requestFocus();
                         }
                     });
         }
+    }
+
+    private boolean loadingPillCompactCornerMode = false;
+
+    private void syncLoadingPillPlacement(boolean compactCorner) {
+        if (loadingPill == null || loadingPillCompactCornerMode == compactCorner) return;
+        loadingPillCompactCornerMode = compactCorner;
+        ViewGroup.LayoutParams rawLp = loadingPill.getLayoutParams();
+        FrameLayout.LayoutParams lp =
+                rawLp instanceof FrameLayout.LayoutParams
+                        ? (FrameLayout.LayoutParams) rawLp
+                        : new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        if (compactCorner) {
+            lp.gravity = Gravity.TOP | Gravity.END;
+            lp.topMargin = a.dp(22);
+            lp.rightMargin = a.dp(26);
+            loadingPill.setOrientation(LinearLayout.HORIZONTAL);
+            loadingPill.setGravity(Gravity.CENTER_VERTICAL);
+            loadingPill.setPadding(a.dp(14), a.dp(9), a.dp(16), a.dp(9));
+            loadingPill.setBackground(chromeSurface(0xd8121620, 16, 0x33ffffff));
+            if (loadingIndicatorSlot != null) {
+                int s = a.dp(20);
+                loadingIndicatorSlot.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+            }
+            if (loadingSpeedText != null) {
+                LinearLayout.LayoutParams spdLp = new LinearLayout.LayoutParams(-2, -2);
+                spdLp.leftMargin = a.dp(8);
+                spdLp.topMargin = 0;
+                loadingSpeedText.setLayoutParams(spdLp);
+            }
+        } else {
+            lp.gravity = Gravity.CENTER;
+            lp.topMargin = 0;
+            lp.rightMargin = 0;
+            loadingPill.setOrientation(LinearLayout.VERTICAL);
+            loadingPill.setGravity(Gravity.CENTER_HORIZONTAL);
+            loadingPill.setPadding(a.dp(28), a.dp(22), a.dp(28), a.dp(20));
+            loadingPill.setBackground(TvGlassTier.framelessLoadingScrim(a));
+            if (loadingIndicatorSlot != null) {
+                int s = a.dp(42);
+                loadingIndicatorSlot.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+            }
+            if (loadingSpeedText != null) {
+                LinearLayout.LayoutParams spdLp = new LinearLayout.LayoutParams(-2, -2);
+                spdLp.leftMargin = 0;
+                spdLp.topMargin = a.dp(10);
+                loadingSpeedText.setLayoutParams(spdLp);
+            }
+        }
+        loadingPill.setLayoutParams(lp);
     }
 
 
@@ -2685,6 +2806,7 @@ final class PlayerChrome {
         syncTvScrubCapsule();
         boolean showSpinner =
                 !quietStartup && overlayState.shouldShowSpinner(a.prepared, a.playbackLoading != null, a.miniMode);
+        syncLoadingPillPlacement(a.prepared && overlayState.buffering);
         if (loadingPill.getVisibility() != (showSpinner ? View.VISIBLE : View.GONE)) {
             loadingPill.setVisibility(showSpinner ? View.VISIBLE : View.GONE);
         }

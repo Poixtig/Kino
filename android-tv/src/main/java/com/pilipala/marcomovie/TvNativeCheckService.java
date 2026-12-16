@@ -189,6 +189,7 @@ public final class TvNativeCheckService extends Service {
         try {
             pageWorkers.execute(task);
         } catch (RejectedExecutionException busy) {
+            pages.remove(owner, task);
             task.cancel(false);
         }
     }

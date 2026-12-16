@@ -2233,10 +2233,39 @@ final class PlayerChrome {
         update();
     }
 
+    private Runnable pendingBufferingShow;
+    private int pendingBufferingPercent = -1;
+
     void setBuffering(boolean active, int percent) {
-        overlayState.setBuffering(active, percent, a.prepared);
+        if (!active) {
+            if (pendingBufferingShow != null && a != null && a.ui != null) {
+                a.ui.removeCallbacks(pendingBufferingShow);
+                pendingBufferingShow = null;
+            }
+            overlayState.setBuffering(false, percent, a.prepared);
+            mirrorOverlayFields();
+            update();
+            return;
+        }
+        if (a != null && a.prepared && !overlayState.buffering && !overlayState.terminalError && a.ui != null) {
+            pendingBufferingPercent = percent;
+            if (pendingBufferingShow == null) {
+                pendingBufferingShow =
+                        () -> {
+                            pendingBufferingShow = null;
+                            if (a == null || a.isFinishing() || overlayState.terminalError) return;
+                            overlayState.setBuffering(true, pendingBufferingPercent, a.prepared);
+                            mirrorOverlayFields();
+                            setLoadingStatus(overlayState.loadingHeadline, null);
+                            update();
+                        };
+                a.ui.postDelayed(pendingBufferingShow, 350L);
+            }
+            return;
+        }
+        overlayState.setBuffering(true, percent, a.prepared);
         mirrorOverlayFields();
-        if (active && a.prepared && !overlayState.terminalError) {
+        if (a != null && a.prepared && !overlayState.terminalError) {
             setLoadingStatus(overlayState.loadingHeadline, null);
         }
         update();

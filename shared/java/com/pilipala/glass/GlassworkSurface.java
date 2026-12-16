@@ -65,8 +65,10 @@ public final class GlassworkSurface extends Drawable
     private final RectF rect = new RectF(), srcRect = new RectF();
     private final Matrix shaderMatrix = new Matrix();
     private final int[] screen = new int[2], base = new int[2];
-    private Bitmap material, shaderBitmap;
-    private BitmapShader materialShader;
+    private Bitmap material, prevMaterial, shaderBitmap, prevShaderBitmap;
+    private BitmapShader materialShader, prevMaterialShader;
+    private long crossfadeStartMs = 0L;
+    private static final long CROSSFADE_DURATION_MS = 120L;
     private LinearGradient bevelShader;
     private float bevelTop = Float.NaN, bevelBottom = Float.NaN;
     private ViewTreeObserver observer;
@@ -172,8 +174,11 @@ public final class GlassworkSurface extends Drawable
         retryCount = 0;
         pending = false;
         material = null;
+        prevMaterial = null;
         shaderBitmap = null;
+        prevShaderBitmap = null;
         materialShader = null;
+        prevMaterialShader = null;
         mainHandler().removeCallbacks(refresh);
         scheduled = false;
         if (observer != null && observer.isAlive()) {
@@ -236,10 +241,15 @@ public final class GlassworkSurface extends Drawable
     private void schedule() {
         if (!attached || pending || scheduled || !dirty || options.reduceTransparency()) return;
         scheduled = true;
-        mainHandler()
-                .postDelayed(
-                        refresh,
-                        Math.max(0, 100 - (android.os.SystemClock.uptimeMillis() - lastCapture)));
+        long delayMs =
+                material == null
+                        ? 0L
+                        : Math.max(0L, 100L - (android.os.SystemClock.uptimeMillis() - lastCapture));
+        if (delayMs == 0L) {
+            mainHandler().post(refresh);
+        } else {
+            mainHandler().postDelayed(refresh, delayMs);
+        }
     }
 
     private static FrameSource findFrameSource(View view) {
@@ -344,6 +354,13 @@ public final class GlassworkSurface extends Drawable
                                                 public void run() {
                                                     if (generation != token || !attached) return;
                                                     pending = false;
+                                                    if (ready != null && ready != material) {
+                                                        prevMaterial = material;
+                                                        prevShaderBitmap = null;
+                                                        prevMaterialShader = null;
+                                                        crossfadeStartMs =
+                                                                android.os.SystemClock.uptimeMillis();
+                                                    }
                                                     material = ready;
                                                     if (frames != null
                                                             && frames.glassFrameAdvancing())
@@ -419,6 +436,36 @@ public final class GlassworkSurface extends Drawable
         float corner = Math.min(radius, Math.min(rect.width(), rect.height()) / 2);
         paint.setStyle(Paint.Style.FILL);
         if (!options.reduceTransparency() && material != null && !material.isRecycled()) {
+            long elapsed = android.os.SystemClock.uptimeMillis() - crossfadeStartMs;
+            float fade =
+                    crossfadeStartMs > 0L && elapsed < CROSSFADE_DURATION_MS
+                            ? Math.max(0f, Math.min(1f, elapsed / (float) CROSSFADE_DURATION_MS))
+                            : 1f;
+            if (fade < 1f) {
+                if (prevMaterial != null && !prevMaterial.isRecycled()) {
+                    if (prevShaderBitmap != prevMaterial || prevMaterialShader == null) {
+                        prevShaderBitmap = prevMaterial;
+                        prevMaterialShader =
+                                new BitmapShader(
+                                        prevMaterial,
+                                        Shader.TileMode.CLAMP,
+                                        Shader.TileMode.CLAMP);
+                    }
+                    srcRect.set(0, 0, prevMaterial.getWidth(), prevMaterial.getHeight());
+                    shaderMatrix.setRectToRect(srcRect, rect, Matrix.ScaleToFit.FILL);
+                    prevMaterialShader.setLocalMatrix(shaderMatrix);
+                    paint.setShader(prevMaterialShader);
+                } else {
+                    paint.setShader(null);
+                    paint.setColor(GlassworkMaterial.DARK_TINT);
+                }
+                paint.setAlpha(opacity);
+                canvas.drawRoundRect(rect, corner, corner, paint);
+            } else {
+                prevMaterial = null;
+                prevShaderBitmap = null;
+                prevMaterialShader = null;
+            }
             if (shaderBitmap != material || materialShader == null) {
                 shaderBitmap = material;
                 materialShader =
@@ -428,9 +475,10 @@ public final class GlassworkSurface extends Drawable
             shaderMatrix.setRectToRect(srcRect, rect, Matrix.ScaleToFit.FILL);
             materialShader.setLocalMatrix(shaderMatrix);
             paint.setShader(materialShader);
-            paint.setAlpha(opacity);
+            paint.setAlpha(Math.round(opacity * fade));
             canvas.drawRoundRect(rect, corner, corner, paint);
             paint.setShader(null);
+            if (fade < 1f) invalidateSelf();
         } else {
             paint.setShader(null);
             paint.setColor(GlassworkMaterial.DARK_TINT);

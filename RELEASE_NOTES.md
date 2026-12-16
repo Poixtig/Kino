@@ -1,8 +1,10 @@
-## Kino v0.1.29 (build 138)
+## Kino v0.1.30 (build 139)
 
-### 蓝光原盘 ISO 播放与测速深度修复
-- **消除本地多线程代理并发风暴**：`KinoIsoEngine` 新增对 `/kaiser` 及带 `thread=` 参数的本地多线程代理自动识别，改为单连接 12 MiB 异步预读（`PROXY_SINGLE`）而非在其外层再套 10～14 路并发，彻底修复《唐伯虎点秋香》《纵横四海》等原盘因并发爆炸导致的 45 秒起播卡死。
-- **修复长流回退 7 秒强断与黑盒静默**：`ResumableRangeInputStream` 切换为无总时长超时限制的长连接客户端（`sharedIsoLongStreamClient`）；分片拉取异常与非 206 状态码现按限频记录至 `UpstreamHttp` 日志，首片卡死自动平滑降级单连接预读。
-- **修复《冰雪奇缘》类原盘切音轨后字幕全丢与音轨锐减**：`ISO NPE` 与 `StuckPlayer` 回退时不再关闭 `BluRayTsPayloadReaderFactory`，完整保留全部蓝光 **PGS 字幕（`0x90`）**、**DTS-HD**、**E-AC-3** 与 **AC-3** 音轨，仅在 `safeAudioMode` 下隔离异常 `0x83` 音频封装并在超时回退时支持蓝光 `MODE_MULTI_PMT`。
-- **修复 ISO 实时网速频繁显示 `0 KB/s`**：`KinoIsoEngine` 新增底层上游真实字节计数（`totalUpstreamBytes()`），`MoviePlayer` 针对 `/iso/` 路由直接接入真实网盘拉流吞吐，挂载与缓冲全程平滑显示实时网速。
-- **零延迟识别代理内嵌原盘**：`KinoIsoEngine.isIsoSource()` 新增识别 `video/x-iso` 及查询参数 `url` 内嵌 `.iso` 文件名，避免先报错 `code=3003` 再等待 14.5 秒魔数探测挂载。
+### 蓝光原盘并发回退与流畅度优化
+- **本地多线程代理精准收敛至 4 路并发（`PROXY_4LANE`）**：`KinoIsoEngine` 取消对 `/kaiser` 本地代理的 `PROXY_SINGLE` 整片单连接，恢复 `256 KiB → 512 KiB → 1 MiB` 小分片并发预读并精准限流至 **4 路**，兼顾 6 秒级起播与零并发风暴；同步为 `ResumableRangeInputStream` 补全 `UpstreamHttp` 限频日志。
+- **高码率二段自适应蓄水（`6s → 10s`）**：非直播流在 3 次卡顿后垫高至 `6 秒` 缓冲，若持续达到 6 次卡顿自动进一步提升至 **`10 秒`** 安全垫，抑制 UHD 原盘“播几秒卡一次”的碎卡顿。
+- **缓冲提示标 `350ms` 防抖防闪烁**：`PlayerChrome` 对已出首帧后的常规播放增加 `350ms` 缓冲提示防抖，过滤快进微调或切轨造成的瞬时微抖动。
+
+### 全局毛玻璃与长文本弹窗遥控交互升级
+- **消除全局玻璃“突然蹦出来”**：`AppDialog` 与 `SourcePicker` 在 Android 12+ 移除延迟 CPU 抓屏贴图 `GlassworkSurface`，改由系统 GPU 实时合成 `frostWindow` 窗口模糊；`GlassworkSurface`（首页导航栏）新增首帧立即触发与 `120ms` 平滑渐变叠化。
+- **长文本弹窗「滚轮框选」交互**：保留底部原有按钮位置，中间长文本（运行日志、完整更新说明等）升级为独立可聚焦滚轮框——默认按 **↓** 一步跳过全文直达底部「扫码导出」等按钮；按 **OK** 进入滚轮浏览；按 **返回键** 退出浏览回到外框聚焦态，再按 **↓** 即可回到下方操作栏。

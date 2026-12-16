@@ -949,20 +949,7 @@ final class ImmersivePoster extends FrameLayout {
     }
 
     static String normalizeTitleForBackdrop(String rawTitle) {
-        if (rawTitle == null) return "";
-        String base =
-                rawTitle.replaceAll(
-                                "(?i)\\b(2160p|1080p|720p|4k|hdr|dv|hq|hd|bd|remux|bluray|web-?dl|mp4|mkv|x264|x265|hevc|h264|h265)\\b",
-                                "")
-                        .replaceAll(
-                                "【(?![^】]*(?:动态漫|漫剧|短漫|漫画|真人|第\\s*[一二三四五六七八九十2-9]+\\s*[季部]|(?i)season\\s*\\d))[^】]*】|\\[(?![^\\]]*(?:动态漫|漫剧|短漫|漫画|真人|第\\s*[一二三四五六七八九十2-9]+\\s*[季部]|(?i)season\\s*\\d))[^\\]]*\\]|\\((?![^)]*(?:动态漫|漫剧|短漫|漫画|真人|第\\s*[一二三四五六七八九十2-9]+\\s*[季部]|(?i)season\\s*\\d))[^)]*\\)|（(?![^）]*(?:动态漫|漫剧|短漫|漫画|真人|第\\s*[一二三四五六七八九十2-9]+\\s*[季部]|(?i)season\\s*\\d))[^）]*）",
-                                " ")
-                        .replaceAll("(?i)\\b(hdr10\\+?|dolby\\s*vision|atmos|60fps|50fps|120fps)\\b", "")
-                        .replaceAll("(全集|高清|超清|未删减|国语|粤语|双语|中字|特效字幕|完结|臻彩|杜比视界|杜比全景声|杜比|高码|原盘|蓝光|网盘线路|直连线路|60帧|更新至.*)", "")
-                        .replaceAll("(?<=[\\u4e00-\\u9fa5A-Za-z])\\s*(?:19|20)\\d{2}\\s*$", "")
-                        .replaceAll("\\s{2,}", " ")
-                        .trim();
-        return base.isEmpty() ? rawTitle.trim() : base;
+        return TvTitleNormalizer.normalizeTitleForBackdrop(rawTitle);
     }
 
     static String extractSequelPrefixBeforeSubtitle(String s) {

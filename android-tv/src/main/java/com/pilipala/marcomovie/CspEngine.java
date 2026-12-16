@@ -197,6 +197,7 @@ public final class CspEngine implements SourceEngine {
     final Spider spider;
     final Object pluginLock;
     public final String pluginSha256;
+    final File pluginArtifact;
     final boolean verifiedPanAccountStore;
     private volatile boolean homeWarmed = false;
 
@@ -235,6 +236,7 @@ public final class CspEngine implements SourceEngine {
                 } else if (resource == null) throw new IOException("插件类加载器无法读取原始资源");
             }
             pluginSha256 = resolvedSha;
+            pluginArtifact = artifact;
             pluginLock = new Object();
             String className = "com.github.catvod.spider." + site.api.substring(4);
             Thread caller = Thread.currentThread();

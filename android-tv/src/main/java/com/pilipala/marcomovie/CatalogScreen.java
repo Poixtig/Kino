@@ -198,6 +198,29 @@ final class CatalogScreen {
                 });
     }
 
+    static Cms.Video probeEmptyFolderDetail(
+            SourceEngine selected, String folderId, String fallbackTitle) {
+        if (selected == null || folderId == null || folderId.trim().isEmpty()) return null;
+        try {
+            String raw = selected.detail(folderId.trim());
+            if (raw == null || raw.trim().isEmpty()) return null;
+            Cms.Listing det = Cms.listing(raw);
+            if (det == null || det.videos.isEmpty()) return null;
+            Cms.Video v = det.videos.get(0);
+            if (v == null || v.lines == null || v.lines.isEmpty()) return null;
+            if (v.id == null || v.id.trim().isEmpty()) v.id = folderId.trim();
+            if ((v.title == null || v.title.trim().isEmpty())
+                    && fallbackTitle != null
+                    && !fallbackTitle.trim().isEmpty()) {
+                v.title = fallbackTitle.trim();
+            }
+            v.tag = "";
+            return v;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     static void videos(
             MainActivity a, Cms.Site s, String cat, String title, int page, String search) {
         if (a.isTvDevice()) {
@@ -215,13 +238,41 @@ final class CatalogScreen {
                 "正在读取影片…",
                 () -> {
                     SourceEngine selected = a.engine(s);
-                    return Cms.listing(
-                            search != null
-                                    ? selected.search(search, page)
-                                    : selected.category(cat, page));
+                    Cms.Listing listing = null;
+                    Exception categoryErr = null;
+                    try {
+                        listing =
+                                Cms.listing(
+                                        search != null
+                                                ? selected.search(search, page)
+                                                : selected.category(cat, page));
+                    } catch (Exception err) {
+                        if (search != null || page != 1 || cat == null || cat.trim().isEmpty()) {
+                            throw err;
+                        }
+                        categoryErr = err;
+                    }
+                    if (search == null
+                            && page == 1
+                            && (listing == null || listing.videos.isEmpty())
+                            && cat != null
+                            && !cat.trim().isEmpty()) {
+                        Cms.Video detailFallback = probeEmptyFolderDetail(selected, cat, title);
+                        if (detailFallback != null) {
+                            return new Object[] {listing, detailFallback};
+                        }
+                    }
+                    if (categoryErr != null) throw categoryErr;
+                    return new Object[] {listing, null};
                 },
-                list -> {
-                    if (list.videos.isEmpty()) a.paragraph("这一页没有影片。");
+                pair -> {
+                    Cms.Video fallbackVideo = (Cms.Video) pair[1];
+                    if (fallbackVideo != null) {
+                        a.detail(s, fallbackVideo);
+                        return;
+                    }
+                    Cms.Listing list = (Cms.Listing) pair[0];
+                    if (list == null || list.videos.isEmpty()) a.paragraph("这一页没有影片。");
                     int cols =
                             TvLayoutPolicy.catalogColumns(
                                     a.windowWidth() / a.getResources().getDisplayMetrics().density,

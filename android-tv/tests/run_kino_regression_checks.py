@@ -133,11 +133,12 @@ def check_removed_engine_interception() -> None:
     gs = read(JAVA_SRC / "GlobalSearchScreen.java")
 
     check(
-        "SourceController explicitly intercepts CatPaw/Drpy/Guard sites",
+        "SourceController intercepts catpaw:// while allowing DRPY and Guard engines",
         "static String unsupportedRuntimeReason(Cms.Site s)" in sc
         and "catpaw://" in sc
-        and "csp_drpy" in sc and "drpy2.min.js" in sc,
-        "Missing unsupportedRuntimeReason interception in SourceController.java",
+        and "csp_drpy" not in sc
+        and "Guard 扩展引擎" not in sc,
+        "SourceController.unsupportedRuntimeReason should only intercept catpaw:// while allowing DRPY/Guard",
     )
     check(
         "GlobalSearchScreen fast-skips unsupported CatPaw/Drpy/Guard sites",
@@ -234,12 +235,61 @@ public class SubtitleDecodeCheck {{
         )
 
 
+def check_v122_upstream_sync() -> None:
+    prefs = read(JAVA_SRC / "Prefs.java")
+    settings = read(JAVA_SRC / "SettingsScreen.java")
+    registry = read(JAVA_SRC / "TvSettingsRegistry.java")
+    chrome = read(JAVA_SRC / "PlayerChrome.java")
+    sp = read(JAVA_SRC / "SourcePreferences.java")
+    ncs = read(JAVA_SRC / "NetdiskCookieSync.java")
+    cat = read(JAVA_SRC / "CatalogScreen.java")
+    qr = read(JAVA_SRC / "TvNetdiskDirectQr.java")
+    nqb = read(JAVA_SRC / "NetdiskQrBubble.java")
+    norm = read(JAVA_SRC / "TvTitleNormalizer.java")
+
+    check(
+        "Prefs <-> SettingsScreen <-> TvSettingsRegistry <-> PlayerChrome sync for TV_LIVE_TOP_RIGHT_CLOCK",
+        'TV_LIVE_TOP_RIGHT_CLOCK = "tv_live_top_right_clock"' in prefs
+        and "Prefs.TV_LIVE_TOP_RIGHT_CLOCK" in settings
+        and '"setting-" + Prefs.TV_LIVE_TOP_RIGHT_CLOCK' in registry
+        and "Prefs.TV_LIVE_TOP_RIGHT_CLOCK" in chrome,
+        "TV_LIVE_TOP_RIGHT_CLOCK not synced across Prefs, SettingsScreen, Registry, and PlayerChrome",
+    )
+    check(
+        "SourcePreferences smart default line picker skips 待补链 and prefers logged-in drives",
+        "static int pickDefaultLineIndex(" in sp and "待补链" in sp and "优汐" in sp,
+        "Missing pickDefaultLineIndex in SourcePreferences.java",
+    )
+    check(
+        "NetdiskCookieSync protects UC TV dual-mode JSON from bare refresh_token downgrade",
+        "static boolean isRedundantUcTvDowngrade(" in ncs and "EXTRA_WEX_PREFS" in ncs,
+        "Missing UC TV anti-downgrade or EXTRA_WEX_PREFS in NetdiskCookieSync.java",
+    )
+    check(
+        "CatalogScreen provides probeEmptyFolderDetail fallback for empty folder cards",
+        "static Cms.Video probeEmptyFolderDetail(" in cat,
+        "Missing probeEmptyFolderDetail in CatalogScreen.java",
+    )
+    check(
+        "TvNetdiskDirectQr wired into NetdiskQrBubble for Quark/UC/Baidu/Ali direct QR login",
+        "static boolean supports(String driveKey)" in qr
+        and "static boolean showNativeDirectQrBubble(" in nqb,
+        "Missing TvNetdiskDirectQr or showNativeDirectQrBubble wiring",
+    )
+    check(
+        "TvTitleNormalizer strips 臻彩/杜比视界/高码 modifiers for ClearLogo lookups",
+        "臻彩" in norm and "杜比" in norm and "高码" in norm,
+        "Missing ClearLogo modifier cleanup in TvTitleNormalizer.java",
+    )
+
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
     check_concurrency_and_netdisk()
     check_removed_engine_interception()
     check_subtitle_encoding_jvm()
+    check_v122_upstream_sync()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

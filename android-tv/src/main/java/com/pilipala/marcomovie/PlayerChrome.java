@@ -2413,7 +2413,7 @@ final class PlayerChrome {
                 syncSlimProgressVisibility(durationMs, live);
             }
         }
-        boolean hudEnabled = a.prefs.getBoolean(Prefs.TV_PLAYER_TOP_RIGHT_HUD, true);
+        boolean hudEnabled = a.prefs.getBoolean(isLiveStream ? Prefs.TV_LIVE_TOP_RIGHT_CLOCK : Prefs.TV_PLAYER_TOP_RIGHT_HUD, true);
         if (tvTopRightHud == null
                 || hudProgressView == null
                 || !shouldShowTvTopRightHud(true, hudEnabled, a.miniMode, a.controlsVisible))

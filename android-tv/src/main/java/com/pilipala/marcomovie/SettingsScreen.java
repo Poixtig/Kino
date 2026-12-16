@@ -994,7 +994,9 @@ final class SettingsScreen {
                     toggle("直播优先最高画质与 IPv6", Prefs.LIVE_HIGH_QUALITY, true, null);
                     toggle("跨源同名频道智能聚合", Prefs.LIVE_MERGE_SOURCES, true, null);
         toggle("直播 1080i 隔行抗撕裂优化", Prefs.LIVE_DEINTERLACE_1080I, true, null);
+        toggle("直播右上角常显时间", Prefs.TV_LIVE_TOP_RIGHT_CLOCK, true, null);
                     toggle("直播 1080i 隔行抗撕裂优化", Prefs.LIVE_DEINTERLACE_1080I, true, null);
+        toggle("直播右上角常显时间", Prefs.TV_LIVE_TOP_RIGHT_CLOCK, true, null);
                 };
         boolean deferOffscreen = a.ui != null
                         && !tvDirectEntryMode

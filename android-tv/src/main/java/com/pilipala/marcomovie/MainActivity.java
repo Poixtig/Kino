@@ -565,7 +565,12 @@ public final class MainActivity extends Activity {
                 return;
             }
         }
-        super.startActivity(intent, options);
+        try {
+            super.startActivity(intent, options);
+        } catch (android.content.ActivityNotFoundException | SecurityException err) {
+            AppLog.w("MainActivity", "startActivity blocked/unhandled: " + err.getMessage(), null);
+            toast("系统未找到可处理该操作的应用");
+        }
     }
 
     void showLanProxyConfigQr(final String rawUrl, final String title) {

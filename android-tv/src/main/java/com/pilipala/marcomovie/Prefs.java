@@ -72,6 +72,7 @@ final class Prefs {
     static final String EPISODES_DESCENDING = "episodes_descending";
     static final String LIVE_HIGH_QUALITY = "live_high_quality";
     static final String LIVE_MERGE_SOURCES = "live_merge_sources";
+    static final String LIVE_DEINTERLACE_1080I = "live_deinterlace_1080i";
     static final String PLAYER_PREWARM = "player_prewarm";
     static final String AUTO_PLAY_DETAIL = "auto_play_detail";
 
@@ -203,7 +204,8 @@ final class Prefs {
         SEARCH_TIMEOUT,
         EPISODES_DESCENDING,
         LIVE_HIGH_QUALITY,
-        LIVE_MERGE_SOURCES
+        LIVE_MERGE_SOURCES,
+        LIVE_DEINTERLACE_1080I
     };
 
     private static final Set<String> BOOLEAN_KEYS =
@@ -224,6 +226,7 @@ final class Prefs {
                                     EPISODES_DESCENDING,
                                     LIVE_HIGH_QUALITY,
                                     LIVE_MERGE_SOURCES,
+                                    LIVE_DEINTERLACE_1080I,
                                     ANIME4K_ENABLED,
                                     HDR_TONE_MAPPING,
                                     HLS_PROXY_ENABLED,

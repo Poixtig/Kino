@@ -98,6 +98,30 @@ final class SourceController {
         return "该线路类型暂不支持或缺少运行依赖，可点击“编辑线路”检查配置。";
     }
 
+    /**
+     * Detects removed heavy runtimes (CatPaw Node / Drpy / Guard) in this lightweight TV-only build
+     * so search can skip them immediately and manual selection shows a clear Chinese notice.
+     */
+    static String unsupportedRuntimeReason(Cms.Site s) {
+        if (s == null) return "";
+        String api = s.api == null ? "" : s.api.trim();
+        String lowerApi = api.toLowerCase(java.util.Locale.ROOT);
+        String ext = s.ext == null ? "" : String.valueOf(s.ext).trim().toLowerCase(java.util.Locale.ROOT);
+        if (lowerApi.startsWith("catpaw://") || ext.startsWith("catpaw://")) {
+            return "当前轻量 TV 版未内置 CatPaw/Node 引擎，请切换标准源";
+        }
+        if (lowerApi.contains("csp_drpy")
+                || lowerApi.endsWith("/drpy")
+                || ext.contains("drpy_libs")
+                || ext.contains("drpy2.min.js")) {
+            return "当前轻量 TV 版未内置 Drpy 引擎，请切换标准源";
+        }
+        if (lowerApi.endsWith("guard") && lowerApi.contains("spider")) {
+            return "当前轻量 TV 版未内置 Guard 扩展引擎，请切换标准源";
+        }
+        return "";
+    }
+
     static SourceEngine engine(MainActivity a, Cms.Site s) throws Exception {
         return engine(a, s, null);
     }
@@ -189,6 +213,10 @@ final class SourceController {
                         if (existing != null) return existing;
                     }
                     if (s == null) throw new IOException("来源配置无效");
+                    String unsupportedReason = unsupportedRuntimeReason(s);
+                    if (!unsupportedReason.isEmpty()) {
+                        throw new IOException(unsupportedReason);
+                    }
                     if (!s.supported()
                             && !HttpT4Engine.eligible(s)
                             && snapshot != null

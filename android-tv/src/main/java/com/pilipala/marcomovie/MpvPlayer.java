@@ -512,6 +512,8 @@ public final class MpvPlayer extends MoviePlayer {
     private volatile boolean userOverrodeSub = false;
     private volatile String videoGamma = "";
     private volatile String hwdecCurrent = "";
+    private final java.util.concurrent.ExecutorService mpvCmdExecutor =
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-mpv-cmd", 1, 30L);
     private volatile String lastError = "";
     private volatile int lastEndFileReason = -1;
     private volatile int lastEndFileError = 0;
@@ -1434,23 +1436,45 @@ public final class MpvPlayer extends MoviePlayer {
                                             mountedUrl != null && !mountedUrl.isEmpty()
                                                     ? mountedUrl
                                                     : resolveMpvTarget(sourceUri);
-                                    onMain(
+                                    mpvCmdExecutor.execute(
                                             () -> {
                                                 if (released || requestedSeekSerial != isoTicket) {
-                                                    return null;
+                                                    return;
                                                 }
-                                                mpv.setPropertyString("http-header-fields", "");
-                                                mpv.command(
-                                                        new String[] {
-                                                            "loadfile", finalPath, "replace"
-                                                        });
-                                                return null;
+                                                try {
+                                                    mpv.setPropertyString("deinterlace", "auto");
+                                                    mpv.setPropertyString("http-header-fields", "");
+                                                    mpv.command(
+                                                            new String[] {
+                                                                "loadfile", finalPath, "replace"
+                                                            });
+                                                } catch (Throwable cmdErr) {
+                                                    AppLog.w("MpvPlayer", "ISO loadfile failed: " + cmdErr.getMessage(), null);
+                                                }
                                             });
                                 });
                         return null;
                     }
-                    String targetPath = resolveMpvTarget(sourceUri);
-                    mpv.command(new String[] {"loadfile", targetPath, "replace"});
+                    final String targetPath = resolveMpvTarget(sourceUri);
+                    final long loadTicket = requestedSeekSerial;
+                    final boolean liveDeinterlace =
+                            isLive && prefs.getBoolean(Prefs.LIVE_DEINTERLACE_1080I, true);
+                    mpvCmdExecutor.execute(
+                            () -> {
+                                if (released || requestedSeekSerial != loadTicket) {
+                                    return;
+                                }
+                                try {
+                                    mpv.setPropertyString("deinterlace", liveDeinterlace ? "yes" : "auto");
+                                    mpv.setPropertyString(
+                                            "demuxer-readahead-secs",
+                                            isLive ? "4" : (android.os.Process.is64Bit() ? "20" : "8"));
+                                    mpv.setPropertyString("cache-pause-wait", isLive ? "0.5" : "1");
+                                    mpv.command(new String[] {"loadfile", targetPath, "replace"});
+                                } catch (Throwable cmdErr) {
+                                    AppLog.w("MpvPlayer", "Async loadfile failed: " + cmdErr.getMessage(), null);
+                                }
+                            });
                     return null;
                 });
     }
@@ -2280,6 +2304,7 @@ public final class MpvPlayer extends MoviePlayer {
     private void releaseInternal() {
         if (released) return;
         released = true;
+        mpvCmdExecutor.shutdownNow();
         markBaseReleased();
         prepared = false;
         pendingPause = null;

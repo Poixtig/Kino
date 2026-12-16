@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -264,7 +265,7 @@ object NetdiskResolveCache {
                 cache.remove(key, entry)
             }
             inFlight[key]?.let { existing ->
-                val prefetched = runBlocking { existing.await() }
+                val prefetched = runBlocking(Dispatchers.IO) { withTimeoutOrNull(8_000L) { existing.await() } }
                 if (isPlayableJson(prefetched)) {
                     return prefetched
                 }

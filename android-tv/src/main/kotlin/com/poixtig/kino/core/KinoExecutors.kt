@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.core
 
 import android.os.Process
@@ -17,7 +19,10 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object KinoExecutors {
     private val ioPool: ThreadPoolExecutor =
-        createBoundedPool("kino-io", maxThreads = 4, keepAliveSeconds = 30L, backgroundPriority = true)
+        createBoundedPool("kino-io", maxThreads = 6, keepAliveSeconds = 30L, backgroundPriority = true)
+
+    private val netdiskPool: ThreadPoolExecutor =
+        createBoundedPool("kino-netdisk", maxThreads = 4, keepAliveSeconds = 30L, backgroundPriority = true)
 
     private val cleanupPool: ThreadPoolExecutor =
         createBoundedPool("kino-cleanup", maxThreads = 2, keepAliveSeconds = 30L, backgroundPriority = true)
@@ -25,6 +30,11 @@ object KinoExecutors {
     @JvmStatic
     fun executeIo(task: Runnable) {
         ioPool.execute(task)
+    }
+
+    @JvmStatic
+    fun executeNetdisk(task: Runnable) {
+        netdiskPool.execute(task)
     }
 
     @JvmStatic

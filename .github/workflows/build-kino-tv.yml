@@ -28,6 +28,9 @@ jobs:
           distribution: "zulu"
           java-version: "17"
 
+      - name: Run Core Netdisk Isolation Regression Check
+        run: python3 android-tv/tests/run_netdisk_account_isolation_checks.py
+
       - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools ndk;28.2.13676358"
@@ -35,6 +38,7 @@ jobs:
       - name: Setup Kotlin 2.5.0 Compiler
         run: |
           curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip" -o /tmp/kotlinc.zip
+          echo "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27  /tmp/kotlinc.zip" | sha256sum -c -
           unzip -q /tmp/kotlinc.zip -d /tmp/kotlinc-dist
           echo "KOTLINC=/tmp/kotlinc-dist/kotlinc/bin/kotlinc" >> "$GITHUB_ENV"
 

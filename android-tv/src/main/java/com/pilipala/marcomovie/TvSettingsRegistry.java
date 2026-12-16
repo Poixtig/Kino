@@ -196,7 +196,8 @@ final class TvSettingsRegistry {
                     "setting-" + Prefs.ONLY_ALLOW_HTTPS_PLUGINS,
                     "settings-live-udpxy",
                     "setting-" + Prefs.LIVE_HIGH_QUALITY,
-                    "setting-" + Prefs.LIVE_MERGE_SOURCES
+                    "setting-" + Prefs.LIVE_MERGE_SOURCES,
+                    "setting-" + Prefs.LIVE_DEINTERLACE_1080I
                 }) {
             r.put(tag, CAT_SOURCES);
         }

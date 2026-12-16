@@ -924,7 +924,7 @@ final class AccountPanel {
                             }
                         });
         UiCompat.setDefaultFocusHighlightEnabled(permBtn, false);
-        permBtn.setTextSize(12f);
+        permBtn.setTextSize(14f);
         permBtn.setSingleLine(true);
         permBtn.setPadding(a.dp(12), 0, a.dp(12), 0);
         permBtn.setMinHeight(a.dp(34));
@@ -1142,7 +1142,7 @@ final class AccountPanel {
             item.setMinimumWidth(0);
             item.setSingleLine(true);
             item.setEllipsize(TextUtils.TruncateAt.END);
-            item.setTextSize(12.5f);
+            item.setTextSize(14f);
             item.setPadding(a.dp(8), 0, a.dp(8), 0);
             item.setBackground(a.bg(0x1effffff, 14));
             item.setOnFocusChangeListener(
@@ -1487,7 +1487,7 @@ final class AccountPanel {
                             actBtn.setMaxLines(2);
                             actBtn.setEllipsize(TextUtils.TruncateAt.END);
                             actBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                            actBtn.setTextSize(12.5f);
+                            actBtn.setTextSize(14f);
                             actBtn.setLineSpacing(a.dp(2), 1f);
                             actBtn.setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8));
                             actBtn.setMinHeight(a.dp(50));
@@ -1655,7 +1655,7 @@ final class AccountPanel {
         UiCompat.setDefaultFocusHighlightEnabled(alistBtn, false);
         alistBtn.setSingleLine(true);
         alistBtn.setEllipsize(TextUtils.TruncateAt.END);
-        alistBtn.setTextSize(13f);
+        alistBtn.setTextSize(14f);
         alistBtn.setBackground(a.bg(0x240a84ff, 14));
         alistBtn.setTextColor(0xffcce6ff);
         alistBtn.setOnFocusChangeListener(

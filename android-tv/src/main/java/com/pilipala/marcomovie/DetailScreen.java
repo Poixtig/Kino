@@ -226,7 +226,7 @@ final class DetailScreen {
                                                         .setMessage(buildFullSynopsisMessage(v))
                                                         .setPositiveButton("关闭", null)
                                                         .show());
-                        moreBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                        moreBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                         moreBtn.setMinHeight(a.dp(26));
                         moreBtn.setMinimumHeight(a.dp(26));
                         moreBtn.setPadding(a.dp(12), a.dp(3), a.dp(12), a.dp(3));
@@ -440,7 +440,7 @@ final class DetailScreen {
         b.setEllipsize(TextUtils.TruncateAt.END);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         b.setMinHeight(a.dp(36));
         b.setMinimumHeight(a.dp(36));
         b.setPadding(a.dp(16), a.dp(6), a.dp(16), a.dp(6));
@@ -470,7 +470,7 @@ final class DetailScreen {
         d.setCornerRadius(h > 0 ? h / 2f : a.dp(19));
         if (focused) {
             d.setColor(MainActivity.WHITE);
-            d.setStroke(Math.max(2, a.dp(2)), 0xffffffff);
+            d.setStroke(Math.max(2, a.dp(2)), 0xffe6e8ec);
             b.setTextColor(0xff090c14);
             float scale = a.reduced ? 1f : 1.05f;
             b.animate().scaleX(scale).scaleY(scale).setDuration(a.reduced ? 0 : 130).start();
@@ -527,7 +527,7 @@ final class DetailScreen {
         d.setCornerRadius(h > 0 ? h / 2f : a.dp(23));
         if (focused) {
             d.setColor(MainActivity.WHITE);
-            d.setStroke(Math.max(2, a.dp(2)), 0xffffffff);
+            d.setStroke(Math.max(2, a.dp(2)), 0xffe6e8ec);
             b.setTextColor(0xff090c14);
             float scale = a.reduced ? 1f : 1.055f;
             b.animate().scaleX(scale).scaleY(scale).setDuration(a.reduced ? 0 : 140).start();
@@ -673,7 +673,7 @@ final class DetailScreen {
         d.setCornerRadius(a.dp(19));
         if (focused) {
             d.setColor(0xfff5f5f7);
-            d.setStroke(Math.max(1, a.dp(1)), 0xffffffff);
+            d.setStroke(Math.max(1, a.dp(1)), 0xffe6e8ec);
             b.setTextColor(0xff0b0e14);
             b.setTypeface(null, Typeface.BOLD);
             float scale = a.reduced ? 1f : 1.035f;
@@ -702,7 +702,7 @@ final class DetailScreen {
         b.setEllipsize(TextUtils.TruncateAt.END);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         b.setMinHeight(a.dp(34));
         b.setMinimumHeight(a.dp(34));
         b.setSelected(active);
@@ -869,7 +869,7 @@ final class DetailScreen {
             choice.setEllipsize(TextUtils.TruncateAt.END);
             choice.setMinWidth(0);
             choice.setMinimumWidth(0);
-            choice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            choice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             choice.setMinHeight(a.dp(36));
             choice.setMinimumHeight(a.dp(36));
             styleAppleShelfPill(a, choice, false, selected);

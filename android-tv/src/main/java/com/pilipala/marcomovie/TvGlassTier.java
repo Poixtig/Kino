@@ -32,13 +32,48 @@ final class TvGlassTier {
     /** Pure-JVM glass tier resolver deterministic across API levels, RAM classes, and prefs. */
     static int resolveEffectiveTier(
             int savedPref, boolean reduceTransparency, boolean isLowRam, int sdkInt) {
+        return resolveEffectiveTier(savedPref, reduceTransparency, isLowRam, sdkInt, false);
+    }
+
+    /**
+     * Extended resolver that also caps AUTO mode to TIER_BALANCED on weak single-core TV GPUs
+     * (e.g. Mali-G52 MC1 on entry/mid-tier TV SoCs) so 4K cross-window Gaussian blur never stalls UI frames.
+     */
+    static int resolveEffectiveTier(
+            int savedPref,
+            boolean reduceTransparency,
+            boolean isLowRam,
+            int sdkInt,
+            boolean weakTvGpu) {
         if (reduceTransparency) return TIER_MINIMAL;
         int pref = clampPref(savedPref);
         if (pref == PREF_MINIMAL) return TIER_MINIMAL;
         if (pref == PREF_CINEMA) return isLowRam ? TIER_BALANCED : TIER_CINEMA;
         if (pref == PREF_BALANCED) return TIER_BALANCED;
         if (isLowRam) return TIER_MINIMAL;
+        if (weakTvGpu) return TIER_BALANCED;
         return sdkInt >= 31 ? TIER_CINEMA : TIER_BALANCED;
+    }
+
+    private static volatile Boolean cachedWeakTvGpu;
+
+    static boolean isWeakTvGpu() {
+        Boolean cached = cachedWeakTvGpu;
+        if (cached != null) return cached;
+        String hw = (Build.HARDWARE + " " + Build.BOARD + " " + Build.DEVICE).toLowerCase(java.util.Locale.US);
+        if (Build.VERSION.SDK_INT >= 31) {
+            hw = hw + " " + String.valueOf(Build.SOC_MODEL).toLowerCase(java.util.Locale.US);
+        }
+        boolean weak =
+                hw.contains("tv-soc")
+                        || hw.contains("mt5896")
+                        || hw.contains("mt9652")
+                        || hw.contains("mt9638")
+                        || hw.contains("mt9617")
+                        || hw.contains("mali-g52")
+                        || hw.contains("g52");
+        cachedWeakTvGpu = weak;
+        return weak;
     }
 
     static String tierSummaryLabel(int savedPref, int effectiveTier) {
@@ -63,7 +98,8 @@ final class TvGlassTier {
         if (a == null || a.prefs == null) return TIER_BALANCED;
         int pref = a.prefs.getInt(Prefs.TV_GLASS_TIER, PREF_AUTO);
         boolean reduceTrans = a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false);
-        return resolveEffectiveTier(pref, reduceTrans, a.isLowRamTv(), Build.VERSION.SDK_INT);
+        return resolveEffectiveTier(
+                pref, reduceTrans, a.isLowRamTv(), Build.VERSION.SDK_INT, isWeakTvGpu());
     }
 
     /**
@@ -122,6 +158,8 @@ final class TvGlassTier {
                 || !a.isTvDevice()
                 || Build.VERSION.SDK_INT < 31
                 || currentTier(a) != TIER_CINEMA) return;
+        // Never run 4K cross-window Gaussian blur on top of active fullscreen video decoding.
+        if (a.current != null && a.current.player && !a.miniMode && a.player != null) return;
         FrostApi31.apply(a, window);
     }
 

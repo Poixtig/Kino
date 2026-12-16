@@ -371,15 +371,16 @@ final class DetailScreen {
                     LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
                     rlp.topMargin = a.dp(14);
                     Button retryBtn =
-                            a.addButton(
-                                    row,
+                            a.button(
                                     "重新加载",
+                                    "detail-retry",
                                     () -> {
                                         info.removeAllViews();
                                         info.addView(a.text("正在重新加载详情…", 15, MainActivity.MUTED));
                                         a.loadDetail(s, listing.id, present);
                                     });
-                    a.addButton(row, "返回上一页", a::onBackPressed);
+                    a.addButton(row, retryBtn);
+                    a.addButton(row, a.button("返回上一页", "detail-back", a::onBackPressed));
                     info.addView(row, rlp);
                     retryBtn.post(retryBtn::requestFocus);
                 };

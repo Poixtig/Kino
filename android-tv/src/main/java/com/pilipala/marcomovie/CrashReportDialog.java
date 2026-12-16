@@ -222,19 +222,21 @@ final class CrashReportDialog {
                         restyleRow.run();
                     });
 
-            final TextView previewBtn = a.text("预览", 12f, MainActivity.WHITE);
+            final TextView previewBtn = a.text("预览", 14f, 0xffe6e8ec);
             previewBtn.setFocusable(true);
             previewBtn.setClickable(true);
             UiCompat.setDefaultFocusHighlightEnabled(previewBtn, false);
             previewBtn.setGravity(Gravity.CENTER);
-            previewBtn.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8));
+            previewBtn.setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8));
             final Runnable restylePreview =
                     () -> {
                         boolean f = previewBtn.hasFocus();
-                        GradientDrawable bg = a.bg(f ? 0xffffffff : 0x24ffffff, 10);
-                        bg.setStroke(Math.max(1, a.dp(0.8f)), f ? 0xffffffff : 0x33ffffff);
+                        GradientDrawable bg = a.bg(f ? 0xff2a303c : 0x22ffffff, 10);
+                        bg.setStroke(
+                                Math.max(1, a.dp(f ? 1.8f : 0.8f)),
+                                f ? 0xffe6e8ec : 0x33ffffff);
                         previewBtn.setBackground(bg);
-                        previewBtn.setTextColor(f ? 0xff10141c : MainActivity.WHITE);
+                        previewBtn.setTextColor(f ? 0xffe6e8ec : 0xffcfd6e2);
                     };
             restylePreview.run();
             previewBtn.setOnFocusChangeListener((v, f) -> restylePreview.run());

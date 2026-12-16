@@ -1038,7 +1038,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
         groupScopeBtn =
                 makeTvActionPill("全部分组 ▾", "search-group-scope", false, this::chooseSearchGroup);
-        groupScopeBtn.setTextSize(11.5f);
+        groupScopeBtn.setTextSize(14f);
         groupScopeBtn.setMinWidth(a.dp(74));
         groupScopeBtn.setMinimumWidth(a.dp(74));
         groupScopeBtn.setPadding(a.dp(11), 0, a.dp(11), 0);
@@ -1576,7 +1576,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         b.setMinimumWidth(a.dp(92));
         b.setMinHeight(0);
         b.setMinimumHeight(0);
-        b.setTextSize(13);
+        b.setTextSize(14);
         b.setTypeface(null, Typeface.BOLD);
         b.setPadding(a.dp(16), 0, a.dp(16), 0);
         final GradientDrawable bg = new GradientDrawable();
@@ -1652,7 +1652,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         b.setMinimumWidth(0);
         b.setMinHeight(0);
         b.setMinimumHeight(0);
-        b.setTextSize(12.5f);
+        b.setTextSize(14f);
         b.setTypeface(null, accent ? Typeface.BOLD : Typeface.NORMAL);
         b.setPadding(a.dp(2), 0, a.dp(2), 0);
         if (android.os.Build.VERSION.SDK_INT >= 23) {

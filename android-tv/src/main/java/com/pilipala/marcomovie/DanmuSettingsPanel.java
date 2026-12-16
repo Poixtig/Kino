@@ -670,7 +670,7 @@ public final class DanmuSettingsPanel {
         // ----- Header Chrome (Title + Live Summary + Tab Switcher + Reset / Done) -----
         final TextView summaryLine = new TextView(context);
         summaryLine.setTextColor(COLOR_TEXT_SECONDARY);
-        summaryLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, isTv ? 12f : 11.5f);
+        summaryLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, isTv ? 14f : 11.5f);
         summaryLine.setSingleLine(true);
         summaryLine.setEllipsize(TextUtils.TruncateAt.END);
 
@@ -859,7 +859,7 @@ public final class DanmuSettingsPanel {
         TextView masterSub = new TextView(context);
         masterSub.setText("调整行数、字号、速度与透明度后立即生效");
         masterSub.setTextColor(COLOR_TEXT_SECONDARY);
-        masterSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, isTv ? 11.5f : 11.5f);
+        masterSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, isTv ? 14f : 11.5f);
         masterSub.setSingleLine(true);
         masterSub.setEllipsize(TextUtils.TruncateAt.END);
         masterTextCol.addView(masterTitle);
@@ -1787,7 +1787,7 @@ public final class DanmuSettingsPanel {
         pill.setEllipsize(TextUtils.TruncateAt.END);
         pill.setFocusable(true);
         pill.setClickable(true);
-        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, isTv ? 13f : 12.5f);
+        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, isTv ? 14f : 12.5f);
         pill.setPadding(dp(d, 8), 0, dp(d, 8), 0);
         UiCompat.setDefaultFocusHighlightEnabled(pill, false);
         stylePill(pill, false, d, isTv, reducedMotion);
@@ -1811,7 +1811,7 @@ public final class DanmuSettingsPanel {
         boolean bold = focused || selected || style == PillStyle.PRIMARY;
 
         if (focused) {
-            bg = roundedShape(COLOR_FOCUS_FILL, 999f * d, 0xFFFFFFFF, Math.max(2, dp(d, 2)));
+            bg = roundedShape(COLOR_FOCUS_FILL, 999f * d, 0xFFE6E8EC, Math.max(2, dp(d, 2)));
             textColor = COLOR_FOCUS_TEXT;
         } else if (style == PillStyle.SWITCH) {
             if (selected) {

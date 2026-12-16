@@ -61,7 +61,7 @@ final class AppDialog extends TvRemoteDialog {
                                 ? new int[] {0xf8ffffff, 0xe8ebf2fc}
                                 : new int[] {0x38ffffff, 0x1effffff});
         d.setCornerRadius(a.dp(18));
-        d.setStroke(Math.max(1, a.dp(focused ? 1.2f : 1f)), focused ? 0xffffffff : 0x48ffffff);
+        d.setStroke(Math.max(1, a.dp(focused ? 1.2f : 1f)), focused ? 0xffe6e8ec : 0x48ffffff);
         return d;
     }
 

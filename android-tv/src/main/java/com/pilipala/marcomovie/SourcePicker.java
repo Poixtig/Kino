@@ -2992,8 +2992,8 @@ final class SourcePicker {
                 topQrBtn.setScaleX(0.94f);
                 topQrBtn.setScaleY(0.94f);
                 topQrBtn.animate()
-                        .scaleX(1.085f)
-                        .scaleY(1.085f)
+                        .scaleX(1.05f)
+                        .scaleY(1.05f)
                         .setDuration(210L)
                         .setInterpolator(FocusMotion.tvSpringCurve())
                         .start();

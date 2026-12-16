@@ -27,6 +27,9 @@ import java.io.FileOutputStream
  */
 object KinoMainNavigationController {
 
+    private const val TV_DPAD_REPEAT_THROTTLE_MS = 85L
+    private var lastDpadRepeatAtMs: Long = 0L
+
     private fun isIndependentPosterCardCandidate(view: View?): Boolean {
         if (view == null || view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) {
             return false
@@ -707,6 +710,30 @@ object KinoMainNavigationController {
      */
     @JvmStatic
     fun dispatchKeyEventBeforeSuper(host: MainActivity, event: KeyEvent?): Boolean {
+        if (event != null &&
+            host.isTvDevice() &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount > 0
+        ) {
+            val k = event.keyCode
+            val isDpad =
+                k == KeyEvent.KEYCODE_DPAD_UP ||
+                    k == KeyEvent.KEYCODE_DPAD_DOWN ||
+                    k == KeyEvent.KEYCODE_DPAD_LEFT ||
+                    k == KeyEvent.KEYCODE_DPAD_RIGHT
+            val isPlayerSeek =
+                host.current != null &&
+                    host.current.player &&
+                    !host.miniMode &&
+                    (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
+            if (isDpad && !isPlayerSeek) {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastDpadRepeatAtMs < TV_DPAD_REPEAT_THROTTLE_MS) {
+                    return true
+                }
+                lastDpadRepeatAtMs = now
+            }
+        }
         if (event != null && event.action == KeyEvent.ACTION_DOWN && host.playbackControls != null) {
             host.playbackControls.cancelCommittedSeekPreview()
         }

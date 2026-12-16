@@ -722,14 +722,17 @@ final class PlaybackController {
         final Cms.Episode episode;
         final int position;
         final boolean playOnReturn;
+        final boolean wasMiniMode;
 
-        StoppedPlayback(MainActivity a, PlaybackControls controls, int position) {
+        StoppedPlayback(
+                MainActivity a, PlaybackControls controls, int position, boolean wasMiniMode) {
             this.screen = a.current;
             this.site = controls.site;
             this.video = controls.video;
             this.episode = controls.resolved;
             this.position = position;
             this.playOnReturn = a.prepared ? a.playing : controls.playWhenPrepared;
+            this.wasMiniMode = wasMiniMode;
         }
     }
 
@@ -739,15 +742,16 @@ final class PlaybackController {
                 || a.current == null
                 || !a.current.player
                 || controls == null
-                || a.miniMode
                 || a.isCast()) return;
         int position = a.isLive() ? 0 : safeCurrentPosition(a.player);
         if (position <= 0 && !a.isLive()) {
             position = a.resumeAt;
             if (position == 0 && a.playingBookmark != null) position = a.playingBookmark.position;
         }
-        a.stoppedTvPlayback = new StoppedPlayback(a, controls, position);
-        // Invalidate pending init/retry callbacks before surrendering the scarce hardware codec.
+        boolean wasMini = a.miniMode;
+        a.stoppedTvPlayback = new StoppedPlayback(a, controls, position, wasMini);
+        // Invalidate pending init/retry callbacks before surrendering the scarce hardware codec,
+        // including mini-mode preview so MT9653/TV hardware decoders are never leaked in background.
         releasePlayer(a, true);
     }
 
@@ -762,6 +766,9 @@ final class PlaybackController {
         PlaybackControls.markSleepTimerInPlaceSwitch();
         a.resumeAt = saved.position;
         playerPage(a, saved.site, saved.video, saved.episode, saved.playOnReturn && !timerExpired);
+        if (saved.wasMiniMode) {
+            minimizePlayback(a);
+        }
     }
 
     static void playerPage(MainActivity a, Cms.Site s, Cms.Video v, Cms.Episode ep) {

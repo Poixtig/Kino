@@ -41,10 +41,10 @@ final class CrashReportStore {
 
     static final String DIR_NAME = "crash_reports";
     static final int MAX_REPORTS = 5;
-    static final int MAX_REPORT_BYTES = 60 * 1024;
+    static final int MAX_REPORT_BYTES = 180 * 1024;
     static final long MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L;
-    static final int MAX_APPLOG_LINES = 80;
-    static final int MAX_STACK_CHARS = 12_000;
+    static final int MAX_APPLOG_LINES = 300;
+    static final int MAX_STACK_CHARS = 24_000;
     static final int MAX_GITHUB_URL_BODY_CHARS = 3400;
 
     static final String KIND_JAVA = "java_exception";

@@ -68,20 +68,58 @@ final class QuarkRangeReadAhead implements AutoCloseable {
             List<TransferListener> listeners,
             String etag) {
         List<TransferListener> snapshot = new ArrayList<>(listeners);
+        NetdiskRangeReadAhead.LaneTier tier = NetdiskRangeReadAhead.resolveTier(range[2]);
+        AppLog.i(
+                "RateTier",
+                "proxy tier="
+                        + tier.getName()
+                        + " size="
+                        + NetdiskRangeReadAhead.formatBytesGiB(range[2])
+                        + " lanes="
+                        + tier.getLanes()
+                        + " window="
+                        + (tier.getMaxInFlightBytes() / (1024L * 1024L))
+                        + "MiB");
         return new QuarkRangeReadAhead(
                 range[1] + 1,
                 range[2],
                 (int) (range[1] - range[0] + 1),
+                tier.getLanes(),
+                tier.getMaxInFlightBytes(),
                 (start, count) ->
                         readProxyRange(factory, spec, snapshot, etag, range[2], start, count));
     }
 
     QuarkRangeReadAhead(long start, long limit, int stride, RangeReader reader) {
-        this(start, limit, stride, 3, reader);
+        this(
+                start,
+                limit,
+                stride,
+                NetdiskRangeReadAhead.resolveTier(limit).getLanes(),
+                NetdiskRangeReadAhead.resolveTier(limit).getMaxInFlightBytes(),
+                reader);
     }
 
     QuarkRangeReadAhead(long start, long limit, int stride, int maxLanes, RangeReader reader) {
-        this.delegate = new NetdiskRangeReadAhead(start, limit, stride, reader::read, maxLanes);
+        this(
+                start,
+                limit,
+                stride,
+                maxLanes,
+                NetdiskRangeReadAhead.resolveTier(limit).getMaxInFlightBytes(),
+                reader);
+    }
+
+    QuarkRangeReadAhead(
+            long start,
+            long limit,
+            int stride,
+            int maxLanes,
+            long maxInFlightBytes,
+            RangeReader reader) {
+        this.delegate =
+                new NetdiskRangeReadAhead(
+                        start, limit, stride, reader::read, maxLanes, maxInFlightBytes);
     }
 
     byte[] take(long offset) throws IOException {

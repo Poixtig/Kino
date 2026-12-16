@@ -802,6 +802,7 @@ public final class HlsStreamProxy {
                             && (n = bodyStream.read(buf, 0, (int) Math.min(buf.length, remaining)))
                                     != -1) {
                         if (n > 0) {
+                            MediaDiskCache.recordUpstreamBytes(n);
                             out.write(buf, 0, n);
                             if (flightCapture != null) {
                                 if (flightCapture.size() + n <= SINGLE_FLIGHT_MAX_BYTES) {
@@ -816,6 +817,7 @@ public final class HlsStreamProxy {
                 } else {
                     while ((n = bodyStream.read(buf)) != -1) {
                         if (n == 0) continue;
+                        MediaDiskCache.recordUpstreamBytes(n);
                         out.write(
                                 (Integer.toHexString(n) + "\r\n")
                                         .getBytes(StandardCharsets.US_ASCII));

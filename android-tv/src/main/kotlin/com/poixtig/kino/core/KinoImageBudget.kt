@@ -110,7 +110,7 @@ object KinoImageBudget {
 
     @JvmStatic
     fun computeCacheBytes(memoryClassMb: Int): Int {
-        val mb = max(10, min(32, memoryClassMb / 8))
+        val mb = max(10, min(64, memoryClassMb / 8))
         return mb * 1024 * 1024
     }
 

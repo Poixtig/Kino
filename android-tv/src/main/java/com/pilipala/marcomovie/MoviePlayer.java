@@ -182,15 +182,21 @@ public class MoviePlayer {
         if (existing != null) return existing;
         synchronized (MoviePlayer.class) {
             if (sharedMediaHttp == null) {
+                com.poixtig.kino.core.KinoNetworkDns.setLogSink(AppLog::i);
+                com.poixtig.kino.media.NetdiskRangeReadAhead.setLogSink(AppLog::i);
+                okhttp3.Dispatcher disp = new okhttp3.Dispatcher();
+                disp.setMaxRequests(80);
+                disp.setMaxRequestsPerHost(32);
                 sharedMediaHttp =
                         new OkHttpClient.Builder()
-                                .connectTimeout(15, TimeUnit.SECONDS)
-                                .readTimeout(30, TimeUnit.SECONDS)
+                                .dispatcher(disp)
+                                .connectTimeout(8, TimeUnit.SECONDS)
+                                .readTimeout(15, TimeUnit.SECONDS)
                                 .followRedirects(true)
                                 .followSslRedirects(true)
                                 .retryOnConnectionFailure(true)
                                 .dns(com.poixtig.kino.core.KinoNetworkDns.INSTANCE)
-                                .connectionPool(new ConnectionPool(8, 5, TimeUnit.MINUTES))
+                                .connectionPool(new ConnectionPool(24, 5, TimeUnit.MINUTES))
                                 .build();
             }
             return sharedMediaHttp;
@@ -390,6 +396,7 @@ public class MoviePlayer {
     private int isoStuckRecoveryCount;
     private boolean netdiskStuckFallbackAttempted;
     private volatile boolean disableChunkReadAhead;
+    private volatile boolean inProcessProxySpeed;
     private final boolean ijkMode;
 
     public interface OnVideoOutputListener {
@@ -574,11 +581,14 @@ public class MoviePlayer {
     }
 
     public long networkSpeedBytesPerSec() {
-        if (!transferCounterInstalled) {
+        if (!transferCounterInstalled && !inProcessProxySpeed) {
             return -1L;
         }
         long now = android.os.SystemClock.elapsedRealtime();
-        long total = transferredBytesTotal.get();
+        long total =
+                inProcessProxySpeed
+                        ? MediaDiskCache.totalUpstreamBytes()
+                        : transferredBytesTotal.get();
         if (lastRateTimeMs <= 0L) {
             lastRateTimeMs = now;
             lastRateBytesSample = total;
@@ -837,6 +847,16 @@ public class MoviePlayer {
                                                             android.os.SystemClock.elapsedRealtime()
                                                                     - prepareStarted)
                                                     : 0L;
+                                    if (!firstFrameRenderedOnCurrentSurface) {
+                                        AppLog.i(
+                                                "PlaybackMetrics",
+                                                "FirstFrame "
+                                                        + elapsed
+                                                        + "ms vdec="
+                                                        + (videoDecoder == null ? "-" : videoDecoder)
+                                                        + " adec="
+                                                        + (audioDecoder == null ? "-" : audioDecoder));
+                                    }
                                     if (firstFrameMs < 0L) {
                                         firstFrameMs = elapsed;
                                     }
@@ -1988,8 +2008,38 @@ public class MoviePlayer {
                 }
             } catch (Throwable ignored) {
             }
+            inProcessProxySpeed = inProcessProxy;
             transferCounterInstalled =
                     !inProcessProxy && !NetworkSpeedMonitor.isLocalMediaUrl(addrStr);
+            if (inProcessProxy) {
+                lastRateBytesSample = MediaDiskCache.totalUpstreamBytes();
+                lastRateTimeMs = android.os.SystemClock.elapsedRealtime();
+            }
+            String routeKind =
+                    addrStr.contains("/iso/")
+                            ? "iso"
+                            : addrStr.contains("/hls")
+                                    ? "hls"
+                                    : addrStr.contains("/kcache/")
+                                            ? "kcache"
+                                            : addrStr.contains("/proxy")
+                                                    ? "proxy"
+                                                    : "direct";
+            String routeHost = "";
+            try {
+                routeHost = address != null && address.getHost() != null ? address.getHost() : "";
+            } catch (Throwable ignored) {
+            }
+            AppLog.i(
+                    "PlaybackRoute",
+                    "route="
+                            + routeKind
+                            + " host="
+                            + routeHost
+                            + " mime="
+                            + (resolvedMime == null ? "auto" : resolvedMime)
+                            + " live="
+                            + options.optBoolean("live", false));
             OkHttpDataSource.Factory http =
                     new OkHttpDataSource.Factory(client)
                             .setUserAgent(userAgent)
@@ -3136,7 +3186,30 @@ public class MoviePlayer {
                                                 new androidx.media3.common.TrackSelectionOverride(
                                                         group.getMediaTrackGroup(), i));
                     }
+                    long curPosMs = Math.max(0L, exo.getCurrentPosition());
+                    long curBufMs = Math.max(0L, exo.getBufferedPosition() - curPosMs);
+                    int allocMiB =
+                            loadControl != null ? loadControl.allocatedBytes() / (1024 * 1024) : -1;
+                    AppLog.i(
+                            "TrackSwitch",
+                            "type="
+                                    + (type == C.TRACK_TYPE_AUDIO
+                                            ? "audio"
+                                            : type == C.TRACK_TYPE_TEXT ? "text" : String.valueOf(type))
+                                    + " idx="
+                                    + index
+                                    + " pos="
+                                    + curPosMs
+                                    + "ms bufMs="
+                                    + curBufMs
+                                    + " alloc="
+                                    + allocMiB
+                                    + "MiB iso="
+                                    + (activeIsoMountedUrl != null));
                     exo.setTrackSelectionParameters(p.build());
+                    if (activeIsoMountedUrl != null && type == C.TRACK_TYPE_AUDIO && curPosMs > 0L) {
+                        exo.seekTo(curPosMs);
+                    }
                     return null;
                 });
     }
@@ -3244,14 +3317,15 @@ public class MoviePlayer {
         }
         int minBuf = Math.max(15000, Math.min(userBufferMs, 30000));
         int maxBuf = Math.max(60000, userBufferMs);
-        int highBitrateStartMs = ijkMode ? 1500 : 3500;
-        int highBitrateRebufferMs = ijkMode ? 3500 : 5000;
+        int highBitrateStartMs = ijkMode ? 1000 : 1500;
+        int highBitrateRebufferMs = ijkMode ? 2500 : 3000;
+        int largeHeapBaseBytes = memoryClassMb >= 384 ? (160 * 1024 * 1024) : (96 * 1024 * 1024);
         return new LoadControlProfile(
                 minBuf,
                 maxBuf,
                 highBitrateStartMs,
                 highBitrateRebufferMs,
-                96 * 1024 * 1024,
+                largeHeapBaseBytes,
                 false);
     }
 
@@ -3474,11 +3548,11 @@ public class MoviePlayer {
             lastHeaders = Collections.emptyMap();
 
             String uriPath = spec.uri != null ? spec.uri.getPath() : null;
-            boolean isIsoLoopback = uriPath != null && uriPath.startsWith("/iso/");
+            boolean isProxyRoute = "/proxy".equals(uriPath);
             boolean eligible =
                     spec.uri != null
                             && ProxyAddress.isLoopbackHost(spec.uri.getHost())
-                            && !isIsoLoopback
+                            && isProxyRoute
                             && spec.length == C.LENGTH_UNSET;
             if (!eligible) {
                 long len = inner.open(spec);

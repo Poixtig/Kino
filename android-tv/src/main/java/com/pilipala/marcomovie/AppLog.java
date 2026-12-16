@@ -13,7 +13,7 @@ import java.util.Locale;
  * offline JVM tests without requiring the Android framework jar at runtime.
  */
 final class AppLog {
-    static final int CAPACITY = 500;
+    static final int CAPACITY = 2000;
     private static final ArrayDeque<String> ENTRIES = new ArrayDeque<>(CAPACITY);
     private static final SimpleDateFormat TIME_FMT =
             new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);
@@ -118,7 +118,45 @@ final class AppLog {
                     .append(android.os.Build.VERSION.RELEASE)
                     .append(" (API ")
                     .append(android.os.Build.VERSION.SDK_INT)
-                    .append(")\n");
+                    .append(")");
+            try {
+                Class<?> buildCls = Class.forName("android.os.Build");
+                Object mfg = buildCls.getField("MANUFACTURER").get(null);
+                Object mdl = buildCls.getField("MODEL").get(null);
+                Object abisObj = buildCls.getField("SUPPORTED_ABIS").get(null);
+                String abi =
+                        abisObj instanceof String[] && ((String[]) abisObj).length > 0
+                                ? ((String[]) abisObj)[0]
+                                : "";
+                if (mfg != null || mdl != null) {
+                    out.append(" · ")
+                            .append(mfg == null ? "" : mfg)
+                            .append(' ')
+                            .append(mdl == null ? "" : mdl);
+                }
+                if (!abi.isEmpty()) {
+                    out.append(" · ABI=").append(abi);
+                }
+            } catch (Throwable ignoredBuildMeta) {
+            }
+            out.append("\n");
+        } catch (Throwable ignored) {
+        }
+        try {
+            Runtime rt = Runtime.getRuntime();
+            long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L);
+            long totalMb = rt.totalMemory() / (1024L * 1024L);
+            long maxMb = rt.maxMemory() / (1024L * 1024L);
+            int pct = maxMb > 0 ? (int) ((usedMb * 100L) / maxMb) : 0;
+            out.append("堆内存状态: ")
+                    .append(usedMb)
+                    .append(" / ")
+                    .append(totalMb)
+                    .append(" / ")
+                    .append(maxMb)
+                    .append(" MiB (")
+                    .append(pct)
+                    .append("%)\n");
         } catch (Throwable ignored) {
         }
         out.append("========================\n");

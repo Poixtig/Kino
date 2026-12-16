@@ -274,6 +274,12 @@ public class MoviePlayer {
     private OnBufferingListener bufferingListener;
     private volatile boolean bufferingActive;
     private int rebufferCount;
+    private int rapidShortStallCount;
+    private int livelockNudgeCount;
+    private long lastLivelockNudgeMs;
+    private volatile boolean forceHevcFallbackForDv;
+    private boolean httpExpiryRetryAttempted;
+    private boolean loggedMediaTracks;
     private long lastRebufferStartMs;
 
     boolean isBuffering() {
@@ -296,6 +302,36 @@ public class MoviePlayer {
     private final VideoDecoderInitFailure videoInitFailure = new VideoDecoderInitFailure();
     private final DecoderStartupStall decoderStartupStall = new DecoderStartupStall();
     private final Runnable checkDecoderStartup = this::checkDecoderStartup;
+    private final Runnable checkDvBlackScreen = this::checkDvBlackScreen;
+
+    private void checkDvBlackScreen() {
+        if (released || exo == null || firstFrameMs >= 0 || forceHevcFallbackForDv) return;
+        String vd = videoDecoder == null ? "" : videoDecoder.toLowerCase(Locale.ROOT);
+        if (!vd.contains("dolby") && !vd.contains("dvhe")) return;
+        long pos = 0L;
+        try {
+            pos = exo.getCurrentPosition();
+        } catch (Throwable ignored) {
+        }
+        if (pos >= 2500L && exo.getPlaybackState() == Player.STATE_READY) {
+            forceHevcFallbackForDv = true;
+            AppLog.w(
+                    "MoviePlayer",
+                    "DolbyVision black-screen detected (vdec="
+                            + videoDecoder
+                            + " audioPos="
+                            + pos
+                            + "ms without video frame); falling back to HEVC/HDR10",
+                    null);
+            try {
+                exo.stop();
+                exo.prepare();
+                exo.seekTo(pos);
+                exo.setPlayWhenReady(true);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
     private boolean hardwareInitFailed;
 
     /** Keep only the last failed candidate in this preparation. No exception text or media data. */
@@ -596,6 +632,48 @@ public class MoviePlayer {
                                     + speedKBps
                                     + "KB/s");
                 }
+                if (stallMs < 500L
+                        && bufMs <= 100L
+                        && targetMiB > 0
+                        && allocMiB >= (targetMiB * 90) / 100) {
+                    rapidShortStallCount++;
+                    if (rapidShortStallCount >= 3
+                            && livelockNudgeCount < 4
+                            && (now - lastLivelockNudgeMs >= 4000L)
+                            && exo != null
+                            && !released) {
+                        rapidShortStallCount = 0;
+                        livelockNudgeCount++;
+                        lastLivelockNudgeMs = now;
+                        long curPos = Math.max(0L, exo.getCurrentPosition());
+                        long nudgePos = curPos + 1500L;
+                        AppLog.w(
+                                "PlaybackMetrics",
+                                "FullBufferLivelock #"
+                                        + livelockNudgeCount
+                                        + " detected (alloc="
+                                        + allocMiB
+                                        + "/"
+                                        + targetMiB
+                                        + "MiB bufMs="
+                                        + bufMs
+                                        + "); nudging seek "
+                                        + curPos
+                                        + "->"
+                                        + nudgePos
+                                        + "ms",
+                                null);
+                        if (loadControl != null) {
+                            loadControl.trimAllocator();
+                        }
+                        try {
+                            exo.seekTo(nudgePos);
+                        } catch (Throwable ignoredSeek) {
+                        }
+                    }
+                } else {
+                    rapidShortStallCount = 0;
+                }
             }
         }
         final OnBufferingListener listener = bufferingListener;
@@ -691,12 +769,17 @@ public class MoviePlayer {
                     activeRenderers = renderers;
                     renderers.setMediaCodecSelector(
                             (mime, secure, tunneling) -> {
+                                String effectiveMime =
+                                        (forceHevcFallbackForDv
+                                                        && MimeTypes.VIDEO_DOLBY_VISION.equals(mime))
+                                                ? MimeTypes.VIDEO_H265
+                                                : mime;
                                 java.util.List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo>
                                         raw =
                                                 new java.util.ArrayList<>(
                                                         androidx.media3.exoplayer.mediacodec
                                                                 .MediaCodecUtil.getDecoderInfos(
-                                                                mime, secure, tunneling));
+                                                                effectiveMime, secure, tunneling));
                                 if (MimeTypes.AUDIO_E_AC3_JOC.equals(mime)) {
                                     for (androidx.media3.exoplayer.mediacodec.MediaCodecInfo eac3 :
                                             androidx.media3.exoplayer.mediacodec.MediaCodecUtil
@@ -950,6 +1033,10 @@ public class MoviePlayer {
 
                                 @Override
                                 public void onTracksChanged(androidx.media3.common.Tracks tracks) {
+                                    if (!loggedMediaTracks && tracks != null && !tracks.getGroups().isEmpty()) {
+                                        loggedMediaTracks = true;
+                                        logMediaTrackSummary(tracks);
+                                    }
                                     boolean video = false,
                                             supported = false,
                                             hasText = false,
@@ -1189,6 +1276,42 @@ public class MoviePlayer {
                                                     return null;
                                                 });
                                         return;
+                                    }
+                                    if (errCause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+                                            && !httpExpiryRetryAttempted
+                                            && exo != null) {
+                                        int httpCode =
+                                                ((androidx.media3.datasource.HttpDataSource
+                                                                        .InvalidResponseCodeException)
+                                                                errCause)
+                                                        .responseCode;
+                                        long curPos = Math.max(0L, exo.getCurrentPosition());
+                                        if ((httpCode == 403 || httpCode == 410 || httpCode == 416)
+                                                && curPos > 5000L) {
+                                            httpExpiryRetryAttempted = true;
+                                            AppLog.w(
+                                                    "UpstreamHttp",
+                                                    "Mid-playback HTTP "
+                                                            + httpCode
+                                                            + " at "
+                                                            + curPos
+                                                            + "ms; retrying stream",
+                                                    null);
+                                            final long resumePos = curPos;
+                                            onMain(
+                                                    () -> {
+                                                        if (!released && exo != null) {
+                                                            try {
+                                                                exo.prepare();
+                                                                exo.seekTo(resumePos);
+                                                                exo.setPlayWhenReady(true);
+                                                            } catch (Throwable ignored) {
+                                                            }
+                                                        }
+                                                        return null;
+                                                    });
+                                            return;
+                                        }
                                     }
                                     if (activeIsoMountedUrl == null
                                             && !netdiskStuckFallbackAttempted
@@ -2090,6 +2213,16 @@ public class MoviePlayer {
                 routeHost = address != null && address.getHost() != null ? address.getHost() : "";
             } catch (Throwable ignored) {
             }
+            rapidShortStallCount = 0;
+            livelockNudgeCount = 0;
+            httpExpiryRetryAttempted = false;
+            loggedMediaTracks = false;
+            if (!readySent) {
+                forceHevcFallbackForDv = false;
+                if (loadControl != null) loadControl.trimAllocator();
+            }
+            main.removeCallbacks(checkDvBlackScreen);
+            main.postDelayed(checkDvBlackScreen, 5500L);
             AppLog.i(
                     "PlaybackRoute",
                     "route="
@@ -2100,6 +2233,9 @@ public class MoviePlayer {
                             + (resolvedMime == null ? "auto" : resolvedMime)
                             + " live="
                             + options.optBoolean("live", false));
+            AppLog.i(
+                    "MediaInfo",
+                    "source url=" + addrStr + " mime=" + (resolvedMime == null ? "auto" : resolvedMime));
             OkHttpDataSource.Factory http =
                     new OkHttpDataSource.Factory(client)
                             .setUserAgent(userAgent)
@@ -3274,6 +3410,59 @@ public class MoviePlayer {
                 });
     }
 
+    private void logMediaTrackSummary(androidx.media3.common.Tracks tracks) {
+        try {
+            StringBuilder vInfo = new StringBuilder();
+            StringBuilder aInfo = new StringBuilder();
+            StringBuilder tInfo = new StringBuilder();
+            int aCount = 0;
+            int tCount = 0;
+            for (androidx.media3.common.Tracks.Group g : tracks.getGroups()) {
+                int type = g.getType();
+                for (int i = 0; i < g.length; i++) {
+                    androidx.media3.common.Format f = g.getTrackFormat(i);
+                    if (type == C.TRACK_TYPE_VIDEO && vInfo.length() == 0) {
+                        vInfo.append(f.width).append('x').append(f.height);
+                        if (f.frameRate > 0) {
+                            vInfo.append('@').append(String.format(Locale.US, "%.2f", f.frameRate));
+                        }
+                        if (f.sampleMimeType != null) vInfo.append(' ').append(f.sampleMimeType);
+                        if (f.codecs != null && !f.codecs.isEmpty()) vInfo.append('(').append(f.codecs).append(')');
+                        if (f.bitrate > 0) vInfo.append(' ').append(f.bitrate / 1000).append("kbps");
+                    } else if (type == C.TRACK_TYPE_AUDIO) {
+                        aCount++;
+                        if (aCount <= 4) {
+                            if (aInfo.length() > 0) aInfo.append(',');
+                            String m = f.sampleMimeType != null ? f.sampleMimeType.replace("audio/", "") : "?";
+                            aInfo.append(m).append('/').append(f.channelCount).append("ch");
+                            if (f.language != null && !f.language.isEmpty()) aInfo.append(':').append(f.language);
+                        }
+                    } else if (type == C.TRACK_TYPE_TEXT) {
+                        tCount++;
+                        if (tCount <= 4) {
+                            if (tInfo.length() > 0) tInfo.append(',');
+                            tInfo.append(f.language != null && !f.language.isEmpty() ? f.language : "und");
+                        }
+                    }
+                }
+            }
+            AppLog.i(
+                    "MediaInfo",
+                    "tracks video=["
+                            + vInfo
+                            + "] audio("
+                            + aCount
+                            + ")=["
+                            + aInfo
+                            + "] text("
+                            + tCount
+                            + ")=["
+                            + tInfo
+                            + "]");
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void release() {
         RequestScope activeScope = probeScope;
         if (activeScope != null) activeScope.cancel();
@@ -3283,9 +3472,11 @@ public class MoviePlayer {
                         released = true;
                     releaseDvToneMapSurface();
                         main.removeCallbacks(checkDecoderStartup);
+                        main.removeCallbacks(checkDvBlackScreen);
                         preparation++;
                         RequestScope current = probeScope;
                         if (current != null) current.cancel();
+                        if (loadControl != null) loadControl.trimAllocator();
                         if (exo != null) exo.release();
                     }
                     return null;

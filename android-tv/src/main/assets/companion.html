@@ -252,14 +252,22 @@ pre.logbox{background:#070709;border:1px solid var(--line);border-radius:12px;pa
     </div>
     <div class="card">
       <div class="card-hd">
-        <div><div class="card-title">脱敏运行与崩溃日志</div><div class="card-sub">不含片源地址与账号凭证</div></div>
-        <div class="row">
+        <div><div class="card-title">运行与崩溃诊断日志</div><div class="card-sub">支持脱敏版（隐藏凭证）与无损版（含完整资源地址）</div></div>
+        <div class="row" style="flex-wrap:wrap;gap:6px">
           <button class="btn btn-sec btn-sm" onclick="loadCrash()">刷新</button>
-          <button class="btn btn-pri btn-sm" onclick="copyCrash()">复制</button>
-          <button class="btn btn-acc btn-sm" id="dlCrashBtn" onclick="downloadCrash()">下载 .txt</button>
+          <button class="btn btn-pri btn-sm" onclick="copyCrash(false)">复制脱敏</button>
+          <button class="btn btn-sec btn-sm" onclick="copyCrash(true)">复制无损</button>
+          <button class="btn btn-acc btn-sm" id="dlSanBtn" onclick="downloadCrash(false)">下载脱敏版</button>
+          <button class="btn btn-sec btn-sm" id="dlRawBtn" onclick="downloadCrash(true)">下载无损版</button>
         </div>
       </div>
-      <pre class="logbox" id="crashBox">点击「刷新」获取最新脱敏日志…</pre>
+      <div class="row" style="margin:6px 0 10px 0;align-items:center;gap:8px;font-size:12px;color:#b8b8be">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+          <input type="checkbox" id="chkDeviceInfo" checked onchange="loadCrash()">
+          <span>包含设备信息（型号 / Android 版本 / ABI / 堆内存）</span>
+        </label>
+      </div>
+      <pre class="logbox" id="crashBox">点击「刷新」获取最新诊断日志…</pre>
     </div>
   </section>
 
@@ -550,14 +558,53 @@ function renderOverview(){
     +'<div class="item"><div class="item-top"><span class="item-name">回收站屏蔽线路</span><span class="tag">'+removed.length+' 条</span></div></div>';
 }
 
-async function loadCrash(){try{const r=await fetch('/api/crash');const j=await r.json();document.getElementById('crashBox').textContent=j.report||'暂无崩溃日志记录';}catch(e){document.getElementById('crashBox').textContent='拉取失败';}}
-function fallbackCopy(t){const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:-9999px;left:-9999px;opacity:0';document.body.appendChild(ta);ta.focus();ta.select();try{ta.setSelectionRange(0,t.length);}catch(_){}let ok=false;try{ok=document.execCommand('copy');}catch(_){}document.body.removeChild(ta);msg(ok?'已复制完整脱敏日志':'复制受限，请点右侧「下载 .txt」');}
-function copyCrash(){const t=document.getElementById('crashBox').textContent||'';if(!t||t.indexOf('点击「刷新」')===0)return msg('请先点「刷新」获取日志');if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(()=>msg('已复制完整脱敏日志'),()=>fallbackCopy(t));}else{fallbackCopy(t);}}
-async function downloadCrash(){
-  const btn=document.getElementById('dlCrashBtn');
+function crashQuery(raw){
+  const chk=document.getElementById('chkDeviceInfo');
+  const dev=(!chk||chk.checked)?'1':'0';
+  return 'raw='+(raw?'1':'0')+'&device='+dev;
+}
+async function loadCrash(raw){
+  try{
+    const r=await fetch('/api/crash?'+crashQuery(!!raw),{credentials:'same-origin'});
+    const j=await r.json();
+    document.getElementById('crashBox').textContent=j.report||'暂无运行与崩溃日志记录';
+  }catch(e){
+    document.getElementById('crashBox').textContent='拉取失败';
+  }
+}
+function fallbackCopy(t,label){
+  const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');
+  ta.style.cssText='position:fixed;top:-9999px;left:-9999px;opacity:0';
+  document.body.appendChild(ta);ta.focus();ta.select();
+  try{ta.setSelectionRange(0,t.length);}catch(_){}
+  let ok=false;try{ok=document.execCommand('copy');}catch(_){}
+  document.body.removeChild(ta);
+  msg(ok?('已复制'+label):'复制受限，请直接点击「下载」按钮');
+}
+async function copyCrash(raw){
+  const label=raw?'无损完整日志':'脱敏日志';
+  try{
+    const r=await fetch('/api/crash?'+crashQuery(!!raw),{credentials:'same-origin'});
+    const j=await r.json();
+    const t=(j&&j.report)||'';
+    if(!t)return msg('暂无日志可复制');
+    const box=document.getElementById('crashBox');
+    if(box)box.textContent=t;
+    if(navigator.clipboard&&window.isSecureContext){
+      navigator.clipboard.writeText(t).then(()=>msg('已复制'+label),()=>fallbackCopy(t,label));
+    }else{
+      fallbackCopy(t,label);
+    }
+  }catch(e){
+    msg('拉取日志失败');
+  }
+}
+async function downloadCrash(raw){
+  const btn=document.getElementById(raw?'dlRawBtn':'dlSanBtn');
+  const fname=raw?'Kino-log-raw.txt':'Kino-log-sanitized.txt';
   if(btn)btn.disabled=true;
   try{
-    const r=await fetch('/api/crash',{credentials:'same-origin'});
+    const r=await fetch('/api/crash?'+crashQuery(!!raw),{credentials:'same-origin'});
     if(!r.ok)throw new Error('http_'+r.status);
     const j=await r.json();
     const txt=(j&&j.report)||'暂无运行与崩溃日志记录';
@@ -566,13 +613,13 @@ async function downloadCrash(){
     const blob=new Blob([txt],{type:'text/plain;charset=utf-8'});
     const url=URL.createObjectURL(blob);
     const a=document.createElement('a');
-    a.href=url;a.download='Kino-runtime-log.txt';a.style.display='none';
+    a.href=url;a.download=fname;a.style.display='none';
     document.body.appendChild(a);a.click();document.body.removeChild(a);
     setTimeout(()=>{try{URL.revokeObjectURL(url);}catch(_){}},4000);
-    msg('已开始下载 Kino-runtime-log.txt');
+    msg('已开始下载 '+fname);
   }catch(e){
     const pair=new URLSearchParams(location.search).get('pair')||'';
-    const dlUrl='/api/crash/download'+(pair?('?pair='+encodeURIComponent(pair)):'');
+    const dlUrl='/api/crash/download?'+crashQuery(!!raw)+(pair?('&pair='+encodeURIComponent(pair)):'');
     window.location.href=dlUrl;
   }finally{
     if(btn)btn.disabled=false;

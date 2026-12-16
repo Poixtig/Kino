@@ -18,6 +18,8 @@ final class TvExoLoadControl extends DefaultLoadControl {
     volatile boolean localFile;
     volatile boolean isoSource;
     volatile int adaptiveRebufferMs;
+    private long lastHighWaterEscapeMs;
+    private static final long HIGH_WATER_COOLDOWN_MS = 1200L;
     volatile StartupTransferRate startupRate;
     private long selectedBps;
     private long durationUs;
@@ -84,6 +86,10 @@ final class TvExoLoadControl extends DefaultLoadControl {
         selectedBytes =
                 com.poixtig.kino.media.KinoTvPlaybackTuning.targetBytesForPlayback(
                         baseBytes, demandingVideo, isoSource, memoryClassMb, lowRam, headroom);
+        long maxHeap = heap.maxMemory();
+        if (maxHeap > 0 && (used * 100L) / maxHeap >= 65L && selectedBytes > 96 * MIB) {
+            selectedBytes = 96 * MIB;
+        }
         return selectedBytes;
     }
 
@@ -152,15 +158,20 @@ final class TvExoLoadControl extends DefaultLoadControl {
         // Hard ceiling guard (>=92% heap budget, or >=85% on Blu-ray ISOs): break Media3
         // StuckPlayerException ("buffering and not loading for 4000 ms") deadlock when
         // prioritizeTimeOverSize=false fills the allocator before bufferedDurationUs advances.
+        long nowMs = android.os.SystemClock.elapsedRealtime();
         if (limit > 0 && allocated >= (limit * 92L / 100L)) {
-            if (p.bufferedDurationUs >= 250_000L) {
+            if (p.bufferedDurationUs >= 250_000L
+                    && (nowMs - lastHighWaterEscapeMs >= HIGH_WATER_COOLDOWN_MS)) {
+                lastHighWaterEscapeMs = nowMs;
                 StartupTransferRate rate = startupRate;
                 if (rate != null) rate.abandon();
                 return true;
             }
         }
         if (isoSource && limit > 0 && allocated >= (limit * 85L / 100L)) {
-            if (p.bufferedDurationUs >= 250_000L) {
+            if (p.bufferedDurationUs >= 250_000L
+                    && (nowMs - lastHighWaterEscapeMs >= HIGH_WATER_COOLDOWN_MS)) {
+                lastHighWaterEscapeMs = nowMs;
                 StartupTransferRate rate = startupRate;
                 if (rate != null) rate.abandon();
                 return true;

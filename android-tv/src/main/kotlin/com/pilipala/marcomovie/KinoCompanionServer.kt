@@ -670,14 +670,20 @@ object KinoCompanionServer {
                     writeResponse(output, 200, "text/html; charset=utf-8", loadCompanionHtmlBytes(), setPairCookie)
                 req.method == "GET" && req.path == "/api/state" ->
                     writeJson(output, 200, buildStateJson())
-                req.method == "GET" && req.path == "/api/crash" ->
-                    writeJson(output, 200, buildCrashJson())
+                req.method == "GET" && req.path == "/api/crash" -> {
+                    val rawMode = extractQueryParam(req.rawPath, "raw") == "1"
+                    val includeDevice = extractQueryParam(req.rawPath, "device") != "0"
+                    writeJson(output, 200, buildCrashJson(rawMode, includeDevice))
+                }
                 (req.method == "GET" || req.method == "HEAD") && req.path == "/api/crash/download" -> {
-                    val txt = buildFullLogText()
+                    val rawMode = extractQueryParam(req.rawPath, "raw") == "1"
+                    val includeDevice = extractQueryParam(req.rawPath, "device") != "0"
+                    val txt = buildFullLogText(rawMode, includeDevice)
+                    val dlName = if (rawMode) "Kino-log-raw.txt" else "Kino-log-sanitized.txt"
                     val bytes = txt.toByteArray(StandardCharsets.UTF_8)
                     val hdr = "HTTP/1.1 200 OK\r\n" +
                         "Content-Type: text/plain; charset=utf-8\r\n" +
-                        "Content-Disposition: attachment; filename=\"Kino-runtime-log.txt\"\r\n" +
+                        "Content-Disposition: attachment; filename=\"$dlName\"\r\n" +
                         "Content-Length: ${bytes.size}\r\n" +
                         "Cache-Control: no-store\r\n" +
                         "X-Content-Type-Options: nosniff\r\n" +
@@ -688,8 +694,13 @@ object KinoCompanionServer {
                     }
                     output.flush()
                 }
-                req.method == "GET" && req.path == "/api/logs" ->
-                    writeJson(output, 200, JSONObject().put("ok", true).put("logs", CrashReportStore.sanitize(AppLog.dump())))
+                req.method == "GET" && req.path == "/api/logs" -> {
+                    val rawMode = extractQueryParam(req.rawPath, "raw") == "1"
+                    val includeDevice = extractQueryParam(req.rawPath, "device") != "0"
+                    val dumped = AppLog.dump(includeDevice)
+                    val logs = if (rawMode) dumped else CrashReportStore.sanitize(dumped)
+                    writeJson(output, 200, JSONObject().put("ok", true).put("raw", rawMode).put("device", includeDevice).put("logs", logs))
+                }
                 (req.method == "GET" || req.method == "HEAD") && req.path.startsWith("/export/") -> {
                     val rest = req.path.removePrefix("/export/")
                     if (rest.endsWith("/download")) {
@@ -880,12 +891,13 @@ object KinoCompanionServer {
         return obj
     }
 
-    private fun buildFullLogText(): String {
+    private fun buildFullLogText(raw: Boolean = false, includeDeviceInfo: Boolean = true): String {
         val a = activityRef?.get()
         val sb = StringBuilder()
         try {
-            val runtime = CrashReportStore.sanitize(AppLog.dump())
-            sb.append("【运行日志（已脱敏）】\n")
+            val rawDump = AppLog.dump(includeDeviceInfo)
+            val runtime = if (raw) rawDump else CrashReportStore.sanitize(rawDump)
+            sb.append(if (raw) "【运行日志（无损完整版，含原始资源地址）】\n" else "【运行日志（已脱敏）】\n")
             sb.append(if (runtime.isNullOrEmpty()) "当前运行正常，暂无异常或告警记录。" else runtime)
         } catch (t: Throwable) {
             sb.append("读取运行日志失败：").append(t.message)
@@ -897,7 +909,7 @@ object KinoCompanionServer {
                     reports = CrashReportStore.loadReports(a.filesDir)
                 }
                 if (reports != null && reports.isNotEmpty()) {
-                    sb.append("\n\n【崩溃日志（已脱敏）】\n")
+                    sb.append(if (raw) "\n\n【崩溃日志】\n" else "\n\n【崩溃日志（已脱敏）】\n")
                     sb.append(CrashReportStore.formatIssueMarkdown(reports))
                 }
             } catch (_: Throwable) {
@@ -906,8 +918,12 @@ object KinoCompanionServer {
         return sb.toString()
     }
 
-    private fun buildCrashJson(): JSONObject {
-        return JSONObject().put("ok", true).put("report", buildFullLogText())
+    private fun buildCrashJson(raw: Boolean = false, includeDeviceInfo: Boolean = true): JSONObject {
+        return JSONObject()
+            .put("ok", true)
+            .put("raw", raw)
+            .put("device", includeDeviceInfo)
+            .put("report", buildFullLogText(raw, includeDeviceInfo))
     }
 
     private fun handleSearchPost(body: String): JSONObject {

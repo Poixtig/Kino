@@ -34,6 +34,8 @@ final class AppDialog extends TvRemoteDialog {
     final View anchor;
     final Builder spec;
     TvDialogFocusCoordinator.Token focusToken;
+    private boolean readingWheelActive;
+    private Runnable exitReadingWheel;
 
     AppDialog(Builder b) {
         super(b.a);
@@ -261,16 +263,6 @@ final class AppDialog extends TvRemoteDialog {
         {
             int glassTier = TvGlassTier.currentTier(a);
             panel.setBackground(TvGlassTier.createLiquidPanel(a, a.dp(24), glassTier));
-            if (glassTier == TvGlassTier.TIER_CINEMA
-                    && !a.isLowRamTv()
-                    && (a.current == null || !a.current.player)
-                    && a.root != null) {
-                com.pilipala.glass.GlassworkSurface.attach(
-                        panel,
-                        a.root,
-                        a.dp(24),
-                        () -> TvGlassTier.currentTier(a) == TvGlassTier.TIER_MINIMAL);
-            }
         }
         TextView titleView = null;
         if (spec.title != null) {
@@ -465,7 +457,12 @@ final class AppDialog extends TvRemoteDialog {
                 View.MeasureSpec.makeMeasureSpec(innerWidth, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         boolean contentScrollable = content.getMeasuredHeight() > bodyCapH;
-        if (messageView != null && (contentScrollable || orderedActions.isEmpty())) {
+        final boolean useWheelReader =
+                !spec.disableContentScroll
+                        && contentScrollable
+                        && spec.labels == null
+                        && (spec.view == null || spec.readingContent);
+        if (messageView != null && !useWheelReader && (contentScrollable || orderedActions.isEmpty())) {
             messageView.setFocusable(true);
             messageView.setFocusableInTouchMode(a.isTvDevice());
         }
@@ -478,23 +475,8 @@ final class AppDialog extends TvRemoteDialog {
                             -1,
                             Math.min(bodyCapH, Math.max(a.dp(24), content.getMeasuredHeight()))));
         } else {
-            TvScrollView scroller = new TvScrollView(a);
-            if (contentScrollable
-                    && spec.labels == null
-                    && (spec.view == null || spec.readingContent)) {
-                scroller.readingMode = true;
-                if (!orderedActions.isEmpty()) {
-                    Button footerTarget =
-                            actions.containsKey(DialogInterface.BUTTON_POSITIVE)
-                                    ? actions.get(DialogInterface.BUTTON_POSITIVE)
-                                    : orderedActions.get(0);
-                    scroller.readingFooter = footerTarget;
-                    if (messageView != null && footerTarget != null) {
-                        messageView.setNextFocusDownId(footerTarget.getId());
-                    }
-                }
-            }
-            scroller.setVerticalScrollBarEnabled(false);
+            final TvScrollView scroller = new TvScrollView(a);
+            scroller.setVerticalScrollBarEnabled(useWheelReader);
             scroller.addView(content, new ScrollView.LayoutParams(-1, -2));
             final FrameLayout clip =
                     new FrameLayout(a) {
@@ -509,20 +491,146 @@ final class AppDialog extends TvRemoteDialog {
             clip.setClipChildren(true);
             clip.setClipToPadding(true);
             clip.addView(scroller, new FrameLayout.LayoutParams(-1, -1));
-            panel.addView(
-                    clip,
-                    new LinearLayout.LayoutParams(
-                            -1,
-                            Math.min(bodyCapH, Math.max(a.dp(24), content.getMeasuredHeight()))));
-            content.addOnLayoutChangeListener(
-                    (v, l, t, r, b, ol, ot, orr, ob) -> {
-                        int desired = Math.min(bodyCapH, Math.max(a.dp(24), b - t));
-                        ViewGroup.LayoutParams clp = clip.getLayoutParams();
-                        if (clp != null && clp.height != desired) {
-                            clp.height = desired;
-                            clip.setLayoutParams(clp);
+            if (useWheelReader) {
+                if (messageView != null) {
+                    messageView.setFocusable(false);
+                    messageView.setFocusableInTouchMode(false);
+                }
+                final TextView wheelHint =
+                        a.text("按 OK 进入滚轮浏览  ·  按 ↓ 跳至底部操作", 11.5f, 0x99d0d8e8);
+                wheelHint.setGravity(Gravity.CENTER);
+                wheelHint.setPadding(a.dp(8), a.dp(4), a.dp(8), a.dp(2));
+                final Runnable syncWheelStyle =
+                        () -> {
+                            boolean focused = clip.isFocused();
+                            int strokeColor =
+                                    readingWheelActive
+                                            ? 0xff0a84ff
+                                            : (focused ? 0xd8ffffff : 0x26ffffff);
+                            int fillColor =
+                                    readingWheelActive
+                                            ? 0x1e0a84ff
+                                            : (focused ? 0x16ffffff : 0x0a000000);
+                            clip.setBackground(
+                                    TvV17Surface.rounded(
+                                            fillColor,
+                                            a.dp(12),
+                                            strokeColor,
+                                            Math.max(1, a.dp(readingWheelActive || focused ? 1.5f : 1f))));
+                            if (readingWheelActive) {
+                                wheelHint.setText("↑↓ 滚轮浏览中  ·  按返回键退出回到框选");
+                                wheelHint.setTextColor(0xff5ac8fa);
+                            } else if (focused) {
+                                wheelHint.setText("按 OK 进入滚轮浏览  ·  按 ↓ 跳至底部操作");
+                                wheelHint.setTextColor(0xffe2e8f0);
+                            } else {
+                                wheelHint.setText("按 OK 进入滚轮浏览  ·  按 ↑ 回到浏览框");
+                                wheelHint.setTextColor(0x88b8c2d2);
+                            }
+                        };
+                exitReadingWheel =
+                        () -> {
+                            if (!readingWheelActive) return;
+                            readingWheelActive = false;
+                            syncWheelStyle.run();
+                            clip.requestFocus();
+                        };
+                clip.setId(View.generateViewId());
+                clip.setFocusable(true);
+                clip.setFocusableInTouchMode(a.isTvDevice());
+                clip.setClickable(true);
+                clip.setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6));
+                if (!orderedActions.isEmpty()) {
+                    Button footerTarget =
+                            actions.containsKey(DialogInterface.BUTTON_POSITIVE)
+                                    ? actions.get(DialogInterface.BUTTON_POSITIVE)
+                                    : orderedActions.get(0);
+                    if (footerTarget != null) {
+                        clip.setNextFocusDownId(footerTarget.getId());
+                        for (Button btn : orderedActions) {
+                            btn.setNextFocusUpId(clip.getId());
                         }
-                    });
+                    }
+                }
+                clip.setOnFocusChangeListener((v, hasFocus) -> {
+                    if (!hasFocus && readingWheelActive) {
+                        readingWheelActive = false;
+                    }
+                    syncWheelStyle.run();
+                });
+                clip.setOnClickListener(
+                        v -> {
+                            readingWheelActive = !readingWheelActive;
+                            syncWheelStyle.run();
+                        });
+                clip.setOnKeyListener(
+                        (v, keyCode, event) -> {
+                            if (event == null) return false;
+                            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                                    || keyCode == KeyEvent.KEYCODE_ENTER
+                                    || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                                if (event.getAction() == KeyEvent.ACTION_UP) {
+                                    readingWheelActive = !readingWheelActive;
+                                    syncWheelStyle.run();
+                                }
+                                return true;
+                            }
+                            if (readingWheelActive) {
+                                if (keyCode == KeyEvent.KEYCODE_BACK) {
+                                    if (event.getAction() == KeyEvent.ACTION_UP) {
+                                        readingWheelActive = false;
+                                        syncWheelStyle.run();
+                                    }
+                                    return true;
+                                }
+                                if (keyCode == KeyEvent.KEYCODE_DPAD_UP
+                                        || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                                        int step = Math.max(a.dp(72), clip.getHeight() / 3);
+                                        scroller.smoothScrollBy(
+                                                0,
+                                                keyCode == KeyEvent.KEYCODE_DPAD_UP
+                                                        ? -step
+                                                        : step);
+                                    }
+                                    return true;
+                                }
+                            }
+                            return false;
+                        });
+                syncWheelStyle.run();
+                int wheelMaxH = Math.max(a.dp(48), bodyCapH - a.dp(26));
+                panel.addView(
+                        clip,
+                        new LinearLayout.LayoutParams(
+                                -1,
+                                Math.min(wheelMaxH, Math.max(a.dp(24), content.getMeasuredHeight() + a.dp(12)))));
+                panel.addView(wheelHint, new LinearLayout.LayoutParams(-1, -2));
+                content.addOnLayoutChangeListener(
+                        (v, l, t, r, b, ol, ot, orr, ob) -> {
+                            int desired = Math.min(wheelMaxH, Math.max(a.dp(24), (b - t) + a.dp(12)));
+                            ViewGroup.LayoutParams clp = clip.getLayoutParams();
+                            if (clp != null && clp.height != desired) {
+                                clp.height = desired;
+                                clip.setLayoutParams(clp);
+                            }
+                        });
+            } else {
+                panel.addView(
+                        clip,
+                        new LinearLayout.LayoutParams(
+                                -1,
+                                Math.min(bodyCapH, Math.max(a.dp(24), content.getMeasuredHeight()))));
+                content.addOnLayoutChangeListener(
+                        (v, l, t, r, b, ol, ot, orr, ob) -> {
+                            int desired = Math.min(bodyCapH, Math.max(a.dp(24), b - t));
+                            ViewGroup.LayoutParams clp = clip.getLayoutParams();
+                            if (clp != null && clp.height != desired) {
+                                clp.height = desired;
+                                clip.setLayoutParams(clp);
+                            }
+                        });
+            }
         }
         if (footer.getChildCount() > 0) {
             a.gap(panel, 12);
@@ -579,7 +687,7 @@ final class AppDialog extends TvRemoteDialog {
                     }
                     if (i >= footerCols) {
                         cur.setNextFocusUpId(orderedActions.get(i - footerCols).getId());
-                    } else if (!hasFocusableContent) {
+                    } else if (!hasFocusableContent && !useWheelReader) {
                         cur.setNextFocusUpId(cur.getId());
                     }
                 }
@@ -618,23 +726,29 @@ final class AppDialog extends TvRemoteDialog {
             }
         }
         if (!a.reduced) {
-            panel.setAlpha(0.02f);
-            panel.setScaleX(a.isTvDevice() ? .975f : .96f);
-            panel.setScaleY(a.isTvDevice() ? .975f : .96f);
+            panel.setAlpha(0f);
+            panel.setScaleX(a.isTvDevice() ? .985f : .97f);
+            panel.setScaleY(a.isTvDevice() ? .985f : .97f);
             panel.animate()
                     .alpha(1f)
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(a.isTvDevice() ? 145L : 160L)
+                    .setDuration(180L)
                     .setInterpolator(
                             a.isTvDevice()
                                     ? FocusMotion.tvSpringCurve()
                                     : new android.view.animation.DecelerateInterpolator())
-                    .withEndAction(() -> com.pilipala.glass.GlassworkSurface.forceRecapture(panel))
                     .start();
-        } else {
-            panel.post(() -> com.pilipala.glass.GlassworkSurface.forceRecapture(panel));
         }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (readingWheelActive && exitReadingWheel != null) {
+            exitReadingWheel.run();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override

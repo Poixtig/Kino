@@ -1590,12 +1590,8 @@ final class SourcePicker {
             panel.setPadding(padH, padTop, padH, padBottom);
             panel.setClipChildren(false);
             panel.setClipToPadding(false);
-            if (tv) {
-                panel.setBackground(
-                        TvGlassTier.createLiquidPanel(a, a.dp(22), TvGlassTier.currentTier(a)));
-            } else {
-                a.glass(panel, 22);
-            }
+            panel.setBackground(
+                    TvGlassTier.createLiquidPanel(a, a.dp(22), TvGlassTier.currentTier(a)));
 
             LinearLayout topBar = a.row();
             topBar.setGravity(Gravity.CENTER_VERTICAL);

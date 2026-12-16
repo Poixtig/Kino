@@ -597,6 +597,14 @@ public class MoviePlayer {
                     AppLog.i(
                             "PlaybackMetrics",
                             "AdaptiveRebuffer bumped cushion to 6000ms after 3 stalls");
+                } else if (rebufferCount == 6
+                        && loadControl != null
+                        && !options.optBoolean("live", false)
+                        && loadControl.adaptiveRebufferMs < 10000) {
+                    loadControl.adaptiveRebufferMs = 10000;
+                    AppLog.i(
+                            "PlaybackMetrics",
+                            "AdaptiveRebuffer bumped cushion to 10000ms after 6 stalls");
                 }
                 if (rebufferCount <= 12) {
                     AppLog.w(

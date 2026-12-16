@@ -1816,22 +1816,13 @@ object KinoIsoEngine {
         }
 
         override fun openStream(offset: Long, length: Long, tierSizeHint: Long): InputStream {
-            if (isLocalMultiThreadProxy) {
-                if (length > 4L * 1024L * 1024L) {
-                    logWarn(
-                        "RateTier",
-                        "iso tier=PROXY_SINGLE size=${NetdiskRangeReadAhead.formatBytesGiB(length)} lanes=1 window=12MiB (local multi-thread proxy)"
-                    )
-                }
-                val base = ResumableRangeInputStream(offset, length)
-                return if (length >= 512L * 1024L) {
-                    AsyncPrefetchInputStream(base, chunkSize = 256 * 1024, maxQueuedChunks = 48)
-                } else {
-                    base
-                }
-            }
             if (length >= 2L * 1024L * 1024L) {
-                return ParallelIsoPrefetchInputStream(offset, length, tierSizeHint)
+                return ParallelIsoPrefetchInputStream(
+                    offset,
+                    length,
+                    tierSizeHint,
+                    maxLanesOverride = if (isLocalMultiThreadProxy) 4 else 0
+                )
             }
             val base = ResumableRangeInputStream(offset, length)
             return if (length >= 512L * 1024L) {
@@ -1851,12 +1842,13 @@ object KinoIsoEngine {
         private inner class ParallelIsoPrefetchInputStream(
             startOffset: Long,
             totalLength: Long,
-            tierSizeHint: Long = totalLength
+            tierSizeHint: Long = totalLength,
+            maxLanesOverride: Int = 0
         ) : InputStream() {
             private val sliceSize = 2 * 1024 * 1024
             private val effectiveTierBytes = max(totalLength, tierSizeHint)
             private val laneTier = NetdiskRangeReadAhead.resolveTier(effectiveTierBytes)
-            private val maxLanes = laneTier.lanes
+            private val maxLanes = if (maxLanesOverride > 0) min(maxLanesOverride, laneTier.lanes) else laneTier.lanes
             @Volatile private var activeLanes = maxLanes
             private val endExclusive = startOffset + totalLength
             init {
@@ -1867,9 +1859,11 @@ object KinoIsoEngine {
                         } else {
                             ""
                         }
+                    val tierLabel = if (maxLanesOverride > 0) "PROXY_${maxLanes}LANE" else laneTier.name
+                    val windowMiB = if (maxLanesOverride > 0) maxLanes * 2L else laneTier.maxInFlightBytes / (1024L * 1024L)
                     logWarn(
                         "RateTier",
-                        "iso tier=${laneTier.name} size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)}$totalSuffix lanes=$maxLanes window=${laneTier.maxInFlightBytes / (1024L * 1024L)}MiB"
+                        "iso tier=$tierLabel size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)}$totalSuffix lanes=$maxLanes window=${windowMiB}MiB"
                     )
                 }
             }
@@ -2395,6 +2389,7 @@ object KinoIsoEngine {
                         if (remaining <= 0L) return -1
                     } catch (e: IOException) {
                         lastErr = e
+                        logSliceWarnThrottled("iso single-stream err=${e.javaClass.simpleName}: ${e.message} at offset $curOffset")
                         closeCurrent()
                         if (closed || aborted) return -1
                     }

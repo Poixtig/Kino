@@ -93,6 +93,7 @@ final class Prefs {
     static final String PREFERRED_LINE = "preferred_line";
     static final String LOADING_SITE = "loading_site";
     static final String EXPERIMENTAL_CSP = "experimental_csp";
+    static final String CATPAW_NODE_ENABLED = "catpaw_node_enabled";
     static final String ONLY_ALLOW_HTTPS_PLUGINS = "only_allow_https_plugins";
     static final String FAVORITES = "favorites";
     static final String WATCH_HISTORY = "watch_history";

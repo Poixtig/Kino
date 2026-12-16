@@ -256,7 +256,7 @@ pre.logbox{background:#070709;border:1px solid var(--line);border-radius:12px;pa
         <div class="row">
           <button class="btn btn-sec btn-sm" onclick="loadCrash()">刷新</button>
           <button class="btn btn-pri btn-sm" onclick="copyCrash()">复制</button>
-          <a class="btn btn-acc btn-sm" style="text-decoration:none" href="/api/crash/download" download="Kino-runtime-log.txt">下载 .txt</a>
+          <button class="btn btn-acc btn-sm" id="dlCrashBtn" onclick="downloadCrash()">下载 .txt</button>
         </div>
       </div>
       <pre class="logbox" id="crashBox">点击「刷新」获取最新脱敏日志…</pre>
@@ -553,6 +553,31 @@ function renderOverview(){
 async function loadCrash(){try{const r=await fetch('/api/crash');const j=await r.json();document.getElementById('crashBox').textContent=j.report||'暂无崩溃日志记录';}catch(e){document.getElementById('crashBox').textContent='拉取失败';}}
 function fallbackCopy(t){const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:-9999px;left:-9999px;opacity:0';document.body.appendChild(ta);ta.focus();ta.select();try{ta.setSelectionRange(0,t.length);}catch(_){}let ok=false;try{ok=document.execCommand('copy');}catch(_){}document.body.removeChild(ta);msg(ok?'已复制完整脱敏日志':'复制受限，请点右侧「下载 .txt」');}
 function copyCrash(){const t=document.getElementById('crashBox').textContent||'';if(!t||t.indexOf('点击「刷新」')===0)return msg('请先点「刷新」获取日志');if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(()=>msg('已复制完整脱敏日志'),()=>fallbackCopy(t));}else{fallbackCopy(t);}}
+async function downloadCrash(){
+  const btn=document.getElementById('dlCrashBtn');
+  if(btn)btn.disabled=true;
+  try{
+    const r=await fetch('/api/crash',{credentials:'same-origin'});
+    if(!r.ok)throw new Error('http_'+r.status);
+    const j=await r.json();
+    const txt=(j&&j.report)||'暂无运行与崩溃日志记录';
+    const box=document.getElementById('crashBox');
+    if(box)box.textContent=txt;
+    const blob=new Blob([txt],{type:'text/plain;charset=utf-8'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download='Kino-runtime-log.txt';a.style.display='none';
+    document.body.appendChild(a);a.click();document.body.removeChild(a);
+    setTimeout(()=>{try{URL.revokeObjectURL(url);}catch(_){}},4000);
+    msg('已开始下载 Kino-runtime-log.txt');
+  }catch(e){
+    const pair=new URLSearchParams(location.search).get('pair')||'';
+    const dlUrl='/api/crash/download'+(pair?('?pair='+encodeURIComponent(pair)):'');
+    window.location.href=dlUrl;
+  }finally{
+    if(btn)btn.disabled=false;
+  }
+}
 
 function exitRoute(){
   manualAdminOpen=false;

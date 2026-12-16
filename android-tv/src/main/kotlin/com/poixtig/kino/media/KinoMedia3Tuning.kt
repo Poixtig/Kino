@@ -13,7 +13,7 @@ import androidx.media3.exoplayer.ExoPlayer
  */
 object KinoMedia3Tuning {
 
-    private const val STUCK_BUFFERING_TIMEOUT_MS = 30_000
+    private const val STUCK_BUFFERING_TIMEOUT_MS = 45_000
     private const val STUCK_PLAYING_TIMEOUT_MS = 18_000
     private const val STUCK_PLAYING_NOT_ENDING_TIMEOUT_MS = 12_000
     private const val DETACH_SURFACE_TIMEOUT_MS = 2_000L

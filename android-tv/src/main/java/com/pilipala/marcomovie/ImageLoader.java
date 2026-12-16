@@ -97,6 +97,8 @@ final class ImageLoader {
     private static final AtomicBoolean posterDiskIndexScheduled = new AtomicBoolean(false);
     private static final ConcurrentHashMap<String, Long> NEGATIVE_HOST_UNTIL_MS =
             new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Integer> NEGATIVE_HOST_STRIKES =
+            new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Long> NEGATIVE_URL_UNTIL_MS =
             new ConcurrentHashMap<>();
     private static final long DISK_FRESH_MS = 7L * 24 * 3600 * 1000L;
@@ -181,9 +183,20 @@ final class ImageLoader {
 
     static void recordNegativeHost(String host, long ttlMs) {
         if (host == null || host.isEmpty()) return;
+        String key = host.toLowerCase(Locale.ROOT);
+        if (NEGATIVE_HOST_STRIKES.size() >= 256) NEGATIVE_HOST_STRIKES.clear();
+        Integer prev = NEGATIVE_HOST_STRIKES.get(key);
+        int strikes = (prev == null ? 0 : prev.intValue()) + 1;
+        NEGATIVE_HOST_STRIKES.put(key, Integer.valueOf(strikes));
+        if (strikes < 3) return;
+        NEGATIVE_HOST_STRIKES.remove(key);
         if (NEGATIVE_HOST_UNTIL_MS.size() >= 256) NEGATIVE_HOST_UNTIL_MS.clear();
-        NEGATIVE_HOST_UNTIL_MS.put(
-                host.toLowerCase(Locale.ROOT), Long.valueOf(System.currentTimeMillis() + ttlMs));
+        NEGATIVE_HOST_UNTIL_MS.put(key, Long.valueOf(System.currentTimeMillis() + ttlMs));
+    }
+
+    static void clearNegativeHostStrikes(String host) {
+        if (host == null || host.isEmpty()) return;
+        NEGATIVE_HOST_STRIKES.remove(host.toLowerCase(Locale.ROOT));
     }
 
     static boolean isNegativeUrl(String url) {
@@ -1607,8 +1620,8 @@ final class ImageLoader {
         boolean hasCustomUa = customUa != null && !customUa.trim().isEmpty();
         boolean hasExplicitReferer = hasHeaderIgnoreCase(source.headers, "Referer");
         String primaryUa = hasCustomUa ? customUa : BROWSER_IMAGE_UA;
-        int connectTimeoutMs = 2500;
-        int readTimeoutMs = detail ? 5000 : 3500;
+        int connectTimeoutMs = 4500;
+        int readTimeoutMs = detail ? 8000 : 6500;
 
         for (String candidate : candidates) {
             if (candidate == null || candidate.isEmpty() || !tried.add(candidate)) continue;
@@ -1664,6 +1677,7 @@ final class ImageLoader {
                             && fastRes.code < 300
                             && fastRes.bytes != null
                             && isDecodablePosterBytes(fastRes.bytes)) {
+                        clearNegativeHostStrikes(candHost);
                         writeDiskCachedPoster(a, candidate, fastRes.bytes);
                         return fastRes.bytes;
                     }
@@ -1769,7 +1783,7 @@ final class ImageLoader {
                         if (attempt == 0) {
                             continue;
                         }
-                    } else if (!candHost.isEmpty()) {
+                    } else if (!candHost.isEmpty() && !(e instanceof SocketTimeoutException)) {
                         recordNegativeHost(candHost, NEGATIVE_HOST_TTL_MS);
                     }
                     break;

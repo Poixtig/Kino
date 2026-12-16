@@ -672,7 +672,7 @@ object KinoCompanionServer {
                     writeJson(output, 200, buildStateJson())
                 req.method == "GET" && req.path == "/api/crash" ->
                     writeJson(output, 200, buildCrashJson())
-                req.method == "GET" && req.path == "/api/crash/download" -> {
+                (req.method == "GET" || req.method == "HEAD") && req.path == "/api/crash/download" -> {
                     val txt = buildFullLogText()
                     val bytes = txt.toByteArray(StandardCharsets.UTF_8)
                     val hdr = "HTTP/1.1 200 OK\r\n" +
@@ -680,9 +680,12 @@ object KinoCompanionServer {
                         "Content-Disposition: attachment; filename=\"Kino-runtime-log.txt\"\r\n" +
                         "Content-Length: ${bytes.size}\r\n" +
                         "Cache-Control: no-store\r\n" +
+                        "X-Content-Type-Options: nosniff\r\n" +
                         "Connection: close\r\n\r\n"
                     output.write(hdr.toByteArray(StandardCharsets.US_ASCII))
-                    output.write(bytes)
+                    if (req.method != "HEAD") {
+                        output.write(bytes)
+                    }
                     output.flush()
                 }
                 req.method == "GET" && req.path == "/api/logs" ->

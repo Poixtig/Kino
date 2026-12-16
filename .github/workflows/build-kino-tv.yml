@@ -28,8 +28,11 @@ jobs:
           distribution: "zulu"
           java-version: "17"
 
-      - name: Run Core Netdisk Isolation Regression Check
-        run: python3 android-tv/tests/run_netdisk_account_isolation_checks.py
+      - name: Run Core Automated Regression Checks
+        run: |
+          python3 android-tv/tests/run_netdisk_account_isolation_checks.py
+          python3 android-tv/tests/run_secure_storage_checks.py
+          python3 android-tv/tests/run_kino_regression_checks.py
 
       - uses: android-actions/setup-android@v3
         with:
@@ -73,6 +76,9 @@ jobs:
             echo "::error::Build failed (rc=$RC): $ERR"
             exit "$RC"
           fi
+
+      - name: Run API 23 Bytecode Compatibility Check
+        run: python3 android-tv/tests/run_api23_callback_checks.py
 
       - name: Generate Update Metadata (dist/android-tv.json)
         run: |

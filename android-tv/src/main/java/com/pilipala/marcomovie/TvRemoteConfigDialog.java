@@ -472,7 +472,7 @@ final class TvRemoteConfigDialog {
                     a.prefs != null ? a.prefs.getAll() : java.util.Collections.emptyMap();
             // Sources & Live
             s.put("subscription_auto_update", safeBool(all, Prefs.SUBSCRIPTION_AUTO_UPDATE, true));
-            s.put("search_threads", safeInt(all, Prefs.SEARCH_THREADS, 6));
+            s.put("search_threads", safeInt(all, Prefs.SEARCH_THREADS, 8));
             s.put("search_timeout", safeInt(all, Prefs.SEARCH_TIMEOUT, 20));
             s.put("webview_js_fallback", safeBool(all, Prefs.WEBVIEW_JS_FALLBACK, true));
             s.put("experimental_csp", safeBool(all, Prefs.EXPERIMENTAL_CSP, true));

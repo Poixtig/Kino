@@ -2007,12 +2007,35 @@ public class MoviePlayer {
                                     || explicitDash
                                     || knownContainer
                                     || cloudOrLocalProxy)) {
-                        String fastMime =
+                        final String fastMime =
                                 declared != null
                                         ? declared
                                         : hintedHls
                                                 ? MimeTypes.APPLICATION_M3U8
                                                 : explicitDash ? MimeTypes.APPLICATION_MPD : null;
+                        if (!isLive
+                                && com.poixtig.kino.media.NetdiskRangeReadAhead.isLocalThreadProxyUrl(
+                                        address.toString())) {
+                            com.poixtig.kino.core.KinoExecutors.executeIo(
+                                    () -> {
+                                        String tuned =
+                                                com.poixtig.kino.media.NetdiskRangeReadAhead
+                                                        .resolveAdaptiveProxyUrl(
+                                                                address.toString(), requestHeaders);
+                                        if (scope.cancelled) return;
+                                        final Uri tunedUri = Uri.parse(tuned);
+                                        main.post(
+                                                () ->
+                                                        startExoPrepare(
+                                                                tunedUri,
+                                                                requestHeaders,
+                                                                scope,
+                                                                fastMime,
+                                                                false,
+                                                                ticket));
+                                    });
+                            return null;
+                        }
                         startExoPrepare(address, requestHeaders, scope, fastMime, false, ticket);
                         return null;
                     }
@@ -2021,6 +2044,19 @@ public class MoviePlayer {
                     // Read a bounded prefix off the UI thread before selecting a media source.
                     com.poixtig.kino.core.KinoExecutors.executeIo(
                             () -> {
+                                        Uri effectiveAddress = address;
+                                        if (!isLive
+                                                && com.poixtig.kino.media.NetdiskRangeReadAhead
+                                                        .isLocalThreadProxyUrl(
+                                                                address.toString())) {
+                                            String tuned =
+                                                    com.poixtig.kino.media.NetdiskRangeReadAhead
+                                                            .resolveAdaptiveProxyUrl(
+                                                                    address.toString(),
+                                                                    requestHeaders);
+                                            effectiveAddress = Uri.parse(tuned);
+                                        }
+                                        final Uri finalAddress = effectiveAddress;
                                         String mime = null;
                                         try {
                                             mime =
@@ -2028,7 +2064,7 @@ public class MoviePlayer {
                                                             () ->
                                                                     sniffMime(
                                                                             context,
-                                                                            address,
+                                                                            finalAddress,
                                                                             requestHeaders,
                                                                             scope));
                                         } catch (Exception ignored) {
@@ -2039,7 +2075,7 @@ public class MoviePlayer {
                                         main.post(
                                                 () ->
                                                         startExoPrepare(
-                                                                address,
+                                                                finalAddress,
                                                                 requestHeaders,
                                                                 scope,
                                                                 resolvedMime,

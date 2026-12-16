@@ -126,14 +126,18 @@ final class TvExoLoadControl extends DefaultLoadControl {
         // StuckPlayerException ("buffering and not loading for 4000 ms") deadlock when
         // prioritizeTimeOverSize=false fills the allocator before bufferedDurationUs advances.
         if (limit > 0 && allocated >= (limit * 92L / 100L)) {
-            StartupTransferRate rate = startupRate;
-            if (rate != null) rate.abandon();
-            return true;
+            if (p.bufferedDurationUs >= 250_000L) {
+                StartupTransferRate rate = startupRate;
+                if (rate != null) rate.abandon();
+                return true;
+            }
         }
         if (isoSource && limit > 0 && allocated >= (limit * 85L / 100L)) {
-            StartupTransferRate rate = startupRate;
-            if (rate != null) rate.abandon();
-            return true;
+            if (p.bufferedDurationUs >= 250_000L) {
+                StartupTransferRate rate = startupRate;
+                if (rate != null) rate.abandon();
+                return true;
+            }
         }
         // For high-bitrate Blu-ray ISOs, build a balanced 4s rebuffer cushion (unless >=85% full)
         // so slower netdisk links recover promptly without starving the allocator.

@@ -1716,12 +1716,13 @@ object KinoIsoEngine {
 
     private val sharedIsoHttpClient: OkHttpClient by lazy {
         val disp = okhttp3.Dispatcher().apply {
-            maxRequests = 48
-            maxRequestsPerHost = 24
+            maxRequests = 80
+            maxRequestsPerHost = 32
         }
         OkHttpClient.Builder()
             .dispatcher(disp)
-            .connectionPool(okhttp3.ConnectionPool(16, 60, TimeUnit.SECONDS))
+            .connectionPool(okhttp3.ConnectionPool(24, 5, TimeUnit.MINUTES))
+            .dns(com.poixtig.kino.core.KinoNetworkDns)
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
@@ -1791,8 +1792,16 @@ object KinoIsoEngine {
             totalLength: Long
         ) : InputStream() {
             private val sliceSize = 2 * 1024 * 1024
-            private val maxLanes = 6
+            private val laneTier = NetdiskRangeReadAhead.resolveTier(totalLength)
+            private val maxLanes = laneTier.lanes
+            @Volatile private var activeLanes = maxLanes
             private val endExclusive = startOffset + totalLength
+            init {
+                logWarn(
+                    "RateTier",
+                    "iso tier=${laneTier.name} size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)} lanes=$maxLanes window=${laneTier.maxInFlightBytes / (1024L * 1024L)}MiB"
+                )
+            }
             private val laneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             private val myCalls = Collections.newSetFromMap(ConcurrentHashMap<okhttp3.Call, Boolean>())
             private val pending = java.util.ArrayDeque<Triple<Long, Int, kotlinx.coroutines.Deferred<ByteArray?>>>()
@@ -1906,7 +1915,14 @@ object KinoIsoEngine {
                     try {
                         call.execute().use { resp ->
                             val code = resp.code
-                            if (code == 403 || code == 404 || code == 410) {
+                            if (code == 429 || code == 503) {
+                                val prev = activeLanes
+                                val next = max(NetdiskRangeReadAhead.MIN_BACKOFF_LANES, prev - 2)
+                                if (next < prev) {
+                                    activeLanes = next
+                                    logWarn("RateTier", "iso HTTP $code backoff: lanes $prev -> $next")
+                                }
+                            } else if (code == 403 || code == 404 || code == 410) {
                                 if (targetUrl != url) {
                                     invalidateDirectUrlCache()
                                 } else {
@@ -1970,7 +1986,7 @@ object KinoIsoEngine {
             }
 
             private fun fillLanes() {
-                while (!closed && !aborted && pending.size < maxLanes && nextRequest < endExclusive) {
+                while (!closed && !aborted && pending.size < activeLanes && nextRequest < endExclusive) {
                     val startPos = nextRequest
                     val targetSlice = nextSliceSize()
                     val count = min(targetSlice.toLong(), endExclusive - startPos).toInt()

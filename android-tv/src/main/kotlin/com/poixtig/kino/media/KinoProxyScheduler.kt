@@ -6,7 +6,6 @@ import com.poixtig.kino.core.KinoImageBudget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -18,8 +17,7 @@ import kotlin.math.min
 
 /**
  * Structured Kotlin Coroutines request scheduler and memory-aware backpressure controller
- * for LocalProxy. Replaces the dedicated local-proxy-req ThreadPoolExecutor with bounded
- * IO coroutines, adaptive socket buffer sizing, and instant cancellation on proxy shutdown.
+ * for LocalProxy. Sized to sustain up to 14-lane BD100 ISO/netdisk bursts plus HLS/poster traffic.
  */
 class KinoProxyScheduler {
 
@@ -75,9 +73,9 @@ class KinoProxyScheduler {
     }
 
     companion object {
-        private const val MAX_CONCURRENT_REQUESTS = 20
-        private const val NORMAL_TOTAL_LIMIT = 84
-        private const val PRESSURE_TOTAL_LIMIT = 40
+        private const val MAX_CONCURRENT_REQUESTS = 40
+        private const val NORMAL_TOTAL_LIMIT = 120
+        private const val PRESSURE_TOTAL_LIMIT = 60
         private const val NORMAL_SEND_BUFFER_BYTES = 256 * 1024
         private const val PRESSURE_SEND_BUFFER_BYTES = 128 * 1024
 

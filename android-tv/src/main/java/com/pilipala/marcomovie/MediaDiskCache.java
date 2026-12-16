@@ -46,7 +46,17 @@ public final class MediaDiskCache {
     private static final int MAX_SESSIONS = 64;
     private static final int MAX_REDIRECT_CACHE = 64;
     private static final long REDIRECT_CACHE_TTL_MS = 180_000L;
-    private static final int NETDISK_PARALLEL_LANES = 3;
+    private static final int NETDISK_PARALLEL_LANES = 6;
+    private static final java.util.concurrent.atomic.AtomicLong UPSTREAM_BYTES_TRANSFERRED =
+            new java.util.concurrent.atomic.AtomicLong(0L);
+
+    static long totalUpstreamBytes() {
+        return UPSTREAM_BYTES_TRANSFERRED.get();
+    }
+
+    static void recordUpstreamBytes(int bytes) {
+        if (bytes > 0) UPSTREAM_BYTES_TRANSFERRED.addAndGet(bytes);
+    }
     private static final String QUARK_DEFAULT_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                     + "quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 "
@@ -577,12 +587,27 @@ public final class MediaDiskCache {
             if (parallelSlice == 0 || pos != alignEnd + 1 || pos > windowEnd) return pos;
             String etag = up.response.header("ETag");
             up.close();
+            com.poixtig.kino.media.NetdiskRangeReadAhead.LaneTier cacheTier =
+                    com.poixtig.kino.media.NetdiskRangeReadAhead.resolveTier(meta.contentLength);
+            AppLog.i(
+                    "RateTier",
+                    "kcache tier="
+                            + cacheTier.getName()
+                            + " size="
+                            + com.poixtig.kino.media.NetdiskRangeReadAhead.formatBytesGiB(
+                                    meta.contentLength)
+                            + " lanes="
+                            + cacheTier.getLanes()
+                            + " window="
+                            + (cacheTier.getMaxInFlightBytes() / (1024L * 1024L))
+                            + "MiB");
             try (QuarkRangeReadAhead ahead =
                     new QuarkRangeReadAhead(
                             pos,
                             windowEnd + 1,
                             parallelSlice,
-                            NETDISK_PARALLEL_LANES,
+                            cacheTier.getLanes(),
+                            cacheTier.getMaxInFlightBytes(),
                             (offset, count) ->
                                     readQuarkRange(
                                             session, meta.contentLength, etag, offset, count))) {
@@ -613,8 +638,12 @@ public final class MediaDiskCache {
         try (UpstreamCall up =
                 openUpstreamCall(session.url, session.headers, "bytes=" + start + "-" + end)) {
             Response response = up.response;
+            int statusCode = response.code();
+            if (statusCode == 429 || statusCode == 503) {
+                throw new IOException("Upstream rate limited HTTP " + statusCode);
+            }
             long[] cr = LocalProxy.parseContentRange(response.header("Content-Range"));
-            if (response.code() != 206
+            if (statusCode != 206
                     || cr == null
                     || cr[0] != start
                     || cr[1] != end
@@ -695,6 +724,9 @@ public final class MediaDiskCache {
             int n = in.read(ioBuf);
             if (n < 0) break;
             if (n == 0) continue;
+            if (!(in instanceof ByteArrayInputStream)) {
+                recordUpstreamBytes(n);
+            }
 
             long chunkStart = streamPos;
             long chunkEnd = streamPos + (long) n - 1L;
@@ -1047,10 +1079,40 @@ public final class MediaDiskCache {
         Call call = client.newCall(rb.build());
         Runnable cancelHook = call::cancel;
         RequestScope.onCancel(cancelHook);
+        long t0 = System.nanoTime();
         try {
             Response resp = call.execute();
+            long ttfbMs = (System.nanoTime() - t0) / 1_000_000L;
+            int code = resp.code();
+            if (code >= 400 || ttfbMs >= 600L || rangeHeader == null || rangeHeader.startsWith("bytes=0-")) {
+                String host = "";
+                try {
+                    host = resp.request().url().host();
+                } catch (Throwable ignored) {
+                }
+                AppLog.i(
+                        "UpstreamHttp",
+                        "HTTP "
+                                + code
+                                + " host="
+                                + host
+                                + " ttfb="
+                                + ttfbMs
+                                + "ms range="
+                                + (rangeHeader == null ? "full" : rangeHeader));
+            }
             return new UpstreamCall(call, resp, cancelHook);
         } catch (IOException err) {
+            long failMs = (System.nanoTime() - t0) / 1_000_000L;
+            String host = "";
+            try {
+                host = new URI(targetUrl).getHost();
+            } catch (Throwable ignored) {
+            }
+            AppLog.w(
+                    "UpstreamHttp",
+                    "FAIL host=" + (host == null ? "" : host) + " after=" + failMs + "ms",
+                    err);
             RequestScope.offCancel(cancelHook);
             throw err;
         }

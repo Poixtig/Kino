@@ -6,8 +6,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Hardware-aware playback buffer & heap-budget engine tuned for 32-bit Android TV devices
- * (32-bit armeabi-v7a Android TV devices).
+ * Hardware-aware playback buffer & heap-budget engine tuned for Android TV devices
+ * (scales smoothly from 128/192 MiB boxes up to 512 MiB largeHeap TVs).
  */
 object KinoTvPlaybackTuning {
 
@@ -38,9 +38,9 @@ object KinoTvPlaybackTuning {
     }
 
     /**
-     * Heap-safe dynamic buffer target for 4K UHD & Blu-ray ISO playback (inspired by BieCuiLe
-     * ExoConfig's heap-percentage ceiling, capped conservatively at 42% of heap / 55% of live
-     * headroom so 32-bit 192 MiB TV devices get ~72–80 MiB (~6–7s of 100 Mbps ISO) without OOM).
+     * Heap-safe dynamic buffer target for 4K UHD & Blu-ray ISO playback:
+     * utilizes up to 44% of heap (capped at 224 MiB on 512 MiB largeHeap TVs, ~18s of 100 Mbps
+     * BD100 ISO) while strictly bounded by 55% of live headroom so UI/artwork/GC never OOM.
      */
     @JvmStatic
     fun targetBytesForPlayback(
@@ -52,7 +52,7 @@ object KinoTvPlaybackTuning {
         headroom: Long,
     ): Int {
         if ((!demanding && !isoSource) || lowRam || heapMb <= 128) return base
-        val budget = min(128L, (heapMb.toLong() * 42L) / 100L) * MIB
+        val budget = min(224L, (heapMb.toLong() * 44L) / 100L) * MIB
         val safeHeadroom = (max(0L, headroom) * 55L) / 100L
         return max(base.toLong(), min(budget, safeHeadroom)).toInt()
     }

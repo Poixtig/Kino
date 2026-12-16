@@ -590,7 +590,7 @@ object KinoIsoEngine {
                     val maxRawNeeded = max(0L, neededPkts * M2TS_PACKET_SIZE.toLong() - carryLen.toLong())
                     val segBytesToRead = min(seg.length - inSegOffset, maxRawNeeded)
                     if (segBytesToRead <= 0L) continue
-                    val segStream = session.reader.openStream(seg.isoOffset + inSegOffset, segBytesToRead)
+                    val segStream = session.reader.openStream(seg.isoOffset + inSegOffset, segBytesToRead, session.plan.rawTotalLength)
                     session.activeStreams.add(segStream)
                     try {
                         var segRem = segBytesToRead
@@ -659,7 +659,7 @@ object KinoIsoEngine {
                 val inSegOffset = max(0L, cursor - seg.virtualStart)
                 val toRead = min(left, seg.length - inSegOffset)
                 if (toRead <= 0L) continue
-                val segStream = session.reader.openStream(seg.isoOffset + inSegOffset, toRead)
+                val segStream = session.reader.openStream(seg.isoOffset + inSegOffset, toRead, session.plan.rawTotalLength)
                 session.activeStreams.add(segStream)
                 try {
                     var segRem = toRead
@@ -1610,7 +1610,7 @@ object KinoIsoEngine {
         fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int
 
         @Throws(IOException::class)
-        fun openStream(offset: Long, length: Long): InputStream =
+        fun openStream(offset: Long, length: Long, tierSizeHint: Long = length): InputStream =
             object : InputStream() {
                 private var pos = offset
                 private var rem = length
@@ -1652,7 +1652,7 @@ object KinoIsoEngine {
             return raf.read(dst, dstOff, len)
         }
 
-        override fun openStream(offset: Long, length: Long): InputStream {
+        override fun openStream(offset: Long, length: Long, tierSizeHint: Long): InputStream {
             val fis = FileInputStream(file)
             if (offset > 0L) {
                 fis.channel.position(offset)
@@ -1768,9 +1768,9 @@ object KinoIsoEngine {
             cachedDirectUrlExpiresMs = 0L
         }
 
-        override fun openStream(offset: Long, length: Long): InputStream {
+        override fun openStream(offset: Long, length: Long, tierSizeHint: Long): InputStream {
             if (length >= 2L * 1024L * 1024L) {
-                return ParallelIsoPrefetchInputStream(offset, length)
+                return ParallelIsoPrefetchInputStream(offset, length, tierSizeHint)
             }
             val base = ResumableRangeInputStream(offset, length)
             return if (length >= 512L * 1024L) {
@@ -1789,18 +1789,28 @@ object KinoIsoEngine {
          */
         private inner class ParallelIsoPrefetchInputStream(
             startOffset: Long,
-            totalLength: Long
+            totalLength: Long,
+            tierSizeHint: Long = totalLength
         ) : InputStream() {
             private val sliceSize = 2 * 1024 * 1024
-            private val laneTier = NetdiskRangeReadAhead.resolveTier(totalLength)
+            private val effectiveTierBytes = max(totalLength, tierSizeHint)
+            private val laneTier = NetdiskRangeReadAhead.resolveTier(effectiveTierBytes)
             private val maxLanes = laneTier.lanes
             @Volatile private var activeLanes = maxLanes
             private val endExclusive = startOffset + totalLength
             init {
-                logWarn(
-                    "RateTier",
-                    "iso tier=${laneTier.name} size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)} lanes=$maxLanes window=${laneTier.maxInFlightBytes / (1024L * 1024L)}MiB"
-                )
+                if (totalLength > 2L * 1024L * 1024L) {
+                    val totalSuffix =
+                        if (effectiveTierBytes > totalLength) {
+                            " total=${NetdiskRangeReadAhead.formatBytesGiB(effectiveTierBytes)}"
+                        } else {
+                            ""
+                        }
+                    logWarn(
+                        "RateTier",
+                        "iso tier=${laneTier.name} size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)}$totalSuffix lanes=$maxLanes window=${laneTier.maxInFlightBytes / (1024L * 1024L)}MiB"
+                    )
+                }
             }
             private val laneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             private val myCalls = Collections.newSetFromMap(ConcurrentHashMap<okhttp3.Call, Boolean>())

@@ -102,6 +102,32 @@ final class TvExoLoadControl extends DefaultLoadControl {
         return selectedBytes > 0 ? selectedBytes : baseBytes;
     }
 
+    void trimAllocator() {
+        try {
+            rawAllocator.trim();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public boolean shouldContinueLoading(Parameters parameters) {
+        if (super.shouldContinueLoading(parameters)) {
+            return true;
+        }
+        // Break Media3's pre-selection 12.5 MiB (DEFAULT_MIN_BUFFER_SIZE) deadlock:
+        // before onTracksSelected runs (ready=false, bufferedDurationUs==0), DefaultLoadControl
+        // caps loading at 12.5 MiB even when TvExoLoadControl's real budget is 160-224 MiB,
+        // causing StuckPlayerException ("buffering and not loading for 4000 ms") on 4K ISOs.
+        int limit = targetBufferBytes();
+        int allocated = allocatedBytes();
+        if (limit > 0
+                && allocated < (limit * 90L / 100L)
+                && parameters.bufferedDurationUs < 1_000_000L) {
+            return true;
+        }
+        return false;
+    }
+
     static boolean isDemandingVideo(int width, int height, int bitrate) {
         return com.poixtig.kino.media.KinoTvPlaybackTuning.isDemandingVideo(width, height, bitrate);
     }

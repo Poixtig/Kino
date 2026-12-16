@@ -1620,8 +1620,8 @@ final class ImageLoader {
         boolean hasCustomUa = customUa != null && !customUa.trim().isEmpty();
         boolean hasExplicitReferer = hasHeaderIgnoreCase(source.headers, "Referer");
         String primaryUa = hasCustomUa ? customUa : BROWSER_IMAGE_UA;
-        int connectTimeoutMs = 4500;
-        int readTimeoutMs = detail ? 8000 : 6500;
+        int connectTimeoutMs = 2500;
+        int readTimeoutMs = detail ? 7500 : 6000;
 
         for (String candidate : candidates) {
             if (candidate == null || candidate.isEmpty() || !tried.add(candidate)) continue;
@@ -1680,6 +1680,38 @@ final class ImageLoader {
                         clearNegativeHostStrikes(candHost);
                         writeDiskCachedPoster(a, candidate, fastRes.bytes);
                         return fastRes.bytes;
+                    }
+                    if (fastRes != null && fastRes.code == 403 && !hasExplicitReferer) {
+                        try {
+                            URL cu = new URL(candidate);
+                            Map<String, String> retryHeaders = new java.util.LinkedHashMap<>(fastHeaders);
+                            retryHeaders.put("Referer", cu.getProtocol() + "://" + cu.getHost() + "/");
+                            if (!hasCustomUa) {
+                                retryHeaders.put("User-Agent", Cms.USER_AGENT);
+                            }
+                            TvArtworkHttp.HttpResult retryRes =
+                                    TvArtworkHttp.getBytesWithStatus(
+                                            candidate,
+                                            retryHeaders,
+                                            connectTimeoutMs,
+                                            readTimeoutMs,
+                                            (detail ? 8 : 3) * 1024 * 1024);
+                            if (retryRes != null
+                                    && retryRes.code >= 200
+                                    && retryRes.code < 300
+                                    && retryRes.bytes != null
+                                    && isDecodablePosterBytes(retryRes.bytes)) {
+                                clearNegativeHostStrikes(candHost);
+                                writeDiskCachedPoster(a, candidate, retryRes.bytes);
+                                return retryRes.bytes;
+                            }
+                            if (retryRes != null && (retryRes.code == 404 || retryRes.code == 410)) {
+                                recordNegativeUrl(candidate, NEGATIVE_URL_TTL_MS);
+                                lastError = new Cms.HttpStatusException(retryRes.code);
+                                continue;
+                            }
+                        } catch (Throwable ignored) {
+                        }
                     }
                     if (fastRes != null && (fastRes.code == 404 || fastRes.code == 410)) {
                         recordNegativeUrl(candidate, NEGATIVE_URL_TTL_MS);

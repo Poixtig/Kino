@@ -257,7 +257,6 @@ final class PlaybackTrackController {
     void applyRememberedSubtitleIfNeeded() {
         if (host.subtitlePrefAppliedForEpisode
                 || a.player == null
-                || !a.prepared
                 || host.site == null
                 || "live".equals(host.site.key)) return;
         SubtitlePreferenceStore.Selection saved = readSeriesSubtitlePreference();
@@ -287,14 +286,16 @@ final class PlaybackTrackController {
         host.subtitlePrefAppliedForEpisode = true;
         int autoSub = SubtitlePreferenceStore.pickBestSubtitleTrack(labels);
         if (autoSub >= 0) {
-            a.player.selectTrack(3, autoSub);
+            String current = labels.get(autoSub);
+            if (current == null || !current.trim().startsWith("✓")) {
+                a.player.selectTrack(3, autoSub);
+            }
         }
     }
 
     void applyPreferredAudioIfNeeded() {
         if (host.audioPrefAppliedForEpisode
                 || a.player == null
-                || !a.prepared
                 || host.site == null
                 || "live".equals(host.site.key)) return;
         List<String> labels = a.player.trackLabels(1);
@@ -322,7 +323,10 @@ final class PlaybackTrackController {
                         : SubtitlePreferenceStore.AUDIO_PREF_SMART;
         int autoAudio = SubtitlePreferenceStore.pickBestAudioTrack(labels, prefMode);
         if (autoAudio >= 0) {
-            a.player.selectTrack(1, autoAudio);
+            String current = labels.get(autoAudio);
+            if (current == null || !current.trim().startsWith("✓")) {
+                a.player.selectTrack(1, autoAudio);
+            }
         }
     }
 

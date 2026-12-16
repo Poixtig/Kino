@@ -122,10 +122,15 @@ final class TvExoLoadControl extends DefaultLoadControl {
         // Hard ceiling guard (>=92% heap budget): break Media3 StuckPlayerException deadlock
         // when prioritizeTimeOverSize=false stops loading before bufferedDurationUs advances.
         int limit = targetBufferBytes();
-        // Hard ceiling guard (>=85% heap budget): break Media3 StuckPlayerException
-        // ("buffering and not loading for 4000 ms") deadlock when prioritizeTimeOverSize=false
-        // fills the allocator on multi-track Blu-ray ISOs before bufferedDurationUs advances.
-        if (limit > 0 && allocated >= (limit * 85L / 100L)) {
+        // Hard ceiling guard (>=92% heap budget, or >=85% on Blu-ray ISOs): break Media3
+        // StuckPlayerException ("buffering and not loading for 4000 ms") deadlock when
+        // prioritizeTimeOverSize=false fills the allocator before bufferedDurationUs advances.
+        if (limit > 0 && allocated >= (limit * 92L / 100L)) {
+            StartupTransferRate rate = startupRate;
+            if (rate != null) rate.abandon();
+            return true;
+        }
+        if (isoSource && limit > 0 && allocated >= (limit * 85L / 100L)) {
             StartupTransferRate rate = startupRate;
             if (rate != null) rate.abandon();
             return true;

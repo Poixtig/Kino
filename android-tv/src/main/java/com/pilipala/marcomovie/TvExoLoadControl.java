@@ -17,6 +17,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
     volatile boolean progressiveVod;
     volatile boolean localFile;
     volatile boolean isoSource;
+    volatile int adaptiveRebufferMs;
     volatile StartupTransferRate startupRate;
     private long selectedBps;
     private long durationUs;
@@ -165,10 +166,20 @@ final class TvExoLoadControl extends DefaultLoadControl {
                 return true;
             }
         }
-        // For high-bitrate Blu-ray ISOs, build a balanced 4s rebuffer cushion (unless >=85% full)
-        // so slower netdisk links recover promptly without starving the allocator.
-        if (isoSource && p.rebuffering && p.bufferedDurationUs < 4_000_000L) {
-            return false;
+        // For high-bitrate Blu-ray ISOs or adaptive repeat-stall streams, build a deeper rebuffer
+        // cushion (4s for ISO, 6s when adaptiveRebufferMs is bumped after >=3 stalls) unless >=85%
+        // of the allocator budget is already full.
+        if (p.rebuffering) {
+            long minRebufUs = isoSource ? 4_000_000L : 0L;
+            int adaptiveMs = adaptiveRebufferMs;
+            if (adaptiveMs > 0) {
+                minRebufUs = Math.max(minRebufUs, adaptiveMs * 1000L);
+            }
+            if (minRebufUs > 0L && p.bufferedDurationUs < minRebufUs) {
+                if (limit <= 0 || allocated < (limit * 85L / 100L)) {
+                    return false;
+                }
+            }
         }
         if (!super.shouldStartPlayback(p)) return false;
         StartupTransferRate rate = startupRate;

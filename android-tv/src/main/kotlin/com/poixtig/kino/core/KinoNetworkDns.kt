@@ -9,10 +9,12 @@ import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.ArrayList
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
- * Thread-safe IPv4-first OkHttp DNS cache with 120s TTL and diagnostic telemetry for netdisk
- * streaming, HLS prefetch, spider API calls, and poster loading.
+ * Thread-safe IPv4-first OkHttp DNS cache with 5-minute TTL, 30-minute stale-while-revalidate
+ * background refresh, and diagnostic telemetry for netdisk streaming, HLS prefetch, spider API
+ * calls, and poster loading.
  *
  * Dual-stack hosts sort IPv4 ahead of IPv6 so broken/blackholed ISP IPv6 routes never cause
  * 16-40s connectTimeout stalls before falling back to IPv4, while IPv6-only hosts (e.g. IPv6 IPTV)
@@ -24,15 +26,21 @@ object KinoNetworkDns : Dns {
         fun info(tag: String, message: String)
     }
 
-    private const val TTL_MS = 120_000L
+    private const val FRESH_TTL_MS = 300_000L
+    private const val STALE_TTL_MS = 1_800_000L
     private const val MAX_HOSTS = 256
 
     private data class CacheEntry(
         val addresses: List<InetAddress>,
-        val expiresAtMs: Long,
+        val freshUntilMs: Long,
+        val staleUntilMs: Long,
     )
 
     private val cache = ConcurrentHashMap<String, CacheEntry>()
+    private val refreshing = ConcurrentHashMap<String, Boolean>()
+    private val refreshExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "kino-dns-swr").apply { isDaemon = true }
+    }
 
     @Volatile
     private var logSink: LogSink? = null
@@ -70,25 +78,57 @@ object KinoNetworkDns : Dns {
         if (hostname.isBlank()) throw UnknownHostException("Empty hostname")
         val now = System.currentTimeMillis()
         val cached = cache[hostname]
-        if (cached != null && now < cached.expiresAtMs && cached.addresses.isNotEmpty()) {
-            return cached.addresses
+        if (cached != null && cached.addresses.isNotEmpty()) {
+            if (now < cached.freshUntilMs) {
+                return cached.addresses
+            }
+            if (now < cached.staleUntilMs) {
+                scheduleAsyncRefresh(hostname)
+                return cached.addresses
+            }
         }
+        return resolveAndCache(hostname, cached, false)
+    }
+
+    private fun scheduleAsyncRefresh(hostname: String) {
+        if (refreshing.putIfAbsent(hostname, java.lang.Boolean.TRUE) != null) return
+        refreshExecutor.execute {
+            try {
+                resolveAndCache(hostname, cache[hostname], true)
+            } catch (_: Throwable) {
+            } finally {
+                refreshing.remove(hostname)
+            }
+        }
+    }
+
+    @Throws(UnknownHostException::class)
+    private fun resolveAndCache(
+        hostname: String,
+        fallback: CacheEntry?,
+        isAsyncRefresh: Boolean,
+    ): List<InetAddress> {
         val t0 = System.nanoTime()
         return try {
             val raw = Dns.SYSTEM.lookup(hostname)
             val resolved = orderIpv4First(raw)
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+            val now = System.currentTimeMillis()
             if (resolved.isNotEmpty()) {
-                cache[hostname] = CacheEntry(resolved, now + TTL_MS)
+                cache[hostname] = CacheEntry(
+                    addresses = resolved,
+                    freshUntilMs = now + FRESH_TTL_MS,
+                    staleUntilMs = now + STALE_TTL_MS,
+                )
                 if (cache.size > MAX_HOSTS) {
                     val it = cache.entries.iterator()
                     while (it.hasNext()) {
-                        if (now >= it.next().value.expiresAtMs) {
+                        if (now >= it.next().value.staleUntilMs) {
                             it.remove()
                         }
                     }
                 }
-                if (hostname != "127.0.0.1" && !hostname.equals("localhost", ignoreCase = true)) {
+                if (!isAsyncRefresh && hostname != "127.0.0.1" && !hostname.equals("localhost", ignoreCase = true)) {
                     var v4 = 0
                     var v6 = 0
                     for (addr in resolved) {
@@ -111,8 +151,8 @@ object KinoNetworkDns : Dns {
             }
             resolved
         } catch (ex: UnknownHostException) {
-            if (cached != null && cached.addresses.isNotEmpty()) {
-                cached.addresses
+            if (fallback != null && fallback.addresses.isNotEmpty()) {
+                fallback.addresses
             } else {
                 throw ex
             }
@@ -122,5 +162,6 @@ object KinoNetworkDns : Dns {
     @JvmStatic
     fun clear() {
         cache.clear()
+        refreshing.clear()
     }
 }

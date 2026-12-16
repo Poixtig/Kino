@@ -1733,9 +1733,9 @@ object KinoIsoEngine {
 
     private val sharedIsoStreamClient: OkHttpClient by lazy {
         sharedIsoHttpClient.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .callTimeout(9, TimeUnit.SECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(7, TimeUnit.SECONDS)
             .build()
     }
 
@@ -1799,7 +1799,7 @@ object KinoIsoEngine {
             @Volatile private var activeLanes = maxLanes
             private val endExclusive = startOffset + totalLength
             init {
-                if (totalLength > 2L * 1024L * 1024L) {
+                if (totalLength > 4L * 1024L * 1024L) {
                     val totalSuffix =
                         if (effectiveTierBytes > totalLength) {
                             " total=${NetdiskRangeReadAhead.formatBytesGiB(effectiveTierBytes)}"

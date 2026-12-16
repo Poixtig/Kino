@@ -203,6 +203,24 @@ public class MoviePlayer {
         }
     }
 
+    private static volatile OkHttpClient sharedLoopbackMediaHttp;
+
+    static OkHttpClient loopbackMediaHttpClient() {
+        OkHttpClient existing = sharedLoopbackMediaHttp;
+        if (existing != null) return existing;
+        synchronized (MoviePlayer.class) {
+            if (sharedLoopbackMediaHttp == null) {
+                sharedLoopbackMediaHttp =
+                        mediaHttpClient()
+                                .newBuilder()
+                                .connectTimeout(5, TimeUnit.SECONDS)
+                                .readTimeout(45, TimeUnit.SECONDS)
+                                .build();
+            }
+            return sharedLoopbackMediaHttp;
+        }
+    }
+
     static int safeBufferBytes(long maxHeapBytes) {
         long minBytes = 48L * 1024L * 1024L;
         long maxBytes = 256L * 1024L * 1024L;
@@ -534,6 +552,15 @@ public class MoviePlayer {
             if (buffering) {
                 rebufferCount++;
                 lastRebufferStartMs = now;
+                if (rebufferCount == 3
+                        && loadControl != null
+                        && !options.optBoolean("live", false)
+                        && loadControl.adaptiveRebufferMs < 6000) {
+                    loadControl.adaptiveRebufferMs = 6000;
+                    AppLog.i(
+                            "PlaybackMetrics",
+                            "AdaptiveRebuffer bumped cushion to 6000ms after 3 stalls");
+                }
                 if (rebufferCount <= 12) {
                     AppLog.w(
                             "PlaybackMetrics",
@@ -784,6 +811,7 @@ public class MoviePlayer {
                     if (!this.ijkMode && sp.getBoolean(Prefs.TUNNELED_PLAYBACK, false))
                         trackParams.setTunnelingEnabled(true);
                     exo.setTrackSelectionParameters(trackParams.build());
+                    exo.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC);
                     exo.addAnalyticsListener(
                             new androidx.media3.exoplayer.analytics.AnalyticsListener() {
                                 @Override
@@ -1098,11 +1126,18 @@ public class MoviePlayer {
                                                     null);
                                         } else {
                                             isoStuckRecoveryCount++;
+                                            boolean switchToMultiPmt = !readySent && !isoSafeTsFallbackAttempted;
+                                            if (switchToMultiPmt) {
+                                                isoSafeTsFallbackAttempted = true;
+                                            }
                                             AppLog.w(
                                                     "MoviePlayer",
                                                     "ISO StuckPlayer #"
                                                             + isoStuckRecoveryCount
-                                                            + " detected; resuming Blu-ray TS extractor at "
+                                                            + " detected; "
+                                                            + (switchToMultiPmt
+                                                                    ? "switching to standard Media3 MULTI_PMT TS extractor at "
+                                                                    : "resuming Blu-ray TS extractor at ")
                                                             + targetResumeMs
                                                             + "ms",
                                                     null);
@@ -1894,6 +1929,12 @@ public class MoviePlayer {
                     options.optBoolean("live", false) ? Cms.USER_AGENT : defaultUserAgent(context);
             for (Map.Entry<String, String> header : requestHeaders.entrySet())
                 if (header.getKey().equalsIgnoreCase("User-Agent")) userAgent = header.getValue();
+            String addrHost = address.getHost();
+            boolean isLoopbackAddr =
+                    "127.0.0.1".equals(addrHost) || "localhost".equalsIgnoreCase(addrHost);
+            if (loadControl != null && !readySent) {
+                loadControl.adaptiveRebufferMs = 0;
+            }
             OkHttpClient client =
                     ijkMode
                             ? mediaHttpClient()
@@ -1901,7 +1942,7 @@ public class MoviePlayer {
                                     .connectTimeout(20, TimeUnit.SECONDS)
                                     .readTimeout(45, TimeUnit.SECONDS)
                                     .build()
-                            : mediaHttpClient();
+                            : (isLoopbackAddr ? loopbackMediaHttpClient() : mediaHttpClient());
             if (options.has("embySession") && requestHeaders.containsKey("X-Emby-Token")) {
                 okhttp3.HttpUrl server = okhttp3.HttpUrl.get(address.toString());
                 client = client.newBuilder().addNetworkInterceptor(chain -> {

@@ -38,25 +38,35 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
 
     private final DefaultTsPayloadReaderFactory delegate;
     private final boolean bluRayIsoMode;
-    private final boolean safeAudioMode;
+    /** 0 = full HDMV audio, 1 = skip 0x83 TrueHD, 2 = skip all HDMV ext audio (0x83/0x84/0x85/0x86). */
+    private final int audioFallbackLevel;
     private boolean primaryHevcCreated;
+    private final StringBuilder pmtTypesLog = new StringBuilder();
+    private boolean pmtLogged;
 
     BluRayTsPayloadReaderFactory(@DefaultTsPayloadReaderFactory.Flags int flags) {
-        this(flags, false, false);
+        this(flags, false, 0);
     }
 
     BluRayTsPayloadReaderFactory(
             @DefaultTsPayloadReaderFactory.Flags int flags, boolean bluRayIsoMode) {
-        this(flags, bluRayIsoMode, false);
+        this(flags, bluRayIsoMode, 0);
     }
 
     BluRayTsPayloadReaderFactory(
             @DefaultTsPayloadReaderFactory.Flags int flags,
             boolean bluRayIsoMode,
             boolean safeAudioMode) {
+        this(flags, bluRayIsoMode, safeAudioMode ? 1 : 0);
+    }
+
+    BluRayTsPayloadReaderFactory(
+            @DefaultTsPayloadReaderFactory.Flags int flags,
+            boolean bluRayIsoMode,
+            int audioFallbackLevel) {
         this.delegate = new DefaultTsPayloadReaderFactory(flags);
         this.bluRayIsoMode = bluRayIsoMode;
-        this.safeAudioMode = safeAudioMode;
+        this.audioFallbackLevel = Math.max(0, audioFallbackLevel);
     }
 
     @Override
@@ -67,6 +77,14 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
     @Override
     @Nullable
     public TsPayloadReader createPayloadReader(int streamType, TsPayloadReader.EsInfo esInfo) {
+        if (bluRayIsoMode && pmtTypesLog.length() < 96) {
+            if (pmtTypesLog.length() > 0) pmtTypesLog.append(',');
+            pmtTypesLog.append("0x").append(Integer.toHexString(streamType).toUpperCase(java.util.Locale.US));
+            if (!pmtLogged && (streamType == STREAM_TYPE_HDMV_PGS || pmtTypesLog.length() >= 36)) {
+                pmtLogged = true;
+                AppLog.i("IsoPmt", "types=[" + pmtTypesLog + "] lvl=" + audioFallbackLevel);
+            }
+        }
         // UHD Blu-ray dual-layer Dolby Vision discs advertise a second HEVC stream (PID 0x1015)
         // in the PMT for the 1080p Enhancement Layer. Ignore secondary HEVC tracks in Blu-ray ISO
         // mode so ExoPlayer always binds the primary 4K Base Layer (PID 0x1011) instead of
@@ -84,28 +102,33 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
         switch (streamType) {
             case STREAM_TYPE_HDMV_TRUEHD:
                 // Blu-ray TrueHD/Atmos (0x83) interleaves TrueHD (PES sub-stream 0x72) and
-                // AC-3 5.1 core (PES sub-stream 0x71) on the same PID. Filter strictly to 0x71
-                // so Ac3Reader never ingests TrueHD MLP bytes (preventing FfmpegAudioDecoder NPE
-                // and preserving the primary English 5.1 track).
-                if (safeAudioMode) {
+                // AC-3 5.1 core (PES sub-stream 0x76 per FFmpeg mpegts.c) on the same PID.
+                // Filter strictly to 0x76 so Ac3Reader never ingests TrueHD MLP bytes.
+                if (audioFallbackLevel >= 1) {
                     return null;
                 }
                 return wrapTrueHdAc3Core(
                         delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_AC3, esInfo));
             case STREAM_TYPE_HDMV_EAC3:
+                if (audioFallbackLevel >= 2) {
+                    return null;
+                }
                 return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
             case STREAM_TYPE_HDMV_SECONDARY_EAC3:
                 // BonusView PiP secondary audio (0xA1) is often silent at movie start; registering
                 // a SampleQueue for it in Blu-ray ISO mode can stall maybeFinishPrepare() at 144MiB.
-                if (bluRayIsoMode) {
+                if (bluRayIsoMode || audioFallbackLevel >= 2) {
                     return null;
                 }
                 return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
             case STREAM_TYPE_HDMV_DTS_HD_HR:
             case STREAM_TYPE_HDMV_DTS_HD_MA:
+                if (audioFallbackLevel >= 2) {
+                    return null;
+                }
                 return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
             case STREAM_TYPE_HDMV_SECONDARY_DTS:
-                if (bluRayIsoMode) {
+                if (bluRayIsoMode || audioFallbackLevel >= 2) {
                     return null;
                 }
                 return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
@@ -143,7 +166,7 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
             public void consume(ParsableByteArray data, @Flags int flags)
                     throws androidx.media3.common.ParserException {
                 if ((flags & FLAG_PAYLOAD_UNIT_START_INDICATOR) != 0) {
-                    passCurrentPes = (parseHdmvSubStreamId(data) == 0x71);
+                    passCurrentPes = (parseHdmvSubStreamId(data) == 0x76);
                 }
                 if (!passCurrentPes) {
                     data.setPosition(data.limit());
@@ -160,7 +183,7 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
 
     /**
      * Extracts the Blu-ray HDMV PES extension sub-stream ID without advancing {@code data}.
-     * Returns {@code 0x71} for AC-3 5.1 core (or standard {@code 0xBD} AC-3), {@code 0x72} for
+     * Returns {@code 0x76} for AC-3 5.1 core (or standard {@code 0xBD} AC-3), {@code 0x72} for
      * TrueHD MLP, or {@code -1} if unrecognized.
      */
     private static int parseHdmvSubStreamId(ParsableByteArray data) {
@@ -175,7 +198,7 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
         }
         int streamId = b[start + 3] & 0xFF;
         if (streamId == 0xBD) {
-            return 0x71;
+            return 0x76;
         }
         if (streamId != 0xFD) {
             return -1;

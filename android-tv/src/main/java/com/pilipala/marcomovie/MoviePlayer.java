@@ -2291,11 +2291,18 @@ public class MoviePlayer {
                 loadControl.isoSource = isIsoMounted;
             }
             boolean preferBluRayTs = isIsoMounted && !addrStr.contains(".vob");
-            boolean safeBluRayAudio = isIsoMounted && isoSafeTsFallbackAttempted && isoStuckRecoveryCount == 0;
+            int bluRayAudioFallbackLevel = 0;
+            if (isIsoMounted && isoSafeTsFallbackAttempted) {
+                bluRayAudioFallbackLevel = isoStuckRecoveryCount >= 2 ? 2 : 1;
+            }
             boolean multiPmtBluRay = isIsoMounted && isoSafeTsFallbackAttempted && isoStuckRecoveryCount > 0;
             androidx.media3.extractor.ExtractorsFactory containers =
                     wrapDisguisedMp3Extractors(
-                            extractors, tsFlags, preferBluRayTs, safeBluRayAudio, multiPmtBluRay);
+                            extractors,
+                            tsFlags,
+                            preferBluRayTs,
+                            bluRayAudioFallbackLevel,
+                            multiPmtBluRay);
             ResilientLoadErrorPolicy loadErrors =
                     new ResilientLoadErrorPolicy(options.optBoolean("live", false), startupState);
             mediaSourceFactory =
@@ -2418,7 +2425,7 @@ public class MoviePlayer {
             final androidx.media3.extractor.DefaultExtractorsFactory base,
             final int tsFlags,
             final boolean preferBluRayTs) {
-        return wrapDisguisedMp3Extractors(base, tsFlags, preferBluRayTs, false, false);
+        return wrapDisguisedMp3Extractors(base, tsFlags, preferBluRayTs, 0, false);
     }
 
     static androidx.media3.extractor.ExtractorsFactory wrapDisguisedMp3Extractors(
@@ -2426,6 +2433,16 @@ public class MoviePlayer {
             final int tsFlags,
             final boolean preferBluRayTs,
             final boolean safeBluRayAudio,
+            final boolean multiPmtBluRay) {
+        return wrapDisguisedMp3Extractors(
+                base, tsFlags, preferBluRayTs, safeBluRayAudio ? 1 : 0, multiPmtBluRay);
+    }
+
+    static androidx.media3.extractor.ExtractorsFactory wrapDisguisedMp3Extractors(
+            final androidx.media3.extractor.DefaultExtractorsFactory base,
+            final int tsFlags,
+            final boolean preferBluRayTs,
+            final int bluRayAudioFallbackLevel,
             final boolean multiPmtBluRay) {
         return new androidx.media3.extractor.ExtractorsFactory() {
             private boolean textTrackTranscodingEnabled = true;
@@ -2456,7 +2473,7 @@ public class MoviePlayer {
                         reorderDisguisedMp3Extractors(base.createExtractors()),
                         tsFlags,
                         preferBluRayTs,
-                        safeBluRayAudio,
+                        bluRayAudioFallbackLevel,
                         multiPmtBluRay,
                         textTrackTranscodingEnabled,
                         subtitleParserFactory);
@@ -2469,7 +2486,7 @@ public class MoviePlayer {
                         reorderDisguisedMp3Extractors(base.createExtractors(uri, responseHeaders)),
                         tsFlags,
                         preferBluRayTs,
-                        safeBluRayAudio,
+                        bluRayAudioFallbackLevel,
                         multiPmtBluRay,
                         textTrackTranscodingEnabled,
                         subtitleParserFactory);
@@ -2481,7 +2498,7 @@ public class MoviePlayer {
             androidx.media3.extractor.Extractor[] list,
             int tsFlags,
             boolean preferBluRayTs,
-            boolean safeBluRayAudio,
+            int bluRayAudioFallbackLevel,
             boolean multiPmtBluRay,
             boolean textTrackTranscodingEnabled,
             androidx.media3.extractor.text.SubtitleParser.Factory subtitleParserFactory) {
@@ -2497,7 +2514,8 @@ public class MoviePlayer {
                                         .FLAG_EMIT_RAW_SUBTITLE_DATA,
                         subtitleParserFactory,
                         new androidx.media3.common.util.TimestampAdjuster(0),
-                        new BluRayTsPayloadReaderFactory(tsFlags, preferBluRayTs, safeBluRayAudio),
+                        new BluRayTsPayloadReaderFactory(
+                                tsFlags, preferBluRayTs, bluRayAudioFallbackLevel),
                         preferBluRayTs ? 2 * 1024 * 1024 : 1024 * 1024);
         java.util.List<androidx.media3.extractor.Extractor> out =
                 new java.util.ArrayList<androidx.media3.extractor.Extractor>(list.length + 1);

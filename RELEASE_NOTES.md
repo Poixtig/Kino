@@ -1,7 +1,6 @@
-# Kino v0.1.32
+## v0.1.33
 
-## 更新内容
-
-- **蓝光 TrueHD/Atmos（`0x83`）纯净子流分离**：在 `BluRayTsPayloadReaderFactory` 中新增 PES 扩展子流过滤器，精准提取 `0x71`（AC-3 5.1 核心）并跳过交错的 `0x72`（TrueHD MLP）包，修复《冰雪奇缘》等蓝光原盘切换英文主音轨触发 FFmpeg 解码器崩溃并丢失主音轨（只剩英文解说轨）的问题。
-- **修复蓝光原盘 `alloc=144 MiB / bufMs=0` 起播假死**：在蓝光 ISO 模式下跳过无起播音频数据的 BonusView 画中画副音轨（`0xA1` / `0xA2`），避免 `ProgressiveMediaPeriod` 在准备阶段无限等待副轨格式而塞满 144 MiB 内存卡死。
-- **`/kaiser` 本地多线程代理直通大流模式（`PROXY_DIRECT`）**：检测到 `/kaiser` 等自带 `thread=16` 的本地多线程代理时，不再切分 `1 MiB` 碎分片，改用与 MKV 相同的开放式单条连续大流（`Range: bytes=start-` + `8 MiB` 环形预读，保留完整 `thread=16`，元数据块仍保持 `thread=1`），消除每秒重建分片任务的带宽损耗，把 ISO 吞吐拉齐至 MKV 水平。
+- 修复蓝光 ISO 原盘 `0x83`（TrueHD + AC-3）音轨的 PES 子流扩展 ID 过滤错误（修正为标准 AC-3 核心 `0x76`），彻底解决《冰雪奇缘》《九品芝麻官》等含 TrueHD 原盘起播黑屏、有网速无画面的问题。
+- 为蓝光 ISO 卡死重试新增三级音轨渐进降级策略（全音轨 → 跳过 `0x83` → 跳过 `0x83/0x84/0x85/0x86` 仅保留视频与标准 AC-3/DTS/PGS）并输出 `IsoPmt` 诊断日志，解决部分复杂蓝光原盘 `ready=false` 准备卡死问题。
+- 将蓝光 ISO 本地代理直连通道（`PROXY_DIRECT`）环形预读缓冲由 8 MiB 扩容至 16 MiB（256 KiB × 64），并在流正常关闭或取消时静默无关断流日志，进一步改善大体积高码率 ISO 波动抗抖能力。
+- 全面焕新应用图标与 Android TV 横幅，对齐 Melo、Onda、Trama 家族的极简浅珠白底 + 曜石黑几何视觉语言。

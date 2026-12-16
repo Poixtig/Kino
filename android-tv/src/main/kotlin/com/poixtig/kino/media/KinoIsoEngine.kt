@@ -1843,13 +1843,26 @@ object KinoIsoEngine {
         }
 
         override fun openStream(offset: Long, length: Long, tierSizeHint: Long): InputStream {
+            if (isLocalMultiThreadProxy && length >= 2L * 1024L * 1024L) {
+                if (length > 4L * 1024L * 1024L) {
+                    val effectiveTierBytes = max(length, tierSizeHint)
+                    val totalSuffix =
+                        if (effectiveTierBytes > length) {
+                            " total=${NetdiskRangeReadAhead.formatBytesGiB(effectiveTierBytes)}"
+                        } else {
+                            ""
+                        }
+                    val tInfo = if (proxyOriginalThreads > 0) " threads=$proxyOriginalThreads" else ""
+                    logWarn(
+                        "RateTier",
+                        "iso tier=PROXY_DIRECT size=${NetdiskRangeReadAhead.formatBytesGiB(length)}$totalSuffix window=8MiB$tInfo"
+                    )
+                }
+                val base = ResumableRangeInputStream(offset, length, openEndedRange = true)
+                return AsyncPrefetchInputStream(base, chunkSize = 256 * 1024, maxQueuedChunks = 32)
+            }
             if (length >= 2L * 1024L * 1024L) {
-                return ParallelIsoPrefetchInputStream(
-                    offset,
-                    length,
-                    tierSizeHint,
-                    maxLanesOverride = if (isLocalMultiThreadProxy) 4 else 0
-                )
+                return ParallelIsoPrefetchInputStream(offset, length, tierSizeHint)
             }
             val base = ResumableRangeInputStream(offset, length)
             return if (length >= 512L * 1024L) {
@@ -2341,7 +2354,8 @@ object KinoIsoEngine {
 
         private inner class ResumableRangeInputStream(
             startOffset: Long,
-            private val totalLength: Long
+            private val totalLength: Long,
+            private val openEndedRange: Boolean = false
         ) : InputStream() {
             private var curOffset = startOffset
             private var remaining = totalLength
@@ -2363,7 +2377,11 @@ object KinoIsoEngine {
                 if (!hasUa) {
                     rb.header("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
                 }
-                rb.header("Range", "bytes=$from-$toInclusive")
+                if (openEndedRange) {
+                    rb.header("Range", "bytes=$from-")
+                } else {
+                    rb.header("Range", "bytes=$from-$toInclusive")
+                }
                 return rb.build()
             }
 

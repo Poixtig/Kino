@@ -1855,11 +1855,11 @@ object KinoIsoEngine {
                     val tInfo = if (proxyOriginalThreads > 0) " threads=$proxyOriginalThreads" else ""
                     logWarn(
                         "RateTier",
-                        "iso tier=PROXY_DIRECT size=${NetdiskRangeReadAhead.formatBytesGiB(length)}$totalSuffix window=8MiB$tInfo"
+                        "iso tier=PROXY_DIRECT size=${NetdiskRangeReadAhead.formatBytesGiB(length)}$totalSuffix window=16MiB$tInfo"
                     )
                 }
                 val base = ResumableRangeInputStream(offset, length, openEndedRange = true)
-                return AsyncPrefetchInputStream(base, chunkSize = 256 * 1024, maxQueuedChunks = 32)
+                return AsyncPrefetchInputStream(base, chunkSize = 256 * 1024, maxQueuedChunks = 64)
             }
             if (length >= 2L * 1024L * 1024L) {
                 return ParallelIsoPrefetchInputStream(offset, length, tierSizeHint)
@@ -2459,10 +2459,10 @@ object KinoIsoEngine {
                         closeCurrent()
                         if (remaining <= 0L) return -1
                     } catch (e: IOException) {
-                        lastErr = e
-                        logSliceWarnThrottled("iso single-stream err=${e.javaClass.simpleName}: ${e.message} at offset $curOffset")
                         closeCurrent()
                         if (closed || aborted) return -1
+                        lastErr = e
+                        logSliceWarnThrottled("iso single-stream err=${e.javaClass.simpleName}: ${e.message} at offset $curOffset")
                     }
                     if (attempt < 5) {
                         val backoffMs = min(1500L, 150L * (attempt + 1))

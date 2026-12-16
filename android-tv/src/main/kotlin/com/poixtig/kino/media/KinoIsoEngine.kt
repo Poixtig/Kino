@@ -1814,9 +1814,9 @@ object KinoIsoEngine {
         private fun rewriteProxyThreadParam(rawUrl: String, targetThreads: Int): String {
             if (!isLocalMultiThreadProxy || targetThreads <= 0) return rawUrl
             if (proxyOriginalThreads in 1..targetThreads) return rawUrl
-            val pattern = Regex("([?&]thread=)\d+")
+            val pattern = Regex("([?&]thread=)\\d+")
             return if (pattern.containsMatchIn(rawUrl)) {
-                pattern.replaceFirst(rawUrl, "$1$targetThreads")
+                pattern.replaceFirst(rawUrl) { m -> "${m.groupValues[1]}$targetThreads" }
             } else {
                 rawUrl
             }

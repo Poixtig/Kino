@@ -1,15 +1,10 @@
-## Kino v0.1.25 (Build 134)
+## Kino v0.1.26 (build 135)
 
-### 播放提速与 6 档按文件大小动态并发
-- **解除直连与 HLS 代理误拦截**：将 `ChunkedProxyDataSource` 严格限定为仅处理 `/proxy` 网盘分片路由，全面放行 `/hls`、`/seg` 与 `/kcache/`，恢复直连 HLS 切片预读、并发去重与伪装 TS 头剥离，彻底解决直连被强塞 `Range: bytes=0-` 引发的 30 秒超时与 `0 KB/s` 起播卡顿。
-- **底层网络并发扩容与超时优化**：将 `MoviePlayer` 与 `KinoIsoEngine` 的 OkHttp `Dispatcher` 统一扩容至 `maxRequests=80`、`maxRequestsPerHost=32`、连接池 `24`，本地代理调度器 `KinoProxyScheduler` 并发上限提升至 `40`；连接超时调优至 `8s`、读取超时 `15s`，彻底消除死节点 45 秒卡死。
-- **6 档按资源大小动态分配并发速率**：网盘代理、本地磁盘缓存与蓝光 ISO 引擎统一按文件大小自动分配并发路数与预读窗口（`<1GB` 4 路/8 MiB、`1–5GB` 6 路/12 MiB、`5–20GB` 8 路/20 MiB、`20–45GB` 10 路/28 MiB、`45–70GB` 12 路/36 MiB、`≥70GB` 14 路/44 MiB），低内存设备自动折半保护；遇到网盘 `429 / 503` 限流自动平滑降 2 路退让（保底 4 路）不中断播放。
+### 网络起播与片库封面修复
+- **全局 IPv4 优先 DNS（保留 IPv6 兜底）**：`KinoNetworkDns` 与爬虫 `Spider` DNS 解析对双栈域名优先返回 IPv4 地址、保留纯 IPv6 域名兜底，彻底消除因网络 IPv6 黑洞路由导致的 16–40 秒起播等待与 `ttfb` 超时。
+- **片库封面加载加速**：参考 MarcoMovie 快速失败策略将 `TvArtworkHttp` 与 `ImageLoader` 连接超时缩短至 `2.5s`，403 重试优先留在 IPv4 优先的连接池内完成，并新增按域名限频的 `ArtworkHttp` 失败诊断日志，解决双栈豆瓣/阿里图床封面大面积空白问题。
 
-### 512 MiB 大堆满血释放与切音轨修复
-- **释放 512 MiB 大堆内存上限**：在大内存电视上，普通片源缓冲目标由 `96 MiB` 提升至 `160 MiB`，4K UHD 与蓝光原盘缓冲目标由 `128 MiB` 提升至 `224 MiB`（严格受 `≤55%` 实时剩余堆安全阀保护），海报内存缓存上限由 `32 MiB` 提升至 `64 MiB`；大内存默认起播门限调优为 `1500ms`、重缓冲门限 `3000ms`，起播与恢复速度显著提升。
-- **根治蓝光原盘切音轨高频狂跳**：`TvExoLoadControl` 在 85% / 92% 高水位放行前增加 `bufferedDurationUs >= 250ms` 保护，避免 `bufMs=0` 强行起播导致 160ms 高频跳帧循环；蓝光 ISO 切换音轨时自动执行原位微刷新，立即清理旧轨道积压缓冲。
-- **修准直连与 HLS 实时网速统计**：改为统计真实上游网络字节数，不再因走本地 `/hls` 或 `/kcache/` 代理而恒显 `0 KB/s`。
-
-### 超详细运行与崩溃诊断日志
-- **日志容量与环境快照扩容**：`AppLog` 运行日志环形缓冲区扩容至 `2000` 条并附带设备型号、ABI 与实时堆内存快照；`CrashReportStore` 崩溃报告上下文扩容至 `300` 条、单份上限 `180 KB`、堆栈上限 `24 KB`。
-- **全链路精细打点**：新增起播路由与脱敏域名（`PlaybackRoute`）、6 档并发分配与限流退让（`RateTier`）、DNS 解析耗时与 IPv4/IPv6 数量（`NetDns`）、上游 HTTP 状态码与首字节耗时（`UpstreamHttp`）、首帧渲染耗时与解码器名称（`FirstFrame`），以及音轨/字幕切换瞬间缓冲水位（`TrackSwitch`）。
+### 蓝光原盘稳定性与并发修复
+- **修复 `TvExoLoadControl` 12.5 MiB 选轨前锁死**：覆写 `shouldContinueLoading` 解除 Media3 在选轨完成前的默认 12.5 MiB 缓冲封顶，消除大体积 4K 蓝光原盘反复触发 `code=1004 (StuckPlayerException: buffering and not loading for 4000 ms)` 的假死循环。
+- **修复多段蓝光 ISO 并发档位误判**：`KinoIsoEngine` 分段读取时传入整部 MPLS 影片总大小，不再把 50GB+ 多分段原盘按单个 M2TS 分段降级为 `LITE`（4 路并发）。
+- **加固原盘 `FfmpegAudioDecoder` 空指针恢复**：异常回退时重置播放器队列与缓冲池并清除异常音轨覆盖，避免残留缓冲累加与连续崩溃。

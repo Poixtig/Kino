@@ -37,8 +37,8 @@ final class TvArtworkHttp {
                             .dns(com.poixtig.kino.core.KinoNetworkDns.INSTANCE)
                             .connectionPool(new ConnectionPool(16, 5, TimeUnit.MINUTES))
                             .dispatcher(dispatcher)
-                            .connectTimeout(4500, TimeUnit.MILLISECONDS)
-                            .readTimeout(6500, TimeUnit.MILLISECONDS)
+                            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                            .readTimeout(6000, TimeUnit.MILLISECONDS)
                             .callTimeout(10000, TimeUnit.MILLISECONDS)
                             .followRedirects(true)
                             .followSslRedirects(true)
@@ -135,13 +135,14 @@ final class TvArtworkHttp {
                     return new HttpResult(code, out.toByteArray());
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable err) {
             if (call != null) {
                 try {
                     call.cancel();
                 } catch (Throwable ignored2) {
                 }
             }
+            logArtworkFailure(url, err);
             return new HttpResult(-1, null);
         }
     }
@@ -150,6 +151,32 @@ final class TvArtworkHttp {
             String url, Map<String, String> headers, int connectMs, int readMs, int maxBytes) {
         HttpResult res = getBytesWithStatus(url, headers, connectMs, readMs, maxBytes);
         return res != null && res.code >= 200 && res.code < 300 ? res.bytes : null;
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> LAST_FAIL_LOG_MS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static void logArtworkFailure(String url, Throwable err) {
+        if (url == null || err == null) return;
+        try {
+            String host = new java.net.URL(url.trim()).getHost();
+            if (host == null || host.isEmpty()) host = "unknown";
+            long now = System.currentTimeMillis();
+            Long prev = LAST_FAIL_LOG_MS.get(host);
+            if (prev != null && now - prev < 30_000L) return;
+            if (LAST_FAIL_LOG_MS.size() > 64) LAST_FAIL_LOG_MS.clear();
+            LAST_FAIL_LOG_MS.put(host, now);
+            String msg = err.getMessage();
+            AppLog.w(
+                    "ArtworkHttp",
+                    "fetch failed host="
+                            + host
+                            + " err="
+                            + err.getClass().getSimpleName()
+                            + (msg != null && !msg.isEmpty() ? (": " + msg) : ""),
+                    null);
+        } catch (Throwable ignored) {
+        }
     }
 
     static String getText(

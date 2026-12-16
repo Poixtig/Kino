@@ -104,7 +104,7 @@ public class Spider {
             dispatcher.setMaxRequestsPerHost(8);
             return new OkHttpClient.Builder()
                     .dispatcher(dispatcher)
-                    .dns(Dns.SYSTEM)
+                    .dns(com.poixtig.kino.core.KinoNetworkDns.INSTANCE)
                     .connectionPool(new ConnectionPool(4, 2, TimeUnit.MINUTES))
                     .connectTimeout(3, TimeUnit.SECONDS)
                     .readTimeout(3, TimeUnit.SECONDS)
@@ -273,7 +273,7 @@ public class Spider {
         }
         String trimmed = hostname.trim();
         if (shouldBypassDoh(trimmed)) {
-            return Dns.SYSTEM.lookup(trimmed);
+            return com.poixtig.kino.core.KinoNetworkDns.orderIpv4First(Dns.SYSTEM.lookup(trimmed));
         }
         String asciiHost;
         try {
@@ -281,10 +281,10 @@ public class Spider {
                     trimmed.endsWith(".") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
             asciiHost = IDN.toASCII(clean).toLowerCase(Locale.ROOT);
         } catch (Exception e) {
-            return Dns.SYSTEM.lookup(trimmed);
+            return com.poixtig.kino.core.KinoNetworkDns.orderIpv4First(Dns.SYSTEM.lookup(trimmed));
         }
         if (asciiHost.isEmpty() || shouldBypassDoh(asciiHost)) {
-            return Dns.SYSTEM.lookup(trimmed);
+            return com.poixtig.kino.core.KinoNetworkDns.orderIpv4First(Dns.SYSTEM.lookup(trimmed));
         }
 
         DnsCacheEntry cached = DNS_CACHE.get(asciiHost);
@@ -303,7 +303,7 @@ public class Spider {
                 return new ArrayList<>(won.addresses);
             }
         }
-        return Dns.SYSTEM.lookup(trimmed);
+        return com.poixtig.kino.core.KinoNetworkDns.orderIpv4First(Dns.SYSTEM.lookup(trimmed));
     }
 
     private static void cacheDnsAnswer(String key, DohAnswer answer) {

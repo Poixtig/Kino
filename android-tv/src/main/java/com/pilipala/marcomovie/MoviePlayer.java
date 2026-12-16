@@ -1115,9 +1115,28 @@ public class MoviePlayer {
                                         final int retryTicket = preparation;
                                         final RequestScope retryScope =
                                                 probeScope != null ? probeScope : new RequestScope();
+                                        final boolean clearAudioOverride = isIsoNpe;
                                         onMain(
                                                 () -> {
                                                     if (!released && preparation == retryTicket) {
+                                                        if (exo != null) {
+                                                            try {
+                                                                exo.stop();
+                                                                exo.clearMediaItems();
+                                                                if (clearAudioOverride) {
+                                                                    exo.setTrackSelectionParameters(
+                                                                            exo.getTrackSelectionParameters()
+                                                                                    .buildUpon()
+                                                                                    .clearOverridesOfType(
+                                                                                            C.TRACK_TYPE_AUDIO)
+                                                                                    .build());
+                                                                }
+                                                            } catch (Throwable ignored) {
+                                                            }
+                                                        }
+                                                        if (loadControl != null) {
+                                                            loadControl.trimAllocator();
+                                                        }
                                                         startExoPrepare(
                                                                 retryUri,
                                                                 Collections.emptyMap(),

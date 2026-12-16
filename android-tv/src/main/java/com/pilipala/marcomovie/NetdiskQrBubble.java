@@ -593,6 +593,117 @@ final class NetdiskQrBubble {
         return true;
     }
 
+
+    static boolean showNativeUcTvQrBubble(
+            final MainActivity a,
+            final View anchor,
+            final Runnable onLoginSuccess) {
+        if (a == null || a.isFinishing() || anchor == null || !anchor.isAttachedToWindow()) {
+            return false;
+        }
+        dismissActive(false);
+        final ActiveSession session =
+                new ActiveSession(
+                        a,
+                        anchor,
+                        "uc_tv",
+                        "UC TV 双端加速",
+                        new java.util.HashSet<String>(),
+                        onLoginSuccess);
+        active = session;
+        final String hint = "请使用手机 UC 浏览器扫码②授权 TV 原画加速";
+        showBubbleWindow(a, anchor, session, "正在向 UC 电视端申请二维码…");
+        com.poixtig.kino.core.KinoExecutors.executeNetdisk(
+                () -> {
+                    TvUcTvOpenApi.QrSession qrSession = null;
+                    try {
+                        String existing = NetdiskCookieSync.readVaultMap(a).get("uc_tv");
+                        TvUcTvOpenApi.TokenBundle parsed = TvUcTvOpenApi.parseTokenBundle(existing);
+                        String existingDeviceId =
+                                parsed != null && parsed.deviceId != null ? parsed.deviceId : "";
+                        qrSession = TvUcTvOpenApi.startQrSession(existingDeviceId);
+                        final String b64 = qrSession != null ? qrSession.qrPngBase64 : "";
+                        if (b64 == null || b64.isEmpty()) {
+                            throw new java.io.IOException("未获取到 UC TV 二维码图像");
+                        }
+                        byte[] pngBytes =
+                                android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                        final Bitmap bmp =
+                                android.graphics.BitmapFactory.decodeByteArray(
+                                        pngBytes, 0, pngBytes.length);
+                        a.ui.post(
+                                () -> {
+                                    if (active != session) return;
+                                    if (session.qrView != null && bmp != null) {
+                                        session.qrView.setImageBitmap(bmp);
+                                    }
+                                    if (session.statusView != null) {
+                                        session.statusView.setText(hint);
+                                    }
+                                });
+                        long deadline = System.currentTimeMillis() + 180_000L;
+                        while (active == session && System.currentTimeMillis() < deadline) {
+                            try {
+                                Thread.sleep(2_000L);
+                            } catch (InterruptedException ie) {
+                                break;
+                            }
+                            if (active != session) break;
+                            TvUcTvOpenApi.PollResult res = TvUcTvOpenApi.pollQrSession(qrSession);
+                            if (res.state == TvUcTvOpenApi.PollState.CONFIRMED) {
+                                String payload =
+                                        res.credentialJson != null ? res.credentialJson : "";
+                                boolean saved =
+                                        !payload.isEmpty()
+                                                && NetdiskCookieSync.writeVaultCredential(
+                                                        a, "uc_tv", payload);
+                                final boolean ok = saved;
+                                a.ui.post(
+                                        () -> {
+                                            if (active != session) return;
+                                            dismissActive(true);
+                                            a.toast(
+                                                    ok
+                                                            ? "UC TV 双端加速已入库 · 可点击「同步到全部源」"
+                                                            : "UC TV 凭据保存失败，请重试");
+                                            if (ok && onLoginSuccess != null) {
+                                                onLoginSuccess.run();
+                                            }
+                                        });
+                                return;
+                            } else if (res.state == TvUcTvOpenApi.PollState.EXPIRED
+                                    || res.state == TvUcTvOpenApi.PollState.ERROR) {
+                                final String msg =
+                                        (res.message != null && !res.message.isEmpty())
+                                                ? res.message
+                                                : "UC TV 二维码已过期，请重新打开";
+                                a.ui.post(
+                                        () -> {
+                                            if (active != session) return;
+                                            if (session.statusView != null) {
+                                                session.statusView.setText(msg);
+                                            }
+                                        });
+                                return;
+                            }
+                        }
+                    } catch (Throwable err) {
+                        final String msg =
+                                err.getMessage() != null && !err.getMessage().isEmpty()
+                                        ? err.getMessage()
+                                        : "获取 UC TV 二维码失败";
+                        a.ui.post(
+                                () -> {
+                                    if (active != session) return;
+                                    if (session.statusView != null) {
+                                        session.statusView.setText(msg);
+                                    }
+                                });
+                    }
+                });
+        return true;
+    }
+
     static boolean showLanCookieBubble(
             final MainActivity a,
             final View anchor,

@@ -25,6 +25,7 @@ from android_package_names import compatibility_alias, package_name
 from android_build_common import toolchain
 from build_python_android import TARGETS as PYTHON_TARGETS, build_for_module as build_python_module
 from build_quickjs_deadline import build as build_quickjs_deadline
+from build_catpaw_android import assets_for_package, build as build_catpaw
 
 MODULE = ROOT / 'android-tv'
 SRC = MODULE / 'src/main'
@@ -153,6 +154,9 @@ def main():
                         if any(name.startswith(f'lib/{abi}/') for abi in ABIS):
                             native_files[name] = z.read(name)
 
+    catpaw_files, catpaw_assets = build_catpaw(module_dir=MODULE, abis=ABIS)
+    native_files.update(catpaw_files)
+
     deadline_files = build_quickjs_deadline(module_dir=MODULE, abis=ABIS)
     native_files.update(deadline_files)
 
@@ -179,8 +183,11 @@ def main():
         strip_dir.mkdir(parents=True, exist_ok=True)
         before_bytes = 0
         after_bytes = 0
+        catpaw_protected_so = ('libnode.so', 'libmarco_node.so', 'libc++_shared.so')
         for rel_name in list(native_files.keys()):
             if not rel_name.endswith('.so'):
+                continue
+            if rel_name.rsplit('/', 1)[-1] in catpaw_protected_so:
                 continue
             raw_bytes = native_files[rel_name]
             before_bytes += len(raw_bytes)
@@ -194,6 +201,8 @@ def main():
             else:
                 after_bytes += len(raw_bytes)
         print(f'Stripped native .so: {before_bytes // 1024} KB -> {after_bytes // 1024} KB (saved {(before_bytes - after_bytes) // 1024} KB)')
+
+    catpaw_tv_assets = assets_for_package(catpaw_assets, native_files, BUILD / 'catpaw/assets-tv')
 
     ui_spec_assets = BUILD / 'ui-spec-assets'
     badge_rules_src = ROOT / 'shared/ui-spec/badge-rules.json'
@@ -251,6 +260,7 @@ def main():
         '--custom-package', 'com.pilipala.marcomovie',
         '-I', android_jar,
         '-A', SRC / 'assets',
+        '-A', catpaw_tv_assets,
         '-A', python_tv_assets,
         *ui_spec_asset_args,
         '--java', generated,

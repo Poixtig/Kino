@@ -103,14 +103,6 @@ final class SourceController {
      * so search can skip them immediately and manual selection shows a clear Chinese notice.
      */
     static String unsupportedRuntimeReason(Cms.Site s) {
-        if (s == null) return "";
-        String api = s.api == null ? "" : s.api.trim();
-        String lowerApi = api.toLowerCase(java.util.Locale.ROOT);
-        String ext = s.ext == null ? "" : String.valueOf(s.ext).trim().toLowerCase(java.util.Locale.ROOT);
-        if (lowerApi.startsWith("catpaw://") || ext.startsWith("catpaw://")) {
-            return "当前轻量 TV 版未内置 CatPaw/Node 引擎，请切换标准源";
-        }
-
         return "";
     }
 
@@ -220,9 +212,25 @@ final class SourceController {
                     if (api.startsWith(com.pilipala.emby.EmbyLibrary.PREFIX))
                         raw = new EmbyEngine(a, s);
                     else if (api.startsWith(AlistEngine.PREFIX)) raw = new AlistEngine(a, s);
+                    else if (api.startsWith("catpaw://")) raw = new CatPawEngine(a, snapshot, s);
                     else if (HttpT4Engine.eligible(s)) raw = new HttpT4Engine(s);
                     else if (s.supported()) raw = new JsonCmsEngine(s);
                     else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
+                            && DrpyEngine.eligible(s)
+                            && snapshot != null) raw = new DrpyEngine(a, snapshot, s);
+                    else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
+                            && GuardEngine.eligible(s)
+                            && snapshot != null) {
+                        raw =
+                                GuardEngine.open(
+                                        a,
+                                        snapshot,
+                                        s,
+                                        () -> {
+                                            ensureProxy(a, snapshot);
+                                            return new CspEngine(a.getApplication(), snapshot, s);
+                                        });
+                    } else if (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
                             && NativePythonEngine.eligible(s)
                             && snapshot != null) {
                         ensureProxy(a, snapshot);
@@ -239,6 +247,8 @@ final class SourceController {
                         ensureProxy(a, snapshot);
                         try {
                             raw = new JsEngine(a.getApplication(), snapshot, s);
+                        } catch (JsEngine.DrpyRuleDetected rule) {
+                            raw = new DrpyEngine(a, snapshot, s, rule.source);
                         } catch (Throwable jsError) {
                             if (a.prefs.getBoolean(Prefs.WEBVIEW_JS_FALLBACK, true)
                                     && WebViewJsEngine.shouldFallbackFromJsError(jsError)) {

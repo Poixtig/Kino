@@ -1,17 +1,16 @@
-## Kino TV v0.1.22 (`versionCode: 131`)
+## Kino TV v0.1.23 (`versionCode: 132`)
 
-精选同步上游 MarcoMovie `0.7.21`–`0.7.23` 核心增量，全面恢复 DRPY / FTY Guard 站源支持并升级官方直连网盘扫码、智能选线与直播体验。
+全量恢复 CatPaw / DRPY / Guard 嵌入式 Node.js 运行时，并接入 UC TV 双端加速（扫码②）与云盘分享直连解析。
 
-### DRPY / FTY Guard 恢复与全源网盘同步
-- **恢复 DRPY 与 FTY `*Guard` 站源**：解除 `SourceController` 对 DRPY 与 Guard 源的拦截，合入 `TvFtyCredentialHarvester` 与 `TvFtyQuarkSession` 凭据收割与会话恢复能力（`catpaw://` 嵌入式 Node 运行时将在下一版本补齐）。
-- **官方直连网盘扫码登录（`TvNetdiskDirectQr`）**：在「网盘与配置中心」新增夸克、UC（扫码①）、百度、阿里云盘官方直连扫码入口，无需依赖特定站源弹窗；升级网盘状态标签，清晰区分「已入库 · 双端加速已就绪 / 可同步全源」与「站源已登录 · 待同步全源」。
-- **UC 双端加速防降级与 Wex 同步扩展（`NetdiskCookieSync`）**：新增 `isRedundantUcTvDowngrade` 保护，防止重复同步时裸 `refresh_token` 覆盖包含 `device_id` 的完整 UC TV 双端 JSON；支持从统一 JSON 自动重建完整双端凭证并扩展 `AiWex` / `WexFnw` 配置同步；内置 UC 半截 `__pus` Cookie 预热补齐 `__puus`。
+### CatPaw / DRPY / Guard 嵌入式 Node.js 运行时
+- **三大引擎全面恢复**：引入 `shared/catpaw` 运行时、`CatPawHost` / `NodeRuntime` 桥接层与 `CatPawEngine`、`CatPawSettings`、`DrpyEngine`、`GuardEngine`（含无 NEON 老旧 ARM32 盒子崩溃保护与 Guard → CSP 自动回退），解除 `SourceController` 对 `catpaw://` 的拦截并恢复全源搜索支持。
+- **CatPaw 凭据镜像同步与退出清理**：`NetdiskCookieSync` 新增 `mirrorToCatPawConfig` 与 `clearDriveFromCatPawConfig`，全源同步时自动镜像凭据至 `files/catpaw/wexfnwconfig.json`，退出登录时同步清理。
+- **分架构单 ABI 打包**：`build_android_tv.py` 集成 `build_catpaw_android.py`，`armeabi-v7a` 与 `arm64-v8a` 各自仅打包对应架构的 `libnode.so` 与 `libmarco_node.so`（保持 16KB 页对齐与 SHA-256 校验完整）。
 
-### 智能选线、直播常显时间与刮削优化
-- **智能默认选线与空目录回退**：`SourcePreferences` 扩展夸父 / 优汐 / 嘟嘟 / 阿狸等网盘别名识别，详情页默认优先选中直连或已登录网盘线路并自动跳过「待补链」占位；`CatalogScreen` 为 `folder` 空目录卡片补充详情回退探测。
-- **直播右上角常显时间与 EPG 匹配强化**：同步上游增强版 `LiveEpgService` 节目单匹配逻辑（保留 Kino 缓存清理联动），新增独立「直播右上角常显时间」开关（默认开启，直播菜单与设置页同步可控）。
-- **艺术字（ClearLogo）片名清洗与弹窗焦点**：新增 `TvTitleNormalizer`，自动剥离 `臻彩`、`杜比视界`、`高码`、`网盘线路` 等修饰词提升艺术字命中率；`AppDialog` 暴露当前活跃非安全弹窗状态便于遥控焦点控制。
+### UC TV 双端加速（扫码②）与云盘分享直连解析
+- **UC TV 扫码②入口**：合入 `TvUcTvOpenApi`，在「网盘与配置中心」新增「UC TV 原画（扫码② 双端加速）」卡片与扫码入口（`NetdiskQrBubble.showNativeUcTvQrBubble`），与 UC 网页 Cookie（扫码①）协同工作并受防降级保护。
+- **UC / 夸克分享直连与 4K 播放优化**：合入 `TvCloudShareResolver` 并接入 CatPaw 网盘解析链路，自动识别并跳过 UC 非会员 1 分钟宣传片（切换至 UC TV 完整原画流）、支持最多 16 层 BFS 子目录查找与 10 GB 免费空间自动裁剪，并保持 HLS `.m3u8` 直通 Media3 播放。
 
 ### 安装说明
-- **32 位设备（推荐Android TV 等 32 位系统电视）**：下载 `Kino-v0.1.22-armeabi-v7a-tv.apk`
-- **64 位设备（Android TV 64 位盒子/电视）**：下载 `Kino-v0.1.22-arm64-v8a-tv.apk`
+- **32 位设备（推荐Android TV 等 32 位系统电视）**：下载 `Kino-v0.1.23-armeabi-v7a-tv.apk`
+- **64 位设备（Android TV 64 位盒子/电视）**：下载 `Kino-v0.1.23-arm64-v8a-tv.apk`

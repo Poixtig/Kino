@@ -1601,6 +1601,7 @@ final class NetdiskCookieSync {
                     vault, buildPrimaryTvDirs(app), buildSecondaryWriteDirs(app), harvestDirs);
             mirrorToExistingSpiderSharedPrefs(app, spiderXmls, vault);
             mirrorToScriptSites(app, config, vault);
+            mirrorToCatPawConfig(app.getFilesDir(), vault);
 
             JSONObject fingerprints = new JSONObject();
             synchronized (VAULT_LOCK) {
@@ -1827,6 +1828,7 @@ final class NetdiskCookieSync {
                         synchronized (SYNC_LOCK) {
                             String outgoing = clearDriveFromVault(app, dk);
                             clearMatchingPanCache(dk, outgoing);
+                            clearDriveFromCatPawConfig(app.getFilesDir(), dk);
                             List<File> allDirs = new ArrayList<>();
                             for (File d : buildPrimaryTvDirs(app)) addUniqueDir(allDirs, d);
                             for (File d : buildSecondaryWriteDirs(app)) addUniqueDir(allDirs, d);
@@ -2005,6 +2007,102 @@ final class NetdiskCookieSync {
             return true;
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+
+    static boolean mirrorToCatPawConfig(File filesDir, Map<String, String> vault) {
+        if (filesDir == null || vault == null || vault.isEmpty()) return false;
+        try {
+            File catpawDir = new File(filesDir, "catpaw");
+            if (!catpawDir.isDirectory() && !catpawDir.mkdirs()) return false;
+            File cfgFile = new File(catpawDir, "wexfnwconfig.json");
+            JSONObject root = new JSONObject();
+            if (cfgFile.isFile()) {
+                try {
+                    String existing = readTextFile(cfgFile, 256 * 1024);
+                    if (existing != null && !existing.trim().isEmpty()) {
+                        root = new JSONObject(existing);
+                    }
+                } catch (Throwable ignored) {
+                    root = new JSONObject();
+                }
+            }
+            JSONObject pan = root.optJSONObject("pan");
+            if (pan == null) {
+                pan = new JSONObject();
+                root.put("pan", pan);
+            }
+            boolean changed = false;
+            for (Map.Entry<String, String> entry : vault.entrySet()) {
+                String dk = entry.getKey();
+                String val = entry.getValue();
+                if (dk == null || val == null || val.trim().isEmpty()) continue;
+                String clean = val.trim();
+                JSONObject driveObj = pan.optJSONObject(dk);
+                if (driveObj == null) {
+                    driveObj = new JSONObject();
+                    pan.put(dk, driveObj);
+                }
+                if (!clean.equals(driveObj.optString("cookie", ""))) {
+                    driveObj.put("cookie", clean);
+                    changed = true;
+                }
+                if ("quark".equals(dk)) {
+                    root.put("quarkCookie", clean);
+                    root.put("quark_cookie", clean);
+                } else if ("uc".equals(dk)) {
+                    root.put("ucCookie", clean);
+                    root.put("uc_cookie", clean);
+                } else if ("uc_tv".equals(dk)) {
+                    root.put("ucTvToken", clean);
+                    root.put("uc_tv_token", clean);
+                } else if ("baidu".equals(dk)) {
+                    root.put("baiduCookie", clean);
+                    root.put("baidu_cookie", clean);
+                } else if ("ali".equals(dk)) {
+                    root.put("aliToken", clean);
+                    root.put("ali_token", clean);
+                }
+            }
+            if (!changed && cfgFile.isFile()) return false;
+            return writeTextIfChanged(cfgFile, root.toString(2));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void clearDriveFromCatPawConfig(File filesDir, String driveKey) {
+        if (filesDir == null || driveKey == null || driveKey.trim().isEmpty()) return;
+        try {
+            File cfgFile = new File(new File(filesDir, "catpaw"), "wexfnwconfig.json");
+            if (!cfgFile.isFile()) return;
+            String existing = readTextFile(cfgFile, 256 * 1024);
+            if (existing == null || existing.trim().isEmpty()) return;
+            JSONObject root = new JSONObject(existing);
+            String dk = driveKey.trim().toLowerCase(Locale.ROOT);
+            JSONObject pan = root.optJSONObject("pan");
+            if (pan != null) {
+                pan.remove(dk);
+            }
+            if ("quark".equals(dk)) {
+                root.remove("quarkCookie");
+                root.remove("quark_cookie");
+            } else if ("uc".equals(dk)) {
+                root.remove("ucCookie");
+                root.remove("uc_cookie");
+            } else if ("uc_tv".equals(dk)) {
+                root.remove("ucTvToken");
+                root.remove("uc_tv_token");
+            } else if ("baidu".equals(dk)) {
+                root.remove("baiduCookie");
+                root.remove("baidu_cookie");
+            } else if ("ali".equals(dk)) {
+                root.remove("aliToken");
+                root.remove("ali_token");
+            }
+            writeTextIfChanged(cfgFile, root.toString(2));
+        } catch (Throwable ignored) {
         }
     }
 

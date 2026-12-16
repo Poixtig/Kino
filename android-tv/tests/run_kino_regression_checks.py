@@ -133,17 +133,16 @@ def check_removed_engine_interception() -> None:
     gs = read(JAVA_SRC / "GlobalSearchScreen.java")
 
     check(
-        "SourceController intercepts catpaw:// while allowing DRPY and Guard engines",
-        "static String unsupportedRuntimeReason(Cms.Site s)" in sc
-        and "catpaw://" in sc
-        and "csp_drpy" not in sc
-        and "Guard 扩展引擎" not in sc,
-        "SourceController.unsupportedRuntimeReason should only intercept catpaw:// while allowing DRPY/Guard",
+        "SourceController natively routes CatPawEngine, DrpyEngine, and GuardEngine",
+        "new CatPawEngine(" in sc
+        and "new DrpyEngine(" in sc
+        and "GuardEngine.open(" in sc,
+        "SourceController must route CatPawEngine, DrpyEngine, and GuardEngine",
     )
     check(
-        "GlobalSearchScreen fast-skips unsupported CatPaw/Drpy/Guard sites",
+        "GlobalSearchScreen retains unsupportedRuntimeReason guard hook",
         "!SourceController.unsupportedRuntimeReason(site).isEmpty()" in gs,
-        "Missing fast-skip check in GlobalSearchScreen.java",
+        "Missing unsupportedRuntimeReason hook in GlobalSearchScreen.java",
     )
 
 
@@ -283,6 +282,41 @@ def check_v122_upstream_sync() -> None:
     )
 
 
+
+
+def check_v123_catpaw_and_uc_tv() -> None:
+    ncs = read(JAVA_SRC / "NetdiskCookieSync.java")
+    nqb = read(JAVA_SRC / "NetdiskQrBubble.java")
+    ap = read(JAVA_SRC / "AccountPanel.java")
+    uctv = read(JAVA_SRC / "TvUcTvOpenApi.java")
+    csr = read(JAVA_SRC / "TvCloudShareResolver.java")
+    build_tv = read(ROOT / "scripts/build_android_tv.py")
+
+    check(
+        "NetdiskCookieSync mirrors and clears CatPaw wexfnwconfig.json",
+        "static boolean mirrorToCatPawConfig(" in ncs
+        and "clearDriveFromCatPawConfig(" in ncs,
+        "Missing CatPaw config mirror/clear in NetdiskCookieSync.java",
+    )
+    check(
+        "UC TV dual-mode QR (扫码②) wired in TvUcTvOpenApi, NetdiskQrBubble, and AccountPanel",
+        "static QrSession startQrSession(" in uctv
+        and "static boolean showNativeUcTvQrBubble(" in nqb
+        and "扫码② UC TV 双端加速" in ap,
+        "Missing UC TV 扫码② wiring",
+    )
+    check(
+        "TvCloudShareResolver provides UC/Quark share resolution with 1-min nag detection",
+        "resolveUcSharePlayerJson(" in csr and "resolveQuarkSharePlayerJson(" in csr,
+        "Missing TvCloudShareResolver UC/Quark resolution methods",
+    )
+    check(
+        "build_android_tv.py packages CatPaw Node runtime without stripping verified .so digests",
+        "build_catpaw_android" in build_tv and "catpaw_protected_so" in build_tv,
+        "Missing CatPaw packaging or strip protection in scripts/build_android_tv.py",
+    )
+
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -290,6 +324,7 @@ def main() -> int:
     check_removed_engine_interception()
     check_subtitle_encoding_jvm()
     check_v122_upstream_sync()
+    check_v123_catpaw_and_uc_tv()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

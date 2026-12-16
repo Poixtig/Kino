@@ -218,6 +218,7 @@ final class AccountPanel {
     static final DriveSpec[] DRIVES = {
         new DriveSpec("quark", "我的夸父", "夸克网盘", "对应线路：夸父 / 夸克4K", "quark", "quarkcookie"),
         new DriveSpec("uc", "我的优汐", "UC网盘", "对应线路：优汐 / UC4K", "uccookie", "ucpancookie"),
+        new DriveSpec("uc_tv", "扫码② 双端加速", "UC TV 原画", "第2次扫码 · 免会员满速原画加速", "uctoken", "uctvpancookie"),
         new DriveSpec("baidu", "我的嘟嘟", "百度网盘", "对应线路：嘟嘟 / 百度原画", "baidu", "baidupanlogin"),
         new DriveSpec("ali", "我的阿狸", "阿里云盘", "对应线路：阿狸 / 阿里原画", "LoginShow", "aliyuntoken"),
         new DriveSpec("115", "115网盘", "115网盘", "对应线路：115原画 / 115盘", "pan115", "115pancookie"),
@@ -1892,10 +1893,17 @@ final class AccountPanel {
             savedTvFocusRef = new WeakReference<>(driveCard);
         }
         final boolean logged = isDriveLoggedIn(a, drive.key);
+        final boolean isUcTv = "uc_tv".equals(drive.key);
+        final boolean isUc = "uc".equals(drive.key);
         final boolean directSupported = TvNetdiskDirectQr.supports(drive.key);
         final java.util.List<String> optList = new java.util.ArrayList<>();
-        if (directSupported) optList.add("官方直连扫码登录（推荐）");
-        optList.add("站源弹窗扫码 / 获取二维码");
+        if (isUcTv) {
+            optList.add("扫码② UC TV 双端加速（免会员原画）");
+        } else if (directSupported) {
+            optList.add("官方直连扫码登录（推荐）");
+            if (isUc) optList.add("扫码② UC TV 双端加速（免会员原画）");
+        }
+        if (!isUcTv) optList.add("站源弹窗扫码 / 获取二维码");
         optList.add("手机扫码粘贴 Cookie / Token");
         if (logged) optList.add("清除该网盘登录凭据");
         final String[] options = optList.toArray(new String[0]);
@@ -1912,7 +1920,9 @@ final class AccountPanel {
                         (d, idx) -> {
                             d.dismiss();
                             String picked = options[idx];
-                            if (picked.startsWith("官方直连扫码")) {
+                            if (picked.startsWith("扫码②")) {
+                                NetdiskQrBubble.showNativeUcTvQrBubble(a, driveCard, afterChange);
+                            } else if (picked.startsWith("官方直连扫码")) {
                                 NetdiskQrBubble.showNativeDirectQrBubble(
                                         a, driveCard, drive.key, drive.providerName, afterChange);
                             } else if (picked.startsWith("站源弹窗扫码")) {

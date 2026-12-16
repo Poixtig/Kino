@@ -121,6 +121,9 @@ public final class MainActivity extends Activity {
     Cms.Episode activeEpisode;
     int resumeAt;
     WatchHistory.Entry playingBookmark;
+    String pendingRestoreHistoryKey = "";
+    String pendingRestoreTitle = "";
+    String pendingRestoreEpisode = "";
     WatchHistory.Entry historyFallbackBookmark;
     boolean historyFallbackInFlight;
     WatchHistory.PendingMigration pendingHistoryMigration;
@@ -1192,6 +1195,11 @@ public final class MainActivity extends Activity {
             ui.postDelayed(deferredPhonetic, 5500L);
         }
         layoutIntro = b == null || b.getBoolean("layout_initial_launch", false);
+        if (b != null) {
+            pendingRestoreHistoryKey = b.getString("kino_restore_history_key", "");
+            pendingRestoreTitle = b.getString("kino_restore_title", "");
+            pendingRestoreEpisode = b.getString("kino_restore_episode", "");
+        }
         root = newGlassBackdropRoot();
         root.setBackgroundColor(DARK);
         presentRoot(root, false);
@@ -1400,6 +1408,45 @@ public final class MainActivity extends Activity {
         Runnable ready = pendingStartupHome;
         pendingStartupHome = null;
         ready.run();
+        if (pendingRestoreHistoryKey != null && !pendingRestoreHistoryKey.isEmpty()) {
+            ui.postDelayed(this::offerProcessDeathResumeIfNeeded, 650L);
+        }
+    }
+
+    private void offerProcessDeathResumeIfNeeded() {
+        String key = pendingRestoreHistoryKey;
+        String title = pendingRestoreTitle;
+        String ep = pendingRestoreEpisode;
+        pendingRestoreHistoryKey = "";
+        pendingRestoreTitle = "";
+        pendingRestoreEpisode = "";
+        if (key == null
+                || key.isEmpty()
+                || isFinishing()
+                || isDestroyed()
+                || current == null
+                || !current.home
+                || isOwnModalDialogShowing()) {
+            return;
+        }
+        WatchHistory.Entry matched = null;
+        for (WatchHistory.Entry entry : watchHistory()) {
+            if (entry != null && key.equals(entry.key())) {
+                matched = entry;
+                break;
+            }
+        }
+        if (matched == null) return;
+        final WatchHistory.Entry target = matched;
+        String displayTitle = (title != null && !title.isEmpty()) ? title : target.title;
+        String displayEp = (ep != null && !ep.isEmpty()) ? ep : target.episode;
+        String epPart = (displayEp != null && !displayEp.isEmpty()) ? (" · " + displayEp) : "";
+        new AppDialog.Builder(this)
+                .setTitle("恢复上次播放")
+                .setMessage("系统刚才回收了后台进程，是否继续观看《" + displayTitle + "》" + epPart + "？")
+                .setPositiveButton("继续播放", (d, w) -> resumeHistory(target))
+                .setNegativeButton("留在首页", null)
+                .show();
     }
 
     static void resizeStartupArtworkPool(ThreadPoolExecutor pool, int cap) {
@@ -1781,6 +1828,18 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         out.putBoolean("layout_initial_launch", !layoutReady && layoutIntro);
+        if (current != null && current.player && playbackControls != null && !isLive()) {
+            savePlaybackHistory(true);
+            if (playingBookmark != null) {
+                out.putString("kino_restore_history_key", playingBookmark.key());
+                out.putString(
+                        "kino_restore_title",
+                        playingBookmark.title != null ? playingBookmark.title : "");
+                out.putString(
+                        "kino_restore_episode",
+                        playingBookmark.episode != null ? playingBookmark.episode : "");
+            }
+        }
         super.onSaveInstanceState(out);
     }
 

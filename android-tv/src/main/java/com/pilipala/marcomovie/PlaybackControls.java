@@ -1926,6 +1926,17 @@ public final class PlaybackControls {
         a.toast(returnMs > 0 ? "已返回片头起点" : "已从头播放片头");
     }
 
+    private boolean hasNextEpisode() {
+        int i = episodeIndex(), l = lineIndex();
+        if (l < 0 || i < 0 || video == null || video.lines == null || l >= video.lines.size()) {
+            return false;
+        }
+        Cms.Line line = video.lines.get(l);
+        if (line == null || line.episodes == null || line.episodes.isEmpty()) return false;
+        if (a.prefs.getInt(Prefs.REPEAT_MODE, 0) == 2) return line.episodes.size() > 1;
+        return i + 1 < line.episodes.size();
+    }
+
     boolean step(int direction) {
         return step(direction, false);
     }
@@ -3431,6 +3442,24 @@ public final class PlaybackControls {
             } else {
                 executeSkipAction(false, (int) tailNode);
             }
+        } else if (!transitioning
+                && !outroSkipCancelledForEpisode
+                && !a.miniMode
+                && a.isTvDevice()
+                && tailNode <= 0
+                && duration >= 180_000
+                && actualPosition > 0
+                && duration - actualPosition <= 20_000
+                && duration - actualPosition > 3_000
+                && a.prefs.getBoolean(Prefs.AUTO_NEXT, true)
+                && !SESSION_SLEEP_TIMER.isEndOfEpisodeMode()
+                && hasNextEpisode()
+                && skipCountdownPill != null
+                && !skipCountdownPill.isActive()
+                && PlayerHudPrefs.isSkipCountdownEnabled(a)
+                && canRunSkipCountdown()) {
+            boolean hasModalDialog = activeDialog != null && activeDialog.isShowing();
+            skipCountdownPill.start(false, duration, !a.controlsVisible, hasModalDialog);
         }
     }
 

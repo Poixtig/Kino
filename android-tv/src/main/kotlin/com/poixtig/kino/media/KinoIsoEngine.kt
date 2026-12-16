@@ -613,8 +613,20 @@ object KinoIsoEngine {
                                 val srcOff = i * M2TS_PACKET_SIZE + 4
                                 val dstOff = i * TS_PACKET_SIZE
                                 System.arraycopy(rawBuf, srcOff, tsBuf, dstOff, TS_PACKET_SIZE)
-                                if (shift90k != 0L && (tsBuf[dstOff].toInt() and 0xFF) == 0x47) {
-                                    shiftTsPacket(tsBuf, dstOff, shift90k)
+                                if ((tsBuf[dstOff].toInt() and 0xFF) == 0x47) {
+                                    val pid =
+                                        ((tsBuf[dstOff + 1].toInt() and 0x1F) shl 8) or
+                                            (tsBuf[dstOff + 2].toInt() and 0xFF)
+                                    if (pid == 0x1015) {
+                                        // Strip UHD Blu-ray Dolby Vision Enhancement Layer (PID 0x1015)
+                                        // to MPEG-TS Null Packet (PID 0x1FFF) to prevent black-screen
+                                        // track confusion and save ~10-15% of ExoPlayer buffer memory.
+                                        tsBuf[dstOff + 1] = 0x1F.toByte()
+                                        tsBuf[dstOff + 2] = 0xFF.toByte()
+                                        tsBuf[dstOff + 3] = 0x10.toByte()
+                                    } else if (shift90k != 0L) {
+                                        shiftTsPacket(tsBuf, dstOff, shift90k)
+                                    }
                                 }
                             }
                             val consumed = fullPkts * M2TS_PACKET_SIZE

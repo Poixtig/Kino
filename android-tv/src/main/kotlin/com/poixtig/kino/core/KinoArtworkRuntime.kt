@@ -52,7 +52,7 @@ object KinoArtworkRuntime {
 
     private val backingPool: ThreadPoolExecutor =
         ThreadPoolExecutor(
-            0,
+            6,
             6,
             25L,
             TimeUnit.SECONDS,
@@ -114,7 +114,7 @@ object KinoArtworkRuntime {
 
     private val httpClientExecutor: ThreadPoolExecutor by lazy {
         ThreadPoolExecutor(
-            0,
+            8,
             8,
             30L,
             TimeUnit.SECONDS,

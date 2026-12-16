@@ -1,16 +1,17 @@
-## Kino TV v0.1.23 (`versionCode: 132`)
+# Kino v0.1.24 (build 133)
 
-全量恢复 CatPaw / DRPY / Guard 嵌入式 Node.js 运行时，并接入 UC TV 双端加速（扫码②）与云盘分享直连解析。
+适用于 Android 6.0 及以上的安卓电视与盒子，提供 32 位（`armeabi-v7a`）与 64 位（`arm64-v8a`）双架构独立安装包，支持从旧版无缝覆盖升级。
 
-### CatPaw / DRPY / Guard 嵌入式 Node.js 运行时
-- **三大引擎全面恢复**：引入 `shared/catpaw` 运行时、`CatPawHost` / `NodeRuntime` 桥接层与 `CatPawEngine`、`CatPawSettings`、`DrpyEngine`、`GuardEngine`（含无 NEON 老旧 ARM32 盒子崩溃保护与 Guard → CSP 自动回退），解除 `SourceController` 对 `catpaw://` 的拦截并恢复全源搜索支持。
-- **CatPaw 凭据镜像同步与退出清理**：`NetdiskCookieSync` 新增 `mirrorToCatPawConfig` 与 `clearDriveFromCatPawConfig`，全源同步时自动镜像凭据至 `files/catpaw/wexfnwconfig.json`，退出登录时同步清理。
-- **分架构单 ABI 打包**：`build_android_tv.py` 集成 `build_catpaw_android.py`，`armeabi-v7a` 与 `arm64-v8a` 各自仅打包对应架构的 `libnode.so` 与 `libmarco_node.so`（保持 16KB 页对齐与 SHA-256 校验完整）。
+## 片库加载速度、封面显示与直连播放修复
+- **修复封面与元数据线程池单线程退化 Bug**：修正 `KinoArtworkRuntime` 中 `backingPool` 与 `httpClientExecutor` 因 `corePoolSize = 0` 搭配无界队列导致的单线程串行退化，恢复 6–8 路真实并发下载（空闲时仍自动回收线程），显著提升片库页面与海报加载速度。
+- **修复片库封面显示不全（单次超时误拉黑整个域名）**：将封面连接/读取超时放宽至 4.5s / 6.5s，且不再因单张图片 `SocketTimeoutException` 就把整个封面域名拉黑 45 秒，改为仅在连续 3 次连接/解析失败时才短暂熔断。
+- **修复动漫/影视直连站点无法起播问题**：将 `MoviePlayer` 默认 `User-Agent` 从自定义 `Kino/...` 改为标准移动端浏览器 UA，解决共和动漫等直连 CDN 拦截或静默丢弃非浏览器 UA 导致一直加载不出来的问题。
 
-### UC TV 双端加速（扫码②）与云盘分享直连解析
-- **UC TV 扫码②入口**：合入 `TvUcTvOpenApi`，在「网盘与配置中心」新增「UC TV 原画（扫码② 双端加速）」卡片与扫码入口（`NetdiskQrBubble.showNativeUcTvQrBubble`），与 UC 网页 Cookie（扫码①）协同工作并受防降级保护。
-- **UC / 夸克分享直连与 4K 播放优化**：合入 `TvCloudShareResolver` 并接入 CatPaw 网盘解析链路，自动识别并跳过 UC 非会员 1 分钟宣传片（切换至 UC TV 完整原画流）、支持最多 16 层 BFS 子目录查找与 10 GB 免费空间自动裁剪，并保持 HLS `.m3u8` 直通 Media3 播放。
+## 蓝光原盘 ISO 与高码率播放修复
+- **屏蔽 UHD 蓝光杜比视界增强层轨道（PID `0x1015`）**：在蓝光 TS 流传输层与解复用器中双层过滤增强层视频轨，确保播放器始终绑定主层 4K 视频轨（PID `0x1011`），修复多片段蓝光原盘播放时反复黑屏闪烁、最终黑屏有声的问题，同时节省约 10%–15% 播放缓冲内存。
+- **修复蓝光 ISO 卡死误判回退片头问题**：`MoviePlayer` 不再将慢网缓冲触发的 `StuckPlayerException` 误判为解复用器崩溃并降级普通提取器重头起播，改为保留蓝光提取器并记录当前进度原地无缝续播，同时将卡死缓冲容忍阈值放宽至 45 秒。
+- **消除 128 MiB 缓冲写满死锁**：优化 `TvExoLoadControl` 在多音轨/多 PGS 字幕蓝光原盘下的恢复策略，内存占用达到 85% 时立即放行播放并将二次缓冲门槛调整为 4 秒，消除 `alloc=127/128MiB` 与 `bufMs=0` 并存导致的 4000ms 死锁。
 
-### 安装说明
-- **32 位设备（推荐Android TV 等 32 位系统电视）**：下载 `Kino-v0.1.23-armeabi-v7a-tv.apk`
-- **64 位设备（Android TV 64 位盒子/电视）**：下载 `Kino-v0.1.23-arm64-v8a-tv.apk`
+## 手机全局伴侣修复
+- **修复手机端日志「下载 .txt」无法下载**：伴侣页改为优先通过同源 `fetch` 与内存 `Blob` 直接触发本地文件保存（彻底绕开手机系统下载器丢失配对 Cookie 导致的 `401` 拦截），并保留带 `?pair=` 令牌的直链兜底。
+- **补齐下载路由 `HEAD` 支持**：`KinoCompanionServer` 为 `/api/crash/download` 补齐 `HEAD` 探测与 `X-Content-Type-Options: nosniff` 响应头，兼顾安全与移动端兼容性。

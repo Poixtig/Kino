@@ -229,7 +229,7 @@ public class MoviePlayer {
         if (version == null || version.isEmpty() || "未知".equals(version)) {
             version = "0.5.22";
         }
-        sDefaultUserAgent = "Kino/" + version;
+        sDefaultUserAgent = Cms.MOBILE_USER_AGENT;
         return sDefaultUserAgent;
     }
 
@@ -387,6 +387,7 @@ public class MoviePlayer {
     private boolean hlsFallbackAttempted;
     private boolean isoFallbackAttempted;
     private boolean isoSafeTsFallbackAttempted;
+    private int isoStuckRecoveryCount;
     private boolean netdiskStuckFallbackAttempted;
     private volatile boolean disableChunkReadAhead;
     private final boolean ijkMode;
@@ -1049,18 +1050,43 @@ public class MoviePlayer {
                                                                             .getSimpleName()
                                                                             .contains(
                                                                                     "StuckPlayer")));
+                                    boolean isIsoNpe =
+                                            error != null
+                                                    && error.errorCode
+                                                            == PlaybackException
+                                                                    .ERROR_CODE_UNSPECIFIED
+                                                    && errCause instanceof NullPointerException;
                                     if (activeIsoMountedUrl != null
-                                            && !isoSafeTsFallbackAttempted
                                             && error != null
-                                            && ((error.errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED
-                                                            && errCause instanceof NullPointerException)
-                                                    || isIsoStuck)) {
-                                        isoSafeTsFallbackAttempted = true;
-                                        AppLog.w(
-                                                "MoviePlayer",
-                                                (isIsoStuck ? "ISO StuckPlayer" : "ISO NPE")
-                                                        + " detected; retrying with standard Media3 TS extractor",
-                                                null);
+                                            && ((isIsoNpe && !isoSafeTsFallbackAttempted)
+                                                    || (isIsoStuck && isoStuckRecoveryCount < 3))) {
+                                        long resumeMs = 0L;
+                                        try {
+                                            if (exo != null) {
+                                                resumeMs = Math.max(0L, exo.getCurrentPosition());
+                                            }
+                                        } catch (Throwable ignored) {
+                                        }
+                                        final long targetResumeMs = resumeMs;
+                                        if (isIsoNpe) {
+                                            isoSafeTsFallbackAttempted = true;
+                                            AppLog.w(
+                                                    "MoviePlayer",
+                                                    "ISO NPE detected; retrying with standard Media3 TS extractor at "
+                                                            + targetResumeMs
+                                                            + "ms",
+                                                    null);
+                                        } else {
+                                            isoStuckRecoveryCount++;
+                                            AppLog.w(
+                                                    "MoviePlayer",
+                                                    "ISO StuckPlayer #"
+                                                            + isoStuckRecoveryCount
+                                                            + " detected; resuming Blu-ray TS extractor at "
+                                                            + targetResumeMs
+                                                            + "ms",
+                                                    null);
+                                        }
                                         final Uri retryUri = Uri.parse(activeIsoMountedUrl);
                                         final String retryMime =
                                                 activeIsoMountedUrl.contains(".vob")
@@ -1079,6 +1105,12 @@ public class MoviePlayer {
                                                                 retryMime,
                                                                 false,
                                                                 retryTicket);
+                                                        if (targetResumeMs > 0L && exo != null) {
+                                                            try {
+                                                                exo.seekTo(targetResumeMs);
+                                                            } catch (Throwable ignored) {
+                                                            }
+                                                        }
                                                     }
                                                     return null;
                                                 });
@@ -1649,6 +1681,7 @@ public class MoviePlayer {
                     hlsFallbackAttempted = false;
                     isoFallbackAttempted = false;
                     isoSafeTsFallbackAttempted = false;
+                    isoStuckRecoveryCount = 0;
                     netdiskStuckFallbackAttempted = false;
                     disableChunkReadAhead = false;
                     maxKnownDurationMs = 0;
@@ -2179,7 +2212,7 @@ public class MoviePlayer {
                                         .FLAG_EMIT_RAW_SUBTITLE_DATA,
                         subtitleParserFactory,
                         new androidx.media3.common.util.TimestampAdjuster(0),
-                        new BluRayTsPayloadReaderFactory(tsFlags),
+                        new BluRayTsPayloadReaderFactory(tsFlags, preferBluRayTs),
                         preferBluRayTs ? 2 * 1024 * 1024 : 1024 * 1024);
         java.util.List<androidx.media3.extractor.Extractor> out =
                 new java.util.ArrayList<androidx.media3.extractor.Extractor>(list.length + 1);

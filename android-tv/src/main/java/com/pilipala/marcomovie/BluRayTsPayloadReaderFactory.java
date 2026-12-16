@@ -37,9 +37,17 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
     static final int STREAM_TYPE_HDMV_SECONDARY_DTS = 0xA2;
 
     private final DefaultTsPayloadReaderFactory delegate;
+    private final boolean bluRayIsoMode;
+    private boolean primaryHevcCreated;
 
     BluRayTsPayloadReaderFactory(@DefaultTsPayloadReaderFactory.Flags int flags) {
+        this(flags, false);
+    }
+
+    BluRayTsPayloadReaderFactory(
+            @DefaultTsPayloadReaderFactory.Flags int flags, boolean bluRayIsoMode) {
         this.delegate = new DefaultTsPayloadReaderFactory(flags);
+        this.bluRayIsoMode = bluRayIsoMode;
     }
 
     @Override
@@ -50,6 +58,16 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
     @Override
     @Nullable
     public TsPayloadReader createPayloadReader(int streamType, TsPayloadReader.EsInfo esInfo) {
+        // UHD Blu-ray dual-layer Dolby Vision discs advertise a second HEVC stream (PID 0x1015)
+        // in the PMT for the 1080p Enhancement Layer. Ignore secondary HEVC tracks in Blu-ray ISO
+        // mode so ExoPlayer always binds the primary 4K Base Layer (PID 0x1011) instead of
+        // flickering or black-screening on the EL track.
+        if (bluRayIsoMode && streamType == TsExtractor.TS_STREAM_TYPE_H265) {
+            if (primaryHevcCreated) {
+                return null;
+            }
+            primaryHevcCreated = true;
+        }
         TsPayloadReader base = delegate.createPayloadReader(streamType, esInfo);
         if (base != null) {
             return base;

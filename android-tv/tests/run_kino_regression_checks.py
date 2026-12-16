@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""
+Poixtig/Kino Stage 1-3 Core Regression Checks.
+
+Fast, zero-network regression suite verifying critical playback, netdisk,
+IPTV 1080i, security, concurrency, and settings-sync invariants across
+both source contracts and JVM behavioral tests.
+"""
+
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+from android_compile_support import SUFFIX, resolve_jdk_bin
+
+ROOT = Path(__file__).resolve().parents[2]
+JAVA_SRC = ROOT / "android-tv/src/main/java/com/pilipala/marcomovie"
+KT_SRC = ROOT / "android-tv/src/main/kotlin"
+
+failures = []
+passed = 0
+
+
+def check(name: str, condition: bool, detail: str = "") -> None:
+    global passed
+    if condition:
+        passed += 1
+        print(f"PASS {name}")
+    else:
+        failures.append(f"FAIL {name}" + (f": {detail}" if detail else ""))
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def check_playback_stability() -> None:
+    exo = read(JAVA_SRC / "TvExoLoadControl.java")
+    check(
+        "TvExoLoadControl unifies high-water guard onto targetBufferBytes()",
+        "int limit = targetBufferBytes();" in exo
+        and "if (limit > 0 && allocated >= (limit * 92L / 100L))" in exo and "allocated >= (limit * 85L / 100L)" in exo,
+        "Missing unified targetBufferBytes() guard in TvExoLoadControl.java",
+    )
+
+    mpv = read(JAVA_SRC / "MpvPlayer.java")
+    check(
+        "MpvPlayer offloads loadfile/props onto bounded serial mpvCmdExecutor",
+        'KinoExecutors.newBoundedPool("kino-mpv-cmd", 1, 30L)' in mpv
+        and "mpvCmdExecutor.execute(" in mpv
+        and "mpvCmdExecutor.shutdownNow();" in mpv,
+        "Missing serial mpvCmdExecutor lifecycle in MpvPlayer.java",
+    )
+
+    main_act = read(JAVA_SRC / "MainActivity.java")
+    check(
+        "MainActivity.startActivity catches ActivityNotFoundException/SecurityException",
+        "ActivityNotFoundException" in main_act and "SecurityException" in main_act,
+        "Missing safe startActivity guard in MainActivity.java",
+    )
+
+
+def check_iptv_1080i_and_live_tuning() -> None:
+    prefs = read(JAVA_SRC / "Prefs.java")
+    settings = read(JAVA_SRC / "SettingsScreen.java")
+    registry = read(JAVA_SRC / "TvSettingsRegistry.java")
+    mpv = read(JAVA_SRC / "MpvPlayer.java")
+    race = read(KT_SRC / "com/poixtig/kino/media/KinoLiveChannelRace.kt")
+
+    check(
+        "Prefs <-> SettingsScreen <-> TvSettingsRegistry sync for LIVE_DEINTERLACE_1080I",
+        'LIVE_DEINTERLACE_1080I = "live_deinterlace_1080i"' in prefs
+        and "Prefs.LIVE_DEINTERLACE_1080I" in settings
+        and '"setting-" + Prefs.LIVE_DEINTERLACE_1080I' in registry,
+        "LIVE_DEINTERLACE_1080I not synced across Prefs, SettingsScreen, and TvSettingsRegistry",
+    )
+    check(
+        "Prefs <-> SettingsScreen <-> TvSettingsRegistry sync for COMPANION_AUTO_START",
+        'COMPANION_AUTO_START = "companion_auto_start"' in prefs
+        and "Prefs.COMPANION_AUTO_START" in settings
+        and '"setting-" + Prefs.COMPANION_AUTO_START' in registry,
+        "COMPANION_AUTO_START not synced across Prefs, SettingsScreen, and TvSettingsRegistry",
+    )
+    check(
+        "MpvPlayer applies deinterlace=yes and live readahead when LIVE_DEINTERLACE_1080I is on",
+        "Prefs.LIVE_DEINTERLACE_1080I" in mpv
+        and "deinterlace" in mpv
+        and "demuxer-readahead-secs" in mpv
+        and "cache-pause-wait" in mpv,
+        "Missing 1080i deinterlace / live readahead tuning in MpvPlayer.java",
+    )
+    check(
+        "KinoLiveChannelRace caps race budget to safe 2s..15s window",
+        "15_000L" in race and "2_000L" in race and "withTimeoutOrNull(safeBudgetMs)" in race,
+        "Missing bounded live race budget in KinoLiveChannelRace.kt",
+    )
+
+
+def check_concurrency_and_netdisk() -> None:
+    executors = read(KT_SRC / "com/poixtig/kino/core/KinoExecutors.kt")
+    cache = read(KT_SRC / "com/poixtig/kino/core/NetdiskResolveCache.kt")
+    iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
+    hls = read(JAVA_SRC / "HlsStreamProxy.java")
+
+    check(
+        "KinoExecutors isolates netdiskPool from ioPool",
+        "fun executeNetdisk(task: Runnable)" in executors
+        and "netdiskPool" in executors,
+        "Missing isolated netdiskPool in KinoExecutors.kt",
+    )
+    check(
+        "NetdiskResolveCache bounds in-flight prefetch join with 8s timeout",
+        "withTimeoutOrNull(8_000L)" in cache,
+        "Missing 8s prefetch join timeout in NetdiskResolveCache.kt",
+    )
+    check(
+        "KinoIsoEngine enforces 8 MiB MAX_ENTRY_BYTES OOM guard",
+        "MAX_ENTRY_BYTES = 8L * 1024L * 1024L" in iso
+        and "entry.size > MAX_ENTRY_BYTES" in iso,
+        "Missing 8 MiB MAX_ENTRY_BYTES OOM guard in KinoIsoEngine.kt",
+    )
+    check(
+        "HlsStreamProxy uses API-23 safe CountDownLatch single-flight coalescing",
+        "CountDownLatch" in hls,
+        "Missing CountDownLatch single-flight coalescing in HlsStreamProxy.java",
+    )
+
+
+def check_removed_engine_interception() -> None:
+    sc = read(JAVA_SRC / "SourceController.java")
+    gs = read(JAVA_SRC / "GlobalSearchScreen.java")
+
+    check(
+        "SourceController explicitly intercepts CatPaw/Drpy/Guard sites",
+        "static String unsupportedRuntimeReason(Cms.Site s)" in sc
+        and "catpaw://" in sc
+        and "csp_drpy" in sc and "drpy2.min.js" in sc,
+        "Missing unsupportedRuntimeReason interception in SourceController.java",
+    )
+    check(
+        "GlobalSearchScreen fast-skips unsupported CatPaw/Drpy/Guard sites",
+        "!SourceController.unsupportedRuntimeReason(site).isEmpty()" in gs,
+        "Missing fast-skip check in GlobalSearchScreen.java",
+    )
+
+
+def check_subtitle_encoding_jvm() -> None:
+    """Behavioral JVM check for UTF-8 BOM, UTF-16LE/BE BOM, strict UTF-8, and GB18030/GBK decoding."""
+    sub_src = read(JAVA_SRC / "KinoOnlineSubtitleClient.java")
+    start = sub_src.find("static String decodeSubtitleText(byte[] raw)")
+    if start < 0:
+        check("KinoOnlineSubtitleClient.decodeSubtitleText extracted", False, "Method not found")
+        return
+    brace = sub_src.find("{", start)
+    depth = 0
+    end = -1
+    for i in range(brace, len(sub_src)):
+        ch = sub_src[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                end = i + 1
+                break
+    if end < 0:
+        check("KinoOnlineSubtitleClient.decodeSubtitleText extracted", False, "Unmatched braces")
+        return
+    method_src = sub_src[start:end]
+    harness = f"""
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+
+public class SubtitleDecodeCheck {{
+    {method_src}
+
+    private static void assertEq(String label, String actual, String expected) {{
+        if (!expected.equals(actual)) {{
+            throw new AssertionError(label + ": expected=" + expected + " actual=" + actual);
+        }}
+    }}
+
+    public static void main(String[] args) throws Exception {{
+        String sample = "1\\n00:00:01,000 --> 00:00:03,000\\n你好，世界！";
+        byte[] utf8 = sample.getBytes(StandardCharsets.UTF_8);
+        assertEq("UTF-8", decodeSubtitleText(utf8), sample);
+
+        byte[] utf8Bom = new byte[utf8.length + 3];
+        utf8Bom[0] = (byte) 0xEF; utf8Bom[1] = (byte) 0xBB; utf8Bom[2] = (byte) 0xBF;
+        System.arraycopy(utf8, 0, utf8Bom, 3, utf8.length);
+        assertEq("UTF-8 BOM", decodeSubtitleText(utf8Bom), sample);
+
+        byte[] utf16le = sample.getBytes(StandardCharsets.UTF_16LE);
+        byte[] utf16leBom = new byte[utf16le.length + 2];
+        utf16leBom[0] = (byte) 0xFF; utf16leBom[1] = (byte) 0xFE;
+        System.arraycopy(utf16le, 0, utf16leBom, 2, utf16le.length);
+        assertEq("UTF-16LE BOM", decodeSubtitleText(utf16leBom), sample);
+
+        byte[] utf16be = sample.getBytes(StandardCharsets.UTF_16BE);
+        byte[] utf16beBom = new byte[utf16be.length + 2];
+        utf16beBom[0] = (byte) 0xFE; utf16beBom[1] = (byte) 0xFF;
+        System.arraycopy(utf16be, 0, utf16beBom, 2, utf16be.length);
+        assertEq("UTF-16BE BOM", decodeSubtitleText(utf16beBom), sample);
+
+        byte[] gbk = sample.getBytes(Charset.forName("GB18030"));
+        assertEq("GB18030/GBK", decodeSubtitleText(gbk), sample);
+
+        assertEq("Empty", decodeSubtitleText(new byte[0]), "");
+        System.out.println("SUBTITLE_DECODE_OK");
+    }}
+}}
+"""
+    jdk_bin = resolve_jdk_bin()
+    javac = str(jdk_bin / ("javac" + SUFFIX))
+    java = str(jdk_bin / ("java" + SUFFIX))
+    with tempfile.TemporaryDirectory(prefix="kino-sub-check-") as tmp:
+        src_file = Path(tmp) / "SubtitleDecodeCheck.java"
+        src_file.write_text(harness, encoding="utf-8")
+        subprocess.run(
+            [javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options", str(src_file)],
+            check=True,
+        )
+        res = subprocess.run([java, "-cp", tmp, "SubtitleDecodeCheck"], capture_output=True, text=True)
+        check(
+            "KinoOnlineSubtitleClient JVM decodeSubtitleText (UTF-8/BOM/UTF-16/GB18030)",
+            res.returncode == 0 and "SUBTITLE_DECODE_OK" in res.stdout,
+            res.stderr.strip() or res.stdout.strip(),
+        )
+
+
+def main() -> int:
+    check_playback_stability()
+    check_iptv_1080i_and_live_tuning()
+    check_concurrency_and_netdisk()
+    check_removed_engine_interception()
+    check_subtitle_encoding_jvm()
+
+    if failures:
+        print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")
+        for f in failures:
+            print("  -", f)
+        return 1
+    print(f"ALL KINO REGRESSION CHECKS PASSED ({passed}/{passed})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

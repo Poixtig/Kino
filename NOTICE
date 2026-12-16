@@ -1,3 +1,15 @@
+Kino (Android TV Edition)
+Copyright (c) 2026 Poixtig
+https://github.com/Poixtig/Kino
+
+Kino is a derivative fork based on Marco Movie TV (v0.7.18), modified and
+maintained under GNU GPL version 3 only (GPL-3.0-only). All newly added
+Kotlin modules, CI quality/security gates, and TV playback/netdisk/IPTV
+enhancements are licensed under GPL-3.0-only.
+
+------------------------------------------------------------------------
+Upstream Project Notice:
+
 Marco Movie
 Copyright (c) 2026 Pilipala
 Author and maintainer: Pilipala

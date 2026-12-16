@@ -187,8 +187,19 @@ def run_node_check(label: str, js_code: str) -> None:
             pass
 
 
+def check_kotlin_spdx_headers() -> None:
+    kt_root = os.path.join(SRC_MAIN, "kotlin")
+    for path in sorted(glob.glob(os.path.join(kt_root, "**", "*.kt"), recursive=True)):
+        rel = os.path.relpath(path, ROOT)
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            head = f.read(500)
+        if "SPDX-License-Identifier: GPL-3.0-only" not in head:
+            fail("SPDX_LICENSE", f"{rel}: missing SPDX-License-Identifier: GPL-3.0-only header")
+
+
 def check_version_manifest() -> None:
     ver_path = os.path.join(ROOT, "android-tv", "edition-versions.json")
+    manifest_path = os.path.join(SRC_MAIN, "AndroidManifest.xml")
     try:
         data = json.load(open(ver_path, "r", encoding="utf-8"))
         tv = data.get("android-tv") or data.get("tv") or (next(iter(data.values())) if isinstance(data, dict) and data and isinstance(next(iter(data.values())), dict) else data)
@@ -197,8 +208,18 @@ def check_version_manifest() -> None:
         m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-rc\.\d+)?", vname)
         if not m or int(m.group(3)) > 99 or vcode <= 0:
             fail("VERSIONING", f"Invalid versionName={vname} / versionCode={vcode} in edition-versions.json")
+        manifest = open(manifest_path, "r", encoding="utf-8").read()
+        mc = re.search(r'android:versionCode="(\d+)"', manifest)
+        mn = re.search(r'android:versionName="([^"]+)"', manifest)
+        if not mc or not mn:
+            fail("VERSIONING", "AndroidManifest.xml missing android:versionCode or android:versionName")
+        elif int(mc.group(1)) != vcode or mn.group(1) != vname:
+            fail(
+                "VERSIONING",
+                f"AndroidManifest.xml ({mn.group(1)}/{mc.group(1)}) != edition-versions.json ({vname}/{vcode})",
+            )
     except Exception as exc:
-        fail("VERSIONING", f"Failed to parse edition-versions.json: {exc}")
+        fail("VERSIONING", f"Failed to parse version metadata: {exc}")
 
 
 def main() -> int:
@@ -207,6 +228,7 @@ def main() -> int:
     check_monochrome_palette()
     check_api23_and_android14()
     check_embedded_web_js_and_security()
+    check_kotlin_spdx_headers()
     check_version_manifest()
 
     if failures:

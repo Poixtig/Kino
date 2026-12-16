@@ -1,14 +1,20 @@
-# Kino TV v0.1.20
+## Kino TV v0.1.21 (`versionCode: 130`)
 
-## 播放稳定性与 IPTV 1080i 抗撕裂
-- **修复长播放缓冲死锁**：将 `TvExoLoadControl` 的高水位破死锁保护统一至 `targetBufferBytes()`，覆盖非 UHD 长视频与剧集，杜绝中途永久卡在缓冲态。
-- **修复 MPV 切集阻塞主线程**：将 `MpvPlayer` 切集时的 `loadfile` 与属性写入迁至单线程串行命令队列，避免弱网切集导致界面假死。
-- **IPTV 直播 1080i 抗撕裂与换台提速**：新增「直播 1080i 隔行抗撕裂优化」开关（默认开启，设置页即时联动），直播模式下自动启用 `deinterlace=yes` 并收紧首帧缓冲等待，消除央视/卫视 1080i 隔行横纹撕裂；同步收紧直播多线路竞速超时。
-- **系统跳转安全兜底**：为 `MainActivity.startActivity` 补充异常捕获，避免精简电视 ROM 缺少目标应用时闪退。
+三阶段优化收口版本，聚焦开源许可合规闭环、自动化回归门禁固化与项目文档同步。
 
-## 32 位并发防饥饿与精简源引擎拦截
-- **线程池隔离与超时收敛**：在 `KinoExecutors` 中新增独立 `netdiskPool`（4 线程）并将通用 `ioPool` 提升至 6 线程，避免多路网盘预读与搜源/界面 I/O 互相饥饿；为 `NetdiskResolveCache` 预解析汇合加上 8 秒超时上限。
-- **CatPaw / Drpy / Guard 显式拦截**：继续保持 35 MB 纯净 TV 版体积，全局搜源自动跳过未内置的 `catpaw://` / `csp_Drpy` / `Guard` 源以提速，手动选择时给出明确中文提示而非静默转圈。
+### 开源合规与文档同步
+- **全量 Kotlin 模块 GPL-3.0-only SPDX 合规**：为全部剩余 41 个 Kotlin 源文件补齐 `SPDX-License-Identifier: GPL-3.0-only` 文件头，实现 51/51 Kotlin 模块 100% 合规。
+- **文档与版权声明对齐**：更新 `README.md`（同步 Kotlin 2.5.0、双 ABI 构建、伴侣端安全加固、网盘并发加速与 IPTV 1080i 抗撕裂特性）与 `NOTICE`（保留上游 Marco Movie GPL-3.0-only 版权声明并补充 Kino 衍生说明）。
 
-## 构建与供应链加固
-- **CI 校验增强**：在 `build-kino-tv.yml` 中为 `kotlinc 2.5.0` 编译包接入 SHA-256 校验，并自动运行网盘账号隔离回归测试；同步清理 `AndroidManifest.xml` 残留版本号。
+### CI 质量门禁与自动化回归加固
+- **静态门禁新增永久守卫（`scripts/kino_ci_gate.py`）**：
+  - 强制校验 `android-tv/src/main/kotlin/**/*.kt` 全量携带 `SPDX-License-Identifier: GPL-3.0-only`。
+  - 强制校验 `AndroidManifest.xml` 与 `android-tv/edition-versions.json` 的 `versionCode` / `versionName` 严格一致，杜绝版本号漂移。
+- **自动化回归全量接入 CI（`.github/workflows/build-kino-tv.yml`）**：
+  - 修复并接入 `run_secure_storage_checks.py`（47 项安全存储与 `CloudSyncDialog` 线程安全校验）。
+  - 新增并接入 `run_kino_regression_checks.py`（14 项核心回归校验，覆盖 ExoPlayer 长播防死锁、MPV 异步切集、IPTV 1080i 开关与配置注册表同步、32 位线程池隔离、8 秒预取超时、ISO 8 MiB 防 OOM、已移除引擎拦截及字幕多编码 JVM 行为测试）。
+  - 在 APK 构建后自动执行 `run_api23_callback_checks.py` 全量字节码 API 23 兼容校验。
+
+### 安装说明
+- **32 位设备（推荐小米电视 S Pro Mini LED 等 32 位系统电视）**：下载 `Kino-v0.1.21-armeabi-v7a-tv.apk`
+- **64 位设备（Android TV 64 位盒子/电视）**：下载 `Kino-v0.1.21-arm64-v8a-tv.apk`

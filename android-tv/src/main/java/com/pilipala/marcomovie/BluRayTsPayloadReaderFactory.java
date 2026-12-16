@@ -83,19 +83,31 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
         }
         switch (streamType) {
             case STREAM_TYPE_HDMV_TRUEHD:
-                // Blu-ray TrueHD/Atmos (0x83) carries an interleaved AC-3 5.1 core on the same PID.
-                // In safeAudioMode (after an FfmpegAudioDecoder NPE), skip 0x83 while preserving
-                // all PGS subtitles (0x90), DTS-HD, E-AC-3, and standard AC-3 tracks.
+                // Blu-ray TrueHD/Atmos (0x83) interleaves TrueHD (PES sub-stream 0x72) and
+                // AC-3 5.1 core (PES sub-stream 0x71) on the same PID. Filter strictly to 0x71
+                // so Ac3Reader never ingests TrueHD MLP bytes (preventing FfmpegAudioDecoder NPE
+                // and preserving the primary English 5.1 track).
                 if (safeAudioMode) {
                     return null;
                 }
-                return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_AC3, esInfo));
+                return wrapTrueHdAc3Core(
+                        delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_AC3, esInfo));
             case STREAM_TYPE_HDMV_EAC3:
+                return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
             case STREAM_TYPE_HDMV_SECONDARY_EAC3:
+                // BonusView PiP secondary audio (0xA1) is often silent at movie start; registering
+                // a SampleQueue for it in Blu-ray ISO mode can stall maybeFinishPrepare() at 144MiB.
+                if (bluRayIsoMode) {
+                    return null;
+                }
                 return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
             case STREAM_TYPE_HDMV_DTS_HD_HR:
             case STREAM_TYPE_HDMV_DTS_HD_MA:
+                return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
             case STREAM_TYPE_HDMV_SECONDARY_DTS:
+                if (bluRayIsoMode) {
+                    return null;
+                }
                 return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
             case STREAM_TYPE_HDMV_PGS:
                 return new PesReader(
@@ -105,6 +117,98 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
             default:
                 return null;
         }
+    }
+
+    @Nullable
+    private static TsPayloadReader wrapTrueHdAc3Core(@Nullable TsPayloadReader delegate) {
+        if (delegate == null) return null;
+        return new TsPayloadReader() {
+            private boolean passCurrentPes = false;
+
+            @Override
+            public void init(
+                    androidx.media3.common.util.TimestampAdjuster timestampAdjuster,
+                    ExtractorOutput extractorOutput,
+                    TrackIdGenerator idGenerator) {
+                delegate.init(timestampAdjuster, extractorOutput, idGenerator);
+            }
+
+            @Override
+            public void seek() {
+                passCurrentPes = false;
+                delegate.seek();
+            }
+
+            @Override
+            public void consume(ParsableByteArray data, @Flags int flags)
+                    throws androidx.media3.common.ParserException {
+                if ((flags & FLAG_PAYLOAD_UNIT_START_INDICATOR) != 0) {
+                    passCurrentPes = (parseHdmvSubStreamId(data) == 0x71);
+                }
+                if (!passCurrentPes) {
+                    data.setPosition(data.limit());
+                    return;
+                }
+                try {
+                    delegate.consume(data, flags);
+                } catch (IndexOutOfBoundsException ignored) {
+                    data.setPosition(data.limit());
+                }
+            }
+        };
+    }
+
+    /**
+     * Extracts the Blu-ray HDMV PES extension sub-stream ID without advancing {@code data}.
+     * Returns {@code 0x71} for AC-3 5.1 core (or standard {@code 0xBD} AC-3), {@code 0x72} for
+     * TrueHD MLP, or {@code -1} if unrecognized.
+     */
+    private static int parseHdmvSubStreamId(ParsableByteArray data) {
+        int start = data.getPosition();
+        int limit = data.limit();
+        if (limit - start < 9) return -1;
+        byte[] b = data.getData();
+        if ((b[start] & 0xFF) != 0x00
+                || (b[start + 1] & 0xFF) != 0x00
+                || (b[start + 2] & 0xFF) != 0x01) {
+            return -1;
+        }
+        int streamId = b[start + 3] & 0xFF;
+        if (streamId == 0xBD) {
+            return 0x71;
+        }
+        if (streamId != 0xFD) {
+            return -1;
+        }
+        int flags2 = b[start + 7] & 0xFF;
+        int headerLen = b[start + 8] & 0xFF;
+        int headerEnd = start + 9 + headerLen;
+        if ((flags2 & 0x01) == 0 || headerEnd > limit) {
+            return -1;
+        }
+        int p = start + 9;
+        int ptsDts = (flags2 >> 6) & 0x03;
+        if (ptsDts == 2) p += 5;
+        else if (ptsDts == 3) p += 10;
+        if ((flags2 & 0x20) != 0) p += 6;
+        if ((flags2 & 0x10) != 0) p += 3;
+        if ((flags2 & 0x08) != 0) p += 1;
+        if ((flags2 & 0x04) != 0) p += 1;
+        if ((flags2 & 0x02) != 0) p += 2;
+        if (p >= headerEnd) return -1;
+        int extFlags = b[p++] & 0xFF;
+        if ((extFlags & 0x80) != 0) p += 16;
+        if ((extFlags & 0x40) != 0) {
+            if (p >= headerEnd) return -1;
+            int packLen = b[p++] & 0xFF;
+            p += packLen;
+        }
+        if ((extFlags & 0x20) != 0) p += 2;
+        if ((extFlags & 0x10) != 0) p += 2;
+        if ((extFlags & 0x01) == 0 || p + 2 > headerEnd) return -1;
+        int extFieldLen = b[p++] & 0x7F;
+        if (extFieldLen < 1 || p >= headerEnd) return -1;
+        return b[p] & 0x7F;
     }
 
     @Nullable

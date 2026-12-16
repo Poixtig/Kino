@@ -451,6 +451,7 @@ public class MoviePlayer {
     private boolean netdiskStuckFallbackAttempted;
     private volatile boolean disableChunkReadAhead;
     private volatile boolean inProcessProxySpeed;
+    private volatile boolean isoUpstreamProxySpeed;
     private final boolean ijkMode;
 
     public interface OnVideoOutputListener {
@@ -686,14 +687,16 @@ public class MoviePlayer {
     }
 
     public long networkSpeedBytesPerSec() {
-        if (!transferCounterInstalled && !inProcessProxySpeed) {
+        if (!transferCounterInstalled && !inProcessProxySpeed && !isoUpstreamProxySpeed) {
             return -1L;
         }
         long now = android.os.SystemClock.elapsedRealtime();
         long total =
-                inProcessProxySpeed
-                        ? MediaDiskCache.totalUpstreamBytes()
-                        : transferredBytesTotal.get();
+                isoUpstreamProxySpeed
+                        ? com.poixtig.kino.media.KinoIsoEngine.totalUpstreamBytes()
+                        : (inProcessProxySpeed
+                                ? MediaDiskCache.totalUpstreamBytes()
+                                : transferredBytesTotal.get());
         if (lastRateTimeMs <= 0L) {
             lastRateTimeMs = now;
             lastRateBytesSample = total;
@@ -1207,7 +1210,7 @@ public class MoviePlayer {
                                             isoSafeTsFallbackAttempted = true;
                                             AppLog.w(
                                                     "MoviePlayer",
-                                                    "ISO NPE detected; retrying with standard Media3 TS extractor at "
+                                                    "ISO NPE detected; retrying with Blu-ray safe-audio TS extractor (keeping PGS/DTS-HD) at "
                                                             + targetResumeMs
                                                             + "ms",
                                                     null);
@@ -1223,7 +1226,7 @@ public class MoviePlayer {
                                                             + isoStuckRecoveryCount
                                                             + " detected; "
                                                             + (switchToMultiPmt
-                                                                    ? "switching to standard Media3 MULTI_PMT TS extractor at "
+                                                                    ? "switching to Blu-ray MULTI_PMT TS extractor at "
                                                                     : "resuming Blu-ray TS extractor at ")
                                                             + targetResumeMs
                                                             + "ms",
@@ -2147,6 +2150,7 @@ public class MoviePlayer {
             lastMeasuredBytesPerSec = -1L;
             String addrStr = address != null ? address.toString() : "";
             boolean inProcessProxy = false;
+            boolean isoUpstreamProxy = false;
             try {
                 java.net.URI parsedAddr = new java.net.URI(addrStr.trim());
                 String scheme = parsedAddr.getScheme();
@@ -2171,6 +2175,10 @@ public class MoviePlayer {
                         && uriPort == activeProxyPort) {
                     String parsedPath = parsedAddr.getPath();
                     if (parsedPath != null
+                            && parsedPath.startsWith("/iso/")
+                            && parsedPath.length() > "/iso/".length()) {
+                        isoUpstreamProxy = true;
+                    } else if (parsedPath != null
                             && parsedPath.startsWith("/kcache/")
                             && parsedPath.length() > "/kcache/".length()) {
                         inProcessProxy = true;
@@ -2192,9 +2200,15 @@ public class MoviePlayer {
             } catch (Throwable ignored) {
             }
             inProcessProxySpeed = inProcessProxy;
+            isoUpstreamProxySpeed = isoUpstreamProxy;
             transferCounterInstalled =
-                    !inProcessProxy && !NetworkSpeedMonitor.isLocalMediaUrl(addrStr);
-            if (inProcessProxy) {
+                    !inProcessProxy
+                            && !isoUpstreamProxy
+                            && !NetworkSpeedMonitor.isLocalMediaUrl(addrStr);
+            if (isoUpstreamProxy) {
+                lastRateBytesSample = com.poixtig.kino.media.KinoIsoEngine.totalUpstreamBytes();
+                lastRateTimeMs = android.os.SystemClock.elapsedRealtime();
+            } else if (inProcessProxy) {
                 lastRateBytesSample = MediaDiskCache.totalUpstreamBytes();
                 lastRateTimeMs = android.os.SystemClock.elapsedRealtime();
             }
@@ -2268,12 +2282,12 @@ public class MoviePlayer {
             if (loadControl != null) {
                 loadControl.isoSource = isIsoMounted;
             }
-            boolean preferBluRayTs =
-                    isIsoMounted && !addrStr.contains(".vob") && !isoSafeTsFallbackAttempted;
+            boolean preferBluRayTs = isIsoMounted && !addrStr.contains(".vob");
+            boolean safeBluRayAudio = isIsoMounted && isoSafeTsFallbackAttempted && isoStuckRecoveryCount == 0;
+            boolean multiPmtBluRay = isIsoMounted && isoSafeTsFallbackAttempted && isoStuckRecoveryCount > 0;
             androidx.media3.extractor.ExtractorsFactory containers =
-                    isoSafeTsFallbackAttempted
-                            ? extractors
-                            : wrapDisguisedMp3Extractors(extractors, tsFlags, preferBluRayTs);
+                    wrapDisguisedMp3Extractors(
+                            extractors, tsFlags, preferBluRayTs, safeBluRayAudio, multiPmtBluRay);
             ResilientLoadErrorPolicy loadErrors =
                     new ResilientLoadErrorPolicy(options.optBoolean("live", false), startupState);
             mediaSourceFactory =
@@ -2396,6 +2410,15 @@ public class MoviePlayer {
             final androidx.media3.extractor.DefaultExtractorsFactory base,
             final int tsFlags,
             final boolean preferBluRayTs) {
+        return wrapDisguisedMp3Extractors(base, tsFlags, preferBluRayTs, false, false);
+    }
+
+    static androidx.media3.extractor.ExtractorsFactory wrapDisguisedMp3Extractors(
+            final androidx.media3.extractor.DefaultExtractorsFactory base,
+            final int tsFlags,
+            final boolean preferBluRayTs,
+            final boolean safeBluRayAudio,
+            final boolean multiPmtBluRay) {
         return new androidx.media3.extractor.ExtractorsFactory() {
             private boolean textTrackTranscodingEnabled = true;
             private androidx.media3.extractor.text.SubtitleParser.Factory subtitleParserFactory =
@@ -2425,6 +2448,8 @@ public class MoviePlayer {
                         reorderDisguisedMp3Extractors(base.createExtractors()),
                         tsFlags,
                         preferBluRayTs,
+                        safeBluRayAudio,
+                        multiPmtBluRay,
                         textTrackTranscodingEnabled,
                         subtitleParserFactory);
             }
@@ -2436,6 +2461,8 @@ public class MoviePlayer {
                         reorderDisguisedMp3Extractors(base.createExtractors(uri, responseHeaders)),
                         tsFlags,
                         preferBluRayTs,
+                        safeBluRayAudio,
+                        multiPmtBluRay,
                         textTrackTranscodingEnabled,
                         subtitleParserFactory);
             }
@@ -2446,19 +2473,23 @@ public class MoviePlayer {
             androidx.media3.extractor.Extractor[] list,
             int tsFlags,
             boolean preferBluRayTs,
+            boolean safeBluRayAudio,
+            boolean multiPmtBluRay,
             boolean textTrackTranscodingEnabled,
             androidx.media3.extractor.text.SubtitleParser.Factory subtitleParserFactory) {
         if (list == null) return null;
         androidx.media3.extractor.ts.TsExtractor bluRayTs =
                 new androidx.media3.extractor.ts.TsExtractor(
-                        androidx.media3.extractor.ts.TsExtractor.MODE_SINGLE_PMT,
+                        multiPmtBluRay
+                                ? androidx.media3.extractor.ts.TsExtractor.MODE_MULTI_PMT
+                                : androidx.media3.extractor.ts.TsExtractor.MODE_SINGLE_PMT,
                         textTrackTranscodingEnabled
                                 ? 0
                                 : androidx.media3.extractor.ts.TsExtractor
                                         .FLAG_EMIT_RAW_SUBTITLE_DATA,
                         subtitleParserFactory,
                         new androidx.media3.common.util.TimestampAdjuster(0),
-                        new BluRayTsPayloadReaderFactory(tsFlags, preferBluRayTs),
+                        new BluRayTsPayloadReaderFactory(tsFlags, preferBluRayTs, safeBluRayAudio),
                         preferBluRayTs ? 2 * 1024 * 1024 : 1024 * 1024);
         java.util.List<androidx.media3.extractor.Extractor> out =
                 new java.util.ArrayList<androidx.media3.extractor.Extractor>(list.length + 1);

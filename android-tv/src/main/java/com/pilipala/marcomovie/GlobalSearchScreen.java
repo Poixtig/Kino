@@ -2487,7 +2487,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         List<String> groups = new ArrayList<>();
         if (sites == null) return groups;
         for (Cms.Site site : sites) {
-            if (site == null || !site.searchable) continue;
+            if (site == null || !site.searchable || !SourceController.unsupportedRuntimeReason(site).isEmpty()) continue;
             String group = SourcePicker.siteGroup(site);
             if (!groups.contains(group)) groups.add(group);
         }

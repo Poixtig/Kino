@@ -121,7 +121,8 @@ final class TvExoLoadControl extends DefaultLoadControl {
         // unconditionally start/resume once >=92% full, or >=85% full with bufferedDurationUs > 0.
         // Hard ceiling guard (>=92% heap budget): break Media3 StuckPlayerException deadlock
         // when prioritizeTimeOverSize=false stops loading before bufferedDurationUs advances.
-        if (selectedBytes > 0 && allocated >= (selectedBytes * 92L / 100L)) {
+        int limit = targetBufferBytes();
+        if (limit > 0 && allocated >= (limit * 92L / 100L)) {
             StartupTransferRate rate = startupRate;
             if (rate != null) rate.abandon();
             return true;
@@ -131,8 +132,8 @@ final class TvExoLoadControl extends DefaultLoadControl {
         if (isoSource && p.rebuffering && p.bufferedDurationUs < 8_000_000L) {
             return false;
         }
-        if (selectedBytes > 0
-                && allocated >= (selectedBytes * 85L / 100L)
+        if (limit > 0
+                && allocated >= (limit * 85L / 100L)
                 && p.bufferedDurationUs > 0
                 && (!p.rebuffering || p.bufferedDurationUs >= 1_500_000L)) {
             StartupTransferRate rate = startupRate;

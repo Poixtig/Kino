@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
 import kotlinx.coroutines.CancellationException
@@ -45,7 +47,7 @@ object KinoLiveChannelRace {
             return BatchResult(emptyList(), null)
         }
         val permits = Semaphore(max(1, min(maxConcurrency, sources.size)))
-        val safeBudgetMs = max(2_000L, budgetMs)
+        val safeBudgetMs = max(2_000L, min(budgetMs, 15_000L))
         val firstError = AtomicReference<Throwable?>(null)
         val results = arrayOfNulls<Any?>(sources.size)
 

@@ -1767,6 +1767,14 @@ object KinoIsoEngine {
             .build()
     }
 
+    private val sharedIsoProxySliceClient: OkHttpClient by lazy {
+        sharedIsoHttpClient.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
     private val sharedIsoLongStreamClient: OkHttpClient by lazy {
         sharedIsoHttpClient.newBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
@@ -1798,6 +1806,28 @@ object KinoIsoEngine {
                 path.contains("kaiser") || !u.getQueryParameter("thread").isNullOrBlank()
             }
         }.getOrDefault(false)
+        private val proxyOriginalThreads: Int = runCatching {
+            if (!isLocalMultiThreadProxy) 0 else Uri.parse(url).getQueryParameter("thread")?.toIntOrNull() ?: 0
+        }.getOrDefault(0)
+        private val metadataUrl: String = rewriteProxyThreadParam(url, 1)
+
+        private fun rewriteProxyThreadParam(rawUrl: String, targetThreads: Int): String {
+            if (!isLocalMultiThreadProxy || targetThreads <= 0) return rawUrl
+            if (proxyOriginalThreads in 1..targetThreads) return rawUrl
+            val pattern = Regex("([?&]thread=)\d+")
+            return if (pattern.containsMatchIn(rawUrl)) {
+                pattern.replaceFirst(rawUrl, "$1$targetThreads")
+            } else {
+                rawUrl
+            }
+        }
+
+        private fun proxySliceUrlForLanes(lanes: Int): String {
+            if (!isLocalMultiThreadProxy || lanes <= 1) return url
+            val orig = if (proxyOriginalThreads > 0) proxyOriginalThreads else 16
+            val perLane = max(1, (orig + lanes - 1) / lanes)
+            return rewriteProxyThreadParam(url, perLane)
+        }
         @Volatile private var cachedDirectUrl: String? = null
         @Volatile private var cachedDirectUrlExpiresMs: Long = 0L
         @Volatile private var observedProxyChunkSize: Int = 0
@@ -1849,6 +1879,8 @@ object KinoIsoEngine {
             private val effectiveTierBytes = max(totalLength, tierSizeHint)
             private val laneTier = NetdiskRangeReadAhead.resolveTier(effectiveTierBytes)
             private val maxLanes = if (maxLanesOverride > 0) min(maxLanesOverride, laneTier.lanes) else laneTier.lanes
+            private val proxyLaneUrl: String =
+                if (maxLanesOverride > 0 && isLocalMultiThreadProxy) proxySliceUrlForLanes(maxLanes) else url
             @Volatile private var activeLanes = maxLanes
             private val endExclusive = startOffset + totalLength
             init {
@@ -1860,10 +1892,20 @@ object KinoIsoEngine {
                             ""
                         }
                     val tierLabel = if (maxLanesOverride > 0) "PROXY_${maxLanes}LANE" else laneTier.name
-                    val windowMiB = if (maxLanesOverride > 0) maxLanes * 2L else laneTier.maxInFlightBytes / (1024L * 1024L)
+                    val windowMiB =
+                        if (maxLanesOverride > 0 && isLocalMultiThreadProxy) maxLanes.toLong()
+                        else if (maxLanesOverride > 0) maxLanes * 2L
+                        else laneTier.maxInFlightBytes / (1024L * 1024L)
+                    val threadSuffix =
+                        if (maxLanesOverride > 0 && isLocalMultiThreadProxy && proxyOriginalThreads > 0) {
+                            val perLane = max(1, (proxyOriginalThreads + maxLanes - 1) / maxLanes)
+                            " perLaneThread=$perLane/$proxyOriginalThreads"
+                        } else {
+                            ""
+                        }
                     logWarn(
                         "RateTier",
-                        "iso tier=$tierLabel size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)}$totalSuffix lanes=$maxLanes window=${windowMiB}MiB"
+                        "iso tier=$tierLabel size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)}$totalSuffix lanes=$maxLanes window=${windowMiB}MiB$threadSuffix"
                     )
                 }
             }
@@ -1882,6 +1924,13 @@ object KinoIsoEngine {
             private val oneByte = ByteArray(1)
 
             private fun nextSliceSize(): Int {
+                if (isLocalMultiThreadProxy) {
+                    return when (sliceIndex) {
+                        0, 1 -> 256 * 1024
+                        2, 3 -> 512 * 1024
+                        else -> 1024 * 1024
+                    }
+                }
                 val proxyChunk = observedProxyChunkSize
                 if (isLoopbackProxy && proxyChunk in (256 * 1024)..sliceSize && sliceIndex >= 4) {
                     return proxyChunk
@@ -1946,7 +1995,7 @@ object KinoIsoEngine {
                 var subErrors = 0
                 while (pos < count && !closed && !aborted) {
                     val curFrom = from + pos
-                    val targetUrl = resolveStreamingUrl()
+                    val targetUrl = if (isLocalMultiThreadProxy) proxyLaneUrl else resolveStreamingUrl()
                     val rb = Request.Builder().url(targetUrl)
                     var hasUa = false
                     for ((k, v) in reqHeaders) {
@@ -1965,7 +2014,8 @@ object KinoIsoEngine {
                     }
                     rb.header("Range", "bytes=$curFrom-${from + count - 1}")
                     val req = rb.build()
-                    val call = sharedIsoStreamClient.newCall(req)
+                    val sliceClient = if (isLocalMultiThreadProxy) sharedIsoProxySliceClient else sharedIsoStreamClient
+                    val call = sliceClient.newCall(req)
                     myCalls.add(call)
                     activeCalls.add(call)
                     if (closed || aborted) {
@@ -2112,24 +2162,30 @@ object KinoIsoEngine {
                     val head = pending.pollFirst() ?: return -1
                     var data = try {
                         runBlocking {
-                            withTimeoutOrNull(3_500L) { head.third.await() }
-                                ?: run {
-                                    // Speculative hedged retry when head-of-line slice stalls >3.5s
-                                    val hedge = laneScope.async { fetchSlice(head.first, head.second) }
-                                    val winner = select<ByteArray?> {
-                                        head.third.onAwait { it }
-                                        hedge.onAwait { it }
+                            if (isLocalMultiThreadProxy) {
+                                // Local multi-thread proxies (/kaiser) already fan out upstream threads;
+                                // skip speculative duplicate hedges to avoid amplifying upstream load.
+                                head.third.await()
+                            } else {
+                                withTimeoutOrNull(3_500L) { head.third.await() }
+                                    ?: run {
+                                        // Speculative hedged retry when head-of-line slice stalls >3.5s
+                                        val hedge = laneScope.async { fetchSlice(head.first, head.second) }
+                                        val winner = select<ByteArray?> {
+                                            head.third.onAwait { it }
+                                            hedge.onAwait { it }
+                                        }
+                                        if (winner != null && winner.isNotEmpty()) {
+                                            if (!head.third.isCompleted) head.third.cancel()
+                                            if (!hedge.isCompleted) hedge.cancel()
+                                            winner
+                                        } else if (!head.third.isCompleted) {
+                                            head.third.await()
+                                        } else {
+                                            hedge.await()
+                                        }
                                     }
-                                    if (winner != null && winner.isNotEmpty()) {
-                                        if (!head.third.isCompleted) head.third.cancel()
-                                        if (!hedge.isCompleted) hedge.cancel()
-                                        winner
-                                    } else if (!head.third.isCompleted) {
-                                        head.third.await()
-                                    } else {
-                                        hedge.await()
-                                    }
-                                }
+                            }
                         }
                     } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
@@ -2529,7 +2585,7 @@ object KinoIsoEngine {
             get() = sharedIsoHttpClient
 
         private fun fetchRange(start: Long, count: Int): ByteArray {
-            val reqBuilder = Request.Builder().url(url)
+            val reqBuilder = Request.Builder().url(metadataUrl)
             var hasUa = false
             for ((k, v) in reqHeaders) {
                 if (!k.equals("range", ignoreCase = true) && !k.equals("host", ignoreCase = true)) {

@@ -81,7 +81,19 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         }
 
         const val DEFAULT_UNKNOWN_PROXY_THREADS: Int = 6
-        const val QUARK_RATE_LIMIT_THREADS: Int = 2
+        const val QUARK_RATE_LIMIT_THREADS: Int = 4
+
+        /**
+         * Gentle anti-risk cap when a Quark CDN URL carries `-500-` in its token.
+         * Avoids choking 60-90 GiB 4K Blu-ray/Remux streams down to 2 threads while still
+         * staying well below 16-thread bursts that can trigger Quark 429 throttling.
+         */
+        @JvmStatic
+        fun resolveQuarkSoftCap(totalBytes: Long): Int = when {
+            totalBytes >= 30L * GIB -> 8
+            totalBytes >= 15L * GIB -> 6
+            else -> QUARK_RATE_LIMIT_THREADS
+        }
         private const val SIZE_CACHE_TTL_MS: Long = 5L * 60L * 1000L
         private const val SIZE_CACHE_MAX_ENTRIES: Int = 64
         private val THREAD_PARAM_REGEX = Regex("([?&]thread=)(\\d+)")
@@ -219,15 +231,12 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
             }
             val tier = if (totalBytes > 0L) resolveTier(totalBytes) else null
             val baseTarget = tier?.lanes ?: DEFAULT_UNKNOWN_PROXY_THREADS
-            val targetThreads = if (rateLimited) min(baseTarget, QUARK_RATE_LIMIT_THREADS) else baseTarget
+            val targetThreads = if (rateLimited) min(baseTarget, resolveQuarkSoftCap(totalBytes)) else baseTarget
             val origMatch = THREAD_PARAM_REGEX.find(rawUrl)
             val origThreads = origMatch?.groupValues?.get(2)?.toIntOrNull() ?: 0
             val rewritten =
                 if (origThreads in 1..targetThreads) rawUrl else rewriteThreadParamForce(rawUrl, targetThreads)
-            if (rateLimited) {
-                KinoPlaybackStageTracker.markRateLimited("当前夸克线路疑似限速，建议切换线路")
-            }
-            val tierLabel = if (rateLimited) "QUARK_RATE_LIMIT_BRAKE" else (tier?.name ?: "UNKNOWN_FALLBACK")
+            val tierLabel = if (rateLimited) "QUARK_SOFT_CAP(${tier?.name ?: "UNKNOWN"})" else (tier?.name ?: "UNKNOWN_FALLBACK")
             val tInfo = if (origThreads > targetThreads) "$origThreads->$targetThreads" else "$targetThreads"
             logInfo(
                 "RateTier",

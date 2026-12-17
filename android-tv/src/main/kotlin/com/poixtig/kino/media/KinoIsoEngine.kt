@@ -2024,7 +2024,7 @@ object KinoIsoEngine {
             private val totalLength: Long,
             private val tierSizeHint: Long
         ) : InputStream() {
-            private val probeThreshold = min(512L * 1024L, totalLength)
+            private val probeThreshold = min(128L * 1024L, totalLength)
             private var bytesRead = 0L
             private var probeStream: InputStream? =
                 ResumableRangeInputStream(
@@ -2047,9 +2047,7 @@ object KinoIsoEngine {
                 val effectiveTierBytes = max(totalLength, tierSizeHint)
                 val tier = NetdiskRangeReadAhead.resolveTier(effectiveTierBytes)
                 val rateLimited = NetdiskRangeReadAhead.isQuarkRateLimitedUrl(url)
-                if (rateLimited) {
-                    KinoPlaybackStageTracker.markRateLimited("当前夸克线路疑似限速，建议切换线路")
-                } else if (totalLength > 4L * 1024L * 1024L) {
+                if (totalLength > 4L * 1024L * 1024L) {
                     KinoPlaybackStageTracker.setStage(
                         "正在加载蓝光主片 (${NetdiskRangeReadAhead.formatBytesGiB(effectiveTierBytes)})…"
                     )
@@ -2061,7 +2059,7 @@ object KinoIsoEngine {
                         tier.lanes
                     }
                 val tierCap =
-                    if (rateLimited) min(tier.lanes, NetdiskRangeReadAhead.QUARK_RATE_LIMIT_THREADS)
+                    if (rateLimited) min(tier.lanes, NetdiskRangeReadAhead.resolveQuarkSoftCap(effectiveTierBytes))
                     else sustainedLanes
                 val targetThreads =
                     if (proxyOriginalThreads > 0) min(proxyOriginalThreads, tierCap) else tierCap

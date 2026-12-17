@@ -969,6 +969,7 @@ public class MoviePlayer {
                                                                     - prepareStarted)
                                                     : 0L;
                                     if (!firstFrameRenderedOnCurrentSurface) {
+                                        com.poixtig.kino.media.KinoIsoEngine.onIsoFirstFrameRendered();
                                         com.poixtig.kino.media.KinoPlaybackStageTracker.clearStage();
                                         AppLog.i(
                                                 "PlaybackMetrics",
@@ -1027,6 +1028,7 @@ public class MoviePlayer {
                                         if (bufferingActive) {
                                             notifyBufferingChanged(false, 100);
                                         }
+                                        maybeStartAheadPrefetcher();
                                         if (!readySent && !unsupportedVideo) {
                                             readySent = true;
                                             notifyFileOpened();
@@ -1034,6 +1036,7 @@ public class MoviePlayer {
                                                 preparedListener.onPrepared(MoviePlayer.this);
                                         }
                                     } else if (state == Player.STATE_ENDED) {
+                                        stopAheadPrefetcher();
                                         if (bufferingActive) {
                                             notifyBufferingChanged(false, 100);
                                         }
@@ -1047,6 +1050,23 @@ public class MoviePlayer {
                                     if (!loggedMediaTracks && tracks != null && !tracks.getGroups().isEmpty()) {
                                         loggedMediaTracks = true;
                                         logMediaTrackSummary(tracks);
+                                        if (activeKcacheUrl != null) {
+                                            long sumBps = 0L;
+                                            for (androidx.media3.common.Tracks.Group tg : tracks.getGroups()) {
+                                                int tt = tg.getType();
+                                                if (tt != C.TRACK_TYPE_VIDEO && tt != C.TRACK_TYPE_AUDIO) continue;
+                                                for (int ti = 0; ti < tg.length; ti++) {
+                                                    if (tg.isTrackSelected(ti)) {
+                                                        int br = tg.getTrackFormat(ti).bitrate;
+                                                        if (br > 0) sumBps += br;
+                                                    }
+                                                }
+                                            }
+                                            if (sumBps > 0L) {
+                                                MediaDiskCache dc = MediaDiskCache.currentInstance();
+                                                if (dc != null) dc.configureBitrate(activeKcacheUrl, sumBps);
+                                            }
+                                        }
                                     }
                                     boolean video = false,
                                             supported = false,
@@ -1644,6 +1664,15 @@ public class MoviePlayer {
         onMain(
                 () -> {
                     check();
+                    stopAheadPrefetcher();
+                    String uriStr = uri != null ? uri.toString() : null;
+                    this.activeKcacheUrl =
+                            uriStr != null && uriStr.contains("/kcache/") ? uriStr : null;
+                    try {
+                        com.poixtig.kino.media.KinoIsoEngine.setPlanCacheDir(
+                                new java.io.File(this.context.getFilesDir(), "iso-plans"));
+                    } catch (Throwable ignored) {
+                    }
                     this.uri = uri;
                     this.headers = Collections.unmodifiableMap(new LinkedHashMap<>(headers));
                     return null;
@@ -2835,6 +2864,7 @@ public class MoviePlayer {
         onMain(
                 () -> {
                     if (!released && exo != null) {
+                        stopAheadPrefetcher();
                         exo.pause();
                         notifyPlayIntent(false);
                     }
@@ -2851,6 +2881,7 @@ public class MoviePlayer {
                     loadControl.finishInitialTransfer();
                     exoPendingSeekGen = beginSeek(clamped, prePos);
                     exoSeekDiscontinuitySeen = false;
+                    if (aheadPrefetcher != null) aheadPrefetcher.onPlayhead(clamped);
                     exo.seekTo(clamped);
                     return null;
                 });
@@ -2861,10 +2892,55 @@ public class MoviePlayer {
     }
 
     public int getCurrentPosition() {
-        return onMain(() -> released || exo == null ? 0 : milliseconds(exo.getCurrentPosition()));
+        return onMain(
+                () -> {
+                    int pos = released || exo == null ? 0 : milliseconds(exo.getCurrentPosition());
+                    if (aheadPrefetcher != null && pos > 0) aheadPrefetcher.onPlayhead(pos);
+                    return pos;
+                });
     }
 
     private int maxKnownDurationMs = 0;
+    private String activeKcacheUrl = null;
+    private com.poixtig.kino.media.NetdiskAheadPrefetcher aheadPrefetcher = null;
+
+    private void stopAheadPrefetcher() {
+        com.poixtig.kino.media.NetdiskAheadPrefetcher pf = aheadPrefetcher;
+        aheadPrefetcher = null;
+        if (pf != null) {
+            pf.close();
+        }
+    }
+
+    private void maybeStartAheadPrefetcher() {
+        if (released || exo == null || activeKcacheUrl == null || options.optBoolean("live", false)) {
+            return;
+        }
+        if (aheadPrefetcher != null) return;
+        MediaDiskCache cache = MediaDiskCache.currentInstance();
+        if (cache == null) return;
+        String sid = MediaDiskCache.extractSid(activeKcacheUrl);
+        if (sid == null) return;
+        long totalBytes = cache.sessionContentLength(sid);
+        long durationMs = exo.getDuration();
+        if (totalBytes <= 0L || durationMs <= 0L || durationMs == C.TIME_UNSET) return;
+        boolean lowRam = false;
+        try {
+            android.app.ActivityManager am =
+                    (android.app.ActivityManager)
+                            this.context.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) lowRam = am.isLowRamDevice();
+        } catch (Throwable ignored) {
+        }
+        if (lowRam) return;
+        long fallbackBitrateBps = (totalBytes * 8_000L) / durationMs;
+        cache.configureBitrate(activeKcacheUrl, fallbackBitrateBps);
+        com.poixtig.kino.media.NetdiskAheadPrefetcher pf =
+                new com.poixtig.kino.media.NetdiskAheadPrefetcher(cache, sid, totalBytes, durationMs);
+        pf.onPlayhead(Math.max(0L, exo.getCurrentPosition()));
+        pf.start();
+        aheadPrefetcher = pf;
+    }
 
     static final class ChapterMark {
         final String title;
@@ -3783,7 +3859,9 @@ public class MoviePlayer {
                 () -> {
                     if (!released) {
                         released = true;
-                    releaseDvToneMapSurface();
+                        stopAheadPrefetcher();
+                        com.poixtig.kino.media.KinoIsoEngine.onIsoFirstFrameRendered();
+                        releaseDvToneMapSurface();
                         main.removeCallbacks(checkDecoderStartup);
                         main.removeCallbacks(checkDvBlackScreen);
                         main.removeCallbacksAndMessages(null);

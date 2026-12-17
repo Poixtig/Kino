@@ -146,6 +146,12 @@ public final class MediaDiskCache {
         final boolean baidu;
         final boolean uc;
         volatile boolean cancelled;
+        volatile long knownContentLength = -1L;
+        volatile com.poixtig.kino.media.KinoTransportMode.ModeController modeController;
+        final com.poixtig.kino.media.KinoTransportMode.RateEstimator rateEstimator =
+                new com.poixtig.kino.media.KinoTransportMode.RateEstimator(5_000L);
+        volatile long lastModeEvalMs;
+        volatile String lastLoggedMode;
 
         Session(String id, String url, Map<String, String> headers, String cacheKey) {
             this.id = id;
@@ -186,6 +192,12 @@ public final class MediaDiskCache {
             } catch (Exception ignored) {
                 return false;
             }
+        }
+    }
+
+    public static final class RateLimitedException extends IOException {
+        public RateLimitedException(String message) {
+            super(message);
         }
     }
 
@@ -351,18 +363,113 @@ public final class MediaDiskCache {
         return sid == null ? null : sessions.get(sid);
     }
 
-    void cancelSessionByUrl(String kcacheUrl) {
-        if (kcacheUrl == null) return;
+    public static String extractSid(String kcacheUrl) {
+        if (kcacheUrl == null) return null;
         int idx = kcacheUrl.indexOf("/kcache/");
-        if (idx < 0) return;
+        if (idx < 0) return null;
         String sid = kcacheUrl.substring(idx + "/kcache/".length());
         int q = sid.indexOf('?');
         if (q >= 0) sid = sid.substring(0, q);
         int slash = sid.indexOf('/');
         if (slash >= 0) sid = sid.substring(0, slash);
+        return sid.isEmpty() ? null : sid;
+    }
+
+    void cancelSessionByUrl(String kcacheUrl) {
+        String sid = extractSid(kcacheUrl);
+        if (sid == null) return;
         Session s = sessions.remove(sid);
         if (s != null) {
             s.cancelled = true;
+        }
+    }
+
+    public void configureBitrate(String kcacheUrl, long bitrateBps) {
+        if (bitrateBps <= 0L) return;
+        String sid = extractSid(kcacheUrl);
+        if (sid == null) return;
+        Session s = sessions.get(sid);
+        if (s != null) {
+            s.modeController =
+                    new com.poixtig.kino.media.KinoTransportMode.ModeController(bitrateBps);
+        }
+    }
+
+    public com.poixtig.kino.media.KinoTransportMode.TransportMode currentTransportMode(String sid) {
+        Session s = getSession(sid);
+        if (s == null || s.modeController == null) {
+            return com.poixtig.kino.media.KinoTransportMode.TransportMode.STEADY;
+        }
+        return s.modeController.currentMode();
+    }
+
+    public long sessionContentLength(String sid) {
+        Session s = getSession(sid);
+        if (s == null) return -1L;
+        if (s.knownContentLength > 0L) return s.knownContentLength;
+        if (rootDir == null) return -1L;
+        Meta m = loadMeta(new File(rootDir, s.cacheKey));
+        return m != null && m.contentLength > 0L ? m.contentLength : -1L;
+    }
+
+    /**
+     * Single-connection sequential disk prefetcher used by NetdiskAheadPrefetcher (P1-1).
+     * Skips already-cached 2 MiB blocks, writes missing full blocks to disk without holding heap,
+     * and throws RateLimitedException on HTTP 429/503 without degrading main playback lanes.
+     */
+    public void prefetchRange(String sid, long fromByte, long toByteInclusive, int sliceBytes)
+            throws IOException {
+        if (maxBytes <= 0L || rootDir == null) return;
+        Session session = getSession(sid);
+        if (session == null || session.cancelled) return;
+        File entryDir = new File(rootDir, session.cacheKey);
+        Meta meta = loadMeta(entryDir);
+        if (meta == null || meta.contentLength <= 0L || !meta.rangeSupported) return;
+        long total = meta.contentLength;
+        long startBlock = Math.max(0L, fromByte / (long) BLOCK_SIZE);
+        long endBlock = Math.min((total - 1L) / (long) BLOCK_SIZE, toByteInclusive / (long) BLOCK_SIZE);
+        int step = Math.max(256 * 1024, Math.min(BLOCK_SIZE, sliceBytes));
+        for (long b = startBlock; b <= endBlock; b++) {
+            if (session.cancelled || Thread.currentThread().isInterrupted()) return;
+            if (hasCachedBlock(entryDir, b)) continue;
+            long blockStart = b * (long) BLOCK_SIZE;
+            int blockLen = (int) Math.min((long) BLOCK_SIZE, total - blockStart);
+            if (blockLen <= 0) break;
+            byte[] blockData = new byte[blockLen];
+            int filled = 0;
+            while (filled < blockLen) {
+                if (session.cancelled || Thread.currentThread().isInterrupted()) return;
+                int want = Math.min(step, blockLen - filled);
+                long reqStart = blockStart + filled;
+                long reqEnd = reqStart + want - 1L;
+                try (UpstreamCall up =
+                        openUpstreamCallWithClient(
+                                getCloudParallelClient(),
+                                session.url,
+                                session.headers,
+                                "bytes=" + reqStart + "-" + reqEnd)) {
+                    int code = up.response.code();
+                    if (code == 429 || code == 503) {
+                        throw new RateLimitedException("Prefetch HTTP " + code);
+                    }
+                    if (code != 206 || up.response.body() == null) {
+                        return;
+                    }
+                    InputStream in = up.response.body().byteStream();
+                    int got = 0;
+                    while (got < want) {
+                        if (session.cancelled || Thread.currentThread().isInterrupted()) return;
+                        int n = in.read(blockData, filled + got, want - got);
+                        if (n <= 0) return;
+                        recordUpstreamBytes(n);
+                        got += n;
+                    }
+                    filled += got;
+                }
+            }
+            if (filled == blockLen) {
+                enqueueBlockWrite(entryDir, b, blockData);
+            }
         }
     }
 
@@ -424,6 +531,7 @@ public final class MediaDiskCache {
         }
 
         long total = meta.contentLength;
+        session.knownContentLength = total;
         long start = 0L;
         long end = total - 1L;
         boolean isPartial = false;
@@ -775,17 +883,26 @@ public final class MediaDiskCache {
             long lastMissBlock,
             OutputStream out)
             throws IOException {
-        AppLog.i(
-                "RateTier",
-                "kcache mode=S lanes="
-                        + CLOUD_LANES
-                        + " slice="
-                        + CLOUD_SLICE
-                        + " window="
-                        + (CLOUD_LANES * CLOUD_SLICE)
-                        + " size="
-                        + com.poixtig.kino.media.NetdiskRangeReadAhead.formatBytesGiB(
-                                meta.contentLength));
+        com.poixtig.kino.media.KinoTransportMode.TransportMode activeMode =
+                session.modeController != null
+                        ? session.modeController.currentMode()
+                        : com.poixtig.kino.media.KinoTransportMode.TransportMode.STEADY;
+        if (!activeMode.getCode().equals(session.lastLoggedMode)) {
+            session.lastLoggedMode = activeMode.getCode();
+            AppLog.i(
+                    "RateTier",
+                    "kcache mode="
+                            + activeMode.getCode()
+                            + " lanes="
+                            + activeMode.getLanes()
+                            + " slice="
+                            + activeMode.getSliceBytes()
+                            + " window="
+                            + (activeMode.getLanes() * activeMode.getSliceBytes())
+                            + " size="
+                            + com.poixtig.kino.media.NetdiskRangeReadAhead.formatBytesGiB(
+                                    meta.contentLength));
+        }
         ArrayDeque<Future<byte[]>> inflight = new ArrayDeque<>();
         long nextLaunch = startPos;
         long pos = startPos;
@@ -795,10 +912,40 @@ public final class MediaDiskCache {
                 if (session.cancelled) {
                     throw new java.io.InterruptedIOException("kcache session cancelled");
                 }
-                while (inflight.size() < CLOUD_LANES && nextLaunch <= windowEnd) {
+                long nowMs = android.os.SystemClock.elapsedRealtime();
+                session.rateEstimator.sample(nowMs, totalUpstreamBytes());
+                if (session.modeController != null && nowMs - session.lastModeEvalMs >= 5_000L) {
+                    session.lastModeEvalMs = nowMs;
+                    long rateBps = session.rateEstimator.bytesPerSec(nowMs);
+                    com.poixtig.kino.media.KinoTransportMode.TransportMode nextMode =
+                            session.modeController.evaluate(nowMs, rateBps);
+                    if (nextMode != activeMode) {
+                        activeMode = nextMode;
+                        session.lastLoggedMode = activeMode.getCode();
+                        AppLog.i(
+                                "RateTier",
+                                "kcache mode="
+                                        + activeMode.getCode()
+                                        + " lanes="
+                                        + activeMode.getLanes()
+                                        + " slice="
+                                        + activeMode.getSliceBytes()
+                                        + " rate="
+                                        + (rateBps / 1024L)
+                                        + "KB/s");
+                        if (activeMode
+                                == com.poixtig.kino.media.KinoTransportMode.TransportMode.RESCUE) {
+                            com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
+                                    "当前网盘线路较慢，已自动切入稳健预载模式…");
+                        }
+                    }
+                }
+                int targetLanes = activeMode.getLanes();
+                int targetSlice = activeMode.getSliceBytes();
+                while (inflight.size() < targetLanes && nextLaunch <= windowEnd) {
                     final long sliceStart = nextLaunch;
                     final int sliceLen =
-                            (int) Math.min((long) CLOUD_SLICE, windowEnd - sliceStart + 1L);
+                            (int) Math.min((long) targetSlice, windowEnd - sliceStart + 1L);
                     nextLaunch += sliceLen;
                     inflight.addLast(
                             CLOUD_POOL.submit(

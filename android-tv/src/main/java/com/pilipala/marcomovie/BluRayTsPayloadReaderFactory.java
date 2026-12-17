@@ -118,6 +118,7 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
             if (!pmtLogged && (streamType == STREAM_TYPE_HDMV_PGS || pmtTypesLog.length() >= 36)) {
                 pmtLogged = true;
                 AppLog.i("IsoPmt", "types=[" + pmtTypesLog + "] lvl=" + audioFallbackLevel);
+                com.poixtig.kino.media.KinoIsoEngine.onIsoPmtParsed();
             }
         }
         // UHD Blu-ray dual-layer Dolby Vision discs advertise a second HEVC stream (PID 0x1015)

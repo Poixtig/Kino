@@ -485,8 +485,21 @@ public final class HlsStreamProxy {
         }
         List<String> rebuilt = new ArrayList<>(lines.size());
         rebuilt.addAll(header);
+        boolean hadKeptBefore = false;
+        boolean skippedSinceLastKept = false;
         for (int idx = 0; idx < n; idx++) {
-            if (!drop[idx]) rebuilt.addAll(segLines.get(idx));
+            if (drop[idx]) {
+                if (hadKeptBefore) skippedSinceLastKept = true;
+                continue;
+            }
+            if (skippedSinceLastKept) {
+                // Insert discontinuity after stripped ad run so seeking across the splice
+                // resets MPEG-TS PTS/DTS clocks instead of wedging Media3 HlsMediaChunk.
+                rebuilt.add("#EXT-X-DISCONTINUITY");
+                skippedSinceLastKept = false;
+            }
+            rebuilt.addAll(segLines.get(idx));
+            hadKeptBefore = true;
         }
         rebuilt.addAll(footer);
         return rebuilt;
@@ -608,6 +621,23 @@ public final class HlsStreamProxy {
                                 ct != null && LocalProxy.safe(ct) ? ct : "video/mp2t";
                         byte[] bytes = readAllBounded(up.response.body().byteStream(), 4 * 1024 * 1024);
                         if (bytes.length == 0) return null;
+                        String finalPath =
+                                up.response.request().url().toString().split("[?#]", 2)[0]
+                                        .toLowerCase(Locale.ROOT);
+                        boolean skipProbe =
+                                finalPath.endsWith(".m4s")
+                                        || finalPath.endsWith(".mp4")
+                                        || finalPath.endsWith(".key")
+                                        || finalPath.endsWith(".vtt");
+                        if (!skipProbe) {
+                            int syncOff = findTsSyncOffset(bytes, bytes.length);
+                            if (syncOff > 0 && syncOff < bytes.length) {
+                                byte[] stripped = new byte[bytes.length - syncOff];
+                                System.arraycopy(bytes, syncOff, stripped, 0, stripped.length);
+                                bytes = stripped;
+                                safeCt = "video/mp2t";
+                            }
+                        }
                         return new com.poixtig.kino.media.KinoHlsPrefetcher.CachedSegment(
                                 bytes, safeCt);
                     } catch (Throwable ignored) {

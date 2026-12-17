@@ -1,15 +1,14 @@
-## Kino v0.1.53 (Build 162)
+## Kino v0.1.54 (Build 163)
 
-### 原盘 ISO 内存与稳定性修复（最紧急）
-- 修复 `TvExoLoadControl` 在高码率蓝光原盘（ISO）及 4K 片源下因 `prioritizeTimeOverSize` 绕过字节上限导致内存一路飙升至 400+ MiB 进而引发 32 位进程 OOM 的问题，在 `shouldContinueLoading` 入口前置硬上限截断（普通片源 ≤ 128 MiB / 原盘 ISO ≤ 154 MiB）。
-- 修复切字幕/切音轨触发 `calculateTargetBufferBytes` 重算预算时重复扣除 ExoPlayer 自身已分配缓冲导致预算骤降至 37 MiB 的负反馈 Bug。
-- 为 `MoviePlayer`、`MediaDiskCache` 及 `KinoArtworkRuntime` 的 `OkHttp Dispatcher` 线程工厂补齐未捕获 `RuntimeException` 隔离护栏（`OkHttpGuard`），彻底杜绝高并发或内存紧张下 Okio 越界直接拉崩整个播放器进程。
+### 蓝光原盘 ISO 卡顿与加载失败修复
+- 修复高码率蓝光原盘（60–100 Mbps ISO）因 `TvExoLoadControl` 保留 15 秒已播回退缓冲（占满 120–153 MiB 内存池）导致前向缓冲周期性耗尽卡顿的问题：原盘 ISO 播放时自动将回退缓冲归零（4K 高码率点播上限 3 秒），让 153 MiB 缓冲池 100% 服务于前向播放。
+- 修复部分多音轨原盘 ISO（如含 `0x80` LPCM / 多条 `0x86` DTS-HD / 静音副音轨）在首帧就绪前卡死 `alloc=128/128MiB StuckPlayerException` 且重试仍停留在 `lvl=0` 的问题：首帧前卡死自动跳级精简音轨（`lvl 0 -> 2 -> 3`）并按原盘 URL 记忆 5 分钟，确保多音轨原盘快速进入播放；同时优化 `IsoStartupTimeout` 提示，网速充足时不再误报“建议切 1080p/换线”。
 
-### 原盘码率诊断、低速预警与播放期降噪
-- `KinoIsoEngine` 新增 `getRuntimeSnapshot()`，将原盘平均码率、真实并发通道数与上游主机透传给 5 秒 `I/Netdiag` 汇总；当实测 EWMA 速率持续 10 秒低于原盘所需码率的 75% 时，主动提示当前网速与所需码率并建议换线或切 1080p。
-- 播放与原盘挂载期间自动静默跳过 `TvArtworkHttp` 后台非媒体抓取（豆瓣/B 站/海报元数据），减少并发与内存干扰。
+### 快进失效与坏点自愈修复
+- 修复 `HlsStreamProxy` 后台预取分片漏做 TS 伪装头（PNG/GIF/JPEG）剥离，以及非不连续广告剔除拼接处未插入 `#EXT-X-DISCONTINUITY` 导致快进到特定时间点解析卡死的问题。
+- 修复 `MediaDiskCache` 网盘并行分片遇到上游 Range 截断或单分片瞬时失败时静默提前 EOF 的问题：支持上游截断 Range 实际字节读取，并在分片失败时自动回退单路精确偏移继续拉流。
+- `MoviePlayer` 新增快进后 15 秒内坏关键帧/坏分片自愈机制：遇到超时、解析异常或缓冲卡死时清空失效预取并自动向前微调 `+2.5s` 越过坏点重试。
 
-### 32 位音轨优先与冷启动细节打磨
-- 修复 32 位电视播放包含 `TrueHD` + `AC3/EAC3` 多音轨片源时仍默认命中 `TrueHD` 软解的问题，首次轨道就绪后自动优先切换至同语言 `E-AC3`/`AC3`/`AAC` 兼容音轨（仍支持手动切回）。
-- `KinoTransportMode` 新增 10 秒冷启动爬坡宽限期，避免刚出首帧 2 秒内因瞬时速率尚未爬满而误触发 `S -> R` 降档。
-- 普通直链冷启动首包同步收紧至 512 KiB，并对 `MediaDiskCache` 的 `I/RateTier` 日志按会话去重。
+### 默认音轨与字幕策略升级
+- 默认音轨策略（智能原声）改为优先跟随**影片原声 / 片源主音轨**，不再把外语片或粤语片自动切去国语配音，同时严格避开解说、导演评论与视觉描述音轨；32 位电视的兼容音轨切换严格限制在**同语言非解说轨**内执行。
+- 默认字幕策略强化中外双语与简繁识别，优先选择**简体中外双语字幕**（`zh-hans-bi` > `zh-hans` > `zh-hant-bi` > `zh` > `zh-hant`），自动避开评论与听障字幕。

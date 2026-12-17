@@ -490,6 +490,38 @@ public class MoviePlayer {
     private boolean isoSafeTsFallbackAttempted;
     private int isoStuckRecoveryCount;
     private boolean netdiskStuckFallbackAttempted;
+    private long lastSeekElapsedMs;
+    private int seekErrorRecoveryCount;
+    private static final java.util.Map<String, long[]> ISO_URL_FALLBACK_LEVELS =
+            java.util.Collections.synchronizedMap(
+                    new java.util.LinkedHashMap<String, long[]>(16, 0.75f, true) {
+                        @Override
+                        protected boolean removeEldestEntry(
+                                java.util.Map.Entry<String, long[]> eldest) {
+                            return size() > 32;
+                        }
+                    });
+
+    private static int cachedIsoFallbackLevel(String key) {
+        if (key == null || key.isEmpty()) return 0;
+        long[] rec = ISO_URL_FALLBACK_LEVELS.get(key);
+        if (rec == null || rec.length < 2) return 0;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - rec[1] > 300_000L) {
+            ISO_URL_FALLBACK_LEVELS.remove(key);
+            return 0;
+        }
+        return (int) rec[0];
+    }
+
+    private static void rememberIsoFallbackLevel(String key, int level) {
+        if (key == null || key.isEmpty() || level <= 0) return;
+        int prev = cachedIsoFallbackLevel(key);
+        if (level > prev) {
+            ISO_URL_FALLBACK_LEVELS.put(
+                    key, new long[] {level, android.os.SystemClock.elapsedRealtime()});
+        }
+    }
     private volatile boolean disableChunkReadAhead;
     private volatile boolean inProcessProxySpeed;
     private volatile boolean isoUpstreamProxySpeed;
@@ -939,9 +971,6 @@ public class MoviePlayer {
                     }
                     if (sp.getBoolean(Prefs.PREFER_AAC, false)) {
                         trackParams.setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC);
-                    } else if (!android.os.Process.is64Bit()) {
-                        trackParams.setPreferredAudioMimeTypes(
-                                MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_AC3, MimeTypes.AUDIO_AAC);
                     }
                     if (!this.ijkMode && sp.getBoolean(Prefs.TUNNELED_PLAYBACK, false))
                         trackParams.setTunnelingEnabled(true);
@@ -1301,8 +1330,13 @@ public class MoviePlayer {
                                         } else {
                                             isoStuckRecoveryCount++;
                                             boolean switchToMultiPmt = !readySent && !isoSafeTsFallbackAttempted;
-                                            if (switchToMultiPmt) {
+                                            if (!readySent) {
                                                 isoSafeTsFallbackAttempted = true;
+                                                int nextLvl = isoStuckRecoveryCount >= 2 ? 3 : 2;
+                                                rememberIsoFallbackLevel(activeIsoMountedUrl, nextLvl);
+                                                if (uri != null) {
+                                                    rememberIsoFallbackLevel(uri.toString(), nextLvl);
+                                                }
                                             }
                                             com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
                                                     isoStuckRecoveryCount >= 2
@@ -1312,9 +1346,11 @@ public class MoviePlayer {
                                                     "MoviePlayer",
                                                     "ISO StuckPlayer #"
                                                             + isoStuckRecoveryCount
-                                                            + " detected; "
+                                                            + " detected (ready="
+                                                            + readySent
+                                                            + "); "
                                                             + (switchToMultiPmt
-                                                                    ? "switching to Blu-ray MULTI_PMT TS extractor at "
+                                                                    ? "escalating Blu-ray TS extractor at "
                                                                     : "resuming Blu-ray TS extractor at ")
                                                             + targetResumeMs
                                                             + "ms",
@@ -1404,23 +1440,59 @@ public class MoviePlayer {
                                             return;
                                         }
                                     }
+                                    boolean recentSeek =
+                                            lastSeekElapsedMs > 0L
+                                                    && (android.os.SystemClock.elapsedRealtime()
+                                                                    - lastSeekElapsedMs
+                                                            <= 15_000L);
+                                    boolean seekRecoverableErr =
+                                            recentSeek
+                                                    && seekErrorRecoveryCount < 2
+                                                    && error != null
+                                                    && (error.errorCode
+                                                                    == PlaybackException
+                                                                            .ERROR_CODE_TIMEOUT
+                                                            || error.errorCode
+                                                                    == PlaybackException
+                                                                            .ERROR_CODE_PARSING_CONTAINER_MALFORMED
+                                                            || error.errorCode
+                                                                    == PlaybackException
+                                                                            .ERROR_CODE_IO_UNSPECIFIED
+                                                            || isIsoStuck);
                                     if (activeIsoMountedUrl == null
-                                            && !netdiskStuckFallbackAttempted
                                             && uri != null
                                             && error != null
-                                            && (error.errorCode
-                                                            == PlaybackException.ERROR_CODE_TIMEOUT
-                                                    || isIsoStuck)
+                                            && ((!netdiskStuckFallbackAttempted
+                                                            && (error.errorCode
+                                                                            == PlaybackException
+                                                                                    .ERROR_CODE_TIMEOUT
+                                                                    || isIsoStuck))
+                                                    || seekRecoverableErr)
                                             && (options == null
                                                     || !options.optBoolean("live", false))) {
-                                        netdiskStuckFallbackAttempted = true;
-                                        disableChunkReadAhead = true;
+                                        if (seekRecoverableErr) {
+                                            seekErrorRecoveryCount++;
+                                            com.poixtig.kino.media.KinoHlsPrefetcher.clear();
+                                        } else {
+                                            netdiskStuckFallbackAttempted = true;
+                                            disableChunkReadAhead = true;
+                                        }
                                         long resumeMs = 0L;
+                                        long totalDurMs = 0L;
                                         try {
                                             if (exo != null) {
                                                 resumeMs = Math.max(0L, exo.getCurrentPosition());
+                                                long d = exo.getDuration();
+                                                if (d > 0L && d != C.TIME_UNSET) totalDurMs = d;
                                             }
                                         } catch (Throwable ignored) {
+                                        }
+                                        if (seekRecoverableErr) {
+                                            long nudged = resumeMs + 2500L;
+                                            if (totalDurMs > 2000L && nudged >= totalDurMs - 1000L) {
+                                                nudged = Math.max(0L, totalDurMs - 1000L);
+                                            }
+                                            resumeMs = nudged;
                                         }
                                         final long targetResumeMs = resumeMs;
                                         final Uri retryUri = uri;
@@ -1432,7 +1504,11 @@ public class MoviePlayer {
                                                         : new RequestScope();
                                         AppLog.w(
                                                 "MoviePlayer",
-                                                "Netdisk StuckPlayer detected; retrying single-lane at "
+                                                (seekRecoverableErr
+                                                                ? ("Post-seek recovery #"
+                                                                        + seekErrorRecoveryCount
+                                                                        + "; nudging past stall to ")
+                                                                : "Netdisk StuckPlayer detected; retrying single-lane at ")
                                                         + targetResumeMs
                                                         + "ms",
                                                 null);
@@ -1982,6 +2058,8 @@ public class MoviePlayer {
                     com.poixtig.kino.media.KinoPlaybackStageTracker.reset();
                     netdiskStuckFallbackAttempted = false;
                     disableChunkReadAhead = false;
+                    lastSeekElapsedMs = 0L;
+                    seekErrorRecoveryCount = 0;
                     maxKnownDurationMs = 0;
                     prepareStarted = android.os.SystemClock.elapsedRealtime();
                     firstFrameMs = -1;
@@ -2429,11 +2507,21 @@ public class MoviePlayer {
             }
             boolean preferBluRayTs = isIsoMounted && !addrStr.contains(".vob");
             int bluRayAudioFallbackLevel = 0;
-            if (isIsoMounted && isoSafeTsFallbackAttempted) {
-                bluRayAudioFallbackLevel =
-                        isoStuckRecoveryCount >= 3 ? 3 : (isoStuckRecoveryCount >= 2 ? 2 : 1);
+            if (isIsoMounted) {
+                int cachedLvl =
+                        Math.max(
+                                cachedIsoFallbackLevel(activeIsoMountedUrl),
+                                uri != null ? cachedIsoFallbackLevel(uri.toString()) : 0);
+                if (isoSafeTsFallbackAttempted) {
+                    bluRayAudioFallbackLevel =
+                            isoStuckRecoveryCount >= 2 ? 3 : (isoStuckRecoveryCount >= 1 ? 2 : 1);
+                }
+                if (cachedLvl > bluRayAudioFallbackLevel) {
+                    bluRayAudioFallbackLevel = cachedLvl;
+                }
             }
-            boolean multiPmtBluRay = isIsoMounted && isoSafeTsFallbackAttempted && isoStuckRecoveryCount > 0;
+            boolean multiPmtBluRay =
+                    isIsoMounted && (bluRayAudioFallbackLevel >= 2 || (isoSafeTsFallbackAttempted && isoStuckRecoveryCount > 0));
             if (isIsoMounted) {
                 BluRayTsPayloadReaderFactory.clearPgsFeatureHints();
             }
@@ -2940,6 +3028,8 @@ public class MoviePlayer {
                     int clamped = Math.max(0, ms);
                     int prePos = milliseconds(exo.getCurrentPosition());
                     loadControl.finishInitialTransfer();
+                    lastSeekElapsedMs = android.os.SystemClock.elapsedRealtime();
+                    seekErrorRecoveryCount = 0;
                     exoPendingSeekGen = beginSeek(clamped, prePos);
                     exoSeekDiscontinuitySeen = false;
                     if (aheadPrefetcher != null) aheadPrefetcher.onPlayhead(clamped);
@@ -3005,12 +3095,34 @@ public class MoviePlayer {
                         f.sampleMimeType == null
                                 ? ""
                                 : f.sampleMimeType.toLowerCase(java.util.Locale.ROOT);
+                if ((f.roleFlags
+                                & (C.ROLE_FLAG_COMMENTARY
+                                        | C.ROLE_FLAG_DESCRIBES_VIDEO
+                                        | C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND))
+                        != 0) {
+                    continue;
+                }
+                if (f.label != null && SubtitlePreferenceStore.isCommentaryOrAdTrack(f.label)) {
+                    continue;
+                }
+                boolean hasKnownSelectedLang =
+                        selectedLang != null
+                                && !selectedLang.trim().isEmpty()
+                                && !"und".equalsIgnoreCase(selectedLang.trim());
+                boolean sameLang =
+                        hasKnownSelectedLang
+                                && f.language != null
+                                && selectedLang.trim().equalsIgnoreCase(f.language.trim());
+                if (hasKnownSelectedLang && !sameLang) {
+                    // Never switch away from the movie's original language onto a different-language dub.
+                    continue;
+                }
                 int score = -1;
                 if (MimeTypes.AUDIO_E_AC3.equals(m) || MimeTypes.AUDIO_E_AC3_JOC.equals(m)) score = 30;
                 else if (MimeTypes.AUDIO_AC3.equals(m)) score = 20;
                 else if (MimeTypes.AUDIO_AAC.equals(m)) score = 10;
                 if (score < 0) continue;
-                if (selectedLang != null && selectedLang.equalsIgnoreCase(f.language)) score += 100;
+                if (sameLang) score += 100;
                 if (score > bestScore) {
                     bestScore = score;
                     bestGroup = g.getMediaTrackGroup();

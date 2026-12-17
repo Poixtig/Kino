@@ -336,8 +336,16 @@ object KinoIsoEngine {
                     {
                         val deltaBytes = max(0L, upstreamBytesCounter.get() - baseBytes)
                         val speedMBs = deltaBytes.toDouble() / (8.0 * 1024.0 * 1024.0)
+                        val neededMBs = avgMbps / 8.0
                         val hint =
-                            if (avgMbps > 0.5) {
+                            if (avgMbps > 0.5 && speedMBs >= neededMBs) {
+                                String.format(
+                                    Locale.US,
+                                    "原盘多轨解析较慢（码率 %.1f Mbps，网速 %.2f MB/s 充足），正在自动精简音轨兼容起播…",
+                                    avgMbps,
+                                    speedMBs,
+                                )
+                            } else if (avgMbps > 0.5) {
                                 String.format(
                                     Locale.US,
                                     "原盘平均码率 %.1f Mbps，当前链路实测 %.2f MB/s，建议切换 1080p 或换线",

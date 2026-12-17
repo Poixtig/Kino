@@ -122,6 +122,20 @@ final class TvExoLoadControl extends DefaultLoadControl {
     }
 
     @Override
+    public long getBackBufferDurationUs(androidx.media3.exoplayer.analytics.PlayerId playerId) {
+        if (isoSource) {
+            // High-bitrate Blu-ray ISOs (60-100 Mbps) cannot afford 15s of already-played
+            // back-buffer (120-180 MiB), which starves the 153 MiB forward buffer ceiling.
+            return 0L;
+        }
+        long baseBackUs = super.getBackBufferDurationUs(playerId);
+        if (demandingVideo && baseBackUs > 3_000_000L) {
+            return 3_000_000L;
+        }
+        return baseBackUs;
+    }
+
+    @Override
     public boolean shouldContinueLoading(Parameters parameters) {
         int limit = targetBufferBytes();
         int allocated = allocatedBytes();

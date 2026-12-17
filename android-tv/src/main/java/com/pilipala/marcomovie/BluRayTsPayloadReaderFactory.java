@@ -75,7 +75,7 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
     private final int audioFallbackLevel;
     private boolean primaryHevcCreated;
     private boolean primaryAvcCreated;
-    private boolean primaryFallbackAudioCreated;
+    private int createdAudioTracks;
     private final StringBuilder pmtTypesLog = new StringBuilder();
     private boolean pmtLogged;
 
@@ -137,28 +137,36 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
             }
             primaryAvcCreated = true;
         }
-        if (audioFallbackLevel >= 3
-                && (streamType == TsExtractor.TS_STREAM_TYPE_AC3
+        boolean isStandardAudio =
+                streamType == TsExtractor.TS_STREAM_TYPE_AC3
                         || streamType == TsExtractor.TS_STREAM_TYPE_E_AC3
                         || streamType == TsExtractor.TS_STREAM_TYPE_DTS
                         || streamType == TsExtractor.TS_STREAM_TYPE_AAC_ADTS
                         || streamType == TsExtractor.TS_STREAM_TYPE_AAC_LATM
                         || streamType == TsExtractor.TS_STREAM_TYPE_MPA
-                        || streamType == TsExtractor.TS_STREAM_TYPE_MPA_LSF)) {
-            if (primaryFallbackAudioCreated) {
+                        || streamType == TsExtractor.TS_STREAM_TYPE_MPA_LSF;
+        if (isStandardAudio) {
+            int maxAudio = audioFallbackLevel >= 3 ? 1 : (audioFallbackLevel >= 2 ? 2 : Integer.MAX_VALUE);
+            if (createdAudioTracks >= maxAudio) {
                 return null;
             }
-            primaryFallbackAudioCreated = true;
+            TsPayloadReader baseAudio = delegate.createPayloadReader(streamType, esInfo);
+            if (baseAudio != null) {
+                createdAudioTracks++;
+            }
+            return baseAudio;
         }
         TsPayloadReader base = delegate.createPayloadReader(streamType, esInfo);
         if (base != null) {
             return base;
         }
+        int maxHdmvAudio = audioFallbackLevel >= 3 ? 1 : (audioFallbackLevel >= 2 ? 2 : Integer.MAX_VALUE);
         switch (streamType) {
             case STREAM_TYPE_HDMV_LPCM:
-                if (audioFallbackLevel >= 2) {
+                if (audioFallbackLevel >= 2 || createdAudioTracks >= maxHdmvAudio) {
                     return null;
                 }
+                createdAudioTracks++;
                 return new PesReader(
                         new BluRayLpcmElementaryStreamReader(
                                 esInfo != null ? esInfo.language : null,
@@ -167,29 +175,41 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
                 // Blu-ray TrueHD/Atmos (0x83) interleaves TrueHD (PES sub-stream 0x72) and
                 // AC-3 5.1 core (PES sub-stream 0x76 per FFmpeg mpegts.c) on the same PID.
                 // Filter strictly to 0x76 so Ac3Reader never ingests TrueHD MLP bytes.
-                if (audioFallbackLevel >= 1) {
+                if (audioFallbackLevel >= 1 || createdAudioTracks >= maxHdmvAudio) {
                     return null;
                 }
-                return wrapTrueHdAc3Core(
-                        delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_AC3, esInfo));
+                TsPayloadReader thdReader =
+                        wrapTrueHdAc3Core(
+                                delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_AC3, esInfo));
+                if (thdReader != null) createdAudioTracks++;
+                return thdReader;
             case STREAM_TYPE_HDMV_EAC3:
-                if (audioFallbackLevel >= 2) {
+                if (audioFallbackLevel >= 2 || createdAudioTracks >= maxHdmvAudio) {
                     return null;
                 }
-                return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
+                TsPayloadReader eac3Reader =
+                        wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
+                if (eac3Reader != null) createdAudioTracks++;
+                return eac3Reader;
             case STREAM_TYPE_HDMV_SECONDARY_EAC3:
                 // BonusView PiP secondary audio (0xA1) is often silent at movie start; registering
                 // a SampleQueue for it in Blu-ray ISO mode can stall maybeFinishPrepare() at 144MiB.
-                if (bluRayIsoMode || audioFallbackLevel >= 2) {
+                if (bluRayIsoMode || audioFallbackLevel >= 2 || createdAudioTracks >= maxHdmvAudio) {
                     return null;
                 }
-                return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
+                TsPayloadReader secEac3 =
+                        wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
+                if (secEac3 != null) createdAudioTracks++;
+                return secEac3;
             case STREAM_TYPE_HDMV_DTS_HD_HR:
             case STREAM_TYPE_HDMV_DTS_HD_MA:
-                if (audioFallbackLevel >= 3) {
+                if (createdAudioTracks >= maxHdmvAudio) {
                     return null;
                 }
-                return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
+                TsPayloadReader dtsReader =
+                        wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
+                if (dtsReader != null) createdAudioTracks++;
+                return dtsReader;
             case STREAM_TYPE_HDMV_SECONDARY_DTS:
                 if (bluRayIsoMode || audioFallbackLevel >= 2) {
                     return null;

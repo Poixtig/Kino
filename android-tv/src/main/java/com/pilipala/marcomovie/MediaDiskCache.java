@@ -1081,6 +1081,45 @@ public final class MediaDiskCache {
                     bytes = null;
                 }
                 if (bytes == null || bytes.length == 0) {
+                    // Cancel remaining parallel slices and fall back to a single-lane Range
+                    // request from the exact failed offset so seeks never suffer silent EOF.
+                    while (!inflight.isEmpty()) {
+                        Future<byte[]> rem = inflight.pollFirst();
+                        if (rem != null) rem.cancel(true);
+                    }
+                    long fallbackEnd = Math.min(windowEnd, endPos);
+                    String fallbackRange =
+                            fallbackEnd >= meta.contentLength - 1L
+                                    ? ("bytes=" + pos + "-")
+                                    : ("bytes=" + pos + "-" + fallbackEnd);
+                    try (UpstreamCall up = openUpstreamCall(session.url, session.headers, fallbackRange)) {
+                        int fbCode = up.response.code();
+                        ResponseBody fbBody = up.response.body();
+                        if ((fbCode == 206 || fbCode == 200) && fbBody != null) {
+                            long fbAlignEnd = fallbackEnd;
+                            if (fbCode == 206) {
+                                long[] fbCr = LocalProxy.parseContentRange(up.response.header("Content-Range"));
+                                if (fbCr != null && fbCr[0] == pos && fbCr[1] >= pos) {
+                                    fbAlignEnd = Math.min(fallbackEnd, fbCr[1]);
+                                }
+                            } else if (pos > 0L) {
+                                skipExact(fbBody.byteStream(), pos);
+                            }
+                            pos =
+                                    pumpUpstreamAndCacheBlocks(
+                                            entryDir,
+                                            meta,
+                                            fbBody.byteStream(),
+                                            pos,
+                                            pos,
+                                            endPos,
+                                            lastMissBlock,
+                                            fbAlignEnd,
+                                            out);
+                        } else {
+                            throw new IOException("Cloud slice fallback HTTP " + fbCode + " at " + pos);
+                        }
+                    }
                     break;
                 }
                 pos =
@@ -1144,21 +1183,26 @@ public final class MediaDiskCache {
             if (statusCode != 206
                     || cr == null
                     || cr[0] != start
-                    || cr[1] != end
+                    || cr[1] < start
+                    || cr[1] > end
                     || cr[2] != total
                     || response.body() == null) {
                 return null;
             }
-            byte[] bytes = new byte[count];
+            int actualCount = (int) (cr[1] - start + 1L);
+            if (actualCount <= 0 || actualCount > count) {
+                return null;
+            }
+            byte[] bytes = new byte[actualCount];
             InputStream in = response.body().byteStream();
             int read = 0;
-            while (read < count && !session.cancelled && !Thread.currentThread().isInterrupted()) {
-                int n = in.read(bytes, read, count - read);
+            while (read < actualCount && !session.cancelled && !Thread.currentThread().isInterrupted()) {
+                int n = in.read(bytes, read, actualCount - read);
                 if (n <= 0) return null;
                 recordUpstreamBytes(n);
                 read += n;
             }
-            return read == count ? bytes : null;
+            return read == actualCount ? bytes : null;
         }
     }
 

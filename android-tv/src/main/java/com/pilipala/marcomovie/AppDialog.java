@@ -125,7 +125,7 @@ final class AppDialog extends TvRemoteDialog {
                 TvV17Surface.rounded(
                         focused ? 0x2cffffff : 0x12ffffff,
                         a.dp(10),
-                        focused ? 0xffffffff : 0x24ffffff,
+                        focused ? 0xffe6e8ec : 0x24ffffff,
                         Math.max(1, a.dp(focused ? 1.5f : 1f))));
     }
 

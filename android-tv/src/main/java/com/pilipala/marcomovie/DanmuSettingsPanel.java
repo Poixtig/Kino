@@ -1107,7 +1107,7 @@ public final class DanmuSettingsPanel {
                 saveServerBtn,
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(d, 34)));
         final TextView serverFeedback = new TextView(context);
-        serverFeedback.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        serverFeedback.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         serverFeedback.setTextColor(COLOR_GREEN);
         serverFeedback.setVisibility(View.GONE);
         LinearLayout.LayoutParams fbLp =
@@ -1144,7 +1144,7 @@ public final class DanmuSettingsPanel {
 
         final TextView ruleError = new TextView(context);
         ruleError.setTextColor(0xFFFF6961);
-        ruleError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        ruleError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         ruleError.setVisibility(View.GONE);
         LinearLayout.LayoutParams errLp =
                 new LinearLayout.LayoutParams(
@@ -1179,7 +1179,7 @@ public final class DanmuSettingsPanel {
 
         final TextView rulesSummary = new TextView(context);
         rulesSummary.setTextColor(COLOR_TEXT_SECONDARY);
-        rulesSummary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        rulesSummary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         LinearLayout.LayoutParams rsLp =
                 new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1650,7 +1650,7 @@ public final class DanmuSettingsPanel {
     private static TextView makeValueBadge(Context context, float d) {
         TextView badge = new TextView(context);
         badge.setTextColor(COLOR_ACCENT_TEXT);
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         badge.setTypeface(null, Typeface.BOLD);
         badge.setSingleLine(true);
         badge.setGravity(Gravity.CENTER);
@@ -1763,7 +1763,7 @@ public final class DanmuSettingsPanel {
         TextView tv = new TextView(context);
         tv.setText(text);
         tv.setTextColor(COLOR_TEXT_SECONDARY);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         LinearLayout.LayoutParams lp =
                 new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1872,7 +1872,7 @@ public final class DanmuSettingsPanel {
         et.setHint(hint);
         et.setTextColor(COLOR_TEXT_PRIMARY);
         et.setHintTextColor(COLOR_TEXT_SECONDARY);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         et.setFocusable(true);
         et.setPadding(dp(d, 12), dp(d, 8), dp(d, 12), dp(d, 8));
         UiCompat.setDefaultFocusHighlightEnabled(et, false);

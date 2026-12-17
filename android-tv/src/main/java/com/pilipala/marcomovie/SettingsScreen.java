@@ -2294,7 +2294,7 @@ final class SettingsScreen {
         b.setSingleLine(true);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
-        b.setTextSize(13.5f);
+        b.setTextSize(14f);
         b.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
         b.setMinHeight(a.dp(40));
         b.setMinimumHeight(a.dp(40));

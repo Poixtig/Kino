@@ -140,7 +140,7 @@ final class AddressInput extends LinearLayout {
 
     void key(LinearLayout row, String label, Runnable action) {
         Button button = a.button(label, "address-key:" + label, action);
-        button.setTextSize(12);
+        button.setTextSize(14);
         button.setMinWidth(0);
         button.setMinimumWidth(0);
         button.setMinHeight(0);

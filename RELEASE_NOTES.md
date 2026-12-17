@@ -1,5 +1,5 @@
-# Kino v0.1.38
+# Kino v0.1.39
 
-## 盲区稳定性与边缘态焦点闭环修复
-- **修复独立搜源进程分页队列满载卡死隐患**：在 `TvNativeCheckService` 的 `RejectedExecutionException` 兜底分支中同步清理 `pages` 映射表条目，防止高频翻页触发队列满载后该连接槽位永久锁死。
-- **详情页异常态遥控器焦点全闭环**：当上游返回脏数据导致详情渲染异常或网络加载失败时，在 `DetailScreen` 自动呈现聚焦于**重新加载**的恢复操作栏（含**重新加载**与**返回上一页**），彻底杜绝异常页面无焦点可按的死角。
+## 65 英寸 Mini LED 视觉与字号全量收尾
+- **全量清零剩余 `< 14sp` 客厅小字号**：将 `DanmuSettingsPanel`、`AccountPanel`、`AddressInput`、`CatPawSettings`、`CloudSyncDialog`、`SettingsScreen` 与 `SourcePicker` 中残余的 `11.5sp ~ 13.5sp` 按钮、输入框与提示文字统一抬升至 `14sp` 起步，保证 2.5~3.0 米客厅视距轻松可读。
+- **消除云同步弹窗暗光“闪光弹”与防光晕收口**：将 `CloudSyncDialog` 获焦时的整行纯白底填充改为深灰底 `#2A303C` + 柔亮灰描边 `#E6E8EC`（开启态标签统一采用 tvOS 天蓝 `#0A84FF` 轻透胶囊），同步柔化 `AppDialog` 焦点边框并将快进预览缩略图底色从纯黑改为防光晕深灰 `#0F1115`。

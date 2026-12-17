@@ -1863,7 +1863,7 @@ final class AccountPanel {
         item.setMinimumWidth(0);
         item.setSingleLine(true);
         item.setEllipsize(TextUtils.TruncateAt.END);
-        item.setTextSize(13f);
+        item.setTextSize(14f);
         item.setPadding(a.dp(10), 0, a.dp(10), 0);
         item.setBackground(a.bg(normalBg, 14));
         item.setTextColor(normalFg);

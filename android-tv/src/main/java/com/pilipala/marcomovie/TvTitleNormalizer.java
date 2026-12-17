@@ -34,7 +34,7 @@ final class TvTitleNormalizer {
                             + "|atmos|truehd|dts(?:-?hd)?|ddp\\s*5\\.?1|ddp\\s*2\\.?0|dd\\+?\\s*5\\.?1|aac(?:\\s*2\\.?0)?|flac|eac3|ac3"
                             + "|h\\.?265|h\\.?264|x\\.?265|x\\.?264|hevc|avc|av1|vp9|avs[23]"
                             + "|web-?dl|webrip|blu-?ray|bdrip|hdrip|hdtv|dvdrip|remux|uhd|fhd|hdtc|hdts|hq|hd|bd"
-                            + "|mp4|mkv|avi|flv|iso|\\d+(?:\\.\\d+)?\\s*(?:gb|gib|mb|mib)"
+                            + "|mp4|mkv|avi|flv|bdmv|bd-?iso|iso|\\d+(?:\\.\\d+)?\\s*(?:gb|gib|mb|mib)"
                             + ")(?![A-Za-z0-9])");
     private static final Pattern TITLE_CAM_MODIFIERS =
             Pattern.compile("(?i)(?<=[\\s._\\-·•—–|/+\\u4e00-\\u9fa5])(?:tc|ts|cam)(?![A-Za-z0-9])");

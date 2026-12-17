@@ -2,9 +2,15 @@ package com.pilipala.marcomovie;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Source result order, displayable records and stable identity for the TV search pages. */
@@ -12,6 +18,16 @@ public final class TvSearchMatcher {
     private static final Pattern MULTI_SPACE = Pattern.compile("\\s+");
     private static final Pattern DECOR_PUNCT =
             Pattern.compile("[\\s·:：\\-—_（）()【】\\[\\]《》〈〉\"“”'’!！?？,，.。/\\\\]+");
+    private static final Pattern ASCII_CAM_TOKEN =
+            Pattern.compile("(?<![a-z0-9])(?:ts|tc|cam|hdtc|hdts)(?![a-z0-9])");
+    private static final Pattern ASCII_ISO_TOKEN =
+            Pattern.compile("(?<![a-z0-9])(?:bd-?iso|bdmv|iso)(?![a-z0-9])");
+    private static final Pattern ASCII_4K_TOKEN =
+            Pattern.compile("(?<![a-z0-9])(?:4k|2160p?|uhd)(?![a-z0-9])");
+    private static final Pattern ASCII_1080_TOKEN =
+            Pattern.compile("(?<![a-z0-9])(?:1080p?|fhd|blu-?ray|bdrip)(?![a-z0-9])");
+    private static final Pattern ASCII_720_TOKEN =
+            Pattern.compile("(?<![a-z0-9])(?:720p?|hdrip)(?![a-z0-9])");
 
     private TvSearchMatcher() {}
 
@@ -152,11 +168,29 @@ public final class TvSearchMatcher {
         final Cms.Site site;
         final Cms.Video video;
         final HitId hitId;
+        final int sourceCount;
+        final String qualityBadge;
+        final int qualityScore;
+        final String masterKey;
 
         Hit(Cms.Site site, Cms.Video video) {
+            this(site, video, 1, qualityBadge(site, video), qualityScore(site, video), "");
+        }
+
+        Hit(
+                Cms.Site site,
+                Cms.Video video,
+                int sourceCount,
+                String qualityBadge,
+                int qualityScore,
+                String masterKey) {
             this.site = site;
             this.video = video;
             this.hitId = new HitId(site.key, video.id);
+            this.sourceCount = Math.max(1, sourceCount);
+            this.qualityBadge = qualityBadge == null ? "" : qualityBadge;
+            this.qualityScore = qualityScore;
+            this.masterKey = masterKey == null ? "" : masterKey;
         }
 
         HitId hitId() {
@@ -164,7 +198,7 @@ public final class TvSearchMatcher {
         }
 
         String stableKey() {
-            return hitId.stableKey();
+            return !masterKey.isEmpty() ? masterKey : hitId.stableKey();
         }
     }
 
@@ -352,6 +386,298 @@ public final class TvSearchMatcher {
             if (relevantCount == 0) {
                 out.addAll(t0);
             }
+        }
+        return out;
+    }
+
+    private static String combinedQualityText(Cms.Site site, Cms.Video video) {
+        StringBuilder sb = new StringBuilder(96);
+        if (video != null) {
+            if (video.title != null) sb.append(video.title).append(' ');
+            if (video.remarks != null) sb.append(video.remarks).append(' ');
+            if (video.tag != null) sb.append(video.tag).append(' ');
+        }
+        if (site != null && site.name != null) {
+            sb.append(site.name);
+        }
+        return sb.toString().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Scores a search candidate by media format and resolution weight so Master Card aggregation
+     * promotes the highest-fidelity cinema source by default:
+     * BD-ISO &gt; REMUX &gt; 4K netdisk &gt; 4K/DV/HDR &gt; 1080P netdisk &gt; 1080P &gt; 720P &gt; generic &gt; camrip.
+     */
+    public static int qualityScore(Cms.Site site, Cms.Video video) {
+        if (video == null) return 0;
+        String text = combinedQualityText(site, video);
+        boolean netdisk = site != null && site.isNetdiskSite();
+
+        boolean cam =
+                text.contains("枪版")
+                        || text.contains("抢先")
+                        || text.contains("尝鲜")
+                        || ASCII_CAM_TOKEN.matcher(text).find();
+        if (cam) {
+            int score = -180;
+            if (video.poster != null && !video.poster.trim().isEmpty()) score += 20;
+            return score;
+        }
+
+        boolean isIso =
+                text.contains("原盘") || ASCII_ISO_TOKEN.matcher(text).find();
+        boolean isRemux =
+                text.contains("remux") || text.contains("无损重封装");
+        boolean is4k =
+                text.contains("臻彩")
+                        || text.contains("帧享")
+                        || text.contains("超高清")
+                        || ASCII_4K_TOKEN.matcher(text).find();
+        boolean is1080 =
+                text.contains("蓝光")
+                        || text.contains("高码")
+                        || text.contains("超清")
+                        || ASCII_1080_TOKEN.matcher(text).find();
+        boolean is720 =
+                text.contains("高清") || ASCII_720_TOKEN.matcher(text).find();
+
+        int score;
+        if (isIso) {
+            score = netdisk ? 620 : 600;
+        } else if (isRemux) {
+            score = netdisk ? 540 : 520;
+        } else if (netdisk && is4k) {
+            score = 460;
+        } else if (is4k) {
+            score = 380;
+        } else if (netdisk && is1080) {
+            score = 280;
+        } else if (is1080) {
+            score = 220;
+        } else if (netdisk) {
+            score = 160;
+        } else if (is720) {
+            score = 120;
+        } else {
+            score = 60;
+        }
+
+        if (text.contains("杜比视界")
+                || text.contains("dolby vision")
+                || text.contains("dovi")
+                || text.contains("hdr10+")
+                || text.contains("hdr vivid")
+                || text.contains("菁彩hdr")) {
+            score += 35;
+        } else if (text.contains("hdr") || text.contains("臻彩")) {
+            score += 20;
+        }
+        if (text.contains("全景声")
+                || text.contains("atmos")
+                || text.contains("truehd")
+                || text.contains("dts-hd")
+                || text.contains("dtshd")) {
+            score += 25;
+        }
+        if (text.contains("60fps")
+                || text.contains("60帧")
+                || text.contains("120fps")
+                || text.contains("高帧")) {
+            score += 15;
+        }
+        if (video.poster != null && !video.poster.trim().isEmpty()) {
+            score += 20;
+        }
+        if (!TvTitleNormalizer.extractYearFallback(video.year, video.title).isEmpty()) {
+            score += 10;
+        }
+        return score;
+    }
+
+    /** Short media/quality badge for search Master Cards (monochrome cinema label). */
+    public static String qualityBadge(Cms.Site site, Cms.Video video) {
+        if (video == null) return "";
+        String text = combinedQualityText(site, video);
+        boolean netdisk = site != null && site.isNetdiskSite();
+        if (text.contains("枪版")
+                || text.contains("抢先")
+                || text.contains("尝鲜")
+                || ASCII_CAM_TOKEN.matcher(text).find()) {
+            return "抢先";
+        }
+        if (text.contains("原盘") || ASCII_ISO_TOKEN.matcher(text).find()) {
+            return "原盘";
+        }
+        if (text.contains("remux") || text.contains("无损重封装")) {
+            return "REMUX";
+        }
+        if (text.contains("臻彩")
+                || text.contains("帧享")
+                || text.contains("超高清")
+                || ASCII_4K_TOKEN.matcher(text).find()) {
+            return netdisk ? "4K网盘" : "4K";
+        }
+        if (text.contains("蓝光") || text.contains("blu-ray") || text.contains("bluray")) {
+            return netdisk ? "蓝光网盘" : "蓝光";
+        }
+        if (text.contains("高码") || text.contains("超清") || ASCII_1080_TOKEN.matcher(text).find()) {
+            return netdisk ? "1080P网盘" : "1080P";
+        }
+        if (netdisk) {
+            return "网盘";
+        }
+        return "";
+    }
+
+    static String masterTitleKey(Cms.Video video) {
+        if (video == null || video.title == null) return "";
+        String cleaned = TvTitleNormalizer.cleanDisplayTitle(video.title);
+        String compact = normalizeCompact(cleaned);
+        return compact.isEmpty() ? normalizeCompact(video.title) : compact;
+    }
+
+    private static final class MasterGroup {
+        final String titleKey;
+        String year;
+        final int firstIndex;
+        final Set<String> siteKeys = new HashSet<>();
+        Hit bestHit;
+        int bestMatchTier;
+        int bestQualityScore;
+
+        MasterGroup(String titleKey, String year, int firstIndex, Hit initialHit, int tier, int score) {
+            this.titleKey = titleKey;
+            this.year = year;
+            this.firstIndex = firstIndex;
+            this.bestHit = initialHit;
+            this.bestMatchTier = tier;
+            this.bestQualityScore = score;
+            if (initialHit.site != null && initialHit.site.key != null) {
+                siteKeys.add(initialHit.site.key);
+            }
+        }
+
+        void absorb(Hit hit, int tier, int score, String candidateYear) {
+            if (hit.site != null && hit.site.key != null) {
+                siteKeys.add(hit.site.key);
+            }
+            if (year.isEmpty() && !candidateYear.isEmpty()) {
+                year = candidateYear;
+            }
+            if (tier > bestMatchTier) {
+                bestMatchTier = tier;
+            }
+            if (score > bestQualityScore) {
+                bestQualityScore = score;
+                bestHit = hit;
+            }
+        }
+
+        String masterKey() {
+            return "master:" + titleKey + (year.isEmpty() ? "" : "|" + year);
+        }
+    }
+
+    /**
+     * Folds multi-source duplicate hits sharing the same normalized title + release year into a
+     * single Master Card, selecting the highest quality/media-weighted source as the default
+     * recommendation and sorting stably by (relevance tier, quality score, source count, arrival).
+     */
+    public static List<Hit> aggregateMasterHits(
+            List<Hit> rankedHits, String rawQuery, boolean exactMode) {
+        if (rankedHits == null || rankedHits.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<MasterGroup> groups = new ArrayList<>();
+        Map<String, List<MasterGroup>> byTitle = new HashMap<>();
+
+        for (int i = 0; i < rankedHits.size(); i++) {
+            Hit h = rankedHits.get(i);
+            if (h == null || h.site == null || h.video == null) continue;
+            String titleKey = masterTitleKey(h.video);
+            if (titleKey.isEmpty()) {
+                titleKey = h.hitId.stableKey();
+            }
+            String year = TvTitleNormalizer.extractYearFallback(h.video.year, h.video.title);
+            String cleanTitle = TvTitleNormalizer.cleanDisplayTitle(h.video.title);
+            int tier =
+                    isBlankQuery(rawQuery)
+                            ? 1
+                            : Math.max(
+                                    matchTier(h.video.title, rawQuery, exactMode),
+                                    matchTier(cleanTitle, rawQuery, exactMode));
+            int score = qualityScore(h.site, h.video);
+
+            List<MasterGroup> candidates = byTitle.get(titleKey);
+            MasterGroup target = null;
+            if (candidates != null) {
+                if (!year.isEmpty()) {
+                    for (int c = 0; c < candidates.size(); c++) {
+                        MasterGroup g = candidates.get(c);
+                        if (year.equals(g.year)) {
+                            target = g;
+                            break;
+                        }
+                    }
+                    if (target == null) {
+                        for (int c = 0; c < candidates.size(); c++) {
+                            MasterGroup g = candidates.get(c);
+                            if (g.year.isEmpty()) {
+                                target = g;
+                                break;
+                            }
+                        }
+                    }
+                } else if (!candidates.isEmpty()) {
+                    target = candidates.get(0);
+                }
+            }
+
+            if (target != null) {
+                target.absorb(h, tier, score, year);
+            } else {
+                MasterGroup created = new MasterGroup(titleKey, year, i, h, tier, score);
+                groups.add(created);
+                if (candidates == null) {
+                    candidates = new ArrayList<>();
+                    byTitle.put(titleKey, candidates);
+                }
+                candidates.add(created);
+            }
+        }
+
+        Collections.sort(
+                groups,
+                new Comparator<MasterGroup>() {
+                    @Override
+                    public int compare(MasterGroup a, MasterGroup b) {
+                        if (a.bestMatchTier != b.bestMatchTier) {
+                            return b.bestMatchTier - a.bestMatchTier;
+                        }
+                        if (a.bestQualityScore != b.bestQualityScore) {
+                            return b.bestQualityScore - a.bestQualityScore;
+                        }
+                        int countA = a.siteKeys.size();
+                        int countB = b.siteKeys.size();
+                        if (countA != countB) {
+                            return countB - countA;
+                        }
+                        return a.firstIndex - b.firstIndex;
+                    }
+                });
+
+        List<Hit> out = new ArrayList<>(groups.size());
+        for (int i = 0; i < groups.size(); i++) {
+            MasterGroup g = groups.get(i);
+            Hit w = g.bestHit;
+            out.add(
+                    new Hit(
+                            w.site,
+                            w.video,
+                            Math.max(1, g.siteKeys.size()),
+                            qualityBadge(w.site, w.video),
+                            g.bestQualityScore,
+                            g.masterKey()));
         }
         return out;
     }

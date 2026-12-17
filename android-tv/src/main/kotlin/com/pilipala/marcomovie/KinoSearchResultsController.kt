@@ -151,7 +151,7 @@ object KinoSearchResultsController {
         } else {
             b = a.button(label, "search-filter:$key") { selectFilter(s, key) }
         }
-        b.textSize = 12f
+        b.textSize = if (a.isTvDevice()) 14f else 12f
         b.minWidth = dp(a, 58)
         b.minimumWidth = dp(a, 58)
         b.minHeight = 0
@@ -207,7 +207,7 @@ object KinoSearchResultsController {
                 false
             }
         }
-        val size = LinearLayout.LayoutParams(-2, dp(a, 32))
+        val size = LinearLayout.LayoutParams(-2, dp(a, if (a.isTvDevice()) 36 else 32))
         size.setMargins(dp(a, 2), 0, dp(a, 7), 0)
         val moreBtn = s.moreSourcesButton
         val beforeMore = if (moreBtn == null) -1 else sourceFilters.indexOfChild(moreBtn)
@@ -416,7 +416,12 @@ object KinoSearchResultsController {
     ): List<TvSearchMatcher.Hit> {
         if (s.submitted.isEmpty() || s.results.isEmpty()) return emptyList()
         val rawHits = TvSearchMatcher.sourceHits(s.results.values, filterKey)
-        val hits = TvSearchMatcher.filterAndRankHits(rawHits, s.submitted, s.exactMatchMode)
+        val ranked = TvSearchMatcher.filterAndRankHits(rawHits, s.submitted, s.exactMatchMode)
+        val hits = if (filterKey.isNullOrEmpty()) {
+            TvSearchMatcher.aggregateMasterHits(ranked, s.submitted, s.exactMatchMode)
+        } else {
+            ranked
+        }
         if (filterKey.isNullOrEmpty()) {
             s.lastAllCountKey = "${s.searchSerial}|${s.searchSourceArrivals}|${s.results.size}|${s.exactMatchMode}"
             s.lastAllCountValue = hits.size
@@ -588,11 +593,12 @@ object KinoSearchResultsController {
         val localMore = available > s.shownLimit
         val allTabBudgetExhausted = s.isCurrentAllTabBudgetExhausted(available)
         val next = s.nextPageSource(available)
-        val showMoreBtn = false
-        s.moreResults.visibility = View.GONE
+        val showMoreBtn = localMore || next != null
+        s.moreResults.visibility = if (showMoreBtn) View.VISIBLE else View.GONE
         s.moreResults.isEnabled = s.pageRequests.get() == null || localMore
         s.moreResults.text = when {
             s.pageRequests.get() != null -> "正在读取更多结果…"
+            localMore -> "展开更多结果（还有 ${available - s.shownLimit} 项）"
             next != null && next.site.key == s.pageFailureSource -> "${s.pageFailureReason} · 重试"
             else -> "读取来源更多结果"
         }
@@ -746,6 +752,34 @@ object KinoSearchResultsController {
             s.retrySource.visibility = if (showRetryOne) View.VISIBLE else View.GONE
             s.retrySource.isEnabled = s.retryCoordinator == null
         }
+    }
+
+    @JvmStatic
+    fun formatHitMeta(hit: TvSearchMatcher.Hit?): String {
+        if (hit == null) return ""
+        val badge = hit.qualityBadge?.trim().orEmpty()
+        if (hit.sourceCount > 1) {
+            val sb = StringBuilder()
+            if (badge.isNotEmpty()) sb.append(badge)
+            if (sb.isNotEmpty()) sb.append(" · ")
+            sb.append(hit.sourceCount).append("个源")
+            val year = TvTitleNormalizer.extractYearFallback(hit.video?.year, hit.video?.title)
+            val sourceName = clean(hit.site?.name)
+            if (year.isNotEmpty()) {
+                sb.append(" · ").append(year)
+                if (badge.isEmpty() && sourceName.isNotEmpty()) {
+                    sb.append(" · ").append(sourceName)
+                }
+            } else if (sourceName.isNotEmpty()) {
+                sb.append(" · ").append(sourceName)
+            }
+            return sb.toString()
+        }
+        val base = formatCardMeta(hit.video, hit.site)
+        if (badge.isNotEmpty() && !base.lowercase(Locale.ROOT).contains(badge.lowercase(Locale.ROOT))) {
+            return if (base.isEmpty()) badge else "$badge · $base"
+        }
+        return base
     }
 
     @JvmStatic

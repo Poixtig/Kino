@@ -114,15 +114,18 @@ final class TvSearchPosterAdapter
                             @Override
                             public boolean areItemsTheSame(int oldPos, int newPos) {
                                 return oldList.get(oldPos)
-                                        .hitId()
-                                        .equals(newList.get(newPos).hitId());
+                                        .stableKey()
+                                        .equals(newList.get(newPos).stableKey());
                             }
 
                             @Override
                             public boolean areContentsTheSame(int oldPos, int newPos) {
                                 TvSearchMatcher.Hit o = oldList.get(oldPos);
                                 TvSearchMatcher.Hit n = newList.get(newPos);
-                                return TextUtils.equals(o.video.title, n.video.title)
+                                return o.hitId().equals(n.hitId())
+                                        && o.sourceCount == n.sourceCount
+                                        && TextUtils.equals(o.qualityBadge, n.qualityBadge)
+                                        && TextUtils.equals(o.video.title, n.video.title)
                                         && TextUtils.equals(o.video.year, n.video.year)
                                         && TextUtils.equals(o.video.remarks, n.video.remarks)
                                         && TextUtils.equals(o.video.tag, n.video.tag)
@@ -185,7 +188,7 @@ final class TvSearchPosterAdapter
             title.setIncludeFontPadding(false);
             infoCol.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
-            TextView specs = a.text("", 12f, 0xfffbbf24);
+            TextView specs = a.text("", 14f, 0xffd0d7e2);
             specs.setTypeface(null, Typeface.BOLD);
             specs.setMaxLines(2);
             specs.setEllipsize(TextUtils.TruncateAt.END);
@@ -194,7 +197,7 @@ final class TvSearchPosterAdapter
             specsLp.topMargin = a.dp(5);
             infoCol.addView(specs, specsLp);
 
-            TextView meta = a.text("", 11.5f, GlobalSearchScreen.TEXT_MUTED);
+            TextView meta = a.text("", 14f, GlobalSearchScreen.TEXT_MUTED);
             meta.setSingleLine(true);
             meta.setEllipsize(TextUtils.TruncateAt.END);
             meta.setIncludeFontPadding(false);
@@ -245,7 +248,7 @@ final class TvSearchPosterAdapter
         posterLp.gravity = Gravity.CENTER_HORIZONTAL;
         card.addView(posterArt, posterLp);
 
-        TextView title = a.text("", 13.5f, 0xffd7e0ec);
+        TextView title = a.text("", 14.5f, 0xffd7e0ec);
         title.setTypeface(null, Typeface.BOLD);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -285,13 +288,14 @@ final class TvSearchPosterAdapter
         holder.boundKey = hit.stableKey();
         final int seq = ++holder.bindSeq;
         holder.itemView.setTag(cardTag);
-        holder.title.setText(video.title == null ? "" : video.title);
-        holder.meta.setText(host.formatCardMeta(video, site));
+        String displayTitle = TvTitleNormalizer.cleanDisplayTitle(video.title);
+        String cardMeta = KinoSearchResultsController.formatHitMeta(hit);
+        holder.title.setText(displayTitle);
+        holder.meta.setText(cardMeta);
         if (holder.specs != null) {
             holder.specs.setText(host.formatNetdiskSpecLine(video));
         }
-        holder.itemView.setContentDescription(
-                (video.title == null ? "" : video.title) + " " + host.formatCardMeta(video, site));
+        holder.itemView.setContentDescription(displayTitle + " " + cardMeta);
 
         final int artW = holder.isWide ? ensureNetdiskThumbTheme().artW : host.tvCardPosterWidthPx;
         final int artH = holder.isWide ? ensureNetdiskThumbTheme().artH : host.tvCardPosterHeightPx;
@@ -520,7 +524,7 @@ final class TvSearchPosterAdapter
                         focused ? TvV17Theme.FOCUS : Color.TRANSPARENT);
                 title.setTextColor(focused ? 0xfff5f5f7 : 0xff9aa5b5);
                 if (specs != null) {
-                    specs.setTextColor(focused ? 0xfffde68a : 0xfffbbf24);
+                    specs.setTextColor(focused ? 0xffe6e8ec : 0xffd0d7e2);
                 }
                 meta.setTextColor(focused ? 0xffc6d4e6 : GlobalSearchScreen.TEXT_MUTED);
                 return;

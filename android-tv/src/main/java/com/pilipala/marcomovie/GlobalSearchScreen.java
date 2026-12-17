@@ -153,7 +153,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
     RecyclerView tvResultRecycler;
     GridLayoutManager tvResultLayout;
     TvSearchPosterAdapter tvResultAdapter;
-    int shownLimit = Integer.MAX_VALUE, renderPasses;
+    static final int TV_INITIAL_SHOWN_LIMIT = 24;
+    int shownLimit = TV_INITIAL_SHOWN_LIMIT, renderPasses;
     int searchArtworkScope;
     boolean focusNewResults, restoringResults, cacheDirty, globalBudgetCapped;
     boolean pendingPaginationFocus, deferredRerankPending;
@@ -702,8 +703,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
                         + sugBarBottom
                         + footerBarH
                         + rvVertPadPx;
-        int titleTwoLinesPx = (int) Math.ceil(2f * 13.5f * scaledDensity * 1.32f) + a.dp(6);
-        int metaOneLinePx = (int) Math.ceil(11.5f * scaledDensity * 1.45f) + a.dp(6);
+        int titleTwoLinesPx = (int) Math.ceil(2f * 14.5f * scaledDensity * 1.32f) + a.dp(6);
+        int metaOneLinePx = (int) Math.ceil(14f * scaledDensity * 1.45f) + a.dp(6);
         int cardChromePx = a.dp(5 + 10 + 4 + 7 + 3 + 12) + titleTwoLinesPx + metaOneLinePx;
         tvRightChromePx = rightChromePx;
         tvCardChromePx = cardChromePx;
@@ -1251,7 +1252,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         mrLp.rightMargin = a.dp(12);
         tvFooterRow.addView(moreResults, mrLp);
 
-        resultHint = a.text("", 11.5f, TEXT_MUTED);
+        resultHint = a.text("", 14f, TEXT_MUTED);
         resultHint.setSingleLine(true);
         resultHint.setEllipsize(TextUtils.TruncateAt.END);
         resultHint.setVisibility(View.GONE);
@@ -1889,7 +1890,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         renderedFilterStates.clear();
         globalBudgetCapped = false;
         cacheDirty = false;
-        shownLimit = Integer.MAX_VALUE;
+        shownLimit = a.isTvDevice() ? TV_INITIAL_SHOWN_LIMIT : Integer.MAX_VALUE;
         savedResultScroll = 0;
         savedRecyclerPos = 0;
         savedRecyclerOffset = 0;
@@ -2016,7 +2017,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
         refreshMatchModeButtons();
         lastAllCountKey = "";
-        shownLimit = Integer.MAX_VALUE;
+        shownLimit = a.isTvDevice() ? TV_INITIAL_SHOWN_LIMIT : Integer.MAX_VALUE;
         if (!submitted.isEmpty() && !results.isEmpty()) {
             recount();
             renderTvResults();
@@ -2686,7 +2687,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         lastAllCountKey = "";
         lastAllCountValue = 0;
         if (sourceFilters != null) sourceFilters.removeAllViews();
-        shownLimit = Integer.MAX_VALUE;
+        shownLimit = a.isTvDevice() ? TV_INITIAL_SHOWN_LIMIT : Integer.MAX_VALUE;
         searchSites.clear();
         sourceScroll.clear();
         sourceFocus.clear();
@@ -3489,8 +3490,11 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
         tvHeaderTitle.setText("“" + submitted + "” 的结果");
         int count = collectCurrentRankedHits().size();
+        String countPrefix = activeFilter.isEmpty() ? "聚合最优 " : "";
         String suffix =
-                finished < sourceCount ? (count > 0 ? count + " 项 · 搜索中" : "搜索中…") : (count + " 项");
+                finished < sourceCount
+                        ? (count > 0 ? countPrefix + count + " 项 · 搜索中" : "搜索中…")
+                        : (countPrefix + count + " 项");
         tvHeaderMeta.setText(modeTag + " · " + suffix);
     }
 

@@ -15,6 +15,196 @@ import java.util.*;
 final class PlaybackDialogs {
     private PlaybackDialogs() {}
 
+
+    static void showQuickSidePanel(final MainActivity a, final PlaybackControls controls) {
+        if (a == null || controls == null || a.isFinishing() || a.isDestroyed()) return;
+        final Dialog drawer = new TvRemoteDialog(a);
+        drawer.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (drawer.getWindow() != null) {
+            drawer.getWindow().getDecorView().setTag("app-dialog");
+            drawer.getWindow()
+                    .setBackgroundDrawable(
+                            new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            drawer.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            drawer.getWindow()
+                    .setLayout(
+                            WindowManager.LayoutParams.MATCH_PARENT,
+                            WindowManager.LayoutParams.MATCH_PARENT);
+        }
+
+        FrameLayout root = new FrameLayout(a);
+        root.setBackgroundColor(0x38000000);
+        root.setOnClickListener(v -> drawer.dismiss());
+
+        LinearLayout sheet = a.vertical();
+        sheet.setPadding(a.dp(20), a.dp(22), a.dp(20), a.dp(22));
+        sheet.setBackground(TvGlassTier.createLiquidPanel(a, a.dp(20), TvGlassTier.currentTier(a)));
+        sheet.setClickable(true);
+
+        TextView head = a.text("快捷面板", 18, 0xFFE6E8EC);
+        head.setTypeface(null, android.graphics.Typeface.BOLD);
+        sheet.addView(head);
+        a.gap(sheet, 4);
+        sheet.addView(a.text("按左键或返回键关闭", 14, MainActivity.MUTED));
+        a.gap(sheet, 14);
+
+        int engMode = a.prefs.getInt(Prefs.PLAYER_ENGINE, 0);
+        String engLabel =
+                engMode == 3 ? "MPV" : (engMode == 2 ? "IJK" : (engMode == 1 ? "系统" : "Exo"));
+
+        ScrollView scroll = new ScrollView(a);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout list = a.vertical();
+
+        final Button[] firstBtn = {null};
+        final java.util.List<Button> allBtns = new ArrayList<>();
+
+        Runnable addSection = null;
+        TextView sec1 = a.text("观影快捷切换", 14, MainActivity.MUTED);
+        sec1.setTypeface(null, android.graphics.Typeface.BOLD);
+        LinearLayout.LayoutParams sec1Lp = new LinearLayout.LayoutParams(-1, -2);
+        sec1Lp.bottomMargin = a.dp(8);
+        list.addView(sec1, sec1Lp);
+
+        String[] viewLabels = {
+            "音轨切换",
+            "字幕与样式",
+            "切换线路 / 换源",
+            "弹幕设置"
+        };
+        Runnable[] viewActions = {
+            () -> controls.tracks(1),
+            () -> controls.subtitleQuickMenu(),
+            () -> controls.chooseLine(),
+            () -> controls.danmaku()
+        };
+        for (int i = 0; i < viewLabels.length; i++) {
+            final Runnable act = viewActions[i];
+            Button b = buildQuickSideRow(a, drawer, viewLabels[i], "quick-side-v-" + i, act);
+            if (firstBtn[0] == null) firstBtn[0] = b;
+            allBtns.add(b);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(44));
+            lp.bottomMargin = a.dp(8);
+            list.addView(b, lp);
+        }
+
+        TextView sec2 = a.text("内核与排障工具", 14, MainActivity.MUTED);
+        sec2.setTypeface(null, android.graphics.Typeface.BOLD);
+        LinearLayout.LayoutParams sec2Lp = new LinearLayout.LayoutParams(-1, -2);
+        sec2Lp.topMargin = a.dp(8);
+        sec2Lp.bottomMargin = a.dp(8);
+        list.addView(sec2, sec2Lp);
+
+        String[] toolLabels = {
+            "播放内核 · " + engLabel,
+            "播放信息与诊断",
+            "扫码导出运行日志",
+            "更多播放设置"
+        };
+        Runnable[] toolActions = {
+            () -> controls.engine(),
+            () ->
+                    controls.message(
+                            a.player == null
+                                    ? "播放器尚未准备好。"
+                                    : a.player.playbackInfo()
+                                            + "\n"
+                                            + (controls.surface != null
+                                                    ? controls.surface.outputName()
+                                                    : "")),
+            () -> CrashReportDialog.showRuntimeLogQrDialog(a),
+            () -> controls.more()
+        };
+        for (int i = 0; i < toolLabels.length; i++) {
+            final Runnable act = toolActions[i];
+            Button b = buildQuickSideRow(a, drawer, toolLabels[i], "quick-side-t-" + i, act);
+            allBtns.add(b);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(44));
+            lp.bottomMargin = a.dp(8);
+            list.addView(b, lp);
+        }
+
+        scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        FrameLayout.LayoutParams sheetLp =
+                new FrameLayout.LayoutParams(
+                        a.dp(320),
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        sheetLp.setMargins(0, a.dp(20), a.dp(20), a.dp(20));
+        root.addView(sheet, sheetLp);
+
+        controls.dialogOpen = true;
+        final TvDialogFocusCoordinator.Token focusToken =
+                TvDialogFocusCoordinator.captureAndRegister(a, drawer, null, null);
+        drawer.setOnDismissListener(
+                d -> {
+                    controls.dialogOpen = false;
+                    TvDialogFocusCoordinator.onDismiss(a, drawer, focusToken, false);
+                });
+        drawer.setContentView(root, new ViewGroup.LayoutParams(a.windowWidth(), a.windowHeight()));
+        drawer.show();
+        if (drawer.getWindow() != null) {
+            drawer.getWindow()
+                    .setLayout(
+                            WindowManager.LayoutParams.MATCH_PARENT,
+                            WindowManager.LayoutParams.MATCH_PARENT);
+        }
+        TvDialogFocusCoordinator.ensureDialogInitialFocus(drawer, firstBtn[0]);
+    }
+
+    private static Button buildQuickSideRow(
+            final MainActivity a,
+            final Dialog drawer,
+            String label,
+            String tag,
+            final Runnable action) {
+        final Button item =
+                a.button(
+                        label,
+                        tag,
+                        () -> {
+                            drawer.dismiss();
+                            if (action != null && a.ui != null) {
+                                a.ui.post(action);
+                            }
+                        });
+        item.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        item.setTextSize(14);
+        item.setMinHeight(a.dp(44));
+        item.setMinimumHeight(a.dp(44));
+        item.setPadding(a.dp(14), 0, a.dp(14), 0);
+        item.setSingleLine(true);
+        item.setEllipsize(TextUtils.TruncateAt.END);
+        final GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(a.dp(12));
+        bg.setColor(0xFF1A1D24);
+        bg.setStroke(Math.max(1, a.dp(0.8f)), 0x24FFFFFF);
+        item.setBackground(bg);
+        item.setTextColor(0xFFD0D7E2);
+        item.setOnFocusChangeListener(
+                (v, focused) -> {
+                    bg.setColor(focused ? 0xFF2A303C : 0xFF1A1D24);
+                    bg.setStroke(
+                            Math.max(1, a.dp(focused ? 1.5f : 0.8f)),
+                            focused ? 0xFFE6E8EC : 0x24FFFFFF);
+                    item.setTextColor(focused ? 0xFFE6E8EC : 0xFFD0D7E2);
+                    item.setScaleX(focused ? 1.02f : 1f);
+                    item.setScaleY(focused ? 1.02f : 1f);
+                });
+        item.setOnKeyListener(
+                (v, keyCode, event) -> {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN
+                            && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        drawer.dismiss();
+                        return true;
+                    }
+                    return false;
+                });
+        return item;
+    }
+
     static void showSubtitleStyleDrawer(
             MainActivity a, int selectedIndex, PlayerBubble.IntAction onSelect) {
         
@@ -46,7 +236,7 @@ final class PlaybackDialogs {
         head.setTypeface(null, android.graphics.Typeface.BOLD);
         sheet.addView(head);
         a.gap(sheet, 4);
-        sheet.addView(a.text("上下移动实时预览，按确认键完成选择", 12, MainActivity.MUTED));
+        sheet.addView(a.text("上下移动实时预览，按确认键完成选择", 14, MainActivity.MUTED));
         a.gap(sheet, 14);
 
         ScrollView scroll = new ScrollView(a);
@@ -76,11 +266,11 @@ final class PlaybackDialogs {
                                 a,
                                 item,
                                 focused,
-                                0xff202a26,
-                                MainActivity.WHITE,
+                                0xff1a1d24,
+                                0xff2a303c,
                                 14,
                                 SubtitleOverlayView.STYLE_COLORS[idx],
-                                MainActivity.DARK,
+                                0xffe6e8ec,
                                 false,
                                 1.02f);
                         if (focused) {
@@ -240,7 +430,7 @@ final class PlaybackDialogs {
             TextView title = a.text("全屏字幕实时预览与调节", 17, MainActivity.WHITE);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             headerRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView posStatus = a.text("", 12.5f, 0xFF60A5FA);
+            TextView posStatus = a.text("", 14f, 0xFFE6E8EC);
             posValRef[0] = posStatus;
             headerRow.addView(posStatus);
             tvPanel.addView(headerRow, new LinearLayout.LayoutParams(-1, -2));
@@ -395,7 +585,7 @@ final class PlaybackDialogs {
             sizeRow.setGravity(Gravity.CENTER_VERTICAL);
             sizeRow.setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6));
             sizeRow.setBackground(a.bg(0x1fffffff, 12));
-            TextView sizeLbl = a.text("字幕大小（◀ ▶ 滑动）", 13.5f, MainActivity.WHITE);
+            TextView sizeLbl = a.text("字幕大小（◀ ▶ 滑动）", 14f, MainActivity.WHITE);
             sizeRow.addView(sizeLbl, new LinearLayout.LayoutParams(a.dp(150), -2));
             final SeekBar tvSizeBar = new SeekBar(a);
             tvSizeBar.setMax(40);
@@ -418,7 +608,7 @@ final class PlaybackDialogs {
                                     1.01f));
             sizeBarRef[0] = tvSizeBar;
             sizeRow.addView(tvSizeBar, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView tvSizeVal = a.text("45", 13.5f, 0xFF60A5FA);
+            TextView tvSizeVal = a.text("45", 14f, 0xFFE6E8EC);
             tvSizeVal.setGravity(Gravity.RIGHT);
             sizeValRef[0] = tvSizeVal;
             sizeRow.addView(tvSizeVal, new LinearLayout.LayoutParams(a.dp(40), -2));
@@ -431,7 +621,7 @@ final class PlaybackDialogs {
             weightRow.setGravity(Gravity.CENTER_VERTICAL);
             weightRow.setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6));
             weightRow.setBackground(a.bg(0x1fffffff, 12));
-            TextView weightLbl = a.text("字体粗细（◀ ▶ 滑动）", 13.5f, MainActivity.WHITE);
+            TextView weightLbl = a.text("字体粗细（◀ ▶ 滑动）", 14f, MainActivity.WHITE);
             weightRow.addView(weightLbl, new LinearLayout.LayoutParams(a.dp(150), -2));
             final SeekBar tvWeightBar = new SeekBar(a);
             tvWeightBar.setMax(100);
@@ -454,7 +644,7 @@ final class PlaybackDialogs {
                                     1.01f));
             weightBarRef[0] = tvWeightBar;
             weightRow.addView(tvWeightBar, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView tvWeightVal = a.text("50", 13.5f, 0xff5ac8fa);
+            TextView tvWeightVal = a.text("50", 14f, 0xFFE6E8EC);
             tvWeightVal.setGravity(Gravity.RIGHT);
             weightValRef[0] = tvWeightVal;
             weightRow.addView(tvWeightVal, new LinearLayout.LayoutParams(a.dp(40), -2));
@@ -799,11 +989,11 @@ final class PlaybackDialogs {
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setSingleLine(true);
         headRow.addView(title);
-        TextView scope = a.text("  · 本剧通用", 11.5f, MainActivity.MUTED);
+        TextView scope = a.text("  · 本剧通用", 14f, MainActivity.MUTED);
         scope.setSingleLine(true);
         headRow.addView(scope, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        final TextView valueLabel = a.text("", 15.5f, 0xFF60A5FA);
+        final TextView valueLabel = a.text("", 15.5f, 0xFFE6E8EC);
         valueLabel.setTypeface(null, android.graphics.Typeface.BOLD);
         valueLabel.setSingleLine(true);
         valueLabel.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -828,7 +1018,7 @@ final class PlaybackDialogs {
         // Compact SeekBar row with min/max labels
         LinearLayout barRow = a.row();
         barRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView minTv = a.text("00:00", 11f, MainActivity.MUTED);
+        TextView minTv = a.text("00:00", 14f, MainActivity.MUTED);
         minTv.setSingleLine(true);
         barRow.addView(minTv, new LinearLayout.LayoutParams(-2, -2));
 
@@ -867,7 +1057,7 @@ final class PlaybackDialogs {
                     } else {
                         String fmt = PlaybackController.formatTime(clamped * 1000);
                         valueLabel.setText(intro ? fmt : "结束前 " + fmt);
-                        valueLabel.setTextColor(0xFF60A5FA);
+                        valueLabel.setTextColor(0xFFE6E8EC);
                     }
                 };
         final PlayerBubble.IntAction commitSec =
@@ -899,7 +1089,7 @@ final class PlaybackDialogs {
         final TextView[] stepBtns = new TextView[deltas.length];
         for (int i = 0; i < deltas.length; i++) {
             final int delta = deltas[i];
-            final TextView b = a.text(stepLabels[i], 12.5f, MainActivity.WHITE);
+            final TextView b = a.text(stepLabels[i], 14f, MainActivity.WHITE);
             b.setId(View.generateViewId());
             b.setTag("skip-step:" + delta);
             b.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -1053,7 +1243,7 @@ final class PlaybackDialogs {
 
     private static TextView makeSkipDialogAction(
             MainActivity a, String label, String tag, int idleBg, int idleFg, Runnable onClick) {
-        final TextView b = a.text(label, 12.5f, idleFg);
+        final TextView b = a.text(label, 14f, idleFg);
         b.setId(View.generateViewId());
         b.setTag(tag);
         b.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -1076,7 +1266,7 @@ final class PlaybackDialogs {
             MainActivity a, TextView b, boolean focused, int idleBg, int idleFg) {
         android.graphics.drawable.GradientDrawable gd =
                 a.bg(focused ? MainActivity.WHITE : idleBg, 11);
-        gd.setStroke(Math.max(1, a.dp(focused ? 1.5f : 0.7f)), focused ? 0xFF60A5FA : 0x24ffffff);
+        gd.setStroke(Math.max(1, a.dp(focused ? 1.5f : 0.7f)), focused ? 0xFFE6E8EC : 0x24ffffff);
         b.setBackground(gd);
         b.setTextColor(focused ? 0xff101614 : idleFg);
     }

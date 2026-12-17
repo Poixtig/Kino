@@ -2767,8 +2767,11 @@ public final class PlaybackControls {
     }
 
 
-    void openQuickBottomDrawer() {
+    void openEpisodesMenu() {
         if (a == null || a.isLive()) return;
+        if (a.controlsVisible) {
+            PlaybackController.showControls(a, false);
+        }
         int l = lineIndex();
         if (l >= 0 && video != null && video.lines != null && l < video.lines.size()) {
             Cms.Line line = video.lines.get(l);
@@ -2777,15 +2780,12 @@ public final class PlaybackControls {
                 return;
             }
         }
-        chooseLine();
-    }
-
-    void openQuickSidePanel() {
-        if (a == null || a.isLive()) return;
-        if (a.controlsVisible) {
-            PlaybackController.showControls(a, false);
+        if (video != null && video.lines != null && video.lines.size() > 1) {
+            chooseLine();
+            return;
         }
-        PlaybackDialogs.showQuickSidePanel(a, this);
+        PlaybackController.showControls(a, true, false);
+        focusPrimaryAction();
     }
 
     void more() {

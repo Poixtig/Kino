@@ -225,6 +225,30 @@ def check_version_manifest() -> None:
 
 
 
+def check_settings_no_duplicate_rows() -> None:
+    p = os.path.join(ROOT, "android-tv/src/main/java/com/pilipala/marcomovie/SettingsScreen.java")
+    with open(p, "r", encoding="utf-8") as f:
+        text = f.read()
+    current_method = "<top>"
+    seen_toggles = {}
+    for idx, line in enumerate(text.splitlines(), 1):
+        mm = re.match(r'^    (?:private |public |protected |static )*void\s+([A-Za-z0-9_]+)\s*\(', line)
+        if mm:
+            current_method = mm.group(1)
+            seen_toggles = {}
+            continue
+        m = re.search(r'\btoggle\(\s*"([^"]+)"\s*,\s*(?:"[^"]*"\s*,\s*)?(Prefs\.[A-Z0-9_]+)', line)
+        if m:
+            key = (m.group(1), m.group(2))
+            if key in seen_toggles:
+                fail(
+                    "SETTINGS_DUPLICATE",
+                    f"SettingsScreen.java:{current_method}() duplicate toggle {key[0]!r} ({key[1]}) "
+                    f"at lines {seen_toggles[key]} and {idx}",
+                )
+            seen_toggles[key] = idx
+
+
 def check_tv_ux_and_stability_invariants() -> None:
     required = [
         (
@@ -248,9 +272,14 @@ def check_tv_ux_and_stability_invariants() -> None:
             "Silent 1-time VOD startup timeout fallback",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackDialogs.java",
-            "showQuickSidePanel(",
-            "320dp right-side cinema quick panel",
+            "android-tv/src/main/java/com/pilipala/marcomovie/DecoderRenderersFactory.java",
+            "experimentalSetLegacyDecodingEnabled(true)",
+            "Legacy PGS decoding enabled in TextRenderer for Blu-ray ISO",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackControls.java",
+            "openEpisodesMenu(",
+            "Menu key directly opens episodes drawer during playback",
         ),
         (
             "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java",
@@ -332,6 +361,7 @@ def main() -> int:
     check_kotlin_spdx_headers()
     check_version_manifest()
     check_tv_ux_and_stability_invariants()
+    check_settings_no_duplicate_rows()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

@@ -1074,7 +1074,10 @@ final class PlaybackController {
                                     boolean isoPreferMpv = isIsoMedia && is64BitProc && engPref != 1;
                                     // Hard 32-bit guard: never send Blu-ray/DVD ISOs to libmpv on armeabi-v7a
                                     // (libmpv demuxing 70+ GiB ISO hits ~442 MB RSS SIGABRT in PLAYER_OPENING).
-                                    boolean blockMpvFor32BitIso = isIsoMedia && !is64BitProc;
+                                    boolean blockMpvFor32BitIso =
+                                            isIsoMedia
+                                                    && !is64BitProc
+                                                    && !ep.media.optBoolean("_isoMpvFallback");
                                     boolean useMpv =
                                             !blockMpvFor32BitIso
                                                     && !ep.media.optBoolean("_systemFallback")
@@ -3642,26 +3645,8 @@ final class PlaybackController {
                 } else if (action == KeyEvent.ACTION_UP && holdOverlay.isTrackingKey(key)) {
                     int upResult = holdOverlay.handleKeyUp(key, event.isCanceled());
                     if (upResult == EpisodeHoldSwitchOverlay.Controller.UP_SHORT_PRESS) {
-                        if (key == KeyEvent.KEYCODE_DPAD_UP && a.playbackControls != null) {
-                            KeyEvent syntheticDown =
-                                    new KeyEvent(
-                                            event.getDownTime(),
-                                            event.getEventTime(),
-                                            KeyEvent.ACTION_DOWN,
-                                            KeyEvent.KEYCODE_DPAD_UP,
-                                            0);
-                            if (a.playbackControls.markers().open(syntheticDown)) {
-                                return true;
-                            }
-                        }
-                        if (key == KeyEvent.KEYCODE_DPAD_DOWN
-                                && !a.isLive()
-                                && a.playbackControls != null) {
-                            a.playbackControls.openQuickBottomDrawer();
-                        } else {
-                            showControls(a, true, false);
-                            if (a.playbackControls != null) a.playbackControls.focusPrimaryAction();
-                        }
+                        showControls(a, true, false);
+                        if (a.playbackControls != null) a.playbackControls.focusPrimaryAction();
                     }
                     return true;
                 }
@@ -3671,9 +3656,7 @@ final class PlaybackController {
         if (a.playerChrome != null && a.playerChrome.isErrorCardFocused(focus)) {
             return false;
         }
-        if (key == KeyEvent.KEYCODE_DPAD_UP
-                && a.playbackControls != null
-                && a.playbackControls.markers().open(event)) return true;
+        // DPAD_UP / DPAD_DOWN open the standard bottom control bar cleanly.
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean up = event.getAction() == KeyEvent.ACTION_UP;
         if (key == KeyEvent.KEYCODE_BACK) {
@@ -3734,7 +3717,7 @@ final class PlaybackController {
         }
         if (key == KeyEvent.KEYCODE_MENU && !a.isLive() && a.playbackControls != null) {
             if (down && event.getRepeatCount() == 0) {
-                a.playbackControls.openQuickSidePanel();
+                a.playbackControls.openEpisodesMenu();
             }
             return true;
         }
@@ -3743,14 +3726,8 @@ final class PlaybackController {
                         || key == KeyEvent.KEYCODE_DPAD_DOWN
                         || key == KeyEvent.KEYCODE_MENU)) {
             if (down) {
-                if (key == KeyEvent.KEYCODE_DPAD_DOWN
-                        && !a.isLive()
-                        && a.playbackControls != null) {
-                    a.playbackControls.openQuickBottomDrawer();
-                } else {
-                    showControls(a, true, false);
-                    if (a.playbackControls != null) a.playbackControls.focusPrimaryAction();
-                }
+                showControls(a, true, false);
+                if (a.playbackControls != null) a.playbackControls.focusPrimaryAction();
             }
             return true;
         }

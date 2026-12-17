@@ -185,7 +185,7 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
                 return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
             case STREAM_TYPE_HDMV_DTS_HD_HR:
             case STREAM_TYPE_HDMV_DTS_HD_MA:
-                if (audioFallbackLevel >= 2) {
+                if (audioFallbackLevel >= 3) {
                     return null;
                 }
                 return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
@@ -417,68 +417,19 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
             if (formatId == null) return;
             int found = 0;
             if (segType == 0x16 && len >= 11) {
-                // PCS: videoHeight (2..3), numCompositionObjects (10), objects start at 11
+                // PCS: only inspect standard forced_on_flag (0x40); avoid speculative bilingual/effects tags.
                 int vh = ((pendingBuf[off + 2] & 0xFF) << 8) | (pendingBuf[off + 3] & 0xFF);
                 if (vh >= 480 && vh <= 2160) lastVideoHeight = vh;
                 int numObj = pendingBuf[off + 10] & 0xFF;
                 int p = off + 11;
                 int end = off + len;
-                int minY = Integer.MAX_VALUE;
-                int maxY = -1;
-                int bottomObjs = 0;
-                int minBottomY = Integer.MAX_VALUE;
-                int maxBottomY = -1;
                 for (int i = 0; i < numObj && p + 8 <= end; i++) {
                     int flags = pendingBuf[p + 3] & 0xFF;
-                    int y = ((pendingBuf[p + 6] & 0xFF) << 8) | (pendingBuf[p + 7] & 0xFF);
                     boolean cropped = (flags & 0x80) != 0;
                     if ((flags & 0x40) != 0) {
                         found |= PGS_FLAG_FORCED;
                     }
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
-                    if (y >= (lastVideoHeight * 55) / 100) {
-                        bottomObjs++;
-                        if (y < minBottomY) minBottomY = y;
-                        if (y > maxBottomY) maxBottomY = y;
-                    }
                     p += cropped ? 16 : 8;
-                }
-                if (numObj >= 2 && minY < (lastVideoHeight * 25) / 100 && maxY > (lastVideoHeight * 65) / 100) {
-                    found |= PGS_FLAG_EFFECTS;
-                }
-                if (bottomObjs >= 2 && (maxBottomY - minBottomY) >= 36) {
-                    found |= PGS_FLAG_BILINGUAL_MULTILINE;
-                }
-            } else if (segType == 0x17 && len >= 10) {
-                // WDS: numWindows (0), each window 9 bytes: id(1), x(2), y(2), w(2), h(2)
-                int numWin = pendingBuf[off] & 0xFF;
-                if (numWin >= 2) {
-                    found |= PGS_FLAG_BILINGUAL_MULTILINE;
-                }
-                int p = off + 1;
-                int end = off + len;
-                for (int i = 0; i < numWin && p + 9 <= end; i++) {
-                    int wy = ((pendingBuf[p + 3] & 0xFF) << 8) | (pendingBuf[p + 4] & 0xFF);
-                    int wh = ((pendingBuf[p + 7] & 0xFF) << 8) | (pendingBuf[p + 8] & 0xFF);
-                    int twoLineFloor = Math.max(120, (lastVideoHeight * 13) / 100);
-                    if (wy >= (lastVideoHeight * 50) / 100 && wh >= twoLineFloor) {
-                        found |= PGS_FLAG_BILINGUAL_MULTILINE;
-                    }
-                    p += 9;
-                }
-            } else if (segType == 0x14 && len >= 7) {
-                // PDS: paletteId(1), version(1), entries of 5 bytes (id, Y, Cr, Cb, alpha)
-                int visible = 0;
-                int p = off + 2;
-                int end = off + len;
-                while (p + 5 <= end) {
-                    int alpha = pendingBuf[p + 4] & 0xFF;
-                    if (alpha > 16) visible++;
-                    p += 5;
-                }
-                if (visible >= 24) {
-                    found |= PGS_FLAG_EFFECTS;
                 }
             }
             if (found != 0) {

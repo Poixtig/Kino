@@ -173,7 +173,20 @@ final class CrashReportShareServer implements Closeable {
                 reply(out, 405, "text/plain; charset=utf-8", "Method Not Allowed", null);
                 return;
             }
-            boolean isLoopbackProxy = peer != null && peer.isLoopbackAddress();
+            boolean isLoopbackProxy =
+                    peer != null
+                            && peer.isLoopbackAddress()
+                            && ConfigTransferServer.isValidInternalProxySecret(
+                                    headers.get("x-kino-proxy-secret"));
+            String reqHost = headers.get("host");
+            String expectedHost = s.getLocalAddress().getHostAddress() + ":" + socket.getLocalPort();
+            if (reqHost == null
+                    || (!reqHost.equalsIgnoreCase(expectedHost)
+                            && !reqHost.equalsIgnoreCase("127.0.0.1:" + socket.getLocalPort())
+                            && !reqHost.equalsIgnoreCase("localhost:" + socket.getLocalPort()))) {
+                reply(out, 403, "text/plain; charset=utf-8", "Host 校验失败", null);
+                return;
+            }
             if (reqPath.equals(path) || (isLoopbackProxy && ("/".equals(reqPath) || "/crash".equals(reqPath)))) {
                 reply(out, 200, "text/html; charset=utf-8", renderHtmlPage(), null);
                 return;

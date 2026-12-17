@@ -4,13 +4,13 @@ Marco Movie 的作者为 Pilipala。以下第三方组件保留其自身版权�
 
 | 组件 | 说明与许可记录 |
 | --- | --- |
-| AndroidX Media3、Guava、Kotlin 及相关依赖 | `android/media-dependencies.json`；完整许可及声明在 `android/src/main/assets/media-third-party-notices.txt` |
-| OkHttp / Okio | Apache-2.0；`android/src/main/assets/third-party-notices.txt` |
-| Gson、其他接口依赖 | `android/dependencies.json` 与 `android/src/main/assets/source-engine-third-party-notices.txt` |
-| QuickJS 及 Java/Android wrapper | `android/src/main/assets/js-host/quickjs.LICENSE`、`quickjs-wrapper.LICENSE` |
-| jsoup、CryptoJS、JSONPath | `android/src/main/assets/js-host/` 中相应 LICENSE 文件；宿主适配层与第三方库分别保留 |
-| libtorrent / FrostWire jlibtorrent | `android/torrent-dependencies.json` 与 `android/src/main/assets/torrent-third-party-notices.txt` |
-| Rime 简体拼音词典、Unicode Unihan 数据 | `android/src/main/assets/search/` 中许可及 provenance 清单 |
+| AndroidX Media3、Guava、Kotlin 及相关依赖 | `android-tv/media-dependencies.json`；完整许可及声明在 `android-tv/src/main/assets/media-third-party-notices.txt` |
+| OkHttp / Okio | Apache-2.0；`android-tv/src/main/assets/third-party-notices.txt` |
+| Gson、其他接口依赖 | `android-tv/dependencies.json` 与 `android-tv/src/main/assets/source-engine-third-party-notices.txt` |
+| QuickJS 及 Java/Android wrapper | `android-tv/src/main/assets/js-host/quickjs.LICENSE`、`quickjs-wrapper.LICENSE` |
+| jsoup、CryptoJS、JSONPath | `android-tv/src/main/assets/js-host/` 中相应 LICENSE 文件；宿主适配层与第三方库分别保留 |
+| libtorrent / FrostWire jlibtorrent | `android-tv/torrent-dependencies.json` 与 `android-tv/src/main/assets/torrent-third-party-notices.txt` |
+| Rime 简体拼音词典、Unicode Unihan 数据 | `android-tv/src/main/assets/search/` 中许可及 provenance 清单 |
 | Glasswork | [kubai087/glasswork](https://github.com/kubai087/glasswork)，参考提交 `4f0b674`；MIT，许可副本见 `flutter/shaders/GLASSWORK-LICENSE.txt`。Flutter shader 和原生材质为平台适配，不是浏览器实现的直接嵌入。 |
 | Anime4K | [bloc97/Anime4K](https://github.com/bloc97/Anime4K)，上游发布版本 `v4.0.1`（`Anime4K_v4.0.zip`）；MIT，仅用于 Windows/macOS 桌面端可选画质增强，着色器清单与 SHA-256 校验记录见 `flutter/assets/shaders/anime4k/manifest.json`，完整许可副本见 `flutter/assets/shaders/anime4k/ANIME4K-LICENSE.txt` 及下文声明。 |
 | share_plus | [Flutter Community share_plus 10.1.4](https://pub.dev/packages/share_plus/versions/10.1.4)，BSD-3-Clause；用于系统文件分享。依赖版本及摘要固定于 `flutter/pubspec.lock`，上游许可由 Flutter 的依赖许可清单收录。 |
@@ -21,12 +21,12 @@ Marco Movie 的作者为 Pilipala。以下第三方组件保留其自身版权�
 
 ## 原生解码组件
 
-FFmpeg 6.1.6（本次配置为 LGPL-2.1-or-later）、Media3、libgav1、cpu_features、Abseil（Apache-2.0）及 libvpx（BSD 许可及专利声明）。完整许可随 APK 保存在 `android/src/main/assets/decoder-licenses/`，固定源码提交、对应源码和修改说明见 [解码组件说明](docs/DECODERS.md)。这些组件归各上游作者所有。
+FFmpeg 6.1.6（本次配置为 LGPL-2.1-or-later）、Media3、libgav1、cpu_features、Abseil（Apache-2.0）及 libvpx（BSD 许可及专利声明）。完整许可随 APK 保存在 `android-tv/src/main/assets/decoder-licenses/`，固定源码提交、对应源码和修改说明见 [解码组件说明](docs/DECODERS.md)。这些组件归各上游作者所有。
 
 ## Local source interpreters
 
 - quickjs_engine 0.1.7, MIT, from https://pub.dev/packages/quickjs_engine/versions/0.1.7. The checked-in package includes QuickJS-NG 0.14.0 copyright and license notices in its source files. Local changes add request deadlines, source builds on macOS, and UTF-8 compilation on Windows. See flutter/packages/quickjs_engine/LICENSE and MARCO_PATCHES.md.
-- Skulpt 1.2.0, MIT, from https://github.com/skulpt/skulpt. Runtime and standard-library bundle retain upstream code, with LICENSE in android/src/main/assets/python-host. The Spider bridge is project code. Flutter bundles the same files during platform preparation.
+- Skulpt 1.2.0, MIT, from https://github.com/skulpt/skulpt. Runtime and standard-library bundle retain upstream code, with LICENSE in android-tv/src/main/assets/python-host. The Spider bridge is project code. Flutter bundles the same files during platform preparation.
 - html Dart package, BSD-3-Clause, resolved by flutter/pubspec.lock.
 
 ## CatPaw local runtime

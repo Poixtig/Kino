@@ -403,6 +403,21 @@ object KinoIsoEngine {
         return hit.plan
     }
 
+    @JvmStatic
+    fun trimIdleCaches() {
+        planCache.clear()
+        val now = System.currentTimeMillis()
+        val stale = ArrayList<String>()
+        for (entry in sessions.entries) {
+            if (entry.value.aborted.get() || (now - entry.value.createdAtMs) > SESSION_CACHE_TTL_MS) {
+                stale.add(entry.key)
+            }
+        }
+        for (id in stale) {
+            sessions.remove(id)?.let { runCatching { it.reader.close() } }
+        }
+    }
+
     private fun storeCachedPlan(cacheKey: String, plan: MountPlan) {
         if (planCache.size >= 24) {
             var oldestKey: String? = null
@@ -1501,15 +1516,14 @@ object KinoIsoEngine {
 
             var metaReader: IsoReader? = null
             if (metaPartIndex >= 0 && (fsdPartRef == metaPartIndex || metaFileLoc in 0L until 0xFFFFFFFFL)) {
-                val loc = when {
-                    metaFileLoc in 0L until 0xFFFFFFFFL -> metaFileLoc
-                    metaMirrorLoc in 0L until 0xFFFFFFFFL -> metaMirrorLoc
-                    else -> -1L
-                }
-                if (loc >= 0L) {
+                val candidateLocs = ArrayList<Long>(2)
+                if (metaFileLoc in 0L until 0xFFFFFFFFL) candidateLocs.add(metaFileLoc)
+                if (metaMirrorLoc in 0L until 0xFFFFFFFFL && metaMirrorLoc != metaFileLoc) candidateLocs.add(metaMirrorLoc)
+                for (loc in candidateLocs) {
                     val metaEntry = parseUdfFileEntry(reader, partStart, -1, "meta", false, loc.toInt(), usePhysicalOffset = true)
                     if (metaEntry != null && metaEntry.extents.isNotEmpty()) {
                         metaReader = ExtentIsoReader(reader, metaEntry.extents)
+                        break
                     }
                 }
             }

@@ -1193,6 +1193,7 @@ public class MoviePlayer {
                                             null);
                                     boolean isIsoStuck =
                                             error != null
+                                                    && !(errCause instanceof IllegalStateException)
                                                     && (error.errorCode
                                                                     == PlaybackException
                                                                             .ERROR_CODE_FAILED_RUNTIME_CHECK
@@ -2330,9 +2331,12 @@ public class MoviePlayer {
                         androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
                                         .FLAG_ALLOW_NON_IDR_KEYFRAMES
                                 | androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-                                        .FLAG_DETECT_ACCESS_UNITS
-                                | androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
                                         .FLAG_IGNORE_SPLICE_INFO_STREAM;
+                if (ijkMode && !isIsoMounted) {
+                    tsFlags |=
+                            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+                                    .FLAG_DETECT_ACCESS_UNITS;
+                }
             }
             extractors.setTsExtractorFlags(tsFlags);
             if (loadControl != null) {

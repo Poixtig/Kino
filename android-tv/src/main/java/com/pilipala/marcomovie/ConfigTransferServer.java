@@ -172,6 +172,23 @@ final class ConfigTransferServer implements Closeable {
         return closed || System.nanoTime() >= expires;
     }
 
+    static final String INTERNAL_PROXY_SECRET = generateInternalProxySecret();
+
+    private static String generateInternalProxySecret() {
+        byte[] bytes = new byte[16];
+        new java.security.SecureRandom().nextBytes(bytes);
+        StringBuilder sb = new StringBuilder(32);
+        for (byte b : bytes) sb.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        return sb.toString();
+    }
+
+    static boolean isValidInternalProxySecret(String candidate) {
+        if (candidate == null || candidate.isEmpty()) return false;
+        return java.security.MessageDigest.isEqual(
+                INTERNAL_PROXY_SECRET.getBytes(StandardCharsets.UTF_8),
+                candidate.getBytes(StandardCharsets.UTF_8));
+    }
+
     static boolean isAllowedLanPeer(InetAddress peer) {
         if (peer == null) return false;
         if (peer.isSiteLocalAddress() || peer.isLoopbackAddress() || peer.isLinkLocalAddress())
@@ -180,6 +197,10 @@ final class ConfigTransferServer implements Closeable {
         if (raw != null && raw.length == 4) {
             int b0 = raw[0] & 0xff, b1 = raw[1] & 0xff;
             if (b0 == 100 && b1 >= 64 && b1 <= 127) return true;
+        }
+        // RFC 4193 IPv6 Unique Local Addresses (fc00::/7, including fd00::/8)
+        if (raw != null && raw.length == 16 && (raw[0] & 0xfe) == 0xfc) {
+            return true;
         }
         return false;
     }
@@ -209,7 +230,10 @@ final class ConfigTransferServer implements Closeable {
                             row.substring(0, colon).trim().toLowerCase(Locale.ROOT),
                             row.substring(colon + 1).trim());
             }
-            boolean proxied = peer != null && peer.isLoopbackAddress();
+            boolean proxied =
+                    peer != null
+                            && peer.isLoopbackAddress()
+                            && isValidInternalProxySecret(headers.get("x-kino-proxy-secret"));
             String reqPath = first[1];
             int qIdx = reqPath.indexOf('?');
             if (qIdx >= 0) reqPath = reqPath.substring(0, qIdx);

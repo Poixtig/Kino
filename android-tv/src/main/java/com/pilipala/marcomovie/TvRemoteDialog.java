@@ -20,6 +20,38 @@ class TvRemoteDialog extends Dialog {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        return host.handleQuickExit(event) || super.dispatchKeyEvent(event);
+        if (host.handleQuickExit(event)) return true;
+        if (event != null
+                && host.isTvDevice()
+                && event.getAction() == KeyEvent.ACTION_DOWN
+                && event.getRepeatCount() == 0) {
+            int code = event.getKeyCode();
+            if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                TvFocusSound.onConfirmKey(host);
+            } else if (code == KeyEvent.KEYCODE_BACK) {
+                TvFocusSound.onBackKey(host);
+            } else if (FocusMotion.isDpadDirectionKey(code)) {
+                android.view.View beforeFocus = getCurrentFocus();
+                android.view.View scrollAncestor =
+                        beforeFocus != null
+                                        && FocusMotion.isBoundaryFeedbackEligible(host, beforeFocus)
+                                ? FocusMotion.findScrollableAncestor(beforeFocus)
+                                : null;
+                int prevX = scrollAncestor != null ? scrollAncestor.getScrollX() : 0;
+                int prevY = scrollAncestor != null ? scrollAncestor.getScrollY() : 0;
+                boolean handled = super.dispatchKeyEvent(event);
+                if (beforeFocus != null && getCurrentFocus() == beforeFocus) {
+                    boolean scrolled =
+                            scrollAncestor != null
+                                    && (scrollAncestor.getScrollX() != prevX
+                                            || scrollAncestor.getScrollY() != prevY);
+                    if (!scrolled) {
+                        FocusMotion.nudgeBoundary(host, beforeFocus, code);
+                    }
+                }
+                return handled;
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 }

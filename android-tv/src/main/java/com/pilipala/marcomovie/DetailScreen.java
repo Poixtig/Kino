@@ -239,22 +239,22 @@ final class DetailScreen {
         d.setShape(GradientDrawable.RECTANGLE);
         d.setCornerRadius(a.dp(19));
         if (focused) {
-            d.setColor(0xfff5f5f7);
-            d.setStroke(Math.max(1, a.dp(1)), 0xffe6e8ec);
-            b.setTextColor(0xff0b0e14);
+            d.setColor(TvV17Theme.FOCUS);
+            d.setStroke(Math.max(1, a.dp(1)), TvV17Theme.FOCUS_STROKE);
+            b.setTextColor(TvV17Theme.FOCUS_TEXT);
             b.setTypeface(null, Typeface.BOLD);
             float scale = a.reduced ? 1f : 1.035f;
             b.animate().scaleX(scale).scaleY(scale).setDuration(a.reduced ? 0 : 130).start();
         } else if (selected) {
-            d.setColor(0x36ffffff);
-            d.setStroke(Math.max(1, a.dp(1)), 0x70ffffff);
-            b.setTextColor(0xfff5f5f7);
+            d.setColor(TvV17Theme.SELECTED_UNFOCUSED);
+            d.setStroke(Math.max(1, a.dp(1)), TvV17Theme.SELECTED_UNFOCUSED_STROKE);
+            b.setTextColor(TvV17Theme.TEXT);
             b.setTypeface(null, Typeface.BOLD);
             b.animate().scaleX(1f).scaleY(1f).setDuration(a.reduced ? 0 : 130).start();
         } else {
-            d.setColor(0x16ffffff);
-            d.setStroke(Math.max(1, a.dp(1)), 0x22ffffff);
-            b.setTextColor(0xd2ebebf5);
+            d.setColor(TvV17Theme.REST_SURFACE);
+            d.setStroke(Math.max(1, a.dp(1)), TvV17Theme.REST_STROKE);
+            b.setTextColor(TvV17Theme.TEXT_SECONDARY);
             b.setTypeface(null, Typeface.NORMAL);
             b.animate().scaleX(1f).scaleY(1f).setDuration(a.reduced ? 0 : 130).start();
         }

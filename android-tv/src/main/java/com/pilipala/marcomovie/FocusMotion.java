@@ -27,6 +27,51 @@ final class FocusMotion {
         return shouldDowngradeForKeyRepeat(
                 android.os.SystemClock.uptimeMillis(), lastRapidKeyRepeatMs);
     }
+
+    private static final long BOUNDARY_NUDGE_COOLDOWN_MS = 220L;
+    private static long lastBoundaryNudgeMs;
+    private static int lastBoundaryViewHash;
+
+    static boolean isDpadDirectionKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_DPAD_UP
+                || keyCode == KeyEvent.KEYCODE_DPAD_DOWN;
+    }
+
+    static boolean isBoundaryFeedbackEligible(MainActivity a, View focused) {
+        if (a == null || !a.isTvDevice() || focused == null || !focused.isAttachedToWindow()) {
+            return false;
+        }
+        if (a.current != null && a.current.player && !a.miniMode && !a.controlsVisible) {
+            return false;
+        }
+        if (focused instanceof android.widget.EditText
+                || focused instanceof android.widget.SeekBar
+                || focused instanceof android.webkit.WebView) {
+            return false;
+        }
+        return true;
+    }
+
+    static View findScrollableAncestor(View view) {
+        if (view == null) return null;
+        ViewParent p = view.getParent();
+        while (p instanceof View) {
+            View v = (View) p;
+            if (v instanceof android.widget.ScrollView
+                    || v instanceof android.widget.HorizontalScrollView
+                    || v instanceof android.widget.AbsListView
+                    || v.canScrollVertically(1)
+                    || v.canScrollVertically(-1)
+                    || v.canScrollHorizontally(1)
+                    || v.canScrollHorizontally(-1)) {
+                return v;
+            }
+            p = v.getParent();
+        }
+        return null;
+    }
     private static DecelerateInterpolator tvDecelCache;
     private static android.view.animation.Interpolator tvSpringCurveCache;
     private static Object tvZeroShadowOutline;
@@ -535,12 +580,22 @@ final class FocusMotion {
             press(a, view, event.getAction() == KeyEvent.ACTION_DOWN);
     }
 
-    /** Soft 3.5dp Apple TV-style damped boundary nudge when D-pad hits a navigation edge. */
+    /**
+     * Tactile 5.5dp Apple TV-style damped boundary nudge + muted boundary audio cue when D-pad hits
+     * a navigation edge, preventing the "frozen remote" perception.
+     */
     static void nudgeBoundary(MainActivity a, View view, int keyCode) {
-        if (a == null || view == null || isReducedMotion(a) || !view.isAttachedToWindow()) {
+        if (!isBoundaryFeedbackEligible(a, view)) return;
+        TvFocusSound.onBoundaryHit(a);
+        if (isReducedMotion(a)) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        int hash = System.identityHashCode(view);
+        if (hash == lastBoundaryViewHash && now - lastBoundaryNudgeMs < BOUNDARY_NUDGE_COOLDOWN_MS) {
             return;
         }
-        float d = a.dp(3.5f);
+        lastBoundaryViewHash = hash;
+        lastBoundaryNudgeMs = now;
+        float d = a.dp(5.5f);
         float dx = 0f;
         float dy = 0f;
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) dx = -d;
@@ -553,7 +608,7 @@ final class FocusMotion {
         view.animate()
                 .translationX(dx)
                 .translationY(dy)
-                .setDuration(60L)
+                .setDuration(65L)
                 .setInterpolator(tvDecel())
                 .withEndAction(
                         () -> {
@@ -561,7 +616,7 @@ final class FocusMotion {
                                 view.animate()
                                         .translationX(0f)
                                         .translationY(0f)
-                                        .setDuration(140L)
+                                        .setDuration(135L)
                                         .setInterpolator(tvSpringCurve())
                                         .start();
                             } else {

@@ -1164,8 +1164,7 @@ final class SettingsScreen {
         toggle("优先选择 AAC 音轨", Prefs.PREFER_AAC, false, null);
         link("解码组件", "查看本机已加载的音频与视频扩展", "settings-decoders", () -> open(this::decoders));
         a.paragraph(
-                "兼容音频解码仅切换音频，不强制视频软解码；AAC 优先仅在媒体包含可用 AAC 音轨时生效。以上两项用于 Media3。系统播放器支持的字幕与网络格式少于"
-                        + " Media3。");
+                "看片有画无声或音画不同步时可开启「兼容音频解码」（不影响视频硬解）；部分旧电视或回音壁播放杜比多声道无声时，可开启「优先选择 AAC 音轨」。");
     }
 
     private void openDanmuPanelFromSettings() {
@@ -2461,8 +2460,7 @@ final class SettingsScreen {
                 new int[] {0, 1, 2, 3},
                 0);
         a.paragraph(
-                "兼容音频解码仅切换音频，不强制视频软解码；AAC 优先仅在媒体包含可用 AAC 音轨时生效，不会转换文件。以上两项用于"
-                        + " Media3。音效取决于电视提供的音频接口。系统播放器支持的字幕和网络格式少于 Media3；播放器中的字幕按钮可导入外部字幕。");
+                "有画无声时可开启「兼容音频解码」（保留视频硬解）；旧电视或回音壁播多声道无声时可开启「AAC 优先」。播放界面内的字幕按钮支持在线搜字幕与本地导入。");
     }
 
     void showTvToolbarOrderDialog() {

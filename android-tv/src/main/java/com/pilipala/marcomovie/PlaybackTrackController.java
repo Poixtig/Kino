@@ -285,6 +285,7 @@ final class PlaybackTrackController {
                 String current = labels.get(matched);
                 if (current == null || !current.trim().startsWith("✓")) {
                     a.player.selectTrack(3, matched);
+                    notifyAutoTrackSelection("本剧记忆字幕", current);
                 }
             }
             return;
@@ -297,8 +298,17 @@ final class PlaybackTrackController {
             String current = labels.get(autoSub);
             if (current == null || !current.trim().startsWith("✓")) {
                 a.player.selectTrack(3, autoSub);
+                notifyAutoTrackSelection("字幕", current);
             }
         }
+    }
+
+    private void notifyAutoTrackSelection(String kind, String rawLabel) {
+        if (a == null || a.isFinishing() || a.isDestroyed()) return;
+        String clean = rawLabel == null ? "" : rawLabel.replaceFirst("^✓\s*", "").trim();
+        if (clean.length() > 24) clean = clean.substring(0, 23) + "…";
+        String msg = clean.isEmpty() ? ("已自动匹配" + kind) : ("已自动匹配" + kind + " · " + clean);
+        a.toast(msg);
     }
 
     void applyPreferredAudioIfNeeded() {
@@ -318,6 +328,7 @@ final class PlaybackTrackController {
                 String current = labels.get(matched);
                 if (current == null || !current.trim().startsWith("✓")) {
                     a.player.selectTrack(1, matched);
+                    notifyAutoTrackSelection("本剧记忆音轨", current);
                 }
                 return;
             }
@@ -334,6 +345,7 @@ final class PlaybackTrackController {
             String current = labels.get(autoAudio);
             if (current == null || !current.trim().startsWith("✓")) {
                 a.player.selectTrack(1, autoAudio);
+                notifyAutoTrackSelection("音轨", current);
             }
         }
     }

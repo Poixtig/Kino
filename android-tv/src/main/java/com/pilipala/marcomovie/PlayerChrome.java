@@ -1640,8 +1640,28 @@ final class PlayerChrome {
                         || detail.contains("timed out")
                         || detail.contains("429")
                         || detail.contains("503");
+        boolean linkExpiredErr =
+                !rateLimitedErr
+                        && (detail.contains("403")
+                                || detail.contains("401")
+                                || detail.contains("404")
+                                || detail.contains("410")
+                                || detail.contains("Forbidden")
+                                || detail.contains("Not Found")
+                                || detail.contains("失效")
+                                || detail.contains("过期"));
+        boolean networkErr =
+                !rateLimitedErr
+                        && !linkExpiredErr
+                        && (detail.contains("UnknownHost")
+                                || detail.contains("ConnectException")
+                                || detail.contains("ECONNREFUSED")
+                                || detail.contains("无网络")
+                                || detail.contains("无法连接"));
         boolean codecOrIsoErr =
                 !rateLimitedErr
+                        && !linkExpiredErr
+                        && !networkErr
                         && (detail.contains("未正常出画")
                                 || detail.contains("DECODING")
                                 || detail.contains("FORMAT")
@@ -1653,14 +1673,32 @@ final class PlayerChrome {
             errorTitleView.setText("线路疑似限速或超时");
             if (!detail.contains("限速")
                     && com.poixtig.kino.media.KinoPlaybackStageTracker.isRateLimited()) {
-                detail = "当前夸克线路疑似触发临时限速，建议直接切换其他线路。\n" + detail;
+                detail = "当前网盘线路疑似触发临时限速，按确认即可直接切换其他线路。\n" + detail;
+            } else if (!detail.contains("建议")) {
+                detail = "当前线路响应较慢或拥堵，建议直接切换其他线路或稍后重试。\n" + detail;
+            }
+        } else if (linkExpiredErr) {
+            errorTitleView.setText("当前线路链接已失效");
+            if (!detail.contains("建议")) {
+                detail = "该线路地址已过期或暂不可访问，按确认即可切换其他可用线路。\n" + detail;
+            }
+        } else if (networkErr) {
+            errorTitleView.setText("网络连接异常");
+            if (!detail.contains("建议")) {
+                detail = "暂时无法连接片源服务器，请检查电视网络或尝试切换线路。\n" + detail;
             }
         } else if (detail.contains("未正常出画")) {
             errorTitleView.setText("画面未就绪");
+            if (!detail.contains("建议")) {
+                detail = "解码器未能输出首帧画面，可按确认切换内核或兼容解码重试。\n" + detail;
+            }
         } else if (codecOrIsoErr) {
             errorTitleView.setText("当前内核不兼容该片源");
+            if (!detail.contains("建议")) {
+                detail = "该片源编码或封装格式较特殊，按确认切换播放内核通常可解决。\n" + detail;
+            }
         } else {
-            errorTitleView.setText("播放失败");
+            errorTitleView.setText("暂时无法播放");
         }
         errorDetailView.setText(detail);
         boolean hasAltLines =
@@ -1711,7 +1749,7 @@ final class PlayerChrome {
                 errorTitleView != null && errorTitleView.getText() != null
                         ? errorTitleView.getText().toString()
                         : "";
-        if (title.contains("限速") || title.contains("超时")) {
+        if (title.contains("限速") || title.contains("超时") || title.contains("失效")) {
             if (errorSwitchLineBtn != null && errorSwitchLineBtn.getVisibility() == View.VISIBLE) {
                 return errorSwitchLineBtn;
             }
@@ -2125,18 +2163,31 @@ final class PlayerChrome {
     }
 
     private static String resolveInitialLoadingHeadline(Cms.Episode episode) {
-        if (episode != null && episode.media != null) {
-            int qIdx = episode.media.optInt("_qualityIdx", 0);
-            org.json.JSONArray qualities = episode.media.optJSONArray("qualities");
-            if (qIdx > 0 && qualities != null && qIdx < qualities.length()) {
-                org.json.JSONObject q = qualities.optJSONObject(qIdx);
-                String qName = q != null ? q.optString("name", "").trim() : "";
-                if (!qName.isEmpty()) {
-                    return "正在切换至 " + clampLoadingText(qName, 14) + "…";
+        if (episode != null) {
+            if (episode.media != null) {
+                int qIdx = episode.media.optInt("_qualityIdx", 0);
+                org.json.JSONArray qualities = episode.media.optJSONArray("qualities");
+                if (qIdx > 0 && qualities != null && qIdx < qualities.length()) {
+                    org.json.JSONObject q = qualities.optJSONObject(qIdx);
+                    String qName = q != null ? q.optString("name", "").trim() : "";
+                    if (!qName.isEmpty()) {
+                        return "正在切换至 " + clampLoadingText(qName, 14) + "…";
+                    }
+                }
+                if (BlurayIsoProxy.isIsoSource(
+                        android.net.Uri.parse(episode.url == null ? "" : episode.url),
+                        episode.name,
+                        episode.media.optString("fileName", ""),
+                        episode.media.optString("format", ""))) {
+                    return "正在解析蓝光原盘目录…";
                 }
             }
+            String url = episode.url == null ? "" : episode.url.toLowerCase(java.util.Locale.US);
+            if (url.contains("quark") || url.contains("uc.cn") || url.contains("baidu") || url.contains("alipan") || url.contains("115")) {
+                return "正在获取网盘直链…";
+            }
         }
-        return "正在加载播放…";
+        return "正在解析播放地址…";
     }
 
     void setLoadingStatus(String headline, String subtitle) {

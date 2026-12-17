@@ -2016,10 +2016,15 @@ public final class PlaybackControls {
         if (a.prefs.getInt(Prefs.REPEAT_MODE, 0) == 2)
             next = (next + line.episodes.size()) % line.episodes.size();
         if (next < 0 || next >= line.episodes.size()) return false;
+        Cms.Episode targetEp = line.episodes.get(next);
         transitioning = true;
         resetEpisodeTransientState();
         markSleepTimerInPlaceSwitch();
-        PlaybackController.changeEpisode(a, site, video, line, line.episodes.get(next), 0, automatic);
+        if (automatic && direction > 0) {
+            String nextName = targetEp != null && targetEp.name != null ? targetEp.name.trim() : "";
+            a.toast(nextName.isEmpty() ? "即将连播下一集" : ("即将连播下一集 · " + nextName));
+        }
+        PlaybackController.changeEpisode(a, site, video, line, targetEp, 0, automatic);
         return true;
     }
 

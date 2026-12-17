@@ -815,6 +815,13 @@ object KinoMainNavigationController {
                 event.keyCode == KeyEvent.KEYCODE_ENTER)
         ) {
             TvFocusSound.onConfirmKey(host)
+        } else if (event != null &&
+            host.isTvDevice() &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            event.keyCode == KeyEvent.KEYCODE_BACK
+        ) {
+            TvFocusSound.onBackKey(host)
         }
         if (host.current != null && host.current.home && host.homeDock != null && host.homeDock.key(event)) {
             return true

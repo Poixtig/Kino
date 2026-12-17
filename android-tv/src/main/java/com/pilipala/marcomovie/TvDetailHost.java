@@ -611,6 +611,16 @@ final class TvDetailHost {
         return "上次观看 · " + a.historyLabel(bookmark);
     }
 
+    static String primaryPlayLabel(WatchHistory.Entry bm) {
+        if (bm == null) return "► 开始播放";
+        String ep = bm.episode == null ? "" : bm.episode.trim();
+        if (ep.length() > 10) ep = ep.substring(0, 9) + "…";
+        if (bm.complete()) {
+            return ep.isEmpty() ? "► 重新播放" : ("► 重播 · " + ep);
+        }
+        return ep.isEmpty() ? "► 继续播放" : ("► 继续 · " + ep);
+    }
+
     static Cms.Episode resolveActiveEpisode(Cms.Line line, WatchHistory.Entry bookmark) {
         if (line == null || line.episodes == null || line.episodes.isEmpty()) return null;
         if (bookmark != null
@@ -929,7 +939,7 @@ final class TvDetailHost {
                                                                     Prefs.FAVORITES, "[]"),
                                                             s != null ? s.key : "",
                                                             v.id),
-                                                    activeBookmark[0] == null ? "► 开始播放" : "► 继续播放",
+                                                    primaryPlayLabel(activeBookmark[0]),
                                                     buildEpisodesButtonLabel(v, sel[0]),
                                                     fc,
                                                     formatHistoryCaption(a, activeBookmark[0], fc));
@@ -1174,7 +1184,7 @@ final class TvDetailHost {
                                     a.prefs.getString(Prefs.FAVORITES, "[]"),
                                     cand.site.key,
                                     loaded.id),
-                            bm == null ? "► 开始播放" : "► 继续播放",
+                            primaryPlayLabel(bm),
                             buildEpisodesButtonLabel(loaded, sel[0]),
                             fileCap,
                             histCap);
@@ -2087,7 +2097,7 @@ final class TvDetailHost {
                 TvV17DetailScreen.formatContinuePlaySubtitle(
                         activeBookmark[0], initFileCaption, initHistoryCaption);
         String initPlayLabel =
-                !initiallyPlayable ? "正在获取线路…" : (activeBookmark[0] == null ? "► 开始播放" : "► 继续播放");
+                !initiallyPlayable ? "正在获取线路…" : (primaryPlayLabel(activeBookmark[0]));
 
         final int[] sessionSerialRef = {1};
         final int[] activeSourceRequestSerial = {0};
@@ -2373,7 +2383,7 @@ final class TvDetailHost {
                                     a.prefs.getString(Prefs.FAVORITES, "[]"),
                                     site.key,
                                     resolved.id),
-                            bm == null ? "► 开始播放" : "► 继续播放",
+                            primaryPlayLabel(bm),
                             buildEpisodesButtonLabel(resolved, sel[0]),
                             fileCap,
                             histCap);

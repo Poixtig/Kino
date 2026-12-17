@@ -433,13 +433,18 @@ final class CatalogScreen {
     static String historyLabel(WatchHistory.Entry e) {
         if (e == null) return "";
         String ep = e.episode == null ? "" : e.episode.trim();
-        String prog =
-                e.complete()
-                        ? "已看完"
-                        : PlaybackController.formatTime(e.position)
-                                + (e.duration > 0
-                                        ? " / " + PlaybackController.formatTime(e.duration)
-                                        : "");
+        String prog;
+        if (e.complete()) {
+            prog = "已看完";
+        } else if (e.duration > 0 && e.position > 0 && e.duration > e.position) {
+            prog = TvHistoryPage.formatRemainingShort(e.duration - e.position);
+        } else {
+            prog =
+                    PlaybackController.formatTime(e.position)
+                            + (e.duration > 0
+                                    ? " / " + PlaybackController.formatTime(e.duration)
+                                    : "");
+        }
         return ep.isEmpty() ? prog : ep + " · " + prog;
     }
 

@@ -23,8 +23,8 @@ import android.widget.TextView;
 /** Presentation only: callers own image loading, identity, actions and focus restoration. */
 final class TvV17PosterCard {
     static final float FOCUS_SCALE = 1.064f;
-    private static final int IDLE_TITLE_COLOR = 0xff949fb0;
-    private static final int FOCUSED_TITLE_COLOR = 0xfff5f5f7;
+    private static final int IDLE_TITLE_COLOR = TvV17Theme.MUTED;
+    private static final int FOCUSED_TITLE_COLOR = TvV17Theme.TEXT;
     private static final int TAG_POSTER_VIEW = 0x5f505354; // "PST"
     private static final int TAG_DOUBAN_BADGE = 0x5f444242; // "DBB"
     private static final int TAG_RIM_DRAWABLE = 0x5f52494d; // "RIM"
@@ -59,7 +59,7 @@ final class TvV17PosterCard {
         private final Paint idlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint focusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint contrastPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint ambientRedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ambientHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF idleRect = new RectF();
         private final RectF focusRect = new RectF();
         private final float radiusPx;
@@ -80,11 +80,11 @@ final class TvV17PosterCard {
             focusPaint.setStrokeWidth(this.focusStrokePx);
             focusPaint.setColor(TvV17Theme.FOCUS);
             contrastPaint.setStyle(Paint.Style.STROKE);
-            contrastPaint.setStrokeWidth(this.focusStrokePx * 2f);
-            contrastPaint.setColor(Color.BLACK);
-            ambientRedPaint.setStyle(Paint.Style.STROKE);
-            ambientRedPaint.setStrokeWidth(this.focusStrokePx * 2.6f);
-            ambientRedPaint.setColor(0xffff3b30);
+            contrastPaint.setStrokeWidth(this.focusStrokePx * 1.85f);
+            contrastPaint.setColor(0xff0a0d12);
+            ambientHaloPaint.setStyle(Paint.Style.STROKE);
+            ambientHaloPaint.setStrokeWidth(this.focusStrokePx * 2.1f);
+            ambientHaloPaint.setColor(TvV17Theme.FOCUS_HALO);
         }
 
         void setFocusProgress(float p) {
@@ -121,11 +121,11 @@ final class TvV17PosterCard {
             }
             if (focusProgress > 0.005f) {
                 float focusR = Math.max(0f, Math.min(radiusPx - focusStrokePx * 0.5f, maxR));
-                ambientRedPaint.setAlpha(Math.round(52f * focusProgress));
-                canvas.drawRoundRect(focusRect, focusR, focusR, ambientRedPaint);
-                contrastPaint.setAlpha(Math.round(182f * focusProgress));
+                ambientHaloPaint.setAlpha(Math.round(36f * focusProgress));
+                canvas.drawRoundRect(focusRect, focusR, focusR, ambientHaloPaint);
+                contrastPaint.setAlpha(Math.round(172f * focusProgress));
                 canvas.drawRoundRect(focusRect, focusR, focusR, contrastPaint);
-                focusPaint.setAlpha(Math.round(246f * focusProgress));
+                focusPaint.setAlpha(Math.round(242f * focusProgress));
                 canvas.drawRoundRect(focusRect, focusR, focusR, focusPaint);
             }
         }
@@ -251,16 +251,16 @@ final class TvV17PosterCard {
 
     /** Creates a consistent, sleek top-right Douban rating badge pill over poster artwork. */
     static TextView createDoubanBadge(MainActivity a) {
-        TextView badge = a.text("", 10.5f, 0xfffbbf24);
+        TextView badge = a.text("", 11.5f, 0xfff2c55c);
         badge.setTag("card-douban-score");
         badge.setTypeface(null, Typeface.BOLD);
         badge.setSingleLine(true);
         badge.setIncludeFontPadding(false);
-        badge.setPadding(a.dp(6), a.dp(2.5f), a.dp(6), a.dp(2.5f));
+        badge.setPadding(a.dp(6.5f), a.dp(2.5f), a.dp(6.5f), a.dp(2.5f));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xd010141c);
+        bg.setColor(0xd60e121a);
         bg.setCornerRadius(a.dp(6));
-        bg.setStroke(Math.max(1, a.dp(0.8f)), 0x44fbbf24);
+        bg.setStroke(Math.max(1, a.dp(0.8f)), 0x38f2c55c);
         badge.setBackground(bg);
         badge.setVisibility(View.GONE);
         return badge;

@@ -3523,7 +3523,29 @@ public final class MainActivity extends Activity {
         if (KinoMainNavigationController.dispatchKeyEventBeforeSuper(this, event)) {
             return true;
         }
-        return super.dispatchKeyEvent(event);
+        boolean trackBoundary =
+                event != null
+                        && event.getAction() == KeyEvent.ACTION_DOWN
+                        && event.getRepeatCount() == 0
+                        && FocusMotion.isDpadDirectionKey(event.getKeyCode());
+        View beforeFocus = trackBoundary ? getCurrentFocus() : null;
+        View scrollAncestor =
+                beforeFocus != null && FocusMotion.isBoundaryFeedbackEligible(this, beforeFocus)
+                        ? FocusMotion.findScrollableAncestor(beforeFocus)
+                        : null;
+        int prevScrollX = scrollAncestor != null ? scrollAncestor.getScrollX() : 0;
+        int prevScrollY = scrollAncestor != null ? scrollAncestor.getScrollY() : 0;
+        boolean handled = super.dispatchKeyEvent(event);
+        if (trackBoundary && beforeFocus != null && getCurrentFocus() == beforeFocus) {
+            boolean scrolled =
+                    scrollAncestor != null
+                            && (scrollAncestor.getScrollX() != prevScrollX
+                                    || scrollAncestor.getScrollY() != prevScrollY);
+            if (!scrolled) {
+                FocusMotion.nudgeBoundary(this, beforeFocus, event.getKeyCode());
+            }
+        }
+        return handled;
     }
 
     boolean isOwnModalDialogShowing() {

@@ -53,8 +53,20 @@ final class TvHistoryPage {
         return sb.toString();
     }
 
+    static String formatRemainingShort(int remainingMs) {
+        if (remainingMs < 60_000) return "即将看完";
+        int totalMin = Math.max(1, Math.round(remainingMs / 60_000f));
+        if (totalMin < 60) return "剩 " + totalMin + " 分钟";
+        int h = totalMin / 60;
+        int m = totalMin % 60;
+        return m > 0 ? ("剩 " + h + " 小时 " + m + " 分") : ("剩 " + h + " 小时");
+    }
+
     private static String historyProgressBadge(WatchHistory.Entry e) {
         if (e.complete()) return "已看完";
+        if (e.duration > 0 && e.position > 0 && e.duration > e.position) {
+            return formatRemainingShort(e.duration - e.position);
+        }
         if (e.duration > 0) {
             int pct = Math.max(1, Math.min(99, Math.round(e.position * 100f / e.duration)));
             return "已看 " + pct + "%";
@@ -75,8 +87,9 @@ final class TvHistoryPage {
     private static void confirmClearHistory(MainActivity a) {
         new AppDialog.Builder(a)
                 .setTitle("清空观看历史？")
-                .setMessage("只清除本机观看记录，保留配置和账号。")
+                .setMessage("仅清除本机观看记录，配置、片源与账号均不受影响。")
                 .setNegativeButton("取消", null)
+                .setDefaultFocusButton(android.content.DialogInterface.BUTTON_NEGATIVE)
                 .setPositiveButton(
                         "清空",
                         (d, n) -> {
@@ -108,10 +121,15 @@ final class TvHistoryPage {
                             if (n == 0) CatalogScreen.resumeHistory(a, e);
                             else {
                                 final String entryKey = e.key();
+                                final String removedTitle =
+                                        e.title == null || e.title.trim().isEmpty()
+                                                ? "该条"
+                                                : ("《" + e.title.trim() + "》");
                                 a.removeWatchHistory(
                                         entryKey,
                                         () -> {
                                             CloudSyncDialog.onHistoryDeleted(a, entryKey);
+                                            a.toast("已移除" + removedTitle + "观看记录");
                                             a.refresh();
                                         });
                             }
@@ -393,7 +411,7 @@ final class TvHistoryPage {
                                     theme.ensureScrimBitmap();
                                     theme.ensureCornerAtlas(false);
                                     theme.ensureCornerAtlas(true);
-                                    theme.progTextPaint.measureText("已看 99% 已看完 刚刚观看");
+                                    theme.progTextPaint.measureText("剩 99 分钟 即将看完 已看 99% 已看完 刚刚观看");
                                     theme.headerTitlePaint.measureText("观看历史");
                                     theme.headerSummaryPaint.measureText(
                                             "31 部观看记录 · 确认继续观看，长按确认或按菜单键管理");
@@ -823,7 +841,7 @@ final class TvHistoryPage {
                             final List<WatchHistory.Entry> entries = a.watchHistory();
                             final int visibleCap = Math.min(entries.size(), columns * 2);
                             // Prime Minikin glyph caches for common history badge/time characters.
-                            theme.progTextPaint.measureText("已看 99% 已看完 刚刚观看");
+                            theme.progTextPaint.measureText("剩 99 分钟 即将看完 已看 99% 已看完 刚刚观看");
                             theme.subTextWarmup();
                             final int target = Math.min(12, Math.max(columns, visibleCap));
                             final int[] slice = {0};

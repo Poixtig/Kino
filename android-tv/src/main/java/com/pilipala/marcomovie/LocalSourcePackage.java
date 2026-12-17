@@ -93,6 +93,18 @@ final class LocalSourcePackage {
             boolean preferLive,
             ImportGuard guard)
             throws Exception {
+        return fromDocument(null, filesDir, displayName, bytes, origin, preferLive, guard);
+    }
+
+    static LocalSourcePackage fromDocument(
+            android.content.Context context,
+            File filesDir,
+            String displayName,
+            byte[] bytes,
+            String origin,
+            boolean preferLive,
+            ImportGuard guard)
+            throws Exception {
         if (bytes.length == 0 || bytes.length > MAX_DOCUMENT_BYTES)
             throw new IOException("文件为空或超过 28 MB");
         String name = new File(displayName.replace('\\', '/')).getName();
@@ -104,8 +116,13 @@ final class LocalSourcePackage {
                         && bytes[2] == 3
                         && bytes[3] == 4;
         if (lower.endsWith(".zip") || (zip && !lower.endsWith(".jar")))
-            return open(filesDir, bytes, guard);
+            return open(context, filesDir, bytes, origin, guard);
         String text = Cms.document(bytes);
+        if (context != null && com.pilipala.emby.CheckedScript.isBundle(text)) {
+            guard.check();
+            String installedJson = new com.pilipala.catpaw.CatPawHost(context).install(text, null);
+            return new LocalSourcePackage(Cms.parseConfig(installedJson, origin), origin, 0);
+        }
         if (preferLive || playlist(new File(name))) {
             try {
                 return savePlaylist(filesDir, text, guard);
@@ -377,11 +394,15 @@ final class LocalSourcePackage {
     }
 
     static LocalSourcePackage open(File filesDir, byte[] bytes) throws Exception {
-        return open(filesDir, bytes, ALWAYS);
+        return open(null, filesDir, bytes, "", ALWAYS);
     }
 
     private static synchronized LocalSourcePackage open(
-            File filesDir, byte[] bytes, ImportGuard guard) throws Exception {
+            android.content.Context context,
+            File filesDir,
+            byte[] bytes,
+            String origin,
+            ImportGuard guard) throws Exception {
         if (bytes.length > MAX_DOCUMENT_BYTES) throw new IOException("本地包超过 28 MB");
         File store = new File(filesDir, "source-packages");
         if (!store.isDirectory() && !store.mkdir()) throw new IOException("无法创建本地包目录");
@@ -422,6 +443,23 @@ final class LocalSourcePackage {
                 }
             }
             File entry = chooseEntry(entries);
+            String entryLower = entry.getName().toLowerCase(Locale.ROOT);
+            if (context != null
+                    && (entryLower.endsWith(".js")
+                            || entryLower.endsWith(".cjs")
+                            || entryLower.endsWith(".mjs"))) {
+                String maybeBundle = readUtf8Capped(entry, 16 * 1024 * 1024);
+                if (com.pilipala.emby.CheckedScript.isBundle(maybeBundle)) {
+                    guard.check();
+                    String cfgText = readSiblingCatPawConfig(entry.getParentFile());
+                    String installedJson =
+                            new com.pilipala.catpaw.CatPawHost(context)
+                                    .install(maybeBundle, cfgText);
+                    String effOrigin = origin == null ? "" : origin;
+                    return new LocalSourcePackage(
+                            Cms.parseConfig(installedJson, effOrigin), effOrigin, 0);
+                }
+            }
             // Entries were canonicalized and checked against this exact prefix during extraction.
             // Keep the public origin spelling stable even on TVs where /data/user/0 aliases
             // /data/data.
@@ -434,6 +472,27 @@ final class LocalSourcePackage {
         } finally {
             discard(stage);
         }
+    }
+
+    private static String readUtf8Capped(File file, int maxBytes) throws IOException {
+        if (file == null || !file.isFile() || file.length() > maxBytes) return "";
+        try (InputStream in = new FileInputStream(file)) {
+            return Cms.read(in, maxBytes);
+        }
+    }
+
+    private static String readSiblingCatPawConfig(File dir) {
+        if (dir == null || !dir.isDirectory()) return null;
+        for (String candidate : new String[] {"index.config.js", "index.config.cjs"}) {
+            File f = new File(dir, candidate);
+            if (f.isFile() && f.length() > 0 && f.length() <= 2 * 1024 * 1024) {
+                try {
+                    return readUtf8Capped(f, 2 * 1024 * 1024);
+                } catch (IOException ignored) {
+                }
+            }
+        }
+        return null;
     }
 
     private static void discard(File file) {

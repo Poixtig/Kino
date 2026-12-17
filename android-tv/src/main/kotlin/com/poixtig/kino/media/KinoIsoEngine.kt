@@ -282,6 +282,256 @@ object KinoIsoEngine {
         }.getOrDefault(false)
     }
 
+    @Volatile
+    private var planCacheDir: File? = null
+
+    @Volatile
+    private var lastMountedPlan: MountPlan? = null
+
+    private val isoWatchdogExec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "kino-iso-pmt-watchdog").apply { isDaemon = true }
+    }
+
+    @Volatile
+    private var activePmtWatchdog: java.util.concurrent.ScheduledFuture<*>? = null
+
+    @JvmStatic
+    fun setPlanCacheDir(dir: File?) {
+        if (dir != null) {
+            runCatching { if (!dir.exists()) dir.mkdirs() }
+            planCacheDir = dir
+        }
+    }
+
+    @JvmStatic
+    fun prewarm(
+        uri: Uri,
+        requestHeaders: Map<String, String>?,
+        proxyPort: Int,
+        proxyToken: String,
+    ) {
+        if (proxyPort <= 0) return
+        runCatching { mount(uri, requestHeaders, proxyPort, proxyToken) }
+    }
+
+    /**
+     * Arms an 8-second post-PMT early-exit watchdog (P1-4). If no video first frame renders
+     * within 8 seconds of PMT parsing, logs IsoStartupTimeout and displays actionable bitrate
+     * vs measured throughput guidance instead of waiting indefinitely.
+     */
+    @JvmStatic
+    fun onIsoPmtParsed() {
+        onIsoFirstFrameRendered()
+        val baseBytes = upstreamBytesCounter.get()
+        val plan = lastMountedPlan
+        val avgMbps =
+            if (plan != null && plan.totalLength > 0L && plan.durationMinutes > 0) {
+                (plan.totalLength.toDouble() * 8.0) / (plan.durationMinutes.toDouble() * 60.0 * 1_000_000.0)
+            } else {
+                0.0
+            }
+        try {
+            activePmtWatchdog =
+                isoWatchdogExec.schedule(
+                    {
+                        val deltaBytes = max(0L, upstreamBytesCounter.get() - baseBytes)
+                        val speedMBs = deltaBytes.toDouble() / (8.0 * 1024.0 * 1024.0)
+                        val hint =
+                            if (avgMbps > 0.5) {
+                                String.format(
+                                    Locale.US,
+                                    "原盘平均码率 %.1f Mbps，当前链路实测 %.2f MB/s，建议切换 1080p 或换线",
+                                    avgMbps,
+                                    speedMBs,
+                                )
+                            } else {
+                                String.format(
+                                    Locale.US,
+                                    "原盘起播较慢（实测 %.2f MB/s），建议切换 1080p 或换线",
+                                    speedMBs,
+                                )
+                            }
+                        logWarn("IsoStartupTimeout", hint)
+                        KinoPlaybackStageTracker.setStage(hint)
+                    },
+                    8L,
+                    TimeUnit.SECONDS,
+                )
+        } catch (_: Throwable) {
+        }
+    }
+
+    @JvmStatic
+    fun onIsoFirstFrameRendered() {
+        val f = activePmtWatchdog
+        activePmtWatchdog = null
+        if (f != null) {
+            runCatching { f.cancel(false) }
+        }
+    }
+
+    private fun readIsoSignature(reader: IsoReader): String {
+        return runCatching {
+            val buf = ByteArray(16)
+            val n = reader.readAt(256L * SECTOR_SIZE, buf, 0, 16)
+            if (n >= 6) {
+                formatHex32(buf, n)
+            } else {
+                val n2 = reader.readAt(16L * SECTOR_SIZE, buf, 0, 16)
+                if (n2 >= 6) formatHex32(buf, n2) else ""
+            }
+        }.getOrDefault("")
+    }
+
+    private fun diskPlanFile(uri: Uri): File? {
+        val dir = planCacheDir ?: return null
+        val path = uri.path.orEmpty()
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        if (path.isEmpty()) return null
+        val raw = "$host|$path"
+        val hash =
+            try {
+                val md = java.security.MessageDigest.getInstance("SHA-256")
+                val d = md.digest(raw.toByteArray(StandardCharsets.UTF_8))
+                val sb = StringBuilder(d.size * 2)
+                for (b in d) sb.append(String.format(Locale.US, "%02x", b.toInt() and 0xFF))
+                sb.toString()
+            } catch (_: Throwable) {
+                Integer.toHexString(raw.hashCode())
+            }
+        return File(dir, "$hash.json")
+    }
+
+    private fun loadDiskPlan(uri: Uri, expectedSig: String): MountPlan? {
+        if (expectedSig.isEmpty()) return null
+        val file = diskPlanFile(uri) ?: return null
+        if (!file.isFile) return null
+        if (System.currentTimeMillis() - file.lastModified() > 24L * 60L * 60L * 1000L) {
+            runCatching { file.delete() }
+            return null
+        }
+        return runCatching {
+            val obj = org.json.JSONObject(file.readText(StandardCharsets.UTF_8))
+            if (obj.optString("avdpSig", "") != expectedSig) return@runCatching null
+            val segArr = obj.optJSONArray("segments") ?: return@runCatching null
+            val segs = ArrayList<Segment>(segArr.length())
+            for (i in 0 until segArr.length()) {
+                val s = segArr.getJSONObject(i)
+                segs.add(
+                    Segment(
+                        virtualStart = s.getLong("vs"),
+                        virtualEnd = s.getLong("ve"),
+                        isoOffset = s.getLong("off"),
+                        length = s.getLong("len"),
+                        shift90k = s.optLong("sh", 0L),
+                    )
+                )
+            }
+            if (segs.isEmpty()) return@runCatching null
+            val audios = ArrayList<IsoStreamMeta>()
+            val aArr = obj.optJSONArray("audioStreams")
+            if (aArr != null) {
+                for (i in 0 until aArr.length()) {
+                    val a = aArr.getJSONObject(i)
+                    audios.add(
+                        IsoStreamMeta(
+                            a.optInt("pid"),
+                            a.optString("lang"),
+                            a.optString("codec"),
+                            a.optString("ch"),
+                            a.optString("role"),
+                        )
+                    )
+                }
+            }
+            val pgs = ArrayList<IsoStreamMeta>()
+            val pArr = obj.optJSONArray("pgsStreams")
+            if (pArr != null) {
+                for (i in 0 until pArr.length()) {
+                    val g = pArr.getJSONObject(i)
+                    pgs.add(
+                        IsoStreamMeta(
+                            g.optInt("pid"),
+                            g.optString("lang"),
+                            g.optString("codec"),
+                            g.optString("ch"),
+                            g.optString("role"),
+                        )
+                    )
+                }
+            }
+            MountPlan(
+                kind = obj.optString("kind", "BDMV"),
+                virtualName = obj.optString("virtualName", "main.m2ts"),
+                mimeType = obj.optString("mimeType", "video/mp2t"),
+                segments = segs,
+                totalLength = obj.getLong("totalLength"),
+                bdav192 = obj.optBoolean("bdav192", false),
+                rawTotalLength = obj.optLong("rawTotalLength", obj.getLong("totalLength")),
+                mplsName = obj.optString("mplsName", ""),
+                durationMinutes = obj.optInt("durationMinutes", 0),
+                audioStreams = audios,
+                pgsStreams = pgs,
+            )
+        }.getOrNull()
+    }
+
+    private fun saveDiskPlan(uri: Uri, avdpSig: String, plan: MountPlan) {
+        if (avdpSig.isEmpty()) return
+        val file = diskPlanFile(uri) ?: return
+        runCatching {
+            file.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            val segArr = org.json.JSONArray()
+            for (s in plan.segments) {
+                segArr.put(
+                    org.json.JSONObject()
+                        .put("vs", s.virtualStart)
+                        .put("ve", s.virtualEnd)
+                        .put("off", s.isoOffset)
+                        .put("len", s.length)
+                        .put("sh", s.shift90k)
+                )
+            }
+            val aArr = org.json.JSONArray()
+            for (a in plan.audioStreams) {
+                aArr.put(
+                    org.json.JSONObject()
+                        .put("pid", a.pid)
+                        .put("lang", a.languageCode)
+                        .put("codec", a.codecName)
+                        .put("ch", a.channelLayout)
+                        .put("role", a.role)
+                )
+            }
+            val pArr = org.json.JSONArray()
+            for (g in plan.pgsStreams) {
+                pArr.put(
+                    org.json.JSONObject()
+                        .put("pid", g.pid)
+                        .put("lang", g.languageCode)
+                        .put("codec", g.codecName)
+                        .put("ch", g.channelLayout)
+                        .put("role", g.role)
+                )
+            }
+            val obj =
+                org.json.JSONObject()
+                    .put("avdpSig", avdpSig)
+                    .put("kind", plan.kind)
+                    .put("virtualName", plan.virtualName)
+                    .put("mimeType", plan.mimeType)
+                    .put("totalLength", plan.totalLength)
+                    .put("bdav192", plan.bdav192)
+                    .put("rawTotalLength", plan.rawTotalLength)
+                    .put("mplsName", plan.mplsName)
+                    .put("durationMinutes", plan.durationMinutes)
+                    .put("segments", segArr)
+                    .put("audioStreams", aArr)
+                    .put("pgsStreams", pArr)
+            file.writeText(obj.toString(), StandardCharsets.UTF_8)
+        }
+    }
+
     @JvmStatic
     @Throws(IOException::class)
     fun mount(
@@ -296,13 +546,19 @@ object KinoIsoEngine {
         if (cachedId != null) {
             val existing = sessions[cachedId]
             if (existing != null && !existing.aborted.get() && (System.currentTimeMillis() - existing.createdAtMs) < SESSION_CACHE_TTL_MS) {
+                lastMountedPlan = existing.plan
                 return "http://127.0.0.1:$proxyPort/iso/$cachedId/${existing.plan.virtualName}?_mm_token=$proxyToken"
             }
             keyToSessionId.remove(cacheKey, cachedId)
         }
         val reader = openReader(uri, requestHeaders)
         try {
-            val cachedPlan = peekCachedPlan(cacheKey)
+            var cachedPlan = peekCachedPlan(cacheKey)
+            var avdpSig = ""
+            if (cachedPlan == null && planCacheDir != null) {
+                avdpSig = readIsoSignature(reader)
+                cachedPlan = loadDiskPlan(uri, avdpSig)
+            }
             val plan = cachedPlan ?: parseIso(reader)
             if (plan == null || plan.segments.isEmpty() || plan.totalLength <= 0L) {
                 reader.close()
@@ -310,7 +566,12 @@ object KinoIsoEngine {
             }
             if (cachedPlan == null) {
                 storeCachedPlan(cacheKey, plan)
+                if (planCacheDir != null) {
+                    if (avdpSig.isEmpty()) avdpSig = readIsoSignature(reader)
+                    saveDiskPlan(uri, avdpSig, plan)
+                }
             }
+            lastMountedPlan = plan
             reader.enableStreamingMode()
             evictOldSessions()
             val id = UUID.randomUUID().toString().replace("-", "")
@@ -1983,6 +2244,9 @@ object KinoIsoEngine {
         @Volatile private var cachedDirectUrl: String? = null
         @Volatile private var cachedDirectUrlExpiresMs: Long = 0L
         @Volatile private var observedProxyChunkSize: Int = 0
+        @Volatile private var directUpgradedOnce: Boolean = false
+        @Volatile private var lastUpgradeAtMs: Long = 0L
+        @Volatile private var lastLoggedIsoTier: String? = null
 
         private fun resolveStreamingUrl(): String {
             val cached = cachedDirectUrl
@@ -2024,15 +2288,21 @@ object KinoIsoEngine {
             private val totalLength: Long,
             private val tierSizeHint: Long
         ) : InputStream() {
-            private val probeThreshold = min(128L * 1024L, totalLength)
+            private val skipProbe =
+                directUpgradedOnce && (System.currentTimeMillis() - lastUpgradeAtMs) < 30_000L
+            private val probeThreshold = if (skipProbe) 0L else min(128L * 1024L, totalLength)
             private var bytesRead = 0L
             private var probeStream: InputStream? =
-                ResumableRangeInputStream(
-                    startOffset,
-                    probeThreshold,
-                    openEndedRange = false,
-                    streamUrl = metadataUrl
-                )
+                if (probeThreshold > 0L) {
+                    ResumableRangeInputStream(
+                        startOffset,
+                        probeThreshold,
+                        openEndedRange = false,
+                        streamUrl = metadataUrl
+                    )
+                } else {
+                    null
+                }
             private var upgradedStream: InputStream? = null
             @Volatile private var closed = false
             private val oneByte = ByteArray(1)
@@ -2077,11 +2347,19 @@ object KinoIsoEngine {
                         } else {
                             " threads=$targetThreads"
                         }
-                    logWarn(
-                        "RateTier",
-                        "iso tier=PROXY_DIRECT(${tier.name}) size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)}$totalSuffix window=16MiB$tInfo"
-                    )
+                    val tierSig = "PROXY_DIRECT(${tier.name})|$targetThreads"
+                    if (tierSig != lastLoggedIsoTier) {
+                        lastLoggedIsoTier = tierSig
+                        runCatching {
+                            android.util.Log.i(
+                                "RateTier",
+                                "iso tier=PROXY_DIRECT(${tier.name}) size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)}$totalSuffix window=16MiB$tInfo"
+                            )
+                        }
+                    }
                 }
+                directUpgradedOnce = true
+                lastUpgradeAtMs = System.currentTimeMillis()
                 val base =
                     ResumableRangeInputStream(
                         startOffset + bytesRead,

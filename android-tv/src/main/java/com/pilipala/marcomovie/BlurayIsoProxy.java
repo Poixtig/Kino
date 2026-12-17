@@ -21,6 +21,12 @@ final class BlurayIsoProxy {
         return KinoIsoEngine.isIsoSource(uri, episodeName, fileName, declaredMime);
     }
 
+    static void prewarm(Uri uri, Map<String, String> requestHeaders) {
+        if (uri == null || ProxyAddress.port <= 0) return;
+        installRouteHandler();
+        KinoIsoEngine.prewarm(uri, requestHeaders, ProxyAddress.port, ProxyAddress.token);
+    }
+
     static String mount(Uri uri, Map<String, String> requestHeaders) throws IOException {
         installRouteHandler();
         try {

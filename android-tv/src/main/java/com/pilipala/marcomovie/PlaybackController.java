@@ -1329,6 +1329,7 @@ final class PlaybackController {
                                         }
                                     }
                                     candidate.configureDefaultAudio();
+                                    final String resolvedPlayUrl = playUrl;
                                     candidate.setDataSource(a, Uri.parse(playUrl), mediaHeaders);
                                     try {
                                         if (ep.name != null
@@ -2484,7 +2485,7 @@ final class PlaybackController {
                                                                         s != null && s.isNetdiskSite(),
                                                                         alreadyTimedFallback);
                                                         if (vodFallbackMs > 0L) {
-                                                            final String activeCacheUrl = playUrl;
+                                                            final String activeCacheUrl = resolvedPlayUrl;
                                                             final StartupWatchdog watchdog =
                                                                     new StartupWatchdog(
                                                                             android.os.SystemClock

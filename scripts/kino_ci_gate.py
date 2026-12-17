@@ -55,6 +55,8 @@ def check_monochrome_palette() -> None:
         "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackToolbarController.kt",
         "android-tv/src/main/java/com/pilipala/marcomovie/TvNavCustomizeDialog.java",
         "android-tv/src/main/java/com/pilipala/marcomovie/TvCacheManager.java",
+        "android-tv/src/main/java/com/pilipala/marcomovie/TvSearchPosterAdapter.java",
+        "android-tv/src/main/java/com/pilipala/marcomovie/CrashReportDialog.java",
     ]
     hex_re = re.compile(r"0[xX]([0-9a-fA-F]{8})")
 
@@ -222,6 +224,60 @@ def check_version_manifest() -> None:
         fail("VERSIONING", f"Failed to parse version metadata: {exc}")
 
 
+
+def check_tv_ux_and_stability_invariants() -> None:
+    required = [
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/TvTitleNormalizer.java",
+            "cleanDisplayTitle(",
+            "10-foot dirty title cleaner",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/TvSearchMatcher.java",
+            "aggregateMasterHits(",
+            "Multi-source search Master Card aggregation",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/GlobalSearchScreen.java",
+            "TV_INITIAL_SHOWN_LIMIT = 24",
+            "32-bit TV 24-card initial search pagination cap",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackFailure.java",
+            "vodStartupFallbackTimeoutMs(",
+            "Silent 1-time VOD startup timeout fallback",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackDialogs.java",
+            "showQuickSidePanel(",
+            "320dp right-side cinema quick panel",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java",
+            "扫码导日志",
+            "1-click QR diagnostic log export on player error card",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/FocusMotion.java",
+            "isRapidKeyRepeatActive()",
+            "Rapid DPAD key-repeat animation downgrade for weak TV GPUs",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java",
+            "main.removeCallbacksAndMessages(null)",
+            "MoviePlayer main-looper cleanup on release",
+        ),
+    ]
+    for rel, needle, desc in required:
+        full = os.path.join(ROOT, rel)
+        if not os.path.isfile(full):
+            fail("TV_UX_INVARIANT", f"Missing file for {desc}: {rel}")
+            continue
+        content = open(full, "r", encoding="utf-8", errors="ignore").read()
+        if needle not in content:
+            fail("TV_UX_INVARIANT", f"{rel}: missing {desc} ({needle})")
+
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -230,6 +286,7 @@ def main() -> int:
     check_embedded_web_js_and_security()
     check_kotlin_spdx_headers()
     check_version_manifest()
+    check_tv_ux_and_stability_invariants()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

@@ -1252,7 +1252,7 @@ final class CloudSyncDialog {
         panel.addView(intro);
         a.gap(panel, 8);
 
-        TextView statusBadge = a.text("状态：" + statusSummary(a), 12.5f, 0xff5ac8fa);
+        TextView statusBadge = a.text("状态：" + statusSummary(a), 14f, 0xffe6e8ec);
         statusBadge.setTypeface(null, Typeface.BOLD);
         panel.addView(statusBadge);
         a.gap(panel, 12);

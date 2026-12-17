@@ -10,6 +10,23 @@ import android.widget.TextView;
 final class FocusMotion {
     static final float TV_SPRING_FREQ = 17.5f;
     static final float TV_SPRING_THRESH = 0.002f;
+    static final long RAPID_KEY_REPEAT_WINDOW_MS = 160L;
+    private static volatile long lastRapidKeyRepeatMs = 0L;
+
+    static void noteRapidKeyRepeat() {
+        lastRapidKeyRepeatMs = android.os.SystemClock.uptimeMillis();
+    }
+
+    static boolean shouldDowngradeForKeyRepeat(long nowMs, long lastRepeatMs) {
+        if (lastRepeatMs <= 0L) return false;
+        long delta = nowMs - lastRepeatMs;
+        return delta >= 0L && delta < RAPID_KEY_REPEAT_WINDOW_MS;
+    }
+
+    static boolean isRapidKeyRepeatActive() {
+        return shouldDowngradeForKeyRepeat(
+                android.os.SystemClock.uptimeMillis(), lastRapidKeyRepeatMs);
+    }
     private static DecelerateInterpolator tvDecelCache;
     private static android.view.animation.Interpolator tvSpringCurveCache;
     private static Object tvZeroShadowOutline;
@@ -89,7 +106,7 @@ final class FocusMotion {
             spring.target(nextFocused ? 1f : 0f);
             if (nextFocused) unclipAncestors(view);
             boolean reduced = isReducedMotion(a);
-            if (reduced || !view.isAttachedToWindow()) {
+            if (reduced || isRapidKeyRepeatActive() || !view.isAttachedToWindow()) {
                 stop();
                 spring.snap(spring.target);
                 applyFrame();
@@ -344,7 +361,7 @@ final class FocusMotion {
             state.tvMode = true;
             applyZeroShadowOutline(view);
         }
-        if (reduced || !view.isAttachedToWindow()) {
+        if (reduced || (!state.pressed && isRapidKeyRepeatActive()) || !view.isAttachedToWindow()) {
             cancel(state);
             view.animate().cancel();
             state.emphasis.snap(state.emphasis.target);

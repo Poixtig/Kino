@@ -727,6 +727,7 @@ object KinoMainNavigationController {
                     !host.miniMode &&
                     (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
             if (isDpad && !isPlayerSeek) {
+                FocusMotion.noteRapidKeyRepeat()
                 val now = android.os.SystemClock.uptimeMillis()
                 if (now - lastDpadRepeatAtMs < TV_DPAD_REPEAT_THROTTLE_MS) {
                     return true

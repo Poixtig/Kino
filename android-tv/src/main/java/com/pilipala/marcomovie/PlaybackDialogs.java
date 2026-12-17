@@ -628,7 +628,7 @@ final class PlaybackDialogs {
             tvWeightBar.setKeyProgressIncrement(5);
             UiCompat.setDefaultFocusHighlightEnabled(tvWeightBar, false);
             tvWeightBar.setFocusable(true);
-            UiCompat.tintSeekBar(tvWeightBar, 0xff5ac8fa, Color.WHITE);
+            UiCompat.tintSeekBar(tvWeightBar, 0xFF0A84FF, Color.WHITE);
             tvWeightBar.setOnFocusChangeListener(
                     (v, f) ->
                             FocusMotion.style(
@@ -636,7 +636,7 @@ final class PlaybackDialogs {
                                     weightRow,
                                     f,
                                     0x1fffffff,
-                                    0x385ac8fa,
+                                    0x330A84FF,
                                     12,
                                     MainActivity.WHITE,
                                     MainActivity.WHITE,

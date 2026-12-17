@@ -27,6 +27,8 @@ import java.util.concurrent.ExecutorService;
  * history bookmark persistence extracted from {@link MainActivity}.
  */
 final class PlaybackController {
+    private static final java.util.concurrent.atomic.AtomicInteger LAST_VOD_TIMEOUT_FALLBACK_TICKET =
+            new java.util.concurrent.atomic.AtomicInteger(-1);
     static final ExecutorService PLAYER_RESOLVE =
             com.poixtig.kino.media.KinoPlaybackSession.resolveExecutor();
 
@@ -2233,10 +2235,17 @@ final class PlaybackController {
                                                                                 ep);
                                                                 if (next != null) {
                                                                     a.resumeAt = preservedResumePos;
-                                                                    a.playStatus.setText(
-                                                                            "当前线路异常，正在切换至 "
-                                                                                    + next.line.name
-                                                                                    + "…");
+                                                                    String cleanNextName =
+                                                                            TvSeriesScraper.cleanLineDisplayName(
+                                                                                    next.line.name);
+                                                                    String switchMsg =
+                                                                            "主线路异常，已静默切换至 "
+                                                                                    + (cleanNextName.isEmpty()
+                                                                                            ? next.line.name
+                                                                                            : cleanNextName)
+                                                                                    + "…";
+                                                                    com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(switchMsg);
+                                                                    a.playStatus.setText(switchMsg);
                                                                     a.ui.post(
                                                                             () -> {
                                                                                 if (ticket
@@ -2320,6 +2329,75 @@ final class PlaybackController {
                                                                         }
                                                                     },
                                                                     7500L);
+                                                        }
+                                                    } else {
+                                                        boolean isIsoVod =
+                                                                BlurayIsoProxy.isIsoSource(
+                                                                        Uri.parse(ep.url == null ? "" : ep.url),
+                                                                        ep.name,
+                                                                        ep.media.optString("fileName", ""),
+                                                                        ep.media.optString("format", ""));
+                                                        boolean alreadyTimedFallback =
+                                                                LAST_VOD_TIMEOUT_FALLBACK_TICKET.get() == ticket;
+                                                        long vodFallbackMs =
+                                                                PlaybackFailure.vodStartupFallbackTimeoutMs(
+                                                                        false,
+                                                                        isIsoVod,
+                                                                        s != null && s.isNetdiskSite(),
+                                                                        alreadyTimedFallback);
+                                                        if (vodFallbackMs > 0L) {
+                                                            a.ui.postDelayed(
+                                                                    () -> {
+                                                                        if (ticket == a.generation
+                                                                                && sessionId == a.playbackSessionId
+                                                                                && !a.prepared
+                                                                                && a.current != null
+                                                                                && a.current.player
+                                                                                && (a.playerChrome == null
+                                                                                        || !a.playerChrome.terminalError)
+                                                                                && LAST_VOD_TIMEOUT_FALLBACK_TICKET
+                                                                                        .getAndSet(ticket) != ticket) {
+                                                                            FreshOriginalTarget nextVod =
+                                                                                    nextLineAfterPlaybackFailure(
+                                                                                            s,
+                                                                                            v,
+                                                                                            a.activeLine,
+                                                                                            a.activeEpisode,
+                                                                                            ep);
+                                                                            if (nextVod != null) {
+                                                                                String nextLabel =
+                                                                                        TvSeriesScraper
+                                                                                                .cleanLineDisplayName(
+                                                                                                        nextVod.line.name);
+                                                                                String msg =
+                                                                                        "主线路响应超时，已静默切换至 "
+                                                                                                + (nextLabel.isEmpty()
+                                                                                                        ? nextVod.line.name
+                                                                                                        : nextLabel)
+                                                                                                + "…";
+                                                                                AppLog.w(
+                                                                                        "PlaybackController",
+                                                                                        "VOD startup timeout silent fallback -> "
+                                                                                                + nextVod.line.name);
+                                                                                com.poixtig.kino.media.KinoPlaybackStageTracker
+                                                                                        .setStage(msg);
+                                                                                if (a.playStatus != null) {
+                                                                                    a.playStatus.setText(msg);
+                                                                                }
+                                                                                rememberEpisodeOnBackStack(
+                                                                                        a,
+                                                                                        nextVod.line,
+                                                                                        nextVod.episode);
+                                                                                resolveWithinPlayRequest(
+                                                                                        a,
+                                                                                        s,
+                                                                                        v,
+                                                                                        nextVod.line,
+                                                                                        nextVod.episode);
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    vodFallbackMs);
                                                         }
                                                     }
                                                 } catch (Exception attachErr) {
@@ -3576,8 +3654,14 @@ final class PlaybackController {
                                 return true;
                             }
                         }
-                        showControls(a, true, false);
-                        if (a.playbackControls != null) a.playbackControls.focusPrimaryAction();
+                        if (key == KeyEvent.KEYCODE_DPAD_DOWN
+                                && !a.isLive()
+                                && a.playbackControls != null) {
+                            a.playbackControls.openQuickBottomDrawer();
+                        } else {
+                            showControls(a, true, false);
+                            if (a.playbackControls != null) a.playbackControls.focusPrimaryAction();
+                        }
                     }
                     return true;
                 }
@@ -3648,13 +3732,25 @@ final class PlaybackController {
             }
             return true;
         }
+        if (key == KeyEvent.KEYCODE_MENU && !a.isLive() && a.playbackControls != null) {
+            if (down && event.getRepeatCount() == 0) {
+                a.playbackControls.openQuickSidePanel();
+            }
+            return true;
+        }
         if ((!a.controlsVisible || (a.playerChrome != null && a.playerChrome.progressOnlyMode))
                 && (key == KeyEvent.KEYCODE_DPAD_UP
                         || key == KeyEvent.KEYCODE_DPAD_DOWN
                         || key == KeyEvent.KEYCODE_MENU)) {
             if (down) {
-                showControls(a, true, false);
-                if (a.playbackControls != null) a.playbackControls.focusPrimaryAction();
+                if (key == KeyEvent.KEYCODE_DPAD_DOWN
+                        && !a.isLive()
+                        && a.playbackControls != null) {
+                    a.playbackControls.openQuickBottomDrawer();
+                } else {
+                    showControls(a, true, false);
+                    if (a.playbackControls != null) a.playbackControls.focusPrimaryAction();
+                }
             }
             return true;
         }

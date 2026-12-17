@@ -74,4 +74,14 @@ final class PlaybackFailure {
         if (code >= 6000 && code < 7000) return "内容授权不可用，请检查服务授权与设备支持。";
         return "播放失败，请刷新重试或选择其他线路。";
     }
+
+    /**
+     * Computes the silent 1-time VOD startup timeout fallback window in milliseconds.
+     * Returns 0 when auto-fallback should not run (live TV, BD-ISO directory parsing, or already attempted).
+     */
+    static long vodStartupFallbackTimeoutMs(
+            boolean isLive, boolean isIso, boolean isNetdisk, boolean alreadyAttempted) {
+        if (isLive || isIso || alreadyAttempted) return 0L;
+        return isNetdisk ? 10000L : 6000L;
+    }
 }

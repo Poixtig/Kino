@@ -2767,6 +2767,27 @@ public final class PlaybackControls {
     }
 
 
+    void openQuickBottomDrawer() {
+        if (a == null || a.isLive()) return;
+        int l = lineIndex();
+        if (l >= 0 && video != null && video.lines != null && l < video.lines.size()) {
+            Cms.Line line = video.lines.get(l);
+            if (line != null && line.episodes != null && line.episodes.size() > 1) {
+                chooseEpisodes();
+                return;
+            }
+        }
+        chooseLine();
+    }
+
+    void openQuickSidePanel() {
+        if (a == null || a.isLive()) return;
+        if (a.controlsVisible) {
+            PlaybackController.showControls(a, false);
+        }
+        PlaybackDialogs.showQuickSidePanel(a, this);
+    }
+
     void more() {
         more(0);
     }

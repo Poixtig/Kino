@@ -121,7 +121,15 @@ final class PlaybackTrackController {
                             if (i == 0) {
                                 selectAndRememberAudio(-1, null);
                             } else {
-                                selectAndRememberAudio(i - 1, labels.get(i));
+                                String picked = labels.get(i);
+                                if (picked != null && picked.contains("需兼容解码") && !swAudio) {
+                                    saveSeriesAudioPreference(i - 1, picked.replace(" (需兼容解码)", ""));
+                                    a.prefs.edit().putBoolean(Prefs.SOFTWARE_AUDIO, true).apply();
+                                    a.toast("已自动开启兼容音频解码并切换音轨…");
+                                    host.reload(true);
+                                    return;
+                                }
+                                selectAndRememberAudio(i - 1, picked);
                             }
                         } else if (a.player != null) {
                             a.player.selectTrack(type, i == 0 ? -1 : i - 1);

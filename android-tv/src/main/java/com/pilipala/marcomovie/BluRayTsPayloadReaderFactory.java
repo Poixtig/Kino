@@ -28,6 +28,7 @@ import java.util.Arrays;
  * </ul>
  */
 final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
+    static final int STREAM_TYPE_HDMV_LPCM = 0x80;
     static final int STREAM_TYPE_HDMV_TRUEHD = 0x83;
     static final int STREAM_TYPE_HDMV_EAC3 = 0x84;
     static final int STREAM_TYPE_HDMV_DTS_HD_HR = 0x85;
@@ -38,9 +39,15 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
 
     private final DefaultTsPayloadReaderFactory delegate;
     private final boolean bluRayIsoMode;
-    /** 0 = full HDMV audio, 1 = skip 0x83 TrueHD, 2 = skip all HDMV ext audio (0x83/0x84/0x85/0x86). */
+    /**
+     * 0 = full HDMV audio (incl. 0x80 LPCM), 1 = skip 0x83 TrueHD,
+     * 2 = skip HDMV ext audio (0x80/0x83/0x84/0x85/0x86),
+     * 3 = emergency single primary audio track only (breaks silent secondary AC-3 deadlocks).
+     */
     private final int audioFallbackLevel;
     private boolean primaryHevcCreated;
+    private boolean primaryAvcCreated;
+    private boolean primaryFallbackAudioCreated;
     private final StringBuilder pmtTypesLog = new StringBuilder();
     private boolean pmtLogged;
 
@@ -95,11 +102,38 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
             }
             primaryHevcCreated = true;
         }
+        if (bluRayIsoMode && streamType == TsExtractor.TS_STREAM_TYPE_H264) {
+            if (primaryAvcCreated) {
+                return null;
+            }
+            primaryAvcCreated = true;
+        }
+        if (audioFallbackLevel >= 3
+                && (streamType == TsExtractor.TS_STREAM_TYPE_AC3
+                        || streamType == TsExtractor.TS_STREAM_TYPE_E_AC3
+                        || streamType == TsExtractor.TS_STREAM_TYPE_DTS
+                        || streamType == TsExtractor.TS_STREAM_TYPE_AAC_ADTS
+                        || streamType == TsExtractor.TS_STREAM_TYPE_AAC_LATM
+                        || streamType == TsExtractor.TS_STREAM_TYPE_MPA
+                        || streamType == TsExtractor.TS_STREAM_TYPE_MPA_LSF)) {
+            if (primaryFallbackAudioCreated) {
+                return null;
+            }
+            primaryFallbackAudioCreated = true;
+        }
         TsPayloadReader base = delegate.createPayloadReader(streamType, esInfo);
         if (base != null) {
             return base;
         }
         switch (streamType) {
+            case STREAM_TYPE_HDMV_LPCM:
+                if (audioFallbackLevel >= 2) {
+                    return null;
+                }
+                return new PesReader(
+                        new BluRayLpcmElementaryStreamReader(
+                                esInfo != null ? esInfo.language : null,
+                                esInfo != null ? esInfo.getRoleFlags() : 0));
             case STREAM_TYPE_HDMV_TRUEHD:
                 // Blu-ray TrueHD/Atmos (0x83) interleaves TrueHD (PES sub-stream 0x72) and
                 // AC-3 5.1 core (PES sub-stream 0x76 per FFmpeg mpegts.c) on the same PID.
@@ -385,4 +419,142 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
             }
         }
     }
+    /**
+     * Parses Blu-ray HDMV LPCM ({@code 0x80}) PES packets by stripping the 4-byte BD-LPCM header
+     * and emitting standard big-endian PCM samples to Media3's raw audio pipeline.
+     */
+    static final class BluRayLpcmElementaryStreamReader implements ElementaryStreamReader {
+        @Nullable private final String language;
+        private final int roleFlags;
+        @Nullable private String formatId;
+        @Nullable private TrackOutput output;
+        private boolean formatSent;
+        private boolean headerParsed;
+        private final byte[] headerBuf = new byte[4];
+        private int headerPos;
+        private long packetTimeUs = C.TIME_UNSET;
+        private int packetSampleBytes;
+        private int channelCount = 2;
+        private int sampleRate = 48000;
+        private int pcmEncoding = C.ENCODING_PCM_16BIT_BIG_ENDIAN;
+
+        BluRayLpcmElementaryStreamReader(@Nullable String language, int roleFlags) {
+            this.language = language;
+            this.roleFlags = roleFlags;
+        }
+
+        @Override
+        public void seek() {
+            headerParsed = false;
+            headerPos = 0;
+            packetTimeUs = C.TIME_UNSET;
+            packetSampleBytes = 0;
+        }
+
+        @Override
+        public void createTracks(
+                ExtractorOutput extractorOutput, TsPayloadReader.TrackIdGenerator idGenerator) {
+            idGenerator.generateNewId();
+            formatId = idGenerator.getFormatId();
+            output = extractorOutput.track(idGenerator.getTrackId(), C.TRACK_TYPE_AUDIO);
+            output.format(
+                    new Format.Builder()
+                            .setId(formatId)
+                            .setSampleMimeType(MimeTypes.AUDIO_RAW)
+                            .setChannelCount(channelCount)
+                            .setSampleRate(sampleRate)
+                            .setPcmEncoding(pcmEncoding)
+                            .setLanguage(language)
+                            .setRoleFlags(roleFlags)
+                            .build());
+        }
+
+        @Override
+        public void packetStarted(long pesTimeUs, @TsPayloadReader.Flags int flags) {
+            headerParsed = false;
+            headerPos = 0;
+            packetSampleBytes = 0;
+            if (pesTimeUs != C.TIME_UNSET) {
+                packetTimeUs = pesTimeUs;
+            }
+        }
+
+        @Override
+        public void consume(ParsableByteArray data) {
+            if (output == null) {
+                data.setPosition(data.limit());
+                return;
+            }
+            if (!headerParsed) {
+                int need = 4 - headerPos;
+                int avail = Math.min(need, data.bytesLeft());
+                if (avail <= 0) return;
+                data.readBytes(headerBuf, headerPos, avail);
+                headerPos += avail;
+                if (headerPos < 4) return;
+                headerParsed = true;
+                int chCode = (headerBuf[2] & 0xF0) >>> 4;
+                int srCode = headerBuf[2] & 0x0F;
+                int bpsCode = (headerBuf[3] & 0xC0) >>> 6;
+                int parsedCh = mapLpcmChannels(chCode);
+                int parsedSr = srCode == 4 ? 96000 : srCode == 5 ? 192000 : 48000;
+                int parsedEnc = bpsCode == 3 ? C.ENCODING_PCM_24BIT_BIG_ENDIAN : C.ENCODING_PCM_16BIT_BIG_ENDIAN;
+                if (!formatSent
+                        || parsedCh != channelCount
+                        || parsedSr != sampleRate
+                        || parsedEnc != pcmEncoding) {
+                    channelCount = parsedCh;
+                    sampleRate = parsedSr;
+                    pcmEncoding = parsedEnc;
+                    formatSent = true;
+                    output.format(
+                            new Format.Builder()
+                                    .setId(formatId)
+                                    .setSampleMimeType(MimeTypes.AUDIO_RAW)
+                                    .setChannelCount(channelCount)
+                                    .setSampleRate(sampleRate)
+                                    .setPcmEncoding(pcmEncoding)
+                                    .setLanguage(language)
+                                    .setRoleFlags(roleFlags)
+                                    .build());
+                }
+            }
+            int remaining = data.bytesLeft();
+            if (remaining > 0) {
+                output.sampleData(data, remaining);
+                packetSampleBytes += remaining;
+            }
+        }
+
+        @Override
+        public void packetFinished() {
+            if (output != null && packetSampleBytes > 0 && packetTimeUs != C.TIME_UNSET) {
+                output.sampleMetadata(
+                        packetTimeUs, C.BUFFER_FLAG_KEY_FRAME, packetSampleBytes, 0, null);
+                packetSampleBytes = 0;
+            }
+        }
+
+        @Override
+        public void endOfInputReached() {
+            packetFinished();
+        }
+
+        private static int mapLpcmChannels(int code) {
+            switch (code) {
+                case 1: return 1;
+                case 3: return 2;
+                case 4:
+                case 5: return 3;
+                case 6:
+                case 7: return 4;
+                case 8: return 5;
+                case 9: return 6;
+                case 10: return 7;
+                case 11: return 8;
+                default: return 2;
+            }
+        }
+    }
 }
+

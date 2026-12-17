@@ -589,16 +589,20 @@ public class MoviePlayer {
             if (buffering) {
                 rebufferCount++;
                 lastRebufferStartMs = now;
+                boolean isIsoStream = activeIsoMountedUrl != null;
                 if (rebufferCount == 3
                         && loadControl != null
-                        && !options.optBoolean("live", false)
-                        && loadControl.adaptiveRebufferMs < 6000) {
-                    loadControl.adaptiveRebufferMs = 6000;
-                    AppLog.i(
-                            "PlaybackMetrics",
-                            "AdaptiveRebuffer bumped cushion to 6000ms after 3 stalls");
+                        && !options.optBoolean("live", false)) {
+                    int targetCushion = isIsoStream ? 4500 : 6000;
+                    if (loadControl.adaptiveRebufferMs < targetCushion) {
+                        loadControl.adaptiveRebufferMs = targetCushion;
+                        AppLog.i(
+                                "PlaybackMetrics",
+                                "AdaptiveRebuffer bumped cushion to " + targetCushion + "ms after 3 stalls");
+                    }
                 } else if (rebufferCount == 6
                         && loadControl != null
+                        && !isIsoStream
                         && !options.optBoolean("live", false)
                         && loadControl.adaptiveRebufferMs < 10000) {
                     loadControl.adaptiveRebufferMs = 10000;
@@ -2337,7 +2341,8 @@ public class MoviePlayer {
             boolean preferBluRayTs = isIsoMounted && !addrStr.contains(".vob");
             int bluRayAudioFallbackLevel = 0;
             if (isIsoMounted && isoSafeTsFallbackAttempted) {
-                bluRayAudioFallbackLevel = isoStuckRecoveryCount >= 2 ? 2 : 1;
+                bluRayAudioFallbackLevel =
+                        isoStuckRecoveryCount >= 3 ? 3 : (isoStuckRecoveryCount >= 2 ? 2 : 1);
             }
             boolean multiPmtBluRay = isIsoMounted && isoSafeTsFallbackAttempted && isoStuckRecoveryCount > 0;
             androidx.media3.extractor.ExtractorsFactory containers =
@@ -2347,11 +2352,20 @@ public class MoviePlayer {
                             preferBluRayTs,
                             bluRayAudioFallbackLevel,
                             multiPmtBluRay);
+            if (isIsoMounted) {
+                // androidx/media#2667: avoid decoding all 8-21 unselected PGS tracks into 1080p Bitmaps
+                // during extraction on 32-bit armeabi-v7a TVs; decode only the selected track in TextRenderer.
+                containers.experimentalSetTextTrackTranscodingEnabled(false);
+            }
             ResilientLoadErrorPolicy loadErrors =
                     new ResilientLoadErrorPolicy(options.optBoolean("live", false), startupState);
-            mediaSourceFactory =
+            DefaultMediaSourceFactory dmsf =
                     new DefaultMediaSourceFactory(data, containers)
                             .setLoadErrorHandlingPolicy(loadErrors);
+            if (isIsoMounted) {
+                dmsf.experimentalParseSubtitlesDuringExtraction(false);
+            }
+            mediaSourceFactory = dmsf;
             directMovieFactory =
                     startupRate != null && loadControl.canReadLargeChunks()
                             ? new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(
@@ -3356,6 +3370,34 @@ public class MoviePlayer {
         return lang.trim();
     }
 
+    static void disambiguateDuplicateTrackLabels(java.util.List<String> labels) {
+        java.util.Map<String, Integer> totals = new java.util.HashMap<>();
+        for (String raw : labels) {
+            String clean = raw == null ? "" : raw.replaceFirst("^✓\\s*", "");
+            Integer cur = totals.get(clean);
+            totals.put(clean, cur == null ? 1 : cur + 1);
+        }
+        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
+        for (int i = 0; i < labels.size(); i++) {
+            String raw = labels.get(i);
+            if (raw == null) continue;
+            boolean checked = raw.startsWith("✓");
+            String clean = checked ? raw.replaceFirst("^✓\\s*", "") : raw;
+            Integer total = totals.get(clean);
+            if (total != null && total > 1) {
+                Integer prev = seen.get(clean);
+                int ord = prev == null ? 1 : prev + 1;
+                seen.put(clean, ord);
+                int dot = clean.indexOf(" · ");
+                String numbered =
+                        dot > 0
+                                ? (clean.substring(0, dot) + " #" + ord + clean.substring(dot))
+                                : (clean + " #" + ord);
+                labels.set(i, (checked ? "✓ " : "") + numbered);
+            }
+        }
+    }
+
     public java.util.List<String> trackLabels(int type) {
         return onMain(
                 () -> {
@@ -3370,8 +3412,9 @@ public class MoviePlayer {
                     for (androidx.media3.common.Tracks.Group group :
                             exo.getCurrentTracks().getGroups())
                         if (group.getType() == type)
-                            for (int i = 0; i < group.length; i++)
-                                if (group.isTrackSupported(i, true)) {
+                            for (int i = 0; i < group.length; i++) {
+                                boolean supported = group.isTrackSupported(i, true);
+                                if (supported || type == C.TRACK_TYPE_AUDIO) {
                                     int trackOrd = out.size();
                                     androidx.media3.common.Format f = group.getTrackFormat(i);
                                     com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta = null;
@@ -3434,6 +3477,9 @@ public class MoviePlayer {
                                         if (!ch.isEmpty() && !label.contains(ch)) {
                                             label += " · " + ch;
                                         }
+                                        if (!supported && !label.contains("兼容解码")) {
+                                            label += " (需兼容解码)";
+                                        }
                                     } else if (type == C.TRACK_TYPE_TEXT) {
                                         if ((f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0 && !label.contains("强制")) {
                                             label += " (强制)";
@@ -3459,6 +3505,10 @@ public class MoviePlayer {
                                     }
                                     out.add((group.isTrackSelected(i) ? "✓ " : "") + label);
                                 }
+                            }
+                    if (type == C.TRACK_TYPE_TEXT && out.size() > 1) {
+                        disambiguateDuplicateTrackLabels(out);
+                    }
                     return out;
                 });
     }
@@ -3478,7 +3528,8 @@ public class MoviePlayer {
                                 exo.getCurrentTracks().getGroups())
                             if (group.getType() == type)
                                 for (int i = 0; i < group.length; i++)
-                                    if (group.isTrackSupported(i, true) && count++ == index)
+                                    if ((group.isTrackSupported(i, true) || type == C.TRACK_TYPE_AUDIO)
+                                            && count++ == index)
                                         p.addOverride(
                                                 new androidx.media3.common.TrackSelectionOverride(
                                                         group.getMediaTrackGroup(), i));
@@ -3504,7 +3555,7 @@ public class MoviePlayer {
                                     + "MiB iso="
                                     + (activeIsoMountedUrl != null));
                     exo.setTrackSelectionParameters(p.build());
-                    if (activeIsoMountedUrl != null && type == C.TRACK_TYPE_AUDIO && curPosMs > 0L) {
+                    if (activeIsoMountedUrl != null && type == C.TRACK_TYPE_AUDIO && curPosMs > 1500L) {
                         exo.seekTo(curPosMs);
                     }
                     return null;

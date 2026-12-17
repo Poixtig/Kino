@@ -2268,6 +2268,9 @@ public final class MpvPlayer extends MoviePlayer {
                         }
                         labels.add((selected ? "✓ " : "") + label);
                     }
+                    if (type == C.TRACK_TYPE_TEXT && labels.size() > 1) {
+                        MoviePlayer.disambiguateDuplicateTrackLabels(labels);
+                    }
                     return labels;
                 });
     }

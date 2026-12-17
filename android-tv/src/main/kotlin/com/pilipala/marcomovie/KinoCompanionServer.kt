@@ -59,6 +59,8 @@ object KinoCompanionServer {
 
     @Volatile
     private var boundPort: Int = 0
+    @Volatile
+    private var lastLoggedPort: Int = -1
 
     @Volatile
     private var pairToken: String = ""
@@ -397,7 +399,10 @@ object KinoCompanionServer {
             isDaemon = true
             start()
         }
-        AppLog.i("KinoCompanion", "Persistent companion server listening on 0.0.0.0:$boundPort")
+        if (lastLoggedPort != boundPort) {
+            lastLoggedPort = boundPort
+            AppLog.i("KinoCompanion", "Persistent companion server listening on 0.0.0.0:$boundPort")
+        }
     }
 
     @JvmStatic

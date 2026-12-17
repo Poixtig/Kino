@@ -3574,6 +3574,7 @@ public class MoviePlayer {
                     releaseDvToneMapSurface();
                         main.removeCallbacks(checkDecoderStartup);
                         main.removeCallbacks(checkDvBlackScreen);
+                        main.removeCallbacksAndMessages(null);
                         preparation++;
                         RequestScope current = probeScope;
                         if (current != null) current.cancel();

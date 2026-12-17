@@ -828,6 +828,27 @@ object KinoMainNavigationController {
         ) {
             return true
         }
+        if (event != null &&
+            host.isTvDevice() &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            !host.isOwnModalDialogShowing() &&
+            host.current != null &&
+            (!host.current.player || host.miniMode)
+        ) {
+            val k = event.keyCode
+            val isNavKey =
+                k == KeyEvent.KEYCODE_DPAD_UP ||
+                    k == KeyEvent.KEYCODE_DPAD_DOWN ||
+                    k == KeyEvent.KEYCODE_DPAD_LEFT ||
+                    k == KeyEvent.KEYCODE_DPAD_RIGHT
+            val curFocus = host.currentFocus
+            if (isNavKey && (curFocus == null || !curFocus.isShown || !curFocus.isFocusable)) {
+                restore(host, host.current)
+                if (host.currentFocus != null) {
+                    return true
+                }
+            }
+        }
         return false
     }
 

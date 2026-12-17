@@ -1,5 +1,5 @@
-# Kino v0.1.39
+# Kino v0.1.40
 
-## 65 英寸 Mini LED 视觉与字号全量收尾
-- **全量清零剩余 `< 14sp` 客厅小字号**：将 `DanmuSettingsPanel`、`AccountPanel`、`AddressInput`、`CatPawSettings`、`CloudSyncDialog`、`SettingsScreen` 与 `SourcePicker` 中残余的 `11.5sp ~ 13.5sp` 按钮、输入框与提示文字统一抬升至 `14sp` 起步，保证 2.5~3.0 米客厅视距轻松可读。
-- **消除云同步弹窗暗光“闪光弹”与防光晕收口**：将 `CloudSyncDialog` 获焦时的整行纯白底填充改为深灰底 `#2A303C` + 柔亮灰描边 `#E6E8EC`（开启态标签统一采用 tvOS 天蓝 `#0A84FF` 轻透胶囊），同步柔化 `AppDialog` 焦点边框并将快进预览缩略图底色从纯黑改为防光晕深灰 `#0F1115`。
+## 全局焦点自救与播放器释放收尾
+- **全局 TV 失焦自救兜底**：在 `KinoMainNavigationController.dispatchKeyEventBeforeSuper` 中新增焦点蒸发检测，当动态隐藏控件、筛选栏收起或弹窗关闭导致 `currentFocus` 丢失或不可见时，按下任意方向键自动调用 `restore()` 精准找回当前页面焦点，杜绝遥控器偶发失灵。
+- **ExoPlayer 释放彻底清空主线程延迟任务**：在 `MoviePlayer.release()` 中补充 `main.removeCallbacksAndMessages(null)`，确保快速切集或秒退播放页后不会有残留定时回调继续触发。

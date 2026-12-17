@@ -1,6 +1,10 @@
-# Kino v0.1.49 (Build 158)
+# Kino v0.1.50 (Build 159)
 
-## 优化与修复
-- **取消首帧后的起播超时误切**（`PlaybackController`）：在首帧渲染（`onFirstFrameRendered`）与准备完成（`onPrepared`）时立即取消 VOD 起播超时任务，并在超时回调入口增加首帧、播放状态与播放进度守卫；已确认视频轨但正在等待 4K 硬解出首帧时自动宽限 5 秒，彻底解决夸克 SVIP 已出画却被静默切走到其他线路的问题。
-- **夸克 `kaiser` 代理直连解包接入 `kcache`**（`NetdiskRangeReadAhead` / `PlaybackController`）：普通点播遇到爬虫本地 `/kaiser?url=https://...drive.quark.cn` 代理时，自动提取真实夸克直链并附带当前夸克 Cookie 执行 2 字节轻量探测；通过即直连切入 Kino 自研 `kcache` 滑窗并发预读，探测遇 `401/403` 或超时则静默回退原 `kaiser` 代理兜底。
-- **MP4 尾部 `moov` 索引单连快读**（`MediaDiskCache`）：大文件末尾 8 MiB 元数据探测跳过多线程并发扇出，单连接一跳完成索引读取，加快 4K MP4 首帧起播与拖动恢复。
+### 网盘 4K 播放与卡顿止血优化（P0 全量 + 核心 P1）
+
+- **网盘专用 HTTP/1.1 并发与 512 KiB 极速首包（P0-1）**：`MediaDiskCache` 为夸克 / UC / 百度等主流网盘冷启动封顶首包 512 KiB（替代原先 16 MiB），并通过独立强制 HTTP/1.1 连接池与 12 线程并发池以 6 路 × 512 KiB 并行拉流，规避 HTTP/2 单连接队头阻塞，显著提速 4K/Remux 起播与拖动响应。
+- **切片进度看门狗与乱序缓存（P0-2）**：`NetdiskRangeReadAhead` 移除 8 秒固定切片总时长误杀，改为 10 秒无字节进展看门狗；支持乱序完成缓存与单切片独立重试（不中止同批其它并发通道），仅在真实 HTTP 429/503 时降档。
+- **进度驱动起播看门狗（P0-3）**：新增 `StartupWatchdog` 替代盲目固定超时——6 秒无首字节或停滞快速切线，速率达标自动延长至 30 秒（视频轨确认再宽限 5 秒），切线前主动取消旧 `kcache` 会话释放带宽。
+- **HTTP 与 Media3 重试超时体系收敛（P0-4）**：连接/读取超时放宽至 15s / 30s；Media3 卡顿自检阈值调优至 180s / 30s / 120s；`ResilientLoadErrorPolicy` 起播前 4xx 零重试快速切换，稳态 3 次递增退避。
+- **夸克 + UC 双网盘 `/kaiser` 统一解包（P0-5）**：支持夸克与 UC 网盘 `/kaiser` 直链解包走 `kcache`，严格隔离两家 Cookie、UA 与 Referer，并经 2 字节 Range 探测通过后无感切换。
+- **32 位电视内存预算与磁盘缓存升级（P1-2 / P1-3a / P1-5 / P1-6）**：512 MiB largeHeap 默认缓冲目标由 224 MiB 收敛至 128 MiB（30% 堆上限 + 96 MiB GC 余量），取消非 ISO 92% 强行启播与 10 秒重缓冲升级；磁盘缓存升级 2 MiB 块与 `media-cache-v2` 隔离目录、归一化去签名缓存键及信号量背压；32 位设备自动优先选择 EAC3/AC3/AAC 音轨；静默取消态 CSP 诊断日志降噪。

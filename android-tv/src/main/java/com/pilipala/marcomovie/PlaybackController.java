@@ -1199,48 +1199,113 @@ final class PlaybackController {
                                         String cacheTargetUrl = rawPlayUrl;
                                         Map<String, String> cacheTargetHeaders = mediaHeaders;
                                         if (cacheMb > 0) {
-                                            String unwrappedQuark =
-                                                    com.poixtig.kino.media.NetdiskRangeReadAhead
-                                                            .unwrapQuarkKaiserUrl(rawPlayUrl);
-                                            if (unwrappedQuark != null) {
+                                            com.poixtig.kino.media.NetdiskRangeReadAhead
+                                                            .UnwrappedKaiser
+                                                    unwrapped =
+                                                            com.poixtig.kino.media
+                                                                    .NetdiskRangeReadAhead
+                                                                    .unwrapKaiserUrl(rawPlayUrl);
+                                            if (unwrapped != null) {
+                                                boolean isUcProvider =
+                                                        unwrapped.getProvider()
+                                                                == com.poixtig.kino.media
+                                                                        .NetdiskRangeReadAhead
+                                                                        .KaiserProvider.UC;
                                                 Map<String, String> probeHeaders =
                                                         new java.util.LinkedHashMap<>(mediaHeaders);
                                                 boolean hasCookie = false;
+                                                boolean hasUa = false;
+                                                boolean hasQuarkUa = false;
+                                                boolean hasReferer = false;
+                                                String uaKey = null;
                                                 for (String hk : probeHeaders.keySet()) {
+                                                    String hv = probeHeaders.get(hk);
+                                                    if (hv == null || hv.trim().isEmpty()) continue;
                                                     if ("cookie".equalsIgnoreCase(hk)) {
-                                                        String hv = probeHeaders.get(hk);
-                                                        if (hv != null && !hv.trim().isEmpty()) {
-                                                            hasCookie = true;
+                                                        hasCookie = true;
+                                                    } else if ("user-agent".equalsIgnoreCase(hk)) {
+                                                        hasUa = true;
+                                                        uaKey = hk;
+                                                        if (hv.toLowerCase(java.util.Locale.ROOT)
+                                                                .contains("quark-cloud-drive")) {
+                                                            hasQuarkUa = true;
+                                                        }
+                                                    } else if ("referer".equalsIgnoreCase(hk)) {
+                                                        hasReferer = true;
+                                                    }
+                                                }
+                                                if (isUcProvider) {
+                                                    if (!hasUa) {
+                                                        probeHeaders.put(
+                                                                "User-Agent", TvUcTvOpenApi.TV_UA);
+                                                    }
+                                                    if (!hasReferer) {
+                                                        probeHeaders.put(
+                                                                "Referer", "https://drive.uc.cn/");
+                                                    }
+                                                    if (!hasCookie) {
+                                                        String ucCookie =
+                                                                NetdiskCookieSync
+                                                                        .readVaultCredential(
+                                                                                a, "uc");
+                                                        if (ucCookie != null
+                                                                && !ucCookie.trim().isEmpty()) {
+                                                            probeHeaders.put(
+                                                                    "Cookie", ucCookie.trim());
+                                                        }
+                                                    }
+                                                } else {
+                                                    if (!hasQuarkUa) {
+                                                        if (uaKey != null) {
+                                                            probeHeaders.remove(uaKey);
+                                                        }
+                                                        probeHeaders.put(
+                                                                "User-Agent",
+                                                                com.poixtig.kino.media
+                                                                        .NetdiskRangeReadAhead
+                                                                        .QUARK_DEFAULT_UA);
+                                                    }
+                                                    if (!hasReferer) {
+                                                        probeHeaders.put(
+                                                                "Referer", "https://pan.quark.cn/");
+                                                    }
+                                                    if (!hasCookie) {
+                                                        String quarkCookie =
+                                                                NetdiskCookieSync
+                                                                        .readVaultCredential(
+                                                                                a, "quark");
+                                                        if (quarkCookie != null
+                                                                && !quarkCookie.trim().isEmpty()) {
+                                                            probeHeaders.put(
+                                                                    "Cookie", quarkCookie.trim());
                                                         }
                                                     }
                                                 }
-                                                if (!hasCookie) {
-                                                    String quarkCookie =
-                                                            NetdiskCookieSync.readVaultCredential(
-                                                                    a, "quark");
-                                                    if (quarkCookie != null
-                                                            && !quarkCookie.trim().isEmpty()) {
-                                                        probeHeaders.put(
-                                                                "Cookie", quarkCookie.trim());
-                                                    }
-                                                }
                                                 if (com.poixtig.kino.media.NetdiskRangeReadAhead
-                                                        .probeDirectQuarkUrl(
-                                                                unwrappedQuark, probeHeaders)) {
-                                                    cacheTargetUrl = unwrappedQuark;
+                                                        .probeDirectNetdiskUrl(
+                                                                unwrapped.getUrl(),
+                                                                probeHeaders,
+                                                                unwrapped.getProvider())) {
+                                                    cacheTargetUrl = unwrapped.getUrl();
                                                     cacheTargetHeaders = probeHeaders;
                                                     AppLog.i(
                                                             "PlaybackRoute",
-                                                            "Unwrapped Quark kaiser -> kcache (svip="
-                                                                    + com.poixtig.kino.media
-                                                                            .NetdiskRangeReadAhead
-                                                                            .isQuarkHighSpeedToken(
-                                                                                    unwrappedQuark)
+                                                            "Unwrapped "
+                                                                    + (isUcProvider ? "UC" : "Quark")
+                                                                    + " kaiser -> kcache (svip="
+                                                                    + (!isUcProvider
+                                                                            && com.poixtig.kino
+                                                                                    .media
+                                                                                    .NetdiskRangeReadAhead
+                                                                                    .isQuarkHighSpeedToken(
+                                                                                            unwrapped
+                                                                                                    .getUrl()))
                                                                     + ")");
                                                 } else {
                                                     AppLog.i(
                                                             "PlaybackRoute",
-                                                            "Quark kaiser direct probe declined; keeping kaiser proxy");
+                                                            (isUcProvider ? "UC" : "Quark")
+                                                                    + " kaiser direct probe declined; keeping kaiser proxy");
                                                 }
                                             }
                                         }
@@ -2419,6 +2484,13 @@ final class PlaybackController {
                                                                         s != null && s.isNetdiskSite(),
                                                                         alreadyTimedFallback);
                                                         if (vodFallbackMs > 0L) {
+                                                            final String activeCacheUrl = playUrl;
+                                                            final StartupWatchdog watchdog =
+                                                                    new StartupWatchdog(
+                                                                            android.os.SystemClock
+                                                                                    .elapsedRealtime(),
+                                                                            MediaDiskCache
+                                                                                    .totalUpstreamBytes());
                                                             vodStartupTimeoutTask[0] =
                                                                     () -> {
                                                                         if (vodStartupSettled.get()
@@ -2447,17 +2519,45 @@ final class PlaybackController {
                                                                             vodStartupSettled.set(true);
                                                                             return;
                                                                         }
-                                                                        if (a.player != null
-                                                                                && Boolean.TRUE.equals(
-                                                                                        a.player
-                                                                                                .hasConfirmedVideoTrack())
+                                                                        boolean trackConfirmed =
+                                                                                a.player != null
+                                                                                        && Boolean.TRUE.equals(
+                                                                                                a.player
+                                                                                                        .hasConfirmedVideoTrack());
+                                                                        long liveSpeedBps =
+                                                                                a.player != null
+                                                                                        ? Math.max(
+                                                                                                0L,
+                                                                                                a.player
+                                                                                                        .networkSpeedBytesPerSec())
+                                                                                        : 0L;
+                                                                        StartupWatchdog.Decision
+                                                                                decision =
+                                                                                        watchdog.tick(
+                                                                                                android
+                                                                                                        .os
+                                                                                                        .SystemClock
+                                                                                                        .elapsedRealtime(),
+                                                                                                MediaDiskCache
+                                                                                                        .totalUpstreamBytes(),
+                                                                                                liveSpeedBps,
+                                                                                                0L,
+                                                                                                trackConfirmed);
+                                                                        if (!decision.shouldFallback) {
+                                                                            a.ui.postDelayed(
+                                                                                    vodStartupTimeoutTask[0],
+                                                                                    StartupWatchdog
+                                                                                            .TICK_INTERVAL_MS);
+                                                                            return;
+                                                                        }
+                                                                        if (trackConfirmed
                                                                                 && vodTrackGraceUsed
                                                                                         .compareAndSet(
                                                                                                 false,
                                                                                                 true)) {
                                                                             AppLog.i(
                                                                                     "PlaybackController",
-                                                                                    "VOD startup timeout deferred +5s (video track confirmed)");
+                                                                                    "VOD startup watchdog deferred +5s (video track confirmed)");
                                                                             a.ui.postDelayed(
                                                                                     vodStartupTimeoutTask[0],
                                                                                     5000L);
@@ -2465,6 +2565,13 @@ final class PlaybackController {
                                                                         }
                                                                         if (LAST_VOD_TIMEOUT_FALLBACK_TICKET
                                                                                         .getAndSet(ticket) != ticket) {
+                                                                            MediaDiskCache dc =
+                                                                                    MediaDiskCache
+                                                                                            .currentInstance();
+                                                                            if (dc != null) {
+                                                                                dc.cancelSessionByUrl(
+                                                                                        activeCacheUrl);
+                                                                            }
                                                                             FreshOriginalTarget nextVod =
                                                                                     nextLineAfterPlaybackFailure(
                                                                                             s,
@@ -2478,14 +2585,17 @@ final class PlaybackController {
                                                                                                 .cleanLineDisplayName(
                                                                                                         nextVod.line.name);
                                                                                 String msg =
-                                                                                        "主线路响应超时，已静默切换至 "
+                                                                                        decision.reason
+                                                                                                + "，已切换至 "
                                                                                                 + (nextLabel.isEmpty()
                                                                                                         ? nextVod.line.name
                                                                                                         : nextLabel)
                                                                                                 + "…";
                                                                                 AppLog.w(
                                                                                         "PlaybackController",
-                                                                                        "VOD startup timeout silent fallback -> "
+                                                                                        "VOD startup watchdog fallback ("
+                                                                                                + decision.reason
+                                                                                                + ") -> "
                                                                                                 + nextVod.line.name);
                                                                                 com.poixtig.kino.media.KinoPlaybackStageTracker
                                                                                         .setStage(msg);
@@ -2507,7 +2617,8 @@ final class PlaybackController {
                                                                     };
                                                             a.ui.postDelayed(
                                                                     vodStartupTimeoutTask[0],
-                                                                    vodFallbackMs);
+                                                                    StartupWatchdog
+                                                                            .TICK_INTERVAL_MS);
                                                         }
                                                     }
                                                 } catch (Exception attachErr) {

@@ -1926,7 +1926,16 @@ public final class CspEngine implements SourceEngine {
     }
 
     void diagnostic(String state, String className, Throwable error) {
-        if (error != null) AppLog.w("CspEngine", state + ":" + className, error);
+        if (error != null) {
+            RequestScope curScope = RequestScope.current();
+            boolean cancelledIo =
+                    error instanceof java.io.InterruptedIOException
+                            && curScope != null
+                            && curScope.isCancelled();
+            if (!cancelledIo) {
+                AppLog.w("CspEngine", state + ":" + className, error);
+            }
+        }
         try {
             JSONObject j = new JSONObject();
             j.put("state", state);

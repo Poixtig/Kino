@@ -190,8 +190,8 @@ public class MoviePlayer {
                 sharedMediaHttp =
                         new OkHttpClient.Builder()
                                 .dispatcher(disp)
-                                .connectTimeout(8, TimeUnit.SECONDS)
-                                .readTimeout(15, TimeUnit.SECONDS)
+                                .connectTimeout(15, TimeUnit.SECONDS)
+                                .readTimeout(30, TimeUnit.SECONDS)
                                 .followRedirects(true)
                                 .followSslRedirects(true)
                                 .retryOnConnectionFailure(true)
@@ -600,15 +600,6 @@ public class MoviePlayer {
                                 "PlaybackMetrics",
                                 "AdaptiveRebuffer bumped cushion to " + targetCushion + "ms after 3 stalls");
                     }
-                } else if (rebufferCount == 6
-                        && loadControl != null
-                        && !isIsoStream
-                        && !options.optBoolean("live", false)
-                        && loadControl.adaptiveRebufferMs < 10000) {
-                    loadControl.adaptiveRebufferMs = 10000;
-                    AppLog.i(
-                            "PlaybackMetrics",
-                            "AdaptiveRebuffer bumped cushion to 10000ms after 6 stalls");
                 }
                 if (rebufferCount <= 12) {
                     AppLog.w(
@@ -904,8 +895,12 @@ public class MoviePlayer {
                         trackParams.setPreferredAudioLanguages(
                                 "zh-Hans", "zh-CN", "zh", "zho", "chi", "cmn");
                     }
-                    if (sp.getBoolean(Prefs.PREFER_AAC, false))
+                    if (sp.getBoolean(Prefs.PREFER_AAC, false)) {
                         trackParams.setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC);
+                    } else if (!android.os.Process.is64Bit()) {
+                        trackParams.setPreferredAudioMimeTypes(
+                                MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_AC3, MimeTypes.AUDIO_AAC);
+                    }
                     if (!this.ijkMode && sp.getBoolean(Prefs.TUNNELED_PLAYBACK, false))
                         trackParams.setTunnelingEnabled(true);
                     exo.setTrackSelectionParameters(trackParams.build());
@@ -3843,6 +3838,7 @@ public class MoviePlayer {
         final int rebufferMs;
         final int targetBufferBytes;
         final boolean prioritizeTimeOverSize;
+        final int backBufferMs;
 
         LoadControlProfile(
                 int minBufferMs,
@@ -3851,52 +3847,69 @@ public class MoviePlayer {
                 int rebufferMs,
                 int targetBufferBytes,
                 boolean prioritizeTimeOverSize) {
+            this(
+                    minBufferMs,
+                    maxBufferMs,
+                    startBufferMs,
+                    rebufferMs,
+                    targetBufferBytes,
+                    prioritizeTimeOverSize,
+                    15000);
+        }
+
+        LoadControlProfile(
+                int minBufferMs,
+                int maxBufferMs,
+                int startBufferMs,
+                int rebufferMs,
+                int targetBufferBytes,
+                boolean prioritizeTimeOverSize,
+                int backBufferMs) {
             this.minBufferMs = minBufferMs;
             this.maxBufferMs = maxBufferMs;
             this.startBufferMs = startBufferMs;
             this.rebufferMs = rebufferMs;
             this.targetBufferBytes = targetBufferBytes;
             this.prioritizeTimeOverSize = prioritizeTimeOverSize;
+            this.backBufferMs = backBufferMs;
         }
     }
 
     /**
      * Scales Media3 buffer ceilings to device heap limits so 1GB-RAM Android 6.0.1 TVs (e.g., MiTV
-     * OS 1.3.130 with 96–128MB heap) and 2GB TV boxes streaming multi-GB 4K MKVs never OOM from
-     * unbounded time-prioritized allocations.
+     * OS 1.3.130 with 96–128MB heap), 2GB mid-tier boxes, and 4GB largeHeap TVs maintain smooth
+     * playback without GC churn or OOM.
      */
     static LoadControlProfile resolveLoadControlProfile(
             int memoryClassMb, boolean lowRamDevice, int userBufferSeconds, boolean ijkMode) {
-        int userBufferMs = Math.max(15, Math.min(60, userBufferSeconds)) * 1000;
-        int startBufferMs = ijkMode ? 250 : 300;
-        int rebufferMs = ijkMode ? 800 : 1000;
         if (lowRamDevice || (memoryClassMb > 0 && memoryClassMb <= 128)) {
-            int maxBuf = Math.max(10000, Math.min(userBufferMs, 16000));
             return new LoadControlProfile(
-                    6000, maxBuf, startBufferMs, rebufferMs, 16 * 1024 * 1024, false);
+                    6000,
+                    15000,
+                    ijkMode ? 400 : 500,
+                    ijkMode ? 800 : 1000,
+                    16 * 1024 * 1024,
+                    false,
+                    0);
         }
-        if (memoryClassMb > 0 && memoryClassMb <= 256) {
-            int maxBuf = Math.max(15000, Math.min(userBufferMs, 30000));
+        if (memoryClassMb > 0 && memoryClassMb < 512) {
             return new LoadControlProfile(
-                    Math.min(15000, maxBuf),
-                    maxBuf,
-                    ijkMode ? 600 : 1200,
-                    ijkMode ? 2500 : 3500,
-                    32 * 1024 * 1024,
-                    false);
+                    15000,
+                    30000,
+                    ijkMode ? 800 : 1000,
+                    ijkMode ? 1800 : 2000,
+                    48 * 1024 * 1024,
+                    true,
+                    15000);
         }
-        int minBuf = Math.max(15000, Math.min(userBufferMs, 30000));
-        int maxBuf = Math.max(60000, userBufferMs);
-        int highBitrateStartMs = ijkMode ? 1000 : 1500;
-        int highBitrateRebufferMs = ijkMode ? 2500 : 3000;
-        int largeHeapBaseBytes = memoryClassMb >= 384 ? (160 * 1024 * 1024) : (96 * 1024 * 1024);
         return new LoadControlProfile(
-                minBuf,
-                maxBuf,
-                highBitrateStartMs,
-                highBitrateRebufferMs,
-                largeHeapBaseBytes,
-                false);
+                50000,
+                50000,
+                ijkMode ? 1000 : 1500,
+                ijkMode ? 2000 : 2500,
+                128 * 1024 * 1024,
+                true,
+                15000);
     }
 
     /**
@@ -3935,7 +3948,7 @@ public class MoviePlayer {
         }
 
         ResilientLoadErrorPolicy(boolean live, StartupState startupState) {
-            super(live ? 4 : 6);
+            super(3);
             this.live = live;
             this.startupState = startupState;
         }
@@ -3947,9 +3960,9 @@ public class MoviePlayer {
         @Override
         public int getMinimumLoadableRetryCount(int dataType) {
             if (!isStarted()) {
-                return 1;
+                return 2;
             }
-            return live ? 4 : 6;
+            return 3;
         }
 
         @Override
@@ -3969,21 +3982,22 @@ public class MoviePlayer {
                         ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
                                         ex)
                                 .responseCode;
+                if (!isStarted() && code >= 400) {
+                    return C.TIME_UNSET;
+                }
                 if (code == 400 || code == 401 || code == 403 || code == 404 || code == 410) {
                     return C.TIME_UNSET;
                 }
             }
             if (!isStarted()) {
-                if (isSocketTimeout(ex) || loadErrorInfo.errorCount > 1) {
-                    return C.TIME_UNSET;
-                }
-                return 400L;
-            }
-            if (loadErrorInfo.errorCount > super.getMinimumLoadableRetryCount(C.DATA_TYPE_MEDIA)) {
+                if (loadErrorInfo.errorCount == 1) return 300L;
+                if (loadErrorInfo.errorCount == 2) return 800L;
                 return C.TIME_UNSET;
             }
-            long cap = live ? 2500L : 4000L;
-            return Math.min(cap, 500L * Math.max(1, loadErrorInfo.errorCount));
+            if (loadErrorInfo.errorCount > 3) {
+                return C.TIME_UNSET;
+            }
+            return Math.min(10_000L, 1000L * Math.max(1, loadErrorInfo.errorCount));
         }
     }
 

@@ -184,9 +184,7 @@ public class MoviePlayer {
             if (sharedMediaHttp == null) {
                 com.poixtig.kino.core.KinoNetworkDns.setLogSink(AppLog::i);
                 com.poixtig.kino.media.NetdiskRangeReadAhead.setLogSink(AppLog::i);
-                okhttp3.Dispatcher disp = new okhttp3.Dispatcher();
-                disp.setMaxRequests(80);
-                disp.setMaxRequestsPerHost(32);
+                okhttp3.Dispatcher disp = createSafeDispatcher("kino-media-ok", 80, 32);
                 sharedMediaHttp =
                         new OkHttpClient.Builder()
                                 .dispatcher(disp)
@@ -201,6 +199,49 @@ public class MoviePlayer {
             }
             return sharedMediaHttp;
         }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger SAFE_DISP_SEQ =
+            new java.util.concurrent.atomic.AtomicInteger(1);
+
+    static okhttp3.Dispatcher createSafeDispatcher(String poolName, int maxReq, int maxPerHost) {
+        java.util.concurrent.ThreadFactory factory =
+                r -> {
+                    Thread t =
+                            new Thread(
+                                    () -> {
+                                        try {
+                                            r.run();
+                                        } catch (RuntimeException err) {
+                                            AppLog.w(
+                                                    "OkHttpGuard",
+                                                    "caught runtime error on "
+                                                            + poolName
+                                                            + ": "
+                                                            + err);
+                                        }
+                                    },
+                                    poolName + "-" + SAFE_DISP_SEQ.getAndIncrement());
+                    t.setDaemon(true);
+                    t.setUncaughtExceptionHandler(
+                            (th, ex) ->
+                                    AppLog.w(
+                                            "OkHttpGuard",
+                                            "uncaught on " + th.getName() + ": " + ex));
+                    return t;
+                };
+        java.util.concurrent.ExecutorService exec =
+                new java.util.concurrent.ThreadPoolExecutor(
+                        0,
+                        Integer.MAX_VALUE,
+                        60L,
+                        TimeUnit.SECONDS,
+                        new java.util.concurrent.SynchronousQueue<Runnable>(),
+                        factory);
+        okhttp3.Dispatcher disp = new okhttp3.Dispatcher(exec);
+        disp.setMaxRequests(maxReq);
+        disp.setMaxRequestsPerHost(maxPerHost);
+        return disp;
     }
 
     private static volatile OkHttpClient sharedLoopbackMediaHttp;
@@ -1063,6 +1104,7 @@ public class MoviePlayer {
                                             if (firstByteMs < 0L) firstByteMs = tracksReadyMs;
                                         }
                                         logMediaTrackSummary(tracks);
+                                        maybePreferCompatible32BitAudio(tracks);
                                         if (activeKcacheUrl != null) {
                                             long sumBps = 0L;
                                             for (androidx.media3.common.Tracks.Group tg : tracks.getGroups()) {
@@ -1947,6 +1989,9 @@ public class MoviePlayer {
                     tracksReadyMs = -1;
                     firstFrameRenderedOnCurrentSurface = false;
                     com.poixtig.kino.media.KinoNetdiag.resetSession();
+                    autoSwitched32BitAudio = false;
+                    isoUnderSpeedTicks = 0;
+                    isoUnderSpeedWarned = false;
                     hasVideoTrack = null;
                     lastTlsError = false;
 
@@ -2920,6 +2965,74 @@ public class MoviePlayer {
     private String activeKcacheUrl = null;
     private com.poixtig.kino.media.NetdiskAheadPrefetcher aheadPrefetcher = null;
 
+    private boolean autoSwitched32BitAudio = false;
+    private int isoUnderSpeedTicks = 0;
+    private boolean isoUnderSpeedWarned = false;
+
+    private void maybePreferCompatible32BitAudio(androidx.media3.common.Tracks tracks) {
+        if (autoSwitched32BitAudio || released || exo == null || android.os.Process.is64Bit()) {
+            return;
+        }
+        android.content.SharedPreferences sp = this.context.getSharedPreferences(Prefs.FILE, 0);
+        if (sp.getBoolean(Prefs.PREFER_AAC, false)) return;
+        boolean selectedHeavyLossless = false;
+        String selectedLang = null;
+        for (androidx.media3.common.Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (g.isTrackSelected(i)) {
+                    androidx.media3.common.Format f = g.getTrackFormat(i);
+                    String m =
+                            f.sampleMimeType == null
+                                    ? ""
+                                    : f.sampleMimeType.toLowerCase(java.util.Locale.ROOT);
+                    if (m.contains("true-hd") || m.contains("truehd") || m.contains("vnd.dts.hd")) {
+                        selectedHeavyLossless = true;
+                        selectedLang = f.language;
+                    }
+                }
+            }
+        }
+        if (!selectedHeavyLossless) return;
+        androidx.media3.common.TrackGroup bestGroup = null;
+        int bestIdx = -1;
+        int bestScore = -1;
+        for (androidx.media3.common.Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < g.length; i++) {
+                androidx.media3.common.Format f = g.getTrackFormat(i);
+                String m =
+                        f.sampleMimeType == null
+                                ? ""
+                                : f.sampleMimeType.toLowerCase(java.util.Locale.ROOT);
+                int score = -1;
+                if (MimeTypes.AUDIO_E_AC3.equals(m) || MimeTypes.AUDIO_E_AC3_JOC.equals(m)) score = 30;
+                else if (MimeTypes.AUDIO_AC3.equals(m)) score = 20;
+                else if (MimeTypes.AUDIO_AAC.equals(m)) score = 10;
+                if (score < 0) continue;
+                if (selectedLang != null && selectedLang.equalsIgnoreCase(f.language)) score += 100;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestGroup = g.getMediaTrackGroup();
+                    bestIdx = i;
+                }
+            }
+        }
+        if (bestGroup != null && bestIdx >= 0) {
+            autoSwitched32BitAudio = true;
+            androidx.media3.common.TrackSelectionParameters nextParams =
+                    exo.getTrackSelectionParameters()
+                            .buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                            .addOverride(
+                                    new androidx.media3.common.TrackSelectionOverride(
+                                            bestGroup, bestIdx))
+                            .build();
+            exo.setTrackSelectionParameters(nextParams);
+            AppLog.i("PlaybackRoute", "32bit audio auto-switch lossless->compatible idx=" + bestIdx);
+        }
+    }
+
     private boolean netdiagTickerRunning = false;
     private final Runnable netdiagTicker =
             new Runnable() {
@@ -2970,22 +3083,59 @@ public class MoviePlayer {
                                             snap.retries,
                                             snap.cacheHitPercent);
                         } else {
+                            long isoBitrateKbps = 0L;
+                            int isoLanes = 1;
+                            String isoHost = "-";
+                            long isoTtfb = 0L;
+                            if (activeIsoMountedUrl != null) {
+                                com.poixtig.kino.media.KinoIsoEngine.IsoRuntimeSnapshot isoSnap =
+                                        com.poixtig.kino.media.KinoIsoEngine.getRuntimeSnapshot(
+                                                activeIsoMountedUrl);
+                                if (isoSnap != null) {
+                                    isoBitrateKbps = isoSnap.getAvgBitrateBps() / 1000L;
+                                    isoLanes = Math.max(1, isoSnap.getActiveThreads());
+                                    isoHost = isoSnap.getUpstreamHost();
+                                    isoTtfb = isoSnap.getLastTtfbMs();
+                                }
+                            }
                             line =
                                     com.poixtig.kino.media.KinoNetdiag.formatSummary(
                                             "-",
                                             activeIsoMountedUrl != null ? "iso" : "direct",
                                             "S",
-                                            0L,
+                                            isoBitrateKbps,
                                             liveRate,
                                             bufMs,
                                             allocMiB,
                                             targetMiB,
-                                            "-",
+                                            isoHost,
                                             0,
-                                            1,
-                                            0L,
+                                            isoLanes,
+                                            isoTtfb,
                                             0,
                                             0);
+                            if (activeIsoMountedUrl != null && isoBitrateKbps > 0L) {
+                                long requiredBytesPerSec = (isoBitrateKbps * 1000L) / 8L;
+                                long ewmaBytesPerSec =
+                                        com.poixtig.kino.media.KinoNetdiag.updateEwma(0L);
+                                if (ewmaBytesPerSec > 0L
+                                        && ewmaBytesPerSec < (requiredBytesPerSec * 75L) / 100L) {
+                                    if (++isoUnderSpeedTicks >= 2 && !isoUnderSpeedWarned) {
+                                        isoUnderSpeedWarned = true;
+                                        String warnMsg =
+                                                String.format(
+                                                        java.util.Locale.US,
+                                                        "当前网速 %.1f MB/s，低于本片原盘所需 %.1f MB/s，建议换线或切 1080p",
+                                                        ewmaBytesPerSec / (1024.0 * 1024.0),
+                                                        requiredBytesPerSec / (1024.0 * 1024.0));
+                                        com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
+                                                warnMsg);
+                                        AppLog.w("PlaybackRoute", "isoUnderSpeed " + warnMsg);
+                                    }
+                                } else {
+                                    isoUnderSpeedTicks = 0;
+                                }
+                            }
                         }
                         AppLog.i("Netdiag", line);
                     } catch (Throwable ignored) {

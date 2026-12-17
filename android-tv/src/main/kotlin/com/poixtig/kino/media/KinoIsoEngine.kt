@@ -631,6 +631,40 @@ object KinoIsoEngine {
         }
     }
 
+    data class IsoRuntimeSnapshot(
+        val avgBitrateBps: Long,
+        val activeThreads: Int,
+        val upstreamHost: String,
+        val lastTtfbMs: Long,
+        val segmentCount: Int,
+    )
+
+    @JvmStatic
+    fun getRuntimeSnapshot(mountedUrl: String?): IsoRuntimeSnapshot? {
+        val s = extractSession(mountedUrl) ?: return null
+        val durationSec =
+            if (s.plan.durationMinutes > 0) s.plan.durationMinutes.toLong() * 60L else 0L
+        val avgBps =
+            if (durationSec > 0L && s.plan.totalLength > 0L) {
+                (s.plan.totalLength * 8L) / durationSec
+            } else {
+                0L
+            }
+        val tier = NetdiskRangeReadAhead.resolveTier(s.plan.totalLength)
+        val host =
+            runCatching {
+                val u = s.reader.upstreamHostHint()
+                if (!u.isNullOrEmpty()) u else "-"
+            }.getOrDefault("-")
+        return IsoRuntimeSnapshot(
+            avgBitrateBps = avgBps,
+            activeThreads = tier.lanes,
+            upstreamHost = host,
+            lastTtfbMs = 0L,
+            segmentCount = s.plan.segments.size,
+        )
+    }
+
     @JvmStatic
     fun describeSession(mountedUrl: String?): String {
         val s = extractSession(mountedUrl) ?: return "unknown"
@@ -2049,6 +2083,7 @@ object KinoIsoEngine {
         fun enableStreamingMode() {}
         fun warmStart(firstIsoOffset: Long) {}
         fun abortActiveCalls() {}
+        fun upstreamHostHint(): String? = null
 
         @Throws(IOException::class)
         fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int
@@ -2203,6 +2238,7 @@ object KinoIsoEngine {
         private val url: String,
         headers: Map<String, String>?
     ) : IsoReader {
+        override fun upstreamHostHint(): String? = runCatching { Uri.parse(url).host }.getOrNull()
         private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
         private val blockSize = 128 * 1024 // 128 KiB lightweight blocks for fast UDF / MPLS metadata parsing
         private val maxBlocks = 16 // 2 MiB bounded metadata cache (video streaming uses persistent HTTP Range streams)

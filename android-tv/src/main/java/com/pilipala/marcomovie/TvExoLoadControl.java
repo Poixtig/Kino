@@ -85,12 +85,14 @@ final class TvExoLoadControl extends DefaultLoadControl {
         }
         Runtime heap = Runtime.getRuntime();
         long used = heap.totalMemory() - heap.freeMemory();
-        long headroom = Math.min(heap.maxMemory(), (long) memoryClassMb * MIB) - used;
+        long ownAllocated = Math.max(0L, (long) allocatedBytes());
+        long nonBufferUsed = Math.max(0L, used - ownAllocated);
+        long maxHeap = Math.min(heap.maxMemory(), (long) memoryClassMb * MIB);
+        long headroom = Math.max(0L, maxHeap - nonBufferUsed);
         selectedBytes =
                 com.poixtig.kino.media.KinoTvPlaybackTuning.targetBytesForPlayback(
                         baseBytes, demandingVideo, isoSource, memoryClassMb, lowRam, headroom);
-        long maxHeap = heap.maxMemory();
-        if (maxHeap > 0 && (used * 100L) / maxHeap >= 65L && selectedBytes > 96 * MIB) {
+        if (maxHeap > 0 && (nonBufferUsed * 100L) / maxHeap >= 65L && selectedBytes > 96 * MIB) {
             selectedBytes = 96 * MIB;
         }
         return selectedBytes;
@@ -121,15 +123,20 @@ final class TvExoLoadControl extends DefaultLoadControl {
 
     @Override
     public boolean shouldContinueLoading(Parameters parameters) {
+        int limit = targetBufferBytes();
+        int allocated = allocatedBytes();
+        // Hard heap ceiling: prevent prioritizeTimeOverSize from ever inflating 4K/BD ISO
+        // buffers beyond the 128-154 MiB target into 400+ MiB 32-bit OOM territory.
+        if (limit > 0 && allocated >= limit) {
+            return false;
+        }
         if (super.shouldContinueLoading(parameters)) {
             return true;
         }
         // Break Media3's pre-selection 12.5 MiB (DEFAULT_MIN_BUFFER_SIZE) deadlock:
         // before onTracksSelected runs (ready=false, bufferedDurationUs==0), DefaultLoadControl
-        // caps loading at 12.5 MiB even when TvExoLoadControl's real budget is 48-128 MiB,
+        // caps loading at 12.5 MiB even when TvExoLoadControl's real budget is 48-154 MiB,
         // causing StuckPlayerException ("buffering and not loading for 4000 ms") on 4K ISOs.
-        int limit = targetBufferBytes();
-        int allocated = allocatedBytes();
         if (limit > 0
                 && allocated < (limit * 90L / 100L)
                 && parameters.bufferedDurationUs < 1_000_000L) {

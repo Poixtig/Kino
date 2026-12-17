@@ -325,6 +325,22 @@ def run_transport_contract_tests() -> None:
         and 'AppLog.i("Netdiag"' in mp
         and "startNetdiagTicker()" in mp,
     )
+    lc = read(JAVA_SRC / "TvExoLoadControl.java")
+    iso_kt = read(KOTLIN_MEDIA / "KinoIsoEngine.kt")
+    art_http = read(JAVA_SRC / "TvArtworkHttp.java")
+    check(
+        "TvExoLoadControl enforces hard byte ceiling before super.shouldContinueLoading and subtracts ownAllocated from heap headroom",
+        "if (limit > 0 && allocated >= limit)" in lc
+        and "long nonBufferUsed = Math.max(0L, used - ownAllocated);" in lc,
+    )
+    check(
+        "OkHttpGuard safe dispatcher, ISO runtime snapshot, 10s S->R startup grace, and 32-bit TrueHD auto-switch wired",
+        "createSafeDispatcher(" in mp
+        and "getRuntimeSnapshot(" in iso_kt
+        and "inStartupGrace" in tm
+        and "maybePreferCompatible32BitAudio(" in mp
+        and "isPlaybackActive()" in art_http,
+    )
     check(
         "Prefs <-> SettingsScreen <-> TvSettingsRegistry sync for NETDISK_TRANSPORT_MODE and BUFFER_SECONDS 50/100/150",
         "NETDISK_TRANSPORT_MODE" in prefs

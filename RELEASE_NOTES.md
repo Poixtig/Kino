@@ -1,6 +1,7 @@
-## Kino v0.1.59 (Build 168)
+## Kino v0.1.60 (Build 169)
 
-### 完整支持 CatPaw / MyCatPaw 节点源包导入与运行
-- **本地源包直导（`dist.zip` / `index.js`）**：扩展 `LocalSourcePackage` 与 `TvLocalSourceImporter`，支持直接导入包含 `index.js` 与 `index.config.js` 的 CatPaw 压缩包（如 `dist.zip`）或独立打包脚本，自动识别并安装到内置 Node.js 宿主引擎（`catpaw://`）。
-- **在线链接一键导入**：打通 `SourceController` 对 `.../index.js.md5`、`.../index.config.js` 及原始 `.../index.js` 在线源地址的识别与拉取，自动配对下载同目录 `index.config.js` 并启用 `CatPawEngine` 可用性路由。
-- **配置注入与完整性校验**：升级 `shared/catpaw/host.cjs` 与 `CatPawHost`，在不破坏 `index.cjs` SHA-256 校验的前提下，原子写入并加载同目录 `index.config.cjs` 传递给 `bundle.start(config)`，确保自定义站点配置与颜色主题完整生效。
+### 全面强化 TVBox / Wex / GitHub 代理源拉取、解密与插件容灾
+- **UA 门控与防盗链回退修复**：修复 `Cms.fetchImportSingle` 在遇到防盗链 HTML 伪装页时过早中断回退循环的问题；新增 `okhttp/3.12.11` 经典 TVBox UA，并将 `403 / 406 / 412 / 418 / 429 / 503` 纳入统一 UA 切换重试范围，显著提升对 UA 校验源（如摸鱼、kstore 等）的导入成功率。
+- **多层加密与图片隐写解包增强**：统一 `unwrapConfigPayload` 多层解包管线，支持 `**` Base64、WebP/BMP/JPEG/PNG 图片隐写、`2423` AES-CBC 十六进制加密与纯 Base64 的嵌套解包，并接入多仓 `Warehouse.resolve` 子仓解码，避免加密子仓解析报错。
+- **GitHub 代理全链路容灾（JSON + JAR + JS/PY/EXT）**：将 `KinoSourceResilience` 多镜像自动故障转移从主配置扩展至 `Cms.fetch`（覆盖 DRPY/JS/Python 规则与远程 `ext`）以及 `CspEngine.obtain`（覆盖 `spider` JAR 插件下载），同时扩展 `http://` 代理前缀、`gist` 与 `raw.gitmirror.com` 识别。
+- **Spider JAR 与 `ext` 路径解析加固**：`Cms.resolveConfigJar` 支持大小写不敏感 `;md5;` 解析；`CspEngine.obtain` 支持 `;md5;` 尾随参数容错、下载前多 UA 防盗链回退及 ZIP/`classes.dex` 前置校验；`Cms.resolveConfigExt` 扩展对 `site` / `file` / `config` / `ext` 相对路径的自动补全。

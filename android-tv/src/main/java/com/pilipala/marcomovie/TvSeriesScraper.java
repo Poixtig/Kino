@@ -2375,11 +2375,27 @@ final class TvSeriesScraper {
         final String baseTitle;
         final int seasonNumber;
         final String year;
+        final String altTitle;
+        final String embeddedTmdbId;
+        final String embeddedImdbId;
 
         ParsedScrapeQuery(String baseTitle, int seasonNumber, String year) {
+            this(baseTitle, seasonNumber, year, "", "", "");
+        }
+
+        ParsedScrapeQuery(
+                String baseTitle,
+                int seasonNumber,
+                String year,
+                String altTitle,
+                String embeddedTmdbId,
+                String embeddedImdbId) {
             this.baseTitle = baseTitle == null ? "" : baseTitle.trim();
             this.seasonNumber = Math.max(0, seasonNumber);
             this.year = year == null ? "" : year.trim();
+            this.altTitle = altTitle == null ? "" : altTitle.trim();
+            this.embeddedTmdbId = embeddedTmdbId == null ? "" : embeddedTmdbId.trim();
+            this.embeddedImdbId = embeddedImdbId == null ? "" : embeddedImdbId.trim();
         }
 
         String toChineseSeasonTitle() {
@@ -2429,11 +2445,114 @@ final class TvSeriesScraper {
      * file sizes) into a clean base title (safe for TMDB search), detected season number (1..99 or
      * 0 if absent/multi-season pack), and optional 4-digit year.
      */
+    private static final Pattern EMBEDDED_TMDB_ID_PATTERN =
+            Pattern.compile("(?i)(?:[\\[【({]\\s*)?tmdb(?:id)?\\s*[:=_-]\\s*(\\d{2,9})(?:\\s*[\\]】)}])?");
+    private static final Pattern EMBEDDED_IMDB_ID_PATTERN =
+            Pattern.compile("(?i)(?:[\\[【({]\\s*(?:imdb(?:id)?\\s*[:=_-]\\s*)?)?(tt\\d{7,9})(?:\\s*[\\]】)}])?");
+    private static final Pattern TECH_BOUNDARY_TRUNCATE_PATTERN =
+            Pattern.compile(
+                    "(?i)(?:^|[\\s._\\-\\[【(（/])(?:2160p|1080p|1080i|720p|480p|4k|uhd|bdremux|remux|bluray|blu-ray|bdrip|web-dl|webdl|webrip|hdtv|hdr10\\+?|dolby[\\s._-]*vision|truehd|atmos|dts-hd|ddp\\d?\\.?\\d?|eac3|ac3|x265|x264|h\\.?265|h\\.?264|hevc|av1|10bit|60fps|国粤双语|国英双语|国台双语|中文字幕|简繁字幕|简繁中字|内封字幕|内嵌字幕|无删减|未删减|高码率|蓝光原盘|原盘|bdmv)(?=$|[\\s._\\-\\]】)）/+])");
+    private static final Pattern BILINGUAL_NOISE_LATIN_PATTERN =
+            Pattern.compile("(?i)^(?:tv|bd|hd|uhd|4k|iso|hq|dv|hdr|sdr|mp4|mkv|ts|ova|oad|sp|ep?\\d+|s\\d+(?:e\\d+)?|part\\s*\\d*|season\\s*\\d*|ii|iii|iv|v|vi|vii|viii|end|fin|the|and|of)$");
+    private static final Pattern BILINGUAL_CJK_FIRST_PATTERN =
+            Pattern.compile("^([\\u4e00-\\u9fff][\\u4e00-\\u9fff0-9\\s·•:：\\-—]{0,32}[\\u4e00-\\u9fff0-9])[\\s/｜|·\\-—:：]+([A-Za-z][A-Za-z0-9'’:,&\\s\\-]{2,60})$");
+    private static final Pattern BILINGUAL_EN_FIRST_PATTERN =
+            Pattern.compile("^([A-Za-z][A-Za-z0-9'’:,&\\s\\-]{2,60})[\\s/｜|·\\-—:：]+([\\u4e00-\\u9fff][\\u4e00-\\u9fff0-9\\s·•:：\\-—]{0,32}[\\u4e00-\\u9fff0-9])$");
+    private static final String TRAD_CJK_CHARS =
+            "國體戰記傳劍龍夢戀愛歲華風雲氣機開關門時間無雙絕殺滅號點電影視劇萬與為東車長馬鳥魚齊紅藍綠黃銀鐵鋼鏡錄園場島嶺峽灣漢滿歐亞蘇蘭羅薩爾瑪麗傑學術師醫俠盜賊聖靈屍淚聲響聽說話語讀寫畫圖書報紙網線絡極樂終結復聯護衛隊際進擊咒迴鍊魂偵慶餘瑯琊飆節權遊戲紙怪魷葬蓮藥宮飯籃監獄鏈鋸諜過輝讓職轉從異命運紀殼尋動幽貓懸穀豬螢蟲贖別艦這個單養鬧寶萊塢彈飛球哪津擲熱燙馳條娃足產逃賭縱橫倩傲邪樣洩墮專掃葉導區劃亮潛朝義滸樓寓兒驚殘燼陳蒼訣墨藏凡陸穹噬遮牧詭兇隱默端";
+    private static final String SIMP_CJK_CHARS =
+            "国体战记传剑龙梦恋爱岁华风云气机开关门时间无双绝杀灭号点电影视剧万与为东车长马鸟鱼齐红蓝绿黄银铁钢镜录园场岛岭峡湾汉满欧亚苏兰罗萨尔玛丽杰学术师医侠盗贼圣灵尸泪声响听说话语读写画图书报纸网线络极乐终结复联护卫队际进击咒回链魂侦庆余琅琊飙节权游戏纸怪鱿葬莲药宫饭篮监狱链锯谍过辉让职转从异命运纪壳寻动幽猫悬谷猪萤虫赎别舰这个单养闹宝莱坞弹飞球哪津掷热烫驰条娃足产逃赌纵横倩傲邪样泄堕专扫叶导区划亮潜朝义浒楼寓儿惊残烬陈苍诀墨藏凡陆穹噬遮牧诡凶隐默端";
+
+    static String toSimplifiedCjk(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        StringBuilder sb = null;
+        int len = raw.length();
+        for (int i = 0; i < len; i++) {
+            char c = raw.charAt(i);
+            int idx = c >= 0x4E00 && c <= 0x9FFF ? TRAD_CJK_CHARS.indexOf(c) : -1;
+            if (idx >= 0 && idx < SIMP_CJK_CHARS.length()) {
+                if (sb == null) {
+                    sb = new StringBuilder(len);
+                    sb.append(raw, 0, i);
+                }
+                sb.append(SIMP_CJK_CHARS.charAt(idx));
+            } else if (sb != null) {
+                sb.append(c);
+            }
+        }
+        return sb != null ? sb.toString() : raw;
+    }
+
+    static String extractEmbeddedTmdbId(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        Matcher m = EMBEDDED_TMDB_ID_PATTERN.matcher(raw);
+        return m.find() ? m.group(1).trim() : "";
+    }
+
+    static String extractEmbeddedImdbId(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        Matcher m = EMBEDDED_IMDB_ID_PATTERN.matcher(raw);
+        return m.find() ? m.group(1).toLowerCase(Locale.ROOT).trim() : "";
+    }
+
+    static String truncateAtTechnicalBoundary(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        Matcher m = TECH_BOUNDARY_TRUNCATE_PATTERN.matcher(raw);
+        if (m.find()) {
+            int cut = m.start();
+            if (cut >= 2) {
+                String left = raw.substring(0, cut).replaceAll("[\\s._\\-·•:：/\\[【(（]+$", "").trim();
+                if (left.length() >= 2) {
+                    return left;
+                }
+            }
+        }
+        return raw;
+    }
+
+    static String[] splitBilingualTitle(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return new String[] {"", ""};
+        String s = raw.replaceAll("[._]+", " ").replaceAll("\\s+", " ").trim();
+        boolean hasCjk = false;
+        boolean hasLatin = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= 0x4E00 && c <= 0x9FFF) hasCjk = true;
+            else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) hasLatin = true;
+        }
+        if (!hasCjk || !hasLatin) return new String[] {s, ""};
+        Matcher cjkFirst = BILINGUAL_CJK_FIRST_PATTERN.matcher(s);
+        if (cjkFirst.find()) {
+            String cn = cjkFirst.group(1).trim();
+            String en = cjkFirst.group(2).replaceAll("[\\s\\-:：/]+$", "").trim();
+            if (cn.length() >= 2
+                    && en.length() >= 3
+                    && !BILINGUAL_NOISE_LATIN_PATTERN.matcher(en).matches()) {
+                return new String[] {cn, en};
+            }
+        }
+        Matcher enFirst = BILINGUAL_EN_FIRST_PATTERN.matcher(s);
+        if (enFirst.find()) {
+            String en = enFirst.group(1).replaceAll("[\\s\\-:：/]+$", "").trim();
+            String cn = enFirst.group(2).trim();
+            if (cn.length() >= 2
+                    && en.length() >= 3
+                    && !BILINGUAL_NOISE_LATIN_PATTERN.matcher(en).matches()) {
+                return new String[] {cn, en};
+            }
+        }
+        return new String[] {s, ""};
+    }
+
     static ParsedScrapeQuery parseScrapeQuery(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
             return new ParsedScrapeQuery("", 0, "");
         }
-        String s = normalizeSequelNumerals(stripTrailingNetdiskSuffix(raw, ""))
+        String embeddedTmdbId = extractEmbeddedTmdbId(raw);
+        String embeddedImdbId = extractEmbeddedImdbId(raw);
+        String strippedIds = EMBEDDED_TMDB_ID_PATTERN.matcher(raw).replaceAll(" ");
+        strippedIds = EMBEDDED_IMDB_ID_PATTERN.matcher(strippedIds).replaceAll(" ");
+        String s = normalizeSequelNumerals(stripTrailingNetdiskSuffix(strippedIds, ""))
                 .replaceAll("[\\p{Cntrl}]+", " ")
                 .trim();
         String year = "";
@@ -2465,10 +2584,10 @@ final class TvSeriesScraper {
                     if ("Ⅱ".equals(r) || "II".equals(r)) season = 2;
                     else if ("Ⅲ".equals(r) || "III".equals(r)) season = 3;
                     else if ("Ⅳ".equals(r) || "IV".equals(r)) season = 4;
-                    else if ("Ⅴ".equals(r)) season = 5;
-                    else if ("Ⅵ".equals(r)) season = 6;
-                    else if ("Ⅶ".equals(r)) season = 7;
-                    else if ("Ⅷ".equals(r)) season = 8;
+                    else if ("Ⅴ".equals(r) || "V".equals(r)) season = 5;
+                    else if ("Ⅵ".equals(r) || "VI".equals(r)) season = 6;
+                    else if ("Ⅶ".equals(r) || "VII".equals(r)) season = 7;
+                    else if ("Ⅷ".equals(r) || "VIII".equals(r)) season = 8;
                 }
             }
             if (season <= 0) {
@@ -2479,7 +2598,8 @@ final class TvSeriesScraper {
                 }
             }
         }
-        String base = SCRAPE_MULTI_SEASON_RANGE_PATTERN.matcher(s).replaceAll(" ");
+        String base = truncateAtTechnicalBoundary(s);
+        base = SCRAPE_MULTI_SEASON_RANGE_PATTERN.matcher(base).replaceAll(" ");
         base = SCRAPE_EP_RANGE_TAIL_PATTERN.matcher(base).replaceAll(" ");
         base = SCRAPE_SIZE_TAIL_PATTERN.matcher(base).replaceAll(" ");
         base = SCRAPE_SEASON_STRIP_PATTERN.matcher(base).replaceAll(" ");
@@ -2496,10 +2616,14 @@ final class TvSeriesScraper {
         }
         base = stripCloudDriveWords(base);
         base = base.replaceAll("^[\\s._\\-·•:：/]+|[\\s._\\-·•:：/]+$", "").trim();
+        String[] split = splitBilingualTitle(base);
+        base = split[0];
+        String altTitle = split[1];
         if (base.isEmpty()) {
-            base = cleanWorkTitle(raw);
+            base = cleanWorkTitle(strippedIds);
         }
-        return new ParsedScrapeQuery(base, Math.max(0, season), year);
+        return new ParsedScrapeQuery(
+                base, Math.max(0, season), year, altTitle, embeddedTmdbId, embeddedImdbId);
     }
 
     /**

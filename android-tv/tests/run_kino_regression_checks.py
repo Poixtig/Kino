@@ -317,6 +317,95 @@ def check_v123_catpaw_and_uc_tv() -> None:
     )
 
 
+
+def check_v164_scraper_and_ssot() -> None:
+    scraper = read(JAVA_SRC / "TvSeriesScraper.java")
+    tmdb = read(JAVA_SRC / "TvTmdbArtworkClient.java")
+    poster = read(JAVA_SRC / "ImmersivePoster.java")
+    detail = read(JAVA_SRC / "TvV17DetailScreen.java")
+
+    check(
+        "v0.1.55 TvSeriesScraper extracts embedded TMDB/IMDb IDs, bilingual titles, tech boundary, and Trad->Simp CJK",
+        "static String extractEmbeddedTmdbId(" in scraper
+        and "static String extractEmbeddedImdbId(" in scraper
+        and "static String truncateAtTechnicalBoundary(" in scraper
+        and "static String[] splitBilingualTitle(" in scraper
+        and "static String toSimplifiedCjk(" in scraper,
+        "Missing v0.1.55 scraper helpers in TvSeriesScraper.java",
+    )
+    check(
+        "v0.1.55 TvTmdbArtworkClient wires direct ID fast-path, IMDb /find, bilingual altTitle, and season>=2 year alignment",
+        "resolveArtworkByImdbId(" in tmdb
+        and "boolean targetIsSequel = hasSequelOrSeasonQualifier(targetTitle) || targetSeason >= 2;" in tmdb
+        and "parsedRaw.altTitle" in tmdb,
+        "Missing v0.1.55 TMDB recognition wiring in TvTmdbArtworkClient.java",
+    )
+    check(
+        "v0.1.55 ImmersivePoster & TvV17DetailScreen enforce SSOT backdrop hot-swap and 6h fallback TTL",
+        "void syncAuthoritativeTmdbArtwork(" in poster
+        and "ARTWORK_BUNDLE_FALLBACK_TTL_MS" in poster
+        and "TvSeriesScraper.toSimplifiedCjk(base)" in poster
+        and "cover.syncAuthoritativeTmdbArtwork(" in detail
+        and "boolean hasArtworkSync = resolvedTmdbArtwork != null;" in detail,
+        "Missing v0.1.55 SSOT backdrop sync wiring in ImmersivePoster.java / TvV17DetailScreen.java",
+    )
+
+    # Behavioral JVM check on real TvSeriesScraper helpers
+    def extract_block(text: str, start_marker: str, end_marker: str) -> str:
+        i = text.index(start_marker)
+        j = text.index(end_marker, i)
+        return text[i:j]
+
+    block = extract_block(
+        scraper,
+        "    private static final Pattern EMBEDDED_TMDB_ID_PATTERN =",
+        "    static ParsedScrapeQuery parseScrapeQuery(",
+    )
+    harness = f"""
+import java.util.*;
+import java.util.regex.*;
+public class ScraperV164Check {{
+{block}
+    static void eq(String name, String got, String exp) {{
+        if (!exp.equals(got)) throw new RuntimeException(name + ": got=" + got + " exp=" + exp);
+    }}
+    public static void main(String[] args) {{
+        eq("tmdb-id-brace", extractEmbeddedTmdbId("三体 {{tmdb-197067}} 4K"), "197067");
+        eq("tmdb-id-bracket", extractEmbeddedTmdbId("[tmdbid=1396] Breaking Bad"), "1396");
+        eq("imdb-id", extractEmbeddedImdbId("权力的游戏 (tt0944947) S01"), "tt0944947");
+        eq("tech-cut", truncateAtTechnicalBoundary("三体.Three.Body.2023.S01.2160p.WEB-DL.H265-CHD"), "三体.Three.Body.2023.S01");
+        eq("num-title-safe", truncateAtTechnicalBoundary("86 不存在的战区 1080p"), "86 不存在的战区");
+        String[] bi1 = splitBilingualTitle("三体 Three Body");
+        eq("bi1-cn", bi1[0], "三体");
+        eq("bi1-en", bi1[1], "Three Body");
+        String[] bi2 = splitBilingualTitle("Joy of Life 庆余年");
+        eq("bi2-cn", bi2[0], "庆余年");
+        eq("bi2-en", bi2[1], "Joy of Life");
+        eq("trad2simp-1", toSimplifiedCjk("慶餘年"), "庆余年");
+        eq("trad2simp-2", toSimplifiedCjk("三傻大鬧寶萊塢"), "三傻大闹宝莱坞");
+        eq("trad2simp-3", toSimplifiedCjk("唐伯虎點秋香"), "唐伯虎点秋香");
+        eq("trad2simp-4", toSimplifiedCjk("權力的遊戲"), "权力的游戏");
+        System.out.println("SCRAPER_V164_OK");
+    }}
+}}
+"""
+    jdk_bin = resolve_jdk_bin()
+    javac = str(jdk_bin / ("javac" + SUFFIX))
+    java = str(jdk_bin / ("java" + SUFFIX))
+    with tempfile.TemporaryDirectory(prefix="kino-v164-check-") as tmp:
+        src_file = Path(tmp) / "ScraperV164Check.java"
+        src_file.write_text(harness, encoding="utf-8")
+        subprocess.run(
+            [javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options", str(src_file)],
+            check=True,
+        )
+        res = subprocess.run([java, "-cp", tmp, "ScraperV164Check"], capture_output=True, text=True)
+        check(
+            "v0.1.55 JVM behavioral checks (IDs, bilingual split, tech boundary, Trad->Simp CJK)",
+            res.returncode == 0 and "SCRAPER_V164_OK" in res.stdout,
+            res.stderr.strip() or res.stdout.strip(),
+        )
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -325,6 +414,7 @@ def main() -> int:
     check_subtitle_encoding_jvm()
     check_v122_upstream_sync()
     check_v123_catpaw_and_uc_tv()
+    check_v164_scraper_and_ssot()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

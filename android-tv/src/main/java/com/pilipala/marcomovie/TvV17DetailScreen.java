@@ -1615,7 +1615,8 @@ final class TvV17DetailScreen {
                     final String finalSeasonYear = seasonYearSnap;
                     final double finalSeasonTmdb = seasonTmdbScoreSnap;
                     boolean hasSeasonUpdates = !finalSeasonYear.isEmpty() || finalSeasonTmdb >= 1.0;
-                    if ((mdb == null || !mdb.hasAnyScore()) && !hasSeasonUpdates) return;
+                    boolean hasArtworkSync = resolvedTmdbArtwork != null;
+                    if ((mdb == null || !mdb.hasAnyScore()) && !hasSeasonUpdates && !hasArtworkSync) return;
                     host.ui.post(
                             () -> {
                                 if (host.isFinishing() || host.generation != mdbTicket) return;
@@ -1637,19 +1638,22 @@ final class TvV17DetailScreen {
                                 }
                                 TvTmdbArtworkClient.ArtworkResult syncedArt = resolvedTmdbArtwork;
                                 if (syncedArt != null) {
-                                    if (headerLogoUrl.isEmpty() && syncedArt.hasLogo()) {
+                                    if (syncedArt.hasLogo()
+                                            && (headerLogoUrl.isEmpty()
+                                                    || !headerLogoUrl.equals(syncedArt.logoUrl))) {
                                         setTitleLogoUrl(syncedArt.logoUrl);
                                     }
                                     if (cover != null
                                             && cover.getVisibility() == View.VISIBLE
-                                            && (cover.backdrop.wideBitmap == null
-                                                    || cover.backdrop.wideBitmap.isRecycled())) {
-                                        String fallbackImg = syncedArt.hasBackdrop()
-                                                ? syncedArt.backdropUrl
-                                                : syncedArt.seasonPosterUrl;
-                                        if (!fallbackImg.isEmpty()) {
-                                            host.poster(fallbackImg, cover.image, true);
-                                        }
+                                            && syncedArt.tmdbId != null
+                                            && !syncedArt.tmdbId.trim().isEmpty()
+                                            && (syncedArt.hasBackdrop()
+                                                    || !syncedArt.seasonPosterUrl.isEmpty())) {
+                                        cover.syncAuthoritativeTmdbArtwork(
+                                                syncedArt.tmdbId,
+                                                syncedArt.backdropUrl,
+                                                syncedArt.seasonPosterUrl,
+                                                syncedArt.logoUrl);
                                     }
                                 }
                                 rebuildNameplateBadges();

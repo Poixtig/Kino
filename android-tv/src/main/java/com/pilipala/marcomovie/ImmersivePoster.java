@@ -183,6 +183,7 @@ final class ImmersivePoster extends FrameLayout {
         final int leftColor;
         final int rightColor;
         final long resolvedAtMs;
+        final String sourceTag;
 
         ArtworkBundle(
                 String backdropUrl,
@@ -190,11 +191,26 @@ final class ImmersivePoster extends FrameLayout {
                 int leftColor,
                 int rightColor,
                 long resolvedAtMs) {
+            this(backdropUrl, logoUrl, leftColor, rightColor, resolvedAtMs, "");
+        }
+
+        ArtworkBundle(
+                String backdropUrl,
+                String logoUrl,
+                int leftColor,
+                int rightColor,
+                long resolvedAtMs,
+                String sourceTag) {
             this.backdropUrl = backdropUrl == null ? "" : backdropUrl;
             this.logoUrl = logoUrl == null ? "" : logoUrl;
             this.leftColor = leftColor;
             this.rightColor = rightColor;
             this.resolvedAtMs = resolvedAtMs;
+            this.sourceTag = sourceTag == null ? "" : sourceTag.trim();
+        }
+
+        boolean isTmdbAuthoritative() {
+            return sourceTag.startsWith("tmdb:");
         }
     }
 
@@ -217,6 +233,7 @@ final class ImmersivePoster extends FrameLayout {
             ARTWORK_BUNDLE_PERSIST_MAP = new java.util.concurrent.ConcurrentHashMap<>();
     private static final String ARTWORK_BUNDLE_FILE = "tv_artwork_bundle_v1.json";
     private static final long ARTWORK_BUNDLE_TTL_MS = 7L * 24L * 3600L * 1000L;
+    static final long ARTWORK_BUNDLE_FALLBACK_TTL_MS = 6L * 3600L * 1000L;
     private static volatile File bundlePersistDir;
     private static final java.util.concurrent.atomic.AtomicBoolean bundlePersistScheduled =
             new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -268,6 +285,7 @@ final class ImmersivePoster extends FrameLayout {
                 o.put("c0", b.leftColor);
                 o.put("c1", b.rightColor);
                 o.put("t", b.resolvedAtMs);
+                if (!b.sourceTag.isEmpty()) o.put("s", b.sourceTag);
                 root.put(k, o);
                 written++;
             }
@@ -289,7 +307,11 @@ final class ImmersivePoster extends FrameLayout {
                 JSONObject o = root.optJSONObject(k);
                 if (o == null) continue;
                 long ts = o.optLong("t", 0L);
-                if (ts > 0L && nowMs > ts && (nowMs - ts) > ARTWORK_BUNDLE_TTL_MS) {
+                String srcTag = o.optString("s", "").trim();
+                long maxTtl = srcTag.startsWith("tmdb:")
+                        ? ARTWORK_BUNDLE_TTL_MS
+                        : ARTWORK_BUNDLE_FALLBACK_TTL_MS;
+                if (ts > 0L && nowMs > ts && (nowMs - ts) > maxTtl) {
                     continue;
                 }
                 String bd = o.optString("b", "").trim();
@@ -297,7 +319,7 @@ final class ImmersivePoster extends FrameLayout {
                 if (bd.isEmpty() && logo.isEmpty()) continue;
                 int c0 = o.optInt("c0", 0);
                 int c1 = o.optInt("c1", 0);
-                out.put(k, new ArtworkBundle(bd, logo, c0, c1, ts > 0L ? ts : nowMs));
+                out.put(k, new ArtworkBundle(bd, logo, c0, c1, ts > 0L ? ts : nowMs, srcTag));
             }
         } catch (Throwable ignored) {
         }
@@ -545,6 +567,7 @@ final class ImmersivePoster extends FrameLayout {
     LogoListener onLogoResolved;
 
     private String currentDoubanId = "";
+    private volatile String currentBackdropSourceTag = "";
 
     void setVideoIdentity(String siteKey, Cms.Video video) {
         String videoId = video.id;
@@ -680,6 +703,7 @@ final class ImmersivePoster extends FrameLayout {
                         && !Objects.equals(nextAddress, currentAddress))) {
             backdrop.wideBitmap = null;
             backdrop.wideBlurredBitmap = null;
+            currentBackdropSourceTag = "";
             backdrop.invalidate();
         }
         currentAddress = nextAddress;
@@ -824,6 +848,7 @@ final class ImmersivePoster extends FrameLayout {
         invalidateCachedBackdrop(a, title, year);
         backdrop.wideBitmap = null;
         backdrop.wideBlurredBitmap = null;
+        currentBackdropSourceTag = "";
         backdrop.invalidate();
         load(address, title, year, actor, director, true, likelyTvSeries);
     }
@@ -977,7 +1002,7 @@ final class ImmersivePoster extends FrameLayout {
                                 " ")
                         .replaceAll("(?:动态漫|短漫|漫剧|漫画|真人版|真人剧)", "")
                         .replaceAll("(?<=[\\u4e00-\\u9fa5A-Za-z])\\s*(?:19|20)\\d{2}\\s*$", "");
-        String normalized = SearchVariants.canonicalSearchKey(base);
+        String normalized = SearchVariants.canonicalSearchKey(TvSeriesScraper.toSimplifiedCjk(base));
         return (normalized + formatTag).trim();
     }
 
@@ -1786,14 +1811,26 @@ final class ImmersivePoster extends FrameLayout {
         final String logoUrl;
         final int leftColor;
         final int rightColor;
+        final String sourceTag;
 
         ResolvedWideResult(
                 Bitmap wide, String backdropUrl, String logoUrl, int leftColor, int rightColor) {
+            this(wide, backdropUrl, logoUrl, leftColor, rightColor, "");
+        }
+
+        ResolvedWideResult(
+                Bitmap wide,
+                String backdropUrl,
+                String logoUrl,
+                int leftColor,
+                int rightColor,
+                String sourceTag) {
             this.wide = wide;
             this.backdropUrl = backdropUrl == null ? "" : backdropUrl;
             this.logoUrl = logoUrl == null ? "" : logoUrl;
             this.leftColor = leftColor;
             this.rightColor = rightColor;
+            this.sourceTag = sourceTag == null ? "" : sourceTag.trim();
         }
     }
 
@@ -1930,10 +1967,18 @@ final class ImmersivePoster extends FrameLayout {
         // if ARTWORK_BUNDLE_CACHE confirms the cached bitmap actually came from that exact URL.
         // Otherwise bypass stale cache so the new overrideBackdrop ALWAYS wins immediately.
         ArtworkBundle existingBundle = ARTWORK_BUNDLE_CACHE.get(cacheKey);
-        boolean overrideMatchesCache =
+        boolean staleNonTmdbFallback =
                 overrideBackdrop.isEmpty()
-                        || (existingBundle != null
-                                && overrideBackdrop.equals(existingBundle.backdropUrl));
+                        && TvTmdbArtworkClient.hasValidApiKey(a)
+                        && existingBundle != null
+                        && !existingBundle.isTmdbAuthoritative()
+                        && (System.currentTimeMillis() - existingBundle.resolvedAtMs)
+                                > ARTWORK_BUNDLE_FALLBACK_TTL_MS;
+        boolean overrideMatchesCache =
+                !staleNonTmdbFallback
+                        && (overrideBackdrop.isEmpty()
+                                || (existingBundle != null
+                                        && overrideBackdrop.equals(existingBundle.backdropUrl)));
 
         // Check memory cache first (only when consistent with overrideBackdrop)
         Bitmap wide = null;
@@ -2014,13 +2059,19 @@ final class ImmersivePoster extends FrameLayout {
             }
             int c0 = HomeAmbient.sample(wide, 0);
             int c1 = HomeAmbient.harmonizeSecondary(c0, HomeAmbient.sample(wide, 1));
+            String cachedTag = existingBundle != null ? existingBundle.sourceTag : "";
             putArtworkBundle(
                     cacheKey,
                     new ArtworkBundle(
-                            resolvedBackdrop, resolvedLogo, c0, c1, System.currentTimeMillis()),
+                            resolvedBackdrop,
+                            resolvedLogo,
+                            c0,
+                            c1,
+                            System.currentTimeMillis(),
+                            cachedTag),
                     a,
                     true);
-            return new ResolvedWideResult(wide, resolvedBackdrop, resolvedLogo, c0, c1);
+            return new ResolvedWideResult(wide, resolvedBackdrop, resolvedLogo, c0, c1, cachedTag);
         }
 
         final String[] embyUrls = extractEmbyArtworkUrls(item.poster);
@@ -2198,6 +2249,10 @@ final class ImmersivePoster extends FrameLayout {
                                         earlyLogoListener.onLogoResolved(tmdb.logoUrl);
                                     }
                                 }
+                                String tmdbTag =
+                                        tmdb.tmdbId != null && !tmdb.tmdbId.isEmpty()
+                                                ? ("tmdb:" + tmdb.tmdbId)
+                                                : "tmdb";
                                 String tmdbImgUrl = tmdb.hasBackdrop()
                                         ? tmdb.backdropUrl
                                         : tmdb.seasonPosterUrl;
@@ -2206,13 +2261,21 @@ final class ImmersivePoster extends FrameLayout {
                                             TvTmdbArtworkClient.fetchImageBytes(
                                                     a, tmdbImgUrl, 2400, 3000);
                                     Bitmap bmp = decodeWideBytes(data);
+                                    if (bmp == null && !Thread.currentThread().isInterrupted()) {
+                                        // One tolerant retry on the verified TMDB image before
+                                        // ever falling back to Douban/CMS fuzzy sources.
+                                        data =
+                                                TvTmdbArtworkClient.fetchImageBytes(
+                                                        a, tmdbImgUrl, 3200, 4500);
+                                        bmp = decodeWideBytes(data);
+                                    }
                                     if (bmp != null) {
                                         return new CandidateWideHit(
-                                                1, tmdbImgUrl, tmdb.logoUrl, data, bmp);
+                                                1, tmdbImgUrl, tmdb.logoUrl, data, bmp, tmdbTag);
                                     }
                                 }
                                 if (tmdb.hasLogo()) {
-                                    return new CandidateWideHit(1, "", tmdb.logoUrl, null, null);
+                                    return new CandidateWideHit(1, "", tmdb.logoUrl, null, null, tmdbTag);
                                 }
                                 return null;
                             });
@@ -2381,9 +2444,13 @@ final class ImmersivePoster extends FrameLayout {
                                         a, tmdbAlt.backdropUrl, 2400, 3000);
                         Bitmap bmp = decodeWideBytes(data);
                         if (bmp != null) {
+                            String altTag =
+                                    tmdbAlt.tmdbId != null && !tmdbAlt.tmdbId.isEmpty()
+                                            ? ("tmdb:" + tmdbAlt.tmdbId)
+                                            : "tmdb";
                             bestWideHit =
                                     new CandidateWideHit(
-                                            1, tmdbAlt.backdropUrl, resolvedLogo, data, bmp);
+                                            1, tmdbAlt.backdropUrl, resolvedLogo, data, bmp, altTag);
                         }
                     }
                 }
@@ -2435,13 +2502,21 @@ final class ImmersivePoster extends FrameLayout {
             resolvedBackdrop = bestWideHit.backdropUrl;
             int c0 = HomeAmbient.sample(bestWideHit.wide, 0);
             int c1 = HomeAmbient.harmonizeSecondary(c0, HomeAmbient.sample(bestWideHit.wide, 1));
+            String hitSourceTag =
+                    !bestWideHit.sourceTag.isEmpty() ? bestWideHit.sourceTag : "fallback";
             putArtworkBundle(
                     cacheKey,
                     new ArtworkBundle(
-                            resolvedBackdrop, resolvedLogo, c0, c1, System.currentTimeMillis()),
+                            resolvedBackdrop,
+                            resolvedLogo,
+                            c0,
+                            c1,
+                            System.currentTimeMillis(),
+                            hitSourceTag),
                     a,
                     true);
-            return new ResolvedWideResult(bestWideHit.wide, resolvedBackdrop, resolvedLogo, c0, c1);
+            return new ResolvedWideResult(
+                    bestWideHit.wide, resolvedBackdrop, resolvedLogo, c0, c1, hitSourceTag);
         }
 
         if (!resolvedLogo.isEmpty()) {
@@ -2550,14 +2625,26 @@ final class ImmersivePoster extends FrameLayout {
         final String logoUrl;
         final byte[] bytes;
         final Bitmap wide;
+        final String sourceTag;
 
         CandidateWideHit(
                 int priority, String backdropUrl, String logoUrl, byte[] bytes, Bitmap wide) {
+            this(priority, backdropUrl, logoUrl, bytes, wide, "");
+        }
+
+        CandidateWideHit(
+                int priority,
+                String backdropUrl,
+                String logoUrl,
+                byte[] bytes,
+                Bitmap wide,
+                String sourceTag) {
             this.priority = priority;
             this.backdropUrl = backdropUrl == null ? "" : backdropUrl;
             this.logoUrl = logoUrl == null ? "" : logoUrl;
             this.bytes = bytes;
             this.wide = wide;
+            this.sourceTag = sourceTag == null ? "" : sourceTag.trim();
         }
     }
 
@@ -2796,7 +2883,7 @@ final class ImmersivePoster extends FrameLayout {
                                         earlyDetailLogoCb,
                                         altTitlesSnap);
                         if (res != null && res.wide != null && !res.wide.isRecycled()) {
-                            postWideBitmap(res.wide, token, generation);
+                            postWideBitmap(res.wide, token, generation, res.sourceTag);
                         }
                         String resolvedLogo = res != null ? res.logoUrl : "";
                         if (!resolvedLogo.isEmpty() && onLogoResolved != null) {
@@ -2832,6 +2919,10 @@ final class ImmersivePoster extends FrameLayout {
     }
 
     private void postWideBitmap(Bitmap wide, int token, int generation) {
+        postWideBitmap(wide, token, generation, null);
+    }
+
+    private void postWideBitmap(Bitmap wide, int token, int generation, String sourceTag) {
         final int ambient = MobileDetailScreen.extractAmbientColor(wide, 0xff090c14);
         final Bitmap softWide = createSoftenedBitmap(wide, 96, 54, 3, 2);
         a.ui.post(
@@ -2842,10 +2933,113 @@ final class ImmersivePoster extends FrameLayout {
                     backdrop.wideBitmap = wide;
                     backdrop.wideBlurredBitmap = softWide;
                     backdrop.ambientColor = ambient;
+                    if (sourceTag != null && !sourceTag.isEmpty()) {
+                        currentBackdropSourceTag = sourceTag;
+                    }
                     if (onAmbientChanged != null) {
                         onAmbientChanged.onAmbientChanged(ambient);
                     }
                     backdrop.invalidate();
+                });
+    }
+
+    /**
+     * Single-Source-of-Truth backdrop hot-swap: once the detail screen has resolved an
+     * authoritative TMDB entry (matching ClearLogo & episode metadata), unconditionally replace
+     * any mismatched CMS/Douban/stale fallback backdrop and overwrite the disk/RAM bundle cache.
+     */
+    void syncAuthoritativeTmdbArtwork(
+            final String tmdbId,
+            final String backdropUrl,
+            final String seasonPosterUrl,
+            final String logoUrl) {
+        if (tmdbId == null || tmdbId.trim().isEmpty()) return;
+        final String expectedTag = "tmdb:" + tmdbId.trim();
+        if (expectedTag.equals(currentBackdropSourceTag)
+                && backdrop.wideBitmap != null
+                && !backdrop.wideBitmap.isRecycled()) {
+            return;
+        }
+        final String primaryUrl = backdropUrl == null ? "" : backdropUrl.trim();
+        final String secondaryUrl = seasonPosterUrl == null ? "" : seasonPosterUrl.trim();
+        if (primaryUrl.isEmpty() && secondaryUrl.isEmpty()) return;
+        final String cleanTitle = normalizeTitleForBackdrop(currentTitle);
+        final String cleanYear = currentYear == null ? "" : currentYear;
+        final String safeLogo = logoUrl == null ? "" : logoUrl.trim();
+        final int token = ++hdRevision;
+        final int generation = a.generation;
+        HD_POOL.execute(
+                () -> {
+                    if (token != hdRevision || generation != a.generation || a.isFinishing()) {
+                        return;
+                    }
+                    try {
+                        String chosenUrl = primaryUrl;
+                        byte[] data =
+                                !primaryUrl.isEmpty()
+                                        ? TvTmdbArtworkClient.fetchImageBytes(
+                                                a, primaryUrl, 3200, 4800)
+                                        : null;
+                        Bitmap wide = decodeWideBytes(data);
+                        if (wide == null && !secondaryUrl.isEmpty() && !secondaryUrl.equals(primaryUrl)) {
+                            byte[] secData =
+                                    TvTmdbArtworkClient.fetchImageBytes(
+                                            a, secondaryUrl, 3200, 4500);
+                            wide = decodeWideBytes(secData);
+                            if (wide != null) {
+                                data = secData;
+                                chosenUrl = secondaryUrl;
+                            }
+                        }
+                        if (token != hdRevision || generation != a.generation || a.isFinishing()) {
+                            return;
+                        }
+                        if (wide != null && !wide.isRecycled()) {
+                            if (!cleanTitle.isEmpty()) {
+                                String cacheKey = wideCacheKey(cleanTitle, cleanYear);
+                                String fileName = wideDiskFileName(cacheKey);
+                                File diskFile = new File(a.getCacheDir(), fileName);
+                                if (data != null && data.length > 0) {
+                                    writeFileBytesAtomically(diskFile, data);
+                                    WIDE_DISK_INDEX.put(fileName, Boolean.TRUE);
+                                }
+                                WIDE_MEM_CACHE.put(cacheKey, wide);
+                                int c0 = HomeAmbient.sample(wide, 0);
+                                int c1 = HomeAmbient.harmonizeSecondary(c0, HomeAmbient.sample(wide, 1));
+                                putArtworkBundle(
+                                        cacheKey,
+                                        new ArtworkBundle(
+                                                chosenUrl,
+                                                safeLogo,
+                                                c0,
+                                                c1,
+                                                System.currentTimeMillis(),
+                                                expectedTag),
+                                        a,
+                                        true);
+                            }
+                            postWideBitmap(wide, token, generation, expectedTag);
+                        } else if (!secondaryUrl.isEmpty()) {
+                            a.ui.post(
+                                    () -> {
+                                        if (token != hdRevision
+                                                || generation != a.generation
+                                                || a.isFinishing()) {
+                                            return;
+                                        }
+                                        if (backdrop.wideBitmap == null
+                                                || backdrop.wideBitmap.isRecycled()
+                                                || !expectedTag.equals(currentBackdropSourceTag)) {
+                                            backdrop.wideBitmap = null;
+                                            backdrop.wideBlurredBitmap = null;
+                                            currentBackdropSourceTag = expectedTag;
+                                            backdrop.invalidate();
+                                            a.poster(secondaryUrl, image, true);
+                                        }
+                                    });
+                        }
+                    } catch (Throwable ignored) {
+                    }
                 });
     }
 

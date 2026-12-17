@@ -645,10 +645,68 @@ final class TvTmdbArtworkClient {
             List<String> altTitles) {
         if (ctx == null || !hasValidApiKey(ctx)) return null;
         SourceHints hints = extractSourceHints(item, likelyTvSeries);
+        String rawTitle = (item != null && item.title != null && !item.title.trim().isEmpty())
+                ? item.title : cleanTitle;
+        TvSeriesScraper.ParsedScrapeQuery parsedRaw = TvSeriesScraper.parseScrapeQuery(rawTitle);
+        TvSeriesScraper.ParsedScrapeQuery parsedClean =
+                rawTitle != null && rawTitle.equals(cleanTitle)
+                        ? parsedRaw
+                        : TvSeriesScraper.parseScrapeQuery(cleanTitle);
         int inferredSeason =
                 hints.seasonNumber > 0
                         ? hints.seasonNumber
-                        : TvSeriesScraper.parseScrapeQuery(cleanTitle).seasonNumber;
+                        : (parsedClean.seasonNumber > 0
+                                ? parsedClean.seasonNumber
+                                : parsedRaw.seasonNumber);
+        String embeddedTmdbId = !parsedRaw.embeddedTmdbId.isEmpty()
+                ? parsedRaw.embeddedTmdbId : parsedClean.embeddedTmdbId;
+        String embeddedImdbId = !parsedRaw.embeddedImdbId.isEmpty()
+                ? parsedRaw.embeddedImdbId : parsedClean.embeddedImdbId;
+        if (embeddedTmdbId.isEmpty() && embeddedImdbId.isEmpty()
+                && item != null && item.lines != null && !item.lines.isEmpty()) {
+            Cms.Line firstLine = item.lines.get(0);
+            if (firstLine != null && firstLine.name != null) {
+                embeddedTmdbId = TvSeriesScraper.extractEmbeddedTmdbId(firstLine.name);
+                embeddedImdbId = TvSeriesScraper.extractEmbeddedImdbId(firstLine.name);
+            }
+        }
+        // Direct embedded-ID fast path (zero fuzzy-search drift when filename/folder carries ID)
+        if (!embeddedTmdbId.isEmpty()) {
+            boolean preferTv = hints.explicitKind == KIND_TV
+                    || (hints.explicitKind != KIND_MOVIE && likelyTvSeries);
+            ArtworkResult direct = resolveArtworkById(
+                    ctx, preferTv ? "tv" : "movie", embeddedTmdbId, cleanTitle, inferredSeason);
+            if (direct == null && hints.explicitKind == KIND_UNKNOWN) {
+                direct = resolveArtworkById(
+                        ctx, preferTv ? "movie" : "tv", embeddedTmdbId, cleanTitle, inferredSeason);
+            }
+            if (direct != null) {
+                return preferSimplifiedLogo(
+                        direct,
+                        cleanTitle,
+                        TvPublicLogoGallery::findSimplifiedLogoById,
+                        TvClearLogoResolver::probeSimplifiedLogo);
+            }
+        } else if (!embeddedImdbId.isEmpty()) {
+            ArtworkResult byImdb = resolveArtworkByImdbId(
+                    ctx, embeddedImdbId, likelyTvSeries, hints.explicitKind, cleanTitle, inferredSeason);
+            if (byImdb != null) {
+                return preferSimplifiedLogo(
+                        byImdb,
+                        cleanTitle,
+                        TvPublicLogoGallery::findSimplifiedLogoById,
+                        TvClearLogoResolver::probeSimplifiedLogo);
+            }
+        }
+        List<String> mergedAlts = altTitles;
+        String bilingualAlt = !parsedRaw.altTitle.isEmpty()
+                ? parsedRaw.altTitle : parsedClean.altTitle;
+        if (!bilingualAlt.isEmpty()) {
+            List<String> combined = new ArrayList<>();
+            if (altTitles != null) combined.addAll(altTitles);
+            combined.add(bilingualAlt);
+            mergedAlts = combined;
+        }
         boolean longRunning =
                 hints.episodeCount >= 45 || isLongRunningTitle(cleanTitle);
         ArtworkResult metadata =
@@ -659,7 +717,7 @@ final class TvTmdbArtworkClient {
                         cleanTitle,
                         cleanYear,
                         likelyTvSeries,
-                        altTitles,
+                        mergedAlts,
                         hints.areaCode,
                         hints.explicitKind,
                         inferredSeason,
@@ -670,6 +728,56 @@ final class TvTmdbArtworkClient {
                 cleanTitle,
                 TvPublicLogoGallery::findSimplifiedLogoById,
                 TvClearLogoResolver::probeSimplifiedLogo);
+    }
+
+    static ArtworkResult resolveArtworkByImdbId(
+            Context ctx,
+            String imdbId,
+            boolean likelyTvSeries,
+            int explicitKind,
+            String displayedTitle,
+            int targetSeason) {
+        if (ctx == null || imdbId == null || !imdbId.trim().matches("(?i)tt\\d{7,9}")) return null;
+        String apiKey = getApiKey(ctx);
+        if (apiKey.length() < 16) return null;
+        String cleanApiBase = normalizeProxyBase(getApiBaseUrl(ctx));
+        String apiBase = cleanApiBase.isEmpty() ? DEFAULT_API_BASE : cleanApiBase;
+        boolean bearer = isBearerToken(apiKey);
+        try {
+            String url =
+                    apiBase
+                            + "/3/find/"
+                            + imdbId.trim().toLowerCase(Locale.ROOT)
+                            + "?external_source=imdb_id&language=zh-CN"
+                            + (bearer ? "" : "&api_key=" + URLEncoder.encode(apiKey, "UTF-8"));
+            ApiJsonResponse res = httpGetApiJsonDetailed(url, bearer ? apiKey : "", 2200, 2800);
+            if (res == null || !res.isSuccessJson() || res.body == null || !res.body.trim().startsWith("{")) {
+                return null;
+            }
+            JSONObject root = new JSONObject(res.body);
+            JSONArray tvArr = root.optJSONArray("tv_results");
+            JSONArray mvArr = root.optJSONArray("movie_results");
+            boolean preferTv = explicitKind == KIND_TV
+                    || (explicitKind != KIND_MOVIE && likelyTvSeries);
+            JSONArray first = preferTv ? tvArr : mvArr;
+            String firstType = preferTv ? "tv" : "movie";
+            JSONArray second = preferTv ? mvArr : tvArr;
+            String secondType = preferTv ? "movie" : "tv";
+            if (first != null && first.length() > 0) {
+                long id = first.optJSONObject(0) != null ? first.optJSONObject(0).optLong("id", 0L) : 0L;
+                if (id > 0L) {
+                    return resolveArtworkById(ctx, firstType, String.valueOf(id), displayedTitle, targetSeason);
+                }
+            }
+            if (explicitKind == KIND_UNKNOWN && second != null && second.length() > 0) {
+                long id = second.optJSONObject(0) != null ? second.optJSONObject(0).optLong("id", 0L) : 0L;
+                if (id > 0L) {
+                    return resolveArtworkById(ctx, secondType, String.valueOf(id), displayedTitle, targetSeason);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     interface SimplifiedLogoProbe {
@@ -1463,7 +1571,7 @@ final class TvTmdbArtworkClient {
             if (!searchRes.isSuccessJson() || !hasValidTmdbSearchResults(searchRes.body)) {
                 return new FetchOutcome(null, false, isCallerCancelled(callerScope));
             }
-            String[] best = parseTmdbSearchBest(searchRes.body, title, year, likelyTvSeries, areaCode, explicitKind, longRunningHint, animationPreference);
+            String[] best = parseTmdbSearchBest(searchRes.body, title, year, likelyTvSeries, areaCode, explicitKind, longRunningHint, animationPreference, targetSeason);
             if (best == null) {
                 // Retry with simplified sequel/base title, colon-prefix ("杰克与露：黑帮恋曲" -> "杰克与露"),
                 // and verified alternative/original titles (Douban sub_title / English filename).
@@ -1544,9 +1652,9 @@ final class TvTmdbArtworkClient {
                         if (!altRes.isSuccessJson() || !hasValidTmdbSearchResults(altRes.body)) {
                             return new FetchOutcome(null, false, isCallerCancelled(callerScope));
                         }
-                        best = parseTmdbSearchBest(altRes.body, alt, year, likelyTvSeries, areaCode, explicitKind, longRunningHint, animationPreference);
+                        best = parseTmdbSearchBest(altRes.body, alt, year, likelyTvSeries, areaCode, explicitKind, longRunningHint, animationPreference, targetSeason);
                         if (best == null) {
-                            best = parseTmdbSearchBest(altRes.body, title, year, likelyTvSeries, areaCode, explicitKind, longRunningHint, animationPreference);
+                            best = parseTmdbSearchBest(altRes.body, title, year, likelyTvSeries, areaCode, explicitKind, longRunningHint, animationPreference, targetSeason);
                         }
                         if (best != null) break;
                     }
@@ -1751,6 +1859,28 @@ final class TvTmdbArtworkClient {
             int explicitKind,
             boolean longRunningHint,
             int animationPreference) {
+        return parseTmdbSearchBest(
+                json,
+                targetTitle,
+                targetYear,
+                likelyTvSeries,
+                areaCode,
+                explicitKind,
+                longRunningHint,
+                animationPreference,
+                0);
+    }
+
+    static String[] parseTmdbSearchBest(
+            String json,
+            String targetTitle,
+            String targetYear,
+            boolean likelyTvSeries,
+            String areaCode,
+            int explicitKind,
+            boolean longRunningHint,
+            int animationPreference,
+            int targetSeason) {
         if (json == null || !json.trim().startsWith("{")) return null;
         try {
             JSONObject root = new JSONObject(json);
@@ -1762,7 +1892,7 @@ final class TvTmdbArtworkClient {
                             ImmersivePoster.extractSequelPrefixBeforeSubtitle(targetTitle));
             String strippedBase = stripSeasonQualifier(targetTitle);
             String normBase = ImmersivePoster.normalizeForStrictCompare(strippedBase);
-            boolean targetIsSequel = hasSequelOrSeasonQualifier(targetTitle);
+            boolean targetIsSequel = hasSequelOrSeasonQualifier(targetTitle) || targetSeason >= 2;
             int wantYear = parseYearInt(targetYear);
 
             String bestType = "";

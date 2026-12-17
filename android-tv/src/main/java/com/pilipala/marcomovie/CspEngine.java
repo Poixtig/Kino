@@ -1737,12 +1737,12 @@ public final class CspEngine implements SourceEngine {
         if (declaration == null || declaration.trim().isEmpty())
             throw new IOException("配置没有声明 spider 插件");
         String[] parts = declaration.split("(?i);md5;", 2);
-        String address = parts[0];
-        // An explicit checksum is mandatory even when empty. Do not trim it or
-        // treat a malformed declaration as an unchecked cache lookup.
-        if (parts.length == 2 && !parts[1].matches("[0-9a-fA-F]{32}"))
+        String address = parts[0].trim();
+        String md5Token = parts.length == 2 ? parts[1].split(";", 2)[0].trim() : "";
+        // An explicit checksum is mandatory when ;md5; is declared.
+        if (parts.length == 2 && !md5Token.matches("[0-9a-fA-F]{32}"))
             throw new IOException("插件 MD5 声明无效");
-        String expected = parts.length == 2 ? parts[1].toLowerCase(Locale.ROOT) : "";
+        String expected = parts.length == 2 ? md5Token.toLowerCase(Locale.ROOT) : "";
         if (address.startsWith("file:")) {
             File localFile = new File(URI.create(address));
             String allowedPrefix = app.getFilesDir().getCanonicalPath() + File.separator;
@@ -1803,96 +1803,157 @@ public final class CspEngine implements SourceEngine {
             }
             File temp = File.createTempFile("incoming-", ".tmp", folder);
             try {
-                URL next = new URL(Cms.normalizeHttp(address));
-                String authorization = null;
-                if (next.getUserInfo() != null) {
-                    authorization =
-                            Cms.basicAuthorization(
-                                    URLDecoder.decode(
-                                            next.getUserInfo().replace("+", "%2B"), "UTF-8"));
-                    next =
-                            new URL(
-                                    next.getProtocol(),
-                                    next.getHost(),
-                                    next.getPort(),
-                                    next.getFile());
+                List<String> mirrorCandidates =
+                        com.poixtig.kino.core.KinoSourceResilience.expandGithubProxyCandidates(
+                                address);
+                if (mirrorCandidates.isEmpty()) {
+                    mirrorCandidates = java.util.Collections.singletonList(address);
                 }
-                boolean done = false;
-                boolean forceDirect = false;
-                for (int redirect = 0; redirect < 5 && !done; redirect++) {
-                    checkRequest();
-                    boolean canFallbackDirect =
-                            !forceDirect && ProxyAddress.hasActiveHttpProxy(next);
-                    HttpURLConnection c = ProxyAddress.openHttpConnection(next, forceDirect);
-                    c.setConnectTimeout(12000);
-                    c.setReadTimeout(20000);
-                    c.setInstanceFollowRedirects(false);
-                    c.setRequestProperty("User-Agent", Cms.USER_AGENT);
-                    if (authorization != null) c.setRequestProperty("Authorization", authorization);
-                    RequestScope.attach(c);
-                    try {
-                        int code;
+                String[] jarUas = {
+                    Cms.USER_AGENT,
+                    Cms.TVBOX_USER_AGENT,
+                    Cms.OKHTTP_LEGACY_USER_AGENT,
+                    Cms.MOBILE_USER_AGENT,
+                    Cms.SAFARI_USER_AGENT
+                };
+                boolean validJarDownloaded = false;
+                String actualMd5 = "";
+                Exception lastDownloadErr = null;
+                outerMirror:
+                for (String mirrorAddress : mirrorCandidates) {
+                    if (onlyHttps && mirrorAddress.toLowerCase(Locale.ROOT).startsWith("http://")) {
+                        continue;
+                    }
+                    for (int uaIdx = 0; uaIdx < jarUas.length; uaIdx++) {
+                        String ua = jarUas[uaIdx];
+                        checkRequest();
                         try {
-                            code = c.getResponseCode();
-                        } catch (ConnectException | SocketTimeoutException proxyIo) {
-                            if (canFallbackDirect) {
-                                forceDirect = true;
-                                redirect--;
-                                continue;
+                            URL next = new URL(Cms.normalizeHttp(mirrorAddress));
+                            String authorization = null;
+                            if (next.getUserInfo() != null) {
+                                authorization =
+                                        Cms.basicAuthorization(
+                                                URLDecoder.decode(
+                                                        next.getUserInfo().replace("+", "%2B"),
+                                                        "UTF-8"));
+                                next =
+                                        new URL(
+                                                next.getProtocol(),
+                                                next.getHost(),
+                                                next.getPort(),
+                                                next.getFile());
                             }
-                            throw proxyIo;
-                        }
-                        if (canFallbackDirect && ProxyAddress.shouldRetryDirectAfterStatus(code)) {
-                            forceDirect = true;
-                            redirect--;
-                            continue;
-                        }
-                        if (code == 301
-                                || code == 302
-                                || code == 303
-                                || code == 307
-                                || code == 308) {
-                            String loc = c.getHeaderField("Location");
-                            if (loc == null) throw new IOException("插件重定向无地址");
-                            URL target = new URL(next, loc);
-                            if (!Cms.isHttp(target.toString()))
-                                throw new IOException("插件重定向协议不受支持");
-                            if (onlyHttps && target.getProtocol().equalsIgnoreCase("http")) {
-                                throw new IOException("安全策略已阻止插件重定向至明文 HTTP 地址: " + target);
-                            }
-                            if (target.getUserInfo() != null)
-                                throw new IOException("插件重定向不能注入登录凭据");
-                            if (!Cms.sameOrigin(next.toString(), target.toString()))
-                                authorization = null;
-                            next = target;
-                            continue;
-                        }
-                        if (code < 200 || code >= 300) throw new IOException("插件下载失败 HTTP " + code);
-                        try (InputStream in = c.getInputStream();
-                                OutputStream out = new FileOutputStream(temp)) {
-                            byte[] b = new byte[8192];
-                            int n, total = 0;
-                            while ((n = in.read(b)) != -1) {
+                            boolean done = false;
+                            boolean forceDirect = false;
+                            for (int redirect = 0; redirect < 5 && !done; redirect++) {
                                 checkRequest();
-                                total += n;
-                                if (total > MAX_PLUGIN_BYTES)
-                                    throw new IOException("插件超过 64 MB 限制");
-                                out.write(b, 0, n);
+                                boolean canFallbackDirect =
+                                        !forceDirect && ProxyAddress.hasActiveHttpProxy(next);
+                                HttpURLConnection c =
+                                        ProxyAddress.openHttpConnection(next, forceDirect);
+                                c.setConnectTimeout(12000);
+                                c.setReadTimeout(20000);
+                                c.setInstanceFollowRedirects(false);
+                                c.setRequestProperty("User-Agent", ua);
+                                if (authorization != null)
+                                    c.setRequestProperty("Authorization", authorization);
+                                RequestScope.attach(c);
+                                try {
+                                    int code;
+                                    try {
+                                        code = c.getResponseCode();
+                                    } catch (ConnectException | SocketTimeoutException proxyIo) {
+                                        if (canFallbackDirect) {
+                                            forceDirect = true;
+                                            redirect--;
+                                            continue;
+                                        }
+                                        throw proxyIo;
+                                    }
+                                    if (canFallbackDirect
+                                            && ProxyAddress.shouldRetryDirectAfterStatus(code)) {
+                                        forceDirect = true;
+                                        redirect--;
+                                        continue;
+                                    }
+                                    if (code == 301
+                                            || code == 302
+                                            || code == 303
+                                            || code == 307
+                                            || code == 308) {
+                                        String loc = c.getHeaderField("Location");
+                                        if (loc == null) throw new IOException("插件重定向无地址");
+                                        URL target = new URL(next, loc);
+                                        if (!Cms.isHttp(target.toString()))
+                                            throw new IOException("插件重定向协议不受支持");
+                                        if (onlyHttps
+                                                && target.getProtocol().equalsIgnoreCase("http")) {
+                                            throw new IOException(
+                                                    "安全策略已阻止插件重定向至明文 HTTP 地址: " + target);
+                                        }
+                                        if (target.getUserInfo() != null)
+                                            throw new IOException("插件重定向不能注入登录凭据");
+                                        if (!Cms.sameOrigin(next.toString(), target.toString()))
+                                            authorization = null;
+                                        next = target;
+                                        continue;
+                                    }
+                                    if (code < 200 || code >= 300) {
+                                        throw new IOException("插件下载失败 HTTP " + code);
+                                    }
+                                    try (InputStream in = c.getInputStream();
+                                            OutputStream out = new FileOutputStream(temp)) {
+                                        byte[] b = new byte[8192];
+                                        int n, total = 0;
+                                        while ((n = in.read(b)) != -1) {
+                                            checkRequest();
+                                            total += n;
+                                            if (total > MAX_PLUGIN_BYTES)
+                                                throw new IOException("插件超过 64 MB 限制");
+                                            out.write(b, 0, n);
+                                        }
+                                    }
+                                    done = true;
+                                } finally {
+                                    RequestScope.detach(c);
+                                    c.disconnect();
+                                }
+                            }
+                            if (!done) throw new IOException("插件重定向次数过多");
+                            // Verify ZIP / classes.dex before MD5 so HTML UA-gate pages trigger UA fallback
+                            boolean hasDex = false;
+                            try (ZipFile zip = new ZipFile(temp)) {
+                                hasDex = zip.getEntry("classes.dex") != null;
+                            } catch (Exception zipErr) {
+                                throw new IOException("插件不是有效 ZIP/JAR（可能被防盗链拦截）", zipErr);
+                            }
+                            if (!hasDex) {
+                                throw new IOException("插件不含 classes.dex");
+                            }
+                            actualMd5 = expected.isEmpty() ? "" : digest(temp, "MD5");
+                            if (!expected.isEmpty() && !expected.equals(actualMd5)) {
+                                throw new IOException("插件 MD5 与配置不一致，已拒绝加载");
+                            }
+                            validJarDownloaded = true;
+                            break outerMirror;
+                        } catch (Exception err) {
+                            lastDownloadErr = err;
+                            String msg = err.getMessage() == null ? "" : err.getMessage();
+                            if (msg.contains("MD5 与配置不一致")
+                                    || msg.contains("不含 classes.dex")
+                                    || msg.contains("超过 64 MB")
+                                    || msg.contains("安全策略已阻止")
+                                    || err instanceof java.net.UnknownHostException
+                                    || err instanceof ConnectException
+                                    || err instanceof SocketTimeoutException) {
+                                break;
                             }
                         }
-                        done = true;
-                    } finally {
-                        RequestScope.detach(c);
-                        c.disconnect();
                     }
                 }
-                if (!done) throw new IOException("插件重定向次数过多");
-                String actualMd5 = expected.isEmpty() ? "" : digest(temp, "MD5");
-                if (!expected.isEmpty() && !expected.equals(actualMd5))
-                    throw new IOException("插件 MD5 与配置不一致，已拒绝加载");
-                try (ZipFile zip = new ZipFile(temp)) {
-                    if (zip.getEntry("classes.dex") == null)
-                        throw new IOException("插件不含 classes.dex");
+                if (!validJarDownloaded) {
+                    if (lastDownloadErr != null) throw lastDownloadErr;
+                    throw new IOException("插件下载失败");
                 }
                 String sha = digest(temp, "SHA-256");
                 File artifact = new File(folder, sha + ".jar");

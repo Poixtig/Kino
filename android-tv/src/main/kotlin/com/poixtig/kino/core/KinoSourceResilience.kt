@@ -72,13 +72,20 @@ object KinoSourceResilience {
                 }
             }
         }
-        // Generic https://<proxy-host>/https://raw.githubusercontent.com/... or github.com/...
+        // Generic http(s)://<proxy-host>/https://raw.githubusercontent.com/... or github.com/...
         val rawMarker = "https://raw.githubusercontent.com/"
         val ghMarker = "https://github.com/"
-        val rawIdx = url.indexOf(rawMarker, startIndex = 8)
+        val gistMarker = "https://gist.githubusercontent.com/"
+        val rawIdx = url.indexOf(rawMarker, startIndex = 7)
         if (rawIdx > 0) return url.substring(rawIdx)
-        val ghIdx = url.indexOf(ghMarker, startIndex = 8)
+        val ghIdx = url.indexOf(ghMarker, startIndex = 7)
         if (ghIdx > 0) return url.substring(ghIdx)
+        val gistIdx = url.indexOf(gistMarker, startIndex = 7)
+        if (gistIdx > 0) return url.substring(gistIdx)
+        val gitmirrorPrefix = "https://raw.gitmirror.com/"
+        if (lower.startsWith(gitmirrorPrefix)) {
+            return "https://raw.githubusercontent.com/" + url.substring(gitmirrorPrefix.length)
+        }
         return if (isGithubRawOrRepoUrl(url)) url else null
     }
 

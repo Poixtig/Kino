@@ -15,6 +15,7 @@ import javax.net.ssl.*;
 public final class Cms {
     public static final int MAX_JSON = 16 * 1024 * 1024;
     public static final String USER_AGENT = "okhttp/3.15";
+    public static final String OKHTTP_LEGACY_USER_AGENT = "okhttp/3.12.11";
     public static final String SAFARI_USER_AGENT =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
     public static final String MOBILE_USER_AGENT =
@@ -1089,37 +1090,8 @@ public final class Cms {
         if (configExceedsLimit(text)) {
             throw new IOException("配置超过 16 MB 限制");
         }
+        text = unwrapConfigPayload(text);
         String trimmed = text.trim().replaceFirst("^\\uFEFF", "");
-        if (!trimmed.startsWith("{")
-                && !trimmed.startsWith("[")
-                && !trimmed.startsWith("/")
-                && !trimmed.startsWith("<")) {
-            int star = trimmed.lastIndexOf("**");
-            if (star >= 0 && star + 2 < trimmed.length()) {
-                try {
-                    byte[] sub = trimmed.substring(star + 2).getBytes("US-ASCII");
-                    String decoded = decodeBase64Range(sub, 0, sub.length);
-                    if (looksLikeConfigPayload(decoded)) {
-                        text = decoded;
-                        trimmed = text.trim().replaceFirst("^\\uFEFF", "");
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-            String compactHex = trimmed.replaceAll("\\s+", "");
-            if (compactHex.startsWith("2423")
-                    && compactHex.length() > 36
-                    && compactHex.length() % 2 == 0) {
-                try {
-                    String decrypted = decryptHexAes(compactHex);
-                    if (looksLikeConfigPayload(decrypted)) {
-                        text = decrypted;
-                        trimmed = text.trim().replaceFirst("^\\uFEFF", "");
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-        }
         if (isHtml(trimmed)) {
             throw new IOException("地址返回的是网页而不是配置（可能需要登录或被拦截）");
         }
@@ -1221,7 +1193,7 @@ public final class Cms {
                             text,
                             origin,
                             Cms::fetchImport,
-                            raw -> new JSONObject(withoutComments(raw)),
+                            raw -> new JSONObject(withoutComments(unwrapConfigPayload(raw))),
                             (raw, base) -> parseConfig(raw, base));
             return parseConfig(resolved, origin, sourceObject);
         }
@@ -1255,10 +1227,10 @@ public final class Cms {
     }
 
     private static String resolveConfigJar(String origin, String declaration) {
-        int delimiter = declaration.indexOf(";md5;");
+        int delimiter = declaration.toLowerCase(Locale.ROOT).indexOf(";md5;");
         if (delimiter < 0) return resolve(origin, declaration);
-        return resolve(origin, declaration.substring(0, delimiter))
-                + declaration.substring(delimiter);
+        return resolve(origin, declaration.substring(0, delimiter).trim())
+                + declaration.substring(delimiter).trim();
     }
 
     private static Config parseResolvedConfig(
@@ -1443,7 +1415,7 @@ public final class Cms {
             if (path.startsWith("./") || path.startsWith("../")) return resolve(origin, path);
         } else if (ext instanceof JSONObject) {
             JSONObject object = (JSONObject) ext;
-            for (String field : new String[] {"json", "url", "rule"}) {
+            for (String field : new String[] {"json", "url", "rule", "site", "file", "config", "ext"}) {
                 String path = optSafeString(object, field, "").trim();
                 if (path.startsWith("./") || path.startsWith("../")) {
                     try {
@@ -1656,10 +1628,10 @@ public final class Cms {
                 }
             }
             if (marker < 0) throw new IOException("配置图片中没有受支持的 JSON 载荷");
-            return decodeBase64Range(bytes, marker, bytes.length);
+            return unwrapConfigPayload(decodeBase64Range(bytes, marker, bytes.length));
         }
-        // Check binary PNG / GIF / arbitrary carrier with '**' + Base64
-        boolean isPngOrGif =
+        // Check binary PNG / GIF / WebP / BMP carrier with '**' + Base64
+        boolean isBinaryImage =
                 (bytes.length >= 4
                                 && (bytes[0] & 0xff) == 0x89
                                 && bytes[1] == 'P'
@@ -1669,11 +1641,21 @@ public final class Cms {
                                 && bytes[0] == 'G'
                                 && bytes[1] == 'I'
                                 && bytes[2] == 'F'
-                                && bytes[3] == '8');
-        if (isPngOrGif) {
-            for (int i = bytes.length - 2; i >= 4; i--) {
+                                && bytes[3] == '8')
+                        || (bytes.length >= 12
+                                && bytes[0] == 'R'
+                                && bytes[1] == 'I'
+                                && bytes[2] == 'F'
+                                && bytes[3] == 'F'
+                                && bytes[8] == 'W'
+                                && bytes[9] == 'E'
+                                && bytes[10] == 'B'
+                                && bytes[11] == 'P')
+                        || (bytes.length >= 2 && bytes[0] == 'B' && bytes[1] == 'M');
+        if (isBinaryImage) {
+            for (int i = bytes.length - 2; i >= 2; i--) {
                 if (bytes[i] == '*' && bytes[i + 1] == '*') {
-                    String decoded = decodeBase64Range(bytes, i + 2, bytes.length);
+                    String decoded = unwrapConfigPayload(decodeBase64Range(bytes, i + 2, bytes.length));
                     if (looksLikeConfigPayload(decoded)) return decoded;
                     break;
                 }
@@ -1691,39 +1673,80 @@ public final class Cms {
         else text = new String(bytes, "UTF-8");
         String trimmed = text.trim().replaceFirst("^\\uFEFF", "");
         if (looksLikeJsSpider(trimmed, "") || looksLikePySpider(trimmed, "")) return text;
-        if (!trimmed.startsWith("{")
-                && !trimmed.startsWith("[")
-                && !trimmed.startsWith("/")
-                && !trimmed.startsWith("<")) {
+        return unwrapConfigPayload(text);
+    }
+
+    /** Iteratively unwraps TVBox '**' Base64, '2423' AES-CBC hex, and raw Base64 config layers. */
+    static String unwrapConfigPayload(String text) {
+        if (text == null || text.isEmpty()) return text;
+        String current = text;
+        for (int pass = 0; pass < 3; pass++) {
+            String trimmed = current.trim().replaceFirst("^\\uFEFF", "");
+            if (trimmed.isEmpty()
+                    || trimmed.startsWith("{")
+                    || trimmed.startsWith("[")
+                    || trimmed.startsWith("/")
+                    || trimmed.startsWith("<")) {
+                return current;
+            }
+            boolean changed = false;
             int star = trimmed.lastIndexOf("**");
             if (star >= 0 && star + 2 < trimmed.length()) {
                 try {
                     byte[] sub = trimmed.substring(star + 2).getBytes("US-ASCII");
                     String decoded = decodeBase64Range(sub, 0, sub.length);
-                    if (looksLikeConfigPayload(decoded)) return decoded;
+                    if (decoded != null && !decoded.equals(current)
+                            && (looksLikeConfigPayload(decoded)
+                                    || decoded.trim().replaceAll("\\s+", "").startsWith("2423"))) {
+                        current = decoded;
+                        changed = true;
+                    }
                 } catch (Exception ignored) {
                 }
             }
-            String compactHex = trimmed.replaceAll("\\s+", "");
-            if (compactHex.startsWith("2423")
-                    && compactHex.length() > 36
-                    && compactHex.length() % 2 == 0) {
-                try {
-                    String decrypted = decryptHexAes(compactHex);
-                    if (looksLikeConfigPayload(decrypted)) return decrypted;
-                } catch (Exception ignored) {
+            if (!changed) {
+                String compactHex = trimmed.replaceAll("\\s+", "");
+                if (compactHex.startsWith("2423")
+                        && compactHex.length() > 36
+                        && compactHex.length() % 2 == 0) {
+                    try {
+                        String decrypted = decryptHexAes(compactHex);
+                        if (decrypted != null && !decrypted.equals(current)
+                                && looksLikeConfigPayload(decrypted)) {
+                            current = decrypted;
+                            changed = true;
+                        }
+                    } catch (Exception ignored) {
+                    }
                 }
             }
-            if (trimmed.startsWith("eyJ") || (trimmed.length() >= 32 && !trimmed.contains(" "))) {
+            if (!changed
+                    && (trimmed.startsWith("eyJ")
+                            || (trimmed.length() >= 32 && !trimmed.contains(" ")))) {
                 try {
                     byte[] sub = trimmed.getBytes("US-ASCII");
                     String decoded = decodeBase64Range(sub, 0, sub.length);
-                    if (looksLikeConfigPayload(decoded)) return decoded;
+                    if (decoded != null && !decoded.equals(current)
+                            && (looksLikeConfigPayload(decoded)
+                                    || decoded.trim().replaceAll("\\s+", "").startsWith("2423"))) {
+                        current = decoded;
+                        changed = true;
+                    }
                 } catch (Exception ignored) {
                 }
             }
+            if (!changed) break;
         }
-        return text;
+        return current;
+    }
+
+    static boolean isRetryableUaStatus(int status) {
+        return status == 403
+                || status == 406
+                || status == 412
+                || status == 418
+                || status == 429
+                || status == 503;
     }
 
     private static String decodeBase64Range(byte[] bytes, int start, int end) throws IOException {
@@ -2093,7 +2116,7 @@ public final class Cms {
             if (fatal.getCause() instanceof IOException) throw (IOException) fatal.getCause();
             throw new IOException(fatal.getMessage());
         } catch (HttpStatusException e) {
-            if (e.status != 403) {
+            if (!isRetryableUaStatus(e.status)) {
                 throw e;
             }
             firstErr = e;
@@ -2106,20 +2129,23 @@ public final class Cms {
         }
         if (firstErr == null || firstErr instanceof HttpStatusException) {
             for (String ua :
-                    new String[] {SAFARI_USER_AGENT, MOBILE_USER_AGENT, TVBOX_USER_AGENT}) {
+                    new String[] {
+                        TVBOX_USER_AGENT,
+                        OKHTTP_LEGACY_USER_AGENT,
+                        MOBILE_USER_AGENT,
+                        SAFARI_USER_AGENT
+                    }) {
                 try {
                     result = fetchOnce(initialUrl, headers, null, ua, true, false);
                     if (!isHtml(result)) {
                         return result;
                     }
-                    // Got 200 HTML with Safari UA as well -> surface HTML diagnostic below
-                    break;
                 } catch (NonRetryableFetchException fatal) {
                     if (fatal.getCause() instanceof IOException)
                         throw (IOException) fatal.getCause();
                     throw new IOException(fatal.getMessage());
                 } catch (HttpStatusException e) {
-                    if (e.status != 403) throw e;
+                    if (!isRetryableUaStatus(e.status)) throw e;
                     firstErr = e;
                 }
             }
@@ -2131,7 +2157,11 @@ public final class Cms {
         if (!dohAddrs.isEmpty()) {
             for (String ua :
                     new String[] {
-                        USER_AGENT, SAFARI_USER_AGENT, MOBILE_USER_AGENT, TVBOX_USER_AGENT
+                        USER_AGENT,
+                        TVBOX_USER_AGENT,
+                        OKHTTP_LEGACY_USER_AGENT,
+                        MOBILE_USER_AGENT,
+                        SAFARI_USER_AGENT
                     }) {
                 try {
                     result = fetchOnce(initialUrl, headers, null, ua, true, true);
@@ -2143,7 +2173,7 @@ public final class Cms {
                         throw (IOException) fatal.getCause();
                     throw new IOException(fatal.getMessage());
                 } catch (HttpStatusException e) {
-                    if (e.status != 403) throw e;
+                    if (!isRetryableUaStatus(e.status)) throw e;
                     firstErr = e;
                 } catch (IOException ignored) {
                 }
@@ -2281,6 +2311,31 @@ public final class Cms {
             String address, Map<String, String> headers, Map<String, String> form, String defaultUa)
             throws Exception {
         if (!isHttp(address)) throw new IOException("只支持 HTTP(S) 地址");
+        if (form == null) {
+            List<String> candidates = KinoSourceResilience.expandGithubProxyCandidates(address);
+            if (candidates.size() > 1) {
+                Exception lastErr = null;
+                for (String cand : candidates) {
+                    if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+                    try {
+                        return fetchSingle(cand, headers, null, defaultUa);
+                    } catch (NonRetryableFetchException fatal) {
+                        if (fatal.getCause() instanceof IOException)
+                            throw (IOException) fatal.getCause();
+                        throw new IOException(fatal.getMessage());
+                    } catch (Exception e) {
+                        lastErr = e;
+                    }
+                }
+                if (lastErr != null) throw lastErr;
+            }
+        }
+        return fetchSingle(address, headers, form, defaultUa);
+    }
+
+    private static String fetchSingle(
+            String address, Map<String, String> headers, Map<String, String> form, String defaultUa)
+            throws Exception {
         URL initialUrl = new URL(normalizeHttp(address));
         Map<String, String> baseForwarded = new LinkedHashMap<>();
         byte[] body = null;
@@ -2331,7 +2386,7 @@ public final class Cms {
             if (fatal.getCause() instanceof IOException) throw (IOException) fatal.getCause();
             throw new IOException(fatal.getMessage());
         } catch (HttpStatusException httpErr) {
-            if (httpErr.status != 403) throw httpErr;
+            if (!isRetryableUaStatus(httpErr.status)) throw httpErr;
             firstFailure = httpErr;
         } catch (InterruptedIOException interrupted) {
             if (!(interrupted instanceof SocketTimeoutException)
@@ -2350,7 +2405,7 @@ public final class Cms {
                 !(firstFailure instanceof UnknownHostException)
                         && !(firstFailure instanceof ConnectException)
                         && !(firstFailure instanceof SocketTimeoutException);
-        String[] fallbackUas = {MOBILE_USER_AGENT, TVBOX_USER_AGENT, SAFARI_USER_AGENT, USER_AGENT};
+        String[] fallbackUas = {TVBOX_USER_AGENT, OKHTTP_LEGACY_USER_AGENT, MOBILE_USER_AGENT, SAFARI_USER_AGENT, USER_AGENT};
         if (tryUaFallback) {
             for (String candidateUa : fallbackUas) {
                 if (candidateUa.equals(primaryUa)) continue;
@@ -2362,7 +2417,7 @@ public final class Cms {
                         throw (IOException) fatal.getCause();
                     throw new IOException(fatal.getMessage());
                 } catch (HttpStatusException httpErr) {
-                    if (httpErr.status != 403) throw httpErr;
+                    if (!isRetryableUaStatus(httpErr.status)) throw httpErr;
                     firstFailure = httpErr;
                 } catch (IOException ignored) {
                     if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
@@ -2394,7 +2449,7 @@ public final class Cms {
                         throw (IOException) fatal.getCause();
                     throw new IOException(fatal.getMessage());
                 } catch (HttpStatusException httpErr) {
-                    if (httpErr.status != 403) throw httpErr;
+                    if (!isRetryableUaStatus(httpErr.status)) throw httpErr;
                     firstFailure = httpErr;
                 } catch (IOException dohErr) {
                     if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();

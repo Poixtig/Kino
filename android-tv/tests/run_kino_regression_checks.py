@@ -641,6 +641,36 @@ def check_v168_catpaw_bundle_import() -> None:
         "SourceController missing CatPawEngine availability or online bundle fetch wiring",
     )
 
+
+def check_v169_tvbox_source_resilience() -> None:
+    cms = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/Cms.java")
+    csp = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/CspEngine.java")
+    res = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/core/KinoSourceResilience.kt")
+
+    check(
+        "v0.1.60 Cms UA-gated import fallback avoids premature HTML break and retries 403/406/412/418/429/503",
+        "OKHTTP_LEGACY_USER_AGENT" in cms
+        and "isRetryableUaStatus(" in cms
+        and "Got 200 HTML with Safari UA as well" not in cms,
+        "Cms.java missing UA-gate fallback fix or OKHTTP_LEGACY_USER_AGENT",
+    )
+    check(
+        "v0.1.60 Cms iterative unwrapConfigPayload covers WebP/BMP stego, nested 2423/Base64 & Warehouse sub-configs",
+        "unwrapConfigPayload(" in cms
+        and "raw -> new JSONObject(withoutComments(unwrapConfigPayload(raw)))" in cms
+        and "bytes[8] == 'W'" in cms
+        and 'new String[] {"json", "url", "rule", "site", "file", "config", "ext"}' in cms,
+        "Cms.java missing iterative unwrapConfigPayload or WebP/BMP or Warehouse decoder wiring",
+    )
+    check(
+        "v0.1.60 Cms.fetch & CspEngine.obtain wire GitHub proxy mirror failover and jar UA fallback",
+        "KinoSourceResilience.expandGithubProxyCandidates(address)" in cms
+        and "KinoSourceResilience.expandGithubProxyCandidates(" in csp
+        and "Cms.OKHTTP_LEGACY_USER_AGENT" in csp
+        and "raw.gitmirror.com" in res,
+        "Cms.fetch, CspEngine.obtain, or KinoSourceResilience missing GitHub mirror failover / jar UA fallback",
+    )
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -654,6 +684,7 @@ def main() -> int:
     check_v166_full_audit_hardening()
     check_v167_ui_ux_psychology_upgrade()
     check_v168_catpaw_bundle_import()
+    check_v169_tvbox_source_resilience()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

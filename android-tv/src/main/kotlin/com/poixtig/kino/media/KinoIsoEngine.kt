@@ -351,6 +351,10 @@ object KinoIsoEngine {
         extractSession(mountedUrl)?.plan?.pgsStreams ?: emptyList()
 
     @JvmStatic
+    fun getSeekIndex(mountedUrl: String?): IsoSeekIndex? =
+        extractSession(mountedUrl)?.plan?.seekIndex
+
+    @JvmStatic
     fun abortSession(mountedUrl: String?) {
         val session = extractSession(mountedUrl) ?: return
         session.aborted.set(true)
@@ -374,14 +378,15 @@ object KinoIsoEngine {
         val durPart = if (s.plan.durationMinutes > 0) "${s.plan.durationMinutes}m, " else ""
         return String.format(
             Locale.US,
-            "%s (%s%s%d segs, %.2f GiB, audio=%d, pgs=%d)",
+            "%s (%s%s%d segs, %.2f GiB, audio=%d, pgs=%d, ep=%d)",
             s.plan.kind,
             mplsPart,
             durPart,
             s.plan.segments.size,
             gb,
             s.plan.audioStreams.size,
-            s.plan.pgsStreams.size
+            s.plan.pgsStreams.size,
+            s.plan.seekIndex?.timesUs?.size ?: 0
         )
     }
 
@@ -949,8 +954,19 @@ object KinoIsoEngine {
         val firstInTime45k = chosenTimings.firstOrNull()?.inTime45k ?: 0L
         var accDuration45k = 0L
         var cursor = 0L
+        val clipMetaForEp = mutableListOf<Triple<String, Long, Pair<Long, Long>>>()
         for ((idx, entry) in chosen.withIndex()) {
             val timing = chosenTimings.getOrNull(idx)
+            val clipStartPacket = cursor / M2TS_PACKET_SIZE.toLong()
+            val clipStartAcc45k = accDuration45k
+            val clipIn45k = timing?.inTime45k ?: 0L
+            clipMetaForEp.add(
+                Triple(
+                    entry.name.uppercase(Locale.ROOT).removeSuffix(".M2TS"),
+                    clipStartPacket,
+                    Pair(clipStartAcc45k, clipIn45k)
+                )
+            )
             val shift90k = if (timing != null && chosen.size > 1 && timing.inTime45k > 0L) {
                 ((accDuration45k + firstInTime45k) - timing.inTime45k) * 2L
             } else {
@@ -1007,18 +1023,23 @@ object KinoIsoEngine {
         }
         val packetCount = cursor / M2TS_PACKET_SIZE.toLong()
         if (packetCount <= 0L) return rawPlan
+        val totalLen188 = packetCount * 188L
+        val seekIndex = runCatching {
+            buildClpiSeekIndex(fs, clipMetaForEp, accDuration45k, totalLen188)
+        }.getOrNull()
         return MountPlan(
             kind = "BDMV-TS",
             virtualName = "main.ts",
             mimeType = "video/mp2t",
             segments = alignedSegments,
-            totalLength = packetCount * 188L,
+            totalLength = totalLen188,
             bdav192 = true,
             rawTotalLength = packetCount * 192L,
             mplsName = bestMplsName,
             durationMinutes = durationMinutes,
             audioStreams = bestAudioStreams,
             pgsStreams = bestPgsStreams,
+            seekIndex = seekIndex,
         )
     }
 
@@ -1286,6 +1307,126 @@ object KinoIsoEngine {
             }
         }
         return Pair(audios, pgs)
+    }
+
+
+    private fun buildClpiSeekIndex(
+        fs: IsoFs,
+        clipMeta: List<Triple<String, Long, Pair<Long, Long>>>,
+        totalDuration45k: Long,
+        totalLen188: Long
+    ): IsoSeekIndex? {
+        if (clipMeta.isEmpty() || clipMeta.size > 16 || totalLen188 <= 0L) return null
+        val clpiDir = runCatching { fs.listDir("BDMV/CLIPINF").orEmpty() }.getOrDefault(emptyList())
+        if (clpiDir.isEmpty()) return null
+        val byName = HashMap<String, FsEntry>()
+        for (e in clpiDir) {
+            if (!e.isDir && e.size in 40L..(4L * 1024L * 1024L)) {
+                byName[e.name.uppercase(Locale.ROOT)] = e
+            }
+        }
+        val times = ArrayList<Long>(512)
+        val positions = ArrayList<Long>(512)
+        var lastTimeUs = -1L
+        var lastPos = -1L
+        val parsedCache = HashMap<String, List<Pair<Long, Long>>>()
+        for ((clipKey, startPacket, timingPair) in clipMeta) {
+            val acc45k = timingPair.first
+            val in45k = timingPair.second
+            val epList = parsedCache[clipKey] ?: run {
+                val entry = byName["$clipKey.CLPI"] ?: return@run emptyList()
+                val raw = runCatching { fs.readFile(entry) }.getOrNull() ?: return@run emptyList()
+                val parsed = runCatching { parseClpiEpMap(raw) }.getOrDefault(emptyList())
+                parsedCache[clipKey] = parsed
+                parsed
+            }
+            if (epList.isEmpty()) continue
+            val basePts45k = if (in45k > 0L) in45k else epList.first().first
+            for ((pts45k, spn) in epList) {
+                val rel45k = pts45k - basePts45k
+                if (rel45k < -45_000L) continue
+                val virtual45k = acc45k + max(0L, rel45k)
+                val timeUs = (virtual45k * 1_000_000L) / 45_000L
+                val bytePos = (startPacket + spn) * 188L
+                if (bytePos < 0L || bytePos >= totalLen188) continue
+                if (timeUs > lastTimeUs && bytePos > lastPos) {
+                    times.add(timeUs)
+                    positions.add(bytePos)
+                    lastTimeUs = timeUs
+                    lastPos = bytePos
+                }
+            }
+        }
+        if (times.size < 8) return null
+        val durUs = if (totalDuration45k > 0L) {
+            max((totalDuration45k * 1_000_000L) / 45_000L, lastTimeUs)
+        } else {
+            lastTimeUs
+        }
+        if (durUs <= 0L) return null
+        val tArr = LongArray(times.size)
+        val pArr = LongArray(positions.size)
+        for (i in times.indices) {
+            tArr[i] = times[i]
+            pArr[i] = positions[i]
+        }
+        return IsoSeekIndex(tArr, pArr, durUs)
+    }
+
+    /**
+     * Parses the Blu-ray CLPI CPI/EP_map coarse keyframe table for the primary video stream.
+     * Returns monotonically ordered (pts45k, spn) pairs where spn is the 192-byte packet index.
+     */
+    private fun parseClpiEpMap(data: ByteArray): List<Pair<Long, Long>> {
+        if (data.size < 40) return emptyList()
+        if (data[0] != 'H'.code.toByte() || data[1] != 'D'.code.toByte() ||
+            data[2] != 'M'.code.toByte() || data[3] != 'V'.code.toByte()
+        ) return emptyList()
+        val cpiStart = u32be(data, 16)
+        if (cpiStart <= 0 || cpiStart + 8 > data.size) return emptyList()
+        val cpiLen = u32be(data, cpiStart)
+        if (cpiLen <= 6) return emptyList()
+        val cpiEnd = min(data.size, cpiStart + 4 + cpiLen)
+        val cpiType = data[cpiStart + 5].toInt() and 0x0F
+        if (cpiType != 1) return emptyList()
+        val epMapStart = cpiStart + 6
+        if (epMapStart + 2 > cpiEnd) return emptyList()
+        val numStreams = data[epMapStart + 1].toInt() and 0xFF
+        if (numStreams <= 0) return emptyList()
+        var chosenCoarse = 0
+        var chosenStreamOffset = -1
+        var p = epMapStart + 2
+        for (i in 0 until numStreams) {
+            if (p + 12 > cpiEnd) break
+            val pid = u16be(data, p)
+            val b3 = data[p + 3].toInt() and 0xFF
+            val b4 = data[p + 4].toInt() and 0xFF
+            val b5 = data[p + 5].toInt() and 0xFF
+            val streamType = (b3 ushr 2) and 0x0F
+            val numCoarse = ((b3 and 0x03) shl 14) or (b4 shl 6) or ((b5 ushr 2) and 0x3F)
+            val relAddr = u32be(data, p + 8)
+            p += 12
+            if (numCoarse > 0 && relAddr > 0 && (streamType == 1 || pid == 0x1011 || chosenStreamOffset < 0)) {
+                chosenCoarse = numCoarse
+                chosenStreamOffset = epMapStart + relAddr
+                if (streamType == 1 || pid == 0x1011) break
+            }
+        }
+        if (chosenStreamOffset < 0 || chosenCoarse <= 0 || chosenStreamOffset + 4 > cpiEnd) {
+            return emptyList()
+        }
+        var c = chosenStreamOffset + 4
+        val out = ArrayList<Pair<Long, Long>>(min(chosenCoarse, 4096))
+        for (i in 0 until chosenCoarse) {
+            if (c + 8 > cpiEnd) break
+            val hi = u32beUnsigned(data, c)
+            val spn = u32beUnsigned(data, c + 4)
+            c += 8
+            val ptsCoarse14 = hi and 0x3FFFL
+            val pts45k = ptsCoarse14 shl 18
+            out.add(Pair(pts45k, spn))
+        }
+        return out
     }
 
     private fun mergeStreamMeta(
@@ -2797,6 +2938,12 @@ object KinoIsoEngine {
         val shift90k: Long = 0L
     )
 
+    data class IsoSeekIndex(
+        @JvmField val timesUs: LongArray,
+        @JvmField val positions: LongArray,
+        @JvmField val durationUs: Long
+    )
+
     private data class MountPlan(
         val kind: String,
         val virtualName: String,
@@ -2808,7 +2955,8 @@ object KinoIsoEngine {
         val mplsName: String = "",
         val durationMinutes: Int = 0,
         val audioStreams: List<IsoStreamMeta> = emptyList(),
-        val pgsStreams: List<IsoStreamMeta> = emptyList()
+        val pgsStreams: List<IsoStreamMeta> = emptyList(),
+        val seekIndex: IsoSeekIndex? = null
     )
 
     private data class MplsClip(

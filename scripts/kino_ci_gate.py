@@ -267,6 +267,51 @@ def check_tv_ux_and_stability_invariants() -> None:
             "main.removeCallbacksAndMessages(null)",
             "MoviePlayer main-looper cleanup on release",
         ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java",
+            "experimentalParseSubtitlesDuringExtraction(false)",
+            "Disable extraction-time PGS bitmap transcoding for Blu-ray ISO (androidx/media#2667)",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java",
+            "class BluRayEpSeekMap",
+            "CLPI EP_map O(1) SeekMap bridge for Blu-ray ISO",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java",
+            "BluRayLpcmElementaryStreamReader",
+            "HDMV 0x80 LPCM elementary stream reader",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java",
+            "primaryAvcCreated",
+            "Blu-ray 0x1B AVC secondary PiP/MVC stream deduplication",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java",
+            "sniffPgsSegmentHeader(",
+            "Zero-bitmap PGS binary header feature sniffer",
+        ),
+        (
+            "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoEngine.kt",
+            "LazyProxyDirectInputStream",
+            "Deferred multi-thread PROXY_DIRECT ramp for ISO probe efficiency",
+        ),
+        (
+            "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoEngine.kt",
+            "fun parseClpiEpMap(",
+            "Blu-ray CLPI CPI/EP_map coarse keyframe table parser",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java",
+            "a.isTvDevice() ? 640 : 320",
+            "Widened 608dp TV loading speed banner preventing MB/s clipping",
+        ),
+        (
+            "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackTrackController.java",
+            "SOFTWARE_AUDIO",
+            "Auto software-audio compatibility fallback for unsupported ISO audio tracks",
+        ),
     ]
     for rel, needle, desc in required:
         full = os.path.join(ROOT, rel)

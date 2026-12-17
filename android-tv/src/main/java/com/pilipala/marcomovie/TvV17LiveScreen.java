@@ -706,7 +706,7 @@ final class TvV17LiveScreen {
         channelPane.addView(loadingMsg);
         for (int sk = 0; sk < 6; sk++) {
             LinearLayout skCard = a.vertical();
-            skCard.setBackground(TvV17Surface.cardSurface(theme, a.dp(TvV17Theme.RADIUS_CARD_DP)));
+            skCard.setBackground(TvV17Surface.restPill(a.dp(TvV17Theme.RADIUS_CARD_DP)));
             skCard.setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12));
             skCard.setAlpha(Math.max(0.32f, 0.78f - sk * 0.08f));
             View titleBar = new View(a);

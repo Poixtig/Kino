@@ -1844,23 +1844,76 @@ object KinoIsoEngine {
 
         override fun openStream(offset: Long, length: Long, tierSizeHint: Long): InputStream {
             if (isLocalMultiThreadProxy && length >= 2L * 1024L * 1024L) {
-                val effectiveTierBytes = max(length, tierSizeHint)
+                return LazyProxyDirectInputStream(offset, length, tierSizeHint)
+            }
+            if (length >= 2L * 1024L * 1024L) {
+                return ParallelIsoPrefetchInputStream(offset, length, tierSizeHint)
+            }
+            val base = ResumableRangeInputStream(offset, length)
+            return if (length >= 512L * 1024L) {
+                AsyncPrefetchInputStream(base, chunkSize = 128 * 1024, maxQueuedChunks = 16)
+            } else {
+                base
+            }
+        }
+
+
+        /**
+         * Absorbs short ExoPlayer {@code TsBinarySearchSeeker} PCR probes (typically 64-320 KiB)
+         * over a single lightweight {@code thread=1} range request before escalating to the full
+         * multi-thread {@code PROXY_DIRECT} + 16 MiB async prefetcher. Prevents 5-9 seek probes
+         * from launching 40-72 parallel netdisk connections and triggering rate-limit stalls.
+         */
+        private inner class LazyProxyDirectInputStream(
+            private val startOffset: Long,
+            private val totalLength: Long,
+            private val tierSizeHint: Long
+        ) : InputStream() {
+            private val probeThreshold = min(512L * 1024L, totalLength)
+            private var bytesRead = 0L
+            private var probeStream: InputStream? =
+                ResumableRangeInputStream(
+                    startOffset,
+                    probeThreshold,
+                    openEndedRange = false,
+                    streamUrl = metadataUrl
+                )
+            private var upgradedStream: InputStream? = null
+            @Volatile private var closed = false
+            private val oneByte = ByteArray(1)
+
+            private fun ensureUpgraded(): InputStream? {
+                if (closed) return null
+                upgradedStream?.let { return it }
+                val remaining = totalLength - bytesRead
+                if (remaining <= 0L) return null
+                runCatching { probeStream?.close() }
+                probeStream = null
+                val effectiveTierBytes = max(totalLength, tierSizeHint)
                 val tier = NetdiskRangeReadAhead.resolveTier(effectiveTierBytes)
                 val rateLimited = NetdiskRangeReadAhead.isQuarkRateLimitedUrl(url)
                 if (rateLimited) {
                     KinoPlaybackStageTracker.markRateLimited("当前夸克线路疑似限速，建议切换线路")
-                } else if (length > 4L * 1024L * 1024L) {
+                } else if (totalLength > 4L * 1024L * 1024L) {
                     KinoPlaybackStageTracker.setStage(
                         "正在加载蓝光主片 (${NetdiskRangeReadAhead.formatBytesGiB(effectiveTierBytes)})…"
                     )
                 }
-                val tierCap = if (rateLimited) min(tier.lanes, NetdiskRangeReadAhead.QUARK_RATE_LIMIT_THREADS) else tier.lanes
+                val sustainedLanes =
+                    if (!rateLimited && effectiveTierBytes >= 45L * 1024L * 1024L * 1024L) {
+                        min(12, tier.lanes + 2)
+                    } else {
+                        tier.lanes
+                    }
+                val tierCap =
+                    if (rateLimited) min(tier.lanes, NetdiskRangeReadAhead.QUARK_RATE_LIMIT_THREADS)
+                    else sustainedLanes
                 val targetThreads =
                     if (proxyOriginalThreads > 0) min(proxyOriginalThreads, tierCap) else tierCap
                 val streamUrl = rewriteProxyThreadParam(url, targetThreads)
-                if (length > 4L * 1024L * 1024L) {
+                if (totalLength > 4L * 1024L * 1024L) {
                     val totalSuffix =
-                        if (effectiveTierBytes > length) {
+                        if (effectiveTierBytes > totalLength) {
                             " total=${NetdiskRangeReadAhead.formatBytesGiB(effectiveTierBytes)}"
                         } else {
                             ""
@@ -1873,20 +1926,52 @@ object KinoIsoEngine {
                         }
                     logWarn(
                         "RateTier",
-                        "iso tier=PROXY_DIRECT(${tier.name}) size=${NetdiskRangeReadAhead.formatBytesGiB(length)}$totalSuffix window=16MiB$tInfo"
+                        "iso tier=PROXY_DIRECT(${tier.name}) size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)}$totalSuffix window=16MiB$tInfo"
                     )
                 }
-                val base = ResumableRangeInputStream(offset, length, openEndedRange = true, streamUrl = streamUrl)
-                return AsyncPrefetchInputStream(base, chunkSize = 256 * 1024, maxQueuedChunks = 64)
+                val base =
+                    ResumableRangeInputStream(
+                        startOffset + bytesRead,
+                        remaining,
+                        openEndedRange = true,
+                        streamUrl = streamUrl
+                    )
+                val fast = AsyncPrefetchInputStream(base, chunkSize = 256 * 1024, maxQueuedChunks = 64)
+                upgradedStream = fast
+                return fast
             }
-            if (length >= 2L * 1024L * 1024L) {
-                return ParallelIsoPrefetchInputStream(offset, length, tierSizeHint)
+
+            override fun read(): Int {
+                val n = read(oneByte, 0, 1)
+                return if (n < 0) -1 else (oneByte[0].toInt() and 0xFF)
             }
-            val base = ResumableRangeInputStream(offset, length)
-            return if (length >= 512L * 1024L) {
-                AsyncPrefetchInputStream(base, chunkSize = 128 * 1024, maxQueuedChunks = 16)
-            } else {
-                base
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (closed || len <= 0) return if (closed) -1 else 0
+                if (bytesRead >= totalLength) return -1
+                if (upgradedStream == null && bytesRead < probeThreshold) {
+                    val ps = probeStream
+                    if (ps != null) {
+                        val n = ps.read(b, off, len)
+                        if (n > 0) {
+                            bytesRead += n.toLong()
+                            return n
+                        }
+                    }
+                    if (bytesRead >= totalLength) return -1
+                }
+                val fast = ensureUpgraded() ?: return -1
+                val n = fast.read(b, off, len)
+                if (n > 0) bytesRead += n.toLong()
+                return n
+            }
+
+            override fun close() {
+                closed = true
+                runCatching { probeStream?.close() }
+                runCatching { upgradedStream?.close() }
+                probeStream = null
+                upgradedStream = null
             }
         }
 

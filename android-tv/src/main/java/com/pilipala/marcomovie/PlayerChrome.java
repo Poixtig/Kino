@@ -422,10 +422,28 @@ final class PlayerChrome {
         TvArtisticTitleView target = persistentTitleLogo;
         String base = video != null && video.title != null ? video.title.trim() : "";
         String epTag = formatEpisodeTagOnly(video, episode);
-        String displayTitle = !base.isEmpty() ? base : epTag;
+        String rawDisplayTitle = decodeDisplayEntities(!base.isEmpty() ? base : epTag);
+        String cleanedDisplayTitle =
+                !isLiveStream ? TvTitleNormalizer.cleanDisplayTitle(rawDisplayTitle) : rawDisplayTitle;
+        String displayTitle =
+                cleanedDisplayTitle != null && !cleanedDisplayTitle.trim().isEmpty()
+                        ? cleanedDisplayTitle.trim()
+                        : rawDisplayTitle;
         epTag = decodeDisplayEntities(epTag);
+        String cleanedEp =
+                !isLiveStream ? TvTitleNormalizer.cleanDisplayTitle(epTag) : epTag;
         if (modernEpisodeLabel != null) {
-            boolean showEp = !epTag.isEmpty() && !epTag.equalsIgnoreCase(displayTitle);
+            boolean duplicateMovieName =
+                    !isLiveStream
+                            && cleanedEp != null
+                            && cleanedEp.trim().equalsIgnoreCase(displayTitle);
+            boolean showEp =
+                    !epTag.isEmpty()
+                            && !epTag.equalsIgnoreCase(displayTitle)
+                            && !epTag.equalsIgnoreCase(rawDisplayTitle)
+                            && !duplicateMovieName;
+            modernEpisodeLabel.setSingleLine(true);
+            modernEpisodeLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
             modernEpisodeLabel.setText(showEp ? epTag : "");
             modernEpisodeLabel.setVisibility(showEp ? View.VISIBLE : View.GONE);
         }
@@ -437,7 +455,6 @@ final class PlayerChrome {
                 (!isLiveStream && !cleanTitle.isEmpty())
                         ? ImmersivePoster.peekResolvedLogoUrl(a, artworkSiteKey, video)
                         : "";
-        displayTitle = decodeDisplayEntities(displayTitle);
         target.setTitleContent(displayTitle, "", cleanYear, cachedLogo);
         if (!isLiveStream && cachedLogo.isEmpty() && !cleanTitle.isEmpty()) {
             final int ticket = a.generation;
@@ -1098,12 +1115,13 @@ final class PlayerChrome {
         loadingSpeedText =
                 a.text(
                         NetworkSpeedMonitor.formatSpeedLabel(0L),
-                        a.isTvDevice() ? 13f : 12f,
+                        a.isTvDevice() ? 14f : 12f,
                         0xffd7e5f5);
         loadingSpeedText.setTag("player-loading-speed");
         loadingSpeedText.setFontFeatureSettings("tnum");
         loadingSpeedText.setIncludeFontPadding(false);
         loadingSpeedText.setSingleLine(true);
+        loadingSpeedText.setEllipsize(android.text.TextUtils.TruncateAt.END);
         UiCompat.setShadowLayer(loadingSpeedText, a.dp(4), 0, a.dp(1.5f), 0xcc000000);
         loadingSpeedText.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         loadingSpeedText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
@@ -1971,8 +1989,8 @@ final class PlayerChrome {
         if (loadingText == null || loadingSubText == null) return;
         int cardMax =
                 resolveLoadingCardMaxWidthPx(
-                        containerWidth, a.dp(40), a.dp(180), a.dp(a.isTvDevice() ? 360 : 288));
-        int textMax = Math.max(a.dp(110), cardMax - a.dp(82));
+                        containerWidth, a.dp(40), a.dp(180), a.dp(a.isTvDevice() ? 640 : 320));
+        int textMax = Math.max(a.dp(140), cardMax - a.dp(32));
         loadingText.setMaxWidth(textMax);
         loadingSubText.setMaxWidth(textMax);
         if (loadingSpeedText != null) loadingSpeedText.setMaxWidth(textMax);

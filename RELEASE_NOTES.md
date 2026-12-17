@@ -1,9 +1,9 @@
-## Kino v0.1.44 (code 153)
+# Kino v0.1.45 (code 154)
 
-### 详情页黄金一屏布局与遥控器长按动效降级
-- **详情页黄金一屏与脏标题清洗**：收束 `DetailScreen` 顶部海报留白比例（`0.15f → 0.11f`，54–92dp）并扩宽底部信息区 Overscan 左右安全边距至 **48dp**，让上方主视觉/操作区与下方剧集分组/首行剧集卡在 16:9 一屏内完整同框；同时接入 `TvTitleNormalizer.cleanDisplayTitle` 清洗详情页主标题噪点。
-- **蓝牙遥控器长按连发动效降级**：在 `FocusMotion` 中新增 160ms 连发冷却窗（`noteRapidKeyRepeat` / `isRapidKeyRepeatActive`）并与 `KinoMainNavigationController` 联动，长按方向键高速穿梭海报墙或剧集网格时自动跳过中间帧弹簧动画（保留确认键 `0.97x` 按压回弹），显著减轻 Mali-G52 等电视 GPU 填充率负担。
-
-### 全站 14sp 字号收尾与 CI 永久红线固化
-- **详情页 / 设置页 / 云同步弹窗收尾统一**：将 `DetailScreen`（7 处）与 `SettingsScreen`（7 处）剩余的 `11sp`–`13sp` 标签、提示与副标题统一提升至 **14sp**；清理 `PlaybackDialogs` 粗细滑块与 `CloudSyncDialog` 状态徽章残留的青色值（统一为 `#0A84FF` 滑块色与 `#E6E8EC` 单色文本）。
-- **CI 静态门禁永久规则固化**：将 `TvSearchPosterAdapter` 与 `CrashReportDialog` 加入 `scripts/kino_ci_gate.py` 单色暗光严格白名单，并新增 `check_tv_ux_and_stability_invariants()` 永久守护标题清洗、搜索主卡聚合、24 卡分页、点播超时静默降级、320dp 侧边快捷面板、扫码导日志、连发动效降级与播放器主线程清理 8 项核心防线。
+### 蓝光原盘 ISO 兼容性、流畅度与加载显示专项修复（第一阶段）
+- **关闭 ISO 解复用阶段 PGS 全轨道预解码**：针对 32 位 `armeabi-v7a` 电视优化，对蓝光原盘关闭 Media3 提前将全部 8–21 条未选中 PGS 字幕解码为 1080p 位图的行为，改为仅在渲染层解码当前选中轨，大幅降低 4K 原盘播放时的堆内存与 CPU 占用。
+- **修复加载网速截断与 HUD 脏文件名**：放宽电视端加载状态栏最大宽度（`278dp -> 608dp`）并拉齐 `14sp` 字号，彻底解决“实时网速 6.5 MB/s”末尾被切半显示为 `6.5 ME` 的问题；播放器底部主标题同步接入 `TvTitleNormalizer` 清洗网盘超长重复文件名并加尾部省略号。
+- **救活 1080p 老蓝光原盘（`0x1B` H.264）**：新增 `0x1B` 副视频流去重与第 3 级 `StuckPlayer` 单主音轨破局降级，解决多 AC-3 / 画中画副轨导致的 `ready=false` 卡死报错。
+- **补齐 `0x80` HDMV LPCM 无损音轨与受限音轨展示**：ExoPlayer 新增蓝光 4 字节头 HDMV LPCM 解析器；不再静默隐藏电视受限音轨，列表显式标注`（需兼容解码）`且选中后自动开启兼容音频解码并重载。
+- **止血 4K 原盘拖动/切轨连接风暴与卡顿循环**：`KinoIsoEngine` 新增 `512 KiB` 探针懒启动机制，避免 `TsBinarySearchSeeker` 多次短探测打满多线程预读触发网盘限流；ISO 缓冲恢复基准降至 `3s`、自适应封顶 `4.5s`，BD-66/BD-100 持续顺播线程适度放宽至 `10–12`（遇限速仍自动回落）。
+- **同语种 PGS 字幕自动编号**：ExoPlayer 与 libmpv 在出现多条同语言字幕时自动标注 `#1 / #2 / #3` 序号，一眼区分不同中文字幕轨。

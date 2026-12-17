@@ -181,7 +181,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
         // cushion (4s for ISO, 6s when adaptiveRebufferMs is bumped after >=3 stalls) unless >=85%
         // of the allocator budget is already full.
         if (p.rebuffering) {
-            long minRebufUs = isoSource ? 4_000_000L : 0L;
+            long minRebufUs = isoSource ? 3_000_000L : 0L;
             int adaptiveMs = adaptiveRebufferMs;
             if (adaptiveMs > 0) {
                 minRebufUs = Math.max(minRebufUs, adaptiveMs * 1000L);

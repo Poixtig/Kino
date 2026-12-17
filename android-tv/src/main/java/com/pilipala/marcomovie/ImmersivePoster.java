@@ -251,7 +251,29 @@ final class ImmersivePoster extends FrameLayout {
         if (key == null || key.isEmpty() || bundle == null) return;
         ARTWORK_BUNDLE_CACHE.put(key, bundle);
         if (ARTWORK_BUNDLE_PERSIST_MAP.size() > 140) {
-            ARTWORK_BUNDLE_PERSIST_MAP.clear();
+            long nowMs = System.currentTimeMillis();
+            for (java.util.Map.Entry<String, ArtworkBundle> e :
+                    ARTWORK_BUNDLE_PERSIST_MAP.entrySet()) {
+                ArtworkBundle b = e.getValue();
+                if (b == null || nowMs - b.resolvedAtMs > ARTWORK_BUNDLE_TTL_MS) {
+                    ARTWORK_BUNDLE_PERSIST_MAP.remove(e.getKey(), b);
+                }
+            }
+            while (ARTWORK_BUNDLE_PERSIST_MAP.size() > 128) {
+                String oldestKey = null;
+                long oldestTs = Long.MAX_VALUE;
+                for (java.util.Map.Entry<String, ArtworkBundle> e :
+                        ARTWORK_BUNDLE_PERSIST_MAP.entrySet()) {
+                    ArtworkBundle b = e.getValue();
+                    long ts = b == null ? 0L : b.resolvedAtMs;
+                    if (ts < oldestTs) {
+                        oldestTs = ts;
+                        oldestKey = e.getKey();
+                    }
+                }
+                if (oldestKey == null) break;
+                ARTWORK_BUNDLE_PERSIST_MAP.remove(oldestKey);
+            }
         }
         ARTWORK_BUNDLE_PERSIST_MAP.put(key, bundle);
         if (persist) {

@@ -497,6 +497,45 @@ public class SkipV165Check {{
             res.stderr.strip() or res.stdout.strip(),
         )
 
+
+def check_v166_full_audit_hardening() -> None:
+    mp = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java")
+    mpv = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MpvPlayer.java")
+    check(
+        "v0.1.57 MoviePlayer & MpvPlayer abort orphaned BlurayIsoProxy sessions",
+        "BlurayIsoProxy.abort(" in mp and "BlurayIsoProxy.abort(" in mpv,
+        "ISO abort guard missing in MoviePlayer or MpvPlayer",
+    )
+
+    epg = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/LiveEpgService.java")
+    dan = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/DandanplayProvider.java")
+    src_ctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/SourceController.java")
+    check(
+        "v0.1.57 bounded race deadlines in LiveEpgService, DandanplayProvider, SourceController",
+        "XMLTV_RACE_DEADLINE_MS" in epg
+        and "evictMemoryCacheLocked(" in epg
+        and "ecs.poll(" in epg
+        and "deadlineNs" in dan
+        and "shutdownNow()" in src_ctrl,
+        "missing bounded race deadline or LRU eviction in EPG/Danmu/SourceController",
+    )
+
+    chrome = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java")
+    pctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackController.java")
+    controls = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackControls.java")
+    hist = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvHistoryPage.java")
+    scrape = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvSeriesScrapeDialog.java")
+    check(
+        "v0.1.57 PlayerChrome.close(), bounded INTRO_LEARN_CANDIDATES, LruCache history text, dead scrape cleanup",
+        "void close()" in chrome
+        and "a.playerChrome.close();" in pctrl
+        and "MAX_INTRO_LEARN_CANDIDATES" in controls
+        and "LruCache<String, PreparedHistoryText>" in hist
+        and "private static List<MediaCandidate> searchDouban(" not in scrape
+        and "private static List<MediaCandidate> searchBangumi(" not in scrape,
+        "missing v0.1.57 HUD/cache/dead-code hardening",
+    )
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -507,6 +546,7 @@ def main() -> int:
     check_v123_catpaw_and_uc_tv()
     check_v164_scraper_and_ssot()
     check_v165_cloud_skip_overhaul()
+    check_v166_full_audit_hardening()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

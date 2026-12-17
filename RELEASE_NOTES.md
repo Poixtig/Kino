@@ -1,14 +1,8 @@
-## Kino v0.1.56 (Build 165)
+## Kino v0.1.57 (Build 166)
 
-### 云端跳片头片尾多源扩容与并发提速
-- 新增 **`SkipDB`（`api.skipdb.tv`）** 开源社区片头库与 **`ARM`（`arm.haglund.dev`）** 季级 MAL ID 映射，提升多季番剧及海外剧集的覆盖率与命中精度；并复用 TMDB `tvdb_id` 直连 `TheIntroDB v4` 加速响应。
-- 将 `SkipDB`、`IntroDB.app`、`TheIntroDB` 与动漫源（`AniSkip` / `Anime-Skip`）升级为**全并发竞速**（单源 3.5 秒独立超时），彻底消除单个慢源拖垮全链路的问题。
-- 补齐中文内嵌章节名识别（`片头曲`、`主题曲`、`片尾曲`、`演职员表`、`下集预告` 等），并新增同季邻集估算回退（标注为“同季参考”）。
-
-### 时长核验与准确率防误跳保护
-- 查询时主动携带当前视频真实时长，并实施**三档置信度分级**：时长差 ≤15 秒精确匹配可自动跳过；15–90 秒轻度偏差或同季参考自动降级为仅弹手动跳过提示（禁止静默误跳）；超过 90 秒严重偏差自动拦截拒用。
-- 片尾改按 `参考时长 - 片尾起点` 距结尾倒数计算以抗片头台标偏移；自动合并紧邻的前情提要（`recap`）与片头；用户手动拖回片头区间时本集进入防重跳保护，不与用户抢控制权。
-
-### 状态全程透明与 5 项隐藏 Bug 修复
-- 播放器「跳过片头」菜单常驻顶部状态栏，清晰展示查询中 / 已命中（含来源、校验状态与区间） / 时长不匹配已拦截 / 暂未收录（含已查库名）；首次命中弹出轻量提示；剧集详情页信息栏异步展示 `云端跳过` 小标牌；手动修正刮削后联动清理旧云端跳过缓存。
-- 修复多季剧集在播放器内季号丢失（一律按第 1 季查询）、`episodeOffset` 重复叠加两次、起播 18 秒窗口误杀 0 秒片头、以及流媒体总时长延迟就绪时漏校验与漏跳片尾等问题。
+### 全项目 7 批深度体检：冗余清理与稳定性加固
+- **冗余资源与死代码清理**：移除 14 个无引用的旧版 `ic_launcher` / `mm_foreground` 图标与预编译 Python `__pycache__` 字节码文件；清理 `DetailScreen`、`MobileDetailScreen`、`Prefs` 与 `TvSeriesScrapeDialog` 中 ~720 行已退场的死代码，保留全部核心/可选播放与源站引擎。
+- **播放器内核与 ISO 竞态修复**：`MoviePlayer` 与 `MpvPlayer` 在释放、取消或快速切集时主动 `BlurayIsoProxy.abort(...)` 孤儿 ISO 会话并校验代际 ticket，避免旧回调误杀新剧集；释放时清空全部监听器引用并补齐 `mpvCmdExecutor` 空指针防护。
+- **网盘缓存、本地代理与磁力修复**：将 `TvCloudShareResolver`、`LocalProxy`、`MediaDiskCache`、`ImmersivePoster`、`ImageLoader`、`LiveEpgService`、`TvHistoryPage` 等多处缓存由“满容全清”升级为逐条过期/LRU/FIFO 淘汰，修复 32 位 TV 上活跃播放租约与热点缓存被误清空的问题；修复 `MediaDiskCache.enqueueBlockWrite` 并发重复写入与 `MagnetStream.close()` 套接字集合残留。
+- **并发超时封顶与线程池隔离**：为 `SourceController`、`KinoSearchSuggestClient`、`KinoOnlineSubtitleClient`、`DandanplayProvider` 与 `LiveEpgService` 补齐共享总截止时间，消除多镜像/多源慢响应导致的累加阻塞；将 `NetdiskQrBubble` 180 秒扫码轮询迁移至 IO 池以免占满网盘池，并为 `JsEngine`、`NativePythonEngine`、`ImmersiveMetadataScraper` 与 `PlaybackControls`（片头学习缓存）收敛线程与内存上限。
+- **HUD 退出与异步回调防护**：新增 `PlayerChrome.close()` 统一取消缓冲提示、轻快进胶囊、角标 Logo 淡出与长按切集回调，并补齐设置页异步下载壁纸后的 Activity 生命周期校验。

@@ -1736,47 +1736,63 @@ final class SourceController {
                                 return t;
                             });
             List<Future<FetchedSpecOutcome>> futures = new ArrayList<>(specs.size());
-            for (final SubscriptionManager.ImportSpec spec : specs) {
-                futures.add(
-                        batchPool.submit(
-                                () -> {
-                                    FetchedSpecOutcome o = new FetchedSpecOutcome(spec);
-                                    try {
-                                        String origin = importOrigin(spec.url);
-                                        String fetched = fetchImport(a, spec.url);
-                                        o.parsed = Cms.parseConfig(fetched, origin);
-                                        o.effectiveOrigin =
-                                                !o.parsed.warehouse.isEmpty()
-                                                        ? o.parsed.warehouse
-                                                        : (!o.parsed.origin.isEmpty()
-                                                                ? o.parsed.origin
-                                                                : origin);
-                                        o.savedName =
-                                                !spec.name.isEmpty()
-                                                        ? spec.name
-                                                        : configName(o.parsed);
-                                    } catch (Exception err) {
-                                        o.error = err;
-                                    }
-                                    return o;
-                                }));
-            }
-            for (int i = 0; i < futures.size(); i++) {
-                SubscriptionManager.ImportSpec spec = specs.get(i);
-                Future<FetchedSpecOutcome> f = futures.get(i);
-                FetchedSpecOutcome o = new FetchedSpecOutcome(spec);
-                try {
-                    o = f.get(20L, java.util.concurrent.TimeUnit.SECONDS);
-                } catch (Exception err) {
-                    f.cancel(true);
-                    o.error =
-                            err instanceof java.util.concurrent.TimeoutException
-                                    ? new IOException("读取子仓库超时 (20s): " + spec.url)
-                                    : err;
+            try {
+                for (final SubscriptionManager.ImportSpec spec : specs) {
+                    futures.add(
+                            batchPool.submit(
+                                    () -> {
+                                        FetchedSpecOutcome o = new FetchedSpecOutcome(spec);
+                                        try {
+                                            String origin = importOrigin(spec.url);
+                                            String fetched = fetchImport(a, spec.url);
+                                            o.parsed = Cms.parseConfig(fetched, origin);
+                                            o.effectiveOrigin =
+                                                    !o.parsed.warehouse.isEmpty()
+                                                            ? o.parsed.warehouse
+                                                            : (!o.parsed.origin.isEmpty()
+                                                                    ? o.parsed.origin
+                                                                    : origin);
+                                            o.savedName =
+                                                    !spec.name.isEmpty()
+                                                            ? spec.name
+                                                            : configName(o.parsed);
+                                        } catch (Exception err) {
+                                            o.error = err;
+                                        }
+                                        return o;
+                                    }));
                 }
-                fetchedOutcomes.add(o);
+                long batchDeadlineNs =
+                        System.nanoTime()
+                                + java.util.concurrent.TimeUnit.SECONDS.toNanos(25L);
+                for (int i = 0; i < futures.size(); i++) {
+                    SubscriptionManager.ImportSpec spec = specs.get(i);
+                    Future<FetchedSpecOutcome> f = futures.get(i);
+                    FetchedSpecOutcome o = new FetchedSpecOutcome(spec);
+                    try {
+                        long remNs = batchDeadlineNs - System.nanoTime();
+                        if (remNs <= 0L) {
+                            if (f.isDone()) {
+                                o = f.get(1L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                            } else {
+                                f.cancel(true);
+                                o.error = new IOException("读取子仓库超时 (25s): " + spec.url);
+                            }
+                        } else {
+                            o = f.get(remNs, java.util.concurrent.TimeUnit.NANOSECONDS);
+                        }
+                    } catch (Exception err) {
+                        f.cancel(true);
+                        o.error =
+                                err instanceof java.util.concurrent.TimeoutException
+                                        ? new IOException("读取子仓库超时 (25s): " + spec.url)
+                                        : err;
+                    }
+                    fetchedOutcomes.add(o);
+                }
+            } finally {
+                batchPool.shutdownNow();
             }
-            batchPool.shutdownNow();
         }
         boolean useTvMultiSource = !a.privateMode
                         && a.multiSourceStore != null

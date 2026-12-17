@@ -679,8 +679,14 @@ public final class PlaybackControls {
         return touchSeeking || sliderSeeking;
     }
 
+    private static final int MAX_INTRO_LEARN_CANDIDATES = 64;
     private static final java.util.Map<String, int[]> INTRO_LEARN_CANDIDATES =
-            new java.util.concurrent.ConcurrentHashMap<>();
+            new java.util.LinkedHashMap<String, int[]>(32, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, int[]> eldest) {
+                    return size() > MAX_INTRO_LEARN_CANDIDATES;
+                }
+            };
 
     private void maybeLearnSeriesIntroFromSeek(int fromMs, int toMs) {
         if (a == null || site == null || video == null || a.isLive() || a.isCast()) return;
@@ -694,20 +700,26 @@ public final class PlaybackControls {
         if (epIdx < 0) return;
         int targetSec = toMs / 1000;
         String key = (site.key == null ? "" : site.key) + "|" + (video.id == null ? "" : video.id);
-        int[] prev = INTRO_LEARN_CANDIDATES.get(key);
-        if (prev != null && prev.length == 2 && prev[0] != epIdx) {
-            int diff = Math.abs(prev[1] - targetSec);
-            if (diff <= 15) {
-                int learnedSec = VideoSkipStore.clampSkipSeconds((prev[1] + targetSec) / 2);
-                INTRO_LEARN_CANDIDATES.remove(key);
-                setVideoSkip(a, site, video, true, learnedSec);
-                refreshMarkerPlaybackMode();
-                updateLabels();
-                a.toast("已智能记忆本剧片头 " + PlaybackController.formatTime(learnedSec * 1000) + "，后续剧集将自动跳过");
-                return;
+        int learnedSec = -1;
+        synchronized (INTRO_LEARN_CANDIDATES) {
+            int[] prev = INTRO_LEARN_CANDIDATES.get(key);
+            if (prev != null && prev.length == 2 && prev[0] != epIdx) {
+                int diff = Math.abs(prev[1] - targetSec);
+                if (diff <= 15) {
+                    learnedSec = VideoSkipStore.clampSkipSeconds((prev[1] + targetSec) / 2);
+                    INTRO_LEARN_CANDIDATES.remove(key);
+                }
+            }
+            if (learnedSec < 0) {
+                INTRO_LEARN_CANDIDATES.put(key, new int[] {epIdx, targetSec});
             }
         }
-        INTRO_LEARN_CANDIDATES.put(key, new int[] {epIdx, targetSec});
+        if (learnedSec >= 0) {
+            setVideoSkip(a, site, video, true, learnedSec);
+            refreshMarkerPlaybackMode();
+            updateLabels();
+            a.toast("已智能记忆本剧片头 " + PlaybackController.formatTime(learnedSec * 1000) + "，后续剧集将自动跳过");
+        }
     }
 
     void recordUserSeek(int targetMs) {

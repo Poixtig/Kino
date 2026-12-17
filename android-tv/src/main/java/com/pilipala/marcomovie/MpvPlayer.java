@@ -1426,6 +1426,9 @@ public final class MpvPlayer extends MoviePlayer {
                                         mountedUrl = BlurayIsoProxy.mount(sourceUri, sourceHeaders);
                                         if (!released && requestedSeekSerial == isoTicket) {
                                             activeIsoMountedUrl = mountedUrl;
+                                        } else if (mountedUrl != null && !mountedUrl.isEmpty()) {
+                                            BlurayIsoProxy.abort(mountedUrl);
+                                            return;
                                         }
                                     } catch (Throwable err) {
                                         AppLog.w(
@@ -1434,19 +1437,30 @@ public final class MpvPlayer extends MoviePlayer {
                                                         + err.getMessage(),
                                                 null);
                                     }
+                                    if (released || requestedSeekSerial != isoTicket) {
+                                        return;
+                                    }
+                                    final String mountedFinal = mountedUrl;
                                     final String finalPath =
                                             mountedUrl != null && !mountedUrl.isEmpty()
                                                     ? mountedUrl
                                                     : resolveMpvTarget(sourceUri);
                                     mpvCmdExecutor.execute(
                                             () -> {
-                                                if (released || requestedSeekSerial != isoTicket) {
+                                                MPVLib instance = mpv;
+                                                if (released
+                                                        || instance == null
+                                                        || requestedSeekSerial != isoTicket) {
+                                                    if (mountedFinal != null
+                                                            && !mountedFinal.isEmpty()) {
+                                                        BlurayIsoProxy.abort(mountedFinal);
+                                                    }
                                                     return;
                                                 }
                                                 try {
-                                                    mpv.setPropertyString("deinterlace", "auto");
-                                                    mpv.setPropertyString("http-header-fields", "");
-                                                    mpv.command(
+                                                    instance.setPropertyString("deinterlace", "auto");
+                                                    instance.setPropertyString("http-header-fields", "");
+                                                    instance.command(
                                                             new String[] {
                                                                 "loadfile", finalPath, "replace"
                                                             });

@@ -2403,7 +2403,12 @@ final class PlayerChrome {
                 pendingBufferingShow =
                         () -> {
                             pendingBufferingShow = null;
-                            if (a == null || a.isFinishing() || overlayState.terminalError) return;
+                            if (a == null
+                                    || a.isFinishing()
+                                    || a.playerChrome != PlayerChrome.this
+                                    || overlayState.terminalError) {
+                                return;
+                            }
                             overlayState.setBuffering(true, pendingBufferingPercent, a.prepared);
                             mirrorOverlayFields();
                             setLoadingStatus(overlayState.loadingHeadline, null);
@@ -2685,7 +2690,27 @@ final class PlayerChrome {
     private boolean manualHudShown;
     private final Runnable fadeCorner = () -> fadeCornerTitle();
 
+    void close() {
+        if (pendingBufferingShow != null && a != null && a.ui != null) {
+            a.ui.removeCallbacks(pendingBufferingShow);
+        }
+        pendingBufferingShow = null;
+        cancelEpisodeHoldSwitch();
+        hideLightSeekCapsuleNow();
+        if (loadingSpeedMonitor != null) {
+            loadingSpeedMonitor.stop();
+        }
+        if (startSpecBanner != null) {
+            startSpecBanner.cancel();
+        }
+        if (persistentTitleLogo != null) {
+            persistentTitleLogo.removeCallbacks(fadeCorner);
+            persistentTitleLogo.animate().cancel();
+        }
+    }
+
     private void fadeCornerTitle() {
+        if (a == null || a.playerChrome != this || persistentTitleLogo == null) return;
         if (!cornerEligible || isEffectivePersistentLogo()) return;
         if (a.reduced) persistentTitleLogo.setVisibility(View.GONE);
         else persistentTitleLogo.animate().alpha(0f).setDuration(250).start();

@@ -519,13 +519,28 @@ public final class DandanplayProvider implements DanmuProvider {
             Set<String> seenBoundIds = new LinkedHashSet<>();
             boolean anySucceeded = false;
             IOException prioritizedError = null;
+            long deadlineNs = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(12L);
             for (Future<OriginMatchOutcome> future : futures) {
                 if (token != null && token.isCancelled()) {
                     future.cancel(true);
                     continue;
                 }
                 try {
-                    OriginMatchOutcome outcome = future.get();
+                    long remNs = deadlineNs - System.nanoTime();
+                    OriginMatchOutcome outcome;
+                    if (remNs <= 0L) {
+                        if (future.isDone()) {
+                            outcome = future.get(1L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        } else {
+                            future.cancel(true);
+                            if (prioritizedError == null) {
+                                prioritizedError = new IOException("弹幕匹配超时 (12s)");
+                            }
+                            continue;
+                        }
+                    } else {
+                        outcome = future.get(remNs, java.util.concurrent.TimeUnit.NANOSECONDS);
+                    }
                     if (outcome == null) continue;
                     if (outcome.error instanceof CancelledException) {
                         throw (CancelledException) outcome.error;
@@ -546,6 +561,11 @@ public final class DandanplayProvider implements DanmuProvider {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     throw new CancelledException("matchOrSearch interrupted");
+                } catch (java.util.concurrent.TimeoutException e) {
+                    future.cancel(true);
+                    if (prioritizedError == null) {
+                        prioritizedError = new IOException("弹幕匹配超时 (12s)");
+                    }
                 } catch (ExecutionException e) {
                     if (prioritizedError == null) {
                         prioritizedError = new IOException("弹幕匹配执行失败", e.getCause());

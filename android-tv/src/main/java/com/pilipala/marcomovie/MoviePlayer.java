@@ -1557,6 +1557,12 @@ public class MoviePlayer {
                                                                 BlurayIsoProxy.probeAndMount(
                                                                         probeUri, probeHeaders);
                                                         if (mountedUrl != null) {
+                                                            if (released
+                                                                    || errScope.cancelled
+                                                                    || preparation != errTicket) {
+                                                                BlurayIsoProxy.abort(mountedUrl);
+                                                                return;
+                                                            }
                                                             activeIsoMountedUrl = mountedUrl;
                                                             Uri mountedUri = Uri.parse(mountedUrl);
                                                             String isoMime =
@@ -2133,6 +2139,12 @@ public class MoviePlayer {
                                                 String mountedUrl =
                                                         BlurayIsoProxy.mount(
                                                                 address, requestHeaders);
+                                                if (released
+                                                        || scope.cancelled
+                                                        || ticket != preparation) {
+                                                    BlurayIsoProxy.abort(mountedUrl);
+                                                    return;
+                                                }
                                                 activeIsoMountedUrl = mountedUrl;
                                                 Uri mountedUri = Uri.parse(mountedUrl);
                                                 String isoMime =
@@ -2141,6 +2153,12 @@ public class MoviePlayer {
                                                                 : MimeTypes.VIDEO_MP2T;
                                                 onMain(
                                                         () -> {
+                                                            if (released
+                                                                    || scope.cancelled
+                                                                    || ticket != preparation) {
+                                                                BlurayIsoProxy.abort(mountedUrl);
+                                                                return null;
+                                                            }
                                                             startExoPrepare(
                                                                     mountedUri,
                                                                     Collections.emptyMap(),
@@ -2151,6 +2169,11 @@ public class MoviePlayer {
                                                             return null;
                                                         });
                                             } catch (Throwable err) {
+                                                if (released
+                                                        || scope.cancelled
+                                                        || ticket != preparation) {
+                                                    return;
+                                                }
                                                 String errMsg = err.getMessage() == null ? "" : err.getMessage();
                                                 AppLog.w(
                                                         "MoviePlayer",
@@ -2158,6 +2181,11 @@ public class MoviePlayer {
                                                         null);
                                                 onMain(
                                                         () -> {
+                                                            if (released
+                                                                    || scope.cancelled
+                                                                    || ticket != preparation) {
+                                                                return null;
+                                                            }
                                                             lastError =
                                                                     errMsg.isEmpty()
                                                                             ? "蓝光 ISO 原盘挂载失败，请确认网盘直链支持 Range 分段读取"
@@ -4233,8 +4261,30 @@ public class MoviePlayer {
                         preparation++;
                         RequestScope current = probeScope;
                         if (current != null) current.cancel();
+                        final String isoUrlToAbort = activeIsoMountedUrl;
+                        activeIsoMountedUrl = null;
+                        if (isoUrlToAbort != null && !isoUrlToAbort.isEmpty()) {
+                            com.poixtig.kino.core.KinoExecutors.executeCleanup(
+                                    () -> BlurayIsoProxy.abort(isoUrlToAbort));
+                        }
+                        preparedListener = null;
+                        errorListener = null;
+                        completionListener = null;
+                        sizeListener = null;
+                        hdrChangedListener = null;
+                        bufferingListener = null;
+                        videoOutputListener = null;
+                        subtitleListener = null;
+                        cueListener = null;
+                        playIntentListener = null;
+                        seekPositionListener = null;
+                        textTracksChangedListener = null;
+                        audioTracksChangedListener = null;
                         if (loadControl != null) loadControl.trimAllocator();
-                        if (exo != null) exo.release();
+                        if (exo != null) {
+                            exo.release();
+                            exo = null;
+                        }
                     }
                     return null;
                 });

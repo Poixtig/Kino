@@ -12,30 +12,46 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
  * Lightweight concurrent online title-suggestion client (iQIYI + Douban) for TV global search.
- * Uses a 128-entry in-memory LRU cache and strict 1.8s timeout so remote typing stays instant.
+ * Uses a 128-entry in-memory LRU cache and strict shared 1.8s deadline so remote typing stays
+ * responsive even on rapid keystrokes.
  */
 final class KinoSearchSuggestClient {
     private static final int CONNECT_TIMEOUT_MS = 1400;
     private static final int READ_TIMEOUT_MS = 1600;
     private static final long RACE_WAIT_MS = 1800L;
     private static final LruCache<String, List<String>> CACHE = new LruCache<>(128);
-    private static final ExecutorService POOL =
-            Executors.newFixedThreadPool(
-                    2,
-                    r -> {
-                        Thread t = new Thread(r, "kino-suggest");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    private static final ThreadPoolExecutor POOL = createPool();
+
+    private static ThreadPoolExecutor createPool() {
+        ThreadPoolExecutor exec =
+                new ThreadPoolExecutor(
+                        2,
+                        4,
+                        30L,
+                        TimeUnit.SECONDS,
+                        new LinkedBlockingQueue<>(8),
+                        new ThreadFactory() {
+                            @Override
+                            public Thread newThread(Runnable r) {
+                                Thread t = new Thread(r, "kino-suggest");
+                                t.setDaemon(true);
+                                return t;
+                            }
+                        },
+                        new ThreadPoolExecutor.DiscardOldestPolicy());
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
+    }
 
     private KinoSearchSuggestClient() {}
 
@@ -47,30 +63,51 @@ final class KinoSearchSuggestClient {
         String cacheKey = q.toLowerCase(Locale.ROOT);
         List<String> cached = CACHE.get(cacheKey);
         if (cached != null) {
-            return cached.size() <= cap ? cached : cached.subList(0, cap);
+            return copyCapped(cached, cap);
         }
-        Future<List<String>> iqiyiFuture = POOL.submit(() -> fetchIqiyi(q));
-        Future<List<String>> doubanFuture = POOL.submit(() -> fetchDouban(q));
+        Future<List<String>> iqiyiFuture = null;
+        Future<List<String>> doubanFuture = null;
+        try {
+            iqiyiFuture = POOL.submit(() -> fetchIqiyi(q));
+            doubanFuture = POOL.submit(() -> fetchDouban(q));
+        } catch (Throwable ignored) {
+            // Bounded pool rejected under extreme burst; return partial or empty safely.
+        }
+        long deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RACE_WAIT_MS);
         LinkedHashSet<String> merged = new LinkedHashSet<>();
-        collect(iqiyiFuture, merged);
-        collect(doubanFuture, merged);
+        collect(iqiyiFuture, deadlineNs, merged);
+        collect(doubanFuture, deadlineNs, merged);
         List<String> out = new ArrayList<>(merged);
         if (!out.isEmpty()) {
-            CACHE.put(cacheKey, out);
+            CACHE.put(cacheKey, Collections.unmodifiableList(out));
         }
-        return out.size() <= cap ? out : out.subList(0, cap);
+        return copyCapped(out, cap);
     }
 
-    private static void collect(Future<List<String>> f, LinkedHashSet<String> out) {
+    private static List<String> copyCapped(List<String> src, int cap) {
+        if (src == null || src.isEmpty()) return Collections.emptyList();
+        int n = Math.min(src.size(), cap);
+        return new ArrayList<>(src.subList(0, n));
+    }
+
+    private static void collect(
+            Future<List<String>> f, long deadlineNs, LinkedHashSet<String> out) {
+        if (f == null) return;
         try {
-            List<String> items = f.get(RACE_WAIT_MS, TimeUnit.MILLISECONDS);
-            if (items != null) {
-                for (String s : items) {
-                    if (s != null) {
-                        String clean = s.trim();
-                        if (!clean.isEmpty() && clean.length() <= 48) {
-                            out.add(clean);
-                        }
+            long remNs = deadlineNs - System.nanoTime();
+            List<String> items =
+                    remNs <= 0L
+                            ? (f.isDone() ? f.get(1L, TimeUnit.MILLISECONDS) : null)
+                            : f.get(remNs, TimeUnit.NANOSECONDS);
+            if (items == null) {
+                f.cancel(true);
+                return;
+            }
+            for (String s : items) {
+                if (s != null) {
+                    String clean = s.trim();
+                    if (!clean.isEmpty() && clean.length() <= 48) {
+                        out.add(clean);
                     }
                 }
             }

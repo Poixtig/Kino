@@ -2968,11 +2968,16 @@ final class SettingsScreen {
                                             }
                                             a.ui.post(
                                                     () -> {
+                                                        if (a.isFinishing() || a.isDestroyed()) return;
                                                         a.refresh();
                                                         a.toast("壁纸已更新");
                                                     });
                                         } catch (Exception error) {
-                                            a.ui.post(() -> a.notice("图片无法读取，请检查图片地址和格式。"));
+                                            a.ui.post(
+                                                    () -> {
+                                                        if (a.isFinishing() || a.isDestroyed()) return;
+                                                        a.notice("图片无法读取，请检查图片地址和格式。");
+                                                    });
                                         }
                                     });
                         })

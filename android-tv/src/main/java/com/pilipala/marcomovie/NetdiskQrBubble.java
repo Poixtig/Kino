@@ -487,7 +487,7 @@ final class NetdiskQrBubble {
         active = session;
         final String hint = TvNetdiskDirectQr.scanPromptHint(driveKey);
         showBubbleWindow(a, anchor, session, "正在获取官方二维码…");
-        com.poixtig.kino.core.KinoExecutors.executeNetdisk(
+        com.poixtig.kino.core.KinoExecutors.executeIo(
                 () -> {
                     final TvNetdiskDirectQr qr = new TvNetdiskDirectQr();
                     TvNetdiskDirectQr.QrSession qrSession = null;
@@ -510,6 +510,7 @@ final class NetdiskQrBubble {
                                 });
                         long deadline = System.currentTimeMillis() + 180_000L;
                         while (active == session
+                                && !a.isFinishing()
                                 && System.currentTimeMillis() < deadline) {
                             try {
                                 Thread.sleep(2_000L);
@@ -613,7 +614,7 @@ final class NetdiskQrBubble {
         active = session;
         final String hint = "请使用手机 UC 浏览器扫码②授权 TV 原画加速";
         showBubbleWindow(a, anchor, session, "正在向 UC 电视端申请二维码…");
-        com.poixtig.kino.core.KinoExecutors.executeNetdisk(
+        com.poixtig.kino.core.KinoExecutors.executeIo(
                 () -> {
                     TvUcTvOpenApi.QrSession qrSession = null;
                     try {
@@ -642,7 +643,9 @@ final class NetdiskQrBubble {
                                     }
                                 });
                         long deadline = System.currentTimeMillis() + 180_000L;
-                        while (active == session && System.currentTimeMillis() < deadline) {
+                        while (active == session
+                                && !a.isFinishing()
+                                && System.currentTimeMillis() < deadline) {
                             try {
                                 Thread.sleep(2_000L);
                             } catch (InterruptedException ie) {

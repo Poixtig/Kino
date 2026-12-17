@@ -1,8 +1,17 @@
-# Kino v0.1.51 (Build 160)
+## Kino v0.1.52 (Build 161)
 
-### 网盘三模式自适应预载（P1-1）与蓝光 ISO 极速挂载/早退（P1-4）
+### 网盘传输可观测性（P2-1）
+- 新增 `KinoNetdiag` 统一 5 秒网盘诊断汇总（`I/Netdiag`），实时输出会话 ID、网盘源、传输模式（S/B/R）、码率、瞬时速率与 EWMA 平滑速率、缓冲时长、内存分配/上限、CDN 主机、分片与并发通道、TTFB、重试次数及磁盘缓存命中率，并保留 120 条环形缓冲区供诊断日志导出。
+- 统一首帧里程碑日志 `I/PlaybackMetrics`（`firstByte` / `tracks` / `firstFrame`）及模式切换 `I/PlaybackRoute` 事件记录。
 
-- **三模式自适应传输状态机（S / B / R，P1-1）**：新增 `KinoTransportMode`，基于 5 秒滑动吞吐与媒体码率自动在 **稳健（S：6 路 × 512 KiB）**、**冲刺（B：8 路 × 1 MiB）** 与 **慢链救援（R：4 路 × 256 KiB）** 间平滑切换，防频繁抖动（30 秒冷却，低速率即时降档）。
-- **60 秒前瞻磁盘预载器（P1-1）**：新增 `NetdiskAheadPrefetcher`，在稳健/慢链模式下以单连接领先播放头 60 秒顺序预填 `MediaDiskCache` 2 MiB 磁盘块（不占 Java 堆、跳过已命中块、429/503 独立退避 30 秒不拖慢主播放通道），并在 Seek/暂停/结束时自动重置或释放。
-- **蓝光 ISO 挂载计划落盘与热挂载（P1-4）**：`KinoIsoEngine` 新增 `prewarm()` 预热接口与 `iso-plans/` 持久化磁盘计划缓存（带 AVDP/PVD 签名校验与 24 小时 TTL），二次挂载跳过重复解析。
-- **ISO 流复用与 PMT 后 8 秒早退提示（P1-4）**：同会话 30 秒内打开 `/iso` 流跳过重复 128 KiB 探测直接进入并发拉流，去重并降级 `iso tier` 日志；`BluRayTsPayloadReaderFactory` 解析 PMT 后自动启动 8 秒看门狗，超期无首帧时直接显示原盘平均码率与实测链路速率建议，不再长时间黑屏干等。
+### 吞吐感知选路、重签联动与 DNS 竞速（P2-2）
+- `KinoNetworkDns` 新鲜缓存 TTL 由 5 分钟收紧至 60 秒，新增多 IPv4 双路异步 TCP 竞速（2 秒超时优先提升最快边缘节点）与 10 分钟失败 IP 冷却，并在播放期间抑制非媒体后台域名 DNS 日志噪音。
+- `NetdiskFastRace` 新增 EWMA 吞吐追踪与低速/频繁卡顿 5 分钟冷却降权，同时彻底移除 API 24+ 方法确保 Android 6.0 (API 23) 兼容。
+- `MediaDiskCache` 重定向缓存 TTL 改为解析 CDN 链接 `Expires` / `exp` / `auth_key` / `x-oss-expires` 动态计算 `min(180s, 剩余有效期 - 30s)`，并与 `NetdiskResolveCache` 重签/失效事件联动清理旧重定向缓存。
+
+### 播放设置项与文案对齐（P2-3）
+- 播放设置新增「网盘传输模式」（自动自适应 / 稳健 6×512 KiB / 冲刺 8×1 MiB），直接控制 `KinoTransportMode` 状态机策略。
+- 「网络缓冲」调整为 50 秒（默认）/ 100 秒 / 150 秒三档时间窗口，并在 128 MiB 硬内存上限内安全生效。
+
+### 自动化回归保障（P2-4）
+- 新增 `run_netdisk_transport_checks.py`（内置本地 Mock HTTP Range 限速服务器与 302 过期校验），全面覆盖冷启动 Range 上限、进度驱动看门狗、三模式状态机、缓存键归一化、`/kaiser` 脱壳隔离与设置同步，并接入 CI 自动门禁。

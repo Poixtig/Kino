@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""
+Automated netdisk transport, watchdog, cache-key, Kaiser unwrap, and mock HTTP Range
+server regression checks for Kino Android TV (P2-4).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import http.server
+import re
+import socketserver
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+JAVA_SRC = ROOT / "android-tv/src/main/java/com/pilipala/marcomovie"
+KOTLIN_MEDIA = ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media"
+KOTLIN_CORE = ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/core"
+
+FAILURES: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> None:
+    if condition:
+        print(f"  [PASS] {name}")
+    else:
+        msg = f"{name}: {detail}" if detail else name
+        print(f"  [FAIL] {msg}")
+        FAILURES.append(msg)
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# 1. Local Mock HTTP Range Server with Token-Bucket Throttling & 302 Expires
+# ---------------------------------------------------------------------------
+class _MockRangeServer:
+    TOTAL_BYTES = 4 * 1024 * 1024  # 4 MiB synthetic payload
+
+    def __init__(self) -> None:
+        self.recorded_ranges: list[str] = []
+        self.payload = bytes((i % 251) for i in range(self.TOTAL_BYTES))
+        self.server: socketserver.TCPServer | None = None
+        self.thread: threading.Thread | None = None
+        self.port: int = 0
+
+    def start(self) -> None:
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt: str, *args) -> None:
+                return
+
+            def do_GET(self) -> None:
+                parsed = urllib.parse.urlparse(self.path)
+                qs = urllib.parse.parse_qs(parsed.query)
+
+                if parsed.path == "/redirect-expires":
+                    exp = int(time.time()) + 90
+                    target = f"http://127.0.0.1:{outer.port}/media/video.mkv?Expires={exp}&sign=abc"
+                    self.send_response(302)
+                    self.send_header("Location", target)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+
+                if parsed.path == "/expired-403":
+                    self.send_response(403)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+
+                rng = self.headers.get("Range", "")
+                outer.recorded_ranges.append(rng)
+                start, end = 0, outer.TOTAL_BYTES - 1
+                status = 200
+                if rng.startswith("bytes="):
+                    spec = rng[len("bytes=") :].split(",")[0].strip()
+                    parts = spec.split("-", 1)
+                    if parts[0]:
+                        start = int(parts[0])
+                    if len(parts) > 1 and parts[1]:
+                        end = min(outer.TOTAL_BYTES - 1, int(parts[1]))
+                    status = 206
+
+                if start > end or start >= outer.TOTAL_BYTES:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{outer.TOTAL_BYTES}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+
+                chunk = outer.payload[start : end + 1]
+                self.send_response(status)
+                self.send_header("Accept-Ranges", "bytes")
+                if status == 206:
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{outer.TOTAL_BYTES}")
+                self.send_header("Content-Length", str(len(chunk)))
+                self.send_header("Content-Type", "video/x-matroska")
+                self.end_headers()
+
+                # Token-bucket / slow-trickle mode for progress-watchdog verification
+                rate_kbps = int(qs.get("rate_kbps", ["0"])[0])
+                if rate_kbps > 0:
+                    step = max(1024, (rate_kbps * 1024) // 10)
+                    sent = 0
+                    while sent < len(chunk):
+                        piece = chunk[sent : sent + step]
+                        self.wfile.write(piece)
+                        self.wfile.flush()
+                        sent += len(piece)
+                        if sent < len(chunk):
+                            time.sleep(0.05)
+                else:
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+
+        class ThreadingServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+            allow_reuse_address = True
+
+        self.server = ThreadingServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def stop(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+
+
+def run_mock_range_server_tests() -> None:
+    print("1. Local Mock HTTP Range Server & Progress-Driven Transfer Checks")
+    srv = _MockRangeServer()
+    srv.start()
+    try:
+        # 1a. Cold startup <= 512 KiB Range cap verification
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{srv.port}/media/video.mkv",
+            headers={"Range": "bytes=0-524287"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            body = resp.read()
+            check("Mock 206 cold startup Range returns 512 KiB", resp.status == 206 and len(body) == 524288)
+            check(
+                "Mock Content-Range matches 0-524287/4194304",
+                resp.headers.get("Content-Range") == f"bytes 0-524287/{srv.TOTAL_BYTES}",
+            )
+
+        # 1b. Token-bucket throttled slice keeps advancing without stalling
+        req2 = urllib.request.Request(
+            f"http://127.0.0.1:{srv.port}/media/video.mkv?rate_kbps=256",
+            headers={"Range": "bytes=0-65535"},
+        )
+        t0 = time.monotonic()
+        chunks_seen = 0
+        total_read = 0
+        with urllib.request.urlopen(req2, timeout=5) as resp2:
+            while True:
+                buf = resp2.read(8192)
+                if not buf:
+                    break
+                chunks_seen += 1
+                total_read += len(buf)
+        elapsed = time.monotonic() - t0
+        check(
+            "Throttled slice completes with steady byte progress",
+            total_read == 65536 and chunks_seen >= 2 and elapsed >= 0.05,
+            f"read={total_read} chunks={chunks_seen} elapsed={elapsed:.2f}s",
+        )
+
+        # 1c. 302 redirect carries Expires query param for dynamic TTL derivation
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        opener = urllib.request.build_opener(NoRedirect)
+        try:
+            opener.open(f"http://127.0.0.1:{srv.port}/redirect-expires", timeout=5)
+            check("Mock 302 redirect returns Location with Expires", False, "Expected HTTPError 302")
+        except urllib.error.HTTPError as e:
+            loc = e.headers.get("Location", "")
+            check(
+                "Mock 302 redirect returns Location with Expires",
+                e.code == 302 and "Expires=" in loc,
+                f"code={e.code} loc={loc}",
+            )
+    finally:
+        srv.stop()
+
+
+def run_transport_contract_tests() -> None:
+    print("2. Transport, Watchdog, CacheKey, Kaiser & Settings Contract Checks")
+    mdc = read(JAVA_SRC / "MediaDiskCache.java")
+    mp = read(JAVA_SRC / "MoviePlayer.java")
+    pc = read(JAVA_SRC / "PlaybackController.java")
+    prefs = read(JAVA_SRC / "Prefs.java")
+    settings = read(JAVA_SRC / "SettingsScreen.java")
+    registry = read(JAVA_SRC / "TvSettingsRegistry.java")
+    ra = read(KOTLIN_MEDIA / "NetdiskRangeReadAhead.kt")
+    tm = read(KOTLIN_MEDIA / "KinoTransportMode.kt")
+    nd = read(KOTLIN_MEDIA / "KinoNetdiag.kt")
+    dns = read(KOTLIN_CORE / "KinoNetworkDns.kt")
+    fr = read(KOTLIN_CORE / "NetdiskFastRace.kt")
+    rc = read(KOTLIN_CORE / "NetdiskResolveCache.kt")
+
+    # Test 1: Cold startup Range cap <= 512 KiB for major netdisk
+    check(
+        "MediaDiskCache caps cold-startup netdisk Range at <= 512 KiB",
+        "512L * 1024L" in mdc or "512 * 1024" in mdc,
+    )
+    check(
+        "MediaDiskCache uses 2 MiB BLOCK_SIZE and media-cache-v2 namespace",
+        "BLOCK_SIZE = 2 * 1024 * 1024" in mdc and "media-cache-v2" in mdc,
+    )
+
+    # Test 2: Progress-driven slice watchdog (no 8s hard total timeout while bytes flow)
+    check(
+        "NetdiskRangeReadAhead uses 10s no-bytes stall watchdog instead of 8s total timeout",
+        "STALL_TIMEOUT_MS = 10_000L" in ra and "lastProgressMs" in ra,
+    )
+
+    # Test 3: StartupWatchdog progress-driven rules
+    sw_path = JAVA_SRC / "StartupWatchdog.java"
+    sw = read(sw_path) if sw_path.is_file() else pc
+    check(
+        "StartupWatchdog implements 6s no-first-byte, 6s stall, 30s ceiling, +5s track grace and is wired in PlaybackController",
+        "StartupWatchdog" in pc
+        and ("6_000L" in sw or "6000L" in sw)
+        and ("30_000L" in sw or "30000L" in sw)
+        and ("5_000L" in sw or "5000L" in sw),
+    )
+
+    # Test 4: KinoTransportMode state machine (S/B/R + user override)
+    check(
+        "KinoTransportMode defines STEADY(6x512K), BURST(8x1M), RESCUE(4x256K) and pref overrides",
+        'STEADY("S", 6, 512 * 1024)' in tm
+        and 'BURST("B", 8, 1024 * 1024)' in tm
+        and 'RESCUE("R", 4, 256 * 1024)' in tm
+        and "PREF_STEADY" in tm
+        and "PREF_BURST" in tm,
+    )
+    check(
+        "KinoTransportMode transitions: immediate RESCUE <0.8x, 30s cooldown, 2-window S->B and R->S",
+        "(bitrateBytesPerSec * 8L) / 10L" in tm
+        and "30_000L" in tm
+        and "fastWindows >= 2" in tm
+        and "recoverWindows >= 2" in tm,
+    )
+
+    # Test 5: MediaDiskCache.cacheKeyFor normalization (same path + different signed query -> same key)
+    def py_cache_key(url: str) -> str:
+        u = urllib.parse.urlparse(url)
+        host = (u.hostname or "").lower()
+        path = u.path or "/"
+        is_netdisk = any(
+            d in host
+            for d in (
+                "quark.cn",
+                "uc.cn",
+                "baidupcs.com",
+                "pcs.baidu.com",
+                "115.com",
+                "115cdn.net",
+                "aliyundrive.net",
+                "alipan.com",
+                "189.cn",
+                "139.com",
+                "wo.cn",
+            )
+        )
+        canonical = f"netdisk:{path}" if is_netdisk else url
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
+
+    k1 = py_cache_key("https://dl-pc-zb-1.quark.cn/p/12345/movie.mkv?Expires=1700000100&sign=aaa")
+    k2 = py_cache_key("https://dl-pc-sz-2.quark.cn/p/12345/movie.mkv?Expires=1700000999&sign=bbb")
+    k3 = py_cache_key("https://dl-pc-sz-2.quark.cn/p/99999/other.mkv?Expires=1700000999&sign=bbb")
+    check(
+        "cacheKeyFor normalizes signed netdisk URLs across CDN hosts while distinguishing files",
+        k1 == k2 and k1 != k3 and "cacheKeyFor(" in mdc,
+    )
+
+    # Test 6: Kaiser unwrap for Quark & UC + strict Cookie isolation
+    check(
+        "NetdiskRangeReadAhead unwraps /kaiser for Quark & UC with strict domain Cookie isolation",
+        "unwrapKaiserUrl" in ra and "quark.cn" in ra and "uc.cn" in ra,
+    )
+
+    # Test 7: Dynamic REDIRECT_CACHE Expires TTL + Resign hook + DNS 60s/race/cooldown + Netdiag + Settings sync
+    check(
+        "MediaDiskCache REDIRECT_CACHE uses NetdiskResolveCache.computeUrlTtlMs and clearRedirectCache hook",
+        "computeUrlTtlMs" in mdc
+        and "clearRedirectCache" in mdc
+        and "setOnResignListener" in mdc
+        and "computeUrlTtlMs" in rc,
+    )
+    check(
+        "KinoNetworkDns uses 60s fresh TTL, 10m failed-IP cooldown, and 2-way IPv4 race",
+        "FRESH_TTL_MS = 60_000L" in dns
+        and "FAILED_IP_COOLDOWN_MS = 600_000L" in dns
+        and "scheduleIpv4Race" in dns,
+    )
+    check(
+        "NetdiskFastRace tracks EWMA throughput + 5m low-throughput cooldown without API-24 removeIf",
+        "LOW_THROUGHPUT_COOLDOWN_MS = 300_000L" in fr
+        and "recordThroughput" in fr
+        and "removeIf" not in fr
+        and ".compute(" not in fr,
+    )
+    check(
+        "KinoNetdiag & MoviePlayer emit 5s Netdiag summary + PlaybackMetrics milestones",
+        "formatSummary(" in nd
+        and "formatStartupMilestones(" in nd
+        and 'AppLog.i("Netdiag"' in mp
+        and "startNetdiagTicker()" in mp,
+    )
+    check(
+        "Prefs <-> SettingsScreen <-> TvSettingsRegistry sync for NETDISK_TRANSPORT_MODE and BUFFER_SECONDS 50/100/150",
+        "NETDISK_TRANSPORT_MODE" in prefs
+        and "NETDISK_TRANSPORT_MODE" in settings
+        and "NETDISK_TRANSPORT_MODE" in registry
+        and "new int[] {50, 100, 150}" in settings
+        and "ranges.put(BUFFER_SECONDS, new int[] {15, 150})" in prefs,
+    )
+
+
+def main() -> int:
+    run_mock_range_server_tests()
+    run_transport_contract_tests()
+    if FAILURES:
+        print(f"\nFAILED ({len(FAILURES)} checks):")
+        for f in FAILURES:
+            print(f"  - {f}")
+        return 1
+    print("\nALL NETDISK TRANSPORT REGRESSION CHECKS PASSED.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

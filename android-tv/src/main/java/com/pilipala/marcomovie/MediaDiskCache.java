@@ -124,6 +124,61 @@ public final class MediaDiskCache {
     private static final ConcurrentHashMap<String, CachedRedirect> REDIRECT_CACHE =
             new ConcurrentHashMap<>();
     private static volatile MediaDiskCache shared;
+    private static volatile int transportModePref = 0;
+    private static volatile long lastGlobalTtfbMs = 0L;
+    private static volatile String lastGlobalHost = "";
+
+    static {
+        com.poixtig.kino.core.NetdiskResolveCache.setOnResignListener(
+                MediaDiskCache::clearRedirectCache);
+    }
+
+    public static void clearRedirectCache() {
+        REDIRECT_CACHE.clear();
+    }
+
+    public static void setTransportModePref(int prefMode) {
+        transportModePref = Math.max(0, Math.min(2, prefMode));
+    }
+
+    public static final class SessionDiagSnapshot {
+        public final String sid;
+        public final String provider;
+        public final String modeCode;
+        public final long bitrateKbps;
+        public final long rateBytesPerSec;
+        public final String host;
+        public final int sliceBytes;
+        public final int lanes;
+        public final long ttfbMs;
+        public final int retries;
+        public final int cacheHitPercent;
+
+        SessionDiagSnapshot(
+                String sid,
+                String provider,
+                String modeCode,
+                long bitrateKbps,
+                long rateBytesPerSec,
+                String host,
+                int sliceBytes,
+                int lanes,
+                long ttfbMs,
+                int retries,
+                int cacheHitPercent) {
+            this.sid = sid;
+            this.provider = provider;
+            this.modeCode = modeCode;
+            this.bitrateKbps = bitrateKbps;
+            this.rateBytesPerSec = rateBytesPerSec;
+            this.host = host;
+            this.sliceBytes = sliceBytes;
+            this.lanes = lanes;
+            this.ttfbMs = ttfbMs;
+            this.retries = retries;
+            this.cacheHitPercent = cacheHitPercent;
+        }
+    }
 
     private static final class CachedRedirect {
         final String targetUrl;
@@ -152,6 +207,20 @@ public final class MediaDiskCache {
                 new com.poixtig.kino.media.KinoTransportMode.RateEstimator(5_000L);
         volatile long lastModeEvalMs;
         volatile String lastLoggedMode;
+        volatile long bitrateBps;
+        final java.util.concurrent.atomic.AtomicInteger retryCount =
+                new java.util.concurrent.atomic.AtomicInteger(0);
+        final java.util.concurrent.atomic.AtomicInteger cacheHits =
+                new java.util.concurrent.atomic.AtomicInteger(0);
+        final java.util.concurrent.atomic.AtomicInteger cacheMisses =
+                new java.util.concurrent.atomic.AtomicInteger(0);
+
+        String providerName() {
+            if (quark) return "quark";
+            if (uc) return "uc";
+            if (baidu) return "baidu";
+            return "direct";
+        }
 
         Session(String id, String url, Map<String, String> headers, String cacheKey) {
             this.id = id;
@@ -390,9 +459,47 @@ public final class MediaDiskCache {
         if (sid == null) return;
         Session s = sessions.get(sid);
         if (s != null) {
+            s.bitrateBps = bitrateBps;
             s.modeController =
-                    new com.poixtig.kino.media.KinoTransportMode.ModeController(bitrateBps);
+                    new com.poixtig.kino.media.KinoTransportMode.ModeController(
+                            bitrateBps, transportModePref);
         }
+    }
+
+    public SessionDiagSnapshot snapshotSessionDiag(String sid) {
+        if (sid == null) return null;
+        Session s = getSession(sid);
+        if (s == null) return null;
+        com.poixtig.kino.media.KinoTransportMode.TransportMode mode =
+                s.modeController != null
+                        ? s.modeController.currentMode()
+                        : com.poixtig.kino.media.KinoTransportMode.TransportMode.STEADY;
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        long rateBps = s.rateEstimator.bytesPerSec(nowMs);
+        int hits = s.cacheHits.get();
+        int misses = s.cacheMisses.get();
+        int totalOps = hits + misses;
+        int hitPct = totalOps > 0 ? (int) ((hits * 100L) / totalOps) : 0;
+        String host = lastGlobalHost;
+        if (host == null || host.isEmpty()) {
+            try {
+                host = java.net.URI.create(s.url).getHost();
+            } catch (Throwable ignored) {
+                host = "";
+            }
+        }
+        return new SessionDiagSnapshot(
+                s.id,
+                s.providerName(),
+                mode.getCode(),
+                s.bitrateBps > 0L ? (s.bitrateBps / 1000L) : 0L,
+                rateBps,
+                host == null ? "" : host,
+                mode.getSliceBytes(),
+                mode.getLanes(),
+                lastGlobalTtfbMs,
+                s.retryCount.get(),
+                hitPct);
     }
 
     public com.poixtig.kino.media.KinoTransportMode.TransportMode currentTransportMode(String sid) {
@@ -603,6 +710,7 @@ public final class MediaDiskCache {
             int offsetInBlock = (int) (pos % BLOCK_SIZE);
             byte[] cached = readCachedBlock(entryDir, blockIndex, total);
             if (cached != null) {
+                session.cacheHits.incrementAndGet();
                 if (offsetInBlock >= cached.length) break;
                 int available = cached.length - offsetInBlock;
                 int toWrite = (int) Math.min((long) available, (end - pos) + 1L);
@@ -613,6 +721,7 @@ public final class MediaDiskCache {
                 }
                 continue;
             }
+            session.cacheMisses.incrementAndGet();
             // Bound filesystem lookups before the first byte, even for an open-ended UHD seek.
             long endBlock = Math.min(end / (long) BLOCK_SIZE, blockIndex + 7);
             long lastMissBlock = blockIndex;
@@ -920,19 +1029,24 @@ public final class MediaDiskCache {
                     com.poixtig.kino.media.KinoTransportMode.TransportMode nextMode =
                             session.modeController.evaluate(nowMs, rateBps);
                     if (nextMode != activeMode) {
+                        String prevCode = activeMode.getCode();
                         activeMode = nextMode;
                         session.lastLoggedMode = activeMode.getCode();
                         AppLog.i(
-                                "RateTier",
-                                "kcache mode="
+                                "PlaybackRoute",
+                                "modeSwitch sid="
+                                        + session.id
+                                        + " "
+                                        + prevCode
+                                        + "->"
                                         + activeMode.getCode()
                                         + " lanes="
                                         + activeMode.getLanes()
                                         + " slice="
-                                        + activeMode.getSliceBytes()
-                                        + " rate="
+                                        + (activeMode.getSliceBytes() / 1024)
+                                        + "K rate="
                                         + (rateBps / 1024L)
-                                        + "KB/s");
+                                        + "KBps");
                         if (activeMode
                                 == com.poixtig.kino.media.KinoTransportMode.TransportMode.RESCUE) {
                             com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
@@ -998,6 +1112,7 @@ public final class MediaDiskCache {
             } catch (IOException ignored) {
             }
             if (attempt == 0) {
+                session.retryCount.incrementAndGet();
                 try {
                     Thread.sleep(300L);
                 } catch (InterruptedException ie) {
@@ -1454,9 +1569,13 @@ public final class MediaDiskCache {
                     REDIRECT_CACHE.clear();
                 }
                 boolean crossOrigin = !sameHostIgnoreCase(url, finalUrl);
+                long ttlMs =
+                        Math.min(
+                                REDIRECT_CACHE_TTL_MS,
+                                com.poixtig.kino.core.NetdiskResolveCache.computeUrlTtlMs(
+                                        finalUrl, nowMs));
                 REDIRECT_CACHE.put(
-                        url,
-                        new CachedRedirect(finalUrl, crossOrigin, nowMs + REDIRECT_CACHE_TTL_MS));
+                        url, new CachedRedirect(finalUrl, crossOrigin, nowMs + ttlMs));
             }
         }
         return result;
@@ -1511,6 +1630,12 @@ public final class MediaDiskCache {
         try {
             Response resp = call.execute();
             long ttfbMs = (System.nanoTime() - t0) / 1_000_000L;
+            lastGlobalTtfbMs = ttfbMs;
+            try {
+                String h = resp.request().url().host();
+                if (h != null && !h.isEmpty()) lastGlobalHost = h;
+            } catch (Throwable ignored) {
+            }
             int code = resp.code();
             if (code >= 400 || ttfbMs >= 600L || rangeHeader == null || rangeHeader.startsWith("bytes=0-")) {
                 String host = "";

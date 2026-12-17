@@ -1149,11 +1149,17 @@ final class SettingsScreen {
                 new int[] {0, 128, 256, 512, 1024},
                 256);
         ints(
+                "网盘传输模式",
+                Prefs.NETDISK_TRANSPORT_MODE,
+                new String[] {"自动（默认 · 自适应稳健/冲刺）", "稳健（6 通道 · 512 KiB）", "冲刺（8 通道 · 1 MiB）"},
+                new int[] {0, 1, 2},
+                0);
+        ints(
                 "网络缓冲",
                 Prefs.BUFFER_SECONDS,
-                new String[] {"15 秒 · 节省内存", "30 秒 · 均衡", "50 秒 · 网络波动"},
-                new int[] {15, 30, 50},
-                30);
+                new String[] {"50 秒（默认 · 均衡）", "100 秒 · 弱网预载", "150 秒 · 极限抗抖（受内存上限约束）"},
+                new int[] {50, 100, 150},
+                50);
         toggle("优先使用兼容音频解码", Prefs.SOFTWARE_AUDIO, false, null);
         toggle("优先选择 AAC 音轨", Prefs.PREFER_AAC, false, null);
         link("解码组件", "查看本机已加载的音频与视频扩展", "settings-decoders", () -> open(this::decoders));
@@ -2328,6 +2334,12 @@ final class SettingsScreen {
                 new int[] {0, 128, 256, 512, 1024},
                 256);
         ints(
+                "网盘传输模式",
+                Prefs.NETDISK_TRANSPORT_MODE,
+                new String[] {"自动（默认 · 自适应稳健/冲刺）", "稳健（6 通道 · 512 KiB）", "冲刺（8 通道 · 1 MiB）"},
+                new int[] {0, 1, 2},
+                0);
+        ints(
                 "人声与响度增益",
                 Prefs.LOUDNESS_BOOST,
                 new String[] {"关闭", "+4 dB", "+8 dB", "+12 dB"},
@@ -2346,9 +2358,9 @@ final class SettingsScreen {
         ints(
                 "网络缓冲",
                 Prefs.BUFFER_SECONDS,
-                new String[] {"15 秒 · 节省内存", "30 秒 · 均衡", "50 秒 · 网络波动"},
-                new int[] {15, 30, 50},
-                30);
+                new String[] {"50 秒（默认 · 均衡）", "100 秒 · 弱网预载", "150 秒 · 极限抗抖（受内存上限约束）"},
+                new int[] {50, 100, 150},
+                50);
         link(
                 "默认速度",
                 a.prefs.getFloat(Prefs.PLAY_SPEED, 1) + "×",

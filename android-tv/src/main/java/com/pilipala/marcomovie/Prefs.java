@@ -142,6 +142,7 @@ final class Prefs {
     static final String HLS_PROXY_ENABLED = "hls_proxy_enabled";
     static final String HLS_AD_STRIP = "hls_ad_strip";
     static final String MEDIA_CACHE_MB = "media_cache_mb";
+    static final String NETDISK_TRANSPORT_MODE = "netdisk_transport_mode";
     static final String LOUDNESS_BOOST = "loudness_boost";
     static final String WEBVIEW_JS_FALLBACK = "webview_js_fallback";
     static final String NATIVE_PYTHON_ENABLED = "native_python_enabled";
@@ -183,6 +184,7 @@ final class Prefs {
         TUNNELED_PLAYBACK,
         ASPECT,
         BUFFER_SECONDS,
+        NETDISK_TRANSPORT_MODE,
         PLAY_SPEED,
         AUTO_NEXT,
         REPEAT_MODE,
@@ -256,7 +258,8 @@ final class Prefs {
         ranges.put(DECODER_MODE, new int[] {0, 2});
         ranges.put(REPEAT_MODE, new int[] {0, 2});
         ranges.put(ASPECT, new int[] {0, 4});
-        ranges.put(BUFFER_SECONDS, new int[] {15, 50});
+        ranges.put(BUFFER_SECONDS, new int[] {15, 150});
+        ranges.put(NETDISK_TRANSPORT_MODE, new int[] {0, 2});
         ranges.put(SKIP_INTRO, new int[] {0, 180});
         ranges.put(SKIP_OUTRO, new int[] {0, 180});
         ranges.put(SUBTITLE_SIZE, new int[] {25, 65});

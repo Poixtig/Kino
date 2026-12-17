@@ -6,19 +6,23 @@ import okhttp3.Dns
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.UnknownHostException
 import java.util.ArrayList
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Thread-safe IPv4-first OkHttp DNS cache with 5-minute TTL, 30-minute stale-while-revalidate
- * background refresh, and diagnostic telemetry for netdisk streaming, HLS prefetch, spider API
- * calls, and poster loading.
- *
- * Dual-stack hosts sort IPv4 ahead of IPv6 so broken/blackholed ISP IPv6 routes never cause
- * 16-40s connectTimeout stalls before falling back to IPv4, while IPv6-only hosts (e.g. IPv6 IPTV)
- * still resolve normally.
+ * Thread-safe IPv4-first OkHttp DNS cache with:
+ * - 60s fresh TTL + 30-minute stale-while-revalidate background refresh (P2-2)
+ * - 10-minute failed-IP cooldown so unhealthy CDN edges are automatically deprioritized
+ * - Async 2-way IPv4 TCP connect race (2s timeout) promoting the fastest responsive edge IP
+ * - Playback-active log noise suppression for non-media background domains
  */
 object KinoNetworkDns : Dns {
 
@@ -26,8 +30,10 @@ object KinoNetworkDns : Dns {
         fun info(tag: String, message: String)
     }
 
-    private const val FRESH_TTL_MS = 300_000L
+    private const val FRESH_TTL_MS = 60_000L
     private const val STALE_TTL_MS = 1_800_000L
+    private const val FAILED_IP_COOLDOWN_MS = 600_000L
+    private const val RACE_TIMEOUT_MS = 2_000
     private const val MAX_HOSTS = 256
 
     private data class CacheEntry(
@@ -38,38 +44,81 @@ object KinoNetworkDns : Dns {
 
     private val cache = ConcurrentHashMap<String, CacheEntry>()
     private val refreshing = ConcurrentHashMap<String, Boolean>()
+    private val racing = ConcurrentHashMap<String, Boolean>()
+    private val failedIps = ConcurrentHashMap<String, Long>()
     private val refreshExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "kino-dns-swr").apply { isDaemon = true }
+    }
+    private val raceExecutor = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "kino-dns-race").apply { isDaemon = true }
     }
 
     @Volatile
     private var logSink: LogSink? = null
+
+    @Volatile
+    private var playbackActive: Boolean = false
 
     @JvmStatic
     fun setLogSink(sink: LogSink?) {
         logSink = sink
     }
 
+    @JvmStatic
+    fun setPlaybackActive(active: Boolean) {
+        playbackActive = active
+    }
+
+    @JvmStatic
+    fun recordIpFailure(ip: String?) {
+        if (ip.isNullOrEmpty()) return
+        val now = System.currentTimeMillis()
+        failedIps[ip] = now + FAILED_IP_COOLDOWN_MS
+        if (failedIps.size > MAX_HOSTS) {
+            val it = failedIps.entries.iterator()
+            while (it.hasNext()) {
+                if (now >= it.next().value) {
+                    it.remove()
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun isIpInCooldown(ip: String?, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (ip.isNullOrEmpty()) return false
+        val until = failedIps[ip] ?: return false
+        if (nowMs >= until) {
+            failedIps.remove(ip, until)
+            return false
+        }
+        return true
+    }
+
     /**
-     * Reorders resolved addresses so IPv4 comes before IPv6 while preserving relative order within
-     * each family and keeping IPv6-only hosts untouched.
+     * Reorders resolved addresses: healthy IPv4 -> healthy non-IPv4 -> cooled-down IPv4 -> cooled-down non-IPv4.
      */
     @JvmStatic
     fun orderIpv4First(addresses: List<InetAddress>): List<InetAddress> {
         if (addresses.size <= 1) return addresses
-        var hasV4 = false
-        var hasNonV4 = false
+        val now = System.currentTimeMillis()
+        val healthyV4 = ArrayList<InetAddress>(addresses.size)
+        val healthyOther = ArrayList<InetAddress>(addresses.size)
+        val cooledV4 = ArrayList<InetAddress>()
+        val cooledOther = ArrayList<InetAddress>()
         for (addr in addresses) {
-            if (addr is Inet4Address) hasV4 = true else hasNonV4 = true
+            val cooled = isIpInCooldown(addr.hostAddress, now)
+            if (addr is Inet4Address) {
+                if (cooled) cooledV4.add(addr) else healthyV4.add(addr)
+            } else {
+                if (cooled) cooledOther.add(addr) else healthyOther.add(addr)
+            }
         }
-        if (!hasV4 || !hasNonV4) return addresses
         val ordered = ArrayList<InetAddress>(addresses.size)
-        for (addr in addresses) {
-            if (addr is Inet4Address) ordered.add(addr)
-        }
-        for (addr in addresses) {
-            if (addr !is Inet4Address) ordered.add(addr)
-        }
+        ordered.addAll(healthyV4)
+        ordered.addAll(healthyOther)
+        ordered.addAll(cooledV4)
+        ordered.addAll(cooledOther)
         return ordered
     }
 
@@ -80,11 +129,11 @@ object KinoNetworkDns : Dns {
         val cached = cache[hostname]
         if (cached != null && cached.addresses.isNotEmpty()) {
             if (now < cached.freshUntilMs) {
-                return cached.addresses
+                return orderIpv4First(cached.addresses)
             }
             if (now < cached.staleUntilMs) {
                 scheduleAsyncRefresh(hostname)
-                return cached.addresses
+                return orderIpv4First(cached.addresses)
             }
         }
         return resolveAndCache(hostname, cached, false)
@@ -100,6 +149,75 @@ object KinoNetworkDns : Dns {
                 refreshing.remove(hostname)
             }
         }
+    }
+
+    private fun scheduleIpv4Race(hostname: String, resolved: List<InetAddress>) {
+        if (hostname == "127.0.0.1" || hostname.equals("localhost", ignoreCase = true)) return
+        val v4List = ArrayList<InetAddress>(2)
+        val now = System.currentTimeMillis()
+        for (addr in resolved) {
+            if (addr is Inet4Address && !isIpInCooldown(addr.hostAddress, now)) {
+                v4List.add(addr)
+                if (v4List.size == 2) break
+            }
+        }
+        if (v4List.size < 2) return
+        if (racing.putIfAbsent(hostname, java.lang.Boolean.TRUE) != null) return
+        refreshExecutor.execute {
+            try {
+                val winner = AtomicReference<InetAddress?>(null)
+                val latch = CountDownLatch(1)
+                for (candidate in v4List) {
+                    raceExecutor.execute {
+                        val sock = Socket()
+                        try {
+                            sock.connect(InetSocketAddress(candidate, 443), RACE_TIMEOUT_MS)
+                            if (winner.compareAndSet(null, candidate)) {
+                                latch.countDown()
+                            }
+                        } catch (_: Throwable) {
+                            recordIpFailure(candidate.hostAddress)
+                        } finally {
+                            try {
+                                sock.close()
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
+                }
+                latch.await(RACE_TIMEOUT_MS.toLong() + 200L, TimeUnit.MILLISECONDS)
+                val best = winner.get()
+                if (best != null) {
+                    val cur = cache[hostname]
+                    if (cur != null && cur.addresses.size > 1 && cur.addresses[0] != best) {
+                        val promoted = ArrayList<InetAddress>(cur.addresses.size)
+                        promoted.add(best)
+                        for (a in cur.addresses) {
+                            if (a != best) promoted.add(a)
+                        }
+                        cache[hostname] = cur.copy(addresses = promoted)
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                racing.remove(hostname)
+            }
+        }
+    }
+
+    private fun isMediaHost(hostname: String): Boolean {
+        val h = hostname.lowercase(Locale.ROOT)
+        return h.contains("quark") ||
+            h.contains("uc.cn") ||
+            h.contains("baidu") ||
+            h.contains("115") ||
+            h.contains("aliyundrive") ||
+            h.contains("alipan") ||
+            h.contains("189.cn") ||
+            h.contains("139.com") ||
+            h.contains("cdn") ||
+            h.contains("vod") ||
+            h.contains("stream")
     }
 
     @Throws(UnknownHostException::class)
@@ -128,7 +246,13 @@ object KinoNetworkDns : Dns {
                         }
                     }
                 }
-                if (!isAsyncRefresh && hostname != "127.0.0.1" && !hostname.equals("localhost", ignoreCase = true)) {
+                scheduleIpv4Race(hostname, resolved)
+                val suppressNoise = playbackActive && !isMediaHost(hostname)
+                if (!isAsyncRefresh &&
+                    !suppressNoise &&
+                    hostname != "127.0.0.1" &&
+                    !hostname.equals("localhost", ignoreCase = true)
+                ) {
                     var v4 = 0
                     var v6 = 0
                     for (addr in resolved) {
@@ -152,7 +276,7 @@ object KinoNetworkDns : Dns {
             resolved
         } catch (ex: UnknownHostException) {
             if (fallback != null && fallback.addresses.isNotEmpty()) {
-                fallback.addresses
+                orderIpv4First(fallback.addresses)
             } else {
                 throw ex
             }
@@ -163,5 +287,7 @@ object KinoNetworkDns : Dns {
     fun clear() {
         cache.clear()
         refreshing.clear()
+        racing.clear()
+        failedIps.clear()
     }
 }

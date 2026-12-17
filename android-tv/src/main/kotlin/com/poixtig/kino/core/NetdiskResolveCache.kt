@@ -25,7 +25,7 @@ import kotlin.math.min
  * - Dynamically derives 302 CDN TTL from URL expiry parameters (Expires / x-oss-expires / auth_key /
  *   exp / deadline), capped at min(180s, remaining - 30s) to avoid stale Quark/UC/Baidu URLs.
  * - Promotes HEVC/H.265 or original streams ahead of transcoded 4K60 H.264 streams for MT9653 HW decode.
- * - Supports single-shot silent re-sign on HTTP 403/410 responses.
+ * - Supports single-shot silent re-sign on HTTP 403/410 responses with redirect-cache invalidation hook.
  */
 object NetdiskResolveCache {
     private const val MAX_TTL_MS = 180L * 1000L // 180s hard cap for 302 CDN links
@@ -43,6 +43,14 @@ object NetdiskResolveCache {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val cache = ConcurrentHashMap<String, CacheEntry>()
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<String?>>()
+
+    @Volatile
+    private var onResignListener: Runnable? = null
+
+    @JvmStatic
+    fun setOnResignListener(listener: Runnable?) {
+        onResignListener = listener
+    }
 
     private fun makeKey(siteKey: String?, flag: String?, id: String?): String =
         "${siteKey.orEmpty()}|${flag.orEmpty()}|${id.orEmpty()}"
@@ -85,13 +93,13 @@ object NetdiskResolveCache {
     }
 
     /**
-     * Parses CDN expiry parameters from a resolved URL and computes a safe cache TTL:
+     * Parses CDN expiry parameters from a single HTTP URL and computes a safe cache TTL:
      * min(180s, actualRemaining - 30s), clamped to [15s, 180s].
      */
     @JvmStatic
-    fun computeEffectiveTtlMs(rawJson: String?, nowMs: Long = System.currentTimeMillis()): Long {
-        val url = extractPrimaryUrl(rawJson)
-        if (url.isEmpty()) return MAX_TTL_MS
+    @JvmOverloads
+    fun computeUrlTtlMs(url: String?, nowMs: Long = System.currentTimeMillis()): Long {
+        if (url.isNullOrBlank()) return MAX_TTL_MS
         val query = try {
             URI(url).rawQuery.orEmpty()
         } catch (_: Throwable) {
@@ -129,6 +137,17 @@ object NetdiskResolveCache {
             }
         }
         return max(MIN_TTL_MS, min(MAX_TTL_MS, earliestRemainingMs))
+    }
+
+    /**
+     * Parses CDN expiry parameters from a resolved JSON payload and computes a safe cache TTL.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun computeEffectiveTtlMs(rawJson: String?, nowMs: Long = System.currentTimeMillis()): Long {
+        val url = extractPrimaryUrl(rawJson)
+        if (url.isEmpty()) return MAX_TTL_MS
+        return computeUrlTtlMs(url, nowMs)
     }
 
     /**
@@ -274,6 +293,10 @@ object NetdiskResolveCache {
             counter.incrementAndGet()
             cache.remove(key)
             inFlight.remove(key)?.cancel()
+            try {
+                onResignListener?.run()
+            } catch (_: Throwable) {
+            }
         } else {
             val now = System.currentTimeMillis()
             cache[key]?.let { entry ->
@@ -323,6 +346,10 @@ object NetdiskResolveCache {
         epochCounter(key).incrementAndGet()
         cache.remove(key)
         inFlight.remove(key)?.cancel()
+        try {
+            onResignListener?.run()
+        } catch (_: Throwable) {
+        }
     }
 
     @JvmStatic

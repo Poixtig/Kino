@@ -1,6 +1,6 @@
-# Kino v0.1.48 (Build 157)
+# Kino v0.1.49 (Build 158)
 
 ## 优化与修复
-- **夸克大文件与蓝光原盘并发提速**：取消夸克链接 `-500-` 标记将代理线程一刀砍死到 `2` 线程的静态刹车，改为按文件体积分档的温和防风控上限（≥30 GB 原盘/Remux 最高 `8` 线程，15–30 GB `6` 线程，常规文件 `4` 线程），仅在真实 HTTP 429/503 时动态退避，大幅缓解 4K 原盘与大体积 Remux 起播慢、带宽吃不满问题。
-- **蓝光 ISO 起播首帧加速**：将 `LazyProxyDirectInputStream` 单线程探测阈值从 `512 KiB` 下调至 `128 KiB`，并放开 `PROXY_DIRECT` 在夸克直链下的温和并发上限，加快 ExoPlayer 拿到高并发预读流与首帧出画速度。
-- **诊断日志去噪**：伴侣端监听端口未变化时不再于每次返回前台重复输出监听日志。
+- **取消首帧后的起播超时误切**（`PlaybackController`）：在首帧渲染（`onFirstFrameRendered`）与准备完成（`onPrepared`）时立即取消 VOD 起播超时任务，并在超时回调入口增加首帧、播放状态与播放进度守卫；已确认视频轨但正在等待 4K 硬解出首帧时自动宽限 5 秒，彻底解决夸克 SVIP 已出画却被静默切走到其他线路的问题。
+- **夸克 `kaiser` 代理直连解包接入 `kcache`**（`NetdiskRangeReadAhead` / `PlaybackController`）：普通点播遇到爬虫本地 `/kaiser?url=https://...drive.quark.cn` 代理时，自动提取真实夸克直链并附带当前夸克 Cookie 执行 2 字节轻量探测；通过即直连切入 Kino 自研 `kcache` 滑窗并发预读，探测遇 `401/403` 或超时则静默回退原 `kaiser` 代理兜底。
+- **MP4 尾部 `moov` 索引单连快读**（`MediaDiskCache`）：大文件末尾 8 MiB 元数据探测跳过多线程并发扇出，单连接一跳完成索引读取，加快 4K MP4 首帧起播与拖动恢复。

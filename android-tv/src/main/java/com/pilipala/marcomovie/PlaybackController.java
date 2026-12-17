@@ -1196,15 +1196,65 @@ final class PlaybackController {
                                         }
                                     } else if (proxyVod && !isIsoMedia) {
                                         int cacheMb = a.prefs.getInt(Prefs.MEDIA_CACHE_MB, 256);
+                                        String cacheTargetUrl = rawPlayUrl;
+                                        Map<String, String> cacheTargetHeaders = mediaHeaders;
+                                        if (cacheMb > 0) {
+                                            String unwrappedQuark =
+                                                    com.poixtig.kino.media.NetdiskRangeReadAhead
+                                                            .unwrapQuarkKaiserUrl(rawPlayUrl);
+                                            if (unwrappedQuark != null) {
+                                                Map<String, String> probeHeaders =
+                                                        new java.util.LinkedHashMap<>(mediaHeaders);
+                                                boolean hasCookie = false;
+                                                for (String hk : probeHeaders.keySet()) {
+                                                    if ("cookie".equalsIgnoreCase(hk)) {
+                                                        String hv = probeHeaders.get(hk);
+                                                        if (hv != null && !hv.trim().isEmpty()) {
+                                                            hasCookie = true;
+                                                        }
+                                                    }
+                                                }
+                                                if (!hasCookie) {
+                                                    String quarkCookie =
+                                                            NetdiskCookieSync.readVaultCredential(
+                                                                    a, "quark");
+                                                    if (quarkCookie != null
+                                                            && !quarkCookie.trim().isEmpty()) {
+                                                        probeHeaders.put(
+                                                                "Cookie", quarkCookie.trim());
+                                                    }
+                                                }
+                                                if (com.poixtig.kino.media.NetdiskRangeReadAhead
+                                                        .probeDirectQuarkUrl(
+                                                                unwrappedQuark, probeHeaders)) {
+                                                    cacheTargetUrl = unwrappedQuark;
+                                                    cacheTargetHeaders = probeHeaders;
+                                                    AppLog.i(
+                                                            "PlaybackRoute",
+                                                            "Unwrapped Quark kaiser -> kcache (svip="
+                                                                    + com.poixtig.kino.media
+                                                                            .NetdiskRangeReadAhead
+                                                                            .isQuarkHighSpeedToken(
+                                                                                    unwrappedQuark)
+                                                                    + ")");
+                                                } else {
+                                                    AppLog.i(
+                                                            "PlaybackRoute",
+                                                            "Quark kaiser direct probe declined; keeping kaiser proxy");
+                                                }
+                                            }
+                                        }
                                         if (cacheMb > 0
                                                 && MediaDiskCache.isCacheableDirectUrl(
-                                                        rawPlayUrl, declaredMime)) {
+                                                        cacheTargetUrl, declaredMime)) {
                                             try {
                                                 SourceController.ensureProxy(a, a.config);
                                                 playUrl =
                                                         MediaDiskCache.getInstance(
                                                                         a.getCacheDir(), cacheMb)
-                                                                .register(rawPlayUrl, mediaHeaders);
+                                                                .register(
+                                                                        cacheTargetUrl,
+                                                                        cacheTargetHeaders);
                                             } catch (Exception cacheErr) {
                                                 AppLog.w(
                                                         "PlaybackController",
@@ -1365,6 +1415,16 @@ final class PlaybackController {
                                                                             buf, pct);
                                                                 }
                                                             });
+                                                    final java.util.concurrent.atomic.AtomicBoolean
+                                                            vodStartupSettled =
+                                                                    new java.util.concurrent.atomic
+                                                                            .AtomicBoolean(false);
+                                                    final java.util.concurrent.atomic.AtomicBoolean
+                                                            vodTrackGraceUsed =
+                                                                    new java.util.concurrent.atomic
+                                                                            .AtomicBoolean(false);
+                                                    final Runnable[] vodStartupTimeoutTask =
+                                                            new Runnable[1];
                                                     ready.setOnVideoOutputListener(
                                                             new MoviePlayer
                                                                     .OnVideoOutputListener() {
@@ -1422,6 +1482,11 @@ final class PlaybackController {
                                                                             || a.player != ready
                                                                             || a.isFinishing())
                                                                         return;
+                                                                    vodStartupSettled.set(true);
+                                                                    if (vodStartupTimeoutTask[0] != null) {
+                                                                        a.ui.removeCallbacks(
+                                                                                vodStartupTimeoutTask[0]);
+                                                                    }
                                                                     if (a.playerChrome != null) a.playerChrome.quietStartup = false;
                                                                     TvWatchedEpisodeStill
                                                                             .afterFirstFrame(
@@ -1529,6 +1594,11 @@ final class PlaybackController {
                                                                         || a.player != ready
                                                                         || a.isFinishing()) return;
                                                                 a.prepared = true;
+                                                                vodStartupSettled.set(true);
+                                                                if (vodStartupTimeoutTask[0] != null) {
+                                                                    a.ui.removeCallbacks(
+                                                                            vodStartupTimeoutTask[0]);
+                                                                }
                                                                 CrashReportStore.notePlayerState(a, CrashReportStore.ExitPhase.PLAYER_PREPARED);
                                                                 a.historyFallbackInFlight = false;
                                                                 a.historyFallbackBookmark = null;
@@ -2349,16 +2419,51 @@ final class PlaybackController {
                                                                         s != null && s.isNetdiskSite(),
                                                                         alreadyTimedFallback);
                                                         if (vodFallbackMs > 0L) {
-                                                            a.ui.postDelayed(
+                                                            vodStartupTimeoutTask[0] =
                                                                     () -> {
-                                                                        if (ticket == a.generation
-                                                                                && sessionId == a.playbackSessionId
-                                                                                && !a.prepared
-                                                                                && a.current != null
-                                                                                && a.current.player
-                                                                                && (a.playerChrome == null
-                                                                                        || !a.playerChrome.terminalError)
-                                                                                && LAST_VOD_TIMEOUT_FALLBACK_TICKET
+                                                                        if (vodStartupSettled.get()
+                                                                                || a.prepared
+                                                                                || outputState.frameState
+                                                                                        == PlaybackOutputState
+                                                                                                .VideoFrameState
+                                                                                                .FIRST_FRAME_RENDERED) {
+                                                                            return;
+                                                                        }
+                                                                        if (ticket != a.generation
+                                                                                || sessionId
+                                                                                        != a.playbackSessionId
+                                                                                || a.current == null
+                                                                                || !a.current.player
+                                                                                || (a.playerChrome != null
+                                                                                        && a.playerChrome
+                                                                                                .terminalError)) {
+                                                                            return;
+                                                                        }
+                                                                        if (a.player != null
+                                                                                && (a.player.isPlaying()
+                                                                                        || a.player
+                                                                                                        .getCurrentPosition()
+                                                                                                > 0L)) {
+                                                                            vodStartupSettled.set(true);
+                                                                            return;
+                                                                        }
+                                                                        if (a.player != null
+                                                                                && Boolean.TRUE.equals(
+                                                                                        a.player
+                                                                                                .hasConfirmedVideoTrack())
+                                                                                && vodTrackGraceUsed
+                                                                                        .compareAndSet(
+                                                                                                false,
+                                                                                                true)) {
+                                                                            AppLog.i(
+                                                                                    "PlaybackController",
+                                                                                    "VOD startup timeout deferred +5s (video track confirmed)");
+                                                                            a.ui.postDelayed(
+                                                                                    vodStartupTimeoutTask[0],
+                                                                                    5000L);
+                                                                            return;
+                                                                        }
+                                                                        if (LAST_VOD_TIMEOUT_FALLBACK_TICKET
                                                                                         .getAndSet(ticket) != ticket) {
                                                                             FreshOriginalTarget nextVod =
                                                                                     nextLineAfterPlaybackFailure(
@@ -2399,7 +2504,9 @@ final class PlaybackController {
                                                                                         nextVod.episode);
                                                                             }
                                                                         }
-                                                                    },
+                                                                    };
+                                                            a.ui.postDelayed(
+                                                                    vodStartupTimeoutTask[0],
                                                                     vodFallbackMs);
                                                         }
                                                     }

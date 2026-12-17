@@ -505,8 +505,12 @@ public final class MediaDiskCache {
                 Math.min(meta.contentLength - 1L, (lastMissBlock + 1L) * (long) BLOCK_SIZE - 1L);
         if (missStart > fullAlignEnd) return startPos;
         long windowEnd = Math.min(fullAlignEnd, endPos);
+        boolean isTailMetadataProbe =
+                meta.contentLength > 16L * 1024L * 1024L
+                        && missStart >= meta.contentLength - 8L * 1024L * 1024L;
         boolean tryParallel =
                 !meta.cappedRanges
+                        && !isTailMetadataProbe
                         && meta.rangeSupported
                         && meta.contentLength >= PARALLEL_MIN_FILE_BYTES
                         && (windowEnd - missStart + 1L) >= 2L * (long) PARALLEL_SLICE_BYTES;

@@ -1931,7 +1931,7 @@ public final class CspEngine implements SourceEngine {
             boolean cancelledIo =
                     error instanceof java.io.InterruptedIOException
                             && curScope != null
-                            && curScope.isCancelled();
+                            && curScope.cancelled;
             if (!cancelledIo) {
                 AppLog.w("CspEngine", state + ":" + className, error);
             }

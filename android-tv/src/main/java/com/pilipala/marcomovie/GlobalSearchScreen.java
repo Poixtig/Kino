@@ -3493,7 +3493,9 @@ public final class GlobalSearchScreen implements AutoCloseable {
         String countPrefix = activeFilter.isEmpty() ? "聚合最优 " : "";
         String suffix =
                 finished < sourceCount
-                        ? (count > 0 ? countPrefix + count + " 项 · 搜索中" : "搜索中…")
+                        ? (count > 0
+                                ? countPrefix + count + " 项 · 已响应 " + finished + "/" + sourceCount + " 源"
+                                : "正在搜索 " + finished + "/" + sourceCount + " 源…")
                         : (countPrefix + count + " 项");
         tvHeaderMeta.setText(modeTag + " · " + suffix);
     }

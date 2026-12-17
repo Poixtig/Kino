@@ -1459,8 +1459,8 @@ final class TvLiveChannelDrawer {
             epgNowTitleView.setText(inlineEpg.trim());
             epgProgressTrack.setVisibility(View.GONE);
         } else {
-            epgNowLabelView.setText("节目单");
-            epgNowTitleView.setText("暂无实时 EPG");
+            epgNowLabelView.setText("当前状态");
+            epgNowTitleView.setText("实时直播中");
             epgProgressTrack.setVisibility(View.GONE);
         }
 

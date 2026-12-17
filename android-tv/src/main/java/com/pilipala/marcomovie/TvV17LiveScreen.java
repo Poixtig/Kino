@@ -701,9 +701,27 @@ final class TvV17LiveScreen {
 
         groupRail.removeAllViews();
         channelPane.removeAllViews();
-        TextView loadingMsg = a.text("正在读取频道列表与节目单…", 15, TvV17Theme.MUTED);
-        loadingMsg.setPadding(a.dp(12), a.dp(24), a.dp(12), a.dp(12));
+        TextView loadingMsg = a.text("正在读取频道列表与节目单…", 15, TvV17Theme.TEXT_SECONDARY);
+        loadingMsg.setPadding(a.dp(12), a.dp(16), a.dp(12), a.dp(10));
         channelPane.addView(loadingMsg);
+        for (int sk = 0; sk < 6; sk++) {
+            LinearLayout skCard = a.vertical();
+            skCard.setBackground(TvV17Surface.cardSurface(theme, a.dp(TvV17Theme.RADIUS_CARD_DP)));
+            skCard.setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12));
+            skCard.setAlpha(Math.max(0.32f, 0.78f - sk * 0.08f));
+            View titleBar = new View(a);
+            titleBar.setBackground(TvV17Surface.rounded(0x28e8ecf2, a.dp(4), 0, 0));
+            skCard.addView(titleBar, new LinearLayout.LayoutParams(a.dp(sk % 2 == 0 ? 156 : 124), a.dp(13)));
+            View subBar = new View(a);
+            subBar.setBackground(TvV17Surface.rounded(0x18e8ecf2, a.dp(4), 0, 0));
+            LinearLayout.LayoutParams slp =
+                    new LinearLayout.LayoutParams(a.dp(sk % 2 == 0 ? 220 : 188), a.dp(10));
+            slp.topMargin = a.dp(8);
+            skCard.addView(subBar, slp);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+            clp.bottomMargin = a.dp(8);
+            channelPane.addView(skCard, clp);
+        }
 
         final int ticket = a.generation;
         a.submitPage(
@@ -1541,8 +1559,8 @@ final class TvV17LiveScreen {
             inspectorNowTitle.setText(epgNow.trim());
             inspectorProgressTrack.setVisibility(View.GONE);
         } else {
-            inspectorNowLabel.setText("节目单");
-            inspectorNowTitle.setText("暂无实时 EPG（可在设置配置 XMLTV）");
+            inspectorNowLabel.setText("当前状态");
+            inspectorNowTitle.setText("实时直播中");
             inspectorProgressTrack.setVisibility(View.GONE);
         }
 

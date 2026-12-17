@@ -57,7 +57,7 @@ class KinoPosterShimmerDrawable(
             0f,
             band,
             h * 0.36f,
-            intArrayOf(0x00FFFFFF, 0x16FFFFFF, 0x09FF3B30, 0x00FFFFFF),
+            intArrayOf(0x00FFFFFF, 0x16E8ECF2, 0x0AE8ECF2, 0x00FFFFFF),
             floatArrayOf(0f, 0.46f, 0.68f, 1f),
             Shader.TileMode.CLAMP
         )

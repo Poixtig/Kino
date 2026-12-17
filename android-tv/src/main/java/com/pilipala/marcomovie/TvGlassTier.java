@@ -125,10 +125,10 @@ final class TvGlassTier {
         } else {
             baseColors =
                     elevated
-                            ? new int[] {0xd8181d29, 0xca10141e}
-                            : new int[] {0xc4161c28, 0xb60f141e};
-            rimColor = 0x34ffffff;
-            specularTop = 0x18ffffff;
+                            ? new int[] {0xdc181e2b, 0xce111520}
+                            : new int[] {0xc8161c28, 0xba10141f};
+            rimColor = 0x38e8ecf2;
+            specularTop = 0x1affffff;
         }
 
         GradientDrawable base =
@@ -187,9 +187,9 @@ final class TvGlassTier {
             rimColor = 0x42eaf3ff;
             specularTop = 0x1effffff;
         } else {
-            baseColors = new int[] {0xec171d29, 0xe411151f};
-            rimColor = 0x36ffffff;
-            specularTop = 0x14ffffff;
+            baseColors = new int[] {0xee161c28, 0xe610141e};
+            rimColor = 0x38e8ecf2;
+            specularTop = 0x16ffffff;
         }
 
         GradientDrawable base =
@@ -220,7 +220,7 @@ final class TvGlassTier {
         radial.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         radial.setGradientCenter(0.5f, 0.5f);
         radial.setGradientRadius(a != null ? a.dp(84) : 168);
-        radial.setColors(new int[] {0x74080a10, 0x38080a10, Color.TRANSPARENT});
+        radial.setColors(new int[] {0x780d1017, 0x3a0d1017, Color.TRANSPARENT});
         return radial;
     }
 }

@@ -31,7 +31,18 @@ final class TvV17Surface {
                 1);
     }
 
-    /** L3 high-contrast white-jade active focus pill. */
+    /** L1 subtle resting pill surface. */
+    static GradientDrawable restPill(float radiusPx) {
+        return rounded(TvV17Theme.REST_SURFACE, radiusPx, TvV17Theme.REST_STROKE, 1);
+    }
+
+    /** L2 selected-but-unfocused pill so active tabs/options stay distinct from focused items. */
+    static GradientDrawable selectedUnfocusedPill(float radiusPx) {
+        return rounded(
+                TvV17Theme.SELECTED_UNFOCUSED, radiusPx, TvV17Theme.SELECTED_UNFOCUSED_STROKE, 1);
+    }
+
+    /** L3 soft-pearl active focus pill. */
     static GradientDrawable focusPill(float radiusPx) {
         return rounded(TvV17Theme.FOCUS, radiusPx, 0, 0);
     }
@@ -55,7 +66,7 @@ final class TvV17Surface {
         return new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 expanded
-                        ? new int[] {0xf40d0f14, 0xde0d0f14, 0x990d0f14, 0x000d0f14}
-                        : new int[] {0x880d0f14, 0x380d0f14, 0x000d0f14});
+                        ? new int[] {0xf40d1017, 0xde0d1017, 0x990d1017, 0x000d1017}
+                        : new int[] {0x880d1017, 0x380d1017, 0x000d1017});
     }
 }

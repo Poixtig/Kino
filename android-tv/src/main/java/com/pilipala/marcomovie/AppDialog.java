@@ -53,21 +53,29 @@ final class AppDialog extends TvRemoteDialog {
         return (a.prefs == null || !a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false));
     }
 
-    private GradientDrawable liquidButtonBg(boolean focused) {
+    private GradientDrawable liquidButtonBg(boolean focused, boolean selected) {
+        if (!focused && selected) {
+            return TvV17Surface.selectedUnfocusedPill(a.dp(TvV17Theme.RADIUS_PILL_DP));
+        }
         GradientDrawable d =
                 new GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
                         focused
-                                ? new int[] {0xf8ffffff, 0xe8ebf2fc}
-                                : new int[] {0x38ffffff, 0x1effffff});
-        d.setCornerRadius(a.dp(18));
-        d.setStroke(Math.max(1, a.dp(focused ? 1.2f : 1f)), focused ? 0xffe6e8ec : 0x48ffffff);
+                                ? new int[] {
+                                    TvV17Theme.FOCUS_GRADIENT_TOP, TvV17Theme.FOCUS_GRADIENT_BOTTOM
+                                }
+                                : new int[] {0x2cffffff, 0x18ffffff});
+        d.setCornerRadius(a.dp(TvV17Theme.RADIUS_PILL_DP));
+        d.setStroke(
+                Math.max(1, a.dp(focused ? 1.2f : 1f)),
+                focused ? TvV17Theme.FOCUS_STROKE : 0x36ffffff);
         return d;
     }
 
     private void applyLiquidButtonState(Button button, boolean focused) {
-        button.setBackground(liquidButtonBg(focused));
-        button.setTextColor(focused ? MainActivity.DARK : MainActivity.WHITE);
+        boolean selected = button.isSelected();
+        button.setBackground(liquidButtonBg(focused, selected));
+        button.setTextColor(focused ? TvV17Theme.FOCUS_TEXT : TvV17Theme.TEXT);
         float targetScale = focused ? (a.reduced ? 1.0f : 1.025f) : 1.0f;
         button.animate().cancel();
         if (a.reduced || !button.isAttachedToWindow()) {
@@ -86,18 +94,20 @@ final class AppDialog extends TvRemoteDialog {
                     (v, focused) -> applyLiquidButtonState(button, focused));
             return;
         }
-        button.setBackground(a.bg(0xff33333b, 18));
+        int restColor = button.isSelected() ? 0xff283040 : 0xff262b36;
+        button.setBackground(a.bg(restColor, TvV17Theme.RADIUS_PILL_DP));
         button.setOnFocusChangeListener(
                 (v, focused) -> {
+                    int baseColor = button.isSelected() ? 0xff283040 : 0xff262b36;
                     FocusMotion.style(
                             a,
                             button,
                             focused,
-                            0xff33333b,
-                            MainActivity.WHITE,
-                            18,
-                            MainActivity.WHITE,
-                            MainActivity.DARK,
+                            baseColor,
+                            TvV17Theme.TEXT,
+                            TvV17Theme.RADIUS_PILL_DP,
+                            TvV17Theme.FOCUS,
+                            TvV17Theme.FOCUS_TEXT,
                             false,
                             1.015f);
                 });
@@ -125,7 +135,7 @@ final class AppDialog extends TvRemoteDialog {
                 TvV17Surface.rounded(
                         focused ? 0x2cffffff : 0x12ffffff,
                         a.dp(10),
-                        focused ? 0xffe6e8ec : 0x24ffffff,
+                        focused ? TvV17Theme.FOCUS_STROKE : 0x24ffffff,
                         Math.max(1, a.dp(focused ? 1.5f : 1f))));
     }
 
@@ -266,7 +276,7 @@ final class AppDialog extends TvRemoteDialog {
         }
         TextView titleView = null;
         if (spec.title != null) {
-            titleView = a.text(spec.title, a.isTvDevice() ? 22 : 20, MainActivity.WHITE);
+            titleView = a.text(spec.title, a.isTvDevice() ? TvV17Theme.TEXT_TITLE_SP : 20, TvV17Theme.TEXT);
             titleView.setTypeface(null, Typeface.BOLD);
             titleView.setPadding(a.dp(6), 0, a.dp(6), 0);
             panel.addView(titleView);
@@ -278,7 +288,7 @@ final class AppDialog extends TvRemoteDialog {
         content.setPadding(a.dp(6), a.dp(4), a.dp(6), a.dp(4));
         TextView messageView = null;
         if (spec.message != null) {
-            messageView = a.text(spec.message, 15, 0xffd0d0d5);
+            messageView = a.text(spec.message, 15, TvV17Theme.TEXT_SECONDARY);
             messageView.setLineSpacing(a.dp(4), 1);
             messageView.setFocusable(false);
             content.addView(messageView);
@@ -305,6 +315,8 @@ final class AppDialog extends TvRemoteDialog {
                                     dismiss();
                                     if (spec.pick != null) spec.pick.onClick(this, index);
                                 });
+                item.setSelected(checked);
+                if (checked) item.setTypeface(null, Typeface.BOLD);
                 item.setTextSize(15);
                 item.setSingleLine(!spec.wrapChoices);
                 item.setEllipsize(spec.wrapChoices ? null : android.text.TextUtils.TruncateAt.END);

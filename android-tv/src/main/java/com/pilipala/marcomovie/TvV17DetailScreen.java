@@ -1919,9 +1919,11 @@ final class TvV17DetailScreen {
                 final String sKey = cand.site.key == null ? "" : cand.site.key;
                 final boolean isActive = !activeSiteKey.isEmpty() && activeSiteKey.equals(sKey);
                 final String pillTag = "detail-source:" + sKey;
+                final boolean isRecommended =
+                        i == 0 && sourceCandidates.size() >= 2 && !cand.detailLoading;
                 Button pill =
                         host.button(
-                                formatSourcePillLabel(cand, isActive),
+                                formatSourcePillLabel(cand, isActive, isRecommended),
                                 pillTag,
                                 () -> {
                                     if (sourceSelectListener != null) {
@@ -1969,12 +1971,18 @@ final class TvV17DetailScreen {
     }
 
     static String formatSourcePillLabel(TvDetailHost.SourceCandidate cand, boolean isActive) {
+        return formatSourcePillLabel(cand, isActive, false);
+    }
+
+    static String formatSourcePillLabel(
+            TvDetailHost.SourceCandidate cand, boolean isActive, boolean isRecommended) {
         if (cand == null || cand.site == null) return "";
         StringBuilder sb = new StringBuilder();
         if (isActive) sb.append("● ");
         String cleanName = SourceDisplayName.format(cand.site.name);
         sb.append(cleanName.isEmpty() ? cand.site.key : cleanName);
         List<String> meta = new ArrayList<>();
+        if (isRecommended) meta.add("推荐");
         if (cand.qualityTag != null && !cand.qualityTag.isEmpty()) meta.add(cand.qualityTag);
         if (cand.deliveryTag != null && !cand.deliveryTag.isEmpty()) meta.add(cand.deliveryTag);
         Cms.Video eff = cand.effectiveVideo();

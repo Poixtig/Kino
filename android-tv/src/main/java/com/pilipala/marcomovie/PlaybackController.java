@@ -2435,7 +2435,23 @@ final class PlaybackController {
                                                                 showControls(a, true);
                                                                 return true;
                                                             });
-                                                    a.playStatus.setText("正在加载播放…");
+                                                    String stageHeadline =
+                                                            "live".equals(s.key)
+                                                                    ? "正在缓冲直播画面…"
+                                                                    : (BlurayIsoProxy.isIsoSource(
+                                                                                    Uri.parse(
+                                                                                            ep.url == null
+                                                                                                    ? ""
+                                                                                                    : ep.url),
+                                                                                    ep.name,
+                                                                                    ep.media.optString("fileName", ""),
+                                                                                    ep.media.optString("format", ""))
+                                                                            ? "正在挂载原盘 · 准备首帧…"
+                                                                            : "正在连接媒体流 · 准备画面…");
+                                                    a.playStatus.setText(stageHeadline);
+                                                    if (a.playerChrome != null) {
+                                                        a.playerChrome.setLoadingStatus(stageHeadline, null);
+                                                    }
                                                     if (ready.getClass() == MoviePlayer.class) {
                                                         ready.setSpeed(controls.effectivePlaybackSpeed());
                                                     }

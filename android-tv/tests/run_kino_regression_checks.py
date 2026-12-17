@@ -536,6 +536,76 @@ def check_v166_full_audit_hardening() -> None:
         "missing v0.1.57 HUD/cache/dead-code hardening",
     )
 
+def check_v167_ui_ux_psychology_upgrade() -> None:
+    theme = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17Theme.java")
+    poster = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17PosterCard.java")
+    shimmer = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/ui/KinoPosterShimmerDrawable.kt")
+    detail_screen = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/DetailScreen.java")
+    check(
+        "v0.1.58 Phase 1 anti-blooming tokens & neutral pearl focus/shimmer",
+        "FOCUS_HALO" in theme
+        and "SELECTED_UNFOCUSED" in theme
+        and "ambientHaloPaint" in poster
+        and "0xffff3b30" not in poster.lower()
+        and "0x09ff3b30" not in shimmer.lower()
+        and "TvV17Theme.FOCUS" in detail_screen,
+        "missing Phase 1 anti-blooming token alignment or leftover red halo/shimmer",
+    )
+
+    sound = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvFocusSound.java")
+    motion = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/FocusMotion.java")
+    nav = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMainNavigationController.kt")
+    check(
+        "v0.1.58 Phase 2 D-pad edge bounce & 4-state acoustic feedback",
+        "onBoundaryHit(" in sound
+        and "onBackKey(" in sound
+        and "nudgeBoundary(" in motion
+        and "isBoundaryFeedbackEligible(" in motion
+        and "TvFocusSound.onBackKey(" in nav,
+        "missing Phase 2 boundary bounce or acoustic cues",
+    )
+
+    live = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17LiveScreen.java")
+    chrome = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java")
+    pctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackController.java")
+    search = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/GlobalSearchScreen.java")
+    check(
+        "v0.1.58 Phase 3 skeleton live list, staged playback headlines & live search progress",
+        "正在解析蓝光原盘目录…" in chrome
+        and "正在缓冲直播画面…" in pctrl
+        and "已响应 " in search
+        and "暂无实时 EPG（可在设置配置 XMLTV）" not in live,
+        "missing Phase 3 waiting-psychology upgrades",
+    )
+
+    hist = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvHistoryPage.java")
+    dhost = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvDetailHost.java")
+    v17det = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17DetailScreen.java")
+    track = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackTrackController.java")
+    controls = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackControls.java")
+    check(
+        "v0.1.58 Phase 4 remaining-time framing, recommended source, CTA momentum & track/auto-next feedback",
+        "formatRemainingShort(" in hist
+        and "primaryPlayLabel(" in dhost
+        and 'meta.add("推荐")' in v17det
+        and "notifyAutoTrackSelection(" in track
+        and "即将连播下一集" in controls,
+        "missing Phase 4 decision-load / binge-watching upgrades",
+    )
+
+    drawer = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvLiveChannelDrawer.java")
+    settings = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/SettingsScreen.java")
+    check(
+        "v0.1.58 Phase 5 destructive safe focus, empathetic error self-rescue & scenario copy",
+        "BUTTON_NEGATIVE" in hist
+        and "当前线路链接已失效" in chrome
+        and 'title.contains("失效")' in chrome
+        and "实时直播中" in drawer
+        and "看片有画无声" in settings,
+        "missing Phase 5 safety-net / empathetic recovery / scenario copy upgrades",
+    )
+
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -547,6 +617,7 @@ def main() -> int:
     check_v164_scraper_and_ssot()
     check_v165_cloud_skip_overhaul()
     check_v166_full_audit_hardening()
+    check_v167_ui_ux_psychology_upgrade()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

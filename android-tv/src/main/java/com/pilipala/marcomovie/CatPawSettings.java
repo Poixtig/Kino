@@ -186,7 +186,7 @@ final class CatPawSettings {
                                     };
                                     for (int i = 0; i < barBtns.length; i++) {
                                         Button b = barBtns[i];
-                                        b.setTextSize(12.5f);
+                                        b.setTextSize(14f);
                                         b.setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6));
                                         LinearLayout.LayoutParams blp =
                                                 new LinearLayout.LayoutParams(-2, a.dp(36));

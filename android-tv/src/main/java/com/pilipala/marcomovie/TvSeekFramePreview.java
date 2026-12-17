@@ -603,7 +603,7 @@ final class TvSeekFramePreview {
             panel.setClipToOutline(true);
             image = new ImageView(context);
             image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            image.setBackgroundColor(Color.BLACK);
+            image.setBackgroundColor(0xff0f1115);
             panel.addView(image, new LinearLayout.LayoutParams(-1, height));
             caption = new TextView(context);
             caption.setGravity(Gravity.CENTER);

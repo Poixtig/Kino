@@ -1623,7 +1623,7 @@ final class SourcePicker {
             final Button prefBtn =
                     a.navButton("默认偏好源", "source-preferred", () -> SourcePreferences.choose(a));
             prefBtn.setId(View.generateViewId());
-            prefBtn.setTextSize(12.5f);
+            prefBtn.setTextSize(14f);
             prefBtn.setPadding(a.dp(12), a.dp(4), a.dp(12), a.dp(4));
             prefBtn.setMinHeight(a.dp(34));
             prefBtn.setMinimumHeight(a.dp(34));
@@ -2058,7 +2058,7 @@ final class SourcePicker {
             int maxFootNeed = 0;
             for (Button fb : footerBtns) {
                 fb.setId(View.generateViewId());
-                fb.setTextSize(tv ? 13.5f : 12.5f);
+                fb.setTextSize(tv ? 14f : 12.5f);
                 fb.setPadding(a.dp(10), a.dp(6), a.dp(10), a.dp(6));
                 int need =
                         Math.round(fb.getPaint().measureText(String.valueOf(fb.getText())))
@@ -2714,7 +2714,7 @@ final class SourcePicker {
 
             this.btnEnableAllSubs = a.button("全部启用订阅", "source-merge-all-subscriptions", () -> {});
             btnEnableAllSubs.setId(View.generateViewId());
-            btnEnableAllSubs.setTextSize(12.5f);
+            btnEnableAllSubs.setTextSize(14f);
             btnEnableAllSubs.setSingleLine(true);
             btnEnableAllSubs.setPadding(a.dp(12), a.dp(5), a.dp(12), a.dp(5));
             btnEnableAllSubs.setMinHeight(a.dp(32));

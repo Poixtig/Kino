@@ -120,4 +120,11 @@ final class TvTitleNormalizer {
         String base = MULTI_SPACE.matcher(s).replaceAll(" ").trim();
         return base.isEmpty() ? original : base;
     }
+
+    /** Cleans noisy TVBox/netdisk tags for crisp 10-foot poster card titles. */
+    static String cleanDisplayTitle(String rawTitle) {
+        if (rawTitle == null) return "";
+        String cleaned = normalizeTitleForBackdrop(rawTitle);
+        return cleaned.isEmpty() ? rawTitle.trim() : cleaned;
+    }
 }

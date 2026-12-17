@@ -33,7 +33,7 @@ final class PlayerChrome {
     final LinearLayout loadingPill;
     final LinearLayout errorCard;
     final TextView errorTitleView, errorDetailView, errorHintView;
-    final Button errorRetryBtn, errorSwitchLineBtn, errorDecoderBtn;
+    final Button errorRetryBtn, errorSwitchLineBtn, errorDecoderBtn, errorLogBtn;
     final LinearLayout centerRow;
     final LinearLayout topActions;
     final LinearLayout tvTopRightHud;
@@ -1215,18 +1215,22 @@ final class PlayerChrome {
         errorSwitchLineBtn =
                 buildErrorPanelButton("换线", "error-switch-line", this::onErrorSwitchLineClick);
         errorDecoderBtn = buildErrorPanelButton("切换解码", "error-decoder", this::onErrorDecoderClick);
-        LinearLayout.LayoutParams eb1 = new LinearLayout.LayoutParams(-2, a.dp(38));
+        errorLogBtn = buildErrorPanelButton("扫码导日志", "error-log-qr", this::onErrorLogQrClick);
+        LinearLayout.LayoutParams eb1 = new LinearLayout.LayoutParams(-2, a.dp(40));
         errorBtnRow.addView(errorRetryBtn, eb1);
-        LinearLayout.LayoutParams eb2 = new LinearLayout.LayoutParams(-2, a.dp(38));
+        LinearLayout.LayoutParams eb2 = new LinearLayout.LayoutParams(-2, a.dp(40));
         eb2.leftMargin = a.dp(10);
         errorBtnRow.addView(errorSwitchLineBtn, eb2);
-        LinearLayout.LayoutParams eb3 = new LinearLayout.LayoutParams(-2, a.dp(38));
+        LinearLayout.LayoutParams eb3 = new LinearLayout.LayoutParams(-2, a.dp(40));
         eb3.leftMargin = a.dp(10);
         errorBtnRow.addView(errorDecoderBtn, eb3);
+        LinearLayout.LayoutParams eb4 = new LinearLayout.LayoutParams(-2, a.dp(40));
+        eb4.leftMargin = a.dp(10);
+        errorBtnRow.addView(errorLogBtn, eb4);
         errorCard.addView(errorBtnRow, new LinearLayout.LayoutParams(-2, -2));
 
         errorHintView =
-                a.text(a.isTvDevice() ? "方向键选择操作 · 按返回键退出播放" : "点击下方操作重试或切换", 11.5f, 0x99d0d7e6);
+                a.text(a.isTvDevice() ? "方向键选择操作 · 按返回键退出播放" : "点击下方操作重试或切换", 14f, 0xb8d0d7e6);
         errorHintView.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams errHintLp = new LinearLayout.LayoutParams(-2, -2);
         errHintLp.topMargin = a.dp(10);
@@ -1487,6 +1491,10 @@ final class PlayerChrome {
         }
     }
 
+    private void onErrorLogQrClick() {
+        CrashReportDialog.showRuntimeLogQrDialog(a);
+    }
+
     private void onErrorDecoderClick() {
         if (a.playbackControls != null) {
             a.playbackControls.menuAnchor = errorDecoderBtn;
@@ -1639,14 +1647,17 @@ final class PlayerChrome {
         errorDetailView.setText(detail);
         boolean hasAltLines =
                 a.playbackControls != null && a.playbackControls.hasAlternativeLines();
+        boolean showLogQr = a.isTvDevice();
         errorRetryBtn.setVisibility(View.VISIBLE);
         errorSwitchLineBtn.setVisibility(hasAltLines ? View.VISIBLE : View.GONE);
         errorDecoderBtn.setVisibility(View.VISIBLE);
+        errorLogBtn.setVisibility(showLogQr ? View.VISIBLE : View.GONE);
 
-        java.util.List<Button> vis = new java.util.ArrayList<>(3);
+        java.util.List<Button> vis = new java.util.ArrayList<>(4);
         vis.add(errorRetryBtn);
         if (hasAltLines) vis.add(errorSwitchLineBtn);
         vis.add(errorDecoderBtn);
+        if (showLogQr) vis.add(errorLogBtn);
         int downTargetId = View.NO_ID;
         if (a.playbackControls != null
                 && a.playbackControls.lastFocusedModernButton != null
@@ -1674,7 +1685,7 @@ final class PlayerChrome {
                 || v == null) {
             return false;
         }
-        return v == errorRetryBtn || v == errorSwitchLineBtn || v == errorDecoderBtn;
+        return v == errorRetryBtn || v == errorSwitchLineBtn || v == errorDecoderBtn || v == errorLogBtn;
     }
 
     private Button resolveRecommendedErrorButton() {

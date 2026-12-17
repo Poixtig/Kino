@@ -155,12 +155,13 @@ final class HomeScreen {
         curatedRenderer = new HomeCuratedRenderer(this);
         site = selected;
         navScale = Prefs.clampNavScale(a.prefs.getInt(Prefs.NAV_SCALE_PERCENT, 100)) / 100f;
-        COLUMNS =
+        int rawCols =
                 TvLayoutPolicy.responsiveHomeColumns(
                         a.windowWidth() / a.getResources().getDisplayMetrics().density,
                         a.prefs.getInt(Prefs.HOME_COLUMNS, 5),
                         a.formFactor,
                         a.isPortrait());
+        COLUMNS = a.isTvDevice() ? Math.min(6, Math.max(4, rawCols)) : rawCols;
     }
 
     // A single trailing callback for a burst, not a posted task or a tree walk for every frame.
@@ -263,7 +264,7 @@ final class HomeScreen {
         boolean tvLeftDock = a.homeDock != null && a.homeDock.tvLeft;
         boolean tvTopBar = a.homeDock != null && a.homeDock.tvTopLabeled;
         boolean bottomDock = !tvLeftDock && a.useBottomDock();
-        int rightPadDp = a.homeDock != null ? a.homeDock.sideMarginDp : 44;
+        int rightPadDp = a.isTvDevice() ? Math.max(48, a.homeDock != null ? a.homeDock.sideMarginDp : 48) : (a.homeDock != null ? a.homeDock.sideMarginDp : 44);
         int bottomPadDp = Math.max(86, Math.round(50 * navScale) + 36);
         int leftPadDp =
                 tvLeftDock
@@ -2870,7 +2871,7 @@ final class HomeScreen {
                 rows.add(focusRow);
                 for (int c = 0; c < COLUMNS; c++) {
                     LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -2, 1);
-                    cell.rightMargin = a.dp(c == COLUMNS - 1 ? 0 : 14);
+                    cell.rightMargin = a.dp(c == COLUMNS - 1 ? 0 : (a.isTvDevice() ? 18 : 14));
                     row.addView(new View(a), cell);
                 }
             } else {
@@ -2936,10 +2937,12 @@ final class HomeScreen {
         }
         card.addView(artWrap, new LinearLayout.LayoutParams(cardWPx, cardHPx));
         a.poster(video.poster, art);
-        TextView title = a.text(video.title, 13, 0xffc8c8d0);
+        String displayTitle =
+                a.isTvDevice() ? TvTitleNormalizer.cleanDisplayTitle(video.title) : video.title;
+        TextView title = a.text(displayTitle, a.isTvDevice() ? 15 : 13, 0xffc8d0dc);
         single(title);
         title.setPadding(a.dp(2), a.dp(7), a.dp(2), 0);
-        card.addView(title, new LinearLayout.LayoutParams(-1, a.dp(27)));
+        card.addView(title, new LinearLayout.LayoutParams(-1, a.dp(a.isTvDevice() ? 31 : 27)));
         focusable(card, "home-video:" + index);
         if (a.isTvDevice()) {
             TvV17PosterCard.focus(a, card, title, false);

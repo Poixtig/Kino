@@ -5,7 +5,6 @@ import androidx.media3.common.Format;
 import androidx.media3.common.util.Util;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection;
-import androidx.media3.exoplayer.upstream.Allocator;
 import androidx.media3.exoplayer.upstream.DefaultAllocator;
 
 /** Allows a larger, still heap-bounded read-ahead for demanding progressive movies. */
@@ -30,7 +29,11 @@ final class TvExoLoadControl extends DefaultLoadControl {
     private final DefaultAllocator rawAllocator;
 
     TvExoLoadControl(MoviePlayer.LoadControlProfile profile, int memoryClassMb, boolean lowRam) {
-        this(new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE), profile, memoryClassMb, lowRam);
+        this(
+                new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+                profile,
+                memoryClassMb,
+                lowRam);
     }
 
     private TvExoLoadControl(
@@ -51,7 +54,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
                 C.LENGTH_UNSET,
                 profile.prioritizeTimeOverSize,
                 profile.prioritizeTimeOverSize,
-                0,
+                profile.backBufferMs,
                 false);
         this.rawAllocator = allocator;
         this.baseBytes = profile.targetBufferBytes;
@@ -123,7 +126,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
         }
         // Break Media3's pre-selection 12.5 MiB (DEFAULT_MIN_BUFFER_SIZE) deadlock:
         // before onTracksSelected runs (ready=false, bufferedDurationUs==0), DefaultLoadControl
-        // caps loading at 12.5 MiB even when TvExoLoadControl's real budget is 160-224 MiB,
+        // caps loading at 12.5 MiB even when TvExoLoadControl's real budget is 48-128 MiB,
         // causing StuckPlayerException ("buffering and not loading for 4000 ms") on 4K ISOs.
         int limit = targetBufferBytes();
         int allocated = allocatedBytes();
@@ -148,38 +151,34 @@ final class TvExoLoadControl extends DefaultLoadControl {
     @Override
     public boolean shouldStartPlayback(Parameters p) {
         int allocated = allocatedBytes();
-        // Break the Media3 StuckPlayerException ("buffering and not loading for 4000 ms") deadlock
-        // on 100+ Mbps 4K Blu-ray ISOs: when prioritizeTimeOverSize=false stops loading at the byte
-        // ceiling before bufferedDurationUs advances (e.g., PGS/secondary track without early PTS),
-        // unconditionally start/resume once >=92% full, or >=85% full with bufferedDurationUs > 0.
-        // Hard ceiling guard (>=92% heap budget): break Media3 StuckPlayerException deadlock
-        // when prioritizeTimeOverSize=false stops loading before bufferedDurationUs advances.
         int limit = targetBufferBytes();
-        // Hard ceiling guard (>=92% heap budget, or >=85% on Blu-ray ISOs): break Media3
-        // StuckPlayerException ("buffering and not loading for 4000 ms") deadlock when
-        // prioritizeTimeOverSize=false fills the allocator before bufferedDurationUs advances.
+        // Hard ceiling guard (ISO-only): break Media3 StuckPlayerException deadlock on 100+ Mbps
+        // Blu-ray ISOs where byte-priority loading fills the allocator before bufferedDurationUs
+        // advances. Non-ISO streams rely on time-based buffering without premature forced starts.
         long nowMs = android.os.SystemClock.elapsedRealtime();
-        if (limit > 0 && allocated >= (limit * 92L / 100L)) {
-            if (p.bufferedDurationUs >= 250_000L
-                    && (nowMs - lastHighWaterEscapeMs >= HIGH_WATER_COOLDOWN_MS)) {
-                lastHighWaterEscapeMs = nowMs;
-                StartupTransferRate rate = startupRate;
-                if (rate != null) rate.abandon();
-                return true;
+        if (isoSource) {
+            if (limit > 0 && allocated >= (limit * 92L / 100L)) {
+                if (p.bufferedDurationUs >= 250_000L
+                        && (nowMs - lastHighWaterEscapeMs >= HIGH_WATER_COOLDOWN_MS)) {
+                    lastHighWaterEscapeMs = nowMs;
+                    StartupTransferRate rate = startupRate;
+                    if (rate != null) rate.abandon();
+                    return true;
+                }
             }
-        }
-        if (isoSource && limit > 0 && allocated >= (limit * 85L / 100L)) {
-            if (p.bufferedDurationUs >= 250_000L
-                    && (nowMs - lastHighWaterEscapeMs >= HIGH_WATER_COOLDOWN_MS)) {
-                lastHighWaterEscapeMs = nowMs;
-                StartupTransferRate rate = startupRate;
-                if (rate != null) rate.abandon();
-                return true;
+            if (limit > 0 && allocated >= (limit * 85L / 100L)) {
+                if (p.bufferedDurationUs >= 250_000L
+                        && (nowMs - lastHighWaterEscapeMs >= HIGH_WATER_COOLDOWN_MS)) {
+                    lastHighWaterEscapeMs = nowMs;
+                    StartupTransferRate rate = startupRate;
+                    if (rate != null) rate.abandon();
+                    return true;
+                }
             }
         }
         // For high-bitrate Blu-ray ISOs or adaptive repeat-stall streams, build a deeper rebuffer
-        // cushion (4s for ISO, 6s when adaptiveRebufferMs is bumped after >=3 stalls) unless >=85%
-        // of the allocator budget is already full.
+        // cushion (3s for ISO, up to 6s when adaptiveRebufferMs is bumped after >=3 stalls) unless
+        // >=85% of the allocator budget is already full.
         if (p.rebuffering) {
             long minRebufUs = isoSource ? 3_000_000L : 0L;
             int adaptiveMs = adaptiveRebufferMs;
@@ -202,11 +201,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
                 Util.getPlayoutDurationForMediaDuration(p.bufferedDurationUs, p.playbackSpeed);
         boolean normal =
                 hasMovieReserve(
-                        localFile,
-                        p.rebuffering,
-                        playoutUs,
-                        allocated,
-                        selectedBytes);
+                        localFile, p.rebuffering, playoutUs, allocated, selectedBytes);
         if (rate == null) return normal;
         if (normal || p.rebuffering || p.playbackPositionUs != 0) {
             rate.abandon();

@@ -14,7 +14,9 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.ArrayDeque
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.min
 
@@ -36,6 +38,25 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         fun read(start: Long, count: Int): ByteArray?
     }
 
+    fun interface ProgressCallback {
+        fun onBytes(delta: Int)
+    }
+
+    fun interface ProgressSliceReader {
+        @Throws(IOException::class)
+        fun read(start: Long, count: Int, onProgress: ProgressCallback): ByteArray?
+    }
+
+    enum class KaiserProvider {
+        QUARK,
+        UC,
+    }
+
+    data class UnwrappedKaiser(
+        val provider: KaiserProvider,
+        val url: String,
+    )
+
     fun interface LogSink {
         fun info(tag: String, message: String)
     }
@@ -50,7 +71,13 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         const val MAX_LANES = 14
         const val MIN_BACKOFF_LANES = 4
         const val MAX_INFLIGHT_BYTES = 44L * 1024L * 1024L
-        const val SLICE_TIMEOUT_MS = 8_000L
+        const val SLICE_TIMEOUT_MS = 10_000L
+        const val STALL_TIMEOUT_MS = 10_000L
+        const val MAX_SLICE_RETRIES = 2
+        const val QUARK_DEFAULT_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch"
+        const val UC_DEFAULT_UA =
+            "Mozilla/5.0 (Linux; U; Android 13; zh-cn; M2004J7AC Build/UKQ1.231108.001) AppleWebKit/533.1 (KHTML, like Gecko) Mobile Safari/533.1" 
 
         private const val MIB = 1024L * 1024L
         private const val GIB = 1024L * MIB
@@ -119,12 +146,13 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         }
 
         /**
-         * Unwraps a local spider `/kaiser?url=...&key=quark` proxy URL into its real upstream
-         * `*.drive.quark.cn` direct URL so VOD playback can route through Kino's own `kcache`
-         * sliding-window prefetcher instead of the spider's 512 KB chunk forwarder.
+         * Unwraps a local spider `/kaiser?url=...` proxy URL into its real upstream direct URL
+         * for both Quark (`*.drive.quark.cn`) and UC (`*.uc.cn` / `*.pds.uc.cn`) so VOD playback
+         * routes through Kino's own `kcache` HTTP/1.1 parallel engine instead of the spider's
+         * chunk forwarder.
          */
         @JvmStatic
-        fun unwrapQuarkKaiserUrl(rawUrl: String?): String? {
+        fun unwrapKaiserUrl(rawUrl: String?): UnwrappedKaiser? {
             if (rawUrl.isNullOrBlank() || !isLocalThreadProxyUrl(rawUrl)) return null
             return try {
                 val u = android.net.Uri.parse(rawUrl.trim())
@@ -136,24 +164,34 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
                 val scheme = innerUri.scheme?.lowercase(Locale.ROOT).orEmpty()
                 if (scheme != "http" && scheme != "https") return null
                 val host = innerUri.host?.lowercase(Locale.ROOT).orEmpty()
-                val key = u.getQueryParameter("key")?.lowercase(Locale.ROOT).orEmpty()
-                val type = u.getQueryParameter("type")?.lowercase(Locale.ROOT).orEmpty()
                 val isQuarkHost = host == "drive.quark.cn" || host.endsWith(".drive.quark.cn")
-                if (!isQuarkHost && key != "quark" && type != "quark") return null
-                if (!isQuarkHost) return null
-                inner
+                if (isQuarkHost) return UnwrappedKaiser(KaiserProvider.QUARK, inner)
+                val isUcHost = host == "uc.cn" || host.endsWith(".uc.cn")
+                if (isUcHost) return UnwrappedKaiser(KaiserProvider.UC, inner)
+                null
             } catch (_: Throwable) {
                 null
             }
         }
 
+        /** Backward-compatible Quark-only wrapper around [unwrapKaiserUrl]. */
+        @JvmStatic
+        fun unwrapQuarkKaiserUrl(rawUrl: String?): String? {
+            val res = unwrapKaiserUrl(rawUrl)
+            return if (res != null && res.provider == KaiserProvider.QUARK) res.url else null
+        }
+
         /**
-         * Fast 2-byte Range probe against an unwrapped Quark direct URL.
+         * Fast 2-byte Range probe against an unwrapped Quark or UC direct URL.
          * Returns true only on HTTP 200/206; returns false on 401/403/timeout so caller
          * can silently keep the original `/kaiser` proxy URL without breaking playback.
          */
         @JvmStatic
-        fun probeDirectQuarkUrl(directUrl: String?, headers: Map<String, String>?): Boolean {
+        fun probeDirectNetdiskUrl(
+            directUrl: String?,
+            headers: Map<String, String>?,
+            provider: KaiserProvider,
+        ): Boolean {
             if (directUrl.isNullOrBlank()) return false
             var conn: java.net.HttpURLConnection? = null
             return try {
@@ -163,17 +201,25 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
                 conn.readTimeout = 3500
                 conn.instanceFollowRedirects = true
                 var hasUa = false
+                var hasReferer = false
                 if (headers != null) {
                     for ((k, v) in headers) {
                         if (k.equals("range", ignoreCase = true) || k.equals("host", ignoreCase = true)) continue
                         if (k.equals("user-agent", ignoreCase = true) && v.isNotBlank()) hasUa = true
+                        if (k.equals("referer", ignoreCase = true) && v.isNotBlank()) hasReferer = true
                         conn.setRequestProperty(k, v)
                     }
                 }
                 if (!hasUa) {
                     conn.setRequestProperty(
                         "User-Agent",
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch"
+                        if (provider == KaiserProvider.UC) UC_DEFAULT_UA else QUARK_DEFAULT_UA,
+                    )
+                }
+                if (!hasReferer) {
+                    conn.setRequestProperty(
+                        "Referer",
+                        if (provider == KaiserProvider.UC) "https://drive.uc.cn/" else "https://pan.quark.cn/",
                     )
                 }
                 conn.setRequestProperty("Range", "bytes=0-1")
@@ -185,6 +231,11 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
             } finally {
                 try { conn?.disconnect() } catch (_: Throwable) {}
             }
+        }
+
+        @JvmStatic
+        fun probeDirectQuarkUrl(directUrl: String?, headers: Map<String, String>?): Boolean {
+            return probeDirectNetdiskUrl(directUrl, headers, KaiserProvider.QUARK)
         }
 
         /**
@@ -350,12 +401,25 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         }
     }
 
+    private class SliceTask(
+        val offset: Long,
+        val count: Int,
+        val lastProgressMs: AtomicLong,
+        val job: Deferred<ByteArray?>,
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val effectiveLanes = AtomicInteger(max(2, min(MAX_LANES, maxLanes)))
     private val boundedInFlightBytes: Long = max(4L * MIB, min(MAX_INFLIGHT_BYTES, maxInFlightBytes))
-    private val pending = ArrayDeque<Deferred<ByteArray?>>()
+    private val pending = ArrayDeque<SliceTask>()
+    private val completed = ConcurrentHashMap<Long, ByteArray>()
+    private var progressReader: ProgressSliceReader? = null
     private var nextConsume: Long = start
     private var nextRequest: Long = start
+
+    fun setProgressReader(pr: ProgressSliceReader?) {
+        progressReader = pr
+    }
 
     private fun currentMaxPending(): Int {
         val lanes = effectiveLanes.get()
@@ -377,27 +441,116 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         }
     }
 
+    private fun launchSlice(startPos: Long, count: Int): SliceTask {
+        val lastProgress = AtomicLong(System.currentTimeMillis())
+        val progressCb = ProgressCallback { delta ->
+            if (delta > 0) {
+                lastProgress.set(System.currentTimeMillis())
+            }
+        }
+        val job = scope.async {
+            var attempt = 0
+            var result: ByteArray? = null
+            while (attempt <= MAX_SLICE_RETRIES) {
+                try {
+                    lastProgress.set(System.currentTimeMillis())
+                    val pr = progressReader
+                    val data = if (pr != null) {
+                        pr.read(startPos, count, progressCb)
+                    } else {
+                        reader.read(startPos, count)
+                    }
+                    if (data != null && data.isNotEmpty()) {
+                        lastProgress.set(System.currentTimeMillis())
+                        result = data
+                        break
+                    }
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    if (isRateLimitThrowable(t)) {
+                        onRateLimited(t.message ?: "HTTP 429/503")
+                    }
+                }
+                attempt++
+                if (attempt <= MAX_SLICE_RETRIES) {
+                    kotlinx.coroutines.delay(if (attempt == 1) 300L else 800L)
+                }
+            }
+            if (result != null && startPos != nextConsume && completed.size < currentMaxPending() + 2) {
+                completed[startPos] = result
+            }
+            result
+        }
+        return SliceTask(startPos, count, lastProgress, job)
+    }
+
     @Throws(IOException::class)
     fun take(offset: Long): ByteArray? {
         if (offset != nextConsume) return null
+        val preDone = completed.remove(offset)
+        if (preDone != null) {
+            if (pending.peekFirst()?.offset == offset) {
+                pending.removeFirst()
+            }
+            nextConsume += preDone.size
+            fill()
+            return preDone
+        }
         fill()
         val first = pending.peekFirst() ?: return null
         return try {
-            val bytes = runBlocking { withTimeoutOrNull(SLICE_TIMEOUT_MS) { first.await() } }
+            val bytes = runBlocking {
+                while (true) {
+                    val done = withTimeoutOrNull(500L) { first.job.await() }
+                    if (done != null || first.job.isCompleted) {
+                        return@runBlocking done
+                    }
+                    val stalledMs = System.currentTimeMillis() - first.lastProgressMs.get()
+                    if (stalledMs >= STALL_TIMEOUT_MS) {
+                        return@runBlocking null
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                null
+            }
             pending.removeFirst()
+            completed.remove(offset)
             if (bytes != null) {
                 nextConsume += bytes.size
                 fill()
+                bytes
             } else {
-                first.cancel()
+                // Retry only the stalled head slice once without aborting sibling lanes.
+                runCatching { first.job.cancel() }
+                val retryTask = launchSlice(first.offset, first.count)
+                val retryBytes = runBlocking {
+                    while (true) {
+                        val done = withTimeoutOrNull(500L) { retryTask.job.await() }
+                        if (done != null || retryTask.job.isCompleted) {
+                            return@runBlocking done
+                        }
+                        if (System.currentTimeMillis() - retryTask.lastProgressMs.get() >= STALL_TIMEOUT_MS) {
+                            return@runBlocking null
+                        }
+                    }
+                    @Suppress("UNREACHABLE_CODE")
+                    null
+                }
+                if (retryBytes != null) {
+                    nextConsume += retryBytes.size
+                    fill()
+                    retryBytes
+                } else {
+                    runCatching { retryTask.job.cancel() }
+                    null
+                }
             }
-            bytes
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             throw InterruptedIOException("Interrupted during Kotlin range read")
         } catch (_: Throwable) {
             pending.removeFirst()
-            first.cancel()
+            runCatching { first.job.cancel() }
             null
         }
     }
@@ -407,17 +560,7 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         while (pending.size < maxPending && nextRequest < limit) {
             val startPos = nextRequest
             val count = min(stride.toLong(), limit - startPos).toInt()
-            val job = scope.async {
-                try {
-                    reader.read(startPos, count)
-                } catch (t: Throwable) {
-                    if (isRateLimitThrowable(t)) {
-                        onRateLimited(t.message ?: "HTTP 429/503")
-                    }
-                    null
-                }
-            }
-            pending.addLast(job)
+            pending.addLast(launchSlice(startPos, count))
             nextRequest += count
         }
     }
@@ -429,9 +572,10 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
     @Synchronized
     fun abortInFlight() {
         while (pending.isNotEmpty()) {
-            val job = pending.removeFirst()
-            runCatching { job.cancel() }
+            val task = pending.removeFirst()
+            runCatching { task.job.cancel() }
         }
+        completed.clear()
         nextRequest = nextConsume
     }
 

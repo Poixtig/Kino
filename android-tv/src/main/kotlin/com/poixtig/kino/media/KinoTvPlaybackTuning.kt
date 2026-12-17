@@ -17,6 +17,10 @@ object KinoTvPlaybackTuning {
     private const val DEMANDING_BITRATE_BPS = 32_000_000
     private const val FAST_START_RESERVE_US = 800_000L
     private const val REBUFFER_RESERVE_US = 3_000_000L
+    private const val DEFAULT_VOD_CAP_MIB = 128L
+    private const val ISO_CAP_MIB = 154L
+    private const val MIN_BUDGET_MIB = 16L
+    private const val HEADROOM_RESERVE_MIB = 96L
 
     @JvmStatic
     fun isDemandingVideo(width: Int, height: Int, bitrate: Int): Boolean {
@@ -39,8 +43,9 @@ object KinoTvPlaybackTuning {
 
     /**
      * Heap-safe dynamic buffer target for 4K UHD & Blu-ray ISO playback:
-     * utilizes up to 44% of heap (capped at 224 MiB on 512 MiB largeHeap TVs, ~18s of 100 Mbps
-     * BD100 ISO) while strictly bounded by 55% of live headroom so UI/artwork/GC never OOM.
+     * bounds allocations to min(30% of maxHeap, max(16 MiB, headroom - 96 MiB)) so 32-bit
+     * 512 MiB largeHeap TVs stay within 128 MiB for regular VOD (and up to ~154 MiB for BD ISO)
+     * without triggering GC pauses or OOM.
      */
     @JvmStatic
     fun targetBytesForPlayback(
@@ -51,10 +56,21 @@ object KinoTvPlaybackTuning {
         lowRam: Boolean,
         headroom: Long,
     ): Int {
-        if ((!demanding && !isoSource) || lowRam || heapMb <= 128) return base
-        val budget = min(224L, (heapMb.toLong() * 44L) / 100L) * MIB
-        val safeHeadroom = (max(0L, headroom) * 55L) / 100L
-        return max(base.toLong(), min(budget, safeHeadroom)).toInt()
+        if (lowRam || heapMb <= 128) return base
+        val maxHeapBytes = heapMb.toLong() * MIB
+        val ratioCap = (maxHeapBytes * 30L) / 100L
+        val safeHeadroom = max(MIN_BUDGET_MIB * MIB, headroom - HEADROOM_RESERVE_MIB * MIB)
+        val budget = min(ratioCap, safeHeadroom)
+        if (isoSource) {
+            return max(MIN_BUDGET_MIB * MIB, min(ISO_CAP_MIB * MIB, budget)).toInt()
+        }
+        val desired =
+            if (demanding) {
+                min(DEFAULT_VOD_CAP_MIB * MIB, max(base.toLong(), MIN_BUDGET_MIB * MIB))
+            } else {
+                min(DEFAULT_VOD_CAP_MIB * MIB, max(base.toLong(), MIN_BUDGET_MIB * MIB))
+            }
+        return max(MIN_BUDGET_MIB * MIB, min(desired, budget)).toInt()
     }
 
     @JvmStatic

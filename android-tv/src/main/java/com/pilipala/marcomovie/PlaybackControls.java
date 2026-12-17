@@ -173,6 +173,13 @@ public final class PlaybackControls {
     private volatile int communityIntroSec;
     private volatile int communityOutroSec;
     private volatile String communitySkipSource = "";
+    private volatile int communitySkipConfidence = TvCommunitySkipClient.CONFIDENCE_HIGH;
+    private volatile boolean communitySkipManualOnly;
+    private volatile boolean communitySkipDurationRejected;
+    private volatile boolean communitySkipQuerying;
+    private volatile boolean communitySkipQueryCompleted;
+    private volatile String communitySkipCheckedSources = "";
+    private volatile int communitySkipResolvedDurSec;
     private boolean communityIntroTriggeredForEpisode;
     private int introSkipUndoReturnMs;
     private int communitySkipSerial;
@@ -399,6 +406,13 @@ public final class PlaybackControls {
         communityIntroSec = 0;
         communityOutroSec = 0;
         communitySkipSource = "";
+        communitySkipConfidence = TvCommunitySkipClient.CONFIDENCE_HIGH;
+        communitySkipManualOnly = false;
+        communitySkipDurationRejected = false;
+        communitySkipQuerying = false;
+        communitySkipQueryCompleted = false;
+        communitySkipCheckedSources = "";
+        communitySkipResolvedDurSec = 0;
         communityIntroTriggeredForEpisode = false;
         introSkipUndoReturnMs = 0;
         communitySkipSerial++;
@@ -505,7 +519,7 @@ public final class PlaybackControls {
     private int introPosition(int duration) {
         if (!PlayerHudPrefs.isSkipIntroEnabled(a)) return 0;
         int manual = getVideoIntro(a, site, video);
-        int autoSec = (manual > 0) ? manual : (communityIntroStartSec <= 3 ? communityIntroSec : 0);
+        int autoSec = (manual > 0) ? manual : (!communitySkipManualOnly && communityIntroStartSec <= 3 ? communityIntroSec : 0);
         int legacy = autoSec * 1000;
         return !a.isLive() && !a.isCast()
                 ? (int) Math.min(Integer.MAX_VALUE, markers().effective(true, duration, legacy))
@@ -517,11 +531,23 @@ public final class PlaybackControls {
         long effectiveDur =
                 duration > 0 ? duration : (a.player == null ? 0 : a.player.getDuration());
         int manual = getVideoOutro(a, site, video);
-        int tail = (manual > 0 ? manual : communityOutroSec) * 1000;
+        int tail = (manual > 0 ? manual : (!communitySkipManualOnly ? communityOutroSec : 0)) * 1000;
         long legacy = tail > 0 && tail < effectiveDur ? effectiveDur - tail : 0;
         return !a.isLive() && !a.isCast()
                 ? markers().effective(false, effectiveDur, legacy)
                 : legacy;
+    }
+
+    static int resolveEffectiveSeasonForPlayback(Cms.Video video, Cms.Episode activeEp, String title) {
+        if (activeEp != null && activeEp.name != null) {
+            int fromEp = TvSeriesScraper.extractSeasonNumber(activeEp.name);
+            if (fromEp > 0) return fromEp;
+        }
+        int fromVideo = TvSeriesScraper.inferVideoSeasonNumber(video);
+        if (fromVideo > 0) return fromVideo;
+        MobileDetailScreen.SeasonMeta sm = MobileDetailScreen.parseSeasonMeta(title);
+        if (sm != null && sm.seasonNumber > 0) return sm.seasonNumber;
+        return 1;
     }
 
     private void resolveCommunitySkipIfNeeded(final int durationMs) {
@@ -533,11 +559,8 @@ public final class PlaybackControls {
                 (a.activeEpisode != null && a.activeEpisode.name != null)
                         ? TvSeriesScraper.extractEpisodeNumber(a.activeEpisode.name)
                         : 0;
-        SeriesScrapeStore.OverrideRecord ovEp = SeriesScrapeStore.load(a, site == null ? "" : site.key, video == null ? "" : video.id, video.title);
         if (parsedEp <= 0) parsedEp = epIdx >= 0 ? (epIdx + 1) : 1;
-        if (ovEp != null && ovEp.episodeOffset != 0) {
-            parsedEp = Math.max(1, parsedEp + ovEp.episodeOffset);
-        }
+        // Note: TvCommunitySkipClient.resolve() applies SeriesScrapeStore.episodeOffset once.
         final int epNumber = parsedEp;
         final int seq = ++communitySkipSerial;
         final MoviePlayer owner = a.player;
@@ -545,18 +568,19 @@ public final class PlaybackControls {
         final String year = video.year == null ? "" : video.year;
         final int durSec = durationMs > 0 ? (durationMs / 1000) : 0;
         final String siteKey = site != null && site.key != null ? site.key : "";
+        final Cms.Episode activeEpSnap = a.activeEpisode;
         final TvCommunitySkipClient.SkipWindow chapterWin =
                 owner != null
                         ? TvCommunitySkipClient.resolveFromChapters(owner.getChapters(), durSec)
                         : null;
+        communitySkipQuerying = true;
+        communitySkipResolvedDurSec = durSec;
         a.worker.execute(
                 () -> {
-                    MobileDetailScreen.SeasonMeta sm = MobileDetailScreen.parseSeasonMeta(title);
-                    int seasonNum = sm != null && sm.seasonNumber > 0 ? sm.seasonNumber : 1;
+                    int seasonNum = resolveEffectiveSeasonForPlayback(video, activeEpSnap, title);
                     final TvCommunitySkipClient.SkipWindow win =
                             TvCommunitySkipClient.resolve(
                                     a, siteKey, video, title, year, seasonNum, epNumber, durSec, chapterWin);
-                    if (win == null || !win.valid()) return;
                     a.ui.post(
                             () -> {
                                 if (a.isFinishing()
@@ -566,45 +590,70 @@ public final class PlaybackControls {
                                         || seq != communitySkipSerial) {
                                     return;
                                 }
+                                communitySkipQuerying = false;
+                                communitySkipQueryCompleted = true;
+                                if (win != null && !win.checkedSources.isEmpty()) {
+                                    communitySkipCheckedSources = win.checkedSources;
+                                }
+                                if (win == null || !win.valid()) {
+                                    communitySkipDurationRejected =
+                                            win != null && win.durationRejected;
+                                    return;
+                                }
+                                boolean firstMatchToast = communitySkipSource.isEmpty();
+                                communitySkipDurationRejected = false;
                                 communitySkipSource = win.source == null ? "" : win.source;
+                                communitySkipConfidence = win.confidence;
+                                communitySkipManualOnly = win.isManualPromptOnly();
                                 if (win.introEndSec > 5 && win.introEndSec > win.introStartSec + 3) {
                                     communityIntroStartSec = Math.max(0, win.introStartSec);
                                     communityIntroSec = win.introEndSec;
                                 }
+                                if (firstMatchToast && !a.miniMode) {
+                                    StringBuilder toastMsg = new StringBuilder("云端跳过已就绪 · ")
+                                            .append(communitySkipSource);
+                                    if (communityIntroSec > 5) {
+                                        toastMsg.append(" · 片头 ")
+                                                .append(TvCommunitySkipClient.formatRange(
+                                                        communityIntroStartSec, communityIntroSec));
+                                    }
+                                    if (communitySkipManualOnly) {
+                                        toastMsg.append("（轻度偏差，仅手动提示）");
+                                    }
+                                    a.toast(toastMsg.toString());
+                                }
                                 if (PlayerHudPrefs.isSkipIntroEnabled(a)
                                         && !introAutoSkipCancelledForEpisode
+                                        && !communityIntroTriggeredForEpisode
                                         && getVideoIntro(a, site, video) <= 0
                                         && communityIntroSec > 5
                                         && communityIntroSec > communityIntroStartSec + 3) {
                                     int curPos = a.player.getCurrentPosition();
                                     int startMs = communityIntroStartSec * 1000;
                                     int targetMs = communityIntroSec * 1000;
-                                    // If intro starts after a cold open (>3s), do NOT jump at 0:00;
-                                    // wait until playback actually enters [startMs, targetMs - 2s) in tick().
+                                    // Trigger whenever playback is inside the intro window with >=5s left
                                     boolean inSkipWindowNow =
                                             communityIntroStartSec <= 3
-                                                    ? (curPos >= 0
-                                                            && curPos
-                                                                    < Math.min(
-                                                                            18_000,
-                                                                            targetMs - 3000))
-                                                    : (curPos >= startMs
-                                                            && curPos < targetMs - 2000);
+                                                    ? (curPos >= 0 && curPos < targetMs - 5000)
+                                                    : (curPos >= startMs && curPos < targetMs - 2000);
                                     if (inSkipWindowNow
                                             && (durationMs <= 0 || targetMs < durationMs - 5000)) {
                                         communityIntroTriggeredForEpisode = true;
                                         introSkipUndoReturnMs =
                                                 communityIntroStartSec > 3 ? startMs : 0;
+                                        boolean useCountdown =
+                                                communitySkipManualOnly
+                                                        || PlayerHudPrefs.isSkipCountdownEnabled(a);
                                         if (!a.miniMode
                                                 && skipCountdownPill != null
-                                                && PlayerHudPrefs.isSkipCountdownEnabled(a)
+                                                && useCountdown
                                                 && canRunSkipCountdown()) {
                                             pendingIntroSkipMs = targetMs;
                                             boolean hasModalDialog =
                                                     activeDialog != null && activeDialog.isShowing();
                                             skipCountdownPill.start(
                                                     true, targetMs, !a.controlsVisible, hasModalDialog);
-                                        } else {
+                                        } else if (!communitySkipManualOnly) {
                                             recordUserSeek(targetMs);
                                             a.player.seekTo(targetMs);
                                             showIntroSkipUndoBanner();
@@ -1142,6 +1191,9 @@ public final class PlaybackControls {
                         sliderCancelled = false;
                         if (wasDragging && commit && a.prepared && a.player != null) {
                             int target = b.getProgress();
+                            if (communityIntroSec > 5 && target < communityIntroSec * 1000 - 2000) {
+                                introAutoSkipCancelledForEpisode = true;
+                            }
                             recordUserSeek(target);
                             a.player.seekTo(target);
                             if (a.playClock != null && a.player.getDuration() > 0) {
@@ -1172,6 +1224,9 @@ public final class PlaybackControls {
                                                             a.player.getDuration()));
                                 }
                             } else {
+                                if (communityIntroSec > 5 && position < communityIntroSec * 1000 - 2000) {
+                                    introAutoSkipCancelledForEpisode = true;
+                                }
                                 recordUserSeek(position);
                                 a.player.seekTo(position);
                             }
@@ -2538,21 +2593,45 @@ public final class PlaybackControls {
     }
 
     private String buildCloudRecognitionHeader() {
+        if (!TvCommunitySkipClient.isEnabled(a)) {
+            return "云端跳过已关闭（可在下方开启）";
+        }
         boolean hasIntro = communityIntroSec > 5 && communityIntroSec > communityIntroStartSec + 3;
         boolean hasOutro = communityOutroSec > 5;
-        if (!hasIntro && !hasOutro) return "";
-        StringBuilder sb = new StringBuilder("云端已识别");
-        if (communitySkipSource != null && !communitySkipSource.isEmpty()) {
-            sb.append("（").append(communitySkipSource).append("）");
+        if (hasIntro || hasOutro) {
+            StringBuilder sb = new StringBuilder("云端已命中");
+            if (communitySkipSource != null && !communitySkipSource.isEmpty()) {
+                sb.append("（").append(communitySkipSource);
+                if (communitySkipManualOnly) {
+                    sb.append(" · 轻度时长偏差，仅手动提示");
+                } else {
+                    sb.append(" · 时长校验通过");
+                }
+                sb.append("）");
+            }
+            if (hasIntro) {
+                sb.append(" · 片头 ")
+                        .append(TvCommunitySkipClient.formatRange(communityIntroStartSec, communityIntroSec));
+            }
+            if (hasOutro) {
+                sb.append(" · 片尾结束前 ").append(TvCommunitySkipClient.formatSec(communityOutroSec));
+            }
+            return sb.toString();
         }
-        if (hasIntro) {
-            sb.append(" · 片头 ")
-                    .append(TvCommunitySkipClient.formatRange(communityIntroStartSec, communityIntroSec));
+        if (communitySkipQuerying) {
+            return "云端跳过 · 正在并发查询 SkipDB / IntroDB / TheIntroDB...";
         }
-        if (hasOutro) {
-            sb.append(" · 片尾结束前 ").append(TvCommunitySkipClient.formatSec(communityOutroSec));
+        if (communitySkipDurationRejected) {
+            return "云端版本时长不匹配，已自动拦截（防误跳）";
         }
-        return sb.toString();
+        if (communitySkipQueryCompleted) {
+            String checked =
+                    communitySkipCheckedSources != null && !communitySkipCheckedSources.isEmpty()
+                            ? communitySkipCheckedSources
+                            : "SkipDB · IntroDB · TheIntroDB";
+            return "云端暂未收录（已查 " + checked + "）· 可下方手动打点";
+        }
+        return "云端跳过已开启 · 等待本集片源信息就绪";
     }
 
     void openMergedSkipPanel(Runnable onCancelBack) {
@@ -3400,11 +3479,19 @@ public final class PlaybackControls {
             syncTimelineView(position, duration);
         }
         if (!transitioning
+                && duration > 60_000
+                && communitySkipResolvedDurSec == 0
+                && !communitySkipQuerying
+                && communitySkipQueryCompleted
+                && TvCommunitySkipClient.isEnabled(a)) {
+            resolveCommunitySkipIfNeeded(duration);
+        }
+        if (!transitioning
                 && PlayerHudPrefs.isSkipIntroEnabled(a)
                 && !introAutoSkipCancelledForEpisode
                 && !communityIntroTriggeredForEpisode
                 && getVideoIntro(a, site, video) <= 0
-                && communityIntroStartSec > 3
+                && (communityIntroStartSec > 3 || communitySkipManualOnly)
                 && communityIntroSec > communityIntroStartSec + 3
                 && duration > 0) {
             int startMs = communityIntroStartSec * 1000;
@@ -3414,15 +3501,17 @@ public final class PlaybackControls {
                     && targetMs < duration - 5000) {
                 communityIntroTriggeredForEpisode = true;
                 introSkipUndoReturnMs = startMs;
+                boolean useCountdown =
+                        communitySkipManualOnly || PlayerHudPrefs.isSkipCountdownEnabled(a);
                 if (!a.miniMode
                         && skipCountdownPill != null
-                        && PlayerHudPrefs.isSkipCountdownEnabled(a)
+                        && useCountdown
                         && canRunSkipCountdown()) {
                     pendingIntroSkipMs = targetMs;
                     boolean hasModalDialog = activeDialog != null && activeDialog.isShowing();
                     skipCountdownPill.start(
                             true, targetMs, !a.controlsVisible, hasModalDialog);
-                } else {
+                } else if (!communitySkipManualOnly) {
                     recordUserSeek(targetMs);
                     a.player.seekTo(targetMs);
                     showIntroSkipUndoBanner();

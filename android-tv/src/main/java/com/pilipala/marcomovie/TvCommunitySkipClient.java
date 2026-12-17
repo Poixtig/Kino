@@ -5,9 +5,16 @@ import android.content.SharedPreferences;
 import android.util.Log;
 import android.util.LruCache;
 import java.net.URLEncoder;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
@@ -15,12 +22,14 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * 5-layer intro/outro timestamp resolver:
- * 1. Embedded MKV/MP4 chapters (0ms local frame-accurate)
- * 2. TheIntroDB (v4 -> v3, TMDB ID)
- * 3. IntroDB.app (IMDb ID)
- * 4. AniSkip (MAL ID, 2-stage: with episodeLength then without episodeLength)
- * 5. Anime-Skip GraphQL (MAL ID, complements AniSkip for missing anime episodes)
+ * Multi-source concurrent intro/outro timestamp resolver with duration verification:
+ * 1. Embedded MKV/MP4 chapters (0ms local frame-accurate, high confidence)
+ * 2. SkipDB (api.skipdb.tv, IMDb ID, duration-aware conservative shift)
+ * 3. IntroDB.app (api.introdb.app, IMDb ID, confidence + recap)
+ * 4. TheIntroDB (v4 preferred with TVDB/TMDB ID + duration_ms + details=true -> v3 fallback)
+ * 5. AniSkip (MAL ID via ARM season-aware + yuna.moe + AniList + Jikan, duration checked)
+ * 6. Anime-Skip GraphQL (MAL ID, complements AniSkip)
+ * 7. Same-season neighbor fallback (medium confidence, manual prompt only)
  */
 final class TvCommunitySkipClient {
     static final String PREF_FILE = "tv_community_skip";
@@ -29,12 +38,34 @@ final class TvCommunitySkipClient {
     private static final String ANIME_SKIP_CLIENT_ID = "th2oogUKrgOf1J8w8i6x2027";
     private static final MediaType JSON_MEDIA = MediaType.parse("application/json; charset=utf-8");
 
+    static final int CONFIDENCE_REJECTED = 0;
+    static final int CONFIDENCE_MEDIUM = 1;
+    static final int CONFIDENCE_HIGH = 2;
+
+    static final int DURATION_EXACT_TOLERANCE_SEC = 15;
+    static final int DURATION_MAX_TOLERANCE_SEC = 90;
+
+    static final class ExternalIds {
+        final String imdbId;
+        final String tvdbId;
+
+        ExternalIds(String imdbId, String tvdbId) {
+            this.imdbId = imdbId == null ? "" : imdbId.trim();
+            this.tvdbId = tvdbId == null ? "" : tvdbId.trim();
+        }
+    }
+
     static final class SkipWindow {
         final int introStartSec;
         final int introEndSec;
         final int outroLeadSec;
         final String source;
         final long fetchedAtMs;
+        final int confidence;
+        final int referenceDurationSec;
+        final boolean seasonNeighborFallback;
+        final boolean durationRejected;
+        final String checkedSources;
 
         SkipWindow(
                 int introStartSec,
@@ -42,29 +73,84 @@ final class TvCommunitySkipClient {
                 int outroLeadSec,
                 String source,
                 long fetchedAtMs) {
+            this(
+                    introStartSec,
+                    introEndSec,
+                    outroLeadSec,
+                    source,
+                    fetchedAtMs,
+                    CONFIDENCE_HIGH,
+                    0,
+                    false,
+                    false,
+                    "");
+        }
+
+        SkipWindow(
+                int introStartSec,
+                int introEndSec,
+                int outroLeadSec,
+                String source,
+                long fetchedAtMs,
+                int confidence,
+                int referenceDurationSec,
+                boolean seasonNeighborFallback,
+                boolean durationRejected,
+                String checkedSources) {
             this.introStartSec = Math.max(0, introStartSec);
             this.introEndSec = Math.max(0, introEndSec);
             this.outroLeadSec = Math.max(0, outroLeadSec);
             this.source = source == null ? "" : source;
             this.fetchedAtMs = fetchedAtMs;
+            this.confidence = confidence;
+            this.referenceDurationSec = Math.max(0, referenceDurationSec);
+            this.seasonNeighborFallback = seasonNeighborFallback;
+            this.durationRejected = durationRejected;
+            this.checkedSources = checkedSources == null ? "" : checkedSources;
         }
 
         boolean valid() {
-            return introEndSec > 5 || outroLeadSec > 5;
+            return !durationRejected
+                    && confidence > CONFIDENCE_REJECTED
+                    && (introEndSec > 5 || outroLeadSec > 5);
         }
 
         boolean hasBoth() {
-            return introEndSec > 5 && outroLeadSec > 5;
+            return valid() && introEndSec > 5 && outroLeadSec > 5;
+        }
+
+        boolean isManualPromptOnly() {
+            return confidence == CONFIDENCE_MEDIUM || seasonNeighborFallback;
         }
     }
 
     private static final LruCache<String, SkipWindow> CACHE = new LruCache<>(96);
+    private static final LruCache<String, SkipWindow> SEASON_REF_CACHE = new LruCache<>(64);
+    private static final LruCache<String, ExternalIds> EXTERNAL_IDS_CACHE = new LruCache<>(96);
     private static final LruCache<String, Integer> MAL_ID_CACHE = new LruCache<>(96);
     private static final LruCache<Integer, String> ANIME_SKIP_SHOW_CACHE = new LruCache<>(64);
     private static final long TTL_MS = 60L * 60L * 1000L;
     private static final long NEG_TTL_MS = 5L * 60L * 1000L;
+    private static final long PER_SOURCE_TIMEOUT_MS = 3500L;
+    private static final long RACE_BUDGET_MS = 4200L;
+
+    private static final ExecutorService SKIP_POOL =
+            Executors.newFixedThreadPool(
+                    4,
+                    r -> {
+                        Thread t = new Thread(r, "kino-skip-race");
+                        t.setDaemon(true);
+                        return t;
+                    });
+
+    private static volatile OkHttpClient skipHttpClient;
 
     private TvCommunitySkipClient() {}
+
+    static void clearCache() {
+        CACHE.evictAll();
+        SEASON_REF_CACHE.evictAll();
+    }
 
     static SharedPreferences prefs(Context ctx) {
         return ctx.getApplicationContext().getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE);
@@ -78,6 +164,18 @@ final class TvCommunitySkipClient {
     static void setEnabled(Context ctx, boolean enabled) {
         if (ctx == null) return;
         prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).apply();
+    }
+
+    static int evaluateDurationConfidence(
+            int localDurSec, int refDurSec, boolean adjusted, boolean neighborFallback) {
+        if (neighborFallback) return CONFIDENCE_MEDIUM;
+        if (localDurSec > 60 && refDurSec > 60) {
+            int diff = Math.abs(localDurSec - refDurSec);
+            if (diff > DURATION_MAX_TOLERANCE_SEC) return CONFIDENCE_REJECTED;
+            if (diff > DURATION_EXACT_TOLERANCE_SEC || adjusted) return CONFIDENCE_MEDIUM;
+            return CONFIDENCE_HIGH;
+        }
+        return adjusted ? CONFIDENCE_MEDIUM : CONFIDENCE_HIGH;
     }
 
     static SkipWindow resolveFromChapters(List<MoviePlayer.ChapterMark> chapters, int durationSec) {
@@ -99,6 +197,8 @@ final class TvCommunitySkipClient {
                             || norm.contains("intro")
                             || norm.contains("片头")
                             || norm.contains("片頭")
+                            || norm.contains("主题曲")
+                            || norm.contains("主題曲")
                             || norm.contains("オープニング")
                             || norm.equals("theme");
             boolean isOutro =
@@ -109,6 +209,10 @@ final class TvCommunitySkipClient {
                             || norm.contains("outro")
                             || norm.contains("credits")
                             || norm.contains("片尾")
+                            || norm.contains("演职员")
+                            || norm.contains("演職員")
+                            || norm.contains("下集预告")
+                            || norm.contains("下集預告")
                             || norm.contains("エンディング");
             if (isIntro
                     && introEndSec == 0
@@ -130,7 +234,17 @@ final class TvCommunitySkipClient {
             }
         }
         if (introEndSec > 5 || outroLeadSec > 5) {
-            return new SkipWindow(introStartSec, introEndSec, outroLeadSec, "内嵌章节", now);
+            return new SkipWindow(
+                    introStartSec,
+                    introEndSec,
+                    outroLeadSec,
+                    "内嵌章节",
+                    now,
+                    CONFIDENCE_HIGH,
+                    durationSec,
+                    false,
+                    false,
+                    "内嵌章节");
         }
         return null;
     }
@@ -154,6 +268,23 @@ final class TvCommunitySkipClient {
             int episodeNumber,
             int durationSec) {
         return resolve(ctx, "", item, title, year, seasonNumber, episodeNumber, durationSec, null);
+    }
+
+    /**
+     * Lightweight read-only probe for the detail screen badge (never blocks playback).
+     */
+    static SkipWindow peekOrProbeSeriesSupport(
+            Context ctx,
+            String siteKey,
+            Cms.Video item,
+            String title,
+            String year,
+            int seasonNumber,
+            int episodeNumber) {
+        if (ctx == null || !isEnabled(ctx) || title == null || title.trim().isEmpty()) return null;
+        int ep = Math.max(1, episodeNumber);
+        SkipWindow win = resolve(ctx, siteKey, item, title, year, Math.max(1, seasonNumber), ep, 0, null);
+        return (win != null && win.valid()) ? win : null;
     }
 
     static SkipWindow resolve(
@@ -194,22 +325,30 @@ final class TvCommunitySkipClient {
                 ov != null && ov.episodeOffset != 0
                         ? Math.max(1, episodeNumber + ov.episodeOffset)
                         : episodeNumber;
+        int durBucket = durationSec > 60 ? (durationSec / 15) : 0;
         String cacheKey =
                 cleanTitle.toLowerCase(Locale.ROOT)
                         + "|s"
                         + season
                         + "e"
                         + effectiveEpisode
+                        + "|d"
+                        + durBucket
                         + (ov != null && !ov.subjectId.isEmpty() ? ("|" + ov.subjectId) : "");
         long now = System.currentTimeMillis();
         SkipWindow cached = CACHE.get(cacheKey);
         if (cached != null) {
-            long ttl = cached.valid() ? TTL_MS : NEG_TTL_MS;
+            long ttl = (cached.valid() || cached.durationRejected) ? TTL_MS : NEG_TTL_MS;
             if (now - cached.fetchedAtMs < ttl) {
+                if (cached.durationRejected && (chapterHint == null || !chapterHint.valid())) {
+                    return cached;
+                }
                 SkipWindow merged = mergeWindows(chapterHint, cached.valid() ? cached : null, now);
-                return merged != null && merged.valid() ? merged : null;
+                if (merged != null && merged.valid()) return merged;
+                return cached.checkedSources.isEmpty() ? null : cached;
             }
         }
+        String checkedSummary = "SkipDB · IntroDB · TheIntroDB";
         try {
             String tmdbId = "";
             TvTmdbArtworkClient.ArtworkResult art = null;
@@ -267,97 +406,402 @@ final class TvCommunitySkipClient {
                 }
             }
 
+            final ExternalIds extIds =
+                    !tmdbId.isEmpty() ? fetchTmdbExternalIds(ctx, tmdbId) : new ExternalIds("", "");
+            final String imdbId = extIds.imdbId;
+            final String tvdbId = extIds.tvdbId;
+            final String finalTmdbId = tmdbId;
+            final int fSeason = querySeason;
+            final int fEpisode = queryEpisode;
+            final int fAbsEpisode = effectiveEpisode;
+            final String searchName =
+                    (art != null && !art.localizedWebLogoTitle.isEmpty())
+                            ? art.localizedWebLogoTitle
+                            : cleanTitle;
+            final String fYear = effectiveYear;
+
+            // Concurrent multi-source race: SkipDB + IntroDB.app + TheIntroDB + Anime(AniSkip/Anime-Skip)
+            Future<SkipWindow> skipDbFut =
+                    !imdbId.isEmpty()
+                            ? SKIP_POOL.submit(
+                                    () -> querySkipDb(imdbId, fSeason, fEpisode, durationSec, now))
+                            : null;
+            Future<SkipWindow> introDbFut =
+                    !imdbId.isEmpty()
+                            ? SKIP_POOL.submit(
+                                    () -> queryIntroDbApp(imdbId, fSeason, fEpisode, durationSec, now))
+                            : null;
+            Future<SkipWindow> theIntroDbFut =
+                    (!finalTmdbId.isEmpty() || !tvdbId.isEmpty() || !imdbId.isEmpty())
+                            ? SKIP_POOL.submit(
+                                    () ->
+                                            queryTheIntroDbBest(
+                                                    finalTmdbId,
+                                                    tvdbId,
+                                                    imdbId,
+                                                    fSeason,
+                                                    fEpisode,
+                                                    durationSec,
+                                                    now))
+                            : null;
+            Future<SkipWindow> animeFut =
+                    SKIP_POOL.submit(
+                            () ->
+                                    queryAnimeProviders(
+                                            finalTmdbId,
+                                            imdbId,
+                                            searchName,
+                                            fYear,
+                                            fSeason,
+                                            fAbsEpisode,
+                                            fEpisode,
+                                            durationSec,
+                                            now));
+
+            long deadline = System.currentTimeMillis() + RACE_BUDGET_MS;
+            SkipWindow skipDbWin = awaitFuture(skipDbFut, deadline);
+            SkipWindow introDbWin = awaitFuture(introDbFut, deadline);
+            SkipWindow theIntroDbWin = awaitFuture(theIntroDbFut, deadline);
+            SkipWindow animeWin = awaitFuture(animeFut, deadline);
+
+            List<String> queriedNames = new ArrayList<>();
+            if (skipDbFut != null) queriedNames.add("SkipDB");
+            if (introDbFut != null) queriedNames.add("IntroDB");
+            if (theIntroDbFut != null) queriedNames.add("TheIntroDB");
+            queriedNames.add("AniSkip");
+            queriedNames.add("Anime-Skip");
+            checkedSummary = joinNames(queriedNames);
+
+            boolean anyDurationRejected =
+                    (skipDbWin != null && skipDbWin.durationRejected)
+                            || (introDbWin != null && introDbWin.durationRejected)
+                            || (theIntroDbWin != null && theIntroDbWin.durationRejected)
+                            || (animeWin != null && animeWin.durationRejected);
+
             SkipWindow win = chapterHint;
-            String imdbId = "";
-            if (!tmdbId.isEmpty() && (win == null || !win.hasBoth())) {
-                // 2. TheIntroDB v4 -> v3
-                SkipWindow tidb =
-                        queryTheIntroDb(tmdbId, querySeason, queryEpisode, durationSec, now, "v4");
-                if (tidb == null) {
-                    tidb =
-                            queryTheIntroDb(
-                                    tmdbId, querySeason, queryEpisode, durationSec, now, "v3");
-                }
-                win = mergeWindows(win, tidb, now);
-
-                // 3. IntroDB.app (merge missing intro or outro)
-                if (win == null || !win.hasBoth()) {
-                    imdbId = fetchTmdbImdbId(ctx, tmdbId);
-                    if (!imdbId.isEmpty()) {
-                        SkipWindow idb =
-                                queryIntroDbApp(
-                                        imdbId, querySeason, queryEpisode, durationSec, now);
-                        win = mergeWindows(win, idb, now);
-                    }
-                }
+            if (skipDbWin != null && skipDbWin.valid()) win = mergeWindows(win, skipDbWin, now);
+            if (introDbWin != null && introDbWin.valid()) win = mergeWindows(win, introDbWin, now);
+            if (theIntroDbWin != null && theIntroDbWin.valid()) {
+                win = mergeWindows(win, theIntroDbWin, now);
             }
+            if (animeWin != null && animeWin.valid()) win = mergeWindows(win, animeWin, now);
 
-            // 4 & 5. Anime OP/ED multi-provider boost: AniSkip (2-stage) + Anime-Skip GraphQL
-            if (win == null || !win.hasBoth()) {
-                String searchName =
-                        (art != null && !art.localizedWebLogoTitle.isEmpty())
-                                ? art.localizedWebLogoTitle
-                                : cleanTitle;
-                int malId = resolveMalId(tmdbId, imdbId, searchName, effectiveYear);
-                if (malId > 0) {
-                    SkipWindow ani = queryAniSkip(malId, effectiveEpisode, durationSec, now);
-                    if ((ani == null || !ani.valid()) && queryEpisode != effectiveEpisode) {
-                        ani = queryAniSkip(malId, queryEpisode, durationSec, now);
-                    }
-                    win = mergeWindows(win, ani, now);
+            String seasonRefKey =
+                    (!finalTmdbId.isEmpty() ? ("tmdb:" + finalTmdbId) : cleanTitle.toLowerCase(Locale.ROOT))
+                            + "|s"
+                            + fSeason;
 
-                    if (win == null || !win.hasBoth()) {
-                        SkipWindow askip =
-                                queryAnimeSkip(malId, effectiveEpisode, queryEpisode, durationSec, now);
-                        win = mergeWindows(win, askip, now);
-                    }
+            if (win != null && win.valid()) {
+                if (!win.seasonNeighborFallback && !win.source.contains("内嵌章节")) {
+                    SEASON_REF_CACHE.put(seasonRefKey, win);
                 }
+                SkipWindow tagged =
+                        new SkipWindow(
+                                win.introStartSec,
+                                win.introEndSec,
+                                win.outroLeadSec,
+                                win.source,
+                                now,
+                                win.confidence,
+                                win.referenceDurationSec,
+                                win.seasonNeighborFallback,
+                                false,
+                                checkedSummary);
+                CACHE.put(cacheKey, tagged);
                 Log.i(
                         TAG,
                         "resolve title="
                                 + cleanTitle
                                 + " tmdb="
-                                + tmdbId
-                                + " mal="
-                                + malId
+                                + finalTmdbId
                                 + " s="
-                                + querySeason
+                                + fSeason
                                 + " e="
-                                + queryEpisode
-                                + " absE="
-                                + effectiveEpisode
+                                + fEpisode
+                                + " dur="
+                                + durationSec
+                                + " conf="
+                                + tagged.confidence
                                 + " hit="
-                                + (win != null && win.valid() ? win.source : "none"));
+                                + tagged.source);
+                return tagged;
             }
 
-            if (win != null && win.valid()) {
-                CACHE.put(cacheKey, win);
-                return win;
+            if (anyDurationRejected) {
+                SkipWindow rej =
+                        new SkipWindow(
+                                0,
+                                0,
+                                0,
+                                "",
+                                now,
+                                CONFIDENCE_REJECTED,
+                                0,
+                                false,
+                                true,
+                                checkedSummary);
+                CACHE.put(cacheKey, rej);
+                Log.i(TAG, "resolve title=" + cleanTitle + " durationRejected=true");
+                return rej;
+            }
+
+            // Same-season neighbor fallback (medium confidence -> manual prompt only)
+            SkipWindow neighbor = SEASON_REF_CACHE.get(seasonRefKey);
+            if (neighbor == null && fEpisode > 1 && !imdbId.isEmpty()) {
+                SkipWindow ep1 = querySkipDb(imdbId, fSeason, 1, durationSec, now);
+                if (ep1 == null || !ep1.valid()) {
+                    ep1 = queryIntroDbApp(imdbId, fSeason, 1, durationSec, now);
+                }
+                if (ep1 != null && ep1.valid()) {
+                    neighbor = ep1;
+                    SEASON_REF_CACHE.put(seasonRefKey, ep1);
+                }
+            }
+            if (neighbor != null && neighbor.valid()) {
+                SkipWindow refWin =
+                        new SkipWindow(
+                                neighbor.introStartSec,
+                                neighbor.introEndSec,
+                                neighbor.outroLeadSec,
+                                neighbor.source + " · 同季参考",
+                                now,
+                                CONFIDENCE_MEDIUM,
+                                neighbor.referenceDurationSec,
+                                true,
+                                false,
+                                checkedSummary);
+                CACHE.put(cacheKey, refWin);
+                return refWin;
             }
         } catch (Throwable ignored) {
         }
-        CACHE.put(cacheKey, new SkipWindow(0, 0, 0, "", now));
-        return chapterHint != null && chapterHint.valid() ? chapterHint : null;
+        SkipWindow miss =
+                new SkipWindow(0, 0, 0, "", now, CONFIDENCE_REJECTED, 0, false, false, checkedSummary);
+        CACHE.put(cacheKey, miss);
+        return chapterHint != null && chapterHint.valid() ? chapterHint : miss;
+    }
+
+    private static SkipWindow awaitFuture(Future<SkipWindow> fut, long deadlineMs) {
+        if (fut == null) return null;
+        long rem = Math.max(50L, deadlineMs - System.currentTimeMillis());
+        try {
+            return fut.get(rem, TimeUnit.MILLISECONDS);
+        } catch (Throwable ignored) {
+            fut.cancel(true);
+            return null;
+        }
+    }
+
+    private static String joinNames(List<String> names) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < names.size(); i++) {
+            if (i > 0) sb.append(" · ");
+            sb.append(names.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static SkipWindow queryAnimeProviders(
+            String tmdbId,
+            String imdbId,
+            String searchName,
+            String year,
+            int querySeason,
+            int absEpisode,
+            int seasonEpisode,
+            int durationSec,
+            long now) {
+        int malId = resolveMalId(tmdbId, imdbId, searchName, year, querySeason);
+        if (malId <= 0) return null;
+        SkipWindow ani = queryAniSkip(malId, seasonEpisode, durationSec, now);
+        if ((ani == null || !ani.valid()) && absEpisode != seasonEpisode) {
+            ani = queryAniSkip(malId, absEpisode, durationSec, now);
+        }
+        if (ani != null && ani.hasBoth()) return ani;
+        SkipWindow askip = queryAnimeSkip(malId, absEpisode, seasonEpisode, durationSec, now);
+        return mergeWindows(ani, askip, now);
+    }
+
+    static SkipWindow parseSkipDbJson(String body, int durationSec, long now) {
+        if (body == null || !body.trim().startsWith("{")) return null;
+        try {
+            JSONObject root = new JSONObject(body);
+            JSONObject segs = root.optJSONObject("segments");
+            if (segs == null) return null;
+            int introStartSec = 0;
+            int introEndSec = 0;
+            int outroLeadSec = 0;
+            boolean adjusted = false;
+            int refDurSec = 0;
+
+            JSONObject recap = segs.optJSONObject("recap");
+            int recapStart = -1;
+            int recapEnd = -1;
+            if (recap != null) {
+                int rs = (int) (recap.optLong("start_ms", 0L) / 1000L);
+                int re = (int) (recap.optLong("end_ms", 0L) / 1000L);
+                if (re > rs + 5 && re <= 600) {
+                    recapStart = Math.max(0, rs);
+                    recapEnd = re;
+                }
+            }
+
+            JSONObject intro = segs.optJSONObject("intro");
+            if (intro != null) {
+                long sMs = intro.optLong("start_ms", 0L);
+                long eMs = intro.optLong("end_ms", 0L);
+                if (eMs > 5_000L && eMs < 600_000L && eMs > sMs + 5_000L) {
+                    introStartSec = (int) (Math.max(0L, sMs) / 1000L);
+                    introEndSec = (int) (eMs / 1000L);
+                    if (intro.optBoolean("adjusted", false)
+                            || !"exact".equalsIgnoreCase(intro.optString("match", "exact"))) {
+                        adjusted = true;
+                    }
+                }
+            }
+            // Merge adjacent recap + intro (gap <= 15s)
+            if (introEndSec > 5 && recapEnd > 0 && introStartSec >= recapEnd && (introStartSec - recapEnd) <= 15) {
+                introStartSec = recapStart;
+            }
+
+            JSONObject outro = segs.optJSONObject("outro");
+            if (outro != null) {
+                int startSec = (int) (outro.optLong("start_ms", 0L) / 1000L);
+                int endSec = (int) (outro.optLong("end_ms", 0L) / 1000L);
+                if (endSec > 180) refDurSec = endSec;
+                int baseDur = refDurSec > 180 ? refDurSec : durationSec;
+                if (baseDur > 180 && startSec > 120 && startSec < baseDur - 5) {
+                    int lead = baseDur - startSec;
+                    if (lead >= 10 && lead <= 600) {
+                        outroLeadSec = lead;
+                        if (outro.optBoolean("adjusted", false)
+                                || !"exact".equalsIgnoreCase(outro.optString("match", "exact"))) {
+                            adjusted = true;
+                        }
+                    }
+                }
+            }
+
+            if (introEndSec > 5 || outroLeadSec > 5) {
+                int conf = evaluateDurationConfidence(durationSec, refDurSec, adjusted, false);
+                if (conf == CONFIDENCE_REJECTED) {
+                    return new SkipWindow(0, 0, 0, "SkipDB", now, CONFIDENCE_REJECTED, refDurSec, false, true, "");
+                }
+                return new SkipWindow(
+                        introStartSec,
+                        introEndSec,
+                        outroLeadSec,
+                        "SkipDB",
+                        now,
+                        conf,
+                        refDurSec,
+                        false,
+                        false,
+                        "");
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static SkipWindow querySkipDb(
+            String imdbId, int season, int episode, int durationSec, long now) {
+        try {
+            StringBuilder url =
+                    new StringBuilder("https://api.skipdb.tv/api/segments?imdb_id=")
+                            .append(imdbId)
+                            .append("&season=")
+                            .append(season)
+                            .append("&episode=")
+                            .append(episode)
+                            .append("&adjust=conservative");
+            if (durationSec > 60) {
+                url.append("&duration=").append(durationSec);
+            }
+            return parseSkipDbJson(httpGet(url.toString()), durationSec, now);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static SkipWindow queryTheIntroDbBest(
+            String tmdbId,
+            String tvdbId,
+            String imdbId,
+            int season,
+            int episode,
+            int durationSec,
+            long now) {
+        SkipWindow v4 =
+                queryTheIntroDb(tmdbId, tvdbId, imdbId, season, episode, durationSec, now, "v4");
+        if (v4 != null && (v4.valid() || v4.durationRejected)) return v4;
+        return queryTheIntroDb(tmdbId, "", imdbId, season, episode, durationSec, now, "v3");
     }
 
     private static SkipWindow queryTheIntroDb(
-            String tmdbId, int season, int episode, int durationSec, long now, String apiVersion) {
+            String tmdbId,
+            String tvdbId,
+            String imdbId,
+            int season,
+            int episode,
+            int durationSec,
+            long now,
+            String apiVersion) {
         try {
-            String url =
-                    "https://api.theintrodb.org/"
-                            + apiVersion
-                            + "/media?tmdb_id="
-                            + tmdbId
-                            + "&season="
-                            + season
-                            + "&episode="
-                            + episode;
-            String body = httpGet(url);
-            if (body == null || !body.trim().startsWith("{")) return null;
+            StringBuilder url =
+                    new StringBuilder("https://api.theintrodb.org/")
+                            .append(apiVersion)
+                            .append("/media?");
+            if ("v4".equals(apiVersion) && tvdbId != null && !tvdbId.isEmpty()) {
+                url.append("tvdb_id=").append(tvdbId);
+            } else if (tmdbId != null && !tmdbId.isEmpty()) {
+                url.append("tmdb_id=").append(tmdbId);
+            } else if (imdbId != null && !imdbId.isEmpty()) {
+                url.append("imdb_id=").append(imdbId);
+            } else {
+                return null;
+            }
+            url.append("&season=").append(season).append("&episode=").append(episode);
+            if ("v4".equals(apiVersion)) {
+                url.append("&details=true");
+                if (durationSec > 60) {
+                    url.append("&duration_ms=").append((long) durationSec * 1000L);
+                }
+            }
+            String body = httpGet(url.toString());
+            return parseTheIntroDbJson(body, durationSec, now);
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    static SkipWindow parseTheIntroDbJson(String body, int durationSec, long now) {
+        if (body == null || !body.trim().startsWith("{")) return null;
+        try {
             JSONObject root = new JSONObject(body);
             int introStartSec = 0;
             int introEndSec = 0;
             int outroLeadSec = 0;
+            int refDurSec = 0;
+            long groupDurMs = root.optLong("groupDurationMs", 0L);
+            if (groupDurMs <= 0L) groupDurMs = root.optLong("group_duration_ms", 0L);
+            if (groupDurMs > 60_000L) refDurSec = (int) (groupDurMs / 1000L);
+
+            int recapStart = -1;
+            int recapEnd = -1;
+            JSONArray recaps = root.optJSONArray("recap");
+            if (recaps != null && recaps.length() > 0) {
+                JSONObject seg = recaps.optJSONObject(0);
+                if (seg != null && !seg.isNull("end_ms")) {
+                    int rs = (int) (Math.max(0L, seg.isNull("start_ms") ? 0L : seg.optLong("start_ms", 0L)) / 1000L);
+                    int re = (int) (seg.optLong("end_ms", 0L) / 1000L);
+                    if (re > rs + 5 && re <= 600) {
+                        recapStart = rs;
+                        recapEnd = re;
+                    }
+                }
+            }
+
             JSONArray intros = root.optJSONArray("intro");
             if (intros != null && intros.length() > 0) {
                 JSONObject seg = intros.optJSONObject(0);
@@ -370,13 +814,18 @@ final class TvCommunitySkipClient {
                     }
                 }
             }
+            if (introEndSec > 5 && recapEnd > 0 && introStartSec >= recapEnd && (introStartSec - recapEnd) <= 15) {
+                introStartSec = recapStart;
+            }
+
             JSONArray credits = root.optJSONArray("credits");
-            if (credits != null && credits.length() > 0 && durationSec > 180) {
+            int baseDur = refDurSec > 180 ? refDurSec : durationSec;
+            if (credits != null && credits.length() > 0 && baseDur > 180) {
                 JSONObject seg = credits.optJSONObject(0);
                 if (seg != null && !seg.isNull("start_ms")) {
                     int startSec = (int) (seg.optLong("start_ms", 0L) / 1000L);
-                    if (startSec > 120 && startSec < durationSec - 5) {
-                        int lead = durationSec - startSec;
+                    if (startSec > 120 && startSec < baseDur - 5) {
+                        int lead = baseDur - startSec;
                         if (lead >= 10 && lead <= 600) {
                             outroLeadSec = lead;
                         }
@@ -384,17 +833,35 @@ final class TvCommunitySkipClient {
                 }
             }
             if (introEndSec > 5 || outroLeadSec > 5) {
-                return new SkipWindow(introStartSec, introEndSec, outroLeadSec, "TheIntroDB", now);
+                int conf = evaluateDurationConfidence(durationSec, refDurSec, false, false);
+                if (conf == CONFIDENCE_REJECTED) {
+                    return new SkipWindow(0, 0, 0, "TheIntroDB", now, CONFIDENCE_REJECTED, refDurSec, false, true, "");
+                }
+                return new SkipWindow(
+                        introStartSec,
+                        introEndSec,
+                        outroLeadSec,
+                        "TheIntroDB",
+                        now,
+                        conf,
+                        refDurSec,
+                        false,
+                        false,
+                        "");
             }
         } catch (Throwable ignored) {
         }
         return null;
     }
 
-    private static String fetchTmdbImdbId(Context ctx, String tmdbId) {
+    private static ExternalIds fetchTmdbExternalIds(Context ctx, String tmdbId) {
+        ExternalIds cached = EXTERNAL_IDS_CACHE.get(tmdbId);
+        if (cached != null) return cached;
+        String imdb = "";
+        String tvdb = "";
         try {
             String key = TvTmdbArtworkClient.getApiKey(ctx);
-            if (key == null || key.isEmpty()) return "";
+            if (key == null || key.isEmpty()) return new ExternalIds("", "");
             String apiBase = TvTmdbArtworkClient.getApiBaseUrl(ctx);
             if (apiBase == null || apiBase.isEmpty()) apiBase = "https://api.themoviedb.org";
             while (apiBase.endsWith("/")) apiBase = apiBase.substring(0, apiBase.length() - 1);
@@ -413,17 +880,22 @@ final class TvCommunitySkipClient {
                             .header("Accept", "application/json")
                             .header("User-Agent", "Kino-TV/1.0");
             if (bearer) rb.header("Authorization", "Bearer " + key);
-            try (Response resp =
-                    TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute()) {
+            try (Response resp = getSkipHttpClient().newCall(rb.build()).execute()) {
                 if (resp.isSuccessful() && resp.body() != null) {
                     JSONObject obj = new JSONObject(resp.body().string());
-                    String imdb = obj.optString("imdb_id", "").trim();
-                    if (imdb.startsWith("tt")) return imdb;
+                    String rawImdb = obj.optString("imdb_id", "").trim();
+                    if (rawImdb.startsWith("tt")) imdb = rawImdb;
+                    long tvdbNum = obj.optLong("tvdb_id", 0L);
+                    if (tvdbNum > 0L) tvdb = String.valueOf(tvdbNum);
                 }
             }
         } catch (Throwable ignored) {
         }
-        return "";
+        ExternalIds result = new ExternalIds(imdb, tvdb);
+        if (!imdb.isEmpty() || !tvdb.isEmpty()) {
+            EXTERNAL_IDS_CACHE.put(tmdbId, result);
+        }
+        return result;
     }
 
     private static SkipWindow queryIntroDbApp(
@@ -442,6 +914,24 @@ final class TvCommunitySkipClient {
             int introStartSec = 0;
             int introEndSec = 0;
             int outroLeadSec = 0;
+            int refDurSec = 0;
+
+            int recapStart = -1;
+            int recapEnd = -1;
+            JSONObject recap = root.optJSONObject("recap");
+            if (recap != null && !root.optBoolean("no_recap", false)) {
+                int rs = (int) Math.round(recap.optDouble("start_sec", 0.0));
+                int re = (int) Math.round(recap.optDouble("end_sec", 0.0));
+                if (re <= 0) {
+                    re = (int) (recap.optLong("end_ms", 0L) / 1000L);
+                    rs = (int) (recap.optLong("start_ms", 0L) / 1000L);
+                }
+                if (re > rs + 5 && re <= 600) {
+                    recapStart = Math.max(0, rs);
+                    recapEnd = re;
+                }
+            }
+
             JSONObject intro = root.optJSONObject("intro");
             if (intro != null && !root.optBoolean("no_intro", false)) {
                 int endSec = (int) Math.round(intro.optDouble("end_sec", 0.0));
@@ -455,23 +945,62 @@ final class TvCommunitySkipClient {
                     introEndSec = endSec;
                 }
             }
+            if (introEndSec > 5 && recapEnd > 0 && introStartSec >= recapEnd && (introStartSec - recapEnd) <= 15) {
+                introStartSec = recapStart;
+            }
+
             JSONObject outro = root.optJSONObject("outro");
-            if (outro != null && !root.optBoolean("no_outro", false) && durationSec > 180) {
+            if (outro != null && !root.optBoolean("no_outro", false)) {
                 int startSec = (int) Math.round(outro.optDouble("start_sec", 0.0));
+                int endSec = (int) Math.round(outro.optDouble("end_sec", 0.0));
                 if (startSec <= 0) {
                     startSec = (int) (outro.optLong("start_ms", 0L) / 1000L);
                 }
-                if (startSec > 120 && startSec < durationSec - 5) {
-                    int lead = durationSec - startSec;
+                if (endSec <= 0) {
+                    endSec = (int) (outro.optLong("end_ms", 0L) / 1000L);
+                }
+                if (endSec > 180) refDurSec = endSec;
+                int baseDur = refDurSec > 180 ? refDurSec : durationSec;
+                if (baseDur > 180 && startSec > 120 && startSec < baseDur - 5) {
+                    int lead = baseDur - startSec;
                     if (lead >= 10 && lead <= 600) outroLeadSec = lead;
                 }
             }
             if (introEndSec > 5 || outroLeadSec > 5) {
-                return new SkipWindow(introStartSec, introEndSec, outroLeadSec, "IntroDB", now);
+                int conf = evaluateDurationConfidence(durationSec, refDurSec, false, false);
+                if (conf == CONFIDENCE_REJECTED) {
+                    return new SkipWindow(0, 0, 0, "IntroDB", now, CONFIDENCE_REJECTED, refDurSec, false, true, "");
+                }
+                return new SkipWindow(
+                        introStartSec,
+                        introEndSec,
+                        outroLeadSec,
+                        "IntroDB",
+                        now,
+                        conf,
+                        refDurSec,
+                        false,
+                        false,
+                        "");
             }
         } catch (Throwable ignored) {
         }
         return null;
+    }
+
+    private static OkHttpClient getSkipHttpClient() {
+        OkHttpClient c = skipHttpClient;
+        if (c == null) {
+            c =
+                    TvTmdbArtworkClient.getTmdbOkHttpClient()
+                            .newBuilder()
+                            .connectTimeout(PER_SOURCE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                            .readTimeout(PER_SOURCE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                            .callTimeout(PER_SOURCE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                            .build();
+            skipHttpClient = c;
+        }
+        return c;
     }
 
     private static String httpGet(String urlStr) {
@@ -482,8 +1011,7 @@ final class TvCommunitySkipClient {
                             .header("Accept", "application/json")
                             .header("User-Agent", "Kino-TV/1.0")
                             .build();
-            try (Response resp =
-                    TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(req).execute()) {
+            try (Response resp = getSkipHttpClient().newCall(req).execute()) {
                 if (!resp.isSuccessful() || resp.body() == null) return null;
                 return resp.body().string();
             }
@@ -503,8 +1031,7 @@ final class TvCommunitySkipClient {
             if (clientIdHeader != null && !clientIdHeader.isEmpty()) {
                 rb.header("X-Client-ID", clientIdHeader);
             }
-            try (Response resp =
-                    TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute()) {
+            try (Response resp = getSkipHttpClient().newCall(rb.build()).execute()) {
                 if (!resp.isSuccessful() || resp.body() == null) return null;
                 return resp.body().string();
             }
@@ -525,11 +1052,13 @@ final class TvCommunitySkipClient {
     }
 
     static SkipWindow mergeWindows(SkipWindow primary, SkipWindow secondary, long now) {
-        if (primary == null || !primary.valid()) return secondary;
+        if (primary == null || !primary.valid()) return (secondary != null && secondary.valid()) ? secondary : null;
         if (secondary == null || !secondary.valid()) return primary;
         int iStart = primary.introEndSec > 5 ? primary.introStartSec : secondary.introStartSec;
         int iEnd = primary.introEndSec > 5 ? primary.introEndSec : secondary.introEndSec;
         int oLead = primary.outroLeadSec > 5 ? primary.outroLeadSec : secondary.outroLeadSec;
+        int conf = Math.min(primary.confidence, secondary.confidence);
+        int refDur = primary.referenceDurationSec > 0 ? primary.referenceDurationSec : secondary.referenceDurationSec;
         String src = primary.source;
         if ((primary.introEndSec <= 5 && secondary.introEndSec > 5)
                 || (primary.outroLeadSec <= 5 && secondary.outroLeadSec > 5)) {
@@ -538,30 +1067,48 @@ final class TvCommunitySkipClient {
                             ? secondary.source
                             : (primary.source + "+" + secondary.source);
         }
-        return new SkipWindow(iStart, iEnd, oLead, src, now);
+        return new SkipWindow(
+                iStart,
+                iEnd,
+                oLead,
+                src,
+                now,
+                conf,
+                refDur,
+                primary.seasonNeighborFallback && secondary.seasonNeighborFallback,
+                false,
+                !primary.checkedSources.isEmpty() ? primary.checkedSources : secondary.checkedSources);
     }
 
-    private static int resolveMalId(String tmdbId, String imdbId, String title, String year) {
+    private static int resolveMalId(
+            String tmdbId, String imdbId, String title, String year, int seasonNumber) {
         String cacheKey =
                 (tmdbId != null && !tmdbId.isEmpty())
-                        ? ("tmdb:" + tmdbId)
+                        ? ("tmdb:" + tmdbId + ":s" + Math.max(1, seasonNumber))
                         : ("title:" + (title == null ? "" : title.toLowerCase(Locale.ROOT)));
         Integer cached = MAL_ID_CACHE.get(cacheKey);
         if (cached != null && cached > 0) return cached;
         int mal = 0;
         try {
-            // Tier 1: relations.yuna.moe (TMDB / IMDb -> MAL)
+            // Tier 1: ARM (arm.haglund.dev) season-aware TMDB -> MAL mapping
             if (tmdbId != null && !tmdbId.isEmpty()) {
+                mal =
+                        extractMalIdFromArm(
+                                httpGet("https://arm.haglund.dev/api/v2/themoviedb?id=" + tmdbId),
+                                Math.max(1, seasonNumber));
+            }
+            // Tier 2: relations.yuna.moe (TMDB / IMDb -> MAL)
+            if (mal <= 0 && tmdbId != null && !tmdbId.isEmpty()) {
                 mal = extractMalId(httpGet("https://relations.yuna.moe/api/v2/ids?source=themoviedb&id=" + tmdbId));
             }
             if (mal <= 0 && imdbId != null && !imdbId.isEmpty()) {
                 mal = extractMalId(httpGet("https://relations.yuna.moe/api/v2/ids?source=imdb&id=" + imdbId));
             }
-            // Tier 2: AniList GraphQL search -> idMal
+            // Tier 3: AniList GraphQL search -> idMal
             if (mal <= 0 && title != null && !title.trim().isEmpty()) {
                 mal = resolveMalIdViaAniList(title.trim());
             }
-            // Tier 3: Jikan v4 anime search -> mal_id
+            // Tier 4: Jikan v4 anime search -> mal_id
             if (mal <= 0 && title != null && !title.trim().isEmpty()) {
                 mal = resolveMalIdViaJikan(title.trim());
             }
@@ -571,6 +1118,28 @@ final class TvCommunitySkipClient {
             MAL_ID_CACHE.put(cacheKey, mal);
         }
         return mal;
+    }
+
+    static int extractMalIdFromArm(String body, int targetSeason) {
+        if (body == null || !body.trim().startsWith("[")) return 0;
+        try {
+            JSONArray arr = new JSONArray(body);
+            int fallbackMal = 0;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject item = arr.optJSONObject(i);
+                if (item == null) continue;
+                int mal = item.optInt("myanimelist", 0);
+                if (mal <= 0) continue;
+                if (fallbackMal <= 0) fallbackMal = mal;
+                int s = item.optInt("themoviedb-season", 0);
+                if (s > 0 && s == targetSeason) {
+                    return mal;
+                }
+            }
+            return targetSeason <= 1 ? fallbackMal : 0;
+        } catch (Throwable ignored) {
+            return 0;
+        }
     }
 
     private static int resolveMalIdViaAniList(String title) {
@@ -627,13 +1196,11 @@ final class TvCommunitySkipClient {
                             + "/"
                             + episode
                             + "?types=op&types=ed&types=mixed-op&types=mixed-ed";
-            // Stage 1: exact duration match (when duration is known)
             if (durationSec > 60) {
                 SkipWindow exact =
                         parseAniSkipJson(httpGet(base + "&episodeLength=" + durationSec), durationSec, now);
-                if (exact != null && exact.valid()) return exact;
+                if (exact != null && (exact.valid() || exact.durationRejected)) return exact;
             }
-            // Stage 2: duration-agnostic fallback (handles Chinese rips with trimmed previews/recaps)
             return parseAniSkipJson(httpGet(base + "&episodeLength=0"), durationSec, now);
         } catch (Throwable ignored) {
             return null;
@@ -650,6 +1217,7 @@ final class TvCommunitySkipClient {
             int introStartSec = 0;
             int introEndSec = 0;
             int outroLeadSec = 0;
+            int refDurSec = 0;
             for (int i = 0; i < results.length(); i++) {
                 JSONObject item = results.optJSONObject(i);
                 if (item == null) continue;
@@ -658,10 +1226,9 @@ final class TvCommunitySkipClient {
                 if (interval == null) continue;
                 int start = (int) Math.round(interval.optDouble("startTime", 0));
                 int end = (int) Math.round(interval.optDouble("endTime", 0));
-                int epLen =
-                        durationSec > 60
-                                ? durationSec
-                                : (int) Math.round(item.optDouble("episodeLength", 0));
+                int itemEpLen = (int) Math.round(item.optDouble("episodeLength", 0));
+                if (itemEpLen > 60 && refDurSec <= 0) refDurSec = itemEpLen;
+                int epLen = itemEpLen > 120 ? itemEpLen : durationSec;
                 if (("op".equals(type) || "mixed-op".equals(type))
                         && end > start + 5
                         && end <= 900
@@ -681,7 +1248,21 @@ final class TvCommunitySkipClient {
                 }
             }
             if (introEndSec > 5 || outroLeadSec > 5) {
-                return new SkipWindow(introStartSec, introEndSec, outroLeadSec, "AniSkip", now);
+                int conf = evaluateDurationConfidence(durationSec, refDurSec, false, false);
+                if (conf == CONFIDENCE_REJECTED) {
+                    return new SkipWindow(0, 0, 0, "AniSkip", now, CONFIDENCE_REJECTED, refDurSec, false, true, "");
+                }
+                return new SkipWindow(
+                        introStartSec,
+                        introEndSec,
+                        outroLeadSec,
+                        "AniSkip",
+                        now,
+                        conf,
+                        refDurSec,
+                        false,
+                        false,
+                        "");
             }
         } catch (Throwable ignored) {
         }
@@ -803,7 +1384,17 @@ final class TvCommunitySkipClient {
                 }
             }
             if (introEndSec > 5 || outroLeadSec > 5) {
-                return new SkipWindow(introStartSec, introEndSec, outroLeadSec, "Anime-Skip", now);
+                return new SkipWindow(
+                        introStartSec,
+                        introEndSec,
+                        outroLeadSec,
+                        "Anime-Skip",
+                        now,
+                        CONFIDENCE_HIGH,
+                        0,
+                        false,
+                        false,
+                        "");
             }
         } catch (Throwable ignored) {
         }

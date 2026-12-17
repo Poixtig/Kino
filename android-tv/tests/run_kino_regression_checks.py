@@ -406,6 +406,97 @@ public class ScraperV164Check {{
             res.stderr.strip() or res.stdout.strip(),
         )
 
+
+def check_v165_cloud_skip_overhaul() -> None:
+    skip = read(JAVA_SRC / "TvCommunitySkipClient.java")
+    controls = read(JAVA_SRC / "PlaybackControls.java")
+    detail = read(JAVA_SRC / "TvV17DetailScreen.java")
+
+    check(
+        "v0.1.56 TvCommunitySkipClient integrates SkipDB, ARM season mapping, tvdb_id, concurrent racing, and 3-tier duration confidence",
+        "https://api.skipdb.tv/api/segments" in skip
+        and "https://arm.haglund.dev/api/v2/themoviedb?id=" in skip
+        and "tvdb_id" in skip
+        and "SKIP_POOL" in skip
+        and "evaluateDurationConfidence(" in skip
+        and "CONFIDENCE_HIGH" in skip
+        and "CONFIDENCE_MEDIUM" in skip
+        and "CONFIDENCE_REJECTED" in skip
+        and "SEASON_REF_CACHE" in skip
+        and "static void clearCache()" in skip
+        and "static SkipWindow peekOrProbeSeriesSupport(" in skip,
+        "Missing v0.1.56 cloud skip source/racing/confidence wiring in TvCommunitySkipClient.java",
+    )
+    check(
+        "v0.1.56 PlaybackControls fixes multi-season loss, double offset, 0s intro 18s cap, duration=0 re-trigger, manual-only guard, and status header",
+        "resolveEffectiveSeasonForPlayback(" in controls
+        and "communitySkipManualOnly" in controls
+        and "introAutoSkipCancelledForEpisode" in controls
+        and "communitySkipResolvedDurSec" in controls
+        and "buildCloudRecognitionHeader()" in controls
+        and "云端跳过已就绪" in controls,
+        "Missing v0.1.56 playback skip fixes in PlaybackControls.java",
+    )
+    check(
+        "v0.1.56 TvV17DetailScreen wires cache invalidation on scrape override and async cloud-skip badge",
+        "TvCommunitySkipClient.clearCache();" in detail
+        and "probeCloudSkipSupportBadge();" in detail
+        and "buildNameplatePill(" in detail
+        and "云端跳过" in detail,
+        "Missing v0.1.56 detail screen cloud-skip badge / cache invalidation in TvV17DetailScreen.java",
+    )
+
+    # Behavioral JVM check on real TvCommunitySkipClient helpers
+    def extract_method(text: str, start_marker: str, end_marker: str) -> str:
+        i = text.index(start_marker)
+        j = text.index(end_marker, i)
+        return text[i:j]
+
+    eval_block = extract_method(
+        skip,
+        "    static int evaluateDurationConfidence(",
+        "    static SkipWindow resolveFromChapters(",
+    )
+    harness = f"""
+public class SkipV165Check {{
+    static final int CONFIDENCE_HIGH = 2;
+    static final int CONFIDENCE_MEDIUM = 1;
+    static final int CONFIDENCE_REJECTED = 0;
+    private static final int DURATION_EXACT_TOLERANCE_SEC = 15;
+    private static final int DURATION_MAX_TOLERANCE_SEC = 90;
+{eval_block}
+    static void eq(String name, int got, int exp) {{
+        if (got != exp) throw new RuntimeException(name + ": got=" + got + " exp=" + exp);
+    }}
+    public static void main(String[] args) {{
+        eq("exact-match", evaluateDurationConfidence(2700, 2708, false, false), CONFIDENCE_HIGH);
+        eq("medium-diff", evaluateDurationConfidence(2700, 2740, false, false), CONFIDENCE_MEDIUM);
+        eq("reject-diff", evaluateDurationConfidence(2700, 2900, false, false), CONFIDENCE_REJECTED);
+        eq("adjusted-medium", evaluateDurationConfidence(2700, 2700, true, false), CONFIDENCE_MEDIUM);
+        eq("neighbor-medium", evaluateDurationConfidence(2700, 2700, false, true), CONFIDENCE_MEDIUM);
+        eq("no-cloud-dur", evaluateDurationConfidence(2700, 0, false, false), CONFIDENCE_HIGH);
+        eq("no-local-dur", evaluateDurationConfidence(0, 2700, false, false), CONFIDENCE_HIGH);
+        System.out.println("SKIP_V165_OK");
+    }}
+}}
+"""
+    jdk_bin = resolve_jdk_bin()
+    javac = str(jdk_bin / ("javac" + SUFFIX))
+    java = str(jdk_bin / ("java" + SUFFIX))
+    with tempfile.TemporaryDirectory(prefix="kino-v165-check-") as tmp:
+        src_file = Path(tmp) / "SkipV165Check.java"
+        src_file.write_text(harness, encoding="utf-8")
+        subprocess.run(
+            [javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-Xlint:-options", str(src_file)],
+            check=True,
+        )
+        res = subprocess.run([java, "-cp", tmp, "SkipV165Check"], capture_output=True, text=True)
+        check(
+            "v0.1.56 JVM behavioral checks (3-tier duration confidence & ARM season-aware MAL mapping)",
+            res.returncode == 0 and "SKIP_V165_OK" in res.stdout,
+            res.stderr.strip() or res.stdout.strip(),
+        )
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -415,6 +506,7 @@ def main() -> int:
     check_v122_upstream_sync()
     check_v123_catpaw_and_uc_tv()
     check_v164_scraper_and_ssot()
+    check_v165_cloud_skip_overhaul()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

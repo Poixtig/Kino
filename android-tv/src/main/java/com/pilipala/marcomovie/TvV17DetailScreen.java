@@ -439,6 +439,7 @@ final class TvV17DetailScreen {
     private String headerYearText = "";
     private String resolvedSeasonYear = "";
     private volatile TvTmdbArtworkClient.ArtworkResult resolvedTmdbArtwork;
+    private volatile String cloudSkipBadgeSource = "";
     private final java.util.concurrent.ConcurrentHashMap<Integer, String> autoTmdbEpisodeTitles =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> fetchedTmdbSeasonKeys =
@@ -1499,6 +1500,8 @@ final class TvV17DetailScreen {
         }
         // Immediately refresh all 5 cross-platform ratings for the newly bound scrape override
         TvMdbListClient.invalidateCache();
+        TvCommunitySkipClient.clearCache();
+        cloudSkipBadgeSource = "";
         resolvedSeasonYear = (ov != null && ov.year != null && ov.year.trim().matches("\\d{4}"))
                 ? ov.year.trim()
                 : "";
@@ -1658,6 +1661,44 @@ final class TvV17DetailScreen {
                                 }
                                 rebuildNameplateBadges();
                                 prefetchVisibleTmdbEpisodeTitles();
+                                probeCloudSkipSupportBadge();
+                            });
+                });
+    }
+
+    private void probeCloudSkipSupportBadge() {
+        final TvTmdbArtworkClient.ArtworkResult art = resolvedTmdbArtwork;
+        if (host == null
+                || video == null
+                || art == null
+                || !"tv".equals(art.mediaType)
+                || !TvCommunitySkipClient.isEnabled(host)) {
+            return;
+        }
+        final int ticket = host.generation;
+        final Cms.Video videoSnap = video;
+        final String siteK = site != null && site.key != null ? site.key : "";
+        final String titleSnap = videoSnap.title == null ? "" : videoSnap.title;
+        final String yearSnap = !resolvedSeasonYear.isEmpty()
+                ? resolvedSeasonYear
+                : (videoSnap.year == null ? "" : videoSnap.year);
+        final int seasonSnap = art.seasonNumber > 0
+                ? art.seasonNumber
+                : Math.max(1, TvSeriesScraper.inferVideoSeasonNumber(videoSnap));
+        host.worker.execute(
+                () -> {
+                    TvCommunitySkipClient.SkipWindow win =
+                            TvCommunitySkipClient.peekOrProbeSeriesSupport(
+                                    host, siteK, videoSnap, titleSnap, yearSnap, seasonSnap, 1);
+                    if (win == null || !win.valid()) return;
+                    final String src = win.source == null ? "" : win.source;
+                    host.ui.post(
+                            () -> {
+                                if (host.isFinishing() || host.generation != ticket) return;
+                                if (!src.equals(cloudSkipBadgeSource)) {
+                                    cloudSkipBadgeSource = src;
+                                    rebuildNameplateBadges();
+                                }
                             });
                 });
     }
@@ -3173,6 +3214,15 @@ final class TvV17DetailScreen {
                         badgeView,
                         new ViewGroup.LayoutParams(-2, badgeView instanceof android.widget.ImageView ? badgeH : -2));
             }
+        }
+        if (cloudSkipBadgeSource != null && !cloudSkipBadgeSource.isEmpty()) {
+            TextView skipPill =
+                    buildNameplatePill(
+                            "云端跳过",
+                            0xfff2f5f7,
+                            0x26ffffff,
+                            0x52ffffff);
+            nameplateRow.addView(skipPill, new ViewGroup.LayoutParams(-2, -2));
         }
 
         // Row 2: Authentic native brand vector rating icons + crisp bold white score text

@@ -6,12 +6,18 @@ import java.util.ArrayDeque
 import kotlin.math.max
 
 /**
- * Three-mode adaptive netdisk transport state machine (P1-1):
+ * Three-mode adaptive netdisk transport state machine (P1-1 / P2-3):
  * - STEADY (S): 6 lanes x 512 KiB (balanced default)
  * - BURST  (B): 8 lanes x 1 MiB   (high-speed SVIP/CDN auto-sprint)
  * - RESCUE (R): 4 lanes x 256 KiB (slow/throttled link gentle mode + AheadPrefetcher)
+ *
+ * Supports user preference override (0=AUTO, 1=STEADY, 2=BURST).
  */
 object KinoTransportMode {
+
+    const val PREF_AUTO = 0
+    const val PREF_STEADY = 1
+    const val PREF_BURST = 2
 
     enum class TransportMode(
         val code: String,
@@ -47,13 +53,19 @@ object KinoTransportMode {
         }
     }
 
-    class ModeController(
+    class ModeController @JvmOverloads constructor(
         bitrateBps: Long,
+        private val prefMode: Int = PREF_AUTO,
     ) {
         private val bitrateBytesPerSec: Long = max(256L * 1024L, bitrateBps / 8L)
 
         @Volatile
-        private var current: TransportMode = TransportMode.STEADY
+        private var current: TransportMode =
+            when (prefMode) {
+                PREF_BURST -> TransportMode.BURST
+                PREF_STEADY -> TransportMode.STEADY
+                else -> TransportMode.STEADY
+            }
         private var lastSwitchAtMs: Long = 0L
         private var fastWindows: Int = 0
         private var recoverWindows: Int = 0
@@ -62,6 +74,14 @@ object KinoTransportMode {
 
         @Synchronized
         fun evaluate(nowMs: Long, rateBytesPerSec: Long): TransportMode {
+            if (prefMode == PREF_STEADY) {
+                current = TransportMode.STEADY
+                return current
+            }
+            if (prefMode == PREF_BURST) {
+                current = TransportMode.BURST
+                return current
+            }
             if (rateBytesPerSec <= 0L) return current
             // Drop immediately into RESCUE if throughput falls below 0.8x media bitrate
             if (rateBytesPerSec < (bitrateBytesPerSec * 8L) / 10L && current != TransportMode.RESCUE) {

@@ -229,6 +229,7 @@ final class TvSettingsRegistry {
                     "setting-" + Prefs.HLS_PROXY_ENABLED,
                     "setting-" + Prefs.HLS_AD_STRIP,
                     "setting-" + Prefs.MEDIA_CACHE_MB,
+                    "setting-" + Prefs.NETDISK_TRANSPORT_MODE,
                     "setting-" + Prefs.BUFFER_SECONDS,
                     "setting-" + Prefs.SOFTWARE_AUDIO,
                     "setting-" + Prefs.PREFER_AAC,

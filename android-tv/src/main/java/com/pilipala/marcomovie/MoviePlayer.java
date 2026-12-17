@@ -296,7 +296,7 @@ public class MoviePlayer {
     private volatile boolean released;
     private int preparation;
     private volatile RequestScope probeScope;
-    private long prepareStarted, firstFrameMs = -1;
+    private long prepareStarted, firstFrameMs = -1, firstByteMs = -1, tracksReadyMs = -1;
     private String lastError = "";
     private String videoDecoder = "", audioDecoder = "";
     private final VideoDecoderInitFailure videoInitFailure = new VideoDecoderInitFailure();
@@ -824,10 +824,11 @@ public class MoviePlayer {
                                         selected.add(codec);
                                 return selected.isEmpty() ? raw : selected;
                             });
-                    int userBufferSec =
-                            this.context
-                                    .getSharedPreferences(Prefs.FILE, 0)
-                                    .getInt(Prefs.BUFFER_SECONDS, 30);
+                    android.content.SharedPreferences initSp =
+                            this.context.getSharedPreferences(Prefs.FILE, 0);
+                    int userBufferSec = initSp.getInt(Prefs.BUFFER_SECONDS, 50);
+                    MediaDiskCache.setTransportModePref(
+                            initSp.getInt(Prefs.NETDISK_TRANSPORT_MODE, 0));
                     int baseMemClassMb = 128;
                     int largeMemClassMb = 128;
                     int memoryClassMb = 128;
@@ -971,11 +972,14 @@ public class MoviePlayer {
                                     if (!firstFrameRenderedOnCurrentSurface) {
                                         com.poixtig.kino.media.KinoIsoEngine.onIsoFirstFrameRendered();
                                         com.poixtig.kino.media.KinoPlaybackStageTracker.clearStage();
+                                        if (firstByteMs < 0L && prepareStarted > 0L) {
+                                            firstByteMs = Math.min(elapsed, tracksReadyMs >= 0L ? tracksReadyMs : elapsed);
+                                        }
                                         AppLog.i(
                                                 "PlaybackMetrics",
-                                                "FirstFrame "
-                                                        + elapsed
-                                                        + "ms vdec="
+                                                com.poixtig.kino.media.KinoNetdiag.formatStartupMilestones(
+                                                                firstByteMs, tracksReadyMs, elapsed)
+                                                        + " vdec="
                                                         + (videoDecoder == null ? "-" : videoDecoder)
                                                         + " adec="
                                                         + (audioDecoder == null ? "-" : audioDecoder));
@@ -1029,6 +1033,7 @@ public class MoviePlayer {
                                             notifyBufferingChanged(false, 100);
                                         }
                                         maybeStartAheadPrefetcher();
+                                        startNetdiagTicker();
                                         if (!readySent && !unsupportedVideo) {
                                             readySent = true;
                                             notifyFileOpened();
@@ -1049,6 +1054,14 @@ public class MoviePlayer {
                                 public void onTracksChanged(androidx.media3.common.Tracks tracks) {
                                     if (!loggedMediaTracks && tracks != null && !tracks.getGroups().isEmpty()) {
                                         loggedMediaTracks = true;
+                                        if (tracksReadyMs < 0L && prepareStarted > 0L) {
+                                            tracksReadyMs =
+                                                    Math.max(
+                                                            0L,
+                                                            android.os.SystemClock.elapsedRealtime()
+                                                                    - prepareStarted);
+                                            if (firstByteMs < 0L) firstByteMs = tracksReadyMs;
+                                        }
                                         logMediaTrackSummary(tracks);
                                         if (activeKcacheUrl != null) {
                                             long sumBps = 0L;
@@ -1930,7 +1943,10 @@ public class MoviePlayer {
                     maxKnownDurationMs = 0;
                     prepareStarted = android.os.SystemClock.elapsedRealtime();
                     firstFrameMs = -1;
+                    firstByteMs = -1;
+                    tracksReadyMs = -1;
                     firstFrameRenderedOnCurrentSurface = false;
+                    com.poixtig.kino.media.KinoNetdiag.resetSession();
                     hasVideoTrack = null;
                     lastTlsError = false;
 
@@ -2904,7 +2920,94 @@ public class MoviePlayer {
     private String activeKcacheUrl = null;
     private com.poixtig.kino.media.NetdiskAheadPrefetcher aheadPrefetcher = null;
 
+    private boolean netdiagTickerRunning = false;
+    private final Runnable netdiagTicker =
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (released || !netdiagTickerRunning || exo == null) {
+                        netdiagTickerRunning = false;
+                        return;
+                    }
+                    try {
+                        long posMs = Math.max(0L, exo.getCurrentPosition());
+                        long bufMs = Math.max(0L, exo.getBufferedPosition() - posMs);
+                        int allocMiB =
+                                loadControl != null
+                                        ? loadControl.allocatedBytes() / (1024 * 1024)
+                                        : 0;
+                        int targetMiB =
+                                loadControl != null
+                                        ? loadControl.targetBufferBytes() / (1024 * 1024)
+                                        : 0;
+                        long liveRate = Math.max(0L, networkSpeedBytesPerSec());
+                        MediaDiskCache.SessionDiagSnapshot snap = null;
+                        if (activeKcacheUrl != null) {
+                            MediaDiskCache dc = MediaDiskCache.currentInstance();
+                            String sid = MediaDiskCache.extractSid(activeKcacheUrl);
+                            if (dc != null && sid != null) {
+                                snap = dc.snapshotSessionDiag(sid);
+                            }
+                        }
+                        String line;
+                        if (snap != null) {
+                            long effectiveRate =
+                                    snap.rateBytesPerSec > 0L ? snap.rateBytesPerSec : liveRate;
+                            line =
+                                    com.poixtig.kino.media.KinoNetdiag.formatSummary(
+                                            snap.sid,
+                                            snap.provider,
+                                            snap.modeCode,
+                                            snap.bitrateKbps,
+                                            effectiveRate,
+                                            bufMs,
+                                            allocMiB,
+                                            targetMiB,
+                                            snap.host,
+                                            snap.sliceBytes,
+                                            snap.lanes,
+                                            snap.ttfbMs,
+                                            snap.retries,
+                                            snap.cacheHitPercent);
+                        } else {
+                            line =
+                                    com.poixtig.kino.media.KinoNetdiag.formatSummary(
+                                            "-",
+                                            activeIsoMountedUrl != null ? "iso" : "direct",
+                                            "S",
+                                            0L,
+                                            liveRate,
+                                            bufMs,
+                                            allocMiB,
+                                            targetMiB,
+                                            "-",
+                                            0,
+                                            1,
+                                            0L,
+                                            0,
+                                            0);
+                        }
+                        AppLog.i("Netdiag", line);
+                    } catch (Throwable ignored) {
+                    }
+                    if (!released && netdiagTickerRunning) {
+                        main.postDelayed(this, 5_000L);
+                    }
+                }
+            };
+
+    private void startNetdiagTicker() {
+        if (released || netdiagTickerRunning) return;
+        netdiagTickerRunning = true;
+        com.poixtig.kino.core.KinoNetworkDns.setPlaybackActive(true);
+        main.removeCallbacks(netdiagTicker);
+        main.postDelayed(netdiagTicker, 5_000L);
+    }
+
     private void stopAheadPrefetcher() {
+        netdiagTickerRunning = false;
+        main.removeCallbacks(netdiagTicker);
+        com.poixtig.kino.core.KinoNetworkDns.setPlaybackActive(false);
         com.poixtig.kino.media.NetdiskAheadPrefetcher pf = aheadPrefetcher;
         aheadPrefetcher = null;
         if (pf != null) {
@@ -3980,9 +4083,11 @@ public class MoviePlayer {
                     true,
                     15000);
         }
+        int clampedSec = Math.max(50, Math.min(150, userBufferSeconds > 0 ? userBufferSeconds : 50));
+        int maxBufferMs = clampedSec * 1000;
         return new LoadControlProfile(
                 50000,
-                50000,
+                maxBufferMs,
                 ijkMode ? 1000 : 1500,
                 ijkMode ? 2000 : 2500,
                 128 * 1024 * 1024,

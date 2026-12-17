@@ -33,6 +33,7 @@ jobs:
           python3 android-tv/tests/run_netdisk_account_isolation_checks.py
           python3 android-tv/tests/run_secure_storage_checks.py
           python3 android-tv/tests/run_kino_regression_checks.py
+          python3 android-tv/tests/run_netdisk_transport_checks.py
 
       - uses: android-actions/setup-android@v3
         with:

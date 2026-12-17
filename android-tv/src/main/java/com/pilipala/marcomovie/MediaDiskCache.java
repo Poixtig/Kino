@@ -89,9 +89,7 @@ public final class MediaDiskCache {
         if (existing != null) return existing;
         synchronized (MediaDiskCache.class) {
             if (sharedCloudParallelClient == null) {
-                Dispatcher disp = new Dispatcher();
-                disp.setMaxRequests(32);
-                disp.setMaxRequestsPerHost(16);
+                Dispatcher disp = MoviePlayer.createSafeDispatcher("kino-cloud-ok", 32, 16);
                 sharedCloudParallelClient =
                         MoviePlayer.mediaHttpClient()
                                 .newBuilder()
@@ -207,6 +205,7 @@ public final class MediaDiskCache {
                 new com.poixtig.kino.media.KinoTransportMode.RateEstimator(5_000L);
         volatile long lastModeEvalMs;
         volatile String lastLoggedMode;
+        volatile String lastLoggedTier;
         volatile long bitrateBps;
         final java.util.concurrent.atomic.AtomicInteger retryCount =
                 new java.util.concurrent.atomic.AtomicInteger(0);
@@ -939,18 +938,21 @@ public final class MediaDiskCache {
             up.close();
             com.poixtig.kino.media.NetdiskRangeReadAhead.LaneTier cacheTier =
                     com.poixtig.kino.media.NetdiskRangeReadAhead.resolveTier(meta.contentLength);
-            AppLog.i(
-                    "RateTier",
-                    "kcache tier="
-                            + cacheTier.getName()
-                            + " size="
-                            + com.poixtig.kino.media.NetdiskRangeReadAhead.formatBytesGiB(
-                                    meta.contentLength)
-                            + " lanes="
-                            + cacheTier.getLanes()
-                            + " window="
-                            + (cacheTier.getMaxInFlightBytes() / (1024L * 1024L))
-                            + "MiB");
+            if (!cacheTier.getName().equals(session.lastLoggedTier)) {
+                session.lastLoggedTier = cacheTier.getName();
+                AppLog.i(
+                        "RateTier",
+                        "kcache tier="
+                                + cacheTier.getName()
+                                + " size="
+                                + com.poixtig.kino.media.NetdiskRangeReadAhead.formatBytesGiB(
+                                        meta.contentLength)
+                                + " lanes="
+                                + cacheTier.getLanes()
+                                + " window="
+                                + (cacheTier.getMaxInFlightBytes() / (1024L * 1024L))
+                                + "MiB");
+            }
             try (QuarkRangeReadAhead ahead =
                     new QuarkRangeReadAhead(
                             pos,
@@ -1339,9 +1341,7 @@ public final class MediaDiskCache {
             throws IOException {
         long initialEnd = initialRangeEnd(method, rangeHeader);
         long requestedEnd = Math.max(BLOCK_SIZE - 1L, initialEnd);
-        if (session.isMajorNetdisk()) {
-            requestedEnd = Math.min(requestedEnd, (long) CLOUD_SLICE - 1L);
-        }
+        requestedEnd = Math.min(requestedEnd, (long) CLOUD_SLICE - 1L);
         Meta meta = new Meta();
         while (true) {
             try (UpstreamCall up =

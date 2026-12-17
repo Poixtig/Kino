@@ -120,8 +120,17 @@ object KinoArtworkRuntime {
             TimeUnit.SECONDS,
             LinkedBlockingQueue<Runnable>(),
         ) { runnable ->
-            Thread(runnable, "kino-art-http-${httpSeq.getAndIncrement()}").apply {
+            Thread(
+                {
+                    try {
+                        runnable.run()
+                    } catch (_: RuntimeException) {
+                    }
+                },
+                "kino-art-http-${httpSeq.getAndIncrement()}",
+            ).apply {
                 isDaemon = true
+                setUncaughtExceptionHandler { _, _ -> }
             }
         }.apply {
             allowCoreThreadTimeOut(true)

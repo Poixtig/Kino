@@ -1,17 +1,15 @@
-## Kino v0.1.52 (Build 161)
+## Kino v0.1.53 (Build 162)
 
-### 网盘传输可观测性（P2-1）
-- 新增 `KinoNetdiag` 统一 5 秒网盘诊断汇总（`I/Netdiag`），实时输出会话 ID、网盘源、传输模式（S/B/R）、码率、瞬时速率与 EWMA 平滑速率、缓冲时长、内存分配/上限、CDN 主机、分片与并发通道、TTFB、重试次数及磁盘缓存命中率，并保留 120 条环形缓冲区供诊断日志导出。
-- 统一首帧里程碑日志 `I/PlaybackMetrics`（`firstByte` / `tracks` / `firstFrame`）及模式切换 `I/PlaybackRoute` 事件记录。
+### 原盘 ISO 内存与稳定性修复（最紧急）
+- 修复 `TvExoLoadControl` 在高码率蓝光原盘（ISO）及 4K 片源下因 `prioritizeTimeOverSize` 绕过字节上限导致内存一路飙升至 400+ MiB 进而引发 32 位进程 OOM 的问题，在 `shouldContinueLoading` 入口前置硬上限截断（普通片源 ≤ 128 MiB / 原盘 ISO ≤ 154 MiB）。
+- 修复切字幕/切音轨触发 `calculateTargetBufferBytes` 重算预算时重复扣除 ExoPlayer 自身已分配缓冲导致预算骤降至 37 MiB 的负反馈 Bug。
+- 为 `MoviePlayer`、`MediaDiskCache` 及 `KinoArtworkRuntime` 的 `OkHttp Dispatcher` 线程工厂补齐未捕获 `RuntimeException` 隔离护栏（`OkHttpGuard`），彻底杜绝高并发或内存紧张下 Okio 越界直接拉崩整个播放器进程。
 
-### 吞吐感知选路、重签联动与 DNS 竞速（P2-2）
-- `KinoNetworkDns` 新鲜缓存 TTL 由 5 分钟收紧至 60 秒，新增多 IPv4 双路异步 TCP 竞速（2 秒超时优先提升最快边缘节点）与 10 分钟失败 IP 冷却，并在播放期间抑制非媒体后台域名 DNS 日志噪音。
-- `NetdiskFastRace` 新增 EWMA 吞吐追踪与低速/频繁卡顿 5 分钟冷却降权，同时彻底移除 API 24+ 方法确保 Android 6.0 (API 23) 兼容。
-- `MediaDiskCache` 重定向缓存 TTL 改为解析 CDN 链接 `Expires` / `exp` / `auth_key` / `x-oss-expires` 动态计算 `min(180s, 剩余有效期 - 30s)`，并与 `NetdiskResolveCache` 重签/失效事件联动清理旧重定向缓存。
+### 原盘码率诊断、低速预警与播放期降噪
+- `KinoIsoEngine` 新增 `getRuntimeSnapshot()`，将原盘平均码率、真实并发通道数与上游主机透传给 5 秒 `I/Netdiag` 汇总；当实测 EWMA 速率持续 10 秒低于原盘所需码率的 75% 时，主动提示当前网速与所需码率并建议换线或切 1080p。
+- 播放与原盘挂载期间自动静默跳过 `TvArtworkHttp` 后台非媒体抓取（豆瓣/B 站/海报元数据），减少并发与内存干扰。
 
-### 播放设置项与文案对齐（P2-3）
-- 播放设置新增「网盘传输模式」（自动自适应 / 稳健 6×512 KiB / 冲刺 8×1 MiB），直接控制 `KinoTransportMode` 状态机策略。
-- 「网络缓冲」调整为 50 秒（默认）/ 100 秒 / 150 秒三档时间窗口，并在 128 MiB 硬内存上限内安全生效。
-
-### 自动化回归保障（P2-4）
-- 新增 `run_netdisk_transport_checks.py`（内置本地 Mock HTTP Range 限速服务器与 302 过期校验），全面覆盖冷启动 Range 上限、进度驱动看门狗、三模式状态机、缓存键归一化、`/kaiser` 脱壳隔离与设置同步，并接入 CI 自动门禁。
+### 32 位音轨优先与冷启动细节打磨
+- 修复 32 位电视播放包含 `TrueHD` + `AC3/EAC3` 多音轨片源时仍默认命中 `TrueHD` 软解的问题，首次轨道就绪后自动优先切换至同语言 `E-AC3`/`AC3`/`AAC` 兼容音轨（仍支持手动切回）。
+- `KinoTransportMode` 新增 10 秒冷启动爬坡宽限期，避免刚出首帧 2 秒内因瞬时速率尚未爬满而误触发 `S -> R` 降档。
+- 普通直链冷启动首包同步收紧至 512 KiB，并对 `MediaDiskCache` 的 `I/RateTier` 日志按会话去重。

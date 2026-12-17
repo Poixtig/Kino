@@ -70,6 +70,9 @@ object KinoNetworkDns : Dns {
     }
 
     @JvmStatic
+    fun isPlaybackActive(): Boolean = playbackActive
+
+    @JvmStatic
     fun recordIpFailure(ip: String?) {
         if (ip.isNullOrEmpty()) return
         val now = System.currentTimeMillis()

@@ -66,6 +66,7 @@ object KinoTransportMode {
                 PREF_STEADY -> TransportMode.STEADY
                 else -> TransportMode.STEADY
             }
+        private var firstEvalAtMs: Long = 0L
         private var lastSwitchAtMs: Long = 0L
         private var fastWindows: Int = 0
         private var recoverWindows: Int = 0
@@ -83,8 +84,16 @@ object KinoTransportMode {
                 return current
             }
             if (rateBytesPerSec <= 0L) return current
+            if (firstEvalAtMs == 0L) {
+                firstEvalAtMs = nowMs
+            }
+            // Allow 10s cold-start ramp-up before triggering S->R downgrade on initial slow window
+            val inStartupGrace = nowMs - firstEvalAtMs < 10_000L
             // Drop immediately into RESCUE if throughput falls below 0.8x media bitrate
-            if (rateBytesPerSec < (bitrateBytesPerSec * 8L) / 10L && current != TransportMode.RESCUE) {
+            if (!inStartupGrace &&
+                rateBytesPerSec < (bitrateBytesPerSec * 8L) / 10L &&
+                current != TransportMode.RESCUE
+            ) {
                 return switchTo(nowMs, TransportMode.RESCUE)
             }
             if (lastSwitchAtMs > 0L && nowMs - lastSwitchAtMs < 30_000L) {

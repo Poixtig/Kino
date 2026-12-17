@@ -96,6 +96,9 @@ final class TvArtworkHttp {
             String url, Map<String, String> headers, int connectMs, int readMs, int maxBytes) {
         if (url == null || url.trim().isEmpty()) return new HttpResult(0, null);
         if (Thread.currentThread().isInterrupted()) return new HttpResult(0, null);
+        if (com.poixtig.kino.core.KinoNetworkDns.isPlaybackActive()) {
+            return new HttpResult(0, null);
+        }
         Call call = null;
         try {
             Request.Builder rb = new Request.Builder().url(url.trim());

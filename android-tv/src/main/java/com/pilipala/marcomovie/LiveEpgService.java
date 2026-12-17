@@ -874,8 +874,9 @@ public final class LiveEpgService {
         }
         byte[] rawBytes = downloadBytes(normUrl, Collections.emptyMap());
         Guide guide = parseXmltv(rawBytes, nowMs);
+        int maxGuides = Runtime.getRuntime().maxMemory() <= 512L * 1024L * 1024L ? 2 : 6;
         synchronized (CACHE) {
-            if (CACHE.size() >= 6) CACHE.clear();
+            if (CACHE.size() >= maxGuides) CACHE.clear();
             CACHE.put(normUrl, new CachedGuide(guide, nowMs));
         }
         return guide;
@@ -895,8 +896,9 @@ public final class LiveEpgService {
 
     static void putMemoryCached(String urlSpec, Guide guide, long nowMs) {
         if (urlSpec == null || urlSpec.trim().isEmpty() || guide == null || guide.isEmpty()) return;
+        int maxGuides = Runtime.getRuntime().maxMemory() <= 512L * 1024L * 1024L ? 2 : 6;
         synchronized (CACHE) {
-            if (CACHE.size() >= 6) CACHE.clear();
+            if (CACHE.size() >= maxGuides) CACHE.clear();
             CACHE.put(urlSpec.trim(), new CachedGuide(guide, nowMs));
         }
     }

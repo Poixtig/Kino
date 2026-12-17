@@ -62,6 +62,9 @@ object KinoCompanionServer {
 
     @Volatile
     private var pairToken: String = ""
+    @Volatile
+    private var pairTokenExpiresAtMs: Long = 0L
+    private const val PAIR_TOKEN_TTL_SEC = 24L * 3600L
 
     @Volatile
     private var cachedCompanionHtml: ByteArray? = null
@@ -348,10 +351,14 @@ object KinoCompanionServer {
         }
         activityRef = WeakReference(activity)
         if (running && serverSocket != null && !serverSocket!!.isClosed) {
-            if (pairToken.isEmpty()) pairToken = generatePairToken()
+            if (pairToken.isEmpty() || System.currentTimeMillis() >= pairTokenExpiresAtMs) {
+                pairToken = generatePairToken()
+                pairTokenExpiresAtMs = System.currentTimeMillis() + PAIR_TOKEN_TTL_SEC * 1000L
+            }
             return
         }
         pairToken = generatePairToken()
+        pairTokenExpiresAtMs = System.currentTimeMillis() + PAIR_TOKEN_TTL_SEC * 1000L
         var bound: ServerSocket? = null
         val wildcardAddr = InetAddress.getByName("0.0.0.0")
         val localProxyPort = ProxyAddress.port
@@ -398,6 +405,7 @@ object KinoCompanionServer {
     fun stop() {
         running = false
         pairToken = ""
+        pairTokenExpiresAtMs = 0L
         activePrompt = null
         val ss = serverSocket
         serverSocket = null
@@ -650,6 +658,10 @@ object KinoCompanionServer {
             }
             if (req.method == "OPTIONS") {
                 writeResponse(output, 403, "text/plain; charset=utf-8", ByteArray(0))
+                return
+            }
+            if (!isAllowedHostAndOrigin(socket, req)) {
+                writeJson(output, 403, JSONObject().put("ok", false).put("error", "forbidden_origin"))
                 return
             }
             val authorized = isAuthorizedRequest(req)
@@ -1121,6 +1133,9 @@ object KinoCompanionServer {
         val cookieHeader: String = "",
         val authHeader: String = "",
         val queryPair: String = "",
+        val hostHeader: String = "",
+        val originHeader: String = "",
+        val secFetchSite: String = "",
     )
 
     private fun extractQueryParam(rawPath: String, key: String): String {
@@ -1161,9 +1176,37 @@ object KinoCompanionServer {
         }
     }
 
+    private fun isAllowedHostAndOrigin(socket: Socket, req: HttpRequest): Boolean {
+        val localIp = socket.localAddress?.hostAddress ?: "127.0.0.1"
+        val port = boundPort
+        val expectedHost = "$localIp:$port"
+        val host = req.hostHeader
+        if (host.isEmpty()) return false
+        val hostOk =
+            host.equals(expectedHost, ignoreCase = true) ||
+                host.equals("127.0.0.1:$port", ignoreCase = true) ||
+                host.equals("localhost:$port", ignoreCase = true)
+        if (!hostOk) return false
+        if (req.method == "POST" || req.method == "PUT" || req.method == "DELETE") {
+            val sf = req.secFetchSite
+            if (sf.isNotEmpty() && !sf.equals("same-origin", ignoreCase = true) && !sf.equals("none", ignoreCase = true)) {
+                return false
+            }
+            val origin = req.originHeader
+            if (origin.isNotEmpty()) {
+                val originOk =
+                    origin.equals("http://$expectedHost", ignoreCase = true) ||
+                        origin.equals("http://127.0.0.1:$port", ignoreCase = true) ||
+                        origin.equals("http://localhost:$port", ignoreCase = true)
+                if (!originOk) return false
+            }
+        }
+        return true
+    }
+
     private fun isAuthorizedRequest(req: HttpRequest): Boolean {
         val expected = pairToken
-        if (expected.isEmpty()) return false
+        if (expected.isEmpty() || System.currentTimeMillis() >= pairTokenExpiresAtMs) return false
         if (constantTimeEquals(req.queryPair, expected)) return true
         if (constantTimeEquals(extractCookie(req.cookieHeader, PAIR_COOKIE_NAME), expected)) return true
         if (constantTimeEquals(extractBearerToken(req.authHeader), expected)) return true
@@ -1171,7 +1214,7 @@ object KinoCompanionServer {
     }
 
     private fun pairCookieHeader(): String =
-        "Set-Cookie: $PAIR_COOKIE_NAME=$pairToken; HttpOnly; SameSite=Strict; Path=/\r\n"
+        "Set-Cookie: $PAIR_COOKIE_NAME=$pairToken; HttpOnly; SameSite=Strict; Max-Age=$PAIR_TOKEN_TTL_SEC; Path=/\r\n"
 
     private fun readHttpRequest(input: InputStream): HttpRequest? {
         val headerBuf = ByteArrayOutputStream()
@@ -1206,6 +1249,9 @@ object KinoCompanionServer {
         var contentType = ""
         var cookieHeader = ""
         var authHeader = ""
+        var hostHeader = ""
+        var originHeader = ""
+        var secFetchSite = ""
         for (i in 1 until lines.size) {
             val line = lines[i]
             val idx = line.indexOf(':')
@@ -1220,13 +1266,19 @@ object KinoCompanionServer {
                     cookieHeader = v
                 } else if (k.equals("Authorization", ignoreCase = true)) {
                     authHeader = v
+                } else if (k.equals("Host", ignoreCase = true)) {
+                    hostHeader = v
+                } else if (k.equals("Origin", ignoreCase = true)) {
+                    originHeader = v
+                } else if (k.equals("Sec-Fetch-Site", ignoreCase = true)) {
+                    secFetchSite = v
                 }
             }
         }
         val queryPair = extractQueryParam(rawPath, "pair")
         val bodyLimit = if (path.startsWith("/sub/") || path == "/api/upload-files") MAX_UPLOAD_BYTES else MAX_BODY_BYTES
         if (contentLength > bodyLimit) {
-            return HttpRequest(method, path, rawPath, contentType, "", ByteArray(0), bodyTooLarge = true, cookieHeader = cookieHeader, authHeader = authHeader, queryPair = queryPair)
+            return HttpRequest(method, path, rawPath, contentType, "", ByteArray(0), bodyTooLarge = true, cookieHeader = cookieHeader, authHeader = authHeader, queryPair = queryPair, hostHeader = hostHeader, originHeader = originHeader, secFetchSite = secFetchSite)
         }
         var body = ""
         var rawBody = ByteArray(0)
@@ -1243,7 +1295,7 @@ object KinoCompanionServer {
                 body = String(rawBody, StandardCharsets.UTF_8)
             }
         }
-        return HttpRequest(method, path, rawPath, contentType, body, rawBody, bodyTooLarge = false, cookieHeader = cookieHeader, authHeader = authHeader, queryPair = queryPair)
+        return HttpRequest(method, path, rawPath, contentType, body, rawBody, bodyTooLarge = false, cookieHeader = cookieHeader, authHeader = authHeader, queryPair = queryPair, hostHeader = hostHeader, originHeader = originHeader, secFetchSite = secFetchSite)
     }
 
     private fun proxyToLocalServer(
@@ -1263,6 +1315,7 @@ object KinoCompanionServer {
                 connectTimeout = 4000
                 readTimeout = 45000
                 requestMethod = method
+                setRequestProperty("X-Kino-Proxy-Secret", ConfigTransferServer.INTERNAL_PROXY_SECRET)
                 if (contentType.isNotEmpty()) setRequestProperty("Content-Type", contentType)
                 if (method != "GET" && method != "HEAD") {
                     doOutput = true

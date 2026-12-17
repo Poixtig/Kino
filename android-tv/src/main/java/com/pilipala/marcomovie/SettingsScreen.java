@@ -993,10 +993,8 @@ final class SettingsScreen {
                             () -> SourceController.showUdpxyDialog(a));
                     toggle("直播优先最高画质与 IPv6", Prefs.LIVE_HIGH_QUALITY, true, null);
                     toggle("跨源同名频道智能聚合", Prefs.LIVE_MERGE_SOURCES, true, null);
-        toggle("直播 1080i 隔行抗撕裂优化", Prefs.LIVE_DEINTERLACE_1080I, true, null);
-        toggle("直播右上角常显时间", Prefs.TV_LIVE_TOP_RIGHT_CLOCK, true, null);
                     toggle("直播 1080i 隔行抗撕裂优化", Prefs.LIVE_DEINTERLACE_1080I, true, null);
-        toggle("直播右上角常显时间", Prefs.TV_LIVE_TOP_RIGHT_CLOCK, true, null);
+                    toggle("直播右上角常显时间", Prefs.TV_LIVE_TOP_RIGHT_CLOCK, true, null);
                 };
         boolean deferOffscreen = a.ui != null
                         && !tvDirectEntryMode
@@ -1039,27 +1037,10 @@ final class SettingsScreen {
                 Prefs.TV_MPV_PASSTHROUGH,
                 false,
                 null);
-        // Row 1: 默认倍速（电视端按剧集连播会话保持，返回主页或切换其他剧集自动重置 1.0×）
+        // 电视端每次进入剧集默认 1.0× 原速（同剧连播保持，返回主页自动重置）
         if (a.prefs != null && Math.abs(a.prefs.getFloat(Prefs.PLAY_SPEED, 1f) - 1f) > 0.001f) {
             a.prefs.edit().putFloat(Prefs.PLAY_SPEED, 1f).apply();
         }
-        link(
-                "默认倍速",
-                "1.0× · 同剧连播保持，返回主页自动重置",
-                "setting-play_speed",
-                () -> {
-                    if (a.prefs != null
-                            && Math.abs(a.prefs.getFloat(Prefs.PLAY_SPEED, 1f) - 1f) > 0.001f) {
-                        a.prefs.edit().putFloat(Prefs.PLAY_SPEED, 1f).apply();
-                    }
-                    new AppDialog.Builder(a)
-                            .setTitle("默认倍速说明")
-                            .setMessage(
-                                    "电视端每次从主页或新剧集进入均默认 1.0×"
-                                            + " 原速播放；播放中调节的倍速仅在同一部剧连续选集播放时保持，返回主页或切换其他剧集后自动重置为 1.0×。")
-                            .setPositiveButton("知道了", null)
-                            .show();
-                });
         toggle("内核预热", "启动后后台预加载解码与原盘代理，加快首帧起播", Prefs.PLAYER_PREWARM, true, null);
         toggle("进详情页自动播放", "进入详情页加载剧集后自动开始续播或第 1 集", Prefs.AUTO_PLAY_DETAIL, false, null);
         toggle("自动播放下一集", Prefs.AUTO_NEXT, true, null);
@@ -1226,33 +1207,7 @@ final class SettingsScreen {
                 new int[] {0, 1, 2},
                 0);
 
-        tvSectionHeader("弹幕外观与过滤");
-        link(
-                "弹幕显示区域与密度",
-                "区域 "
-                        + Math.round(dmCfg.displayArea * 100f)
-                        + "% · 同屏上限 "
-                        + dmCfg.maxRows
-                        + " 行（进入弹幕面板调节）",
-                "setting-danmu-display",
-                this::openDanmuPanelFromSettings);
-        link(
-                "弹幕字号、透明度与时间偏移",
-                "字号 "
-                        + Math.round(dmCfg.fontSizeSp)
-                        + " · 透明度 "
-                        + Math.round(dmCfg.opacity * 100f)
-                        + "% · 偏移 "
-                        + String.format(
-                                java.util.Locale.ROOT, "%+.1fs", dmCfg.timeOffsetMs / 1000f),
-                "setting-danmu-style",
-                this::openDanmuPanelFromSettings);
-        int ruleCount = dmCfg.blockRules != null ? dmCfg.blockRules.size() : 0;
-        link(
-                "弹幕屏蔽词与过滤规则",
-                (ruleCount == 0 ? "未设屏蔽规则" : ("已设 " + ruleCount + " 条屏蔽规则")) + " · 滚动/顶部/底部弹幕开关",
-                "setting-danmu-filter",
-                this::openDanmuPanelFromSettings);
+        // 弹幕显示区域、字号透明度与屏蔽规则统一收口于上方「弹幕服务与偏好」面板。
         a.paragraph("片源自带弹幕、插件推送弹幕与本地弹幕文件均可独立使用，无需配置自定义服务地址；填写自定义服务后仅在片源未提供弹幕时参与匹配。");
     }
 
@@ -1383,11 +1338,6 @@ final class SettingsScreen {
                 TvNavConfig.summaryLabel(a),
                 "setting-tv-nav-custom",
                 () -> TvNavCustomizeDialog.show(a, a::refresh));
-        link(
-                "首页壁纸与柔光主题",
-                HomeAmbient.activeBackgroundSummary(a),
-                "settings-wallpaper",
-                () -> open(this::wallpaper));
         addTvBackgroundStudioInline(true);
         ints(
                 "播放界面样式",
@@ -1539,23 +1489,6 @@ final class SettingsScreen {
                 TvCacheManager.summaryText(a),
                 "settings-cache-manager",
                 () -> TvCacheManager.showDialog(a, a::refresh));
-        link(
-                "一键清理全部缓存",
-                "立即释放封面、高清剧照、艺术字、片单快照与播放临时缓存",
-                "settings-clear-images",
-                () ->
-                        a.worker.execute(
-                                () -> {
-                                    TvCacheManager.CleanOutcome res =
-                                            TvCacheManager.cleanManual(
-                                                    a, TvCacheManager.CATEGORY_ALL);
-                                    a.ui.post(
-                                            () -> {
-                                                if (a.isFinishing()) return;
-                                                a.toast(res.message);
-                                                a.refresh();
-                                            });
-                                }));
         link(
                 "清除搜索记录",
                 "清除最近搜索，保留网盘登录",

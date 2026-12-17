@@ -99,29 +99,30 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         }
 
         /**
-         * 8-tier file-size adaptive concurrency allocator (anti-rate-limit + BD-100 ready):
-         * - < 1 GiB / unknown : T1_MINI      (2 lanes,  4 MiB)
-         * - 1..5 GiB          : T2_STD       (3 lanes,  8 MiB)
-         * - 5..15 GiB         : T3_HIGH      (4 lanes, 12 MiB)
-         * - 15..30 GiB        : T4_REMUX_S   (5 lanes, 16 MiB)
-         * - 30..50 GiB        : T5_REMUX_L   (6 lanes, 20 MiB)
-         * - 50..70 GiB        : T6_BD66      (8 lanes, 24 MiB)
-         * - 70..90 GiB        : T7_BD100     (9 lanes, 28 MiB)
-         * - >= 90 GiB         : T8_BD100_MAX (10 lanes, 32 MiB)
+         * 8-tier file-size adaptive concurrency allocator (fast startup + BD-100 ready, with
+         * Quark -500/429/503 dynamic backoff preserving stability under rate-limited links):
+         * - < 1 GiB / unknown : T1_MINI      (4 lanes,  8 MiB)
+         * - 1..5 GiB          : T2_STD       (6 lanes, 12 MiB)
+         * - 5..15 GiB         : T3_HIGH      (8 lanes, 16 MiB)
+         * - 15..30 GiB        : T4_REMUX_S   (10 lanes, 24 MiB)
+         * - 30..50 GiB        : T5_REMUX_L   (12 lanes, 32 MiB)
+         * - 50..70 GiB        : T6_BD66      (14 lanes, 36 MiB)
+         * - 70..90 GiB        : T7_BD100     (14 lanes, 40 MiB)
+         * - >= 90 GiB         : T8_BD100_MAX (14 lanes, 44 MiB)
          * Automatically halves caps on low-heap (<=192 MiB) devices to prevent OOM.
          */
         @JvmStatic
         @JvmOverloads
         fun resolveTier(totalBytes: Long, maxHeapMb: Int = currentMaxHeapMb()): LaneTier {
             val raw = when {
-                totalBytes >= 90L * GIB -> LaneTier("T8_BD100_MAX", 10, 32L * MIB)
-                totalBytes >= 70L * GIB -> LaneTier("T7_BD100", 9, 28L * MIB)
-                totalBytes >= 50L * GIB -> LaneTier("T6_BD66", 8, 24L * MIB)
-                totalBytes >= 30L * GIB -> LaneTier("T5_REMUX_L", 6, 20L * MIB)
-                totalBytes >= 15L * GIB -> LaneTier("T4_REMUX_S", 5, 16L * MIB)
-                totalBytes >= 5L * GIB -> LaneTier("T3_HIGH", 4, 12L * MIB)
-                totalBytes >= 1L * GIB -> LaneTier("T2_STD", 3, 8L * MIB)
-                else -> LaneTier("T1_MINI", 2, 4L * MIB)
+                totalBytes >= 90L * GIB -> LaneTier("T8_BD100_MAX", 14, 44L * MIB)
+                totalBytes >= 70L * GIB -> LaneTier("T7_BD100", 14, 40L * MIB)
+                totalBytes >= 50L * GIB -> LaneTier("T6_BD66", 14, 36L * MIB)
+                totalBytes >= 30L * GIB -> LaneTier("T5_REMUX_L", 12, 32L * MIB)
+                totalBytes >= 15L * GIB -> LaneTier("T4_REMUX_S", 10, 24L * MIB)
+                totalBytes >= 5L * GIB -> LaneTier("T3_HIGH", 8, 16L * MIB)
+                totalBytes >= 1L * GIB -> LaneTier("T2_STD", 6, 12L * MIB)
+                else -> LaneTier("T1_MINI", 4, 8L * MIB)
             }
             if (maxHeapMb in 1..192) {
                 val safeLanes = max(2, min(6, raw.lanes / 2))

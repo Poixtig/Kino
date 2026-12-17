@@ -136,12 +136,6 @@ final class Prefs {
     static final String TV_GLASS_TIER = "tv_glass_tier";
     static final String TV_FOCUS_SOUND = "tv_focus_sound";
     static final String CAST_ENABLED = "cast_enabled";
-    static final String CAST_DEVICE_UUID = "cast_device_uuid";
-    static final String CAST_DEVICE_NAME = "cast_device_name";
-    static final String SPIDER_GATEWAY_ENABLED = "spider_gateway_enabled";
-    static final String SPIDER_GATEWAY_TOKEN = "spider_gateway_token";
-    static final String SPIDER_GATEWAY_PORT = "spider_gateway_port";
-    static final String SPIDER_GATEWAY_NAME = "spider_gateway_name";
     static final String CRASH_LAST_EXIT_TS = "crash_last_exit_ts";
     static final String ANIME4K_ENABLED = "anime4k_enabled";
     static final String HDR_TONE_MAPPING = "hdr_tone_mapping";

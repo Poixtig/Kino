@@ -922,4 +922,24 @@ final class DecoderRenderersFactory extends DefaultRenderersFactory {
             }
         }
     }
+
+    @Override
+    protected void buildTextRenderers(
+            Context context,
+            androidx.media3.exoplayer.text.TextOutput output,
+            android.os.Looper outputLooper,
+            int extensionRendererMode,
+            ArrayList<Renderer> out) {
+        int startIndex = out.size();
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out);
+        for (int i = startIndex; i < out.size(); i++) {
+            Renderer r = out.get(i);
+            if (r instanceof androidx.media3.exoplayer.text.TextRenderer) {
+                // Media3 1.11+ requires legacy decoding enabled when experimentalParseSubtitlesDuringExtraction(false)
+                // is used for Blu-ray ISO PGS streams (prevents IllegalStateException on application/pgs).
+                ((androidx.media3.exoplayer.text.TextRenderer) r)
+                        .experimentalSetLegacyDecodingEnabled(true);
+            }
+        }
+    }
 }

@@ -138,13 +138,12 @@ final class NavCustomizeServer implements Closeable {
 
             String expectedHost = host + ":" + port;
             String reqHost = headers.get("host");
-            if (reqHost != null && !reqHost.equalsIgnoreCase(expectedHost)) {
-                // Allow localhost during automated loopback tests
-                if (!reqHost.equalsIgnoreCase("127.0.0.1:" + port)
-                        && !reqHost.equalsIgnoreCase("localhost:" + port)) {
-                    writeJson(out, 403, "{\"ok\":false,\"error\":\"host_mismatch\"}");
-                    return;
-                }
+            if (reqHost == null
+                    || (!reqHost.equalsIgnoreCase(expectedHost)
+                            && !reqHost.equalsIgnoreCase("127.0.0.1:" + port)
+                            && !reqHost.equalsIgnoreCase("localhost:" + port))) {
+                writeJson(out, 403, "{\"ok\":false,\"error\":\"host_mismatch\"}");
+                return;
             }
 
             String base = "/nav/" + token;
@@ -170,11 +169,15 @@ final class NavCustomizeServer implements Closeable {
                     return;
                 }
                 String origin = headers.get("origin");
-                if (origin != null
-                        && !origin.equalsIgnoreCase("http://" + expectedHost)
-                        && !origin.equalsIgnoreCase("http://127.0.0.1:" + port)
-                        && !origin.equalsIgnoreCase("http://localhost:" + port)) {
-                    writeJson(out, 403, "{\"ok\":false,\"error\":\"origin_mismatch\"}");
+                if (origin != null) {
+                    if (!origin.equalsIgnoreCase("http://" + expectedHost)
+                            && !origin.equalsIgnoreCase("http://127.0.0.1:" + port)
+                            && !origin.equalsIgnoreCase("http://localhost:" + port)) {
+                        writeJson(out, 403, "{\"ok\":false,\"error\":\"origin_mismatch\"}");
+                        return;
+                    }
+                } else if (!"same-origin".equalsIgnoreCase(secFetch)) {
+                    writeJson(out, 403, "{\"ok\":false,\"error\":\"origin_required\"}");
                     return;
                 }
                 if (headers.containsKey("transfer-encoding")) {

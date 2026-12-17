@@ -305,11 +305,40 @@ public final class WebViewJsEngine implements SourceEngine {
     }
 
     private final class HostBridge {
+        private boolean isBlockedLocalTarget(String targetUrl) {
+            try {
+                java.net.URI u = new java.net.URI(targetUrl);
+                String h = u.getHost();
+                if (h == null || h.isEmpty()) return true;
+                String lower = h.toLowerCase(Locale.ROOT);
+                if (lower.equals("localhost")
+                        || lower.endsWith(".localhost")
+                        || lower.equals("0.0.0.0")
+                        || lower.equals("::1")
+                        || lower.equals("[::1]")) {
+                    return true;
+                }
+                java.net.InetAddress[] addrs = java.net.InetAddress.getAllByName(h);
+                for (java.net.InetAddress addr : addrs) {
+                    if (addr.isLoopbackAddress()
+                            || addr.isAnyLocalAddress()
+                            || addr.isLinkLocalAddress()
+                            || addr.isSiteLocalAddress()
+                            || ConfigTransferServer.isAllowedLanPeer(addr)) {
+                        return true;
+                    }
+                }
+                return false;
+            } catch (Throwable ignored) {
+                return true;
+            }
+        }
+
         @JavascriptInterface
         public String req(String url, String optJson) {
             JSONObject out = new JSONObject();
             try {
-                if (!Cms.isHttp(url)) {
+                if (!Cms.isHttp(url) || isBlockedLocalTarget(url)) {
                     return out.put("code", 0).put("content", "").toString();
                 }
                 JSONObject opt =
@@ -361,6 +390,9 @@ public final class WebViewJsEngine implements SourceEngine {
                     reqBuilder.get();
                 }
                 try (Response resp = client.newCall(reqBuilder.build()).execute()) {
+                    if (isBlockedLocalTarget(resp.request().url().toString())) {
+                        return out.put("code", 0).put("content", "").toString();
+                    }
                     out.put("code", resp.code());
                     JSONObject respHeaders = new JSONObject();
                     for (String name : resp.headers().names()) {

@@ -211,6 +211,15 @@ object NetdiskResolveCache {
         return promoted
     }
 
+    private val keyEpochs = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
+
+    private fun epochCounter(key: String): java.util.concurrent.atomic.AtomicLong {
+        val existing = keyEpochs[key]
+        if (existing != null) return existing
+        val created = java.util.concurrent.atomic.AtomicLong(0L)
+        return keyEpochs.putIfAbsent(key, created) ?: created
+    }
+
     @JvmStatic
     fun prefetch(siteKey: String?, flag: String?, id: String?, resolver: Callable<String?>) {
         if (id.isNullOrBlank()) return
@@ -218,13 +227,19 @@ object NetdiskResolveCache {
         val now = System.currentTimeMillis()
         cache[key]?.let { if (now < it.expiresAtMs) return }
 
+        val epoch = epochCounter(key).get()
         val deferred = CompletableDeferred<String?>()
         if (inFlight.putIfAbsent(key, deferred) != null) return
 
         scope.launch {
             try {
                 val raw = resolver.call()
-                val stored = if (isPlayableJson(raw)) putPlayable(key, raw!!) else raw
+                val stored =
+                    if (isPlayableJson(raw) && epochCounter(key).get() == epoch) {
+                        putPlayable(key, raw!!)
+                    } else {
+                        raw
+                    }
                 deferred.complete(stored)
             } catch (_: Throwable) {
                 deferred.complete(null)
@@ -254,8 +269,11 @@ object NetdiskResolveCache {
     ): String? {
         if (id.isNullOrBlank()) return promoteHevc4kUrl(resolver.call())
         val key = makeKey(siteKey, flag, id)
+        val counter = epochCounter(key)
         if (forceResign) {
+            counter.incrementAndGet()
             cache.remove(key)
+            inFlight.remove(key)?.cancel()
         } else {
             val now = System.currentTimeMillis()
             cache[key]?.let { entry ->
@@ -272,18 +290,39 @@ object NetdiskResolveCache {
             }
         }
 
-        val fresh = resolver.call()
-        return if (isPlayableJson(fresh)) {
-            putPlayable(key, fresh!!)
-        } else {
-            fresh
+        val myEpoch = counter.get()
+        val myDeferred = CompletableDeferred<String?>()
+        val raced = inFlight.putIfAbsent(key, myDeferred)
+        if (raced != null && !forceResign) {
+            val joined = runBlocking(Dispatchers.IO) { withTimeoutOrNull(8_000L) { raced.await() } }
+            if (isPlayableJson(joined)) {
+                return joined
+            }
+        }
+        try {
+            val fresh = resolver.call()
+            val stored =
+                if (isPlayableJson(fresh) && counter.get() == myEpoch) {
+                    putPlayable(key, fresh!!)
+                } else {
+                    fresh
+                }
+            myDeferred.complete(stored)
+            return stored
+        } catch (t: Throwable) {
+            myDeferred.complete(null)
+            throw t
+        } finally {
+            inFlight.remove(key, myDeferred)
         }
     }
 
     @JvmStatic
     fun invalidate(siteKey: String?, flag: String?, id: String?) {
         val key = makeKey(siteKey, flag, id)
+        epochCounter(key).incrementAndGet()
         cache.remove(key)
+        inFlight.remove(key)?.cancel()
     }
 
     @JvmStatic

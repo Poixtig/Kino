@@ -6,6 +6,7 @@ import android.content.ComponentCallbacks2
 import com.poixtig.kino.media.KinoDanmuRuntime
 import com.poixtig.kino.media.KinoEpgRuntime
 import com.poixtig.kino.media.KinoHlsPrefetcher
+import com.poixtig.kino.media.KinoIsoEngine
 import com.poixtig.kino.media.KinoStallRecoveryPolicy
 
 /**
@@ -22,6 +23,8 @@ object KinoMemoryGuardian {
             KinoHlsPrefetcher.clear()
             KinoEpisodePrefetcher.cancelPending()
             KinoDanmuRuntime.trimAllCaches()
+            KinoEpgRuntime.clearCaches()
+            KinoIsoEngine.trimIdleCaches()
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
             NetdiskResolveCache.clear()
@@ -47,6 +50,7 @@ object KinoMemoryGuardian {
         KinoStallRecoveryPolicy.clearAll()
         KinoEpgRuntime.clearCaches()
         KinoDanmuRuntime.trimAllCaches()
+        KinoIsoEngine.trimIdleCaches()
     }
 
     @JvmStatic
@@ -56,6 +60,8 @@ object KinoMemoryGuardian {
             KinoArtworkRuntime.dispatchTrim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
             KinoHlsPrefetcher.clear()
             KinoDanmuRuntime.trimAllCaches()
+            KinoEpgRuntime.clearCaches()
+            KinoIsoEngine.trimIdleCaches()
         }
     }
 }

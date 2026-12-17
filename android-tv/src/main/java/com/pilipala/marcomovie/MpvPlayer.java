@@ -1424,7 +1424,9 @@ public final class MpvPlayer extends MoviePlayer {
                                     String mountedUrl = null;
                                     try {
                                         mountedUrl = BlurayIsoProxy.mount(sourceUri, sourceHeaders);
-                                        activeIsoMountedUrl = mountedUrl;
+                                        if (!released && requestedSeekSerial == isoTicket) {
+                                            activeIsoMountedUrl = mountedUrl;
+                                        }
                                     } catch (Throwable err) {
                                         AppLog.w(
                                                 "MpvPlayer",

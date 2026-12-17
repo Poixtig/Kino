@@ -42,7 +42,17 @@ if (!isMainThread) {
   (async () => {
     const bundle = require(workerData.script);
     if (typeof bundle.start !== 'function') throw Error('entry');
-    await bundle.start({});
+    let config = {};
+    const configPath = path.join(path.dirname(workerData.script), 'index.config.cjs');
+    if (fs.existsSync(configPath)) {
+      try {
+        const loaded = require(configPath);
+        if (loaded && typeof loaded === 'object') {
+          config = (loaded.default && typeof loaded.default === 'object') ? loaded.default : loaded;
+        }
+      } catch (_) {}
+    }
+    await bundle.start(config);
     if (main && !main.listening) await new Promise((resolve, reject) => {
       main.once('listening', resolve); main.once('error', reject);
     });

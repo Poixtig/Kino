@@ -606,6 +606,41 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
     )
 
 
+
+def check_v168_catpaw_bundle_import() -> None:
+    host_js = read(ROOT / "shared/catpaw/host.cjs")
+    host_java = read(ROOT / "shared/java/com/pilipala/catpaw/CatPawHost.java")
+    local_pkg = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/LocalSourcePackage.java")
+    importer = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvLocalSourceImporter.java")
+    src_ctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/SourceController.java")
+
+    check(
+        "v0.1.59 CatPaw host.cjs loads optional sibling index.config.cjs for bundle.start(config)",
+        "index.config.cjs" in host_js
+        and "bundle.start(config)" in host_js,
+        "shared/catpaw/host.cjs missing optional index.config.cjs loading",
+    )
+    check(
+        "v0.1.59 CatPawHost supports install(source, configSource) while preserving sha256(code) folder hash",
+        "install(String source, String configSource)" in host_java
+        and "index.config.cjs" in host_java,
+        "CatPawHost.java missing 2-arg install overload or index.config.cjs write",
+    )
+    check(
+        "v0.1.59 LocalSourcePackage & TvLocalSourceImporter install CatPaw dist.zip / index.js bundles",
+        "CheckedScript.isBundle(" in local_pkg
+        and "new com.pilipala.catpaw.CatPawHost(context)" in local_pkg
+        and "LocalSourcePackage.fromDocument(" in importer and "activity," in importer,
+        "LocalSourcePackage or TvLocalSourceImporter missing CatPaw bundle import wiring",
+    )
+    check(
+        "v0.1.59 SourceController enables CatPawEngine and fetches index.js.md5 / index.config.js / index.js",
+        "CatPawEngine.eligible(s)" in src_ctrl
+        and "CheckedScript.isConfigJs(" in src_ctrl
+        and "CatPawHost(context).install(" in src_ctrl,
+        "SourceController missing CatPawEngine availability or online bundle fetch wiring",
+    )
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -618,6 +653,7 @@ def main() -> int:
     check_v165_cloud_skip_overhaul()
     check_v166_full_audit_hardening()
     check_v167_ui_ux_psychology_upgrade()
+    check_v168_catpaw_bundle_import()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

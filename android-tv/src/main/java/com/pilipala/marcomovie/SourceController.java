@@ -48,23 +48,89 @@ final class SourceController {
     }
 
     static String importOrigin(String address) {
-        return com.pilipala.emby.CheckedScript.matches(address) ? "" : address;
+        if (com.pilipala.emby.CheckedScript.matches(address)
+                || com.pilipala.emby.CheckedScript.isConfigJs(address)) {
+            return "";
+        }
+        return address;
+    }
+
+    private static String fetchOptionalSiblingConfig(String scriptUrl) {
+        if (scriptUrl == null || scriptUrl.trim().isEmpty()) return null;
+        try {
+            java.net.URI u = new java.net.URI(scriptUrl.trim());
+            String rawPath = u.getRawPath();
+            if (rawPath == null) return null;
+            int slash = rawPath.lastIndexOf('/');
+            String dir = slash >= 0 ? rawPath.substring(0, slash + 1) : "/";
+            String query = u.getRawQuery() == null ? "" : "?" + u.getRawQuery();
+            String cfgUrl =
+                    u.getScheme() + "://" + u.getRawAuthority() + dir + "index.config.js" + query;
+            String raw = Cms.fetchImport(cfgUrl);
+            if (raw != null && !raw.trim().isEmpty() && raw.length() <= 2 * 1024 * 1024) {
+                return raw;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     static String fetchImport(android.content.Context context, String address) throws Exception {
-        if (!com.pilipala.emby.CheckedScript.matches(address)) return Cms.fetchImport(address);
-        com.pilipala.emby.CheckedScript script = com.pilipala.emby.CheckedScript.read(address);
-        if (!Cms.looksLikeJsSpider(script.code, "")) throw new IOException("已校验的文件没有兼容的来源入口");
-        org.json.JSONObject site =
-                new org.json.JSONObject()
-                        .put("key", "script_" + script.base.hashCode())
-                        .put("name", new java.net.URL(script.base).getHost())
-                        .put("type", 3)
-                        .put("api", script.base)
-                        .put("ext", new org.json.JSONObject().put("_mm_entrySource", script.code));
-        return new org.json.JSONObject()
-                .put("sites", new org.json.JSONArray().put(site))
-                .toString();
+        if (com.pilipala.emby.CheckedScript.isConfigJs(address)) {
+            String configCode = null;
+            try {
+                configCode = Cms.fetchImport(address);
+            } catch (Throwable ignored) {
+            }
+            Exception lastErr = null;
+            for (String candidate :
+                    com.pilipala.emby.CheckedScript.companionBundleCandidates(address)) {
+                try {
+                    String bundleCode;
+                    if (com.pilipala.emby.CheckedScript.matches(candidate)) {
+                        bundleCode = com.pilipala.emby.CheckedScript.read(candidate).code;
+                    } else {
+                        bundleCode = Cms.fetchImport(candidate);
+                    }
+                    if (context != null
+                            && com.pilipala.emby.CheckedScript.isBundle(bundleCode)) {
+                        return new com.pilipala.catpaw.CatPawHost(context)
+                                .install(bundleCode, configCode);
+                    }
+                } catch (Exception e) {
+                    lastErr = e;
+                }
+            }
+            if (lastErr != null) throw lastErr;
+            throw new IOException("未能从该配置地址定位到可用的 CatPaw 服务包");
+        }
+        if (com.pilipala.emby.CheckedScript.matches(address)) {
+            com.pilipala.emby.CheckedScript script = com.pilipala.emby.CheckedScript.read(address);
+            if (context != null && com.pilipala.emby.CheckedScript.isBundle(script.code)) {
+                String cfgCode = fetchOptionalSiblingConfig(script.base);
+                return new com.pilipala.catpaw.CatPawHost(context).install(script.code, cfgCode);
+            }
+            if (!Cms.looksLikeJsSpider(script.code, ""))
+                throw new IOException("已校验的文件没有兼容的来源入口");
+            org.json.JSONObject site =
+                    new org.json.JSONObject()
+                            .put("key", "script_" + script.base.hashCode())
+                            .put("name", new java.net.URL(script.base).getHost())
+                            .put("type", 3)
+                            .put("api", script.base)
+                            .put(
+                                    "ext",
+                                    new org.json.JSONObject().put("_mm_entrySource", script.code));
+            return new org.json.JSONObject()
+                    .put("sites", new org.json.JSONArray().put(site))
+                    .toString();
+        }
+        String raw = Cms.fetchImport(address);
+        if (context != null && com.pilipala.emby.CheckedScript.isBundle(raw)) {
+            String cfgCode = fetchOptionalSiblingConfig(address);
+            return new com.pilipala.catpaw.CatPawHost(context).install(raw, cfgCode);
+        }
+        return raw;
     }
 
     static boolean available(MainActivity a, Cms.Site s) {
@@ -76,6 +142,7 @@ final class SourceController {
         String api = s.api == null ? "" : s.api;
         return api.startsWith(com.pilipala.emby.EmbyLibrary.PREFIX)
                 || api.startsWith(AlistEngine.PREFIX)
+                || CatPawEngine.eligible(s)
                 || HttpT4Engine.eligible(s)
                 || s.supported()
                 || (a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)

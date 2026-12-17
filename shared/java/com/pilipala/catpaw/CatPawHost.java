@@ -624,9 +624,18 @@ public final class CatPawHost {
     }
 
     public String install(String source) throws Exception {
+        return install(source, null);
+    }
+
+    public String install(String source, String configSource) throws Exception {
         if (!isBundle(source)) throw new IOException("没有 CatPaw 服务入口");
         byte[] code = source.getBytes("UTF-8");
         if (code.length > 16 * 1024 * 1024) throw new IOException("CatPaw 服务包超过大小限制");
+        byte[] cfgBytes = null;
+        if (configSource != null && !configSource.trim().isEmpty()) {
+            cfgBytes = configSource.getBytes("UTF-8");
+            if (cfgBytes.length > 2 * 1024 * 1024) throw new IOException("CatPaw 配置文件超过大小限制");
+        }
         StringBuilder digest = new StringBuilder();
         for (byte b : MessageDigest.getInstance("SHA-256").digest(code))
             digest.append(String.format(Locale.US, "%02x", b & 255));
@@ -638,6 +647,15 @@ public final class CatPawHost {
             File staging = new File(folder, "index.tmp");
             write(staging, code);
             if (!staging.renameTo(script)) throw new IOException("CatPaw 服务包保存失败");
+        }
+        if (cfgBytes != null) {
+            File cfgFile = new File(folder, "index.config.cjs");
+            File cfgStage = new File(folder, "index.config.tmp");
+            write(cfgStage, cfgBytes);
+            if (!cfgStage.renameTo(cfgFile)) {
+                cfgFile.delete();
+                if (!cfgStage.renameTo(cfgFile)) throw new IOException("CatPaw 配置文件保存失败");
+            }
         }
         JSONObject raw = new JSONObject(read("catpaw://" + hash + "/t4"));
         JSONObject videoObj = raw.optJSONObject("video");

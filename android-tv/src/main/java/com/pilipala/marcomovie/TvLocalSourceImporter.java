@@ -136,7 +136,7 @@ final class TvLocalSourceImporter {
         checkActive();
         LocalSourcePackage source =
                 LocalSourcePackage.fromDocument(
-                        filesDir, name, bytes, origin, preferLive, this::checkActive);
+                        activity, filesDir, name, bytes, origin, preferLive, this::checkActive);
         checkActive();
         if (source.liveChannels > 0) {
             onUi(

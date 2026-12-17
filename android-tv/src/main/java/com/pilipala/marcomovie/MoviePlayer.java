@@ -2345,13 +2345,21 @@ public class MoviePlayer {
                         isoStuckRecoveryCount >= 3 ? 3 : (isoStuckRecoveryCount >= 2 ? 2 : 1);
             }
             boolean multiPmtBluRay = isIsoMounted && isoSafeTsFallbackAttempted && isoStuckRecoveryCount > 0;
+            if (isIsoMounted) {
+                BluRayTsPayloadReaderFactory.clearPgsFeatureHints();
+            }
+            final com.poixtig.kino.media.KinoIsoEngine.IsoSeekIndex isoSeekIndex =
+                    preferBluRayTs
+                            ? com.poixtig.kino.media.KinoIsoEngine.getSeekIndex(activeIsoMountedUrl)
+                            : null;
             androidx.media3.extractor.ExtractorsFactory containers =
                     wrapDisguisedMp3Extractors(
                             extractors,
                             tsFlags,
                             preferBluRayTs,
                             bluRayAudioFallbackLevel,
-                            multiPmtBluRay);
+                            multiPmtBluRay,
+                            isoSeekIndex);
             if (isIsoMounted) {
                 // androidx/media#2667: avoid decoding all 8-21 unselected PGS tracks into 1080p Bitmaps
                 // during extraction on 32-bit armeabi-v7a TVs; decode only the selected track in TextRenderer.
@@ -2502,6 +2510,18 @@ public class MoviePlayer {
             final boolean preferBluRayTs,
             final int bluRayAudioFallbackLevel,
             final boolean multiPmtBluRay) {
+        return wrapDisguisedMp3Extractors(
+                base, tsFlags, preferBluRayTs, bluRayAudioFallbackLevel, multiPmtBluRay, null);
+    }
+
+    static androidx.media3.extractor.ExtractorsFactory wrapDisguisedMp3Extractors(
+            final androidx.media3.extractor.DefaultExtractorsFactory base,
+            final int tsFlags,
+            final boolean preferBluRayTs,
+            final int bluRayAudioFallbackLevel,
+            final boolean multiPmtBluRay,
+            @androidx.annotation.Nullable
+                    final com.poixtig.kino.media.KinoIsoEngine.IsoSeekIndex isoSeekIndex) {
         return new androidx.media3.extractor.ExtractorsFactory() {
             private boolean textTrackTranscodingEnabled = true;
             private androidx.media3.extractor.text.SubtitleParser.Factory subtitleParserFactory =
@@ -2534,7 +2554,8 @@ public class MoviePlayer {
                         bluRayAudioFallbackLevel,
                         multiPmtBluRay,
                         textTrackTranscodingEnabled,
-                        subtitleParserFactory);
+                        subtitleParserFactory,
+                        isoSeekIndex);
             }
 
             @Override
@@ -2547,9 +2568,134 @@ public class MoviePlayer {
                         bluRayAudioFallbackLevel,
                         multiPmtBluRay,
                         textTrackTranscodingEnabled,
-                        subtitleParserFactory);
+                        subtitleParserFactory,
+                        isoSeekIndex);
             }
         };
+    }
+
+    private static final class BluRayEpSeekMap implements androidx.media3.extractor.SeekMap {
+        private final long[] timesUs;
+        private final long[] positions;
+        private final long durationUs;
+
+        BluRayEpSeekMap(long[] timesUs, long[] positions, long durationUs) {
+            this.timesUs = timesUs;
+            this.positions = positions;
+            this.durationUs = durationUs;
+        }
+
+        @Override
+        public boolean isSeekable() {
+            return timesUs != null && timesUs.length >= 2;
+        }
+
+        @Override
+        public long getDurationUs() {
+            return durationUs > 0L ? durationUs : C.TIME_UNSET;
+        }
+
+        @Override
+        public SeekPoints getSeekPoints(long timeUs) {
+            if (timesUs == null || timesUs.length == 0) {
+                return new SeekPoints(androidx.media3.extractor.SeekPoint.START);
+            }
+            int idx = java.util.Arrays.binarySearch(timesUs, timeUs);
+            if (idx >= 0) {
+                androidx.media3.extractor.SeekPoint p =
+                        new androidx.media3.extractor.SeekPoint(timesUs[idx], positions[idx]);
+                return new SeekPoints(p);
+            }
+            int ins = -(idx + 1);
+            int left = Math.max(0, Math.min(ins - 1, timesUs.length - 1));
+            androidx.media3.extractor.SeekPoint first =
+                    new androidx.media3.extractor.SeekPoint(timesUs[left], positions[left]);
+            if (left + 1 < timesUs.length && timesUs[left] < timeUs) {
+                androidx.media3.extractor.SeekPoint second =
+                        new androidx.media3.extractor.SeekPoint(
+                                timesUs[left + 1], positions[left + 1]);
+                return new SeekPoints(first, second);
+            }
+            return new SeekPoints(first);
+        }
+    }
+
+    private static final class BluRaySeekMapExtractor
+            implements androidx.media3.extractor.Extractor {
+        private final androidx.media3.extractor.Extractor delegate;
+        private final com.poixtig.kino.media.KinoIsoEngine.IsoSeekIndex seekIndex;
+
+        BluRaySeekMapExtractor(
+                androidx.media3.extractor.Extractor delegate,
+                com.poixtig.kino.media.KinoIsoEngine.IsoSeekIndex seekIndex) {
+            this.delegate = delegate;
+            this.seekIndex = seekIndex;
+        }
+
+        @Override
+        public boolean sniff(androidx.media3.extractor.ExtractorInput input)
+                throws java.io.IOException {
+            return delegate.sniff(input);
+        }
+
+        @Override
+        public void init(final androidx.media3.extractor.ExtractorOutput output) {
+            delegate.init(
+                    new androidx.media3.extractor.ExtractorOutput() {
+                        @Override
+                        public androidx.media3.extractor.TrackOutput track(int id, int type) {
+                            return output.track(id, type);
+                        }
+
+                        @Override
+                        public void endTracks() {
+                            output.endTracks();
+                        }
+
+                        @Override
+                        public void seekMap(androidx.media3.extractor.SeekMap seekMap) {
+                            if (seekIndex != null
+                                    && seekIndex.timesUs != null
+                                    && seekIndex.positions != null
+                                    && seekIndex.timesUs.length >= 2
+                                    && seekIndex.timesUs.length == seekIndex.positions.length) {
+                                long dur =
+                                        seekIndex.durationUs > 0L
+                                                ? seekIndex.durationUs
+                                                : seekMap.getDurationUs();
+                                AppLog.i(
+                                        "BluRaySeek",
+                                        "EP_map SeekMap active: entries="
+                                                + seekIndex.timesUs.length
+                                                + " durMs="
+                                                + (dur / 1000L));
+                                output.seekMap(
+                                        new BluRayEpSeekMap(
+                                                seekIndex.timesUs, seekIndex.positions, dur));
+                            } else {
+                                output.seekMap(seekMap);
+                            }
+                        }
+                    });
+        }
+
+        @Override
+        public int read(
+                androidx.media3.extractor.ExtractorInput input,
+                androidx.media3.extractor.PositionHolder seekPosition)
+                throws java.io.IOException {
+            return delegate.read(input, seekPosition);
+        }
+
+        @Override
+        public void seek(long position, long timeUs) {
+            delegate.seek(position, timeUs);
+        }
+
+        @Override
+        public void release() {
+            delegate.release();
+        }
     }
 
     private static androidx.media3.extractor.Extractor[] injectBluRayTsExtractor(
@@ -2559,7 +2705,9 @@ public class MoviePlayer {
             int bluRayAudioFallbackLevel,
             boolean multiPmtBluRay,
             boolean textTrackTranscodingEnabled,
-            androidx.media3.extractor.text.SubtitleParser.Factory subtitleParserFactory) {
+            androidx.media3.extractor.text.SubtitleParser.Factory subtitleParserFactory,
+            @androidx.annotation.Nullable
+                    com.poixtig.kino.media.KinoIsoEngine.IsoSeekIndex isoSeekIndex) {
         if (list == null) return null;
         androidx.media3.extractor.ts.TsExtractor bluRayTs =
                 new androidx.media3.extractor.ts.TsExtractor(
@@ -2575,17 +2723,24 @@ public class MoviePlayer {
                         new BluRayTsPayloadReaderFactory(
                                 tsFlags, preferBluRayTs, bluRayAudioFallbackLevel),
                         preferBluRayTs ? 2 * 1024 * 1024 : 1024 * 1024);
+        androidx.media3.extractor.Extractor bluRayExtractor =
+                (preferBluRayTs
+                                && isoSeekIndex != null
+                                && isoSeekIndex.timesUs != null
+                                && isoSeekIndex.timesUs.length >= 2)
+                        ? new BluRaySeekMapExtractor(bluRayTs, isoSeekIndex)
+                        : bluRayTs;
         java.util.List<androidx.media3.extractor.Extractor> out =
                 new java.util.ArrayList<androidx.media3.extractor.Extractor>(list.length + 1);
         if (preferBluRayTs) {
-            out.add(bluRayTs);
+            out.add(bluRayExtractor);
         }
         boolean replaced = preferBluRayTs;
         for (int i = 0; i < list.length; i++) {
             androidx.media3.extractor.Extractor ex = list[i];
             if (ex instanceof androidx.media3.extractor.ts.TsExtractor) {
                 if (!replaced) {
-                    out.add(bluRayTs);
+                    out.add(bluRayExtractor);
                     replaced = true;
                 }
             } else {
@@ -2593,7 +2748,7 @@ public class MoviePlayer {
             }
         }
         if (!replaced) {
-            out.add(bluRayTs);
+            out.add(bluRayExtractor);
         }
         return out.toArray(new androidx.media3.extractor.Extractor[0]);
     }
@@ -3481,8 +3636,15 @@ public class MoviePlayer {
                                             label += " (需兼容解码)";
                                         }
                                     } else if (type == C.TRACK_TYPE_TEXT) {
-                                        if ((f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0 && !label.contains("强制")) {
+                                        int pgsFlags = BluRayTsPayloadReaderFactory.getPgsFeatureFlags(f.id);
+                                        if (((f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0
+                                                        || (pgsFlags & BluRayTsPayloadReaderFactory.PGS_FLAG_FORCED) != 0)
+                                                && !label.contains("强制")) {
                                             label += " (强制)";
+                                        }
+                                        String pgsFeat = BluRayTsPayloadReaderFactory.describePgsFeatures(f.id);
+                                        if (!pgsFeat.isEmpty() && !label.contains(pgsFeat)) {
+                                            label += " (" + pgsFeat + ")";
                                         }
                                         String subMime = f.sampleMimeType == null ? "" : f.sampleMimeType.toLowerCase(Locale.ROOT);
                                         String subTag = "";

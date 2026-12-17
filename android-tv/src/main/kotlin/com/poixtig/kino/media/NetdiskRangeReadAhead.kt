@@ -110,6 +110,83 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
             return QUARK_RATE_LIMIT_TOKEN_REGEX.containsMatchIn(rawUrl)
         }
 
+        private val QUARK_HIGH_SPEED_TOKEN_REGEX = Regex("token=[^&]*-(?:30720|51200|102400)-")
+
+        @JvmStatic
+        fun isQuarkHighSpeedToken(rawUrl: String?): Boolean {
+            if (rawUrl.isNullOrBlank()) return false
+            return !isQuarkRateLimitedUrl(rawUrl) && QUARK_HIGH_SPEED_TOKEN_REGEX.containsMatchIn(rawUrl)
+        }
+
+        /**
+         * Unwraps a local spider `/kaiser?url=...&key=quark` proxy URL into its real upstream
+         * `*.drive.quark.cn` direct URL so VOD playback can route through Kino's own `kcache`
+         * sliding-window prefetcher instead of the spider's 512 KB chunk forwarder.
+         */
+        @JvmStatic
+        fun unwrapQuarkKaiserUrl(rawUrl: String?): String? {
+            if (rawUrl.isNullOrBlank() || !isLocalThreadProxyUrl(rawUrl)) return null
+            return try {
+                val u = android.net.Uri.parse(rawUrl.trim())
+                val path = u.path?.lowercase(Locale.ROOT).orEmpty()
+                if (!path.contains("kaiser")) return null
+                val inner = u.getQueryParameter("url")?.trim().orEmpty()
+                if (inner.isEmpty()) return null
+                val innerUri = android.net.Uri.parse(inner)
+                val scheme = innerUri.scheme?.lowercase(Locale.ROOT).orEmpty()
+                if (scheme != "http" && scheme != "https") return null
+                val host = innerUri.host?.lowercase(Locale.ROOT).orEmpty()
+                val key = u.getQueryParameter("key")?.lowercase(Locale.ROOT).orEmpty()
+                val type = u.getQueryParameter("type")?.lowercase(Locale.ROOT).orEmpty()
+                val isQuarkHost = host == "drive.quark.cn" || host.endsWith(".drive.quark.cn")
+                if (!isQuarkHost && key != "quark" && type != "quark") return null
+                if (!isQuarkHost) return null
+                inner
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        /**
+         * Fast 2-byte Range probe against an unwrapped Quark direct URL.
+         * Returns true only on HTTP 200/206; returns false on 401/403/timeout so caller
+         * can silently keep the original `/kaiser` proxy URL without breaking playback.
+         */
+        @JvmStatic
+        fun probeDirectQuarkUrl(directUrl: String?, headers: Map<String, String>?): Boolean {
+            if (directUrl.isNullOrBlank()) return false
+            var conn: java.net.HttpURLConnection? = null
+            return try {
+                conn = java.net.URL(directUrl).openConnection() as java.net.HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 2500
+                conn.readTimeout = 3500
+                conn.instanceFollowRedirects = true
+                var hasUa = false
+                if (headers != null) {
+                    for ((k, v) in headers) {
+                        if (k.equals("range", ignoreCase = true) || k.equals("host", ignoreCase = true)) continue
+                        if (k.equals("user-agent", ignoreCase = true) && v.isNotBlank()) hasUa = true
+                        conn.setRequestProperty(k, v)
+                    }
+                }
+                if (!hasUa) {
+                    conn.setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch"
+                    )
+                }
+                conn.setRequestProperty("Range", "bytes=0-1")
+                val code = conn.responseCode
+                try { conn.inputStream?.close() } catch (_: Throwable) {}
+                code == 206 || code == 200
+            } catch (_: Throwable) {
+                false
+            } finally {
+                try { conn?.disconnect() } catch (_: Throwable) {}
+            }
+        }
+
         /**
          * 8-tier file-size adaptive concurrency allocator (fast startup + BD-100 ready, with
          * Quark -500/429/503 dynamic backoff preserving stability under rate-limited links):

@@ -255,6 +255,20 @@ final class NetdiskCookieSync {
         }
     }
 
+    static String readVaultCredential(Context ctx, String driveKey) {
+        if (ctx == null || driveKey == null || driveKey.trim().isEmpty()) return "";
+        try {
+            SharedPreferences sp =
+                    ctx.getApplicationContext()
+                            .getSharedPreferences(VAULT_PREF_NAME, Context.MODE_PRIVATE);
+            String val =
+                    sp.getString(KEY_CRED_PREFIX + driveKey.trim().toLowerCase(Locale.ROOT), "");
+            if (isValidCredentialForDrive(driveKey, val)) return val;
+        } catch (Throwable ignored) {
+        }
+        return panQrCookie(driveKey.trim().toLowerCase(Locale.ROOT));
+    }
+
     private static long nextRevision(SharedPreferences prefs, String drive) {
         return Math.max(System.currentTimeMillis(), prefs.getLong(KEY_TS_PREFIX + drive, 0L) + 1L);
     }

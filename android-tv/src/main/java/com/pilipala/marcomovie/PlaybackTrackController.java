@@ -305,7 +305,7 @@ final class PlaybackTrackController {
 
     private void notifyAutoTrackSelection(String kind, String rawLabel) {
         if (a == null || a.isFinishing() || a.isDestroyed()) return;
-        String clean = rawLabel == null ? "" : rawLabel.replaceFirst("^✓\s*", "").trim();
+        String clean = rawLabel == null ? "" : rawLabel.replaceFirst("^✓\\s*", "").trim();
         if (clean.length() > 24) clean = clean.substring(0, 23) + "…";
         String msg = clean.isEmpty() ? ("已自动匹配" + kind) : ("已自动匹配" + kind + " · " + clean);
         a.toast(msg);

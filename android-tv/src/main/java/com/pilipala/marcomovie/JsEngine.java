@@ -30,14 +30,20 @@ public final class JsEngine implements SourceEngine {
 
     private static final ConcurrentHashMap<String, JsEngine> ACTIVE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, JsEngine> CURRENT = new ConcurrentHashMap<>();
-    private static final ScheduledThreadPoolExecutor REQUEST_TIMEOUTS =
-            new ScheduledThreadPoolExecutor(
-                    1,
-                    r -> {
-                        Thread t = new Thread(r, "movie-catvod-http-deadline");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    private static final ScheduledThreadPoolExecutor REQUEST_TIMEOUTS = createRequestTimeouts();
+
+    private static ScheduledThreadPoolExecutor createRequestTimeouts() {
+        ScheduledThreadPoolExecutor exec =
+                new ScheduledThreadPoolExecutor(
+                        1,
+                        r -> {
+                            Thread t = new Thread(r, "movie-catvod-http-deadline");
+                            t.setDaemon(true);
+                            return t;
+                        });
+        exec.setRemoveOnCancelPolicy(true);
+        return exec;
+    }
     private final String proxyKey = UUID.randomUUID().toString().replace("-", "");
     private final Application app;
     private final Cms.Site site;

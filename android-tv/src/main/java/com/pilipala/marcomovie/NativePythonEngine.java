@@ -437,17 +437,13 @@ public final class NativePythonEngine implements SourceEngine {
         executor.shutdownNow();
         if (runtimeReady) {
             final String keyToRelease = instanceKey;
-            Thread releaser =
-                    new Thread(
-                            () -> {
-                                try {
-                                    nativeRelease(utf8(keyToRelease));
-                                } catch (Throwable ignored) {
-                                }
-                            },
-                            "movie-native-python-release");
-            releaser.setDaemon(true);
-            releaser.start();
+            com.poixtig.kino.core.KinoExecutors.executeCleanup(
+                    () -> {
+                        try {
+                            nativeRelease(utf8(keyToRelease));
+                        } catch (Throwable ignored) {
+                        }
+                    });
         }
     }
 

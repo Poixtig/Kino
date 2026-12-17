@@ -81,10 +81,11 @@ public final class LiveEpgService {
     private static final long CHANNEL_NEGATIVE_TTL_MS = 5L * 60L * 1000L;
     private static final int XMLTV_CONNECT_TIMEOUT_MS = 5000;
     private static final int XMLTV_READ_TIMEOUT_MS = 10000;
+    private static final long XMLTV_RACE_DEADLINE_MS = 18000L;
     private static final int DIYP_CONNECT_TIMEOUT_MS = 3500;
     private static final int DIYP_READ_TIMEOUT_MS = 6000;
 
-    private static final Map<String, CachedGuide> CACHE = new LinkedHashMap<>();
+    private static final Map<String, CachedGuide> CACHE = new LinkedHashMap<>(8, 0.75f, true);
     private static final Map<String, CachedChannelPrograms> CHANNEL_CACHE =
             new LinkedHashMap<String, CachedChannelPrograms>(128, 0.75f, true) {
                 @Override
@@ -876,7 +877,7 @@ public final class LiveEpgService {
         Guide guide = parseXmltv(rawBytes, nowMs);
         int maxGuides = Runtime.getRuntime().maxMemory() <= 512L * 1024L * 1024L ? 2 : 6;
         synchronized (CACHE) {
-            if (CACHE.size() >= maxGuides) CACHE.clear();
+            evictMemoryCacheLocked(normUrl, maxGuides, nowMs);
             CACHE.put(normUrl, new CachedGuide(guide, nowMs));
         }
         return guide;
@@ -896,10 +897,27 @@ public final class LiveEpgService {
 
     static void putMemoryCached(String urlSpec, Guide guide, long nowMs) {
         if (urlSpec == null || urlSpec.trim().isEmpty() || guide == null || guide.isEmpty()) return;
+        String key = urlSpec.trim();
         int maxGuides = Runtime.getRuntime().maxMemory() <= 512L * 1024L * 1024L ? 2 : 6;
         synchronized (CACHE) {
-            if (CACHE.size() >= maxGuides) CACHE.clear();
-            CACHE.put(urlSpec.trim(), new CachedGuide(guide, nowMs));
+            evictMemoryCacheLocked(key, maxGuides, nowMs);
+            CACHE.put(key, new CachedGuide(guide, nowMs));
+        }
+    }
+
+    private static void evictMemoryCacheLocked(String incomingKey, int maxGuides, long nowMs) {
+        java.util.Iterator<Map.Entry<String, CachedGuide>> it = CACHE.entrySet().iterator();
+        while (it.hasNext()) {
+            CachedGuide entry = it.next().getValue();
+            if (entry == null || nowMs - entry.fetchedAt >= CACHE_TTL_MS) {
+                it.remove();
+            }
+        }
+        while (CACHE.size() >= maxGuides && !CACHE.containsKey(incomingKey)) {
+            java.util.Iterator<Map.Entry<String, CachedGuide>> eldest = CACHE.entrySet().iterator();
+            if (!eldest.hasNext()) break;
+            eldest.next();
+            eldest.remove();
         }
     }
 
@@ -997,9 +1015,21 @@ public final class LiveEpgService {
                                     return new LoadedGuideBytes(g, raw);
                                 }));
             }
+            long raceDeadlineNs =
+                    System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(XMLTV_RACE_DEADLINE_MS);
             for (int completed = 0; completed < raceCount; completed++) {
                 try {
-                    Future<LoadedGuideBytes> done = ecs.take();
+                    long remainingNs = raceDeadlineNs - System.nanoTime();
+                    if (remainingNs <= 0L) {
+                        if (lastError == null) lastError = new IOException("EPG 节目单加载超时");
+                        break;
+                    }
+                    Future<LoadedGuideBytes> done =
+                            ecs.poll(remainingNs, java.util.concurrent.TimeUnit.NANOSECONDS);
+                    if (done == null) {
+                        if (lastError == null) lastError = new IOException("EPG 节目单加载超时");
+                        break;
+                    }
                     LoadedGuideBytes loaded = done.get();
                     if (loaded != null && loaded.guide != null) {
                         writeCache(cacheFile(urlSpec, cacheDir), loaded.raw, nowMs);

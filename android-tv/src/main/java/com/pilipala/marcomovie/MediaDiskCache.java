@@ -743,19 +743,25 @@ public final class MediaDiskCache {
 
     private final ConcurrentHashMap<String, byte[]> pendingBlocks = new ConcurrentHashMap<>();
     private final Semaphore pendingWritePermits = new Semaphore(MAX_PENDING_BLOCKS);
-    private final ThreadPoolExecutor diskWriteExecutor =
-            new ThreadPoolExecutor(
-                    1,
-                    1,
-                    30L,
-                    TimeUnit.SECONDS,
-                    new LinkedBlockingQueue<Runnable>(MAX_PENDING_BLOCKS * 2),
-                    r -> {
-                        Thread t = new Thread(r, "kino-tv-cache-writer");
-                        t.setDaemon(true);
-                        return t;
-                    },
-                    new ThreadPoolExecutor.AbortPolicy());
+    private final ThreadPoolExecutor diskWriteExecutor = createDiskWriteExecutor();
+
+    private static ThreadPoolExecutor createDiskWriteExecutor() {
+        ThreadPoolExecutor exec =
+                new ThreadPoolExecutor(
+                        1,
+                        1,
+                        30L,
+                        TimeUnit.SECONDS,
+                        new LinkedBlockingQueue<Runnable>(MAX_PENDING_BLOCKS * 2),
+                        r -> {
+                            Thread t = new Thread(r, "kino-tv-cache-writer");
+                            t.setDaemon(true);
+                            return t;
+                        },
+                        new ThreadPoolExecutor.AbortPolicy());
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
+    }
     private void scheduleTrimAsync() {
         String key = rootDir != null ? rootDir.getAbsolutePath() : "media-disk-cache";
         com.poixtig.kino.core.KinoDiskCachePolicy.scheduleTrim(key, this::trimIfNeeded);
@@ -805,7 +811,10 @@ public final class MediaDiskCache {
             Thread.currentThread().interrupt();
             return;
         }
-        pendingBlocks.put(key, data);
+        if (pendingBlocks.putIfAbsent(key, data) != null) {
+            pendingWritePermits.release();
+            return;
+        }
         final File target = new File(entryDir, "b_" + blockIndex + ".bin");
         try {
             diskWriteExecutor.execute(
@@ -1610,7 +1619,23 @@ public final class MediaDiskCache {
             String finalUrl = result.response.request().url().toString();
             if (finalUrl != null && !finalUrl.equals(url) && Cms.isHttp(finalUrl)) {
                 if (REDIRECT_CACHE.size() >= MAX_REDIRECT_CACHE) {
-                    REDIRECT_CACHE.clear();
+                    for (Map.Entry<String, CachedRedirect> e : REDIRECT_CACHE.entrySet()) {
+                        if (nowMs >= e.getValue().expiresAtMs) {
+                            REDIRECT_CACHE.remove(e.getKey(), e.getValue());
+                        }
+                    }
+                    while (REDIRECT_CACHE.size() >= MAX_REDIRECT_CACHE) {
+                        String oldestKey = null;
+                        long oldestExp = Long.MAX_VALUE;
+                        for (Map.Entry<String, CachedRedirect> e : REDIRECT_CACHE.entrySet()) {
+                            if (e.getValue().expiresAtMs < oldestExp) {
+                                oldestExp = e.getValue().expiresAtMs;
+                                oldestKey = e.getKey();
+                            }
+                        }
+                        if (oldestKey == null) break;
+                        REDIRECT_CACHE.remove(oldestKey);
+                    }
                 }
                 boolean crossOrigin = !sameHostIgnoreCase(url, finalUrl);
                 long ttlMs =

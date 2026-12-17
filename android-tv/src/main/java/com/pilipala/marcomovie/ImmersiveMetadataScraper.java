@@ -47,8 +47,15 @@ final class ImmersiveMetadataScraper {
     static final LruCache<String, java.util.List<DoubanCandidate>> DOUBAN_SUBJECT_CACHE =
             new LruCache<>(96);
     private static final LruCache<String, String> DOUBAN_REXXAR_JSON_CACHE = new LruCache<>(96);
-    private static final java.util.concurrent.ConcurrentHashMap<String, Object>
-            DOUBAN_SUBJECT_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Object[] DOUBAN_SUBJECT_STRIPES = createLockStripes(32);
+
+    private static Object[] createLockStripes(int count) {
+        Object[] stripes = new Object[count];
+        for (int i = 0; i < count; i++) {
+            stripes[i] = new Object();
+        }
+        return stripes;
+    }
     private static final java.util.concurrent.ConcurrentHashMap<
                     String, java.util.concurrent.CopyOnWriteArrayList<MainActivity.Done<Ratings>>>
             INFLIGHT_RATINGS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -321,12 +328,9 @@ final class ImmersiveMetadataScraper {
         if (cached != null) {
             return new java.util.ArrayList<>(cached);
         }
-        Object lock = DOUBAN_SUBJECT_LOCKS.get(subjectCacheKey);
-        if (lock == null) {
-            Object created = new Object();
-            Object prev = DOUBAN_SUBJECT_LOCKS.putIfAbsent(subjectCacheKey, created);
-            lock = prev != null ? prev : created;
-        }
+        Object lock =
+                DOUBAN_SUBJECT_STRIPES[
+                        (subjectCacheKey.hashCode() & 0x7fffffff) % DOUBAN_SUBJECT_STRIPES.length];
         synchronized (lock) {
             cached = DOUBAN_SUBJECT_CACHE.get(subjectCacheKey);
             if (cached != null) {

@@ -180,8 +180,8 @@ final class TvHistoryPage {
         }
     }
 
-    private static final java.util.concurrent.ConcurrentHashMap<String, PreparedHistoryText>
-            PREPARED_TEXT_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final android.util.LruCache<String, PreparedHistoryText> PREPARED_TEXT_CACHE =
+            new android.util.LruCache<>(160);
 
     private static final Object THEME_LOCK = new Object();
 
@@ -304,7 +304,7 @@ final class TvHistoryPage {
         if (existing != null) {
             existing.lastFingerprint = "";
         }
-        PREPARED_TEXT_CACHE.clear();
+        PREPARED_TEXT_CACHE.evictAll();
     }
 
     private static WeakReference<RecyclerView.RecycledViewPool> tvHistoryPoolRef;
@@ -336,7 +336,7 @@ final class TvHistoryPage {
             tvHistoryThemeRef = new WeakReference<>(created);
             tvHistoryThemeActivityId = actId;
             tvHistoryThemeKey = key;
-            PREPARED_TEXT_CACHE.clear();
+            PREPARED_TEXT_CACHE.evictAll();
             return created;
         }
     }
@@ -1761,7 +1761,6 @@ final class TvHistoryPage {
                         : (title + " · " + sub);
         prep = new PreparedHistoryText(tText, sText, eText, bW, pText, cd);
         if (cacheKey != null) {
-            if (PREPARED_TEXT_CACHE.size() > 160) PREPARED_TEXT_CACHE.clear();
             PREPARED_TEXT_CACHE.put(cacheKey, prep);
         }
         return prep;

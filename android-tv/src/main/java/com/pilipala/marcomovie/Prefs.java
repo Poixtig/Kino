@@ -114,10 +114,6 @@ final class Prefs {
 
     // Mobile iOS-aligned shell preferences (kept outside KEYS to preserve cross-device backup
     // schema table invariants).
-    static final String MOBILE_GLASS_INTENSITY = "mobile_glass_intensity";
-    static final String MOBILE_POSTER_DENSITY = "mobile_poster_density";
-    static final String MOBILE_CARD_SUBTITLE = "mobile_card_subtitle";
-    static final String MOBILE_SHOW_HISTORY = "mobile_show_history";
     static final String VIDEO_SKIP_RECORDS = "video_skip_records";
     static final String VIDEO_SUBTITLE_RECORDS = "video_subtitle_records";
     static final String VIDEO_AUDIO_RECORDS = "video_audio_records";

@@ -591,6 +591,7 @@ public final class MagnetStream implements Closeable {
                 socket.close();
             } catch (IOException ignored) {
             }
+        sockets.clear();
         clients.close();
         control.close();
         Thread cleanup =

@@ -3770,11 +3770,7 @@ final class PlaybackController {
         a.suppressBackUpAfterSeekCancel = false;
         a.activeSeekKeyCode = 0;
         if (a.playerChrome != null) {
-            a.playerChrome.cancelEpisodeHoldSwitch();
-            a.playerChrome.hideLightSeekCapsuleNow();
-            if (a.playerChrome.loadingSpeedMonitor != null) {
-                a.playerChrome.loadingSpeedMonitor.stop();
-            }
+            a.playerChrome.close();
         }
         finishSeek(a, false);
         if (a.hideLockButton != null) {

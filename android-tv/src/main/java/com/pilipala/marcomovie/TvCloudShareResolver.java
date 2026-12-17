@@ -1612,7 +1612,18 @@ final class TvCloudShareResolver {
                     it.remove();
                 }
             }
-            if (LEASES.size() >= MAX_LEASES) LEASES.clear();
+            while (LEASES.size() >= MAX_LEASES) {
+                String oldestKey = null;
+                long oldestExp = Long.MAX_VALUE;
+                for (Map.Entry<String, StreamLease> e : LEASES.entrySet()) {
+                    if (e.getValue().expiresAtMs < oldestExp) {
+                        oldestExp = e.getValue().expiresAtMs;
+                        oldestKey = e.getKey();
+                    }
+                }
+                if (oldestKey == null) break;
+                LEASES.remove(oldestKey);
+            }
         }
         StreamLease lease = new StreamLease(upstreamUrl, mediaHeaders, cookieDomainSuffix, guard);
         LEASES.put(lease.id, lease);

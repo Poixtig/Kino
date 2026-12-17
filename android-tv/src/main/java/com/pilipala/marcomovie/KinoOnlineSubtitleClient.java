@@ -22,9 +22,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipEntry;
@@ -38,14 +39,30 @@ import org.json.JSONObject;
  * prioritizes Chinese/bilingual tracks, and automatically unpacks .gz and .zip subtitle archives.
  */
 final class KinoOnlineSubtitleClient {
-    private static final ExecutorService SEARCH_POOL =
-            Executors.newFixedThreadPool(
-                    2,
-                    r -> {
-                        Thread t = new Thread(r, "kino-sub-search");
-                        t.setDaemon(true);
-                        return t;
-                    });
+    private static final long SEARCH_DEADLINE_MS = 9000L;
+    private static final int MAX_CACHED_SUB_FILES = 24;
+    private static final ThreadPoolExecutor SEARCH_POOL = createSearchPool();
+
+    private static ThreadPoolExecutor createSearchPool() {
+        ThreadPoolExecutor exec =
+                new ThreadPoolExecutor(
+                        2,
+                        4,
+                        30L,
+                        TimeUnit.SECONDS,
+                        new LinkedBlockingQueue<>(8),
+                        new ThreadFactory() {
+                            @Override
+                            public Thread newThread(Runnable r) {
+                                Thread t = new Thread(r, "kino-sub-search");
+                                t.setDaemon(true);
+                                return t;
+                            }
+                        },
+                        new ThreadPoolExecutor.DiscardOldestPolicy());
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
+    }
 
     static final class Result {
         final String title;
@@ -90,9 +107,10 @@ final class KinoOnlineSubtitleClient {
         Future<List<Result>> assrtFuture =
                 SEARCH_POOL.submit(() -> searchAssrt(cleanQuery));
 
+        long deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SEARCH_DEADLINE_MS);
         Map<String, Result> dedup = new LinkedHashMap<>();
-        collectResults(assrtFuture, dedup);
-        collectResults(openSubsFuture, dedup);
+        collectResults(assrtFuture, deadlineNs, dedup);
+        collectResults(openSubsFuture, deadlineNs, dedup);
 
         List<Result> out = new ArrayList<>(dedup.values());
         Collections.sort(
@@ -106,10 +124,19 @@ final class KinoOnlineSubtitleClient {
         return out.size() <= 32 ? out : out.subList(0, 32);
     }
 
-    private static void collectResults(Future<List<Result>> future, Map<String, Result> out) {
+    private static void collectResults(
+            Future<List<Result>> future, long deadlineNs, Map<String, Result> out) {
+        if (future == null) return;
         try {
-            List<Result> list = future.get(9, TimeUnit.SECONDS);
-            if (list == null) return;
+            long remNs = deadlineNs - System.nanoTime();
+            List<Result> list =
+                    remNs <= 0L
+                            ? (future.isDone() ? future.get(1L, TimeUnit.MILLISECONDS) : null)
+                            : future.get(remNs, TimeUnit.NANOSECONDS);
+            if (list == null) {
+                future.cancel(true);
+                return;
+            }
             for (Result r : list) {
                 if (r != null && !r.downloadUrl.isEmpty() && !out.containsKey(r.downloadUrl)) {
                     out.put(r.downloadUrl, r);
@@ -268,12 +295,17 @@ final class KinoOnlineSubtitleClient {
         }
         File dir = new File(context.getCacheDir(), "online_subs");
         if (!dir.exists()) dir.mkdirs();
+        pruneSubtitleCacheDir(dir);
         HttpURLConnection conn = (HttpURLConnection) new URL(item.downloadUrl).openConnection();
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(15000);
         conn.setRequestProperty("User-Agent", "TemporaryUserAgent");
         byte[] rawBytes;
         try {
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new IllegalStateException("Subtitle HTTP " + code);
+            }
             try (InputStream raw = conn.getInputStream()) {
                 rawBytes = readBytesBounded(raw, 8 * 1024 * 1024);
             }
@@ -296,7 +328,7 @@ final class KinoOnlineSubtitleClient {
                         new File(
                                 dir,
                                 "sub_"
-                                        + Math.abs(item.downloadUrl.hashCode())
+                                        + (item.downloadUrl.hashCode() & 0x7fffffff)
                                         + "."
                                         + best.ext);
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
@@ -318,11 +350,27 @@ final class KinoOnlineSubtitleClient {
             }
         }
         String ext = item.format.isEmpty() ? "srt" : item.format;
-        File outFile = new File(dir, "sub_" + Math.abs(item.downloadUrl.hashCode()) + "." + ext);
+        File outFile = new File(dir, "sub_" + (item.downloadUrl.hashCode() & 0x7fffffff) + "." + ext);
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
             fos.write(normalizeSubtitleToUtf8(finalBytes));
         }
         return Uri.fromFile(outFile);
+    }
+
+    private static void pruneSubtitleCacheDir(File dir) {
+        try {
+            File[] files = dir.listFiles();
+            if (files == null || files.length <= MAX_CACHED_SUB_FILES) return;
+            java.util.Arrays.sort(
+                    files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            int removeCount = files.length - 16;
+            for (int i = 0; i < removeCount; i++) {
+                if (files[i] != null && files[i].isFile()) {
+                    files[i].delete();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private static final class ExtractedSub {

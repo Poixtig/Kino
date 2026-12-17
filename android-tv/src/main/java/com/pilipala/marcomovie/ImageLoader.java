@@ -89,8 +89,8 @@ final class ImageLoader {
     private static final java.util.Map<String, InFlightEntry> IN_FLIGHT = new java.util.HashMap<>();
     private static final java.util.WeakHashMap<Object, Integer> OWNER_BIND_TOKENS =
             new java.util.WeakHashMap<>();
-    private static final ConcurrentHashMap<String, String> LAST_CACHE_KEY_BY_URL =
-            new ConcurrentHashMap<>();
+    private static final android.util.LruCache<String, String> LAST_CACHE_KEY_BY_URL =
+            new android.util.LruCache<>(512);
     private static final ConcurrentHashMap<String, Long> POSTER_DISK_INDEX =
             new ConcurrentHashMap<>();
     private static volatile boolean posterDiskIndexReady = false;
@@ -228,9 +228,6 @@ final class ImageLoader {
         if (images == null || key == null || bitmap == null) return;
         images.put(key, bitmap);
         if (normalizedUrl != null && !normalizedUrl.isEmpty()) {
-            if (LAST_CACHE_KEY_BY_URL.size() > 512) {
-                LAST_CACHE_KEY_BY_URL.clear();
-            }
             LAST_CACHE_KEY_BY_URL.put(normalizedUrl, key);
         }
     }
@@ -428,7 +425,7 @@ final class ImageLoader {
                 com.poixtig.kino.core.KinoImageBudget.trimTargetBytes(a.images.maxSize(), level);
         if (target == 0) {
             a.images.evictAll();
-            LAST_CACHE_KEY_BY_URL.clear();
+            LAST_CACHE_KEY_BY_URL.evictAll();
         } else if (target > 0) {
             UiCompat.trimCache(a.images, target);
         }

@@ -53,14 +53,19 @@ public final class LocalProxy implements Closeable {
     static volatile RouteHandler isoRouteHandler;
     private static final ConcurrentHashMap<String, android.net.Uri> LOCAL_CONTENT_URIS =
             new ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentLinkedQueue<String> LOCAL_CONTENT_ORDER =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
 
     static String registerContentUri(android.net.Uri uri) {
         if (uri == null || ProxyAddress.port <= 0 || ProxyAddress.token == null) return "";
         String id = UUID.randomUUID().toString().replace("-", "");
-        if (LOCAL_CONTENT_URIS.size() > 32) {
-            LOCAL_CONTENT_URIS.clear();
-        }
         LOCAL_CONTENT_URIS.put(id, uri);
+        LOCAL_CONTENT_ORDER.offer(id);
+        while (LOCAL_CONTENT_URIS.size() > 32) {
+            String oldest = LOCAL_CONTENT_ORDER.poll();
+            if (oldest == null) break;
+            LOCAL_CONTENT_URIS.remove(oldest);
+        }
         return "http://127.0.0.1:"
                 + ProxyAddress.port
                 + "/local-content/"

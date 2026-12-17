@@ -112,7 +112,7 @@ final class DetailScreen {
         // 2. Upper Hero Artwork Breathing Window (lets the HD horizontal poster shine unobstructed
         // while keeping the first row of episodes visible at the bottom of the 16:9 TV screen)
         float screenHeightDp = a.windowHeight() / a.getResources().getDisplayMetrics().density;
-        int posterShowcaseDp = Math.max(76, Math.min(122, Math.round(screenHeightDp * 0.15f)));
+        int posterShowcaseDp = Math.max(54, Math.min(92, Math.round(screenHeightDp * 0.11f)));
         a.gap(page, posterShowcaseDp);
 
         // 3. Centered Mobile-Portrait-Style Hero Stage over the Frosted Glass Overlap Zone
@@ -124,7 +124,7 @@ final class DetailScreen {
         hero.setPadding(a.dp(48), a.dp(2), a.dp(48), a.dp(8));
         page.addView(hero, new LinearLayout.LayoutParams(-1, -2));
 
-        final TextView title = a.text(listing.title, 28, MainActivity.WHITE);
+        final TextView title = a.text(TvTitleNormalizer.cleanDisplayTitle(listing.title), 28, MainActivity.WHITE);
         title.setTag("detail-title");
         title.setTypeface(null, Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
@@ -140,7 +140,7 @@ final class DetailScreen {
         info.setTag("detail-info-container");
         info.setClipChildren(false);
         info.setClipToPadding(false);
-        info.setPadding(a.dp(38), a.dp(4), a.dp(38), a.dp(42));
+        info.setPadding(a.dp(48), a.dp(4), a.dp(48), a.dp(42));
         page.addView(info, new LinearLayout.LayoutParams(-1, -2));
 
         final TextView state = a.text("正在读取详情与剧集…", 14, MainActivity.MUTED);
@@ -172,7 +172,7 @@ final class DetailScreen {
                             a.current.focus = (String) curFocus.getTag();
                         }
                     }
-                    title.setText(v.title);
+                    title.setText(TvTitleNormalizer.cleanDisplayTitle(v.title));
                     while (hero.getChildCount() > 1) hero.removeViewAt(1);
                     info.removeAllViews();
                     bindFavoriteAction(a, s, v, favorite);
@@ -290,7 +290,7 @@ final class DetailScreen {
 
                     if (remembered != null) {
                         TextView last =
-                                a.text("上次观看 · " + a.historyLabel(remembered), 12, 0xb8ebebf5);
+                                a.text("上次观看 · " + a.historyLabel(remembered), 14, 0xb8ebebf5);
                         last.setTag("detail-history");
                         last.setGravity(Gravity.CENTER);
                         LinearLayout.LayoutParams lastLp = new LinearLayout.LayoutParams(-2, -2);
@@ -621,7 +621,7 @@ final class DetailScreen {
     }
 
     static TextView makeGlassMetaPill(MainActivity a, String text) {
-        TextView tv = a.text(text, 12, 0xf0ffffff);
+        TextView tv = a.text(text, 14, 0xf0ffffff);
         tv.setSingleLine(true);
         tv.setPadding(a.dp(11), a.dp(4), a.dp(11), a.dp(4));
         GradientDrawable bg = new GradientDrawable();
@@ -653,7 +653,7 @@ final class DetailScreen {
         row.setTag("detail-rating-row");
         row.setGravity(Gravity.CENTER_VERTICAL);
 
-        final TextView doubanBadge = a.text("", 12, 0xFFE8ECF2);
+        final TextView doubanBadge = a.text("", 14, 0xFFE8ECF2);
         doubanBadge.setTag("detail-douban-rating");
         doubanBadge.setSingleLine(true);
         doubanBadge.setTypeface(null, Typeface.BOLD);
@@ -663,7 +663,7 @@ final class DetailScreen {
         dbLp.rightMargin = a.dp(8);
         row.addView(doubanBadge, dbLp);
 
-        final TextView rtBadge = a.text("", 12, 0xffffb4a2);
+        final TextView rtBadge = a.text("", 14, 0xffffb4a2);
         rtBadge.setTag("detail-rt-rating");
         rtBadge.setSingleLine(true);
         rtBadge.setTypeface(null, Typeface.BOLD);
@@ -674,7 +674,7 @@ final class DetailScreen {
         row.addView(rtBadge, rtLp);
 
         if (s != null && s.name != null && !s.name.isEmpty()) {
-            TextView siteLabel = a.text(s.name, 12, 0xe6ffffff);
+            TextView siteLabel = a.text(s.name, 14, 0xe6ffffff);
             siteLabel.setSingleLine(true);
             siteLabel.setPadding(a.dp(10), a.dp(3.5f), a.dp(10), a.dp(3.5f));
             siteLabel.setBackground(MobileDetailScreen.glassBg(a, 0x26ffffff, 0x38ffffff, 999));
@@ -684,7 +684,7 @@ final class DetailScreen {
         if (v.actor != null && !v.actor.trim().isEmpty()) {
             String cast = v.actor.trim().replaceAll("\\s+", " / ");
             if (cast.length() > 28) cast = cast.substring(0, 28) + "…";
-            TextView actorTv = a.text("   主演: " + cast, 13, 0xc8d8d8e2);
+            TextView actorTv = a.text("   主演: " + cast, 14, 0xc8d8d8e2);
             actorTv.setSingleLine(true);
             actorTv.setEllipsize(TextUtils.TruncateAt.END);
             row.addView(actorTv);
@@ -823,7 +823,7 @@ final class DetailScreen {
         TextView lineTitle = a.text("播放线路", 15, 0xfff5f5f7);
         lineTitle.setTypeface(null, Typeface.BOLD);
         lineHeader.addView(lineTitle);
-        TextView lineSub = a.text("  " + video.lines.size() + " 条线路", 12, 0x8cebebf5);
+        TextView lineSub = a.text("  " + video.lines.size() + " 条线路", 14, 0x8cebebf5);
         lineHeader.addView(lineSub, new LinearLayout.LayoutParams(0, -2, 1f));
         Button prefLineBtn =
                 makeCompactShelfAction(

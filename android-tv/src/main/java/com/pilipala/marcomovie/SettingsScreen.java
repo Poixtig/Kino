@@ -214,12 +214,12 @@ final class SettingsScreen {
         brandFoot.setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12));
         brandFoot.setBackground(TvV17Surface.rounded(0x4d141822, a.dp(16), 0x1cffffff, a.dp(1)));
         TextView brandTitle =
-                a.text("Kino  " + UpdateManager.installedVersion(a), 12.5f, 0xd8f5f5f7);
+                a.text("Kino  " + UpdateManager.installedVersion(a), 14f, 0xd8f5f5f7);
         brandTitle.setTypeface(null, Typeface.BOLD);
         brandTitle.setSingleLine(true);
         brandTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         brandFoot.addView(brandTitle);
-        TextView hint = a.text("↑↓ 切换分类 · → 进入内容 · 返回退出", 11f, 0x99ebebf5);
+        TextView hint = a.text("↑↓ 切换分类 · → 进入内容 · 返回退出", 14f, 0x99ebebf5);
         hint.setSingleLine(true);
         hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
         hint.setPadding(0, a.dp(4), 0, 0);
@@ -398,7 +398,7 @@ final class SettingsScreen {
         section.setTypeface(null, Typeface.BOLD);
         content.addView(section);
         if (note != null && !note.isEmpty()) {
-            TextView noteView = a.text(note, 13f, 0xa8ebebf5);
+            TextView noteView = a.text(note, 14f, 0xa8ebebf5);
             noteView.setLineSpacing(a.dp(2), 1.12f);
             noteView.setPadding(0, a.dp(6), 0, a.dp(18));
             content.addView(noteView);
@@ -408,7 +408,7 @@ final class SettingsScreen {
     }
 
     private void tvSectionHeader(String title) {
-        TextView head = a.text(title, 13f, 0x99d6dff0);
+        TextView head = a.text(title, 14f, 0x99d6dff0);
         head.setTag("settings-section:" + title);
         head.setTypeface(null, Typeface.BOLD);
         head.setFocusable(false);
@@ -728,7 +728,7 @@ final class SettingsScreen {
         copy.addView(titleView);
         final TextView caption;
         if (!inlineValue && detail != null && !detail.isEmpty()) {
-            caption = a.text(detail, 12.5f, 0xa8ebebf5);
+            caption = a.text(detail, 14f, 0xa8ebebf5);
             caption.setPadding(0, a.dp(3), 0, 0);
             copy.addView(caption);
         } else {
@@ -2825,13 +2825,13 @@ final class SettingsScreen {
         copy.addView(titleView);
         final TextView noteView;
         if (subtitleNote != null && !subtitleNote.trim().isEmpty()) {
-            noteView = a.text(subtitleNote.trim(), 12f, 0xa8ebebf5);
+            noteView = a.text(subtitleNote.trim(), 14f, 0xa8ebebf5);
             noteView.setPadding(0, a.dp(3), 0, 0);
             copy.addView(noteView);
         } else {
             noteView = null;
         }
-        final TextView caption = tv ? null : a.text(initial ? "开启" : "关闭", 12.5f, 0xa8ebebf5);
+        final TextView caption = tv ? null : a.text(initial ? "开启" : "关闭", 14f, 0xa8ebebf5);
         if (caption != null) {
             caption.setPadding(0, a.dp(3), 0, 0);
             copy.addView(caption);

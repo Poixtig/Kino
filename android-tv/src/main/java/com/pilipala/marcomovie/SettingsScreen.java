@@ -1209,7 +1209,7 @@ final class SettingsScreen {
         ints(
                 "默认音轨偏好",
                 Prefs.AUDIO_TRACK_PREFERENCE,
-                new String[] {"智能默认（自动避开解说音轨）", "优先中文 / 国语", "优先原声 / 片源默认"},
+                new String[] {"智能原声（优先影片原声，避开解说音轨）", "优先中文 / 国语", "优先原声 / 片源默认"},
                 new int[] {0, 1, 2},
                 0);
 
@@ -2441,7 +2441,7 @@ final class SettingsScreen {
         ints(
                 "自动音轨偏好",
                 Prefs.AUDIO_TRACK_PREFERENCE,
-                new String[] {"智能默认（自动避开解说音轨）", "优先中文 / 国语", "优先原声 / 片源默认"},
+                new String[] {"智能原声（优先影片原声，避开解说音轨）", "优先中文 / 国语", "优先原声 / 片源默认"},
                 new int[] {0, 1, 2},
                 0);
         toggle("自动加载来源弹幕", Prefs.DANMAKU_DEFAULT, true, null);

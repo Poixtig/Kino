@@ -349,6 +349,31 @@ def run_transport_contract_tests() -> None:
         and "new int[] {50, 100, 150}" in settings
         and "ranges.put(BUFFER_SECONDS, new int[] {15, 150})" in prefs,
     )
+    hls_src = read(JAVA_SRC / "HlsStreamProxy.java")
+    br_src = read(JAVA_SRC / "BluRayTsPayloadReaderFactory.java")
+    sub_src = read(JAVA_SRC / "SubtitlePreferenceStore.java")
+    check(
+        "v0.1.54 ISO zero back-buffer, pre-ready lvl 2->3 escalation cache, and audio track cap wired",
+        "getBackBufferDurationUs(" in lc
+        and "if (isoSource)" in lc
+        and "ISO_URL_FALLBACK_LEVELS" in mp
+        and "rememberIsoFallbackLevel(" in mp
+        and "createdAudioTracks >= maxAudio" in br_src,
+    )
+    check(
+        "v0.1.54 seek resilience: HLS prefetch TS sync strip, discontinuity splice, cloud single-lane fallback, post-seek nudge",
+        "int syncOff = findTsSyncOffset(bytes, bytes.length);" in hls_src
+        and 'rebuilt.add("#EXT-X-DISCONTINUITY");' in hls_src
+        and "Cloud slice fallback HTTP" in mdc
+        and "Post-seek recovery #" in mp,
+    )
+    check(
+        "v0.1.54 default audio preserves original non-commentary & subtitle prioritizes Simplified Chinese bilingual",
+        "if (hasKnownSelectedLang && !sameLang)" in mp
+        and 'if ("zh-hans-bi".equals(bucket)) score = 135;' in sub_src
+        and "int clean = findFirstCleanAudio(trackLabels);" in sub_src
+        and "智能原声（优先影片原声，避开解说音轨）" in settings,
+    )
 
 
 def main() -> int:

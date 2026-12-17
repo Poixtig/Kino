@@ -126,13 +126,34 @@ final class SubtitlePreferenceStore {
         boolean hasBilingual =
                 s.contains("双语")
                         || s.contains("雙語")
+                        || s.contains("中外")
                         || s.contains("中英")
                         || s.contains("英中")
+                        || s.contains("简英")
+                        || s.contains("英简")
+                        || s.contains("繁英")
+                        || s.contains("英繁")
+                        || s.contains("简日")
+                        || s.contains("日中")
+                        || s.contains("中日")
+                        || s.contains("简韩")
+                        || s.contains("中韩")
+                        || s.contains("韩中")
+                        || s.contains("简法")
+                        || s.contains("中法")
+                        || s.contains("双字")
+                        || s.contains("雙字")
                         || s.contains("bilingual")
                         || s.contains("chs&eng")
                         || s.contains("cht&eng")
                         || s.contains("chs+eng")
-                        || s.contains("sc+en");
+                        || s.contains("chs.eng")
+                        || s.contains("chs_eng")
+                        || s.contains("sc+en")
+                        || s.contains("sc&en")
+                        || s.contains("sc_en")
+                        || s.contains("zh+en")
+                        || s.contains("chi+eng");
         boolean hasSimp =
                 s.contains("简")
                         || s.contains("簡")
@@ -238,8 +259,12 @@ final class SubtitlePreferenceStore {
                 || s.contains("director")
                 || s.contains("评论")
                 || s.contains("評論")
+                || s.contains("导评")
+                || s.contains("導評")
                 || s.contains("解说")
                 || s.contains("解說")
+                || s.contains("旁白")
+                || s.contains("口述")
                 || s.contains("audio description")
                 || s.contains("descriptive")
                 || s.contains("视觉描述")
@@ -289,11 +314,11 @@ final class SubtitlePreferenceStore {
             String clean = cleanLabel(raw);
             String bucket = detectLangBucket(clean);
             int score = 0;
-            if ("zh-hans-bi".equals(bucket)) score = 120;
-            else if ("zh-hans".equals(bucket)) score = 110;
+            if ("zh-hans-bi".equals(bucket)) score = 135;
+            else if ("zh-hans".equals(bucket)) score = 115;
+            else if ("zh-hant-bi".equals(bucket)) score = 102;
             else if ("zh".equals(bucket)) score = 95;
-            else if ("zh-hant-bi".equals(bucket)) score = 92;
-            else if ("zh-hant".equals(bucket)) score = 85;
+            else if ("zh-hant".equals(bucket)) score = 88;
             else if (clean.contains("外挂")
                     || clean.toLowerCase(Locale.ROOT).endsWith(".srt")
                     || clean.toLowerCase(Locale.ROOT).endsWith(".ass")
@@ -372,31 +397,11 @@ final class SubtitlePreferenceStore {
         }
 
         // AUDIO_PREF_SMART:
-        // 1. Always rescue unselected audio or commentary / Audio Description tracks.
+        // Prefer the movie's original/primary language track (never force Chinese dub on foreign
+        // or Cantonese titles), while strictly avoiding commentary / Audio Description tracks.
         if (selectedIdx < 0 || selectedUnwanted) {
-            int bestZh = findBestMandarinOrChineseAudio(trackLabels);
-            if (bestZh >= 0) return bestZh;
             int clean = findFirstCleanAudio(trackLabels);
             return clean != selectedIdx ? clean : -1;
-        }
-
-        // 2. If currently selected is Cantonese or a non-CJK/non-English dub (e.g. Arabic/German
-        //    Track 0 in a multi-dub MKV) and a clean Mandarin Chinese track exists, prefer
-        // Mandarin.
-        String selBucket = detectLangBucket(trackLabels.get(selectedIdx));
-        boolean keepOriginal =
-                "zh".equals(selBucket)
-                        || "zh-hans".equals(selBucket)
-                        || "zh-hant".equals(selBucket)
-                        || "en".equals(selBucket)
-                        || "ja".equals(selBucket)
-                        || "ko".equals(selBucket)
-                        || selBucket.isEmpty();
-        if (!keepOriginal) {
-            int bestMandarin = findBestMandarinOnlyAudio(trackLabels);
-            if (bestMandarin >= 0 && bestMandarin != selectedIdx) {
-                return bestMandarin;
-            }
         }
         return -1;
     }

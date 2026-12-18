@@ -905,6 +905,47 @@ def check_v174_ui_fluidity_and_log_hardening() -> None:
     )
 
 
+
+def check_v175_playback_startup_detail_return() -> None:
+    nav = read(KT_SRC / "com/pilipala/marcomovie/KinoMainNavigationController.kt")
+    trans = read(JAVA_SRC / "PlayerTransitionHelper.java")
+    tm = read(KT_SRC / "com/poixtig/kino/media/KinoTransportMode.kt")
+    cache = read(JAVA_SRC / "MediaDiskCache.java")
+    pc = read(JAVA_SRC / "PlaybackController.java")
+    check(
+        "v0.1.66 Batch A: direct TV player open, 64KiB netdisk cold probe, fast SVIP unwrap with proxy fallback, and 4K BURST start",
+        "TvGlassTier.isWeakTvGpu()" in nav
+        and "!TvGlassTier.isWeakTvGpu()" in trans
+        and "bitrateBps >= 40_000_000L" in tm
+        and "COLD_NETDISK_PROBE_BYTES = 64 * 1024" in cache
+        and "AUTO_BURST_MIN_FILE_BYTES" in cache
+        and "fallbackToProxy" in cache
+        and "boolean fastUnwrap = !isIsoMedia && isQuarkSvip" in pc,
+    )
+
+    detail = read(JAVA_SRC / "DetailScreen.java")
+    tv_detail = read(JAVA_SRC / "TvV17DetailScreen.java")
+    check(
+        "v0.1.66 Batch B: in-place detail pill drawable reuse, weak-GPU snap/no-elevation, in-place Tier2 line update",
+        "reuseOrCreatePillDrawable" in detail
+        and "applyButtonFocusScale" in detail
+        and "updateTier2LineSelectionInPlace" in tv_detail
+        and "if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText" in tv_detail
+        and "if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(score" in tv_detail,
+    )
+
+    mp = read(JAVA_SRC / "MoviePlayer.java")
+    home = read(JAVA_SRC / "HomeScreen.java")
+    cat = read(JAVA_SRC / "CatalogScreen.java")
+    check(
+        "v0.1.66 Batch C: immediate kcache cancel on release, deferred HomeScreen return rebuilds, CatalogScreen LRU listing cache",
+        "dc.cancelSessionByUrl(kcacheUrlToAbort)" in mp
+        and "exo.clearVideoSurface()" in mp
+        and "final boolean deferReturnRebuilds = !alreadyAttached && a.isTvDevice()" in home
+        and "LISTING_CACHE_TTL_MS" in cat
+        and "ListingPairRenderer" in cat,
+    )
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -924,6 +965,7 @@ def main() -> int:
     check_v172_iso_kaiser_and_online_sub_ui()
     check_v173_iso_rampup_and_multi_sub()
     check_v174_ui_fluidity_and_log_hardening()
+    check_v175_playback_startup_detail_return()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

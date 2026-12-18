@@ -21,6 +21,41 @@ import java.util.List;
 final class CatalogScreen {
     private CatalogScreen() {}
 
+    private static final long LISTING_CACHE_TTL_MS = 5L * 60L * 1000L;
+    private static final int LISTING_CACHE_MAX = 24;
+
+    private interface ListingPairRenderer {
+        void render(Object[] pair);
+    }
+
+    private static final class CachedListing {
+        final Cms.Listing listing;
+        final long savedAtMs;
+
+        CachedListing(Cms.Listing listing, long savedAtMs) {
+            this.listing = listing;
+            this.savedAtMs = savedAtMs;
+        }
+    }
+
+    private static final java.util.Map<String, CachedListing> LISTING_CACHE =
+            java.util.Collections.synchronizedMap(
+                    new java.util.LinkedHashMap<String, CachedListing>(LISTING_CACHE_MAX + 1, 0.75f, true) {
+                        @Override
+                        protected boolean removeEldestEntry(
+                                java.util.Map.Entry<String, CachedListing> eldest) {
+                            return size() > LISTING_CACHE_MAX;
+                        }
+                    });
+
+    private static String listingCacheKey(
+            MainActivity a, Cms.Site s, String cat, int page, String search) {
+        String sk = s != null && s.key != null ? s.key : "";
+        String ck = cat != null ? cat : "";
+        String qk = search != null ? search : "";
+        return a.engineEpoch + "|" + sk + "|" + ck + "|" + page + "|" + qk;
+    }
+
     /** Modern 10-foot Chinese page header replacing legacy ASCII eyebrows and 82x32dp back buttons. */
     static void addModernHeader(
             MainActivity a, String titleText, String metaText, View... actions) {
@@ -234,37 +269,8 @@ final class CatalogScreen {
         Button backBtn = buildHeaderPill(a, "‹ 返回", "catalog-back", a::onBackPressed);
         addModernHeader(a, title, s.name + " · 第 " + page + " 页", backBtn);
 
-        a.load(
-                "正在读取影片…",
-                () -> {
-                    SourceEngine selected = a.engine(s);
-                    Cms.Listing listing = null;
-                    Exception categoryErr = null;
-                    try {
-                        listing =
-                                Cms.listing(
-                                        search != null
-                                                ? selected.search(search, page)
-                                                : selected.category(cat, page));
-                    } catch (Exception err) {
-                        if (search != null || page != 1 || cat == null || cat.trim().isEmpty()) {
-                            throw err;
-                        }
-                        categoryErr = err;
-                    }
-                    if (search == null
-                            && page == 1
-                            && (listing == null || listing.videos.isEmpty())
-                            && cat != null
-                            && !cat.trim().isEmpty()) {
-                        Cms.Video detailFallback = probeEmptyFolderDetail(selected, cat, title);
-                        if (detailFallback != null) {
-                            return new Object[] {listing, detailFallback};
-                        }
-                    }
-                    if (categoryErr != null) throw categoryErr;
-                    return new Object[] {listing, null};
-                },
+        final String cacheKey = listingCacheKey(a, s, cat, page, search);
+        final ListingPairRenderer renderListingPair =
                 pair -> {
                     Cms.Video fallbackVideo = (Cms.Video) pair[1];
                     if (fallbackVideo != null) {
@@ -475,7 +481,57 @@ final class CatalogScreen {
                     }
                     a.body.addView(paging);
                     a.restore(a.current);
-                });
+                };
+
+        CachedListing cached = LISTING_CACHE.get(cacheKey);
+        if (cached != null
+                && cached.listing != null
+                && cached.listing.videos != null
+                && !cached.listing.videos.isEmpty()
+                && android.os.SystemClock.elapsedRealtime() - cached.savedAtMs
+                        <= LISTING_CACHE_TTL_MS) {
+            renderListingPair.render(new Object[] {cached.listing, null});
+            return;
+        }
+
+        a.load(
+                "正在读取影片…",
+                () -> {
+                    SourceEngine selected = a.engine(s);
+                    Cms.Listing listing = null;
+                    Exception categoryErr = null;
+                    try {
+                        listing =
+                                Cms.listing(
+                                        search != null
+                                                ? selected.search(search, page)
+                                                : selected.category(cat, page));
+                    } catch (Exception err) {
+                        if (search != null || page != 1 || cat == null || cat.trim().isEmpty()) {
+                            throw err;
+                        }
+                        categoryErr = err;
+                    }
+                    if (search == null
+                            && page == 1
+                            && (listing == null || listing.videos.isEmpty())
+                            && cat != null
+                            && !cat.trim().isEmpty()) {
+                        Cms.Video detailFallback = probeEmptyFolderDetail(selected, cat, title);
+                        if (detailFallback != null) {
+                            return new Object[] {listing, detailFallback};
+                        }
+                    }
+                    if (categoryErr != null) throw categoryErr;
+                    if (listing != null && listing.videos != null && !listing.videos.isEmpty()) {
+                        LISTING_CACHE.put(
+                                cacheKey,
+                                new CachedListing(
+                                        listing, android.os.SystemClock.elapsedRealtime()));
+                    }
+                    return new Object[] {listing, null};
+                },
+                renderListingPair::render);
     }
 
     static String historyLabel(WatchHistory.Entry e) {

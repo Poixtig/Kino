@@ -4489,6 +4489,14 @@ public class MoviePlayer {
                         preparation++;
                         RequestScope current = probeScope;
                         if (current != null) current.cancel();
+                        final String kcacheUrlToAbort = activeKcacheUrl;
+                        activeKcacheUrl = null;
+                        if (kcacheUrlToAbort != null && !kcacheUrlToAbort.isEmpty()) {
+                            MediaDiskCache dc = MediaDiskCache.currentInstance();
+                            if (dc != null) {
+                                dc.cancelSessionByUrl(kcacheUrlToAbort);
+                            }
+                        }
                         final String isoUrlToAbort = activeIsoMountedUrl;
                         activeIsoMountedUrl = null;
                         if (isoUrlToAbort != null && !isoUrlToAbort.isEmpty()) {
@@ -4510,6 +4518,11 @@ public class MoviePlayer {
                         audioTracksChangedListener = null;
                         if (loadControl != null) loadControl.trimAllocator();
                         if (exo != null) {
+                            try {
+                                exo.setPlayWhenReady(false);
+                                exo.clearVideoSurface();
+                            } catch (Throwable ignored) {
+                            }
                             exo.release();
                             exo = null;
                         }

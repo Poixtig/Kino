@@ -1198,6 +1198,8 @@ final class PlaybackController {
                                         int cacheMb = a.prefs.getInt(Prefs.MEDIA_CACHE_MB, 256);
                                         String cacheTargetUrl = rawPlayUrl;
                                         Map<String, String> cacheTargetHeaders = mediaHeaders;
+                                        String cacheFallbackUrl = null;
+                                        Map<String, String> cacheFallbackHeaders = null;
                                         if (cacheMb > 0 || isIsoMedia) {
                                             com.poixtig.kino.media.NetdiskRangeReadAhead
                                                             .UnwrappedKaiser
@@ -1281,13 +1283,26 @@ final class PlaybackController {
                                                         }
                                                     }
                                                 }
-                                                if (com.poixtig.kino.media.NetdiskRangeReadAhead
-                                                        .probeDirectNetdiskUrl(
-                                                                unwrapped.getUrl(),
-                                                                probeHeaders,
-                                                                unwrapped.getProvider())) {
+                                                boolean isQuarkSvip =
+                                                        !isUcProvider
+                                                                && com.poixtig.kino.media
+                                                                        .NetdiskRangeReadAhead
+                                                                        .isQuarkHighSpeedToken(
+                                                                                unwrapped.getUrl());
+                                                boolean fastUnwrap = !isIsoMedia && isQuarkSvip;
+                                                if (fastUnwrap
+                                                        || com.poixtig.kino.media
+                                                                .NetdiskRangeReadAhead
+                                                                .probeDirectNetdiskUrl(
+                                                                        unwrapped.getUrl(),
+                                                                        probeHeaders,
+                                                                        unwrapped.getProvider())) {
                                                     cacheTargetUrl = unwrapped.getUrl();
                                                     cacheTargetHeaders = probeHeaders;
+                                                    if (fastUnwrap) {
+                                                        cacheFallbackUrl = rawPlayUrl;
+                                                        cacheFallbackHeaders = mediaHeaders;
+                                                    }
                                                     if (isIsoMedia) {
                                                         playUrl = unwrapped.getUrl();
                                                         mediaHeaders = probeHeaders;
@@ -1297,14 +1312,8 @@ final class PlaybackController {
                                                             "Unwrapped "
                                                                     + (isUcProvider ? "UC" : "Quark")
                                                                     + (isIsoMedia ? " kaiser -> iso (svip=" : " kaiser -> kcache (svip=")
-                                                                    + (!isUcProvider
-                                                                            && com.poixtig.kino
-                                                                                    .media
-                                                                                    .NetdiskRangeReadAhead
-                                                                                    .isQuarkHighSpeedToken(
-                                                                                            unwrapped
-                                                                                                    .getUrl()))
-                                                                    + ")");
+                                                                    + isQuarkSvip
+                                                                    + (fastUnwrap ? ", fast)" : ")"));
                                                 } else {
                                                     AppLog.i(
                                                             "PlaybackRoute",
@@ -1341,7 +1350,9 @@ final class PlaybackController {
                                                                         a.getCacheDir(), cacheMb)
                                                                 .register(
                                                                         cacheTargetUrl,
-                                                                        cacheTargetHeaders);
+                                                                        cacheTargetHeaders,
+                                                                        cacheFallbackUrl,
+                                                                        cacheFallbackHeaders);
                                             } catch (Exception cacheErr) {
                                                 AppLog.w(
                                                         "PlaybackController",

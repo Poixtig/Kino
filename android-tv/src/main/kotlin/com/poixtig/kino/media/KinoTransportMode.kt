@@ -64,7 +64,7 @@ object KinoTransportMode {
             when (prefMode) {
                 PREF_BURST -> TransportMode.BURST
                 PREF_STEADY -> TransportMode.STEADY
-                else -> TransportMode.STEADY
+                else -> if (bitrateBps >= 40_000_000L) TransportMode.BURST else TransportMode.STEADY
             }
 
         @Volatile

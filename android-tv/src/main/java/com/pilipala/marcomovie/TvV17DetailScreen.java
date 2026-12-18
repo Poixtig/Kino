@@ -2119,6 +2119,25 @@ final class TvV17DetailScreen {
         return null;
     }
 
+    private void updateTier2LineSelectionInPlace() {
+        for (int i = 0; i < tier2Buttons.size(); i++) {
+            Button btn = tier2Buttons.get(i);
+            boolean sel = i == activeInlineLineIdx;
+            btn.setSelected(sel);
+            CharSequence curText = btn.getText();
+            if (curText != null) {
+                String txt = curText.toString();
+                if (sel && !txt.startsWith("● ")) {
+                    btn.setText("● " + txt);
+                } else if (!sel && txt.startsWith("● ")) {
+                    btn.setText(txt.substring(2));
+                }
+            }
+            DetailScreen.styleAppleShelfPill(host, btn, btn.hasFocus(), sel);
+            if (sel) lastFocusedTier2Id = btn.getId();
+        }
+    }
+
     private void renderTier2Lines() {
         tier2Row.removeAllViews();
         tier2Buttons.clear();
@@ -2195,7 +2214,7 @@ final class TvV17DetailScreen {
                                                     index, 0, true, "detail-line:" + index);
                                         }
                                     },
-                                    125);
+                                    180);
                         }
                     });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, aDp(38));
@@ -2230,12 +2249,23 @@ final class TvV17DetailScreen {
         suppressBackScrollOnFocus = true;
         try {
             rebuildNameplateBadges();
-            renderTier2Lines();
+            boolean updatedInPlace =
+                    keepLineFocus
+                            && video != null
+                            && video.lines != null
+                            && tier2Buttons.size() == video.lines.size();
+            if (updatedInPlace) {
+                updateTier2LineSelectionInPlace();
+            } else {
+                renderTier2Lines();
+            }
             renderTier3Episodes(keepLineFocus ? ("detail-line:" + activeInlineLineIdx) : focusTag);
             wireWorkbenchFocusLinks();
             if (keepLineFocus) {
-                View next = tier2Row.findViewWithTag("detail-line:" + activeInlineLineIdx);
-                if (next != null) next.requestFocus();
+                if (!updatedInPlace) {
+                    View next = tier2Row.findViewWithTag("detail-line:" + activeInlineLineIdx);
+                    if (next != null) next.requestFocus();
+                }
             } else if (focusTag != null) {
                 View next = workbenchHost.findViewWithTag(focusTag);
                 if (next != null) next.requestFocus();
@@ -2624,7 +2654,11 @@ final class TvV17DetailScreen {
                 () -> {
                     int center = target.getLeft() + target.getWidth() / 2;
                     int desiredX = Math.max(0, center - hsv.getWidth() / 2);
-                    hsv.smoothScrollTo(desiredX, 0);
+                    if (TvGlassTier.isWeakTvGpu() || FocusMotion.isRapidKeyRepeatActive()) {
+            hsv.scrollTo(desiredX, 0);
+        } else {
+            hsv.smoothScrollTo(desiredX, 0);
+        }
                 });
     }
 
@@ -2783,36 +2817,24 @@ final class TvV17DetailScreen {
     }
 
     private void styleWarehousePill(boolean focused) {
-        FocusMotion.unclipAncestors(warehousePill);
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.RECTANGLE);
-        d.setCornerRadius(aDp(19));
+        boolean hadBg = warehousePill.getBackground() instanceof GradientDrawable;
+        GradientDrawable d = DetailScreen.reuseOrCreatePillDrawable(warehousePill, aDp(19));
         if (focused) {
             d.setColor(0xfff5f5f7);
             d.setStroke(Math.max(1, aDp(1)), 0xffffffff);
             warehousePill.setTextColor(0xff0b0e14);
-            warehousePill.setTypeface(null, Typeface.BOLD);
             float scale = host.reduced ? 1f : 1.035f;
-            warehousePill
-                    .animate()
-                    .scaleX(scale)
-                    .scaleY(scale)
-                    .setDuration(host.reduced ? 0 : 130)
-                    .start();
+            DetailScreen.applyButtonFocusScale(host, warehousePill, scale, 130);
         } else {
             d.setColor(0x28ffffff);
             d.setStroke(Math.max(1, aDp(1)), 0x66ffffff);
             warehousePill.setTextColor(0xfff5f5f7);
-            warehousePill.setTypeface(null, Typeface.BOLD);
-            warehousePill
-                    .animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(host.reduced ? 0 : 130)
-                    .start();
+            DetailScreen.applyButtonFocusScale(host, warehousePill, 1f, 130);
         }
-        warehousePill.setBackground(d);
-        warehousePill.setPadding(aDp(16), aDp(7), aDp(16), aDp(7));
+        if (!hadBg) {
+            warehousePill.setTypeface(null, Typeface.BOLD);
+            warehousePill.setPadding(aDp(16), aDp(7), aDp(16), aDp(7));
+        }
     }
 
     static String cleanSynopsisText(String raw) {
@@ -3192,7 +3214,7 @@ final class TvV17DetailScreen {
             metaText.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             metaText.setSingleLine(true);
             metaText.setIncludeFontPadding(false);
-            UiCompat.setShadowLayer(metaText, host.dp(5), 0, host.dp(1), 0x99000000);
+            if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText, host.dp(5), 0, host.dp(1), 0x99000000);
             metaText.setPadding(0, host.dp(2), host.dp(6), host.dp(2));
             nameplateRow.addView(metaText, new ViewGroup.LayoutParams(-2, -2));
         }
@@ -3341,7 +3363,7 @@ final class TvV17DetailScreen {
         score.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         score.setSingleLine(true);
         score.setIncludeFontPadding(false);
-        UiCompat.setShadowLayer(score, host.dp(4), 0, host.dp(1), 0x99000000);
+        if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(score, host.dp(4), 0, host.dp(1), 0x99000000);
         item.addView(score, new LinearLayout.LayoutParams(-2, -2));
         return item;
     }
@@ -3638,35 +3660,41 @@ final class TvV17DetailScreen {
     }
 
     private void styleHeartFavorite(boolean focused, boolean selected) {
-        FocusMotion.unclipAncestors(favorite);
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.RECTANGLE);
-        d.setCornerRadius(host.dp(23));
+        boolean hadBg = favorite.getBackground() instanceof GradientDrawable;
+        GradientDrawable d = DetailScreen.reuseOrCreatePillDrawable(favorite, host.dp(23));
         if (focused) {
             d.setColor(0xffffffff);
             d.setStroke(Math.max(1, host.dp(1.5f)), 0xffffffff);
             favorite.setTextColor(selected ? 0xffd92d20 : 0xff14161c);
-            favorite.setTypeface(null, Typeface.BOLD);
-            favorite.setElevation(host.dp(6));
+            if (!TvGlassTier.isWeakTvGpu()) {
+                favorite.setTypeface(null, Typeface.BOLD);
+                favorite.setElevation(host.dp(6));
+            }
             float s = host.reduced ? 1f : 1.04f;
-            favorite.animate().scaleX(s).scaleY(s).setDuration(host.reduced ? 0 : 130).start();
+            DetailScreen.applyButtonFocusScale(host, favorite, s, 130);
         } else if (selected) {
             d.setColor(0x3aff3b30);
             d.setStroke(Math.max(1, host.dp(1)), 0x80ff453a);
             favorite.setTextColor(0xffff6b63);
-            favorite.setTypeface(null, Typeface.BOLD);
-            favorite.setElevation(0);
-            favorite.animate().scaleX(1f).scaleY(1f).setDuration(host.reduced ? 0 : 130).start();
+            if (!TvGlassTier.isWeakTvGpu()) {
+                favorite.setTypeface(null, Typeface.BOLD);
+                favorite.setElevation(0);
+            }
+            DetailScreen.applyButtonFocusScale(host, favorite, 1f, 130);
         } else {
             d.setColor(0x58181d28);
             d.setStroke(Math.max(1, host.dp(1)), 0x42ffffff);
             favorite.setTextColor(0xecffffff);
-            favorite.setTypeface(null, Typeface.NORMAL);
-            favorite.setElevation(0);
-            favorite.animate().scaleX(1f).scaleY(1f).setDuration(host.reduced ? 0 : 130).start();
+            if (!TvGlassTier.isWeakTvGpu()) {
+                favorite.setTypeface(null, Typeface.NORMAL);
+                favorite.setElevation(0);
+            }
+            DetailScreen.applyButtonFocusScale(host, favorite, 1f, 130);
         }
-        favorite.setBackground(d);
-        favorite.setPadding(host.dp(18), host.dp(10), host.dp(18), host.dp(10));
+        if (!hadBg) {
+            if (TvGlassTier.isWeakTvGpu()) favorite.setTypeface(null, Typeface.BOLD);
+            favorite.setPadding(host.dp(18), host.dp(10), host.dp(18), host.dp(10));
+        }
     }
 
     void setFavorite(boolean selected) {

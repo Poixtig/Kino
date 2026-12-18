@@ -175,7 +175,7 @@ object KinoMainNavigationController {
                 host.root != null &&
                 host.root.width > 0 &&
                 host.root.height > 0
-        if (!detailToPlayer) {
+        if (!detailToPlayer || (host.isTvDevice() && (host.reduced || TvGlassTier.isWeakTvGpu()))) {
             if (s != null) openScreenNow(host, s, history)
             return
         }

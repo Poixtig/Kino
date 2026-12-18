@@ -791,10 +791,10 @@ def check_v172_iso_kaiser_and_online_sub_ui() -> None:
     )
     check(
         "v0.1.63 TvOnlineSubtitleDialog provides TMDB-scrape-style editable search, QR input, and language filter pills",
-        "TvQrInputHelper.wrap(" in sub_dlg
+        "TvQrInputHelper.wrapWithFileUpload(" in sub_dlg
         and "new AppDialog.Builder(a)" in sub_dlg
         and ".setWide(true)" in sub_dlg
-        and '"全部"' in sub_dlg
+        and '"全部语言"' in sub_dlg
         and '"简体"' in sub_dlg
         and '"繁体"' in sub_dlg
         and '"双语"' in sub_dlg
@@ -804,9 +804,55 @@ def check_v172_iso_kaiser_and_online_sub_ui() -> None:
     check(
         "v0.1.63 PlaybackTrackController opens TvOnlineSubtitleDialog and shows single/zero subtitle track hint",
         "TvOnlineSubtitleDialog.show(" in ptc
-        and "迅雷 / OpenSub" in ptc
+        and "4 源聚合" in ptc
         and "本源仅内嵌 1 条 · 可在线搜索" in ptc,
         "PlaybackTrackController missing TvOnlineSubtitleDialog wiring or single-track hint",
+    )
+
+
+def check_v173_iso_rampup_and_multi_sub() -> None:
+    iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
+    mp = read(JAVA_SRC / "MoviePlayer.java")
+    sub_client = read(JAVA_SRC / "KinoOnlineSubtitleClient.java")
+    sub_store = read(JAVA_SRC / "SubtitlePreferenceStore.java")
+    sub_dlg = read(JAVA_SRC / "TvOnlineSubtitleDialog.java")
+    cs = read(JAVA_SRC / "CloudSyncDialog.java")
+    ptc = read(JAVA_SRC / "PlaybackTrackController.java")
+
+    check(
+        "v0.1.64 KinoIsoEngine guards onIsoPmtParsed after firstFrame and uses Lazy Lane Ramp-Up",
+        "if (startupFirstFrameDone) return" in iso
+        and "private fun targetLanesForProgress(): Int" in iso
+        and "bytesDelivered < 256L * 1024L -> min(activeLanes, 2)" in iso
+        and "onIsoFirstFrameRendered();" in mp,
+        "KinoIsoEngine or MoviePlayer missing v0.1.64 watchdog guard or lazy lane ramp-up",
+    )
+    check(
+        "v0.1.64 KinoOnlineSubtitleClient supports IMDb Suggest auto-mapping, 4 providers, ZIP extract, and persistent storage",
+        "v3.sg.media-imdb.com/suggestion/x/" in sub_client
+        and "www.subtitlecat.com/index.php?search=" in sub_client
+        and "yifysubtitles.ch/movie-imdb/" in sub_client
+        and "extractSubtitleFromZip" in sub_client
+        and "downloadToPersistent" in sub_client
+        and "saveUploadedSubtitle" in sub_client
+        and "shiftSubtitleTimestamps" in sub_client
+        and "savedSubtitleSummary" in sub_client
+        and "clearSavedSubtitleFiles" in sub_client,
+        "KinoOnlineSubtitleClient missing v0.1.64 multi-provider, IMDb mapping, ZIP extract, or persistent storage",
+    )
+    check(
+        "v0.1.64 External subtitle persistence, auto-mount, WebDAV sync, and revamped TvOnlineSubtitleDialog wired",
+        "class ExternalBinding" in sub_store
+        and "mergeExternalBindingsJson" in sub_store
+        and '"externalSubtitles"' in cs
+        and "tryAutoMountSavedExternalSubtitle()" in ptc
+        and "CloudSyncDialog.scheduleAutoPush(a, true)" in ptc
+        and "SESSION_CACHE" in sub_dlg
+        and "一键匹配最佳" in sub_dlg
+        and "java.util.function" not in sub_dlg
+        and "showExternalSubtitleDelayMenu" in ptc
+        and "云同步已开启" in sub_dlg,
+        "Missing v0.1.64 external subtitle persistence, WebDAV sync, or revamped dialog features",
     )
 
 def main() -> int:
@@ -826,6 +872,7 @@ def main() -> int:
     check_v170_iso_stuck_fallback()
     check_v171_iso_lpcm_and_stutter_fix()
     check_v172_iso_kaiser_and_online_sub_ui()
+    check_v173_iso_rampup_and_multi_sub()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

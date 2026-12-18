@@ -674,6 +674,40 @@ final class CloudSyncDialog {
         if (syncSubs && res.subscriptions != null && !a.isDestroyed() && !a.isFinishing()) {
             applyMergedSubscriptions(a, res.subscriptions, res.tombstonesJson);
         }
+        try {
+            org.json.JSONArray remoteExt = null;
+            if (remoteJson != null && !remoteJson.trim().isEmpty()) {
+                org.json.JSONObject rObj = new org.json.JSONObject(remoteJson);
+                remoteExt = rObj.optJSONArray("externalSubtitles");
+            }
+            String localExt = prefs.getString(Prefs.VIDEO_EXTERNAL_SUBTITLES, "[]");
+            String mergedExt = SubtitlePreferenceStore.mergeExternalBindingsJson(localExt, remoteExt);
+            boolean extChanged = !mergedExt.equals(localExt);
+            if (extChanged) {
+                prefs.edit().putString(Prefs.VIDEO_EXTERNAL_SUBTITLES, mergedExt).apply();
+            }
+            org.json.JSONArray syncableExt =
+                    SubtitlePreferenceStore.exportSyncableExternalBindings(mergedExt);
+            if (syncableExt.length() > 0 && res.payloadJson != null && !res.payloadJson.isEmpty()) {
+                org.json.JSONObject pObj = new org.json.JSONObject(res.payloadJson);
+                pObj.put("externalSubtitles", syncableExt);
+                boolean remoteHadDiff =
+                        remoteExt == null || !syncableExt.toString().equals(remoteExt.toString());
+                res =
+                        new CloudSync.MergeResult(
+                                res.historyJson,
+                                res.favoritesJson,
+                                res.tombstonesJson,
+                                res.subscriptions,
+                                pObj.toString(),
+                                res.historyCount,
+                                res.favoriteCount,
+                                res.subscriptionCount,
+                                res.changed || extChanged || remoteHadDiff,
+                                res.subscriptionsChanged);
+            }
+        } catch (Throwable ignored) {
+        }
         return res;
     }
 
@@ -699,7 +733,19 @@ final class CloudSyncDialog {
                                     syncHist ? prefs.getString(Prefs.FAVORITES, "[]") : "[]",
                                     prefs.getString(Prefs.SYNC_TOMBSTONES, "")
                                 });
-        return CloudSync.exportPayload(snap[0], snap[1], snap[2], localSubs, syncSubs, now);
+        String basePayload = CloudSync.exportPayload(snap[0], snap[1], snap[2], localSubs, syncSubs, now);
+        try {
+            org.json.JSONArray syncableExt =
+                    SubtitlePreferenceStore.exportSyncableExternalBindings(
+                            prefs.getString(Prefs.VIDEO_EXTERNAL_SUBTITLES, "[]"));
+            if (syncableExt.length() > 0) {
+                org.json.JSONObject pObj = new org.json.JSONObject(basePayload);
+                pObj.put("externalSubtitles", syncableExt);
+                return pObj.toString();
+            }
+        } catch (Throwable ignored) {
+        }
+        return basePayload;
     }
 
     /** Sync handler mounted onto {@link ConfigTransferServer} for LAN peer-to-peer sync. */

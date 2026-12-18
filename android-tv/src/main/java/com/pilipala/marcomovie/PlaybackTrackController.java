@@ -10,6 +10,7 @@ import java.util.*;
  * {@link PlaybackControls}.
  */
 final class PlaybackTrackController {
+    private String autoMountedExternalKey = "";
     private final PlaybackControls host;
     private final MainActivity a;
 
@@ -37,7 +38,17 @@ final class PlaybackTrackController {
         final int trackEnd = labels.size();
         labels.add("字幕大小与位置（播放中预览 · 以后播放沿用）");
         labels.add("字幕颜色与样式 · " + host.subtitleStyleLabel() + "（以后播放沿用）");
-        labels.add("在线搜索字幕…（迅雷 / OpenSub）");
+        final String curSiteKey = host.site != null && host.site.key != null ? host.site.key : "";
+        final String curVideoKey = VideoSkipStore.videoKeyFrom(host.video, a.activeEpisode);
+        final SubtitlePreferenceStore.ExternalBinding activeExt =
+                readExternalSubtitleBinding(curSiteKey, curVideoKey);
+        final boolean hasExtDelayOption = activeExt != null && !activeExt.localPath.isEmpty();
+
+        labels.add("在线搜索 / 扫码传字幕…（4 源聚合）");
+        if (hasExtDelayOption) {
+            String delayStr = formatDelayLabel(activeExt.delayMs);
+            labels.add("外挂字幕时间轴微调 · 当前 " + delayStr + "（提前 / 延后）");
+        }
         labels.add("导入字幕文件…（本集）");
         String menuTitle = "字幕（本剧记忆）";
         if (a.player instanceof MoviePlayer && rawTracks.size() <= 1) {
@@ -69,6 +80,8 @@ final class PlaybackTrackController {
                                 this::subtitleQuickMenu);
                     } else if (i == trackEnd + 2) {
                         searchOnlineSubtitles(this::subtitleQuickMenu);
+                    } else if (hasExtDelayOption && i == trackEnd + 3) {
+                        showExternalSubtitleDelayMenu(curSiteKey, curVideoKey, activeExt);
                     } else {
                         a.pickSubtitle();
                     }
@@ -273,6 +286,9 @@ final class PlaybackTrackController {
                 || a.player == null
                 || host.site == null
                 || "live".equals(host.site.key)) return;
+        if (tryAutoMountSavedExternalSubtitle()) {
+            return;
+        }
         SubtitlePreferenceStore.Selection saved = readSeriesSubtitlePreference();
         if (saved != null && saved.disabled) {
             host.subtitlePrefAppliedForEpisode = true;
@@ -410,18 +426,274 @@ final class PlaybackTrackController {
             if (dur > 0) videoDurationMs = dur;
         } catch (Throwable ignored) {
         }
+        String matchedClean = "";
+        try {
+            String siteKey = host.site != null && host.site.key != null ? host.site.key : "";
+            String videoId = host.video != null && host.video.id != null ? host.video.id : "";
+            SeriesScrapeStore.OverrideRecord ov2 =
+                    SeriesScrapeStore.load(a, siteKey, videoId, rawTitle);
+            if (ov2 != null && ov2.matchedTitle != null) {
+                matchedClean = TvSeriesScraper.cleanWorkTitle(ov2.matchedTitle.trim());
+            }
+        } catch (Throwable ignored) {
+        }
+        List<String> quickQueries =
+                KinoOnlineSubtitleClient.buildQuickQueries(
+                        TvSeriesScraper.cleanWorkTitle(rawTitle), matchedClean, "", season, episode);
+        final String siteKeyFinal = host.site != null && host.site.key != null ? host.site.key : "";
+        final String videoKeyFinal = VideoSkipStore.videoKeyFrom(host.video, a.activeEpisode);
+        final String cacheKey = siteKeyFinal + "|" + videoKeyFinal;
+        final SubtitlePreferenceStore.ExternalBinding currentSaved =
+                readExternalSubtitleBinding(siteKeyFinal, videoKeyFinal);
+
         TvOnlineSubtitleDialog.show(
                 a,
+                cacheKey,
                 query,
+                quickQueries,
                 imdbId,
                 season,
                 episode,
                 videoDurationMs,
-                (picked, subUri, mime) -> {
-                    if (a.player != null && !a.isFinishing()) {
+                currentSaved,
+                new TvOnlineSubtitleDialog.Callback() {
+                    @Override
+                    public void onMounted(
+                            KinoOnlineSubtitleClient.Result picked,
+                            android.net.Uri subUri,
+                            String mime,
+                            boolean fromPhoneUpload) {
+                        if (a.player == null || a.isFinishing()) return;
+                        autoMountedExternalKey = cacheKey;
+                        host.subtitlePrefAppliedForEpisode = true;
                         a.player.addExternalSubtitle(subUri, picked.title, mime);
-                        a.toast("已挂载并切换在线字幕：" + picked.langLabel);
+                        String localPath =
+                                subUri != null && "file".equals(subUri.getScheme())
+                                        ? subUri.getPath()
+                                        : "";
+                        SubtitlePreferenceStore.ExternalBinding binding =
+                                new SubtitlePreferenceStore.ExternalBinding(
+                                        picked.title,
+                                        picked.provider,
+                                        picked.url,
+                                        picked.format,
+                                        picked.langLabel,
+                                        localPath,
+                                        System.currentTimeMillis());
+                        saveExternalSubtitleBinding(siteKeyFinal, videoKeyFinal, binding);
+                        if (fromPhoneUpload) {
+                            a.toast("已保存并挂载手机上传字幕：" + picked.title);
+                        } else if (!a.privateMode && CloudSyncDialog.isConfigured(a)) {
+                            a.toast("已挂载并自动同步字幕：" + picked.langLabel);
+                        } else {
+                            a.toast("已保存并挂载字幕：" + picked.langLabel);
+                        }
+                    }
+
+                    @Override
+                    public void onClearSaved() {
+                        clearExternalSubtitleBinding(siteKeyFinal, videoKeyFinal);
+                        autoMountedExternalKey = "";
+                        a.toast("已清除本片外挂字幕记忆");
                     }
                 });
     }
+
+    private SubtitlePreferenceStore.ExternalBinding readExternalSubtitleBinding(
+            String siteKey, String videoKey) {
+        if (siteKey == null || siteKey.isEmpty() || "live".equals(siteKey)) return null;
+        if (a.privateMode) {
+            return SubtitlePreferenceStore.getPrivateExternalBinding(siteKey, videoKey);
+        }
+        return SubtitlePreferenceStore.getExternalBinding(
+                a.prefs.getString(Prefs.VIDEO_EXTERNAL_SUBTITLES, "[]"), siteKey, videoKey);
+    }
+
+    private void saveExternalSubtitleBinding(
+            String siteKey, String videoKey, SubtitlePreferenceStore.ExternalBinding binding) {
+        if (siteKey == null || siteKey.isEmpty() || "live".equals(siteKey) || binding == null) {
+            return;
+        }
+        if (a.privateMode) {
+            SubtitlePreferenceStore.setPrivateExternalBinding(siteKey, videoKey, binding);
+            return;
+        }
+        String updated =
+                SubtitlePreferenceStore.putExternalBinding(
+                        a.prefs.getString(Prefs.VIDEO_EXTERNAL_SUBTITLES, "[]"),
+                        siteKey,
+                        videoKey,
+                        binding);
+        a.prefs.edit().putString(Prefs.VIDEO_EXTERNAL_SUBTITLES, updated).apply();
+        if (!binding.url.isEmpty()) {
+            CloudSyncDialog.scheduleAutoPush(a, true);
+        }
+    }
+
+    private void clearExternalSubtitleBinding(String siteKey, String videoKey) {
+        if (siteKey == null || siteKey.isEmpty() || "live".equals(siteKey)) return;
+        if (a.privateMode) {
+            SubtitlePreferenceStore.setPrivateExternalBinding(siteKey, videoKey, null);
+            return;
+        }
+        String updated =
+                SubtitlePreferenceStore.removeExternalBinding(
+                        a.prefs.getString(Prefs.VIDEO_EXTERNAL_SUBTITLES, "[]"),
+                        siteKey,
+                        videoKey);
+        a.prefs.edit().putString(Prefs.VIDEO_EXTERNAL_SUBTITLES, updated).apply();
+        CloudSyncDialog.scheduleAutoPush(a, true);
+    }
+
+    private boolean tryAutoMountSavedExternalSubtitle() {
+        if (host.site == null || host.site.key == null || "live".equals(host.site.key)) {
+            return false;
+        }
+        final String siteKey = host.site.key;
+        final String videoKey = VideoSkipStore.videoKeyFrom(host.video, a.activeEpisode);
+        final String cacheKey = siteKey + "|" + videoKey;
+        if (cacheKey.equals(autoMountedExternalKey)) {
+            return false;
+        }
+        final SubtitlePreferenceStore.ExternalBinding saved =
+                readExternalSubtitleBinding(siteKey, videoKey);
+        if (saved == null) return false;
+        autoMountedExternalKey = cacheKey;
+        host.subtitlePrefAppliedForEpisode = true;
+        final String mime = KinoOnlineSubtitleClient.mimeForFormat(saved.format);
+
+        if (!saved.localPath.isEmpty()) {
+            java.io.File f = new java.io.File(saved.localPath);
+            if (f.isFile() && f.length() > 0L) {
+                android.net.Uri mountUri = android.net.Uri.fromFile(f);
+                if (saved.delayMs != 0L) {
+                    try {
+                        mountUri =
+                                KinoOnlineSubtitleClient.applyDelayToSavedFile(
+                                        a, f, saved.format, saved.delayMs);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                a.player.addExternalSubtitle(mountUri, saved.title, mime);
+                notifyAutoTrackSelection("记忆外挂字幕", saved.title);
+                return true;
+            }
+        }
+        if (!saved.url.isEmpty()) {
+            final KinoOnlineSubtitleClient.Result refetch =
+                    new KinoOnlineSubtitleClient.Result(
+                            saved.title,
+                            saved.langLabel,
+                            KinoOnlineSubtitleClient.LANG_ALL,
+                            saved.format,
+                            saved.url,
+                            saved.provider,
+                            0L,
+                            100);
+            com.poixtig.kino.core.KinoExecutors.executeIo(
+                    () -> {
+                        try {
+                            android.net.Uri subUri =
+                                    KinoOnlineSubtitleClient.downloadToPersistent(a, refetch);
+                            String newPath =
+                                    subUri != null && "file".equals(subUri.getScheme())
+                                            ? subUri.getPath()
+                                            : "";
+                            SubtitlePreferenceStore.ExternalBinding refreshed =
+                                    new SubtitlePreferenceStore.ExternalBinding(
+                                            saved.title,
+                                            saved.provider,
+                                            saved.url,
+                                            saved.format,
+                                            saved.langLabel,
+                                            newPath,
+                                            saved.updatedAt);
+                            a.ui.post(
+                                    () -> {
+                                        if (a.isFinishing()
+                                                || a.isDestroyed()
+                                                || a.player == null) {
+                                            return;
+                                        }
+                                        saveExternalSubtitleBinding(siteKey, videoKey, refreshed);
+                                        a.player.addExternalSubtitle(subUri, saved.title, mime);
+                                        notifyAutoTrackSelection("云同步字幕", saved.title);
+                                    });
+                        } catch (Throwable ignored) {
+                        }
+                    });
+            return true;
+        }
+        return false;
+    }
+
+    private static String formatDelayLabel(long delayMs) {
+        if (delayMs == 0L) return "0.0s";
+        double sec = delayMs / 1000.0;
+        return String.format(Locale.US, "%+.1fs", sec);
+    }
+
+    private void showExternalSubtitleDelayMenu(
+            final String siteKey,
+            final String videoKey,
+            final SubtitlePreferenceStore.ExternalBinding binding) {
+        if (binding == null || binding.localPath.isEmpty() || a.player == null) return;
+        final long[] offsets = {-2000L, -1000L, -500L, 0L, 500L, 1000L, 2000L};
+        final String[] opts = {
+            "提前 2.0 秒（-2.0s）",
+            "提前 1.0 秒（-1.0s）",
+            "提前 0.5 秒（-0.5s）",
+            "恢复原始时间轴（0.0s）",
+            "延后 0.5 秒（+0.5s）",
+            "延后 1.0 秒（+1.0s）",
+            "延后 2.0 秒（+2.0s）",
+        };
+        int curIdx = 3;
+        for (int i = 0; i < offsets.length; i++) {
+            if (offsets[i] == binding.delayMs) {
+                curIdx = i;
+                break;
+            }
+        }
+        host.choose(
+                "外挂字幕时间轴微调（当前 " + formatDelayLabel(binding.delayMs) + "）",
+                opts,
+                curIdx,
+                idx -> {
+                    final long targetDelay = offsets[idx];
+                    final SubtitlePreferenceStore.ExternalBinding updated =
+                            binding.withDelay(targetDelay);
+                    saveExternalSubtitleBinding(siteKey, videoKey, updated);
+                    com.poixtig.kino.core.KinoExecutors.executeIo(
+                            () -> {
+                                try {
+                                    android.net.Uri shiftedUri =
+                                            KinoOnlineSubtitleClient.applyDelayToSavedFile(
+                                                    a,
+                                                    new java.io.File(binding.localPath),
+                                                    binding.format,
+                                                    targetDelay);
+                                    String mime =
+                                            KinoOnlineSubtitleClient.mimeForFormat(binding.format);
+                                    a.ui.post(
+                                            () -> {
+                                                if (a.isFinishing()
+                                                        || a.isDestroyed()
+                                                        || a.player == null) {
+                                                    return;
+                                                }
+                                                a.player.addExternalSubtitle(
+                                                        shiftedUri, binding.title, mime);
+                                                a.toast(
+                                                        "字幕时间轴已调整："
+                                                                + formatDelayLabel(targetDelay));
+                                            });
+                                } catch (Throwable err) {
+                                    a.ui.post(() -> a.toast("字幕时间轴调整失败：" + err.getMessage()));
+                                }
+                            });
+                },
+                this::subtitleQuickMenu);
+    }
+
 }

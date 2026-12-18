@@ -1880,7 +1880,8 @@ public final class MpvPlayer extends MoviePlayer {
                 () -> {
                     checkState();
                     if (subtitle != null) {
-                        mpv.command(new String[] {"sub-add", subtitle.toString(), "select"});
+                        String subArg = "file".equals(subtitle.getScheme()) && subtitle.getPath() != null ? subtitle.getPath() : subtitle.toString();
+                        mpv.command(new String[] {"sub-add", subArg, "select"});
                     }
                     return null;
                 });

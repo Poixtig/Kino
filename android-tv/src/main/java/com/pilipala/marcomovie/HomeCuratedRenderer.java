@@ -699,7 +699,8 @@ final class HomeCuratedRenderer {
         float parallaxY = computeBackdropParallaxY(scrollY, host.heroBackdropStageHeightPx);
         // Group alpha on the large layered hero allocates a full offscreen target on older HWUI.
         // During travel draw its normal opaque composition or cull it; restore exact art on idle.
-        if (host.navigationBusy && android.os.Build.VERSION.SDK_INT <= 28) {
+        if (host.navigationBusy
+                && (android.os.Build.VERSION.SDK_INT <= 28 || TvGlassTier.isWeakTvGpu())) {
             alpha = alpha >= 0.5f ? 1f : 0f;
             parallaxY = 0f;
         }

@@ -286,14 +286,22 @@ final class CatalogScreen {
                                     a.dp(88),
                                     (availPx / Math.max(1, cols)) - cellMarginH * 2 - cardPadH * 2);
                     int posterHPx = Math.round(posterWPx * 1.5f);
+                    final java.util.List<java.util.List<ImageView>> rowPosterViews =
+                            new java.util.ArrayList<>();
+                    final java.util.List<java.util.List<View>> rowCards =
+                            new java.util.ArrayList<>();
+                    final int[] lastLoadedCenterRow = new int[] {-1};
                     LinearLayout cards = null;
                     for (int i = 0; i < list.videos.size(); i++) {
+                        final int rowIdx = i / Math.max(1, cols);
                         if (i % cols == 0) {
                             cards = a.row();
                             cards.setGravity(Gravity.TOP);
                             cards.setClipChildren(false);
                             cards.setClipToPadding(false);
                             a.body.addView(cards);
+                            rowPosterViews.add(new java.util.ArrayList<>());
+                            rowCards.add(new java.util.ArrayList<>());
                         }
                         Cms.Video v = list.videos.get(i);
                         boolean alistFolder =
@@ -301,6 +309,7 @@ final class CatalogScreen {
                                         && s.api.startsWith(AlistEngine.PREFIX)
                                         && "folder".equalsIgnoreCase(v.tag);
                         LinearLayout card = a.vertical();
+                        card.setId(View.generateViewId());
                         card.setPadding(cardPadH, a.dp(5), cardPadH, a.dp(10));
                         card.setGravity(Gravity.CENTER_HORIZONTAL);
                         card.setClipChildren(false);
@@ -308,6 +317,7 @@ final class CatalogScreen {
                         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
                         lp.setMargins(cellMarginH, a.dp(5), cellMarginH, a.dp(18));
                         cards.addView(card, lp);
+                        rowCards.get(rowIdx).add(card);
 
                         ImageView img = new ImageView(a);
                         TvV17PosterCard.artwork(a, img);
@@ -323,7 +333,13 @@ final class CatalogScreen {
                                         alistFolder
                                                 ? Math.max(a.dp(80), posterWPx / 2)
                                                 : posterHPx));
-                        if (!alistFolder || !TextUtils.isEmpty(v.poster)) a.poster(v.poster, img);
+                        if (!alistFolder || !TextUtils.isEmpty(v.poster)) {
+                            img.setTag(v.poster);
+                            rowPosterViews.get(rowIdx).add(img);
+                            if (!a.isTvDevice() || rowIdx < 3) {
+                                a.poster(v.poster, img);
+                            }
+                        }
 
                         TextView label = a.text(v.title, 15, TvV17Theme.TEXT);
                         label.setTypeface(null, Typeface.BOLD);
@@ -362,6 +378,19 @@ final class CatalogScreen {
                                 (view, focus) -> {
                                     if (a.isTvDevice()) {
                                         TvV17PosterCard.focus(a, card, label, focus);
+                                        if (focus && rowIdx != lastLoadedCenterRow[0]) {
+                                            lastLoadedCenterRow[0] = rowIdx;
+                                            int minR = Math.max(0, rowIdx - 1);
+                                            int maxR = Math.min(rowPosterViews.size() - 1, rowIdx + 3);
+                                            for (int r = minR; r <= maxR; r++) {
+                                                for (ImageView iv : rowPosterViews.get(r)) {
+                                                    if (iv.getDrawable() == null
+                                                            && iv.getTag() instanceof String) {
+                                                        a.poster((String) iv.getTag(), iv);
+                                                    }
+                                                }
+                                            }
+                                        }
                                     } else {
                                         FocusMotion.style(
                                                 a,
@@ -386,6 +415,25 @@ final class CatalogScreen {
                                 blank.setMargins(cellMarginH, a.dp(5), cellMarginH, a.dp(18));
                                 cards.addView(new View(a), blank);
                             }
+                    }
+                    if (a.isTvDevice() && rowCards.size() > 1) {
+                        for (int r = 0; r < rowCards.size(); r++) {
+                            java.util.List<View> curRow = rowCards.get(r);
+                            java.util.List<View> prevRow = r > 0 ? rowCards.get(r - 1) : null;
+                            java.util.List<View> nextRow =
+                                    r + 1 < rowCards.size() ? rowCards.get(r + 1) : null;
+                            for (int c = 0; c < curRow.size(); c++) {
+                                View cell = curRow.get(c);
+                                if (prevRow != null && !prevRow.isEmpty()) {
+                                    cell.setNextFocusUpId(
+                                            prevRow.get(Math.min(c, prevRow.size() - 1)).getId());
+                                }
+                                if (nextRow != null && !nextRow.isEmpty()) {
+                                    cell.setNextFocusDownId(
+                                            nextRow.get(Math.min(c, nextRow.size() - 1)).getId());
+                                }
+                            }
+                        }
                     }
                     LinearLayout paging = a.row();
                     paging.setClipChildren(false);

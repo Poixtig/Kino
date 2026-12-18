@@ -57,21 +57,35 @@ final class TvGlassTier {
 
     private static volatile Boolean cachedWeakTvGpu;
 
+    /** Pure-JVM helper for weak TV GPU / 32-bit TV SoC detection. */
+    static boolean isWeakTvGpuSignature(String hwLower, boolean has64BitAbi) {
+        if (!has64BitAbi) return true;
+        if (hwLower == null || hwLower.isEmpty()) return false;
+        return hwLower.contains("mt96")
+                || hwLower.contains("mt58")
+                || hwLower.contains("m73")
+                || hwLower.contains("m76")
+                || hwLower.contains("mstar")
+                || hwLower.contains("amlogic")
+                || hwLower.contains("meson")
+                || hwLower.contains("mali-g52")
+                || hwLower.contains("mali-g31")
+                || hwLower.contains("mali-450")
+                || hwLower.contains("g52");
+    }
+
     static boolean isWeakTvGpu() {
         Boolean cached = cachedWeakTvGpu;
         if (cached != null) return cached;
-        String hw = (Build.HARDWARE + " " + Build.BOARD + " " + Build.DEVICE).toLowerCase(java.util.Locale.US);
+        String hw =
+                (Build.HARDWARE + " " + Build.BOARD + " " + Build.DEVICE + " " + Build.MODEL)
+                        .toLowerCase(java.util.Locale.US);
         if (Build.VERSION.SDK_INT >= 31) {
             hw = hw + " " + String.valueOf(Build.SOC_MODEL).toLowerCase(java.util.Locale.US);
         }
-        boolean weak =
-                hw.contains("tv-soc")
-                        || hw.contains("mt5896")
-                        || hw.contains("mt9652")
-                        || hw.contains("mt9638")
-                        || hw.contains("mt9617")
-                        || hw.contains("mali-g52")
-                        || hw.contains("g52");
+        boolean has64BitAbi =
+                Build.SUPPORTED_64_BIT_ABIS != null && Build.SUPPORTED_64_BIT_ABIS.length > 0;
+        boolean weak = isWeakTvGpuSignature(hw, has64BitAbi);
         cachedWeakTvGpu = weak;
         return weak;
     }

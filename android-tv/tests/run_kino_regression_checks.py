@@ -855,6 +855,56 @@ def check_v173_iso_rampup_and_multi_sub() -> None:
         "Missing v0.1.64 external subtitle persistence, WebDAV sync, or revamped dialog features",
     )
 
+def check_v174_ui_fluidity_and_log_hardening() -> None:
+    sound = read(JAVA_SRC / "TvFocusSound.java")
+    nav = read(KT_SRC / "com/pilipala/marcomovie/KinoMainNavigationController.kt")
+    dock = read(JAVA_SRC / "HomeDock.java")
+    settings = read(JAVA_SRC / "SettingsScreen.java")
+    glass = read(JAVA_SRC / "TvGlassTier.java")
+    main_act = read(JAVA_SRC / "MainActivity.java")
+    catalog = read(JAVA_SRC / "CatalogScreen.java")
+    poster = read(JAVA_SRC / "TvV17PosterCard.java")
+    curated = read(JAVA_SRC / "HomeCuratedRenderer.java")
+    detail = read(JAVA_SRC / "TvV17DetailScreen.java")
+    art_http = read(JAVA_SRC / "TvArtworkHttp.java")
+    mp = read(JAVA_SRC / "MoviePlayer.java")
+
+    check(
+        "v0.1.65 Batch A: async TvFocusSound, rapid D-pad tap downgrade, GPU HomeDock, debounced Settings, weak TV GPU tier",
+        "playAsync(" in sound
+        and "invalidateEnabledCache()" in sound
+        and "isRapidDpadTap(" in nav
+        and "ownerRoot != null ? ownerRoot : v" in dock
+        and "edgeShade.setPivotX(0f)" in dock
+        and "tvCategorySwitchDebounceMs(" in settings
+        and "KEYCODE_DPAD_RIGHT" in settings
+        and "isWeakTvGpuSignature(" in glass,
+        "Missing v0.1.65 Batch A UI responsiveness optimizations",
+    )
+    check(
+        "v0.1.65 Batch B & C: ViewportLinearLayout catalog culling, lazy posters, rapid-repeat poster snap, zero-redraw detail scroll veil",
+        "isTvDevice() && scroll instanceof TvScrollView" in main_act
+        and "rowPosterViews" in catalog
+        and "setNextFocusDownId(" in catalog
+        and "FocusMotion.isRapidKeyRepeatActive()" in poster
+        and "TvGlassTier.isWeakTvGpu()" in curated
+        and '"detail-backdrop-scroll-veil"' in detail
+        and "new TvScrollView.ViewportLinearLayout(a, scroll)" in detail
+        and "host.reduced || TvGlassTier.isWeakTvGpu()" in detail,
+        "Missing v0.1.65 Batch B/C rendering or viewport culling optimizations",
+    )
+    check(
+        "v0.1.65 Batch D: TvArtworkHttp slow-host cooldown and MoviePlayer TrackSwitch/isoUnderSpeed precision",
+        "HOST_COOLDOWN_MS" in art_http
+        and "isHostCoolingDown(" in art_http
+        and "isCancellationError(" in art_http
+        and "isTrackSwitchMicroRebuffer(" in mp
+        and "shouldWarnIsoUnderSpeed(" in mp
+        and "lastAudioTrackSwitchMs" in mp,
+        "Missing v0.1.65 Batch D artwork cooldown or MoviePlayer warning precision fixes",
+    )
+
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -873,6 +923,7 @@ def main() -> int:
     check_v171_iso_lpcm_and_stutter_fix()
     check_v172_iso_kaiser_and_online_sub_ui()
     check_v173_iso_rampup_and_multi_sub()
+    check_v174_ui_fluidity_and_log_hardening()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

@@ -168,8 +168,17 @@ final class TvV17PosterCard {
             this.maxTyPx = maxTy;
             this.liftedTzPx = liftedTz;
             reducedMotion = reduced;
+            if (title != null) {
+                int targetTitleColor = focused ? FOCUSED_TITLE_COLOR : IDLE_TITLE_COLOR;
+                if (title.getCurrentTextColor() != targetTitleColor) {
+                    title.setTextColor(targetTitleColor);
+                }
+            }
             float targetP = focused ? 1f : 0f;
-            if (immediate || reduced || !artSurface.isAttachedToWindow()) {
+            if (immediate
+                    || reduced
+                    || FocusMotion.isRapidKeyRepeatActive()
+                    || !artSurface.isAttachedToWindow()) {
                 stop();
                 progress.snap(targetP);
                 apply(targetP);
@@ -215,10 +224,6 @@ final class TvV17PosterCard {
             }
             if (rim != null) {
                 rim.setFocusProgress(clamped);
-            }
-            if (title != null) {
-                title.setTextColor(
-                        FocusMotion.lerpColor(IDLE_TITLE_COLOR, FOCUSED_TITLE_COLOR, clamped));
             }
             if (badge != null) {
                 badge.setAlpha(0.82f + 0.18f * clamped);
@@ -362,9 +367,9 @@ final class TvV17PosterCard {
     static void focus(MainActivity a, View card, TextView title, boolean focused, int cornerDp) {
         if (card == null || a == null) return;
         card.animate().cancel();
-        card.setScaleX(1f);
-        card.setScaleY(1f);
-        card.setBackground(null);
+        if (card.getScaleX() != 1f) card.setScaleX(1f);
+        if (card.getScaleY() != 1f) card.setScaleY(1f);
+        if (card.getBackground() != null) card.setBackground(null);
         if (card instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) card;
             vg.setClipChildren(false);
@@ -438,11 +443,12 @@ final class TvV17PosterCard {
             card.setTag(TAG_LIFT_CTRL, ctrl);
         }
         boolean immediate =
-                Build.VERSION.SDK_INT <= 28
-                        && a.current != null
-                        && a.current.home
-                        && a.current.retainedHome != null
-                        && a.current.retainedHome.isNavigating();
+                FocusMotion.isRapidKeyRepeatActive()
+                        || ((Build.VERSION.SDK_INT <= 28 || TvGlassTier.isWeakTvGpu())
+                                && a.current != null
+                                && a.current.home
+                                && a.current.retainedHome != null
+                                && a.current.retainedHome.isNavigating());
         ctrl.update(focused, reduced, immediate, a.dp(4.5f), a.dp(4));
     }
 }

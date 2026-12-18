@@ -2606,7 +2606,18 @@ final class HomeScreen {
                                     }
                                 });
                     } catch (Throwable e) {
-                        AppLog.w("HomeScreen", "loadCategory failed for " + reqSite.key, e);
+                        String errMsg = e.getMessage();
+                        boolean cancelled =
+                                token != request
+                                        || reqSite != site
+                                        || e instanceof InterruptedException
+                                        || (e instanceof java.io.InterruptedIOException
+                                                && errMsg != null
+                                                && errMsg.toLowerCase(java.util.Locale.US)
+                                                        .contains("cancel"));
+                        if (!cancelled) {
+                            AppLog.w("HomeScreen", "loadCategory failed for " + reqSite.key, e);
+                        }
                         a.ui.post(
                                 () -> {
                                     if (!active() || token != request || reqSite != site) return;
@@ -2968,7 +2979,9 @@ final class HomeScreen {
                         title.setTextColor(f ? Color.WHITE : 0xffc8c8d0);
                     }
                     if (f) {
-                        maybeFollowCardAmbient(art);
+                        if (!FocusMotion.isRapidKeyRepeatActive()) {
+                            maybeFollowCardAmbient(art);
+                        }
                         collapseFiltersForBrowsing();
                         boolean isFirstLibRow = !rows.isEmpty() && rows.get(0).contains(v);
                         if (fullBleedTvHero
@@ -2997,12 +3010,15 @@ final class HomeScreen {
                             Runnable task =
                                     () -> {
                                         pendingCardPrefetch[0] = null;
-                                        if (v.hasFocus() && active() && !navigationBusy) {
+                                        if (v.hasFocus()
+                                                && active()
+                                                && !navigationBusy
+                                                && !FocusMotion.isRapidKeyRepeatActive()) {
                                             SourceController.prefetchDetail(a, site, video);
                                         }
                                     };
                             pendingCardPrefetch[0] = task;
-                            v.postDelayed(task, 260);
+                            v.postDelayed(task, a.isTvDevice() ? 420 : 260);
                         }
                     } else if (heroPreviewAnchorView == v) {
                         cancelHeroPreview();

@@ -33,6 +33,7 @@ final class TvFocusSound {
     private static int backSoundId;
     private static volatile boolean loading;
     private static volatile boolean ready;
+    private static volatile Boolean cachedEnabled;
     private static long lastTickUptimeMs;
     private static long lastBoundaryUptimeMs;
 
@@ -41,9 +42,32 @@ final class TvFocusSound {
 
     private TvFocusSound() {}
 
+    static void invalidateEnabledCache() {
+        cachedEnabled = null;
+    }
+
     static boolean isEnabled(Context ctx) {
         if (ctx == null) return false;
-        return ctx.getSharedPreferences(Prefs.FILE, 0).getBoolean(Prefs.TV_FOCUS_SOUND, true);
+        Boolean cached = cachedEnabled;
+        if (cached != null) return cached;
+        boolean val = ctx.getSharedPreferences(Prefs.FILE, 0).getBoolean(Prefs.TV_FOCUS_SOUND, true);
+        cachedEnabled = val;
+        return val;
+    }
+
+    private static void playAsync(final int soundId, final float volume) {
+        final SoundPool activePool = pool;
+        if (activePool == null || soundId == 0) return;
+        try {
+            INIT_POOL.execute(
+                    () -> {
+                        try {
+                            activePool.play(soundId, volume, volume, 1, 0, 1.0f);
+                        } catch (Throwable ignored) {
+                        }
+                    });
+        } catch (Throwable ignored) {
+        }
     }
 
     static boolean shouldPlayTick(
@@ -289,10 +313,7 @@ final class TvFocusSound {
             ensureLoadedAsync(a);
             return;
         }
-        try {
-            pool.play(tickSoundId, FOCUS_VOLUME, FOCUS_VOLUME, 1, 0, 1.0f);
-        } catch (Throwable ignored) {
-        }
+        playAsync(tickSoundId, FOCUS_VOLUME);
     }
 
     static void onConfirmKey(MainActivity a) {
@@ -303,10 +324,7 @@ final class TvFocusSound {
             return;
         }
         lastTickUptimeMs = SystemClock.uptimeMillis();
-        try {
-            pool.play(confirmSoundId, CONFIRM_VOLUME, CONFIRM_VOLUME, 1, 0, 1.0f);
-        } catch (Throwable ignored) {
-        }
+        playAsync(confirmSoundId, CONFIRM_VOLUME);
     }
 
     static void onBoundaryHit(MainActivity a) {
@@ -319,10 +337,7 @@ final class TvFocusSound {
             ensureLoadedAsync(a);
             return;
         }
-        try {
-            pool.play(boundarySoundId, BOUNDARY_VOLUME, BOUNDARY_VOLUME, 1, 0, 1.0f);
-        } catch (Throwable ignored) {
-        }
+        playAsync(boundarySoundId, BOUNDARY_VOLUME);
     }
 
     static void onBackKey(MainActivity a) {
@@ -333,9 +348,6 @@ final class TvFocusSound {
             return;
         }
         lastTickUptimeMs = SystemClock.uptimeMillis();
-        try {
-            pool.play(backSoundId, BACK_VOLUME, BACK_VOLUME, 1, 0, 1.0f);
-        } catch (Throwable ignored) {
-        }
+        playAsync(backSoundId, BACK_VOLUME);
     }
 }

@@ -549,9 +549,19 @@ final class TvV17DetailScreen {
         }
         cover.backdrop.setTag("detail-backdrop");
         cover.backdrop.leftAlignedHero = true;
+        final View backdropScrollVeil = new View(a);
+        backdropScrollVeil.setTag("detail-backdrop-scroll-veil");
+        backdropScrollVeil.setBackgroundColor(initialAmbient);
+        backdropScrollVeil.setAlpha(0f);
+        backdropScrollVeil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         cover.backdrop.ambientColor = initialAmbient;
-        cover.onAmbientChanged = color -> view.setBackgroundColor(color);
+        cover.onAmbientChanged =
+                color -> {
+                    view.setBackgroundColor(color);
+                    backdropScrollVeil.setBackgroundColor(color);
+                };
         view.addView(cover.backdrop, new FrameLayout.LayoutParams(-1, -1));
+        view.addView(backdropScrollVeil, new FrameLayout.LayoutParams(-1, -1));
         view.addView(
                 cover,
                 new FrameLayout.LayoutParams(a.dp(260), a.dp(390), Gravity.TOP | Gravity.START));
@@ -559,6 +569,7 @@ final class TvV17DetailScreen {
         if (!showArtwork) {
             cover.setVisibility(View.GONE);
             cover.backdrop.setVisibility(View.GONE);
+            backdropScrollVeil.setVisibility(View.GONE);
         }
         scroll = new TvScrollView(a);
         scroll.setTag("detail-scroll");
@@ -570,7 +581,16 @@ final class TvV17DetailScreen {
         final android.view.ViewTreeObserver.OnScrollChangedListener backdropScrollSync =
                 () -> {
                     int sy = scroll.getScrollY();
-                    cover.backdrop.setScrollOffset(sy);
+                    if (showArtwork) {
+                        int bh = cover.backdrop.getHeight();
+                        float collapseRange = bh > 0 ? bh * 0.42f : a.dp(240);
+                        float progress =
+                                ImmersivePoster.computeBackdropScrollProgress(sy, collapseRange);
+                        float targetAlpha = Math.min(0.94f, progress * 0.94f);
+                        if (Math.abs(backdropScrollVeil.getAlpha() - targetAlpha) > 0.004f) {
+                            backdropScrollVeil.setAlpha(targetAlpha);
+                        }
+                    }
                     updateScrollCueForScrollY(sy);
                 };
         scroll.addOnAttachStateChangeListener(
@@ -594,12 +614,15 @@ final class TvV17DetailScreen {
                         stopScrollCueBob();
                     }
                 });
-        try {
-            android.view.ViewTreeObserver initScrollVto = scroll.getViewTreeObserver();
-            if (initScrollVto != null && initScrollVto.isAlive()) {
-                initScrollVto.addOnScrollChangedListener(backdropScrollSync);
+        if (scroll.isAttachedToWindow()) {
+            try {
+                android.view.ViewTreeObserver initScrollVto = scroll.getViewTreeObserver();
+                if (initScrollVto != null && initScrollVto.isAlive()) {
+                    initScrollVto.removeOnScrollChangedListener(backdropScrollSync);
+                    initScrollVto.addOnScrollChangedListener(backdropScrollSync);
+                }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
         }
         topBarSafeInsetPx = a.dp(66);
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(-1, -1);
@@ -609,7 +632,7 @@ final class TvV17DetailScreen {
         float density = Math.max(1f, a.getResources().getDisplayMetrics().density);
         float screenWidthDp = a.windowWidth() / density;
         int sidePadDp = heroSidePaddingDp(screenWidthDp);
-        content = a.vertical();
+        content = new TvScrollView.ViewportLinearLayout(a, scroll);
         content.setPadding(a.dp(sidePadDp), 0, a.dp(sidePadDp), a.dp(64));
         content.setClipChildren(false);
         content.setClipToPadding(false);
@@ -654,6 +677,7 @@ final class TvV17DetailScreen {
                     public void onViewAttachedToWindow(View v) {
                         android.view.ViewTreeObserver vto = v.getViewTreeObserver();
                         if (vto != null && vto.isAlive()) {
+                            vto.removeOnGlobalFocusChangeListener(backFocusScrollSync);
                             vto.addOnGlobalFocusChangeListener(backFocusScrollSync);
                         }
                     }
@@ -709,7 +733,7 @@ final class TvV17DetailScreen {
         fallbackTitleView.setEllipsize(TextUtils.TruncateAt.END);
         fallbackTitleView.setMaxWidth(heroWidthPx);
         fallbackTitleView.setLineSpacing(a.dp(2), 1.05f);
-        UiCompat.setShadowLayer(fallbackTitleView, a.dp(14), 0, a.dp(3), 0xb8000000);
+        if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(fallbackTitleView, a.dp(14), 0, a.dp(3), 0xb8000000);
         titleSlot.addView(
                 fallbackTitleView,
                 new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
@@ -756,7 +780,7 @@ final class TvV17DetailScreen {
         synopsisView.setMaxLines(3);
         synopsisView.setEllipsize(TextUtils.TruncateAt.END);
         synopsisView.setLineSpacing(a.dp(2.5f), 1.15f);
-        UiCompat.setShadowLayer(synopsisView, a.dp(6), 0, a.dp(1), 0x80000000);
+        if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(synopsisView, a.dp(6), 0, a.dp(1), 0x80000000);
         synopsisView.setVisibility(initialSynopsis.isEmpty() ? View.GONE : View.VISIBLE);
         LinearLayout.LayoutParams synopsisLp = new LinearLayout.LayoutParams(-1, -2);
         synopsisLp.topMargin = a.dp(10);
@@ -975,7 +999,7 @@ final class TvV17DetailScreen {
         episodeFileView.setMaxLines(2);
         episodeFileView.setEllipsize(TextUtils.TruncateAt.END);
         episodeFileView.setLineSpacing(a.dp(2), 1.12f);
-        UiCompat.setShadowLayer(episodeFileView, a.dp(6), 0, a.dp(1), 0x80000000);
+        if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(episodeFileView, a.dp(6), 0, a.dp(1), 0x80000000);
         episodeFileView.setVisibility(
                 episodeFileView.getText().length() > 0 ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams fileLp = new LinearLayout.LayoutParams(-1, -2);
@@ -1080,7 +1104,7 @@ final class TvV17DetailScreen {
         cueLabel.setTypeface(null, Typeface.BOLD);
         cueLabel.setSingleLine(true);
         cueLabel.setIncludeFontPadding(false);
-        UiCompat.setShadowLayer(cueLabel, a.dp(4), 0, a.dp(1), 0x80000000);
+        if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(cueLabel, a.dp(4), 0, a.dp(1), 0x80000000);
         scrollCueView.addView(cueLabel, new LinearLayout.LayoutParams(-2, -2));
 
         scrollCueArrow = new ScrollCueArrowView(a);
@@ -3677,7 +3701,7 @@ final class TvV17DetailScreen {
     }
 
     private void startScrollCueBob() {
-        if (scrollCueArrow == null || host.reduced) return;
+        if (scrollCueArrow == null || host.reduced || TvGlassTier.isWeakTvGpu()) return;
         if (scrollCueBobAnim != null && scrollCueBobAnim.isRunning()) return;
         scrollCueBobAnim =
                 android.animation.ObjectAnimator.ofFloat(

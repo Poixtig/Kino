@@ -984,6 +984,7 @@ final class TvRemoteConfigDialog {
                         putBoolIfHas(body, ed, "prefer_aac", Prefs.PREFER_AAC);
                         putBoolIfHas(body, ed, "danmaku_default", Prefs.DANMAKU_DEFAULT);
                         putBoolIfHas(body, ed, "tv_focus_sound", Prefs.TV_FOCUS_SOUND);
+                        TvFocusSound.invalidateEnabledCache();
                         putBoolIfHas(body, ed, "reduced_transparency", Prefs.REDUCED_TRANSPARENCY);
                         putBoolIfHas(body, ed, "reduced", Prefs.REDUCED);
                         putBoolIfHas(

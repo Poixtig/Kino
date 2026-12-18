@@ -92,11 +92,78 @@ final class TvArtworkHttp {
         }
     }
 
+    static final int HOST_COOLDOWN_THRESHOLD = 3;
+    static final long HOST_COOLDOWN_MS = 120_000L;
+    private static final java.util.concurrent.ConcurrentHashMap<String, Integer> HOST_FAIL_STREAK =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> HOST_COOLDOWN_UNTIL =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    static boolean shouldTripHostCooldown(int streak) {
+        return streak >= HOST_COOLDOWN_THRESHOLD;
+    }
+
+    static boolean isCooldownActive(long untilMs, long nowMs) {
+        return untilMs > 0L && nowMs < untilMs;
+    }
+
+    private static String extractHostLower(String url) {
+        if (url == null) return "";
+        try {
+            String h = new java.net.URL(url.trim()).getHost();
+            return h == null ? "" : h.toLowerCase(java.util.Locale.ROOT);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static boolean isHostCoolingDown(String host) {
+        if (host == null || host.isEmpty()) return false;
+        Long until = HOST_COOLDOWN_UNTIL.get(host);
+        if (until == null) return false;
+        long now = System.currentTimeMillis();
+        if (isCooldownActive(until, now)) return true;
+        HOST_COOLDOWN_UNTIL.remove(host);
+        HOST_FAIL_STREAK.remove(host);
+        return false;
+    }
+
+    private static void recordHostSuccess(String host) {
+        if (host == null || host.isEmpty()) return;
+        HOST_FAIL_STREAK.remove(host);
+        HOST_COOLDOWN_UNTIL.remove(host);
+    }
+
+    private static void recordHostFailure(String host) {
+        if (host == null || host.isEmpty()) return;
+        if (HOST_FAIL_STREAK.size() > 64) HOST_FAIL_STREAK.clear();
+        if (HOST_COOLDOWN_UNTIL.size() > 64) HOST_COOLDOWN_UNTIL.clear();
+        Integer prev = HOST_FAIL_STREAK.get(host);
+        int next = (prev == null ? 0 : prev) + 1;
+        HOST_FAIL_STREAK.put(host, next);
+        if (shouldTripHostCooldown(next)) {
+            HOST_COOLDOWN_UNTIL.put(host, System.currentTimeMillis() + HOST_COOLDOWN_MS);
+        }
+    }
+
+    private static boolean isCancellationError(Throwable err) {
+        if (Thread.currentThread().isInterrupted()) return true;
+        if (err == null) return false;
+        String msg = err.getMessage();
+        if (msg == null) return false;
+        String lower = msg.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("canceled") || lower.contains("cancelled");
+    }
+
     static HttpResult getBytesWithStatus(
             String url, Map<String, String> headers, int connectMs, int readMs, int maxBytes) {
         if (url == null || url.trim().isEmpty()) return new HttpResult(0, null);
         if (Thread.currentThread().isInterrupted()) return new HttpResult(0, null);
         if (com.poixtig.kino.core.KinoNetworkDns.isPlaybackActive()) {
+            return new HttpResult(0, null);
+        }
+        String host = extractHostLower(url);
+        if (isHostCoolingDown(host)) {
             return new HttpResult(0, null);
         }
         Call call = null;
@@ -135,6 +202,7 @@ final class TvArtworkHttp {
                         if (maxBytes > 0 && total > maxBytes) return new HttpResult(code, null);
                         out.write(buf, 0, n);
                     }
+                    recordHostSuccess(host);
                     return new HttpResult(code, out.toByteArray());
                 }
             }
@@ -145,7 +213,10 @@ final class TvArtworkHttp {
                 } catch (Throwable ignored2) {
                 }
             }
-            logArtworkFailure(url, err);
+            if (!isCancellationError(err)) {
+                recordHostFailure(host);
+                logArtworkFailure(url, err);
+            }
             return new HttpResult(-1, null);
         }
     }

@@ -392,7 +392,7 @@ final class PlaybackTrackController {
             }
             if (a.activeEpisode != null && a.activeEpisode.name != null) {
                 java.util.regex.Matcher m =
-                        java.util.regex.Pattern.compile("(?i)S(\d{1,2})E(\d{1,3})")
+                        java.util.regex.Pattern.compile("(?i)S(\\d{1,2})E(\\d{1,3})")
                                 .matcher(a.activeEpisode.name);
                 if (m.find()) {
                     season = Integer.parseInt(m.group(1));

@@ -76,6 +76,7 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
     private boolean primaryHevcCreated;
     private boolean primaryAvcCreated;
     private int createdAudioTracks;
+    private int createdPgsTracks;
     private final StringBuilder pmtTypesLog = new StringBuilder();
     private boolean pmtLogged;
 
@@ -163,7 +164,7 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
         int maxHdmvAudio = audioFallbackLevel >= 3 ? 1 : (audioFallbackLevel >= 2 ? 2 : Integer.MAX_VALUE);
         switch (streamType) {
             case STREAM_TYPE_HDMV_LPCM:
-                if (audioFallbackLevel >= 2 || createdAudioTracks >= maxHdmvAudio) {
+                if (audioFallbackLevel == 2 || createdAudioTracks >= maxHdmvAudio) {
                     return null;
                 }
                 createdAudioTracks++;
@@ -184,7 +185,7 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
                 if (thdReader != null) createdAudioTracks++;
                 return thdReader;
             case STREAM_TYPE_HDMV_EAC3:
-                if (audioFallbackLevel >= 2 || createdAudioTracks >= maxHdmvAudio) {
+                if (audioFallbackLevel == 2 || createdAudioTracks >= maxHdmvAudio) {
                     return null;
                 }
                 TsPayloadReader eac3Reader =
@@ -203,7 +204,10 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
                 return secEac3;
             case STREAM_TYPE_HDMV_DTS_HD_HR:
             case STREAM_TYPE_HDMV_DTS_HD_MA:
-                if (createdAudioTracks >= maxHdmvAudio) {
+                // At lvl=2, skip DTS-HD so standard AC-3 (0x81) tracks aren't crowded out
+                // on multi-track discs where 0x86 appears before 0x81 in the PMT.
+                // At lvl>=3 (emergency single-track mode), allow 1 primary track if needed.
+                if (audioFallbackLevel == 2 || createdAudioTracks >= maxHdmvAudio) {
                     return null;
                 }
                 TsPayloadReader dtsReader =
@@ -216,6 +220,10 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
                 }
                 return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
             case STREAM_TYPE_HDMV_PGS:
+                if (audioFallbackLevel >= 3 && createdPgsTracks >= 2) {
+                    return null;
+                }
+                createdPgsTracks++;
                 return new PesReader(
                         new BluRayPgsElementaryStreamReader(
                                 esInfo != null ? esInfo.language : null,

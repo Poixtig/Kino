@@ -294,6 +294,8 @@ object KinoIsoEngine {
 
     @Volatile
     private var activePmtWatchdog: java.util.concurrent.ScheduledFuture<*>? = null
+    @Volatile
+    private var startupTimeoutListener: Runnable? = null
 
     @JvmStatic
     fun setPlanCacheDir(dir: File?) {
@@ -361,11 +363,32 @@ object KinoIsoEngine {
                             }
                         logWarn("IsoStartupTimeout", hint)
                         KinoPlaybackStageTracker.setStage(hint)
+                        if (avgMbps > 0.5 && speedMBs >= neededMBs) {
+                            val cb = startupTimeoutListener
+                            if (cb != null) {
+                                runCatching { cb.run() }
+                            }
+                        }
                     },
                     8L,
                     TimeUnit.SECONDS,
                 )
         } catch (_: Throwable) {
+        }
+    }
+
+    @JvmStatic
+    fun setStartupTimeoutListener(listener: Runnable?) {
+        startupTimeoutListener = listener
+    }
+
+    @JvmStatic
+    fun getLastMountedSignature(): String {
+        val plan = lastMountedPlan ?: return ""
+        return if (plan.totalLength > 0L) {
+            "iso-sig:${plan.totalLength}:${plan.durationMinutes}"
+        } else {
+            ""
         }
     }
 

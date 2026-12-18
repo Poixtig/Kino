@@ -244,19 +244,21 @@ def run_transport_contract_tests() -> None:
 
     # Test 4: KinoTransportMode state machine (S/B/R + user override)
     check(
-        "KinoTransportMode defines STEADY(6x512K), BURST(8x1M), RESCUE(4x256K) and pref overrides",
-        'STEADY("S", 6, 512 * 1024)' in tm
-        and 'BURST("B", 8, 1024 * 1024)' in tm
+        "KinoTransportMode defines STEADY(8x1M), BURST(12x1M), RESCUE(4x256K) and pref overrides",
+        'STEADY("S", 8, 1024 * 1024)' in tm
+        and 'BURST("B", 12, 1024 * 1024)' in tm
         and 'RESCUE("R", 4, 256 * 1024)' in tm
         and "PREF_STEADY" in tm
         and "PREF_BURST" in tm,
     )
     check(
-        "KinoTransportMode transitions: immediate RESCUE <0.8x, 30s cooldown, 2-window S->B and R->S",
+        "KinoTransportMode transitions: retry-gated RESCUE, error-free S->B scale-up, 30s cooldown",
         "(bitrateBytesPerSec * 8L) / 10L" in tm
+        and "recentRetries > 0" in tm
+        and "low_rate_no_err_scale_up" in tm
         and "30_000L" in tm
         and "fastWindows >= 2" in tm
-        and "recoverWindows >= 2" in tm,
+        and "recoverWindows >= 3" in tm,
     )
 
     # Test 5: MediaDiskCache.cacheKeyFor normalization (same path + different signed query -> same key)

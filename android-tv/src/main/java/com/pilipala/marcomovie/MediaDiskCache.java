@@ -204,6 +204,7 @@ public final class MediaDiskCache {
         final com.poixtig.kino.media.KinoTransportMode.RateEstimator rateEstimator =
                 new com.poixtig.kino.media.KinoTransportMode.RateEstimator(5_000L);
         volatile long lastModeEvalMs;
+        volatile int lastEvalRetryCount;
         volatile String lastLoggedMode;
         volatile String lastLoggedTier;
         volatile long bitrateBps;
@@ -1037,8 +1038,11 @@ public final class MediaDiskCache {
                 if (session.modeController != null && nowMs - session.lastModeEvalMs >= 5_000L) {
                     session.lastModeEvalMs = nowMs;
                     long rateBps = session.rateEstimator.bytesPerSec(nowMs);
+                    int curRetries = session.retryCount.get();
+                    int recentRetries = Math.max(0, curRetries - session.lastEvalRetryCount);
+                    session.lastEvalRetryCount = curRetries;
                     com.poixtig.kino.media.KinoTransportMode.TransportMode nextMode =
-                            session.modeController.evaluate(nowMs, rateBps);
+                            session.modeController.evaluate(nowMs, rateBps, recentRetries);
                     if (nextMode != activeMode) {
                         String prevCode = activeMode.getCode();
                         activeMode = nextMode;
@@ -1057,7 +1061,10 @@ public final class MediaDiskCache {
                                         + (activeMode.getSliceBytes() / 1024)
                                         + "K rate="
                                         + (rateBps / 1024L)
-                                        + "KBps");
+                                        + "KBps retries="
+                                        + recentRetries
+                                        + " reason="
+                                        + session.modeController.lastSwitchReason());
                         if (activeMode
                                 == com.poixtig.kino.media.KinoTransportMode.TransportMode.RESCUE) {
                             com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(

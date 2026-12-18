@@ -79,6 +79,35 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
     private int createdPgsTracks;
     private final StringBuilder pmtTypesLog = new StringBuilder();
     private boolean pmtLogged;
+    private static volatile String lastPmtSummary = "";
+
+    static String getLastPmtSummary() {
+        return lastPmtSummary;
+    }
+
+    private void recordPmtMapping(int streamType, String mapped) {
+        if (!bluRayIsoMode) return;
+        if (pmtTypesLog.length() < 320) {
+            if (pmtTypesLog.length() > 0) pmtTypesLog.append(',');
+            pmtTypesLog
+                    .append("0x")
+                    .append(Integer.toHexString(streamType).toUpperCase(java.util.Locale.US))
+                    .append("->")
+                    .append(mapped);
+            lastPmtSummary = "lvl=" + audioFallbackLevel + " [" + pmtTypesLog + "]";
+        }
+        if (!pmtLogged && (streamType == STREAM_TYPE_HDMV_PGS || pmtTypesLog.length() >= 96)) {
+            pmtLogged = true;
+            AppLog.i("IsoPmt", "types=[" + pmtTypesLog + "] lvl=" + audioFallbackLevel);
+            com.poixtig.kino.media.KinoIsoEngine.onIsoPmtParsed();
+        }
+    }
+
+    private static String readerLabel(@Nullable TsPayloadReader reader) {
+        if (reader == null) return "null";
+        String name = reader.getClass().getSimpleName();
+        return name.isEmpty() ? "Wrapped" : name;
+    }
 
     BluRayTsPayloadReaderFactory(@DefaultTsPayloadReaderFactory.Flags int flags) {
         this(flags, false, 0);
@@ -110,33 +139,50 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
         return delegate.createInitialPayloadReaders();
     }
 
+    private static boolean isBluRayHdmvStreamType(int streamType) {
+        switch (streamType) {
+            case STREAM_TYPE_HDMV_LPCM:
+            case STREAM_TYPE_HDMV_TRUEHD:
+            case STREAM_TYPE_HDMV_EAC3:
+            case STREAM_TYPE_HDMV_DTS_HD_HR:
+            case STREAM_TYPE_HDMV_DTS_HD_MA:
+            case STREAM_TYPE_HDMV_PGS:
+            case STREAM_TYPE_HDMV_SECONDARY_EAC3:
+            case STREAM_TYPE_HDMV_SECONDARY_DTS:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     @Override
     @Nullable
     public TsPayloadReader createPayloadReader(int streamType, TsPayloadReader.EsInfo esInfo) {
-        if (bluRayIsoMode && pmtTypesLog.length() < 96) {
-            if (pmtTypesLog.length() > 0) pmtTypesLog.append(',');
-            pmtTypesLog.append("0x").append(Integer.toHexString(streamType).toUpperCase(java.util.Locale.US));
-            if (!pmtLogged && (streamType == STREAM_TYPE_HDMV_PGS || pmtTypesLog.length() >= 36)) {
-                pmtLogged = true;
-                AppLog.i("IsoPmt", "types=[" + pmtTypesLog + "] lvl=" + audioFallbackLevel);
-                com.poixtig.kino.media.KinoIsoEngine.onIsoPmtParsed();
-            }
-        }
         // UHD Blu-ray dual-layer Dolby Vision discs advertise a second HEVC stream (PID 0x1015)
         // in the PMT for the 1080p Enhancement Layer. Ignore secondary HEVC tracks in Blu-ray ISO
         // mode so ExoPlayer always binds the primary 4K Base Layer (PID 0x1011) instead of
         // flickering or black-screening on the EL track.
         if (bluRayIsoMode && streamType == TsExtractor.TS_STREAM_TYPE_H265) {
             if (primaryHevcCreated) {
+                recordPmtMapping(streamType, "SKIP(el_hevc)");
                 return null;
             }
             primaryHevcCreated = true;
         }
         if (bluRayIsoMode && streamType == TsExtractor.TS_STREAM_TYPE_H264) {
             if (primaryAvcCreated) {
+                recordPmtMapping(streamType, "SKIP(sec_avc)");
                 return null;
             }
             primaryAvcCreated = true;
+        }
+        // CRITICAL (v0.1.62): In Blu-ray ISO mode, intercept HDMV stream types BEFORE Media3's
+        // DefaultTsPayloadReaderFactory! Media3 maps 0x80 (TS_STREAM_TYPE_DC2_H262) to H262Reader
+        // (MPEG-2 video!) and 0x86 to SCTE-35 splice info. Delegating 0x80 to Media3 creates a
+        // phantom MPEG-2 video SampleQueue on LPCM audio PIDs that never emits format(), permanently
+        // deadlocking ProgressiveMediaPeriod.maybeFinishPrepare() until 128MiB fills -> StuckPlayer.
+        if (bluRayIsoMode && isBluRayHdmvStreamType(streamType)) {
+            return createHdmvPayloadReader(streamType, esInfo);
         }
         boolean isStandardAudio =
                 streamType == TsExtractor.TS_STREAM_TYPE_AC3
@@ -149,25 +195,43 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
         if (isStandardAudio) {
             int maxAudio = audioFallbackLevel >= 3 ? 1 : (audioFallbackLevel >= 2 ? 2 : Integer.MAX_VALUE);
             if (createdAudioTracks >= maxAudio) {
+                recordPmtMapping(streamType, "SKIP(cap=" + maxAudio + ")");
                 return null;
             }
             TsPayloadReader baseAudio = delegate.createPayloadReader(streamType, esInfo);
             if (baseAudio != null) {
                 createdAudioTracks++;
             }
+            recordPmtMapping(streamType, baseAudio != null ? "StdAudio" : "null");
             return baseAudio;
         }
         TsPayloadReader base = delegate.createPayloadReader(streamType, esInfo);
         if (base != null) {
+            String lbl =
+                    streamType == TsExtractor.TS_STREAM_TYPE_H264
+                            ? "H264"
+                            : streamType == TsExtractor.TS_STREAM_TYPE_H265
+                                    ? "H265"
+                                    : streamType == TsExtractor.TS_STREAM_TYPE_H262
+                                            ? "H262"
+                                            : readerLabel(base);
+            recordPmtMapping(streamType, lbl);
             return base;
         }
+        return createHdmvPayloadReader(streamType, esInfo);
+    }
+
+    @Nullable
+    private TsPayloadReader createHdmvPayloadReader(int streamType, TsPayloadReader.EsInfo esInfo) {
         int maxHdmvAudio = audioFallbackLevel >= 3 ? 1 : (audioFallbackLevel >= 2 ? 2 : Integer.MAX_VALUE);
         switch (streamType) {
             case STREAM_TYPE_HDMV_LPCM:
                 if (audioFallbackLevel == 2 || createdAudioTracks >= maxHdmvAudio) {
+                    recordPmtMapping(streamType, "SKIP(lpcm_lvl=" + audioFallbackLevel + ")");
                     return null;
                 }
                 createdAudioTracks++;
+                recordPmtMapping(streamType, "BluRayLpcm");
                 return new PesReader(
                         new BluRayLpcmElementaryStreamReader(
                                 esInfo != null ? esInfo.language : null,
@@ -177,30 +241,36 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
                 // AC-3 5.1 core (PES sub-stream 0x76 per FFmpeg mpegts.c) on the same PID.
                 // Filter strictly to 0x76 so Ac3Reader never ingests TrueHD MLP bytes.
                 if (audioFallbackLevel >= 1 || createdAudioTracks >= maxHdmvAudio) {
+                    recordPmtMapping(streamType, "SKIP(thd_lvl=" + audioFallbackLevel + ")");
                     return null;
                 }
                 TsPayloadReader thdReader =
                         wrapTrueHdAc3Core(
                                 delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_AC3, esInfo));
                 if (thdReader != null) createdAudioTracks++;
+                recordPmtMapping(streamType, thdReader != null ? "TrueHdAc3Core" : "null");
                 return thdReader;
             case STREAM_TYPE_HDMV_EAC3:
                 if (audioFallbackLevel == 2 || createdAudioTracks >= maxHdmvAudio) {
+                    recordPmtMapping(streamType, "SKIP(eac3_lvl=" + audioFallbackLevel + ")");
                     return null;
                 }
                 TsPayloadReader eac3Reader =
                         wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
                 if (eac3Reader != null) createdAudioTracks++;
+                recordPmtMapping(streamType, eac3Reader != null ? "HdmvEac3" : "null");
                 return eac3Reader;
             case STREAM_TYPE_HDMV_SECONDARY_EAC3:
                 // BonusView PiP secondary audio (0xA1) is often silent at movie start; registering
                 // a SampleQueue for it in Blu-ray ISO mode can stall maybeFinishPrepare() at 144MiB.
                 if (bluRayIsoMode || audioFallbackLevel >= 2 || createdAudioTracks >= maxHdmvAudio) {
+                    recordPmtMapping(streamType, "SKIP(sec_eac3)");
                     return null;
                 }
                 TsPayloadReader secEac3 =
                         wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_E_AC3, esInfo));
                 if (secEac3 != null) createdAudioTracks++;
+                recordPmtMapping(streamType, secEac3 != null ? "SecEac3" : "null");
                 return secEac3;
             case STREAM_TYPE_HDMV_DTS_HD_HR:
             case STREAM_TYPE_HDMV_DTS_HD_MA:
@@ -208,27 +278,36 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
                 // on multi-track discs where 0x86 appears before 0x81 in the PMT.
                 // At lvl>=3 (emergency single-track mode), allow 1 primary track if needed.
                 if (audioFallbackLevel == 2 || createdAudioTracks >= maxHdmvAudio) {
+                    recordPmtMapping(streamType, "SKIP(dtshd_lvl=" + audioFallbackLevel + ")");
                     return null;
                 }
                 TsPayloadReader dtsReader =
                         wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
                 if (dtsReader != null) createdAudioTracks++;
+                recordPmtMapping(streamType, dtsReader != null ? "DtsHd" : "null");
                 return dtsReader;
             case STREAM_TYPE_HDMV_SECONDARY_DTS:
                 if (bluRayIsoMode || audioFallbackLevel >= 2) {
+                    recordPmtMapping(streamType, "SKIP(sec_dts)");
                     return null;
                 }
-                return wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
+                TsPayloadReader secDts =
+                        wrapSafe(delegate.createPayloadReader(TsExtractor.TS_STREAM_TYPE_DTS_HD, esInfo));
+                recordPmtMapping(streamType, secDts != null ? "SecDts" : "null");
+                return secDts;
             case STREAM_TYPE_HDMV_PGS:
                 if (audioFallbackLevel >= 3 && createdPgsTracks >= 2) {
+                    recordPmtMapping(streamType, "SKIP(pgs_cap)");
                     return null;
                 }
                 createdPgsTracks++;
+                recordPmtMapping(streamType, "BluRayPgs#" + createdPgsTracks);
                 return new PesReader(
                         new BluRayPgsElementaryStreamReader(
                                 esInfo != null ? esInfo.language : null,
                                 esInfo != null ? esInfo.getRoleFlags() : 0));
             default:
+                recordPmtMapping(streamType, "SKIP(unknown)");
                 return null;
         }
     }
@@ -568,6 +647,9 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
 
         @Override
         public void packetStarted(long pesTimeUs, @TsPayloadReader.Flags int flags) {
+            if (packetSampleBytes > 0) {
+                packetFinished();
+            }
             headerParsed = false;
             headerPos = 0;
             packetSampleBytes = 0;
@@ -594,8 +676,18 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
                 int srCode = headerBuf[2] & 0x0F;
                 int bpsCode = (headerBuf[3] & 0xC0) >>> 6;
                 int parsedCh = mapLpcmChannels(chCode);
+                // Blu-ray HDMV LPCM pads odd channel layouts (1/3/5/7ch) with a silent channel
+                // to an even channel count (2/4/6/8ch) in the bitstream; align so AudioTrack
+                // frame size always divides the PES payload evenly.
+                if ((parsedCh & 1) == 1) {
+                    parsedCh += 1;
+                }
                 int parsedSr = srCode == 4 ? 96000 : srCode == 5 ? 192000 : 48000;
-                int parsedEnc = bpsCode == 3 ? C.ENCODING_PCM_24BIT_BIG_ENDIAN : C.ENCODING_PCM_16BIT_BIG_ENDIAN;
+                // bpsCode: 1=16-bit, 2=20-bit (packed in 24-bit big-endian), 3=24-bit.
+                int parsedEnc =
+                        (bpsCode == 2 || bpsCode == 3)
+                                ? C.ENCODING_PCM_24BIT_BIG_ENDIAN
+                                : C.ENCODING_PCM_16BIT_BIG_ENDIAN;
                 if (!formatSent
                         || parsedCh != channelCount
                         || parsedSr != sampleRate

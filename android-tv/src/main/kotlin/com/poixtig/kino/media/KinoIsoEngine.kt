@@ -603,6 +603,9 @@ object KinoIsoEngine {
                 }
             }
             lastMountedPlan = plan
+            val planDurSec = if (plan.durationMinutes > 0) plan.durationMinutes.toLong() * 60L else 0L
+            val planAvgBps = if (planDurSec > 0L && plan.totalLength > 0L) (plan.totalLength * 8L) / planDurSec else 0L
+            reader.setBitrateHintBps(planAvgBps)
             reader.enableStreamingMode()
             evictOldSessions()
             val id = UUID.randomUUID().toString().replace("-", "")
@@ -668,6 +671,8 @@ object KinoIsoEngine {
         val upstreamHost: String,
         val lastTtfbMs: Long,
         val segmentCount: Int,
+        val lastSliceBytes: Int = 0,
+        val totalRetries: Int = 0,
     )
 
     @JvmStatic
@@ -681,18 +686,21 @@ object KinoIsoEngine {
             } else {
                 0L
             }
-        val tier = NetdiskRangeReadAhead.resolveTier(s.plan.totalLength)
+        val tier = NetdiskRangeReadAhead.resolveTierForMedia(s.plan.totalLength, avgBps)
         val host =
             runCatching {
                 val u = s.reader.upstreamHostHint()
                 if (!u.isNullOrEmpty()) u else "-"
             }.getOrDefault("-")
+        val liveLanes = s.reader.liveLanes()
         return IsoRuntimeSnapshot(
             avgBitrateBps = avgBps,
-            activeThreads = tier.lanes,
+            activeThreads = if (liveLanes > 0) liveLanes else tier.lanes,
             upstreamHost = host,
-            lastTtfbMs = 0L,
+            lastTtfbMs = s.reader.lastTtfbMs(),
             segmentCount = s.plan.segments.size,
+            lastSliceBytes = s.reader.lastSliceBytes(),
+            totalRetries = s.reader.totalRetries(),
         )
     }
 
@@ -2115,6 +2123,11 @@ object KinoIsoEngine {
         fun warmStart(firstIsoOffset: Long) {}
         fun abortActiveCalls() {}
         fun upstreamHostHint(): String? = null
+        fun setBitrateHintBps(bps: Long) {}
+        fun lastTtfbMs(): Long = 0L
+        fun lastSliceBytes(): Int = 0
+        fun totalRetries(): Int = 0
+        fun liveLanes(): Int = 0
 
         @Throws(IOException::class)
         fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int
@@ -2269,7 +2282,33 @@ object KinoIsoEngine {
         private val url: String,
         headers: Map<String, String>?
     ) : IsoReader {
-        override fun upstreamHostHint(): String? = runCatching { Uri.parse(url).host }.getOrNull()
+        @Volatile private var bitrateHintBps: Long = 0L
+        @Volatile private var lastTtfbMsVal: Long = 0L
+        @Volatile private var lastSliceBytesVal: Int = 0
+        @Volatile private var liveLanesVal: Int = 0
+        private val retryCounter = java.util.concurrent.atomic.AtomicInteger(0)
+
+        override fun setBitrateHintBps(bps: Long) {
+            if (bps > 0L) bitrateHintBps = bps
+        }
+
+        override fun lastTtfbMs(): Long = lastTtfbMsVal
+        override fun lastSliceBytes(): Int = lastSliceBytesVal
+        override fun totalRetries(): Int = retryCounter.get()
+        override fun liveLanes(): Int = liveLanesVal
+
+        override fun upstreamHostHint(): String? = runCatching {
+            val u = Uri.parse(url)
+            val h = u.host
+            if ((h == "127.0.0.1" || h == "localhost") && u.path?.lowercase(Locale.ROOT)?.contains("kaiser") == true) {
+                val inner = u.getQueryParameter("url")
+                if (!inner.isNullOrBlank()) {
+                    val ih = Uri.parse(inner).host
+                    if (!ih.isNullOrBlank()) return@runCatching ih
+                }
+            }
+            h
+        }.getOrNull()
         private val reqHeaders: Map<String, String> = headers?.toMap() ?: emptyMap()
         private val blockSize = 128 * 1024 // 128 KiB lightweight blocks for fast UDF / MPLS metadata parsing
         private val maxBlocks = 16 // 2 MiB bounded metadata cache (video streaming uses persistent HTTP Range streams)
@@ -2382,7 +2421,7 @@ object KinoIsoEngine {
                 runCatching { probeStream?.close() }
                 probeStream = null
                 val effectiveTierBytes = max(totalLength, tierSizeHint)
-                val tier = NetdiskRangeReadAhead.resolveTier(effectiveTierBytes)
+                val tier = NetdiskRangeReadAhead.resolveTierForMedia(effectiveTierBytes, bitrateHintBps)
                 val rateLimited = NetdiskRangeReadAhead.isQuarkRateLimitedUrl(url)
                 if (totalLength > 4L * 1024L * 1024L) {
                     KinoPlaybackStageTracker.setStage(
@@ -2400,6 +2439,7 @@ object KinoIsoEngine {
                     else sustainedLanes
                 val targetThreads =
                     if (proxyOriginalThreads > 0) min(proxyOriginalThreads, tierCap) else tierCap
+                liveLanesVal = targetThreads
                 val streamUrl = rewriteProxyThreadParam(url, targetThreads)
                 if (totalLength > 4L * 1024L * 1024L) {
                     val totalSuffix =
@@ -2488,13 +2528,15 @@ object KinoIsoEngine {
         ) : InputStream() {
             private val sliceSize = 2 * 1024 * 1024
             private val effectiveTierBytes = max(totalLength, tierSizeHint)
-            private val laneTier = NetdiskRangeReadAhead.resolveTier(effectiveTierBytes)
+            private val laneTier = NetdiskRangeReadAhead.resolveTierForMedia(effectiveTierBytes, bitrateHintBps)
             private val maxLanes = if (maxLanesOverride > 0) min(maxLanesOverride, laneTier.lanes) else laneTier.lanes
             private val proxyLaneUrl: String =
                 if (maxLanesOverride > 0 && isLocalMultiThreadProxy) proxySliceUrlForLanes(maxLanes) else url
             @Volatile private var activeLanes = maxLanes
             private val endExclusive = startOffset + totalLength
             init {
+                liveLanesVal = maxLanes
+                lastSliceBytesVal = sliceSize
                 if (totalLength > 4L * 1024L * 1024L) {
                     val totalSuffix =
                         if (effectiveTierBytes > totalLength) {
@@ -2639,13 +2681,18 @@ object KinoIsoEngine {
                     var gotThisCall = 0
                     var hardFail = false
                     try {
+                        val t0 = android.os.SystemClock.elapsedRealtime()
                         call.execute().use { resp ->
+                            lastTtfbMsVal = max(1L, android.os.SystemClock.elapsedRealtime() - t0)
+                            lastSliceBytesVal = count
                             val code = resp.code
                             if (code == 429 || code == 503) {
+                                retryCounter.incrementAndGet()
                                 val prev = activeLanes
                                 val next = max(NetdiskRangeReadAhead.MIN_BACKOFF_LANES, prev - 2)
                                 if (next < prev) {
                                     activeLanes = next
+                                    liveLanesVal = next
                                     logWarn("RateTier", "iso HTTP $code backoff: lanes $prev -> $next")
                                 }
                             } else if (code == 403 || code == 404 || code == 410) {
@@ -2806,6 +2853,7 @@ object KinoIsoEngine {
                     }
                     if (closed || aborted) return -1
                     if (data == null || data.isEmpty()) {
+                        retryCounter.incrementAndGet()
                         invalidateDirectUrlCache()
                         data = fetchSingleSliceFallback(head.first, head.second)
                     }

@@ -147,7 +147,7 @@ final class TvOnlineSubtitleDialog {
                         null),
                 inLp);
 
-        Button searchBtn = a.btn("搜索");
+        Button searchBtn = makeActionChip(a, "搜索", true);
         searchBtn.setPadding(a.dp(16), a.dp(9), a.dp(16), a.dp(9));
         searchRow.addView(searchBtn, new LinearLayout.LayoutParams(-2, -2));
         root.addView(searchRow, new LinearLayout.LayoutParams(-1, -2));

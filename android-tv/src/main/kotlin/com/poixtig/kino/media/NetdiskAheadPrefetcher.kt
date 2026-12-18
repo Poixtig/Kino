@@ -10,9 +10,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Single-connection 60-second ahead disk prefetcher sharing MediaDiskCache with active playback
- * (P1-1). Runs in STEADY and RESCUE modes, skips BURST mode, writes directly to disk blocks
- * without retaining heap buffers, and backs off 30s on HTTP 429/503 without degrading main lanes.
+ * Single-connection 60-second ahead disk prefetcher sharing MediaDiskCache with active playback.
+ * Runs only in STEADY mode when main playback has a healthy forward buffer (>=8s, not buffering),
+ * skipping BURST/RESCUE and low-buffer states so background prefetch never starves main lanes.
  */
 class NetdiskAheadPrefetcher(
     private val cache: MediaDiskCache,
@@ -28,6 +28,7 @@ class NetdiskAheadPrefetcher(
         private const val MIN_AHEAD_BYTES = 2L * 1024L * 1024L
         private const val MAX_AHEAD_BYTES = 64L * 1024L * 1024L
         private const val RATE_LIMIT_BACKOFF_MS = 30_000L
+        private const val MIN_HEALTHY_BUFFER_MS = 8_000L
     }
 
     private val scheduler: ScheduledExecutorService =
@@ -40,6 +41,12 @@ class NetdiskAheadPrefetcher(
 
     @Volatile
     private var playheadMs = 0L
+
+    @Volatile
+    private var playbackBuffering = false
+
+    @Volatile
+    private var playbackBufferedMs = 0L
 
     @Volatile
     private var backoffUntilMs = 0L
@@ -55,7 +62,9 @@ class NetdiskAheadPrefetcher(
         if (!running || durationMs <= 0L || totalBytes <= 0L) return
         val now = System.currentTimeMillis()
         if (now < backoffUntilMs) return
-        if (cache.currentTransportMode(sid) == KinoTransportMode.TransportMode.BURST) return
+        if (playbackBuffering || playbackBufferedMs < MIN_HEALTHY_BUFFER_MS) return
+        val mode = cache.currentTransportMode(sid)
+        if (mode != KinoTransportMode.TransportMode.STEADY) return
         val clampedPosMs = max(0L, min(playheadMs, durationMs))
         val posBytes = (totalBytes * clampedPosMs) / durationMs
         val rawAhead = (totalBytes * AHEAD_MS) / durationMs
@@ -74,6 +83,11 @@ class NetdiskAheadPrefetcher(
         if (ms >= 0L) {
             playheadMs = ms
         }
+    }
+
+    fun onPlaybackState(buffering: Boolean, bufferedMs: Long) {
+        playbackBuffering = buffering
+        playbackBufferedMs = max(0L, bufferedMs)
     }
 
     override fun close() {

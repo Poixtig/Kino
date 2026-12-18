@@ -699,6 +699,54 @@ def check_v170_iso_stuck_fallback() -> None:
         "KinoIsoEngine or MoviePlayer missing 8s watchdog callback escalation wiring",
     )
 
+
+
+def check_v171_iso_lpcm_and_stutter_fix() -> None:
+    mp = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java")
+    br = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java")
+    ra = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/NetdiskRangeReadAhead.kt")
+    pf = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/NetdiskAheadPrefetcher.kt")
+    al = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/AppLog.java")
+    iso = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoEngine.kt")
+
+    check(
+        "v0.1.62 BluRayTsPayloadReaderFactory intercepts HDMV 0x80..0xA2 before DefaultTsPayloadReaderFactory delegate",
+        "isBluRayHdmvStreamType(streamType)" in br
+        and "getLastPmtSummary()" in br
+        and br.index("isBluRayHdmvStreamType(streamType)") < br.index("delegate.createPayloadReader("),
+        "BluRayTsPayloadReaderFactory must intercept 0x80/0x86 before delegate.createPayloadReader",
+    )
+    check(
+        "v0.1.62 BluRayLpcmElementaryStreamReader supports 20-bit LPCM, odd-channel padding, and PES flush",
+        "bpsCode == 2 || bpsCode == 3" in br
+        and "(parsedCh & 1) == 1" in br
+        and "packetFinished();" in br,
+        "BluRayLpcmElementaryStreamReader missing 20-bit, odd-channel, or PES flush fix",
+    )
+    check(
+        "v0.1.62 MoviePlayer caps backBufferMs to 2000ms and logs PrepareDiag/Rebuffer diagnostics",
+        "48 * 1024 * 1024,\n                    true,\n                    2000);" in mp
+        and "128 * 1024 * 1024,\n                true,\n                2000);" in mp
+        and '"PrepareDiag"' in mp
+        and "loadPaused=" in mp
+        and "dropped=" in mp,
+        "MoviePlayer missing 2000ms backBufferMs cap or PrepareDiag/Rebuffer diagnostic fields",
+    )
+    check(
+        "v0.1.62 NetdiskRangeReadAhead matches *.pds.quark.cn and provides bitrate-aware resolveTierForMedia",
+        'host.endsWith(".pds.quark.cn")' in ra
+        and "fun resolveTierForMedia(" in ra
+        and "resolveTierForMedia(" in iso,
+        "NetdiskRangeReadAhead or KinoIsoEngine missing *.pds.quark.cn or resolveTierForMedia",
+    )
+    check(
+        "v0.1.62 NetdiskAheadPrefetcher pauses on buffering/low-buffer and AppLog capacity is 4000",
+        "fun onPlaybackState(" in pf
+        and "MIN_HEALTHY_BUFFER_MS = 8_000L" in pf
+        and "static final int CAPACITY = 4000;" in al,
+        "NetdiskAheadPrefetcher or AppLog missing v0.1.62 updates",
+    )
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -714,6 +762,7 @@ def main() -> int:
     check_v168_catpaw_bundle_import()
     check_v169_tvbox_source_resilience()
     check_v170_iso_stuck_fallback()
+    check_v171_iso_lpcm_and_stutter_fix()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

@@ -6,10 +6,10 @@ import java.util.ArrayDeque
 import kotlin.math.max
 
 /**
- * Three-mode adaptive netdisk transport state machine (P1-1 / P2-3):
- * - STEADY (S): 6 lanes x 512 KiB (balanced default)
- * - BURST  (B): 8 lanes x 1 MiB   (high-speed SVIP/CDN auto-sprint)
- * - RESCUE (R): 4 lanes x 256 KiB (slow/throttled link gentle mode + AheadPrefetcher)
+ * Three-mode adaptive netdisk transport state machine:
+ * - STEADY (S):  8 lanes x 1 MiB   (high-bitrate 4K/Remux balanced default)
+ * - BURST  (B): 12 lanes x 1 MiB   (SVIP sprint or error-free low-rate scale-up)
+ * - RESCUE (R):  4 lanes x 256 KiB (throttled/error-retry gentle backoff)
  *
  * Supports user preference override (0=AUTO, 1=STEADY, 2=BURST).
  */
@@ -24,8 +24,8 @@ object KinoTransportMode {
         val lanes: Int,
         val sliceBytes: Int,
     ) {
-        STEADY("S", 6, 512 * 1024),
-        BURST("B", 8, 1024 * 1024),
+        STEADY("S", 8, 1024 * 1024),
+        BURST("B", 12, 1024 * 1024),
         RESCUE("R", 4, 256 * 1024),
     }
 
@@ -66,68 +66,108 @@ object KinoTransportMode {
                 PREF_STEADY -> TransportMode.STEADY
                 else -> TransportMode.STEADY
             }
+
+        @Volatile
+        private var lastReason: String = "init"
+
         private var firstEvalAtMs: Long = 0L
         private var lastSwitchAtMs: Long = 0L
         private var fastWindows: Int = 0
+        private var slowCleanWindows: Int = 0
         private var recoverWindows: Int = 0
 
         fun currentMode(): TransportMode = current
 
+        fun lastSwitchReason(): String = lastReason
+
         @Synchronized
         fun evaluate(nowMs: Long, rateBytesPerSec: Long): TransportMode {
+            return evaluate(nowMs, rateBytesPerSec, 0)
+        }
+
+        @Synchronized
+        fun evaluate(nowMs: Long, rateBytesPerSec: Long, recentRetries: Int): TransportMode {
             if (prefMode == PREF_STEADY) {
                 current = TransportMode.STEADY
+                lastReason = "pref_steady"
                 return current
             }
             if (prefMode == PREF_BURST) {
                 current = TransportMode.BURST
+                lastReason = "pref_burst"
                 return current
             }
             if (rateBytesPerSec <= 0L) return current
             if (firstEvalAtMs == 0L) {
                 firstEvalAtMs = nowMs
             }
-            // Allow 10s cold-start ramp-up before triggering S->R downgrade on initial slow window
+            // Allow 10s cold-start ramp-up before downgrading on initial slow windows
             val inStartupGrace = nowMs - firstEvalAtMs < 10_000L
-            // Drop immediately into RESCUE if throughput falls below 0.8x media bitrate
-            if (!inStartupGrace &&
-                rateBytesPerSec < (bitrateBytesPerSec * 8L) / 10L &&
-                current != TransportMode.RESCUE
-            ) {
-                return switchTo(nowMs, TransportMode.RESCUE)
+
+            // Only drop into RESCUE when upstream actually shows retry/rate-limit pressure.
+            // Error-free low throughput should scale UP concurrency (S->B), not choke down to 4x256K.
+            if (!inStartupGrace && recentRetries > 0) {
+                val underSpeed = rateBytesPerSec < (bitrateBytesPerSec * 8L) / 10L
+                if (current == TransportMode.BURST && (underSpeed || recentRetries >= 2)) {
+                    return switchTo(nowMs, TransportMode.STEADY, "burst_retry_backoff")
+                }
+                if (current != TransportMode.RESCUE && (underSpeed || recentRetries >= 3)) {
+                    return switchTo(nowMs, TransportMode.RESCUE, "retry_rate_limit")
+                }
             }
+
             if (lastSwitchAtMs > 0L && nowMs - lastSwitchAtMs < 30_000L) {
                 return current
             }
-            val next =
-                when (current) {
-                    TransportMode.BURST -> {
-                        if (rateBytesPerSec < bitrateBytesPerSec * 2L) TransportMode.STEADY else current
-                    }
-                    TransportMode.STEADY -> {
-                        if (rateBytesPerSec >= (bitrateBytesPerSec * 25L) / 10L) {
-                            fastWindows++
-                        } else {
-                            fastWindows = 0
-                        }
-                        if (fastWindows >= 2) TransportMode.BURST else current
-                    }
-                    TransportMode.RESCUE -> {
-                        if (rateBytesPerSec > bitrateBytesPerSec) {
-                            recoverWindows++
-                        } else {
-                            recoverWindows = 0
-                        }
-                        if (recoverWindows >= 2) TransportMode.STEADY else current
+
+            return when (current) {
+                TransportMode.BURST -> {
+                    if (recentRetries > 0) {
+                        switchTo(nowMs, TransportMode.STEADY, "burst_retry_backoff")
+                    } else {
+                        current
                     }
                 }
-            return if (next != current) switchTo(nowMs, next) else current
+                TransportMode.STEADY -> {
+                    if (rateBytesPerSec >= (bitrateBytesPerSec * 25L) / 10L) {
+                        fastWindows++
+                        slowCleanWindows = 0
+                    } else if (!inStartupGrace && recentRetries == 0 && rateBytesPerSec < bitrateBytesPerSec) {
+                        slowCleanWindows++
+                        fastWindows = 0
+                    } else {
+                        fastWindows = 0
+                        slowCleanWindows = 0
+                    }
+                    when {
+                        fastWindows >= 2 -> switchTo(nowMs, TransportMode.BURST, "high_speed_sprint")
+                        slowCleanWindows >= 2 -> switchTo(nowMs, TransportMode.BURST, "low_rate_no_err_scale_up")
+                        else -> current
+                    }
+                }
+                TransportMode.RESCUE -> {
+                    if (recentRetries == 0 && rateBytesPerSec > bitrateBytesPerSec) {
+                        recoverWindows += 2
+                    } else if (recentRetries == 0) {
+                        recoverWindows++
+                    } else {
+                        recoverWindows = 0
+                    }
+                    if (recoverWindows >= 3) {
+                        switchTo(nowMs, TransportMode.STEADY, "rescue_recovered")
+                    } else {
+                        current
+                    }
+                }
+            }
         }
 
-        private fun switchTo(nowMs: Long, next: TransportMode): TransportMode {
+        private fun switchTo(nowMs: Long, next: TransportMode, reason: String): TransportMode {
             current = next
+            lastReason = reason
             lastSwitchAtMs = nowMs
             fastWindows = 0
+            slowCleanWindows = 0
             recoverWindows = 0
             return current
         }

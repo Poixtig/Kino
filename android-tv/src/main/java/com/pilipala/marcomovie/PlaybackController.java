@@ -1307,6 +1307,23 @@ final class PlaybackController {
                                                             (isUcProvider ? "UC" : "Quark")
                                                                     + " kaiser direct probe declined; keeping kaiser proxy");
                                                 }
+                                            } else if (com.poixtig.kino.media.NetdiskRangeReadAhead
+                                                    .isLocalThreadProxyUrl(rawPlayUrl)) {
+                                                String innerHost = "-";
+                                                try {
+                                                    android.net.Uri ku = android.net.Uri.parse(rawPlayUrl);
+                                                    String inner = ku.getQueryParameter("url");
+                                                    if (inner != null && !inner.isEmpty()) {
+                                                        String h = android.net.Uri.parse(inner).getHost();
+                                                        if (h != null && !h.isEmpty()) innerHost = h;
+                                                    }
+                                                } catch (Throwable ignored) {
+                                                }
+                                                AppLog.i(
+                                                        "PlaybackRoute",
+                                                        "kaiser unwrap skipped (unsupported host="
+                                                                + innerHost
+                                                                + "); keeping proxy");
                                             }
                                         }
                                         if (cacheMb > 0

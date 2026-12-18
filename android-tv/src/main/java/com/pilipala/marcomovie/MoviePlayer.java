@@ -340,6 +340,7 @@ public class MoviePlayer {
     private long prepareStarted, firstFrameMs = -1, firstByteMs = -1, tracksReadyMs = -1;
     private String lastError = "";
     private String videoDecoder = "", audioDecoder = "";
+    private volatile long totalDroppedVideoFrames = 0L;
     private final VideoDecoderInitFailure videoInitFailure = new VideoDecoderInitFailure();
     private final DecoderStartupStall decoderStartupStall = new DecoderStartupStall();
     private final Runnable checkDecoderStartup = this::checkDecoderStartup;
@@ -699,6 +700,10 @@ public class MoviePlayer {
             int allocMiB = loadControl != null ? loadControl.allocatedBytes() / (1024 * 1024) : -1;
             int targetMiB =
                     loadControl != null ? loadControl.targetBufferBytes() / (1024 * 1024) : -1;
+            com.poixtig.kino.media.NetdiskAheadPrefetcher activePf = aheadPrefetcher;
+            if (activePf != null) {
+                activePf.onPlaybackState(buffering, bufMs);
+            }
             if (buffering) {
                 rebufferCount++;
                 lastRebufferStartMs = now;
@@ -715,6 +720,12 @@ public class MoviePlayer {
                     }
                 }
                 if (rebufferCount <= 12) {
+                    boolean loadPaused =
+                            loadControl != null && !loadControl.lastShouldContinueLoading;
+                    String vd =
+                            videoDecoder != null && !videoDecoder.isEmpty() ? videoDecoder : "-";
+                    String ad =
+                            audioDecoder != null && !audioDecoder.isEmpty() ? audioDecoder : "-";
                     AppLog.w(
                             "PlaybackMetrics",
                             "Rebuffer #"
@@ -727,7 +738,14 @@ public class MoviePlayer {
                                     + targetMiB
                                     + "MiB speed="
                                     + speedKBps
-                                    + "KB/s");
+                                    + "KB/s loadPaused="
+                                    + loadPaused
+                                    + " dropped="
+                                    + totalDroppedVideoFrames
+                                    + " vdec="
+                                    + vd
+                                    + " adec="
+                                    + ad);
                 }
             } else if (lastRebufferStartMs > 0L) {
                 long stallMs = Math.max(0L, now - lastRebufferStartMs);
@@ -1067,6 +1085,14 @@ public class MoviePlayer {
                                 }
 
                                 @Override
+                                public void onDroppedVideoFrames(
+                                        EventTime time, int droppedFrames, long elapsedMs) {
+                                    if (droppedFrames > 0) {
+                                        totalDroppedVideoFrames += droppedFrames;
+                                    }
+                                }
+
+                                @Override
                                 public void onRenderedFirstFrame(
                                         EventTime time, Object output, long renderTimeMs) {
                                     if (released) return;
@@ -1372,7 +1398,8 @@ public class MoviePlayer {
                                             boolean switchToMultiPmt = !readySent && !isoSafeTsFallbackAttempted;
                                             if (!readySent) {
                                                 isoSafeTsFallbackAttempted = true;
-                                                int nextLvl = isoStuckRecoveryCount >= 2 ? 3 : 2;
+                                                int curLvl = lookupIsoFallbackLevel(activeIsoMountedUrl, uri);
+                                                int nextLvl = Math.min(3, Math.max(curLvl + 1, isoStuckRecoveryCount >= 2 ? 3 : 2));
                                                 rememberIsoFallbackLevelAll(
                                                         activeIsoMountedUrl, uri, nextLvl);
                                             }
@@ -2515,6 +2542,7 @@ public class MoviePlayer {
             }
             rapidShortStallCount = 0;
             livelockNudgeCount = 0;
+            totalDroppedVideoFrames = 0L;
             httpExpiryRetryAttempted = false;
             loggedMediaTracks = false;
             if (!readySent) {
@@ -2523,6 +2551,35 @@ public class MoviePlayer {
             }
             main.removeCallbacks(checkDvBlackScreen);
             main.postDelayed(checkDvBlackScreen, 5500L);
+            final int diagTicket = ticket;
+            main.postDelayed(
+                    () -> {
+                        if (released || preparation != diagTicket || readySent) return;
+                        int allocMiB =
+                                loadControl != null
+                                        ? loadControl.allocatedBytes() / (1024 * 1024)
+                                        : -1;
+                        int targetMiB =
+                                loadControl != null
+                                        ? loadControl.targetBufferBytes() / (1024 * 1024)
+                                        : -1;
+                        long speedKBps = Math.max(0L, networkSpeedBytesPerSec()) / 1024L;
+                        String pmt = BluRayTsPayloadReaderFactory.getLastPmtSummary();
+                        AppLog.i(
+                                "PrepareDiag",
+                                "stillPreparing 4s alloc="
+                                        + allocMiB
+                                        + "/"
+                                        + targetMiB
+                                        + "MiB speed="
+                                        + speedKBps
+                                        + "KB/s vdec="
+                                        + (videoDecoder.isEmpty() ? "-" : videoDecoder)
+                                        + " adec="
+                                        + (audioDecoder.isEmpty() ? "-" : audioDecoder)
+                                        + (pmt.isEmpty() ? "" : (" pmt=[" + pmt + "]")));
+                    },
+                    4000L);
             AppLog.i(
                     "PlaybackRoute",
                     "route="
@@ -2601,7 +2658,8 @@ public class MoviePlayer {
                                             }
                                             isoStuckRecoveryCount++;
                                             isoSafeTsFallbackAttempted = true;
-                                            int nextLvl = isoStuckRecoveryCount >= 2 ? 3 : 2;
+                                            int curLvl = lookupIsoFallbackLevel(watchdogMountedUrl, watchdogSourceUri);
+                                            int nextLvl = Math.min(3, Math.max(curLvl + 1, isoStuckRecoveryCount >= 2 ? 3 : 2));
                                             rememberIsoFallbackLevelAll(
                                                     watchdogMountedUrl,
                                                     watchdogSourceUri,
@@ -3276,6 +3334,12 @@ public class MoviePlayer {
                     try {
                         long posMs = Math.max(0L, exo.getCurrentPosition());
                         long bufMs = Math.max(0L, exo.getBufferedPosition() - posMs);
+                        boolean isBufferingState = exo.getPlaybackState() == Player.STATE_BUFFERING;
+                        com.poixtig.kino.media.NetdiskAheadPrefetcher pf = aheadPrefetcher;
+                        if (pf != null) {
+                            pf.onPlayhead(posMs);
+                            pf.onPlaybackState(isBufferingState, bufMs);
+                        }
                         int allocMiB =
                                 loadControl != null
                                         ? loadControl.allocatedBytes() / (1024 * 1024)
@@ -3318,6 +3382,8 @@ public class MoviePlayer {
                             int isoLanes = 1;
                             String isoHost = "-";
                             long isoTtfb = 0L;
+                            int isoSliceBytes = 0;
+                            int isoRetries = 0;
                             if (activeIsoMountedUrl != null) {
                                 com.poixtig.kino.media.KinoIsoEngine.IsoRuntimeSnapshot isoSnap =
                                         com.poixtig.kino.media.KinoIsoEngine.getRuntimeSnapshot(
@@ -3327,6 +3393,8 @@ public class MoviePlayer {
                                     isoLanes = Math.max(1, isoSnap.getActiveThreads());
                                     isoHost = isoSnap.getUpstreamHost();
                                     isoTtfb = isoSnap.getLastTtfbMs();
+                                    isoSliceBytes = isoSnap.getLastSliceBytes();
+                                    isoRetries = isoSnap.getTotalRetries();
                                 }
                             }
                             line =
@@ -3340,10 +3408,10 @@ public class MoviePlayer {
                                             allocMiB,
                                             targetMiB,
                                             isoHost,
-                                            0,
+                                            isoSliceBytes,
                                             isoLanes,
                                             isoTtfb,
-                                            0,
+                                            isoRetries,
                                             0);
                             if (activeIsoMountedUrl != null && isoBitrateKbps > 0L) {
                                 long requiredBytesPerSec = (isoBitrateKbps * 1000L) / 8L;
@@ -3372,7 +3440,19 @@ public class MoviePlayer {
                     } catch (Throwable ignored) {
                     }
                     if (!released && netdiagTickerRunning) {
-                        main.postDelayed(this, 5_000L);
+                        boolean steadyHealthy =
+                                readySent
+                                        && exo != null
+                                        && exo.getPlaybackState() == Player.STATE_READY
+                                        && lastRebufferStartMs == 0L
+                                        && Math.max(
+                                                        0L,
+                                                        exo.getBufferedPosition()
+                                                                - Math.max(
+                                                                        0L,
+                                                                        exo.getCurrentPosition()))
+                                                >= 6_000L;
+                        main.postDelayed(this, steadyHealthy ? 15_000L : 5_000L);
                     }
                 }
             };
@@ -4484,7 +4564,7 @@ public class MoviePlayer {
                     ijkMode ? 1800 : 2000,
                     48 * 1024 * 1024,
                     true,
-                    15000);
+                    2000);
         }
         int clampedSec = Math.max(50, Math.min(150, userBufferSeconds > 0 ? userBufferSeconds : 50));
         int maxBufferMs = clampedSec * 1000;
@@ -4495,7 +4575,7 @@ public class MoviePlayer {
                 ijkMode ? 2000 : 2500,
                 128 * 1024 * 1024,
                 true,
-                15000);
+                2000);
     }
 
     /**

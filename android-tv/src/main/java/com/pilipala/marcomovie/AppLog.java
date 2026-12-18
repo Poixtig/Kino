@@ -13,7 +13,7 @@ import java.util.Locale;
  * offline JVM tests without requiring the Android framework jar at runtime.
  */
 final class AppLog {
-    static final int CAPACITY = 2000;
+    static final int CAPACITY = 4000;
     private static final ArrayDeque<String> ENTRIES = new ArrayDeque<>(CAPACITY);
     private static final SimpleDateFormat TIME_FMT =
             new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);

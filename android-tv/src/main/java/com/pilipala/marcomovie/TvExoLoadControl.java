@@ -17,6 +17,7 @@ final class TvExoLoadControl extends DefaultLoadControl {
     volatile boolean localFile;
     volatile boolean isoSource;
     volatile int adaptiveRebufferMs;
+    volatile boolean lastShouldContinueLoading = true;
     private long lastHighWaterEscapeMs;
     private static final long HIGH_WATER_COOLDOWN_MS = 1200L;
     volatile StartupTransferRate startupRate;
@@ -142,9 +143,11 @@ final class TvExoLoadControl extends DefaultLoadControl {
         // Hard heap ceiling: prevent prioritizeTimeOverSize from ever inflating 4K/BD ISO
         // buffers beyond the 128-154 MiB target into 400+ MiB 32-bit OOM territory.
         if (limit > 0 && allocated >= limit) {
+            lastShouldContinueLoading = false;
             return false;
         }
         if (super.shouldContinueLoading(parameters)) {
+            lastShouldContinueLoading = true;
             return true;
         }
         // Break Media3's pre-selection 12.5 MiB (DEFAULT_MIN_BUFFER_SIZE) deadlock:
@@ -154,8 +157,10 @@ final class TvExoLoadControl extends DefaultLoadControl {
         if (limit > 0
                 && allocated < (limit * 90L / 100L)
                 && parameters.bufferedDurationUs < 1_000_000L) {
+            lastShouldContinueLoading = true;
             return true;
         }
+        lastShouldContinueLoading = false;
         return false;
     }
 

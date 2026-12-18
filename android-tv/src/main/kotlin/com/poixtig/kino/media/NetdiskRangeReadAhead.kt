@@ -164,7 +164,7 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
                 val scheme = innerUri.scheme?.lowercase(Locale.ROOT).orEmpty()
                 if (scheme != "http" && scheme != "https") return null
                 val host = innerUri.host?.lowercase(Locale.ROOT).orEmpty()
-                val isQuarkHost = host == "drive.quark.cn" || host.endsWith(".drive.quark.cn")
+                val isQuarkHost = host == "drive.quark.cn" || host.endsWith(".drive.quark.cn") || host == "pds.quark.cn" || host.endsWith(".pds.quark.cn")
                 if (isQuarkHost) return UnwrappedKaiser(KaiserProvider.QUARK, inner)
                 val isUcHost = host == "uc.cn" || host.endsWith(".uc.cn")
                 if (isUcHost) return UnwrappedKaiser(KaiserProvider.UC, inner)
@@ -270,6 +270,44 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
                 return LaneTier(raw.name + "_LOWMEM", safeLanes, safeWindow)
             }
             return raw
+        }
+
+        /**
+         * Bitrate-aware adaptive concurrency tiering: takes the higher of file-size tier and
+         * average-bitrate tier so shorter high-bitrate 4K/Remux/ISO titles (e.g. 48 GiB 81m @
+         * 85 Mbps) receive the same lane budget as longer 78 GiB titles.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun resolveTierForMedia(
+            totalBytes: Long,
+            bitrateBps: Long,
+            maxHeapMb: Int = currentMaxHeapMb(),
+        ): LaneTier {
+            val sizeTier = resolveTier(totalBytes, maxHeapMb)
+            if (bitrateBps <= 0L) return sizeTier
+            val rawBitrate = when {
+                bitrateBps >= 75_000_000L -> LaneTier("T7_BD100_BR", 14, 40L * MIB)
+                bitrateBps >= 55_000_000L -> LaneTier("T6_BD66_BR", 14, 36L * MIB)
+                bitrateBps >= 35_000_000L -> LaneTier("T5_REMUX_L_BR", 12, 32L * MIB)
+                bitrateBps >= 20_000_000L -> LaneTier("T4_REMUX_S_BR", 10, 24L * MIB)
+                bitrateBps >= 10_000_000L -> LaneTier("T3_HIGH_BR", 8, 16L * MIB)
+                else -> LaneTier("T2_STD_BR", 6, 12L * MIB)
+            }
+            val bitrateTier = if (maxHeapMb in 1..192) {
+                val safeLanes = max(2, min(6, rawBitrate.lanes / 2))
+                val safeWindow = max(4L * MIB, min(16L * MIB, rawBitrate.maxInFlightBytes / 2L))
+                LaneTier(rawBitrate.name + "_LOWMEM", safeLanes, safeWindow)
+            } else {
+                rawBitrate
+            }
+            return if (bitrateTier.lanes > sizeTier.lanes ||
+                (bitrateTier.lanes == sizeTier.lanes && bitrateTier.maxInFlightBytes > sizeTier.maxInFlightBytes)
+            ) {
+                bitrateTier
+            } else {
+                sizeTier
+            }
         }
 
         @JvmStatic

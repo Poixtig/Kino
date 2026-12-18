@@ -83,10 +83,34 @@ final class SettingsScreen {
     @SuppressWarnings("unchecked")
     private final java.util.List<String>[] tvCategoryControlTags = new java.util.List[TV_CAT_COUNT];
 
-    private final java.util.List<Runnable> tvCategoryRefreshers = new java.util.ArrayList<>();
+    private final android.util.SparseArray<Runnable> tvCategoryRefreshers =
+            new android.util.SparseArray<>();
     private final android.util.SparseArray<View> tvCategoryViews = new android.util.SparseArray<>();
+    private Runnable pendingTvCategorySwitch;
+    private int pendingTvCategoryTarget = -1;
+    private Runnable pendingCategoryPrefWrite;
+
+    static long tvCategorySwitchDebounceMs(boolean reducedMotion, boolean rapidRepeat) {
+        if (reducedMotion) return 0L;
+        return rapidRepeat ? 140L : 95L;
+    }
+
+    private void cancelPendingTvCategoryCallbacks() {
+        if (a != null && a.ui != null) {
+            if (pendingTvCategorySwitch != null) {
+                a.ui.removeCallbacks(pendingTvCategorySwitch);
+                pendingTvCategorySwitch = null;
+            }
+            if (pendingCategoryPrefWrite != null) {
+                a.ui.removeCallbacks(pendingCategoryPrefWrite);
+                pendingCategoryPrefWrite = null;
+            }
+        }
+        pendingTvCategoryTarget = -1;
+    }
 
     void tvPage(String title, String note) {
+        cancelPendingTvCategoryCallbacks();
         tvActiveCategoryButton = null;
         tvFirstRightControl = null;
         tvActiveScroll = null;
@@ -168,6 +192,16 @@ final class SettingsScreen {
         columns.addView(navigation, navSize);
 
         tvRightHost = new FrameLayout(a);
+        tvRightHost.addOnAttachStateChangeListener(
+                new View.OnAttachStateChangeListener() {
+                    @Override
+                    public void onViewAttachedToWindow(View v) {}
+
+                    @Override
+                    public void onViewDetachedFromWindow(View v) {
+                        cancelPendingTvCategoryCallbacks();
+                    }
+                });
         tvRightHost.setTag("tv-settings-right-pane");
         tvRightHost.setClipChildren(false);
         tvRightHost.setClipToPadding(false);
@@ -487,6 +521,7 @@ final class SettingsScreen {
         TvScrollView targetScroll = ensureTvCategoryScroll(catIndex, true);
         boolean changed = (catIndex != tvSelectedCategory) || tvActiveScroll != targetScroll;
         if (changed) {
+            int prevSelected = tvSelectedCategory;
             if (tvActiveScroll != null && tvActiveScroll != targetScroll) {
                 tvActiveScroll.cancelMotion();
                 tvActiveScroll.setAlpha(0f);
@@ -506,16 +541,25 @@ final class SettingsScreen {
             targetScroll.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
             targetScroll.setAlpha(1f);
 
-            if (!tvDirectEntryMode && a.prefs != null) {
-                a.prefs
-                        .edit()
-                        .putString(
-                                Prefs.TV_SETTINGS_LAST_CATEGORY,
-                                TvSettingsRegistry.specAt(catIndex).id)
-                        .apply();
+            if (!tvDirectEntryMode && a.prefs != null && a.ui != null) {
+                if (pendingCategoryPrefWrite != null) {
+                    a.ui.removeCallbacks(pendingCategoryPrefWrite);
+                }
+                final String catId = TvSettingsRegistry.specAt(catIndex).id;
+                pendingCategoryPrefWrite =
+                        () -> {
+                            pendingCategoryPrefWrite = null;
+                            if (a != null && a.prefs != null) {
+                                a.prefs.edit().putString(Prefs.TV_SETTINGS_LAST_CATEGORY, catId).apply();
+                            }
+                        };
+                a.ui.postDelayed(pendingCategoryPrefWrite, 350L);
             }
             syncTvCategoryRightFocusLink(catIndex);
-            for (Runnable r : tvCategoryRefreshers) r.run();
+            Runnable prevRef = tvCategoryRefreshers.get(prevSelected);
+            if (prevRef != null && prevSelected != catIndex) prevRef.run();
+            Runnable currRef = tvCategoryRefreshers.get(catIndex);
+            if (currRef != null) currRef.run();
             updateTvCategoryRenderBinding(catIndex);
         }
         View targetControl = resolveTargetRightControl(catIndex);
@@ -613,17 +657,65 @@ final class SettingsScreen {
                             }
                             icon.setFocusProgress(p);
                         });
-        tvCategoryRefreshers.add(rowSpring::refresh);
+        tvCategoryRefreshers.put(catIndex, rowSpring::refresh);
         tvCategoryViews.put(catIndex, row);
         rowSpring.refresh();
         row.setOnFocusChangeListener(
                 (v, focused) -> {
-                    if (focused && catIndex != tvSelectedCategory) {
-                        switchTvCategoryInPlace(catIndex, false);
-                    }
                     rowSpring.setFocused(focused);
+                    if (focused && catIndex != tvSelectedCategory) {
+                        if (pendingTvCategorySwitch != null && a.ui != null) {
+                            a.ui.removeCallbacks(pendingTvCategorySwitch);
+                            pendingTvCategorySwitch = null;
+                        }
+                        long delayMs =
+                                tvCategorySwitchDebounceMs(
+                                        a.reduced, FocusMotion.isRapidKeyRepeatActive());
+                        if (delayMs <= 0L || a.ui == null) {
+                            pendingTvCategoryTarget = -1;
+                            switchTvCategoryInPlace(catIndex, false);
+                        } else {
+                            pendingTvCategoryTarget = catIndex;
+                            pendingTvCategorySwitch =
+                                    () -> {
+                                        pendingTvCategorySwitch = null;
+                                        pendingTvCategoryTarget = -1;
+                                        if (row.hasFocus()
+                                                && row.isAttachedToWindow()
+                                                && catIndex != tvSelectedCategory) {
+                                            switchTvCategoryInPlace(catIndex, false);
+                                        }
+                                    };
+                            a.ui.postDelayed(pendingTvCategorySwitch, delayMs);
+                        }
+                    }
                 });
-        row.setOnClickListener(v -> switchTvCategoryInPlace(catIndex, true));
+        row.setOnKeyListener(
+                (v, keyCode, event) -> {
+                    if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                            && event != null
+                            && event.getAction() == android.view.KeyEvent.ACTION_DOWN
+                            && (pendingTvCategoryTarget == catIndex
+                                    || catIndex != tvSelectedCategory)) {
+                        if (pendingTvCategorySwitch != null && a.ui != null) {
+                            a.ui.removeCallbacks(pendingTvCategorySwitch);
+                            pendingTvCategorySwitch = null;
+                        }
+                        pendingTvCategoryTarget = -1;
+                        switchTvCategoryInPlace(catIndex, true);
+                        return true;
+                    }
+                    return false;
+                });
+        row.setOnClickListener(
+                v -> {
+                    if (pendingTvCategorySwitch != null && a.ui != null) {
+                        a.ui.removeCallbacks(pendingTvCategorySwitch);
+                        pendingTvCategorySwitch = null;
+                    }
+                    pendingTvCategoryTarget = -1;
+                    switchTvCategoryInPlace(catIndex, true);
+                });
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, a.dp(50));
         size.bottomMargin = a.dp(8);
         parent.addView(row, size);
@@ -1426,7 +1518,7 @@ final class SettingsScreen {
                             .setNegativeButton("返回", null)
                             .show();
                 });
-        toggle("遥控焦点轻触音效", Prefs.TV_FOCUS_SOUND, true, null);
+        toggle("遥控焦点轻触音效", Prefs.TV_FOCUS_SOUND, true, TvFocusSound::invalidateEnabledCache);
         toggle(
                 "减少透明效果",
                 Prefs.REDUCED_TRANSPARENCY,
@@ -2199,7 +2291,7 @@ final class SettingsScreen {
                             .setNegativeButton("返回", null)
                             .show();
                 });
-        toggle("遥控焦点轻触音效", Prefs.TV_FOCUS_SOUND, true, null);
+        toggle("遥控焦点轻触音效", Prefs.TV_FOCUS_SOUND, true, TvFocusSound::invalidateEnabledCache);
                 toggle(
                 "减少透明效果",
                 Prefs.REDUCED_TRANSPARENCY,

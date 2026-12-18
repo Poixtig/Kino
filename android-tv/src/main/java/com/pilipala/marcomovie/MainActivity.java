@@ -2443,7 +2443,7 @@ public final class MainActivity extends Activity {
         scroll.setClipToPadding(false);
         scroll.setFillViewport(true);
         body =
-                (isTvDevice() && navigation)
+                (isTvDevice() && scroll instanceof TvScrollView)
                         ? new TvScrollView.ViewportLinearLayout(this, (TvScrollView) scroll)
                         : vertical();
         body.setClipChildren(false);

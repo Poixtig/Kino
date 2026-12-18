@@ -28,7 +28,16 @@ import java.io.FileOutputStream
 object KinoMainNavigationController {
 
     private const val TV_DPAD_REPEAT_THROTTLE_MS = 85L
+    internal const val TV_DPAD_RAPID_TAP_WINDOW_MS = 220L
     private var lastDpadRepeatAtMs: Long = 0L
+    private var lastDpadTapAtMs: Long = 0L
+
+    @JvmStatic
+    fun isRapidDpadTap(nowMs: Long, prevTapMs: Long): Boolean {
+        if (prevTapMs <= 0L) return false
+        val delta = nowMs - prevTapMs
+        return delta in 0L until TV_DPAD_RAPID_TAP_WINDOW_MS
+    }
 
     private fun isIndependentPosterCardCandidate(view: View?): Boolean {
         if (view == null || view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) {
@@ -712,8 +721,7 @@ object KinoMainNavigationController {
     fun dispatchKeyEventBeforeSuper(host: MainActivity, event: KeyEvent?): Boolean {
         if (event != null &&
             host.isTvDevice() &&
-            event.action == KeyEvent.ACTION_DOWN &&
-            event.repeatCount > 0
+            event.action == KeyEvent.ACTION_DOWN
         ) {
             val k = event.keyCode
             val isDpad =
@@ -727,12 +735,19 @@ object KinoMainNavigationController {
                     !host.miniMode &&
                     (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
             if (isDpad && !isPlayerSeek) {
-                FocusMotion.noteRapidKeyRepeat()
                 val now = android.os.SystemClock.uptimeMillis()
-                if (now - lastDpadRepeatAtMs < TV_DPAD_REPEAT_THROTTLE_MS) {
-                    return true
+                if (event.repeatCount > 0) {
+                    FocusMotion.noteRapidKeyRepeat()
+                    if (now - lastDpadRepeatAtMs < TV_DPAD_REPEAT_THROTTLE_MS) {
+                        return true
+                    }
+                    lastDpadRepeatAtMs = now
+                } else {
+                    if (isRapidDpadTap(now, lastDpadTapAtMs)) {
+                        FocusMotion.noteRapidKeyRepeat()
+                    }
+                    lastDpadTapAtMs = now
                 }
-                lastDpadRepeatAtMs = now
             }
         }
         if (event != null && event.action == KeyEvent.ACTION_DOWN && host.playbackControls != null) {

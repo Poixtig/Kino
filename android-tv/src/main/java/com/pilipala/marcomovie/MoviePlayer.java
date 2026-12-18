@@ -704,7 +704,17 @@ public class MoviePlayer {
             if (activePf != null) {
                 activePf.onPlaybackState(buffering, bufMs);
             }
-            if (buffering) {
+            if (buffering && isTrackSwitchMicroRebuffer(now, lastAudioTrackSwitchMs, bufMs)) {
+                AppLog.i(
+                        "PlaybackMetrics",
+                        "TrackSwitch micro-rebuffer ignored bufMs="
+                                + bufMs
+                                + " alloc="
+                                + allocMiB
+                                + "/"
+                                + targetMiB
+                                + "MiB");
+            } else if (buffering) {
                 rebufferCount++;
                 lastRebufferStartMs = now;
                 boolean isIsoStream = activeIsoMountedUrl != null;
@@ -2143,6 +2153,7 @@ public class MoviePlayer {
                     autoSwitched32BitAudio = false;
                     isoUnderSpeedTicks = 0;
                     isoUnderSpeedWarned = false;
+                    lastAudioTrackSwitchMs = 0L;
                     hasVideoTrack = null;
                     lastTlsError = false;
 
@@ -3237,6 +3248,26 @@ public class MoviePlayer {
     private boolean autoSwitched32BitAudio = false;
     private int isoUnderSpeedTicks = 0;
     private boolean isoUnderSpeedWarned = false;
+    private volatile long lastAudioTrackSwitchMs = 0L;
+
+    static boolean isTrackSwitchMicroRebuffer(long nowMs, long lastAudioSwitchMs, long bufMs) {
+        return lastAudioSwitchMs > 0L
+                && nowMs - lastAudioSwitchMs >= 0L
+                && nowMs - lastAudioSwitchMs <= 3_500L
+                && bufMs >= 5_000L;
+    }
+
+    static boolean shouldWarnIsoUnderSpeed(
+            long ewmaBytesPerSec,
+            long requiredBytesPerSec,
+            long bufMs,
+            int allocMiB,
+            int targetMiB) {
+        if (ewmaBytesPerSec <= 0L || requiredBytesPerSec <= 0L) return false;
+        if (bufMs >= 15_000L) return false;
+        if (targetMiB > 0 && allocMiB * 100 >= targetMiB * 80) return false;
+        return ewmaBytesPerSec < (requiredBytesPerSec * 75L) / 100L;
+    }
 
     private void maybePreferCompatible32BitAudio(androidx.media3.common.Tracks tracks) {
         if (autoSwitched32BitAudio || released || exo == null || android.os.Process.is64Bit()) {
@@ -3419,8 +3450,12 @@ public class MoviePlayer {
                                 long requiredBytesPerSec = (isoBitrateKbps * 1000L) / 8L;
                                 long ewmaBytesPerSec =
                                         com.poixtig.kino.media.KinoNetdiag.updateEwma(0L);
-                                if (ewmaBytesPerSec > 0L
-                                        && ewmaBytesPerSec < (requiredBytesPerSec * 75L) / 100L) {
+                                if (shouldWarnIsoUnderSpeed(
+                                        ewmaBytesPerSec,
+                                        requiredBytesPerSec,
+                                        bufMs,
+                                        allocMiB,
+                                        targetMiB)) {
                                     if (++isoUnderSpeedTicks >= 2 && !isoUnderSpeedWarned) {
                                         isoUnderSpeedWarned = true;
                                         String warnMsg =
@@ -4358,6 +4393,9 @@ public class MoviePlayer {
                     long curBufMs = Math.max(0L, exo.getBufferedPosition() - curPosMs);
                     int allocMiB =
                             loadControl != null ? loadControl.allocatedBytes() / (1024 * 1024) : -1;
+                    if (type == C.TRACK_TYPE_AUDIO) {
+                        lastAudioTrackSwitchMs = android.os.SystemClock.elapsedRealtime();
+                    }
                     AppLog.i(
                             "TrackSwitch",
                             "type="

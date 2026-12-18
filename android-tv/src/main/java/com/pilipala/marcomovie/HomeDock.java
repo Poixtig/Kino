@@ -441,6 +441,10 @@ final class HomeDock {
                     new FrameLayout.LayoutParams(
                             a.dp(crossDp + 24), -1, Gravity.LEFT | Gravity.TOP));
             rail.setBackground(null);
+        } else if (a.isTvDevice()) {
+            rail.setBackground(
+                    TvGlassTier.createLiquidCapsule(
+                            a, a.dp(Math.round(25 * fitScale)), TvGlassTier.currentTier(a), true));
         } else {
             a.glass(rail, Math.round(25 * fitScale));
         }
@@ -701,7 +705,7 @@ final class HomeDock {
                 new View.OnAttachStateChangeListener() {
                     @Override
                     public void onViewAttachedToWindow(View v) {
-                        View host = a.root != null ? a.root : v;
+                        View host = ownerRoot != null ? ownerRoot : v;
                         ViewTreeObserver vto = host.getViewTreeObserver();
                         if (vto != null && vto.isAlive()) {
                             vto.removeOnGlobalFocusChangeListener(dockFocusListener);
@@ -711,17 +715,25 @@ final class HomeDock {
 
                     @Override
                     public void onViewDetachedFromWindow(View v) {
-                        View host = a.root != null ? a.root : v;
+                        if (leftExpandAnimator != null) {
+                            leftExpandAnimator.cancel();
+                            leftExpandAnimator = null;
+                        }
+                        rail.animate().cancel();
+                        if (edgeShade != null) edgeShade.animate().cancel();
+                        if (brandText != null) brandText.animate().cancel();
+                        View host = ownerRoot != null ? ownerRoot : v;
                         ViewTreeObserver vto = host.getViewTreeObserver();
                         if (vto != null && vto.isAlive()) {
                             vto.removeOnGlobalFocusChangeListener(dockFocusListener);
                         }
                     }
                 });
-        if (a.root != null) {
+        if (rail.isAttachedToWindow() && ownerRoot != null) {
             try {
-                ViewTreeObserver initVto = a.root.getViewTreeObserver();
+                ViewTreeObserver initVto = ownerRoot.getViewTreeObserver();
                 if (initVto != null && initVto.isAlive()) {
+                    initVto.removeOnGlobalFocusChangeListener(dockFocusListener);
                     initVto.addOnGlobalFocusChangeListener(dockFocusListener);
                 }
             } catch (Throwable ignored) {
@@ -973,44 +985,53 @@ final class HomeDock {
             }
             item.invalidate();
         }
-        if (isSystemAnimationDisabled()) {
+        rail.animate().cancel();
+        if (edgeShade != null) edgeShade.animate().cancel();
+        if (brandText != null) brandText.animate().cancel();
+
+        // Apply final layout geometry ONCE so expanding/collapsing never triggers 60fps
+        // full-screen measure+layout passes on a.root; animate purely via GPU properties.
+        if (railLp.width != targetRailW) {
             railLp.width = targetRailW;
             rail.setLayoutParams(railLp);
-            if (edgeShade != null && shadeLp != null) {
-                shadeLp.width = targetShadeW;
-                edgeShade.setLayoutParams(shadeLp);
+        }
+        if (edgeShade != null && shadeLp != null && shadeLp.width != targetShadeW) {
+            shadeLp.width = targetShadeW;
+            edgeShade.setLayoutParams(shadeLp);
+        }
+        if (isSystemAnimationDisabled() || a.reduced || FocusMotion.isRapidKeyRepeatActive()) {
+            rail.setTranslationX(0f);
+            if (edgeShade != null) {
+                edgeShade.setScaleX(1f);
                 edgeShade.setAlpha(1f);
             }
             if (brandText != null) brandText.setAlpha(value ? 1f : 0f);
             snapLens();
             return;
         }
-        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(180L);
-        anim.setInterpolator(new android.view.animation.DecelerateInterpolator());
-        anim.addUpdateListener(
-                animation -> {
-                    float f = (Float) animation.getAnimatedValue();
-                    railLp.width = Math.round(startRailW + (targetRailW - startRailW) * f);
-                    rail.setLayoutParams(railLp);
-                    if (edgeShade != null && shadeLp != null) {
-                        shadeLp.width = Math.round(startShadeW + (targetShadeW - startShadeW) * f);
-                        edgeShade.setLayoutParams(shadeLp);
-                        edgeShade.setAlpha(value ? (0.72f + 0.28f * f) : (1f - 0.28f * f));
-                    }
-                    if (brandText != null && value) brandText.setAlpha(f);
-                    snapLens();
-                });
-        anim.addListener(
-                new android.animation.AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(android.animation.Animator animation) {
-                        if (leftExpandAnimator == anim) leftExpandAnimator = null;
-                        if (edgeShade != null) edgeShade.setAlpha(1f);
-                    }
-                });
-        leftExpandAnimator = anim;
-        anim.start();
+        android.view.animation.Interpolator curve = FocusMotion.tvSpringCurve();
+        rail.setTranslationX(value ? -a.dp(8) : a.dp(6));
+        rail.animate().translationX(0f).setDuration(140L).setInterpolator(curve).start();
+        if (edgeShade != null) {
+            float startRatio =
+                    targetShadeW > 0
+                            ? Math.max(0.25f, Math.min(2.5f, (float) startShadeW / targetShadeW))
+                            : 1f;
+            edgeShade.setPivotX(0f);
+            edgeShade.setScaleX(startRatio);
+            edgeShade.setAlpha(value ? 0.72f : 1f);
+            edgeShade
+                    .animate()
+                    .scaleX(1f)
+                    .alpha(1f)
+                    .setDuration(140L)
+                    .setInterpolator(curve)
+                    .start();
+        }
+        if (brandText != null && value) {
+            brandText.animate().alpha(1f).setDuration(130L).setInterpolator(curve).start();
+        }
+        snapLens();
     }
 
     private String buildLeftWarehouseStatus() {

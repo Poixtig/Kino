@@ -2588,7 +2588,7 @@ public class MoviePlayer {
                 final RequestScope watchdogScope = scope;
                 com.poixtig.kino.media.KinoIsoEngine.setStartupTimeoutListener(
                         () ->
-                                onMain(
+                                main.post(
                                         () -> {
                                             if (released
                                                     || preparation != watchdogTicket

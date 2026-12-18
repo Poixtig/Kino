@@ -34,13 +34,16 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Multi-provider online subtitle search & download helper for the in-player subtitle menu.
- * Concurrently queries OpenSubtitles and ASSRT (Shooter-compatible) public search endpoints,
- * prioritizes Chinese/bilingual tracks, and automatically unpacks .gz and .zip subtitle archives.
+ * Multi-provider online subtitle search & download helper for the in-player subtitle dialog.
+ * Concurrently queries Xunlei Subtitle Oracle (fast direct Chinese/English keyword search with
+ * duration metadata) and OpenSubtitles v3 Stremio API (IMDb-based movie & episode lookup), ranks
+ * results by duration match + Chinese/bilingual priority, and unpacks .gz/.zip archives to UTF-8.
  */
 final class KinoOnlineSubtitleClient {
     private static final long SEARCH_DEADLINE_MS = 9000L;
     private static final int MAX_CACHED_SUB_FILES = 24;
+    private static final String BROWSER_UA =
+            "Mozilla/5.0 (Linux; Android 14; TV) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36";
     private static final ThreadPoolExecutor SEARCH_POOL = createSearchPool();
 
     private static ThreadPoolExecutor createSearchPool() {
@@ -67,10 +70,12 @@ final class KinoOnlineSubtitleClient {
     static final class Result {
         final String title;
         final String langLabel;
+        final String langBucket; // "chs", "cht", "bilingual", "eng", "other"
         final String format;
         final String downloadUrl;
         final int downloads;
         final String provider;
+        final long durationMs;
 
         Result(
                 String title,
@@ -79,12 +84,44 @@ final class KinoOnlineSubtitleClient {
                 String downloadUrl,
                 int downloads,
                 String provider) {
-            this.title = title;
-            this.langLabel = langLabel;
-            this.format = format;
-            this.downloadUrl = downloadUrl;
+            this(
+                    title,
+                    langLabel,
+                    classifyLangBucket(title, langLabel),
+                    format,
+                    downloadUrl,
+                    downloads,
+                    provider,
+                    0L);
+        }
+
+        Result(
+                String title,
+                String langLabel,
+                String langBucket,
+                String format,
+                String downloadUrl,
+                int downloads,
+                String provider,
+                long durationMs) {
+            this.title = title == null ? "" : title.trim();
+            this.langLabel = langLabel == null ? "" : langLabel.trim();
+            this.langBucket = langBucket == null ? "other" : langBucket;
+            this.format = format == null ? "srt" : format.trim().toLowerCase(Locale.ROOT);
+            this.downloadUrl = downloadUrl == null ? "" : downloadUrl.trim();
             this.downloads = downloads;
-            this.provider = provider == null ? "" : provider;
+            this.provider = provider == null ? "" : provider.trim();
+            this.durationMs = Math.max(0L, durationMs);
+        }
+
+        String durationMatchBadge(long videoDurationMs) {
+            if (videoDurationMs <= 60_000L || durationMs <= 60_000L) return "";
+            long diffSec = Math.abs(durationMs - videoDurationMs) / 1000L;
+            if (diffSec <= 15L) return "时长吻合";
+            if (diffSec <= 60L) return "时差 " + diffSec + "s";
+            long diffMin = diffSec / 60L;
+            if (diffMin <= 10L) return "时差 " + diffMin + "m";
+            return "时长不符";
         }
 
         String displayLabel() {
@@ -98,30 +135,129 @@ final class KinoOnlineSubtitleClient {
     private KinoOnlineSubtitleClient() {}
 
     static List<Result> search(String query, String imdbId) {
+        return search(query, imdbId, 0, 0, 0L);
+    }
+
+    static List<Result> search(
+            String query, String imdbId, int season, int episode, long videoDurationMs) {
         String cleanQuery = query == null ? "" : query.trim();
-        String cleanImdb = imdbId == null ? "" : imdbId.replace("tt", "").trim();
+        String cleanImdb = normalizeImdbId(imdbId);
         if (cleanQuery.isEmpty() && cleanImdb.isEmpty()) return Collections.emptyList();
 
-        Future<List<Result>> openSubsFuture =
-                SEARCH_POOL.submit(() -> searchOpenSubtitles(cleanQuery, cleanImdb));
-        Future<List<Result>> assrtFuture =
-                SEARCH_POOL.submit(() -> searchAssrt(cleanQuery));
+        Future<List<Result>> xunleiFuture =
+                !cleanQuery.isEmpty()
+                        ? SEARCH_POOL.submit(() -> searchXunlei(cleanQuery))
+                        : null;
+        Future<List<Result>> openSubsV3Future =
+                !cleanImdb.isEmpty()
+                        ? SEARCH_POOL.submit(
+                                () -> searchOpenSubtitlesV3(cleanImdb, season, episode))
+                        : null;
 
         long deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SEARCH_DEADLINE_MS);
         Map<String, Result> dedup = new LinkedHashMap<>();
-        collectResults(assrtFuture, deadlineNs, dedup);
-        collectResults(openSubsFuture, deadlineNs, dedup);
+        collectResults(xunleiFuture, deadlineNs, dedup);
+        collectResults(openSubsV3Future, deadlineNs, dedup);
 
         List<Result> out = new ArrayList<>(dedup.values());
         Collections.sort(
                 out,
                 (a, b) -> {
-                    int aZh = "中文".equals(a.langLabel) ? 1 : 0;
-                    int bZh = "中文".equals(b.langLabel) ? 1 : 0;
-                    if (aZh != bZh) return Integer.compare(bZh, aZh);
+                    int sa = rankScore(a, videoDurationMs);
+                    int sb = rankScore(b, videoDurationMs);
+                    if (sa != sb) return Integer.compare(sb, sa);
                     return Integer.compare(b.downloads, a.downloads);
                 });
-        return out.size() <= 32 ? out : out.subList(0, 32);
+        return out.size() <= 48 ? out : out.subList(0, 48);
+    }
+
+    private static int rankScore(Result r, long videoDurationMs) {
+        int score = 0;
+        if (videoDurationMs > 60_000L && r.durationMs > 60_000L) {
+            long diffSec = Math.abs(r.durationMs - videoDurationMs) / 1000L;
+            if (diffSec <= 15L) score += 120;
+            else if (diffSec <= 60L) score += 65;
+            else if (diffSec <= 300L) score += 15;
+            else if (diffSec > 600L) score -= 90;
+        }
+        if ("bilingual".equals(r.langBucket)) score += 45;
+        else if ("chs".equals(r.langBucket)) score += 40;
+        else if ("cht".equals(r.langBucket)) score += 30;
+        else if ("eng".equals(r.langBucket)) score += 10;
+
+        if ("ass".equals(r.format) || "ssa".equals(r.format)) score += 12;
+        else if ("srt".equals(r.format)) score += 10;
+        else if ("vtt".equals(r.format)) score += 6;
+        return score;
+    }
+
+    static String normalizeImdbId(String imdbId) {
+        if (imdbId == null) return "";
+        String t = imdbId.trim().toLowerCase(Locale.ROOT);
+        if (t.isEmpty()) return "";
+        if (t.startsWith("tt") && t.substring(2).matches("\\d+")) return t;
+        if (t.matches("\\d+")) return "tt" + t;
+        return "";
+    }
+
+    static String classifyLangBucket(String title, String rawLang) {
+        String s = ((title == null ? "" : title) + " " + (rawLang == null ? "" : rawLang))
+                .toLowerCase(Locale.ROOT);
+        boolean hasChs =
+                s.contains("简体")
+                        || s.contains("简中")
+                        || s.contains("chs")
+                        || s.contains(".sc.")
+                        || s.contains("_sc.")
+                        || s.contains("zhs")
+                        || s.contains("zh-cn")
+                        || s.contains("gb");
+        boolean hasCht =
+                s.contains("繁体")
+                        || s.contains("繁中")
+                        || s.contains("cht")
+                        || s.contains(".tc.")
+                        || s.contains("_tc.")
+                        || s.contains("zht")
+                        || s.contains("zh-tw")
+                        || s.contains("zh-hk")
+                        || s.contains("big5");
+        boolean hasEng =
+                s.contains("英文")
+                        || s.contains("英语")
+                        || s.contains("eng")
+                        || s.contains("english");
+        boolean hasBilingual =
+                s.contains("双语")
+                        || s.contains("中英")
+                        || s.contains("英中")
+                        || s.contains("chs&eng")
+                        || s.contains("eng&chs")
+                        || s.contains("cht&eng")
+                        || s.contains("chs.eng")
+                        || s.contains("cht.eng")
+                        || ((hasChs || hasCht) && hasEng);
+        if (hasBilingual) return "bilingual";
+        if (hasChs) return "chs";
+        if (hasCht) return "cht";
+        if (s.contains("中文")
+                || s.contains("国语")
+                || s.contains("chn")
+                || s.contains("chi")
+                || s.contains("zho")
+                || s.contains("chinese")) {
+            return "chs";
+        }
+        if (hasEng) return "eng";
+        return "other";
+    }
+
+    private static String bucketToLabel(String bucket, String fallback) {
+        if ("bilingual".equals(bucket)) return "双语";
+        if ("chs".equals(bucket)) return "简体";
+        if ("cht".equals(bucket)) return "繁体";
+        if ("eng".equals(bucket)) return "英文";
+        return fallback != null && !fallback.isEmpty() ? fallback : "其他";
     }
 
     private static void collectResults(
@@ -147,70 +283,15 @@ final class KinoOnlineSubtitleClient {
         }
     }
 
-    private static List<Result> searchOpenSubtitles(String cleanQuery, String cleanImdb) {
-        try {
-            StringBuilder urlSb = new StringBuilder("https://rest.opensubtitles.org/search");
-            if (!cleanImdb.isEmpty() && cleanImdb.matches("\\d+")) {
-                urlSb.append("/imdbid-").append(cleanImdb);
-            }
-            if (!cleanQuery.isEmpty()) {
-                String encoded = URLEncoder.encode(cleanQuery, "UTF-8").replace("+", "%20");
-                urlSb.append("/query-").append(encoded);
-            }
-            urlSb.append("/sublanguageid-chi,zho,eng");
-            HttpURLConnection conn = (HttpURLConnection) new URL(urlSb.toString()).openConnection();
-            conn.setConnectTimeout(6500);
-            conn.setReadTimeout(8000);
-            conn.setRequestProperty("User-Agent", "TemporaryUserAgent");
-            conn.setRequestProperty("Accept", "application/json");
-            try {
-                if (conn.getResponseCode() != 200) return Collections.emptyList();
-                String body;
-                try (InputStream is = conn.getInputStream()) {
-                    body = readUtf8(is);
-                }
-                JSONArray arr = new JSONArray(body);
-                List<Result> out = new ArrayList<>();
-                for (int i = 0; i < arr.length() && out.size() < 20; i++) {
-                    JSONObject o = arr.optJSONObject(i);
-                    if (o == null) continue;
-                    String dl = o.optString("SubDownloadLink", "").trim();
-                    String name = o.optString("SubFileName", "").trim();
-                    if (dl.isEmpty() || name.isEmpty()) continue;
-                    String langId = o.optString("ISO639", "").trim().toLowerCase(Locale.ROOT);
-                    String langName = o.optString("LanguageName", "").trim();
-                    if ("zh".equals(langId) || langName.toLowerCase(Locale.ROOT).contains("chinese")) {
-                        langName = "中文";
-                    } else if ("en".equals(langId)
-                            || langName.toLowerCase(Locale.ROOT).contains("english")) {
-                        langName = "英语";
-                    }
-                    String fmt = o.optString("SubFormat", "srt").trim().toLowerCase(Locale.ROOT);
-                    int cnt = o.optInt("SubDownloadsCnt", 0);
-                    out.add(new Result(name, langName, fmt, dl, cnt, "OpenSub"));
-                }
-                return out;
-            } finally {
-                conn.disconnect();
-            }
-        } catch (Throwable ignored) {
-            return Collections.emptyList();
-        }
-    }
-
-    private static List<Result> searchAssrt(String cleanQuery) {
-        if (cleanQuery.isEmpty()) return Collections.emptyList();
+    private static List<Result> searchXunlei(String cleanQuery) {
         try {
             String url =
-                    "https://api.assrt.net/v1/sub/search?q="
-                            + URLEncoder.encode(cleanQuery, "UTF-8")
-                            + "&cnt=12&pos=0&is_file=0";
+                    "https://api-shoulei-ssl.xunlei.com/oracle/subtitle?name="
+                            + URLEncoder.encode(cleanQuery, "UTF-8");
             HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(7500);
-            conn.setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14; TV) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36");
+            conn.setRequestProperty("User-Agent", BROWSER_UA);
             conn.setRequestProperty("Accept", "application/json");
             try {
                 if (conn.getResponseCode() != 200) return Collections.emptyList();
@@ -219,28 +300,35 @@ final class KinoOnlineSubtitleClient {
                     body = readUtf8(is);
                 }
                 JSONObject root = new JSONObject(body);
-                JSONObject sub = root.optJSONObject("sub");
-                if (sub == null) return Collections.emptyList();
-                JSONArray subs = sub.optJSONArray("subs");
-                if (subs == null) return Collections.emptyList();
+                JSONArray data = root.optJSONArray("data");
+                if (data == null || data.length() == 0) return Collections.emptyList();
                 List<Result> out = new ArrayList<>();
-                for (int i = 0; i < subs.length() && out.size() < 8; i++) {
-                    JSONObject o = subs.optJSONObject(i);
+                for (int i = 0; i < data.length() && out.size() < 40; i++) {
+                    JSONObject o = data.optJSONObject(i);
                     if (o == null) continue;
-                    int id = o.optInt("id", 0);
-                    if (id <= 0) continue;
-                    String title = o.optString("native_name", "").trim();
-                    if (title.isEmpty()) title = o.optString("videoname", "").trim();
-                    if (title.isEmpty()) continue;
-                    String subtype = o.optString("subtype", "srt").trim().toLowerCase(Locale.ROOT);
-                    String fmt = "srt";
-                    if (subtype.contains("ass")) fmt = "ass";
-                    else if (subtype.contains("ssa")) fmt = "ssa";
-                    else if (subtype.contains("vtt")) fmt = "vtt";
-                    String detailUrl = fetchAssrtDownloadUrl(id);
-                    if (detailUrl.isEmpty()) continue;
-                    int vote = o.optInt("vote_score", 0);
-                    out.add(new Result(title, "中文", fmt, detailUrl, vote + 500, "伪射手"));
+                    String dl = o.optString("url", "").trim();
+                    String name = o.optString("name", "").trim();
+                    if (dl.isEmpty() || name.isEmpty()) continue;
+                    String ext = o.optString("ext", "").trim().toLowerCase(Locale.ROOT);
+                    if (ext.isEmpty()) ext = inferFormatFromName(name);
+                    if (!isSupportedSubtitleExt(ext)) continue;
+                    StringBuilder langSb = new StringBuilder();
+                    JSONArray langs = o.optJSONArray("languages");
+                    if (langs != null) {
+                        for (int j = 0; j < langs.length(); j++) {
+                            String lv = langs.optString(j, "").trim();
+                            if (!lv.isEmpty()) {
+                                if (langSb.length() > 0) langSb.append("/");
+                                langSb.append(lv);
+                            }
+                        }
+                    }
+                    String rawLang = langSb.toString();
+                    String bucket = classifyLangBucket(name, rawLang);
+                    String langLabel = bucketToLabel(bucket, rawLang);
+                    long durMs = o.optLong("duration", 0L);
+                    int score = o.optInt("score", 0);
+                    out.add(new Result(name, langLabel, bucket, ext, dl, score, "迅雷", durMs));
                 }
                 return out;
             } finally {
@@ -251,42 +339,87 @@ final class KinoOnlineSubtitleClient {
         }
     }
 
-    private static String fetchAssrtDownloadUrl(int subId) {
+    private static List<Result> searchOpenSubtitlesV3(
+            String cleanImdb, int season, int episode) {
         try {
-            String url = "https://api.assrt.net/v1/sub/detail?id=" + subId;
+            String path;
+            if (season > 0 && episode > 0) {
+                path = "series/" + cleanImdb + ":" + season + ":" + episode + ".json";
+            } else {
+                path = "movie/" + cleanImdb + ".json";
+            }
+            String url = "https://opensubtitles-v3.strem.io/subtitles/" + path;
             HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setConnectTimeout(4000);
-            conn.setReadTimeout(5000);
-            conn.setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14; TV) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(7500);
+            conn.setRequestProperty("User-Agent", BROWSER_UA);
+            conn.setRequestProperty("Accept", "application/json");
             try {
-                if (conn.getResponseCode() != 200) return "";
+                if (conn.getResponseCode() != 200) return Collections.emptyList();
                 String body;
                 try (InputStream is = conn.getInputStream()) {
                     body = readUtf8(is);
                 }
                 JSONObject root = new JSONObject(body);
-                JSONObject sub = root.optJSONObject("sub");
-                if (sub == null) return "";
-                JSONArray subs = sub.optJSONArray("subs");
-                if (subs == null || subs.length() == 0) return "";
-                JSONObject first = subs.optJSONObject(0);
-                if (first == null) return "";
-                String dl = first.optString("url", "").trim();
-                if (!dl.isEmpty()) return dl;
-                JSONArray files = first.optJSONArray("filelist");
-                if (files != null && files.length() > 0) {
-                    JSONObject f0 = files.optJSONObject(0);
-                    if (f0 != null) return f0.optString("url", "").trim();
+                JSONArray subs = root.optJSONArray("subtitles");
+                if (subs == null || subs.length() == 0) return Collections.emptyList();
+                List<Result> out = new ArrayList<>();
+                int zhCount = 0;
+                int engCount = 0;
+                for (int i = 0; i < subs.length() && out.size() < 20; i++) {
+                    JSONObject o = subs.optJSONObject(i);
+                    if (o == null) continue;
+                    String dl = o.optString("url", "").trim();
+                    String lang = o.optString("lang", "").trim().toLowerCase(Locale.ROOT);
+                    if (dl.isEmpty()) continue;
+                    String bucket;
+                    if (lang.equals("zht") || lang.equals("zh-tw") || lang.equals("zh-hk")) {
+                        bucket = "cht";
+                        if (++zhCount > 12) continue;
+                    } else if (lang.startsWith("zh") || lang.equals("chi") || lang.equals("zho")) {
+                        bucket = "chs";
+                        if (++zhCount > 12) continue;
+                    } else if (lang.equals("eng") || lang.startsWith("en")) {
+                        bucket = "eng";
+                        if (++engCount > 6) continue;
+                    } else {
+                        continue;
+                    }
+                    String id = o.optString("id", String.valueOf(i + 1)).trim();
+                    String label = bucketToLabel(bucket, lang);
+                    String title =
+                            cleanImdb
+                                    + (season > 0 && episode > 0
+                                            ? String.format(Locale.US, " S%02dE%02d", season, episode)
+                                            : "")
+                                    + " #"
+                                    + id;
+                    out.add(new Result(title, label, bucket, "srt", dl, 100 - i, "OpenSub", 0L));
                 }
-                return "";
+                return out;
             } finally {
                 conn.disconnect();
             }
         } catch (Throwable ignored) {
-            return "";
+            return Collections.emptyList();
         }
+    }
+
+    private static String inferFormatFromName(String name) {
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".ass")) return "ass";
+        if (lower.endsWith(".ssa")) return "ssa";
+        if (lower.endsWith(".vtt")) return "vtt";
+        return "srt";
+    }
+
+    private static boolean isSupportedSubtitleExt(String ext) {
+        return "srt".equals(ext)
+                || "ass".equals(ext)
+                || "ssa".equals(ext)
+                || "vtt".equals(ext)
+                || "zip".equals(ext)
+                || "gz".equals(ext);
     }
 
     static Uri downloadToCache(Context context, Result item) throws Exception {
@@ -299,7 +432,8 @@ final class KinoOnlineSubtitleClient {
         HttpURLConnection conn = (HttpURLConnection) new URL(item.downloadUrl).openConnection();
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(15000);
-        conn.setRequestProperty("User-Agent", "TemporaryUserAgent");
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("User-Agent", BROWSER_UA);
         byte[] rawBytes;
         try {
             int code = conn.getResponseCode();
@@ -349,7 +483,9 @@ final class KinoOnlineSubtitleClient {
                 finalBytes = readBytesBounded(gis, 8 * 1024 * 1024);
             }
         }
-        String ext = item.format.isEmpty() ? "srt" : item.format;
+        String ext = item.format.isEmpty() || "zip".equals(item.format) || "gz".equals(item.format)
+                ? "srt"
+                : item.format;
         File outFile = new File(dir, "sub_" + (item.downloadUrl.hashCode() & 0x7fffffff) + "." + ext);
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
             fos.write(normalizeSubtitleToUtf8(finalBytes));

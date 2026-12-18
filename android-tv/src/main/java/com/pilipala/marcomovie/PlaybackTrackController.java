@@ -37,10 +37,16 @@ final class PlaybackTrackController {
         final int trackEnd = labels.size();
         labels.add("字幕大小与位置（播放中预览 · 以后播放沿用）");
         labels.add("字幕颜色与样式 · " + host.subtitleStyleLabel() + "（以后播放沿用）");
-        labels.add("在线搜索字幕…（伪射手 / OpenSub）");
+        labels.add("在线搜索字幕…（迅雷 / OpenSub）");
         labels.add("导入字幕文件…（本集）");
+        String menuTitle = "字幕（本剧记忆）";
+        if (a.player instanceof MoviePlayer && rawTracks.size() <= 1) {
+            menuTitle = rawTracks.isEmpty()
+                    ? "字幕（本源无内嵌字幕 · 可在线搜索）"
+                    : "字幕（本源仅内嵌 1 条 · 可在线搜索）";
+        }
         host.choose(
-                "字幕（本剧记忆）",
+                menuTitle,
                 labels.toArray(new String[0]),
                 selectedIdx,
                 i -> {
@@ -355,62 +361,67 @@ final class PlaybackTrackController {
             a.toast("请等待视频开始播放");
             return;
         }
-        String query = host.video != null && host.video.title != null
-                ? host.video.title.trim()
-                : "";
+        String rawTitle =
+                host.video != null && host.video.title != null ? host.video.title.trim() : "";
+        String query = TvSeriesScraper.cleanWorkTitle(rawTitle);
+        if (query.isEmpty()) query = rawTitle;
         if (query.isEmpty() && a.activeEpisode != null && a.activeEpisode.name != null) {
-            query = a.activeEpisode.name.trim();
+            query = TvSeriesScraper.cleanWorkTitle(a.activeEpisode.name.trim());
         }
-        if (query.isEmpty()) {
-            a.toast("当前影片缺少片名，请先使用导入字幕文件");
-            return;
+        String imdbId = "";
+        int season = 0;
+        int episode = 0;
+        try {
+            String siteKey = host.site != null && host.site.key != null ? host.site.key : "";
+            String videoId = host.video != null && host.video.id != null ? host.video.id : "";
+            SeriesScrapeStore.OverrideRecord ov =
+                    SeriesScrapeStore.load(a, siteKey, videoId, rawTitle);
+            if (ov != null) {
+                if (ov.matchedTitle != null && !ov.matchedTitle.trim().isEmpty()) {
+                    query = TvSeriesScraper.cleanWorkTitle(ov.matchedTitle.trim());
+                }
+                // SeriesScrapeStore.OverrideRecord stores matchedTitle; imdbSeriesId lives on Cms.Video
+            }
+            if (host.video != null) {
+                if (host.video.imdbSeriesId != null && host.video.imdbSeriesId.matches("tt[0-9]{5,12}")) {
+                    imdbId = host.video.imdbSeriesId.trim();
+                }
+                TvSeriesScraper.ParsedScrapeQuery parsed = TvSeriesScraper.parseScrapeQuery(rawTitle);
+                if (parsed.seasonNumber > 0) season = parsed.seasonNumber;
+                if (season <= 0) season = TvSeriesScraper.inferVideoSeasonNumber(host.video);
+            }
+            if (a.activeEpisode != null && a.activeEpisode.name != null) {
+                java.util.regex.Matcher m =
+                        java.util.regex.Pattern.compile("(?i)S(\d{1,2})E(\d{1,3})")
+                                .matcher(a.activeEpisode.name);
+                if (m.find()) {
+                    season = Integer.parseInt(m.group(1));
+                    episode = Integer.parseInt(m.group(2));
+                }
+            }
+        } catch (Throwable ignored) {
         }
-        final String finalQuery = query;
-        a.toast("正在搜索在线字幕…");
-        com.poixtig.kino.core.KinoExecutors.executeIo(
-                () -> {
-                    List<KinoOnlineSubtitleClient.Result> results =
-                            KinoOnlineSubtitleClient.search(finalQuery, "");
-                    a.ui.post(
-                            () -> {
-                                if (a.isFinishing() || a.isDestroyed()) return;
-                                if (results.isEmpty()) {
-                                    a.toast("未找到匹配的在线字幕，可尝试本地导入");
-                                    if (back != null) back.run();
-                                    return;
-                                }
-                                String[] items = new String[results.size()];
-                                for (int i = 0; i < results.size(); i++) {
-                                    items[i] = results.get(i).displayLabel();
-                                }
-                                host.choose(
-                                        "在线字幕 · " + finalQuery,
-                                        items,
-                                        0,
-                                        idx -> {
-                                            KinoOnlineSubtitleClient.Result picked = results.get(idx);
-                                            a.toast("正在下载并挂载字幕…");
-                                            com.poixtig.kino.core.KinoExecutors.executeIo(
-                                                    () -> {
-                                                        try {
-                                                            android.net.Uri subUri =
-                                                                    KinoOnlineSubtitleClient.downloadToCache(a, picked);
-                                                            String mime =
-                                                                    KinoOnlineSubtitleClient.mimeForFormat(picked.format);
-                                                            a.ui.post(
-                                                                    () -> {
-                                                                        if (a.player != null && !a.isFinishing()) {
-                                                                            a.player.addExternalSubtitle(subUri, picked.title, mime);
-                                                                            a.toast("已挂载在线字幕：" + picked.langLabel);
-                                                                        }
-                                                                    });
-                                                        } catch (Throwable err) {
-                                                            a.ui.post(() -> a.toast("字幕下载失败：" + err.getMessage()));
-                                                        }
-                                                    });
-                                        },
-                                        back);
-                            });
+        if (season > 0 && episode > 0 && !query.toUpperCase(Locale.ROOT).contains("S0") && !query.toUpperCase(Locale.ROOT).contains("S1")) {
+            query = query + String.format(Locale.US, " S%02dE%02d", season, episode);
+        }
+        long videoDurationMs = 0L;
+        try {
+            int dur = a.player.getDuration();
+            if (dur > 0) videoDurationMs = dur;
+        } catch (Throwable ignored) {
+        }
+        TvOnlineSubtitleDialog.show(
+                a,
+                query,
+                imdbId,
+                season,
+                episode,
+                videoDurationMs,
+                (picked, subUri, mime) -> {
+                    if (a.player != null && !a.isFinishing()) {
+                        a.player.addExternalSubtitle(subUri, picked.title, mime);
+                        a.toast("已挂载并切换在线字幕：" + picked.langLabel);
+                    }
                 });
     }
 }

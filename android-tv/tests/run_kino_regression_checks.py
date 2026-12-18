@@ -747,6 +747,68 @@ def check_v171_iso_lpcm_and_stutter_fix() -> None:
         "NetdiskAheadPrefetcher or AppLog missing v0.1.62 updates",
     )
 
+
+def check_v172_iso_kaiser_and_online_sub_ui() -> None:
+    pc = read(JAVA_SRC / "PlaybackController.java")
+    iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
+    mp = read(JAVA_SRC / "MoviePlayer.java")
+    sub_client = read(JAVA_SRC / "KinoOnlineSubtitleClient.java")
+    sub_dlg = read(JAVA_SRC / "TvOnlineSubtitleDialog.java")
+    ptc = read(JAVA_SRC / "PlaybackTrackController.java")
+
+    check(
+        "v0.1.63 PlaybackController unwraps /kaiser direct CDN URL for ISO media while bypassing MediaDiskCache",
+        "if (cacheMb > 0 || isIsoMedia)" in pc
+        and "if (isIsoMedia) {" in pc
+        and "playUrl = unwrapped.getUrl();" in pc
+        and "mediaHeaders = probeHeaders;" in pc
+        and "if (!isIsoMedia" in pc,
+        "PlaybackController missing ISO /kaiser unwrap or MediaDiskCache bypass guard",
+    )
+    check(
+        "v0.1.63 KinoIsoEngine forces HTTP/1.1, uses 1 MiB slices, 2s hedged retry, and immediate OkHttp Call cancel",
+        "Protocol.HTTP_1_1" in iso
+        and "sliceSize = 1024 * 1024" in iso
+        and "withTimeoutOrNull(2_000L)" in iso
+        and "invokeOnCompletion" in iso,
+        "KinoIsoEngine missing HTTP/1.1, 1 MiB sliceSize, 2s hedge, or Call cancellation",
+    )
+    check(
+        "v0.1.63 MoviePlayer addExternalSubtitle preserves activeIsoMountedUrl and immediately selects new subtitle",
+        "activeIsoMountedUrl != null ? Uri.parse(activeIsoMountedUrl) : uri" in mp
+        and "i == subtitles.length() - 1" in mp
+        and "clearOverridesOfType(C.TRACK_TYPE_TEXT)" in mp
+        and "setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)" in mp,
+        "MoviePlayer missing ISO external subtitle mount fix or immediate text-track selection",
+    )
+    check(
+        "v0.1.63 KinoOnlineSubtitleClient uses Xunlei Oracle + OpenSubtitles v3 Stremio with language buckets and duration scoring",
+        "api-shoulei-ssl.xunlei.com/oracle/subtitle" in sub_client
+        and "opensubtitles-v3.strem.io" in sub_client
+        and "classifyLangBucket" in sub_client
+        and "时长吻合" in sub_client,
+        "KinoOnlineSubtitleClient missing dual working providers, language buckets, or duration scoring",
+    )
+    check(
+        "v0.1.63 TvOnlineSubtitleDialog provides TMDB-scrape-style editable search, QR input, and language filter pills",
+        "TvQrInputHelper.wrap(" in sub_dlg
+        and "new AppDialog.Builder(a)" in sub_dlg
+        and ".setWide(true)" in sub_dlg
+        and '"全部"' in sub_dlg
+        and '"简体"' in sub_dlg
+        and '"繁体"' in sub_dlg
+        and '"双语"' in sub_dlg
+        and '"英文"' in sub_dlg,
+        "TvOnlineSubtitleDialog missing QR input, wide AppDialog, or language filter pills",
+    )
+    check(
+        "v0.1.63 PlaybackTrackController opens TvOnlineSubtitleDialog and shows single/zero subtitle track hint",
+        "TvOnlineSubtitleDialog.show(" in ptc
+        and "迅雷 / OpenSub" in ptc
+        and "本源仅内嵌 1 条 · 可在线搜索" in ptc,
+        "PlaybackTrackController missing TvOnlineSubtitleDialog wiring or single-track hint",
+    )
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -763,6 +825,7 @@ def main() -> int:
     check_v169_tvbox_source_resilience()
     check_v170_iso_stuck_fallback()
     check_v171_iso_lpcm_and_stutter_fix()
+    check_v172_iso_kaiser_and_online_sub_ui()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

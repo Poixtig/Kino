@@ -522,6 +522,46 @@ public class MoviePlayer {
                     key, new long[] {level, android.os.SystemClock.elapsedRealtime()});
         }
     }
+
+    private static int lookupIsoFallbackLevel(String mountedUrl, Uri sourceUri) {
+        int lvl = cachedIsoFallbackLevel(mountedUrl);
+        if (sourceUri != null) {
+            String raw = sourceUri.toString();
+            lvl = Math.max(lvl, cachedIsoFallbackLevel(raw));
+            lvl = Math.max(lvl, cachedIsoFallbackLevel(MediaDiskCache.cacheKeyFor(raw)));
+        }
+        String sig = com.poixtig.kino.media.KinoIsoEngine.getLastMountedSignature();
+        if (sig != null && !sig.isEmpty()) {
+            lvl = Math.max(lvl, cachedIsoFallbackLevel(sig));
+        }
+        return lvl;
+    }
+
+    private static void rememberIsoFallbackLevelAll(String mountedUrl, Uri sourceUri, int level) {
+        if (level <= 0) return;
+        rememberIsoFallbackLevel(mountedUrl, level);
+        if (sourceUri != null) {
+            String raw = sourceUri.toString();
+            rememberIsoFallbackLevel(raw, level);
+            rememberIsoFallbackLevel(MediaDiskCache.cacheKeyFor(raw), level);
+        }
+        String sig = com.poixtig.kino.media.KinoIsoEngine.getLastMountedSignature();
+        if (sig != null && !sig.isEmpty()) {
+            rememberIsoFallbackLevel(sig, level);
+        }
+    }
+
+    private static boolean isStuckPlayerThrowable(Throwable error) {
+        Throwable cur = error;
+        for (int depth = 0; cur != null && depth < 5; depth++) {
+            String name = cur.getClass().getSimpleName();
+            if (name != null && name.contains("StuckPlayer")) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
     private volatile boolean disableChunkReadAhead;
     private volatile boolean inProcessProxySpeed;
     private volatile boolean isoUpstreamProxySpeed;
@@ -1040,7 +1080,8 @@ public class MoviePlayer {
                                                                     - prepareStarted)
                                                     : 0L;
                                     if (!firstFrameRenderedOnCurrentSurface) {
-                                        com.poixtig.kino.media.KinoIsoEngine.onIsoFirstFrameRendered();
+                                        com.poixtig.kino.media.KinoIsoEngine.setStartupTimeoutListener(null);
+                        com.poixtig.kino.media.KinoIsoEngine.onIsoFirstFrameRendered();
                                         com.poixtig.kino.media.KinoPlaybackStageTracker.clearStage();
                                         if (firstByteMs < 0L && prepareStarted > 0L) {
                                             firstByteMs = Math.min(elapsed, tracksReadyMs >= 0L ? tracksReadyMs : elapsed);
@@ -1290,17 +1331,16 @@ public class MoviePlayer {
                                                                     + errWhere
                                                             : ""),
                                             null);
+                                    boolean isStuckPlayerCause = isStuckPlayerThrowable(error);
                                     boolean isIsoStuck =
                                             error != null
-                                                    && !(errCause instanceof IllegalStateException)
-                                                    && (error.errorCode
-                                                                    == PlaybackException
-                                                                            .ERROR_CODE_FAILED_RUNTIME_CHECK
-                                                            || (errCause != null
-                                                                    && errCause.getClass()
-                                                                            .getSimpleName()
-                                                                            .contains(
-                                                                                    "StuckPlayer")));
+                                                    && (isStuckPlayerCause
+                                                            || (!(errCause
+                                                                            instanceof
+                                                                            IllegalStateException)
+                                                                    && error.errorCode
+                                                                            == PlaybackException
+                                                                                    .ERROR_CODE_FAILED_RUNTIME_CHECK));
                                     boolean isIsoNpe =
                                             error != null
                                                     && error.errorCode
@@ -1333,10 +1373,8 @@ public class MoviePlayer {
                                             if (!readySent) {
                                                 isoSafeTsFallbackAttempted = true;
                                                 int nextLvl = isoStuckRecoveryCount >= 2 ? 3 : 2;
-                                                rememberIsoFallbackLevel(activeIsoMountedUrl, nextLvl);
-                                                if (uri != null) {
-                                                    rememberIsoFallbackLevel(uri.toString(), nextLvl);
-                                                }
+                                                rememberIsoFallbackLevelAll(
+                                                        activeIsoMountedUrl, uri, nextLvl);
                                             }
                                             com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
                                                     isoStuckRecoveryCount >= 2
@@ -2536,10 +2574,7 @@ public class MoviePlayer {
             boolean preferBluRayTs = isIsoMounted && !addrStr.contains(".vob");
             int bluRayAudioFallbackLevel = 0;
             if (isIsoMounted) {
-                int cachedLvl =
-                        Math.max(
-                                cachedIsoFallbackLevel(activeIsoMountedUrl),
-                                uri != null ? cachedIsoFallbackLevel(uri.toString()) : 0);
+                int cachedLvl = lookupIsoFallbackLevel(activeIsoMountedUrl, uri);
                 if (isoSafeTsFallbackAttempted) {
                     bluRayAudioFallbackLevel =
                             isoStuckRecoveryCount >= 2 ? 3 : (isoStuckRecoveryCount >= 1 ? 2 : 1);
@@ -2547,6 +2582,62 @@ public class MoviePlayer {
                 if (cachedLvl > bluRayAudioFallbackLevel) {
                     bluRayAudioFallbackLevel = cachedLvl;
                 }
+                final int watchdogTicket = ticket;
+                final String watchdogMountedUrl = activeIsoMountedUrl;
+                final Uri watchdogSourceUri = uri;
+                final RequestScope watchdogScope = scope;
+                com.poixtig.kino.media.KinoIsoEngine.setStartupTimeoutListener(
+                        () ->
+                                onMain(
+                                        () -> {
+                                            if (released
+                                                    || preparation != watchdogTicket
+                                                    || readySent
+                                                    || watchdogMountedUrl == null
+                                                    || !watchdogMountedUrl.equals(
+                                                            activeIsoMountedUrl)
+                                                    || isoStuckRecoveryCount >= 3) {
+                                                return;
+                                            }
+                                            isoStuckRecoveryCount++;
+                                            isoSafeTsFallbackAttempted = true;
+                                            int nextLvl = isoStuckRecoveryCount >= 2 ? 3 : 2;
+                                            rememberIsoFallbackLevelAll(
+                                                    watchdogMountedUrl,
+                                                    watchdogSourceUri,
+                                                    nextLvl);
+                                            AppLog.w(
+                                                    "MoviePlayer",
+                                                    "ISO 8s startup watchdog escalating Blu-ray TS extractor to lvl="
+                                                            + nextLvl
+                                                            + " (#"
+                                                            + isoStuckRecoveryCount
+                                                            + ")",
+                                                    null);
+                                            if (exo != null) {
+                                                try {
+                                                    exo.stop();
+                                                    exo.clearMediaItems();
+                                                } catch (Throwable ignored) {
+                                                }
+                                            }
+                                            if (loadControl != null) {
+                                                loadControl.trimAllocator();
+                                            }
+                                            String retryMime =
+                                                    watchdogMountedUrl.contains(".vob")
+                                                            ? MimeTypes.VIDEO_MPEG
+                                                            : MimeTypes.VIDEO_MP2T;
+                                            startExoPrepare(
+                                                    Uri.parse(watchdogMountedUrl),
+                                                    Collections.emptyMap(),
+                                                    watchdogScope != null
+                                                            ? watchdogScope
+                                                            : new RequestScope(),
+                                                    retryMime,
+                                                    false,
+                                                    watchdogTicket);
+                                        }));
             }
             boolean multiPmtBluRay =
                     isIsoMounted && (bluRayAudioFallbackLevel >= 2 || (isoSafeTsFallbackAttempted && isoStuckRecoveryCount > 0));

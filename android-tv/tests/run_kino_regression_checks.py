@@ -671,6 +671,34 @@ def check_v169_tvbox_source_resilience() -> None:
         "Cms.fetch, CspEngine.obtain, or KinoSourceResilience missing GitHub mirror failover / jar UA fallback",
     )
 
+
+def check_v170_iso_stuck_fallback() -> None:
+    mp = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java")
+    br = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java")
+    iso = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoEngine.kt")
+
+    check(
+        "v0.1.61 MoviePlayer does not exclude StuckPlayerException via IllegalStateException check",
+        "isStuckPlayerThrowable(" in mp
+        and "boolean isStuckPlayerCause = isStuckPlayerThrowable(error);" in mp
+        and "lookupIsoFallbackLevel(" in mp
+        and "rememberIsoFallbackLevelAll(" in mp,
+        "MoviePlayer missing StuckPlayerException fix or stable ISO fallback cache keys",
+    )
+    check(
+        "v0.1.61 BluRayTsPayloadReaderFactory skips 0x85/0x86 DTS-HD at lvl=2 and caps PGS at lvl>=3",
+        "if (audioFallbackLevel == 2 || createdAudioTracks >= maxHdmvAudio)" in br
+        and "if (audioFallbackLevel >= 3 && createdPgsTracks >= 2)" in br,
+        "BluRayTsPayloadReaderFactory missing lvl=2 DTS-HD skip or lvl>=3 PGS cap",
+    )
+    check(
+        "v0.1.61 KinoIsoEngine 8s startup watchdog triggers active MoviePlayer fallback escalation",
+        "fun setStartupTimeoutListener(" in iso
+        and "fun getLastMountedSignature(" in iso
+        and "KinoIsoEngine.setStartupTimeoutListener(" in mp,
+        "KinoIsoEngine or MoviePlayer missing 8s watchdog callback escalation wiring",
+    )
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -685,6 +713,7 @@ def main() -> int:
     check_v167_ui_ux_psychology_upgrade()
     check_v168_catpaw_bundle_import()
     check_v169_tvbox_source_resilience()
+    check_v170_iso_stuck_fallback()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

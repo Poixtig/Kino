@@ -292,8 +292,8 @@ object KinoIsoEngine {
         Thread(r, "kino-iso-pmt-watchdog").apply { isDaemon = true }
     }
 
-    @Volatile
     @Volatile private var startupFirstFrameDone = false
+    @Volatile
     private var activePmtWatchdog: java.util.concurrent.ScheduledFuture<*>? = null
     @Volatile
     private var startupTimeoutListener: Runnable? = null

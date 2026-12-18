@@ -51,6 +51,8 @@ public final class MediaDiskCache {
     private static final long PARALLEL_MIN_FILE_BYTES = 32L * 1024L * 1024L;
     private static final int CLOUD_LANES = 6;
     private static final int CLOUD_SLICE = 512 * 1024;
+    private static final int COLD_NETDISK_PROBE_BYTES = 64 * 1024;
+    private static final long AUTO_BURST_MIN_FILE_BYTES = 15L * 1024L * 1024L * 1024L;
     private static final long CLOUD_MIN_FILE_BYTES = 16L * 1024L * 1024L;
     private static final long CLOUD_MIN_SPAN_BYTES = 1024L * 1024L;
     private static final int MAX_PENDING_BLOCKS = 8;
@@ -192,13 +194,18 @@ public final class MediaDiskCache {
 
     static final class Session {
         final String id;
-        final String url;
-        final Map<String, String> headers;
+        volatile String url;
+        volatile Map<String, String> headers;
+        volatile String fallbackUrl;
+        volatile Map<String, String> fallbackHeaders;
+        volatile boolean fallbackToProxy;
         final String cacheKey;
         final boolean quark;
         final boolean baidu;
         final boolean uc;
         volatile boolean cancelled;
+        final java.util.Set<Call> activeCalls =
+                java.util.Collections.newSetFromMap(new ConcurrentHashMap<Call, Boolean>());
         volatile long knownContentLength = -1L;
         volatile com.poixtig.kino.media.KinoTransportMode.ModeController modeController;
         final com.poixtig.kino.media.KinoTransportMode.RateEstimator rateEstimator =
@@ -248,7 +255,7 @@ public final class MediaDiskCache {
         }
 
         boolean isMajorNetdisk() {
-            return quark || baidu || uc;
+            return !fallbackToProxy && (quark || baidu || uc);
         }
 
         static boolean matchHost(String value, String suffix) {
@@ -413,12 +420,27 @@ public final class MediaDiskCache {
     }
 
     public String register(String url, Map<String, String> headers) {
+        return register(url, headers, null, null);
+    }
+
+    public String register(
+            String url,
+            Map<String, String> headers,
+            String fallbackUrl,
+            Map<String, String> fallbackHeaders) {
         LocalProxy.diskCacheRouteHandler =
                 (path, method, queryParams, reqHeaders, out) ->
                         MediaDiskCache.handleRoute(path, method, reqHeaders, out);
         String sid = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         String key = cacheKeyFor(url);
         Session session = new Session(sid, url, headers, key);
+        if (fallbackUrl != null && !fallbackUrl.trim().isEmpty()) {
+            session.fallbackUrl = fallbackUrl.trim();
+            session.fallbackHeaders =
+                    fallbackHeaders == null
+                            ? Collections.emptyMap()
+                            : Collections.unmodifiableMap(new LinkedHashMap<>(fallbackHeaders));
+        }
         sessions.put(sid, session);
         String tok = ProxyAddress.token;
         StringBuilder sb = new StringBuilder(ProxyAddress.base()).append("/kcache/").append(sid);
@@ -450,6 +472,13 @@ public final class MediaDiskCache {
         Session s = sessions.remove(sid);
         if (s != null) {
             s.cancelled = true;
+            for (Call c : s.activeCalls) {
+                try {
+                    c.cancel();
+                } catch (Throwable ignored) {
+                }
+            }
+            s.activeCalls.clear();
         }
     }
 
@@ -879,7 +908,7 @@ public final class MediaDiskCache {
                         ? ("bytes=" + missStart + "-")
                         : ("bytes=" + missStart + "-" + alignEnd);
 
-        try (UpstreamCall up = openUpstreamCall(session.url, session.headers, rangeSpec)) {
+        try (UpstreamCall up = openUpstreamCall(session, rangeSpec)) {
             int code = up.response.code();
             if (code == 416) {
                 up.close();
@@ -1004,6 +1033,14 @@ public final class MediaDiskCache {
             long lastMissBlock,
             OutputStream out)
             throws IOException {
+        if (session.modeController == null
+                && transportModePref == com.poixtig.kino.media.KinoTransportMode.PREF_AUTO
+                && session.isMajorNetdisk()
+                && meta.contentLength >= AUTO_BURST_MIN_FILE_BYTES) {
+            session.modeController =
+                    new com.poixtig.kino.media.KinoTransportMode.ModeController(
+                            48_000_000L, transportModePref);
+        }
         com.poixtig.kino.media.KinoTransportMode.TransportMode activeMode =
                 session.modeController != null
                         ? session.modeController.currentMode()
@@ -1108,7 +1145,7 @@ public final class MediaDiskCache {
                             fallbackEnd >= meta.contentLength - 1L
                                     ? ("bytes=" + pos + "-")
                                     : ("bytes=" + pos + "-" + fallbackEnd);
-                    try (UpstreamCall up = openUpstreamCall(session.url, session.headers, fallbackRange)) {
+                    try (UpstreamCall up = openUpstreamCall(session, fallbackRange)) {
                         int fbCode = up.response.code();
                         ResponseBody fbBody = up.response.body();
                         if ((fbCode == 206 || fbCode == 200) && fbBody != null) {
@@ -1226,7 +1263,7 @@ public final class MediaDiskCache {
             Session session, long total, String etag, long start, int count) throws IOException {
         long end = start + count - 1;
         try (UpstreamCall up =
-                openUpstreamCall(session.url, session.headers, "bytes=" + start + "-" + end)) {
+                openUpstreamCall(session, "bytes=" + start + "-" + end)) {
             Response response = up.response;
             int statusCode = response.code();
             if (statusCode == 429 || statusCode == 503) {
@@ -1265,7 +1302,7 @@ public final class MediaDiskCache {
         if (missStart > 2L * 1024L * 1024L) {
             throw new IOException("Upstream rejected Range for tail offset " + missStart);
         }
-        try (UpstreamCall retry = openUpstreamCall(session.url, session.headers, null)) {
+        try (UpstreamCall retry = openUpstreamCall(session, null)) {
             int code = retry.response.code();
             if (code < 200 || code >= 300) {
                 throw new IOException("Upstream fallback HTTP " + code);
@@ -1401,13 +1438,30 @@ public final class MediaDiskCache {
             throws IOException {
         long initialEnd = initialRangeEnd(method, rangeHeader);
         long requestedEnd = Math.max(BLOCK_SIZE - 1L, initialEnd);
-        requestedEnd = Math.min(requestedEnd, (long) CLOUD_SLICE - 1L);
+        long probeCap =
+                session.isMajorNetdisk()
+                        ? (long) COLD_NETDISK_PROBE_BYTES - 1L
+                        : (long) CLOUD_SLICE - 1L;
+        requestedEnd = Math.min(requestedEnd, probeCap);
         Meta meta = new Meta();
         while (true) {
-            try (UpstreamCall up =
-                    openUpstreamCall(session.url, session.headers, "bytes=0-" + requestedEnd)) {
+            try (UpstreamCall up = openUpstreamCall(session, "bytes=0-" + requestedEnd)) {
                 Response resp = up.response;
                 int code = resp.code();
+                if (code >= 400 && code != 416 && session.fallbackUrl != null) {
+                    AppLog.w(
+                            "PlaybackRoute",
+                            "kcache direct HTTP " + code + "; falling back to proxy URL");
+                    session.url = session.fallbackUrl;
+                    session.headers =
+                            session.fallbackHeaders != null
+                                    ? session.fallbackHeaders
+                                    : Collections.emptyMap();
+                    session.fallbackToProxy = true;
+                    session.fallbackUrl = null;
+                    session.fallbackHeaders = null;
+                    continue;
+                }
                 if ((code == 400 || code == 413 || code == 416) && requestedEnd > BLOCK_SIZE - 1L) {
                     // Some servers only accept a smaller initial Range.
                     requestedEnd = BLOCK_SIZE - 1L;
@@ -1456,6 +1510,24 @@ public final class MediaDiskCache {
                 } else if (code == 416) {
                     meta.rangeSupported = false;
                 }
+            } catch (IOException directErr) {
+                if (!session.cancelled && session.fallbackUrl != null) {
+                    AppLog.w(
+                            "PlaybackRoute",
+                            "kcache direct IO error ("
+                                    + directErr.getClass().getSimpleName()
+                                    + "); falling back to proxy URL");
+                    session.url = session.fallbackUrl;
+                    session.headers =
+                            session.fallbackHeaders != null
+                                    ? session.fallbackHeaders
+                                    : Collections.emptyMap();
+                    session.fallbackToProxy = true;
+                    session.fallbackUrl = null;
+                    session.fallbackHeaders = null;
+                    continue;
+                }
+                throw directErr;
             }
             return serveWithMeta(session, entryDir, method, rangeHeader, out, meta, null, -1);
         }
@@ -1464,12 +1536,12 @@ public final class MediaDiskCache {
     private boolean passthroughStream(
             Session session, String method, String rangeHeader, OutputStream out)
             throws IOException {
-        UpstreamCall up = openUpstreamCall(session.url, session.headers, rangeHeader);
+        UpstreamCall up = openUpstreamCall(session, rangeHeader);
         try {
             int code = up.response.code();
             if (code == 416 && rangeHeader != null) {
                 up.close();
-                up = openUpstreamCall(session.url, session.headers, null);
+                up = openUpstreamCall(session, null);
                 code = up.response.code();
             }
             if (code >= 400) {
@@ -1535,6 +1607,7 @@ public final class MediaDiskCache {
         final Call call;
         final Response response;
         final Runnable cancelHook;
+        volatile Session ownerSession;
 
         UpstreamCall(Call call, Response response, Runnable cancelHook) {
             this.call = call;
@@ -1542,8 +1615,27 @@ public final class MediaDiskCache {
             this.cancelHook = cancelHook;
         }
 
+        UpstreamCall bindSession(Session s) {
+            this.ownerSession = s;
+            if (s != null) {
+                if (s.cancelled) {
+                    try {
+                        call.cancel();
+                    } catch (Throwable ignored) {
+                    }
+                } else {
+                    s.activeCalls.add(call);
+                }
+            }
+            return this;
+        }
+
         @Override
         public void close() {
+            Session s = ownerSession;
+            if (s != null) {
+                s.activeCalls.remove(call);
+            }
             RequestScope.offCancel(cancelHook);
             try {
                 response.close();
@@ -1584,6 +1676,17 @@ public final class MediaDiskCache {
         if (isQuark) return QUARK_DEFAULT_UA;
         if (isUc) return TvUcTvOpenApi.TV_UA;
         return CHROME_DEFAULT_UA;
+    }
+
+    static UpstreamCall openUpstreamCall(
+            Session session, String rangeHeader) throws IOException {
+        if (session != null && session.cancelled) {
+            throw new java.io.InterruptedIOException("kcache session cancelled");
+        }
+        UpstreamCall up =
+                openUpstreamCallWithClient(
+                        MoviePlayer.mediaHttpClient(), session.url, session.headers, rangeHeader);
+        return up.bindSession(session);
     }
 
     static UpstreamCall openUpstreamCall(

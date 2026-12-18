@@ -756,7 +756,7 @@ public final class PlayerTransitionHelper {
      * to offscreen {@code LAYER_TYPE_HARDWARE} FBOs right before video surface allocation.
      */
     static boolean shouldUseTvHardwareExitLayer(int sdkInt) {
-        return sdkInt > 23;
+        return sdkInt > 23 && !TvGlassTier.isWeakTvGpu();
     }
 
     /**

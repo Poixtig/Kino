@@ -1246,7 +1246,12 @@ final class HomeScreen {
         boolean alreadyAttached = retainedRoot.isAttachedToWindow();
         a.presentRoot(retainedRoot, false);
         completeColdMovieShelf();
-        historySection();
+        final int resumeTicket = ticket;
+        final boolean deferReturnRebuilds = !alreadyAttached && a.isTvDevice();
+        boolean deferredHistoryScheduled = false;
+        if (!deferReturnRebuilds) {
+            historySection();
+        }
         boolean curatedFirstShelfRebuilt = false;
         if (!a.privateMode
                 && curatedFirstShelfHost != null
@@ -1269,8 +1274,49 @@ final class HomeScreen {
             String nextSig =
                     (expandFullRow ? "F:" : "S:") + buildCuratedHistorySignature(recentEntries);
             if (!Objects.equals(nextSig, lastCuratedHistorySig)) {
-                renderCuratedFirstShelfRow(curatedCatalog.hotDramas);
-                curatedFirstShelfRebuilt = true;
+                if (deferReturnRebuilds && retainedRoot != null) {
+                    deferredHistoryScheduled = true;
+                    retainedRoot.postDelayed(
+                            () -> {
+                                if (!active() || resumeTicket != ticket) return;
+                                View curF = a.getCurrentFocus();
+                                boolean focusInFirstShelf = false;
+                                Object focusTag = null;
+                                if (curF != null && curatedFirstShelfHost != null) {
+                                    android.view.ViewParent vp = curF.getParent();
+                                    while (vp instanceof View) {
+                                        if (vp == curatedFirstShelfHost) {
+                                            focusInFirstShelf = true;
+                                            focusTag = curF.getTag();
+                                            break;
+                                        }
+                                        vp = vp.getParent();
+                                    }
+                                }
+                                historySection();
+                                if (curatedCatalog != null && curatedFirstShelfHost != null) {
+                                    renderCuratedFirstShelfRow(curatedCatalog.hotDramas);
+                                    wireNavigation();
+                                    if (focusInFirstShelf) {
+                                        View restored =
+                                                focusTag != null
+                                                        ? curatedFirstShelfHost.findViewWithTag(focusTag)
+                                                        : null;
+                                        if (restored != null && restored.isShown() && restored.isFocusable()) {
+                                            restored.requestFocus();
+                                        } else {
+                                            java.util.ArrayList<View> avail = new java.util.ArrayList<>();
+                                            curatedFirstShelfHost.addFocusables(avail, View.FOCUS_FORWARD);
+                                            if (!avail.isEmpty()) avail.get(0).requestFocus();
+                                        }
+                                    }
+                                }
+                            },
+                            280L);
+                } else {
+                    renderCuratedFirstShelfRow(curatedCatalog.hotDramas);
+                    curatedFirstShelfRebuilt = true;
+                }
             }
             if (TvCuratedHome.isMemoryCatalogStale()) {
                 final int resumeCuratedTicket = ticket;
@@ -1327,10 +1373,23 @@ final class HomeScreen {
                 appendCards(drawn, gridEpoch, true);
             }
         }
-        if (!alreadyAttached) {
-            resumeVisibleMissingPosters(retainedRoot);
+        if (deferReturnRebuilds && !deferredHistoryScheduled && retainedRoot != null) {
+            retainedRoot.postDelayed(
+                    () -> {
+                        if (active() && resumeTicket == ticket) {
+                            historySection();
+                        }
+                    },
+                    280L);
         }
-        final int resumeTicket = ticket;
+        if (!alreadyAttached && retainedRoot != null) {
+            retainedRoot.post(
+                    () -> {
+                        if (active() && resumeTicket == ticket) {
+                            resumeVisibleMissingPosters(retainedRoot);
+                        }
+                    });
+        }
         if (retainedRoot != null) {
             retainedRoot.postDelayed(
                     () -> {
@@ -1338,7 +1397,7 @@ final class HomeScreen {
                             resumeMissingPosters(retainedRoot);
                         }
                     },
-                    alreadyAttached ? 850L : 16L);
+                    alreadyAttached ? 850L : 360L);
         }
         updateMore();
         updateFilterContinueButton();

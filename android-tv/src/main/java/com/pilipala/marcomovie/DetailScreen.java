@@ -96,36 +96,65 @@ final class DetailScreen {
         return b;
     }
 
-    static void styleGlassButton(MainActivity a, Button b, boolean focused, boolean activeAccent) {
+    static GradientDrawable reuseOrCreatePillDrawable(View b, float cornerRadius) {
+        android.graphics.drawable.Drawable existing = b.getBackground();
+        if (existing instanceof GradientDrawable) {
+            GradientDrawable gd = (GradientDrawable) existing;
+            gd.setCornerRadius(cornerRadius);
+            return gd;
+        }
         FocusMotion.unclipAncestors(b);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.RECTANGLE);
+        gd.setCornerRadius(cornerRadius);
+        b.setBackground(gd);
+        return gd;
+    }
+
+    static void applyButtonFocusScale(MainActivity a, View b, float targetScale, int durationMs) {
+        boolean instant =
+                a.reduced
+                        || durationMs <= 0
+                        || FocusMotion.isRapidKeyRepeatActive()
+                        || TvGlassTier.isWeakTvGpu();
+        if (instant) {
+            b.animate().cancel();
+            if (Math.abs(b.getScaleX() - targetScale) > 0.001f) b.setScaleX(targetScale);
+            if (Math.abs(b.getScaleY() - targetScale) > 0.001f) b.setScaleY(targetScale);
+        } else {
+            b.animate().scaleX(targetScale).scaleY(targetScale).setDuration(durationMs).start();
+        }
+    }
+
+    static void styleGlassButton(MainActivity a, Button b, boolean focused, boolean activeAccent) {
+        boolean hadBg = b.getBackground() instanceof GradientDrawable;
         int pl = b.getPaddingLeft() > 0 ? b.getPaddingLeft() : a.dp(16);
         int pt = b.getPaddingTop() > 0 ? b.getPaddingTop() : a.dp(6);
         int pr = b.getPaddingRight() > 0 ? b.getPaddingRight() : a.dp(16);
         int pb = b.getPaddingBottom() > 0 ? b.getPaddingBottom() : a.dp(6);
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.RECTANGLE);
         int h = b.getHeight() > 0 ? b.getHeight() : b.getMinimumHeight();
-        d.setCornerRadius(h > 0 ? h / 2f : a.dp(19));
+        GradientDrawable d = reuseOrCreatePillDrawable(b, h > 0 ? h / 2f : a.dp(19));
         if (focused) {
             d.setColor(MainActivity.WHITE);
             d.setStroke(Math.max(2, a.dp(2)), 0xffe6e8ec);
             b.setTextColor(0xff090c14);
             float scale = a.reduced ? 1f : 1.05f;
-            b.animate().scaleX(scale).scaleY(scale).setDuration(a.reduced ? 0 : 130).start();
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
+            applyButtonFocusScale(a, b, scale, 130);
+            if (android.os.Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
                 b.setElevation(a.dp(6));
             }
         } else {
             d.setColor(activeAccent ? 0xcc3a4e68 : 0x781c202c);
             d.setStroke(Math.max(1, a.dp(1)), activeAccent ? 0x8082b4ff : 0x38ffffff);
             b.setTextColor(MainActivity.WHITE);
-            b.animate().scaleX(1f).scaleY(1f).setDuration(a.reduced ? 0 : 130).start();
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
+            applyButtonFocusScale(a, b, 1f, 130);
+            if (android.os.Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
                 b.setElevation(0f);
             }
         }
-        b.setBackground(d);
-        b.setPadding(pl, pt, pr, pb);
+        if (!hadBg) {
+            b.setPadding(pl, pt, pr, pb);
+        }
     }
 
     static Button heroPlayButton(MainActivity a, String label, String tag, Runnable action) {
@@ -154,35 +183,34 @@ final class DetailScreen {
     }
 
     static void styleHeroPlayButton(MainActivity a, Button b, boolean focused) {
-        FocusMotion.unclipAncestors(b);
+        boolean hadBg = b.getBackground() instanceof GradientDrawable;
         int pl = b.getPaddingLeft() > 0 ? b.getPaddingLeft() : a.dp(24);
         int pt = b.getPaddingTop() >= 0 ? b.getPaddingTop() : a.dp(9);
         int pr = b.getPaddingRight() > 0 ? b.getPaddingRight() : a.dp(24);
         int pb = b.getPaddingBottom() >= 0 ? b.getPaddingBottom() : a.dp(9);
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.RECTANGLE);
         int h = b.getHeight() > 0 ? b.getHeight() : b.getMinimumHeight();
-        d.setCornerRadius(h > 0 ? h / 2f : a.dp(23));
+        GradientDrawable d = reuseOrCreatePillDrawable(b, h > 0 ? h / 2f : a.dp(23));
         if (focused) {
             d.setColor(MainActivity.WHITE);
             d.setStroke(Math.max(2, a.dp(2)), 0xffe6e8ec);
             b.setTextColor(0xff090c14);
             float scale = a.reduced ? 1f : 1.055f;
-            b.animate().scaleX(scale).scaleY(scale).setDuration(a.reduced ? 0 : 140).start();
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
+            applyButtonFocusScale(a, b, scale, 140);
+            if (android.os.Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
                 b.setElevation(a.dp(6));
             }
         } else {
             d.setColor(0x68242b3a);
             d.setStroke(Math.max(1, a.dp(1.25f)), 0x68ffffff);
             b.setTextColor(0xfff5f5f7);
-            b.animate().scaleX(1f).scaleY(1f).setDuration(a.reduced ? 0 : 140).start();
-            if (android.os.Build.VERSION.SDK_INT >= 21) {
+            applyButtonFocusScale(a, b, 1f, 140);
+            if (android.os.Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
                 b.setElevation(0f);
             }
         }
-        b.setBackground(d);
-        b.setPadding(pl, pt, pr, pb);
+        if (!hadBg) {
+            b.setPadding(pl, pt, pr, pb);
+        }
     }
 
     static List<String> collectMetaPills(Cms.Video v) {
@@ -234,32 +262,32 @@ final class DetailScreen {
     }
 
     static void styleAppleShelfPill(MainActivity a, Button b, boolean focused, boolean selected) {
-        FocusMotion.unclipAncestors(b);
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.RECTANGLE);
-        d.setCornerRadius(a.dp(19));
+        boolean hadBg = b.getBackground() instanceof GradientDrawable;
+        GradientDrawable d = reuseOrCreatePillDrawable(b, a.dp(19));
         if (focused) {
             d.setColor(TvV17Theme.FOCUS);
             d.setStroke(Math.max(1, a.dp(1)), TvV17Theme.FOCUS_STROKE);
             b.setTextColor(TvV17Theme.FOCUS_TEXT);
-            b.setTypeface(null, Typeface.BOLD);
+            if (!TvGlassTier.isWeakTvGpu()) b.setTypeface(null, Typeface.BOLD);
             float scale = a.reduced ? 1f : 1.035f;
-            b.animate().scaleX(scale).scaleY(scale).setDuration(a.reduced ? 0 : 130).start();
+            applyButtonFocusScale(a, b, scale, 130);
         } else if (selected) {
             d.setColor(TvV17Theme.SELECTED_UNFOCUSED);
             d.setStroke(Math.max(1, a.dp(1)), TvV17Theme.SELECTED_UNFOCUSED_STROKE);
             b.setTextColor(TvV17Theme.TEXT);
-            b.setTypeface(null, Typeface.BOLD);
-            b.animate().scaleX(1f).scaleY(1f).setDuration(a.reduced ? 0 : 130).start();
+            if (!TvGlassTier.isWeakTvGpu()) b.setTypeface(null, Typeface.BOLD);
+            applyButtonFocusScale(a, b, 1f, 130);
         } else {
             d.setColor(TvV17Theme.REST_SURFACE);
             d.setStroke(Math.max(1, a.dp(1)), TvV17Theme.REST_STROKE);
             b.setTextColor(TvV17Theme.TEXT_SECONDARY);
-            b.setTypeface(null, Typeface.NORMAL);
-            b.animate().scaleX(1f).scaleY(1f).setDuration(a.reduced ? 0 : 130).start();
+            if (!TvGlassTier.isWeakTvGpu()) b.setTypeface(null, Typeface.NORMAL);
+            applyButtonFocusScale(a, b, 1f, 130);
         }
-        b.setBackground(d);
-        b.setPadding(a.dp(16), a.dp(7), a.dp(16), a.dp(7));
+        if (!hadBg) {
+            if (TvGlassTier.isWeakTvGpu()) b.setTypeface(null, Typeface.BOLD);
+            b.setPadding(a.dp(16), a.dp(7), a.dp(16), a.dp(7));
+        }
     }
 
     static Button makeCompactShelfAction(

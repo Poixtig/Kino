@@ -293,6 +293,7 @@ object KinoIsoEngine {
     }
 
     @Volatile
+    @Volatile private var startupFirstFrameDone = false
     private var activePmtWatchdog: java.util.concurrent.ScheduledFuture<*>? = null
     @Volatile
     private var startupTimeoutListener: Runnable? = null
@@ -323,7 +324,12 @@ object KinoIsoEngine {
      */
     @JvmStatic
     fun onIsoPmtParsed() {
-        onIsoFirstFrameRendered()
+        if (startupFirstFrameDone) return
+        val prev = activePmtWatchdog
+        activePmtWatchdog = null
+        if (prev != null) {
+            runCatching { prev.cancel(false) }
+        }
         val baseBytes = upstreamBytesCounter.get()
         val plan = lastMountedPlan
         val avgMbps =
@@ -394,6 +400,7 @@ object KinoIsoEngine {
 
     @JvmStatic
     fun onIsoFirstFrameRendered() {
+        startupFirstFrameDone = true
         val f = activePmtWatchdog
         activePmtWatchdog = null
         if (f != null) {
@@ -572,6 +579,7 @@ object KinoIsoEngine {
         proxyToken: String
     ): String {
         if (proxyPort <= 0) throw IOException("LocalProxy not running")
+        startupFirstFrameDone = false
         val cacheKey = buildSessionKey(uri, requestHeaders)
         val cachedId = keyToSessionId[cacheKey]
         if (cachedId != null) {
@@ -2570,7 +2578,16 @@ object KinoIsoEngine {
             private var nextRequest = startOffset
             private var sliceIndex = 0
             private var curOffset = startOffset
+            private var bytesDelivered = 0L
             private var curBuf: ByteArray? = null
+
+            private fun targetLanesForProgress(): Int {
+                return when {
+                    bytesDelivered < 256L * 1024L -> min(activeLanes, 2)
+                    bytesDelivered < 1024L * 1024L -> min(activeLanes, 6)
+                    else -> activeLanes
+                }
+            }
             private var curLen = 0
             private var curPos = 0
             private var fallback: InputStream? = null
@@ -2766,7 +2783,8 @@ object KinoIsoEngine {
             }
 
             private fun fillLanes() {
-                while (!closed && !aborted && pending.size < activeLanes && nextRequest < endExclusive) {
+                val laneCap = targetLanesForProgress()
+                while (!closed && !aborted && pending.size < laneCap && nextRequest < endExclusive) {
                     val startPos = nextRequest
                     val targetSlice = nextSliceSize()
                     val count = min(targetSlice.toLong(), endExclusive - startPos).toInt()
@@ -2811,6 +2829,7 @@ object KinoIsoEngine {
                         System.arraycopy(c, curPos, b, off, copy)
                         curPos += copy
                         curOffset += copy
+                        bytesDelivered += copy
                         if (curPos >= curLen) {
                             curBuf = null
                             curLen = 0

@@ -673,4 +673,211 @@ final class SubtitlePreferenceStore {
         PRIVATE_RECORDS.clear();
         PRIVATE_AUDIO_RECORDS.clear();
     }
+
+    // ---- Persistent External Online / Uploaded Subtitle Bindings (with WebDAV sync merge) ----
+
+    static final int MAX_EXTERNAL_BINDINGS = 120;
+    private static final Map<String, ExternalBinding> PRIVATE_EXTERNAL_BINDINGS = new LinkedHashMap<>();
+
+    static final class ExternalBinding {
+        final String title;
+        final String provider;
+        final String url;
+        final String format;
+        final String langLabel;
+        final String localPath;
+        final long delayMs;
+        final long updatedAt;
+
+        ExternalBinding(
+                String title,
+                String provider,
+                String url,
+                String format,
+                String langLabel,
+                String localPath,
+                long updatedAt) {
+            this(title, provider, url, format, langLabel, localPath, 0L, updatedAt);
+        }
+
+        ExternalBinding(
+                String title,
+                String provider,
+                String url,
+                String format,
+                String langLabel,
+                String localPath,
+                long delayMs,
+                long updatedAt) {
+            this.title = title == null ? "" : title.trim();
+            this.provider = provider == null ? "" : provider.trim();
+            this.url = url == null ? "" : url.trim();
+            this.format = format == null || format.trim().isEmpty() ? "srt" : format.trim().toLowerCase(Locale.ROOT);
+            this.langLabel = langLabel == null ? "" : langLabel.trim();
+            this.localPath = localPath == null ? "" : localPath.trim();
+            this.delayMs = delayMs;
+            this.updatedAt = updatedAt > 0L ? updatedAt : System.currentTimeMillis();
+        }
+
+        ExternalBinding withDelay(long newDelayMs) {
+            return new ExternalBinding(
+                    title, provider, url, format, langLabel, localPath, newDelayMs, System.currentTimeMillis());
+        }
+
+        JSONObject toJson(String key, boolean includeLocalPath) throws Exception {
+            JSONObject o = new JSONObject();
+            o.put("k", key);
+            o.put("t", title);
+            o.put("p", provider);
+            o.put("u", url);
+            o.put("f", format);
+            o.put("l", langLabel);
+            if (delayMs != 0L) o.put("dm", delayMs);
+            if (includeLocalPath && !localPath.isEmpty()) o.put("lp", localPath);
+            o.put("ts", updatedAt);
+            return o;
+        }
+
+        static ExternalBinding fromJson(JSONObject o) {
+            if (o == null) return null;
+            String title = o.optString("t", "");
+            String provider = o.optString("p", "");
+            String url = o.optString("u", "");
+            String format = o.optString("f", "srt");
+            String langLabel = o.optString("l", "");
+            String localPath = o.optString("lp", "");
+            long dm = o.optLong("dm", 0L);
+            long ts = o.optLong("ts", 0L);
+            if (url.isEmpty() && localPath.isEmpty()) return null;
+            return new ExternalBinding(title, provider, url, format, langLabel, localPath, dm, ts);
+        }
+    }
+
+    static synchronized ExternalBinding getPrivateExternalBinding(String siteKey, String videoKey) {
+        return PRIVATE_EXTERNAL_BINDINGS.get(recordKey(siteKey, videoKey));
+    }
+
+    static synchronized void setPrivateExternalBinding(
+            String siteKey, String videoKey, ExternalBinding b) {
+        String k = recordKey(siteKey, videoKey);
+        if (k.isEmpty()) return;
+        if (b == null) {
+            PRIVATE_EXTERNAL_BINDINGS.remove(k);
+        } else {
+            PRIVATE_EXTERNAL_BINDINGS.put(k, b);
+        }
+    }
+
+    static synchronized void clearPrivateExternalBindings() {
+        PRIVATE_EXTERNAL_BINDINGS.clear();
+    }
+
+    private static LinkedHashMap<String, ExternalBinding> parseExternalMap(String json) {
+        LinkedHashMap<String, ExternalBinding> map = new LinkedHashMap<>();
+        if (json == null || json.trim().isEmpty()) return map;
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String k = o.optString("k", "").trim();
+                if (k.isEmpty()) continue;
+                ExternalBinding b = ExternalBinding.fromJson(o);
+                if (b != null) map.put(k, b);
+            }
+        } catch (Throwable ignored) {
+        }
+        return map;
+    }
+
+    private static String serializeExternalMap(
+            LinkedHashMap<String, ExternalBinding> map, boolean includeLocalPath) {
+        JSONArray arr = new JSONArray();
+        int count = 0;
+        for (Map.Entry<String, ExternalBinding> e : map.entrySet()) {
+            if (count >= MAX_EXTERNAL_BINDINGS) break;
+            try {
+                arr.put(e.getValue().toJson(e.getKey(), includeLocalPath));
+                count++;
+            } catch (Throwable ignored) {
+            }
+        }
+        return arr.toString();
+    }
+
+    static ExternalBinding getExternalBinding(String json, String siteKey, String videoKey) {
+        String k = recordKey(siteKey, videoKey);
+        if (k.isEmpty()) return null;
+        return parseExternalMap(json).get(k);
+    }
+
+    static String putExternalBinding(
+            String json, String siteKey, String videoKey, ExternalBinding b) {
+        String k = recordKey(siteKey, videoKey);
+        if (k.isEmpty() || b == null) return json == null ? "[]" : json;
+        LinkedHashMap<String, ExternalBinding> oldMap = parseExternalMap(json);
+        oldMap.remove(k);
+        LinkedHashMap<String, ExternalBinding> out = new LinkedHashMap<>();
+        out.put(k, b);
+        out.putAll(oldMap);
+        return serializeExternalMap(out, true);
+    }
+
+    static String removeExternalBinding(String json, String siteKey, String videoKey) {
+        String k = recordKey(siteKey, videoKey);
+        if (k.isEmpty()) return json == null ? "[]" : json;
+        LinkedHashMap<String, ExternalBinding> map = parseExternalMap(json);
+        map.remove(k);
+        return serializeExternalMap(map, true);
+    }
+
+    static JSONArray exportSyncableExternalBindings(String localJson) {
+        LinkedHashMap<String, ExternalBinding> map = parseExternalMap(localJson);
+        JSONArray arr = new JSONArray();
+        int count = 0;
+        for (Map.Entry<String, ExternalBinding> e : map.entrySet()) {
+            if (count >= MAX_EXTERNAL_BINDINGS) break;
+            ExternalBinding b = e.getValue();
+            // Only cloud-sync bindings that have an online URL (local phone uploads stay on device)
+            if (b == null || b.url.isEmpty()) continue;
+            try {
+                arr.put(b.toJson(e.getKey(), false));
+                count++;
+            } catch (Throwable ignored) {
+            }
+        }
+        return arr;
+    }
+
+    static String mergeExternalBindingsJson(String localJson, JSONArray remoteArr) {
+        LinkedHashMap<String, ExternalBinding> merged = parseExternalMap(localJson);
+        if (remoteArr != null) {
+            for (int i = 0; i < remoteArr.length(); i++) {
+                JSONObject o = remoteArr.optJSONObject(i);
+                if (o == null) continue;
+                String k = o.optString("k", "").trim();
+                if (k.isEmpty()) continue;
+                ExternalBinding remote = ExternalBinding.fromJson(o);
+                if (remote == null || remote.url.isEmpty()) continue;
+                ExternalBinding local = merged.get(k);
+                if (local == null || remote.updatedAt > local.updatedAt) {
+                    String preservedPath =
+                            (local != null && remote.url.equals(local.url)) ? local.localPath : "";
+                    merged.put(
+                            k,
+                            new ExternalBinding(
+                                    remote.title,
+                                    remote.provider,
+                                    remote.url,
+                                    remote.format,
+                                    remote.langLabel,
+                                    preservedPath,
+                                    remote.delayMs,
+                                    remote.updatedAt));
+                }
+            }
+        }
+        return serializeExternalMap(merged, true);
+    }
+
 }

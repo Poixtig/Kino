@@ -1105,9 +1105,9 @@ public class MoviePlayer {
                                                             android.os.SystemClock.elapsedRealtime()
                                                                     - prepareStarted)
                                                     : 0L;
+                                    com.poixtig.kino.media.KinoIsoEngine.setStartupTimeoutListener(null);
+                                    com.poixtig.kino.media.KinoIsoEngine.onIsoFirstFrameRendered();
                                     if (!firstFrameRenderedOnCurrentSurface) {
-                                        com.poixtig.kino.media.KinoIsoEngine.setStartupTimeoutListener(null);
-                        com.poixtig.kino.media.KinoIsoEngine.onIsoFirstFrameRendered();
                                         com.poixtig.kino.media.KinoPlaybackStageTracker.clearStage();
                                         if (firstByteMs < 0L && prepareStarted > 0L) {
                                             firstByteMs = Math.min(elapsed, tracksReadyMs >= 0L ? tracksReadyMs : elapsed);
@@ -1161,6 +1161,8 @@ public class MoviePlayer {
                                     if (state == Player.STATE_BUFFERING && readySent) {
                                         notifyBufferingChanged(true, -1);
                                     } else if (state == Player.STATE_READY) {
+                                        com.poixtig.kino.media.KinoIsoEngine.setStartupTimeoutListener(null);
+                                        com.poixtig.kino.media.KinoIsoEngine.onIsoFirstFrameRendered();
                                         loadControl.finishInitialTransfer();
                                         if (exoSeekDiscontinuitySeen
                                                 && exoPendingSeekGen > completedSeekGeneration()) {
@@ -4065,11 +4067,19 @@ public class MoviePlayer {
                         tracks = new org.json.JSONArray();
                         options.put("subtitles", tracks);
                     }
-                    tracks.put(
+                    org.json.JSONArray dedup = new org.json.JSONArray();
+                    for (int k = 0; k < tracks.length(); k++) {
+                        org.json.JSONObject existing = tracks.optJSONObject(k);
+                        if (existing == null) continue;
+                        if (name != null && name.equals(existing.optString("name", ""))) continue;
+                        dedup.put(existing);
+                    }
+                    dedup.put(
                             new org.json.JSONObject()
                                     .put("url", subtitle.toString())
                                     .put("name", name)
                                     .put("mimeType", mime));
+                    options.put("subtitles", dedup);
                     long position = exo.getCurrentPosition();
                     boolean play = exo.getPlayWhenReady();
                     Uri activeSourceUri =

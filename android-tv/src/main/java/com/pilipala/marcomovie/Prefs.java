@@ -116,6 +116,7 @@ final class Prefs {
     // schema table invariants).
     static final String VIDEO_SKIP_RECORDS = "video_skip_records";
     static final String VIDEO_SUBTITLE_RECORDS = "video_subtitle_records";
+    static final String VIDEO_EXTERNAL_SUBTITLES = "video_external_subtitles";
     static final String VIDEO_AUDIO_RECORDS = "video_audio_records";
     static final String AUDIO_TRACK_PREFERENCE = "audio_track_preference";
     static final String PLAYER_ALWAYS_SHOW_CLOCK = "player_always_show_clock";

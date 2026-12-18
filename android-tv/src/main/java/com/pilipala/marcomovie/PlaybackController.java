@@ -1194,11 +1194,11 @@ final class PlaybackController {
                                                     "HLS proxy fallback to direct URL",
                                                     proxyErr);
                                         }
-                                    } else if (proxyVod && !isIsoMedia) {
+                                    } else if (proxyVod) {
                                         int cacheMb = a.prefs.getInt(Prefs.MEDIA_CACHE_MB, 256);
                                         String cacheTargetUrl = rawPlayUrl;
                                         Map<String, String> cacheTargetHeaders = mediaHeaders;
-                                        if (cacheMb > 0) {
+                                        if (cacheMb > 0 || isIsoMedia) {
                                             com.poixtig.kino.media.NetdiskRangeReadAhead
                                                             .UnwrappedKaiser
                                                     unwrapped =
@@ -1288,11 +1288,15 @@ final class PlaybackController {
                                                                 unwrapped.getProvider())) {
                                                     cacheTargetUrl = unwrapped.getUrl();
                                                     cacheTargetHeaders = probeHeaders;
+                                                    if (isIsoMedia) {
+                                                        playUrl = unwrapped.getUrl();
+                                                        mediaHeaders = probeHeaders;
+                                                    }
                                                     AppLog.i(
                                                             "PlaybackRoute",
                                                             "Unwrapped "
                                                                     + (isUcProvider ? "UC" : "Quark")
-                                                                    + " kaiser -> kcache (svip="
+                                                                    + (isIsoMedia ? " kaiser -> iso (svip=" : " kaiser -> kcache (svip=")
                                                                     + (!isUcProvider
                                                                             && com.poixtig.kino
                                                                                     .media
@@ -1326,7 +1330,8 @@ final class PlaybackController {
                                                                 + "); keeping proxy");
                                             }
                                         }
-                                        if (cacheMb > 0
+                                        if (!isIsoMedia
+                                                && cacheMb > 0
                                                 && MediaDiskCache.isCacheableDirectUrl(
                                                         cacheTargetUrl, declaredMime)) {
                                             try {

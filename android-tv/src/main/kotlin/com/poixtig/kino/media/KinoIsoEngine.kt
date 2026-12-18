@@ -2243,6 +2243,7 @@ object KinoIsoEngine {
             maxRequestsPerHost = 32
         }
         OkHttpClient.Builder()
+            .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
             .dispatcher(disp)
             .connectionPool(okhttp3.ConnectionPool(24, 5, TimeUnit.MINUTES))
             .dns(com.poixtig.kino.core.KinoNetworkDns)
@@ -2526,7 +2527,7 @@ object KinoIsoEngine {
             tierSizeHint: Long = totalLength,
             maxLanesOverride: Int = 0
         ) : InputStream() {
-            private val sliceSize = 2 * 1024 * 1024
+            private val sliceSize = 1024 * 1024
             private val effectiveTierBytes = max(totalLength, tierSizeHint)
             private val laneTier = NetdiskRangeReadAhead.resolveTierForMedia(effectiveTierBytes, bitrateHintBps)
             private val maxLanes = if (maxLanesOverride > 0) min(maxLanesOverride, laneTier.lanes) else laneTier.lanes
@@ -2642,7 +2643,7 @@ object KinoIsoEngine {
                 }
             }
 
-            private suspend fun fetchSlice(from: Long, count: Int): ByteArray? {
+            private suspend fun fetchSlice(from: Long, count: Int, callSlot: java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>? = null): ByteArray? {
                 val buf = if (count == sliceSize) borrowBuffer() else ByteArray(count)
                 var pos = 0
                 var subErrors = 0
@@ -2669,6 +2670,7 @@ object KinoIsoEngine {
                     val req = rb.build()
                     val sliceClient = if (isLocalMultiThreadProxy) sharedIsoProxySliceClient else sharedIsoStreamClient
                     val call = sliceClient.newCall(req)
+                    callSlot?.set(call)
                     myCalls.add(call)
                     activeCalls.add(call)
                     if (closed || aborted) {
@@ -2770,7 +2772,9 @@ object KinoIsoEngine {
                     val count = min(targetSlice.toLong(), endExclusive - startPos).toInt()
                     sliceIndex++
                     nextRequest += count
-                    val job = laneScope.async { fetchSlice(startPos, count) }
+                    val slot = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
+                    val job = laneScope.async { fetchSlice(startPos, count, slot) }
+                    job.invokeOnCompletion { if (job.isCancelled) runCatching { slot.get()?.cancel() } }
                     pending.addLast(Triple(startPos, count, job))
                 }
             }
@@ -2825,10 +2829,13 @@ object KinoIsoEngine {
                                 // skip speculative duplicate hedges to avoid amplifying upstream load.
                                 head.third.await()
                             } else {
-                                withTimeoutOrNull(3_500L) { head.third.await() }
+                                withTimeoutOrNull(2_000L) { head.third.await() }
                                     ?: run {
-                                        // Speculative hedged retry when head-of-line slice stalls >3.5s
-                                        val hedge = laneScope.async { fetchSlice(head.first, head.second) }
+                                        // Speculative hedged retry when head-of-line slice stalls >2.0s on HTTP/1.1
+                                        retryCounter.incrementAndGet()
+                                        val hedgeSlot = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
+                                        val hedge = laneScope.async { fetchSlice(head.first, head.second, hedgeSlot) }
+                                        hedge.invokeOnCompletion { if (hedge.isCancelled) runCatching { hedgeSlot.get()?.cancel() } }
                                         val winner = select<ByteArray?> {
                                             head.third.onAwait { it }
                                             hedge.onAwait { it }

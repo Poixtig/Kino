@@ -4024,7 +4024,7 @@ public class MoviePlayer {
                                                 sub.optString("url"), sub.optString("mimeType")))
                                 .setLabel(sub.optString("name", "外挂字幕"))
                                 .setLanguage(sub.optString("language", "zh"))
-                                .setSelectionFlags(i == 0 ? C.SELECTION_FLAG_DEFAULT : 0)
+                                .setSelectionFlags(i == subtitles.length() - 1 ? C.SELECTION_FLAG_DEFAULT : 0)
                                 .build());
             }
         item.setSubtitleConfigurations(tracks);
@@ -4072,7 +4072,16 @@ public class MoviePlayer {
                                     .put("mimeType", mime));
                     long position = exo.getCurrentPosition();
                     boolean play = exo.getPlayWhenReady();
-                    exo.setMediaSource(playbackSource(uri), position);
+                    Uri activeSourceUri =
+                            activeIsoMountedUrl != null ? Uri.parse(activeIsoMountedUrl) : uri;
+                    androidx.media3.common.TrackSelectionParameters nextParams =
+                            exo.getTrackSelectionParameters()
+                                    .buildUpon()
+                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                    .build();
+                    exo.setTrackSelectionParameters(nextParams);
+                    exo.setMediaSource(playbackSource(activeSourceUri), position);
                     exo.prepare();
                     exo.setPlayWhenReady(play);
                     return null;

@@ -654,13 +654,14 @@ def check_v169_tvbox_source_resilience() -> None:
         and "Got 200 HTML with Safari UA as well" not in cms,
         "Cms.java missing UA-gate fallback fix or OKHTTP_LEGACY_USER_AGENT",
     )
+    unwrap_kt = (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoConfigUnwrapper.kt").read_text(encoding="utf-8")
     check(
         "v0.1.60 Cms iterative unwrapConfigPayload covers WebP/BMP stego, nested 2423/Base64 & Warehouse sub-configs",
         "unwrapConfigPayload(" in cms
         and "raw -> new JSONObject(withoutComments(unwrapConfigPayload(raw)))" in cms
-        and "bytes[8] == 'W'" in cms
+        and "bytes[8] == 'W'.code.toByte()" in unwrap_kt
         and 'new String[] {"json", "url", "rule", "site", "file", "config", "ext"}' in cms,
-        "Cms.java missing iterative unwrapConfigPayload or WebP/BMP or Warehouse decoder wiring",
+        "Cms.java/KinoConfigUnwrapper.kt missing iterative unwrapConfigPayload or WebP/BMP or Warehouse decoder wiring",
     )
     check(
         "v0.1.60 Cms.fetch & CspEngine.obtain wire GitHub proxy mirror failover and jar UA fallback",
@@ -723,14 +724,16 @@ def check_v171_iso_lpcm_and_stutter_fix() -> None:
         and "packetFinished();" in br,
         "BluRayLpcmElementaryStreamReader missing 20-bit, odd-channel, or PES flush fix",
     )
+    mcf = (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMediaCodecFormatter.kt").read_text(encoding="utf-8")
     check(
         "v0.1.62 MoviePlayer caps backBufferMs to 2000ms and logs PrepareDiag/Rebuffer diagnostics",
-        "48 * 1024 * 1024,\n                    true,\n                    2000);" in mp
-        and "128 * 1024 * 1024,\n                true,\n                2000);" in mp
+        "48 * 1024 * 1024," in mcf
+        and "128 * 1024 * 1024," in mcf
+        and "2000," in mcf
         and '"PrepareDiag"' in mp
         and "loadPaused=" in mp
         and "dropped=" in mp,
-        "MoviePlayer missing 2000ms backBufferMs cap or PrepareDiag/Rebuffer diagnostic fields",
+        "MoviePlayer/KinoMediaCodecFormatter missing 2000ms backBufferMs cap or PrepareDiag/Rebuffer diagnostic fields",
     )
     check(
         "v0.1.62 NetdiskRangeReadAhead matches *.pds.quark.cn and provides bitrate-aware resolveTierForMedia",
@@ -925,13 +928,14 @@ def check_v175_playback_startup_detail_return() -> None:
 
     detail = read(JAVA_SRC / "DetailScreen.java")
     tv_detail = read(JAVA_SRC / "TvV17DetailScreen.java")
+    detail_views = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailCustomViews.kt")
     check(
         "v0.1.66 Batch B: in-place detail pill drawable reuse, weak-GPU snap/no-elevation, in-place Tier2 line update",
         "reuseOrCreatePillDrawable" in detail
         and "applyButtonFocusScale" in detail
         and "updateTier2LineSelectionInPlace" in tv_detail
         and "if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText" in tv_detail
-        and "if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(score" in tv_detail,
+        and ("!TvGlassTier.isWeakTvGpu()" in detail_views and "UiCompat.setShadowLayer(score" in detail_views),
     )
 
     mp = read(JAVA_SRC / "MoviePlayer.java")
@@ -1014,6 +1018,39 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "KinoHomeSnapshotStore.writeDiskSnapshot(" in home_java
         and "KinoHomeSnapshotStore.sameSnapshotContent(" in home_java
         and "if ((alreadyAttached || deferReturnRebuilds) && rows.size() >= 2 && retainedRoot != null)" in home_java,
+    )
+
+    rust_fetcher = read(ROOT / "native/kino-stream-core/src/fetcher.rs")
+    rust_bridge = read(KT_SRC / "com/poixtig/kino/media/KinoRustStreamEngine.kt")
+    mp_fix = read(JAVA_SRC / "MoviePlayer.java")
+    iso_fix = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
+    check(
+        "v0.1.68 log-driven fixes: ISO 10s Pre-PMT fail-fast, 30s ISO/Rust read timeout, Rust reserve_owned backpressure, speed & bitrate telemetry",
+        "ISO Pre-PMT Fail-Fast: 10s zero-alloc" in mp_fix
+        and "&& !rustUpstreamProxySpeed)" in mp_fix
+        and "sessionContentLengthByUrl(" in mp_fix
+        and "sessionContentLengthByUrl(" in rust_bridge
+        and "tx.clone().reserve_owned()" in rust_fetcher
+        and ".read_timeout(Duration::from_secs(30))" in rust_fetcher
+        and ".readTimeout(30, TimeUnit.SECONDS)" in iso_fix,
+    )
+    br_seek_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoBluRaySeekSupport.kt")
+    mcf_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMediaCodecFormatter.kt")
+    pb_help_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackHelper.kt")
+    det_views_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailCustomViews.kt")
+    home_nav_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoHomeFocusNavigator.kt")
+    cms_unwrap_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoConfigUnwrapper.kt")
+    cms_parse_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoCmsVideoParser.kt")
+    check(
+        "Phase 4A-4D modular split: atomic ISO LRU, null-safe media headers, zero-alloc rating view, bounds-guarded focus & precompiled XML regex",
+        "synchronized(isoUrlFallbackLevels)" in br_seek_kt
+        and "fun resolveLoadControlProfile(" in mcf_kt
+        and "media?.remove(" in pb_help_kt
+        and "private var cachedTmdbShader:" in det_views_kt
+        and "private val reusablePath = Path()" in det_views_kt
+        and "home.inlineFilters.rows.isNotEmpty()" in home_nav_kt
+        and "fun unwrapConfigPayload(" in cms_unwrap_kt
+        and "private val XML_TAG_CACHE = ConcurrentHashMap<String, Pattern>()" in cms_parse_kt,
     )
     ptc = read(JAVA_SRC / "PlaybackTrackController.java")
     check(

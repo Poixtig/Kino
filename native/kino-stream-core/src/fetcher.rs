@@ -20,10 +20,12 @@ pub fn build_http_client() -> Client {
         .pool_max_idle_per_host(16)
         .pool_idle_timeout(Duration::from_secs(60))
         .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(30))
+        .tcp_nodelay(true)
+        .tcp_keepalive(Some(Duration::from_secs(30)))
         .http1_only()
         .build()
-        .expect("Failed to construct reqwest client")
+        .unwrap_or_else(|_| Client::new())
 }
 
 fn build_headers(src: &std::collections::HashMap<String, String>, range: Option<&str>) -> HeaderMap {
@@ -176,7 +178,21 @@ async fn fetch_slice_once(
         let range_val = format!("bytes={cur_start}-{end}");
         let headers = build_headers(&target.headers, Some(&range_val));
         let t0 = Instant::now();
-        let resp = client.get(&target.url).headers(headers).send().await.ok()?;
+        let resp = tokio::select! {
+            biased;
+            _ = cancel_rx.changed() => {
+                if *cancel_rx.borrow() {
+                    return None;
+                }
+                return None;
+            }
+            res = client.get(&target.url).headers(headers).send() => {
+                match res {
+                    Ok(r) => r,
+                    Err(_) => return None,
+                }
+            }
+        };
         session
             .last_ttfb_ms
             .store(t0.elapsed().as_millis().max(1) as u64, Ordering::Relaxed);
@@ -185,7 +201,8 @@ async fn fetch_slice_once(
             session.retries.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        if code == 403 || code == 404 || code == 410 {
+        if code == 401 || code == 403 || code == 404 || code == 410 {
+            session.retries.fetch_add(1, Ordering::Relaxed);
             session.invalidate_resolved_url();
             return None;
         }
@@ -238,7 +255,8 @@ async fn fetch_slice_with_retry(
     start: u64,
     len: usize,
 ) -> Option<Bytes> {
-    for attempt in 0..2 {
+    let mut cancel_rx = session.cancel_rx.clone();
+    for attempt in 0..4u32 {
         if session.is_cancelled() {
             return None;
         }
@@ -250,9 +268,21 @@ async fn fetch_slice_with_retry(
                 return Some(data);
             }
         }
-        if attempt == 0 {
+        if attempt < 3 {
             session.retries.fetch_add(1, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            if attempt >= 1 {
+                session.invalidate_resolved_url();
+            }
+            let backoff_ms = 250u64 << attempt.min(2);
+            tokio::select! {
+                biased;
+                _ = cancel_rx.changed() => {
+                    if *cancel_rx.borrow() {
+                        return None;
+                    }
+                }
+                _ = tokio::time::sleep(Duration::from_millis(backoff_ms)) => {}
+            }
         }
     }
     None
@@ -296,7 +326,7 @@ pub fn spawn_sliding_stream(
         // Serve cold 64 KiB probe immediately if aligned at offset 0.
         if pos == 0 {
             if let Some(first) = initial_probe {
-                let take = ((end_pos - pos + 1) as usize).min(first.len());
+                let take = (end_pos - pos + 1).min(first.len() as u64) as usize;
                 if take > 0 {
                     if tx.send(Ok(first.slice(0..take))).await.is_err() {
                         return;
@@ -308,8 +338,27 @@ pub fn spawn_sliding_stream(
 
         let mut inflight: VecDeque<InflightSlice> = VecDeque::with_capacity(16);
         let mut next_launch = pos;
+        let mut cancel_rx = session.cancel_rx.clone();
 
         while pos <= end_pos && !session.is_cancelled() {
+            // Backpressure-aware pacing: wait for downstream channel capacity BEFORE
+            // launching more upstream slices so ExoPlayer loadPaused=true never leaves
+            // upstream HTTP connections sitting idle until read_timeout -> early EOF.
+            let permit = tokio::select! {
+                biased;
+                _ = cancel_rx.changed() => {
+                    if *cancel_rx.borrow() {
+                        break;
+                    }
+                    continue;
+                }
+                res = tx.clone().reserve_owned() => {
+                    match res {
+                        Ok(p) => p,
+                        Err(_) => break,
+                    }
+                }
+            };
             // Fast path: check in-memory ring cache for aligned block hits.
             let block_idx = pos / BLOCK_SIZE;
             let off_in_block = (pos % BLOCK_SIZE) as usize;
@@ -318,10 +367,8 @@ pub fn spawn_sliding_stream(
                     if off_in_block < cached.len() {
                         session.cache_hits.fetch_add(1, Ordering::Relaxed);
                         let avail = cached.len() - off_in_block;
-                        let take = avail.min((end_pos - pos + 1) as usize);
-                        if tx.send(Ok(cached.slice(off_in_block..off_in_block + take))).await.is_err() {
-                            break;
-                        }
+                        let take = (avail as u64).min(end_pos - pos + 1) as usize;
+                        let _ = permit.send(Ok(cached.slice(off_in_block..off_in_block + take)));
                         pos += take as u64;
                         next_launch = pos;
                         continue;
@@ -357,6 +404,7 @@ pub fn spawn_sliding_stream(
                     session.cache_hits.fetch_add(1, Ordering::Relaxed);
                     tokio::spawn(async move { Some(hit) })
                 } else {
+                    session.cache_misses.fetch_add(1, Ordering::Relaxed);
                     let c = client.clone();
                     let s = session.clone();
                     let gb = global_bytes.clone();
@@ -374,7 +422,6 @@ pub fn spawn_sliding_stream(
             let Some(head) = inflight.pop_front() else {
                 break;
             };
-            session.cache_misses.fetch_add(1, Ordering::Relaxed);
 
             let data = tokio::select! {
                 biased;
@@ -391,15 +438,11 @@ pub fn spawn_sliding_stream(
                     session.delivered_slices.fetch_add(1, Ordering::Relaxed);
                     session.rate_window.record(session.upstream_bytes.load(Ordering::Relaxed));
                     let chunk_len = bytes.len() as u64;
-                    if tx.send(Ok(bytes)).await.is_err() {
-                        break;
-                    }
+                    let _ = permit.send(Ok(bytes));
                     pos += chunk_len;
                 }
                 _ => {
-                    let _ = tx
-                        .send(Err(format!("rust slice failed at offset {pos}")))
-                        .await;
+                    let _ = permit.send(Err(format!("rust slice failed at offset {pos}")));
                     break;
                 }
             }

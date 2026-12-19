@@ -74,6 +74,7 @@ public class MoviePlayer {
     private volatile int lastSeekPrePosMs = -1;
     private volatile long exoPendingSeekGen;
     private volatile boolean exoSeekDiscontinuitySeen;
+    private volatile long lastUserSeekMs;
 
     void setOnSeekPositionListener(OnSeekPositionListener listener) {
         onMain(
@@ -493,75 +494,16 @@ public class MoviePlayer {
     private boolean netdiskStuckFallbackAttempted;
     private long lastSeekElapsedMs;
     private int seekErrorRecoveryCount;
-    private static final java.util.Map<String, long[]> ISO_URL_FALLBACK_LEVELS =
-            java.util.Collections.synchronizedMap(
-                    new java.util.LinkedHashMap<String, long[]>(16, 0.75f, true) {
-                        @Override
-                        protected boolean removeEldestEntry(
-                                java.util.Map.Entry<String, long[]> eldest) {
-                            return size() > 32;
-                        }
-                    });
-
-    private static int cachedIsoFallbackLevel(String key) {
-        if (key == null || key.isEmpty()) return 0;
-        long[] rec = ISO_URL_FALLBACK_LEVELS.get(key);
-        if (rec == null || rec.length < 2) return 0;
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (now - rec[1] > 300_000L) {
-            ISO_URL_FALLBACK_LEVELS.remove(key);
-            return 0;
-        }
-        return (int) rec[0];
-    }
-
-    private static void rememberIsoFallbackLevel(String key, int level) {
-        if (key == null || key.isEmpty() || level <= 0) return;
-        int prev = cachedIsoFallbackLevel(key);
-        if (level > prev) {
-            ISO_URL_FALLBACK_LEVELS.put(
-                    key, new long[] {level, android.os.SystemClock.elapsedRealtime()});
-        }
-    }
-
     private static int lookupIsoFallbackLevel(String mountedUrl, Uri sourceUri) {
-        int lvl = cachedIsoFallbackLevel(mountedUrl);
-        if (sourceUri != null) {
-            String raw = sourceUri.toString();
-            lvl = Math.max(lvl, cachedIsoFallbackLevel(raw));
-            lvl = Math.max(lvl, cachedIsoFallbackLevel(MediaDiskCache.cacheKeyFor(raw)));
-        }
-        String sig = com.poixtig.kino.media.KinoIsoEngine.getLastMountedSignature();
-        if (sig != null && !sig.isEmpty()) {
-            lvl = Math.max(lvl, cachedIsoFallbackLevel(sig));
-        }
-        return lvl;
+        return KinoBluRaySeekSupport.lookupIsoFallbackLevel(mountedUrl, sourceUri);
     }
 
     private static void rememberIsoFallbackLevelAll(String mountedUrl, Uri sourceUri, int level) {
-        if (level <= 0) return;
-        rememberIsoFallbackLevel(mountedUrl, level);
-        if (sourceUri != null) {
-            String raw = sourceUri.toString();
-            rememberIsoFallbackLevel(raw, level);
-            rememberIsoFallbackLevel(MediaDiskCache.cacheKeyFor(raw), level);
-        }
-        String sig = com.poixtig.kino.media.KinoIsoEngine.getLastMountedSignature();
-        if (sig != null && !sig.isEmpty()) {
-            rememberIsoFallbackLevel(sig, level);
-        }
+        KinoBluRaySeekSupport.rememberIsoFallbackLevelAll(mountedUrl, sourceUri, level);
     }
 
     private static boolean isStuckPlayerThrowable(Throwable error) {
-        Throwable cur = error;
-        for (int depth = 0; cur != null && depth < 5; depth++) {
-            String name = cur.getClass().getSimpleName();
-            if (name != null && name.contains("StuckPlayer")) {
-                return true;
-            }
-            cur = cur.getCause();
-        }
-        return false;
+        return KinoBluRaySeekSupport.isStuckPlayerThrowable(error);
     }
     private volatile boolean disableChunkReadAhead;
     private volatile boolean inProcessProxySpeed;
@@ -705,7 +647,20 @@ public class MoviePlayer {
             if (activePf != null) {
                 activePf.onPlaybackState(buffering, bufMs);
             }
-            if (buffering
+            boolean isRecentUserSeek =
+                    (lastUserSeekMs > 0L && (now - lastUserSeekMs) <= 2500L)
+                            || (exoPendingSeekGen > completedSeekGeneration());
+            if (buffering && isRecentUserSeek) {
+                AppLog.i(
+                        "PlaybackMetrics",
+                        "Seek buffering (excluded from rebuffer count) bufMs="
+                                + bufMs
+                                + " alloc="
+                                + allocMiB
+                                + "/"
+                                + targetMiB
+                                + "MiB");
+            } else if (buffering
                     && isTrackSwitchMicroRebuffer(
                             now, lastAudioTrackSwitchMs, bufMs, activeIsoMountedUrl != null)) {
                 AppLog.i(
@@ -834,7 +789,7 @@ public class MoviePlayer {
     }
 
     public long networkSpeedBytesPerSec() {
-        if (!transferCounterInstalled && !inProcessProxySpeed && !isoUpstreamProxySpeed) {
+        if (!transferCounterInstalled && !inProcessProxySpeed && !isoUpstreamProxySpeed && !rustUpstreamProxySpeed) {
             return -1L;
         }
         long now = android.os.SystemClock.elapsedRealtime();
@@ -1162,6 +1117,7 @@ public class MoviePlayer {
                                                             == Player
                                                                     .DISCONTINUITY_REASON_SEEK_ADJUSTMENT)) {
                                         exoSeekDiscontinuitySeen = true;
+                                        lastUserSeekMs = android.os.SystemClock.elapsedRealtime();
                                         if (exo != null
                                                 && exo.getPlaybackState() == Player.STATE_READY) {
                                             confirmSeekCompleted(exoPendingSeekGen);
@@ -1398,7 +1354,13 @@ public class MoviePlayer {
                                     if (activeIsoMountedUrl != null
                                             && error != null
                                             && ((isIsoNpe && !isoSafeTsFallbackAttempted)
-                                                    || (isIsoStuck && isoStuckRecoveryCount < 3))) {
+                                                    || (isIsoStuck
+                                                            && isoStuckRecoveryCount < 3
+                                                            && !(!readySent
+                                                                    && isoStuckRecoveryCount >= 1
+                                                                    && BluRayTsPayloadReaderFactory
+                                                                            .getLastPmtSummary()
+                                                                            .isEmpty())))) {
                                         long resumeMs = 0L;
                                         try {
                                             if (exo != null) {
@@ -2087,32 +2049,7 @@ public class MoviePlayer {
 
     private static Map<String, String> sanitizeHeadersForAddress(
             Uri address, Map<String, String> sourceHeaders) {
-        Map<String, String> out = new LinkedHashMap<>(sourceHeaders);
-        if (address != null && ProxyAddress.isLoopbackHost(address.getHost())) {
-            for (java.util.Iterator<Map.Entry<String, String>> it = out.entrySet().iterator();
-                    it.hasNext(); ) {
-                Map.Entry<String, String> e = it.next();
-                String k = e.getKey();
-                if ("Origin".equalsIgnoreCase(k)) {
-                    String v = e.getValue();
-                    it.remove();
-                    if (v != null && !v.isEmpty()) out.put("X-Movie-Origin", v);
-                    break;
-                }
-            }
-            for (java.util.Iterator<Map.Entry<String, String>> it = out.entrySet().iterator();
-                    it.hasNext(); ) {
-                Map.Entry<String, String> e = it.next();
-                String k = e.getKey();
-                if ("Host".equalsIgnoreCase(k)) {
-                    String v = e.getValue();
-                    it.remove();
-                    if (v != null && !v.isEmpty()) out.put("X-Movie-Host", v);
-                    break;
-                }
-            }
-        }
-        return out;
+        return KinoMediaCodecFormatter.sanitizeHeadersForAddress(address, sourceHeaders);
     }
 
     /** Arm Media3 before buffering so audio focus and the playback clock are ready at STATE_READY. */
@@ -2148,6 +2085,14 @@ public class MoviePlayer {
                     resetSeekClockState();
                     exoPendingSeekGen = 0L;
                     exoSeekDiscontinuitySeen = false;
+                    lastUserSeekMs = 0L;
+                    rebufferCount = 0;
+                    lastRebufferStartMs = 0L;
+                    rapidShortStallCount = 0;
+                    livelockNudgeCount = 0;
+                    if (loadControl != null) {
+                        loadControl.adaptiveRebufferMs = 0;
+                    }
                     hlsFallbackAttempted = false;
                     isoFallbackAttempted = false;
                     isoSafeTsFallbackAttempted = false;
@@ -2621,6 +2566,88 @@ public class MoviePlayer {
                                         + (pmt.isEmpty() ? "" : (" pmt=[" + pmt + "]")));
                     },
                     4000L);
+            if (activeIsoMountedUrl != null) {
+                final String failFastIsoUrl = activeIsoMountedUrl;
+                final Runnable checkPrePmtStuck20s =
+                        () -> {
+                            if (released
+                                    || preparation != diagTicket
+                                    || readySent
+                                    || !failFastIsoUrl.equals(activeIsoMountedUrl)) {
+                                return;
+                            }
+                            int allocMiB =
+                                    loadControl != null
+                                            ? loadControl.allocatedBytes() / (1024 * 1024)
+                                            : -1;
+                            long speedKBps = Math.max(0L, networkSpeedBytesPerSec()) / 1024L;
+                            String pmt = BluRayTsPayloadReaderFactory.getLastPmtSummary();
+                            if (pmt.isEmpty() && allocMiB == 0) {
+                                isoStuckRecoveryCount = 3;
+                                AppLog.w(
+                                        "MoviePlayer",
+                                        "ISO Pre-PMT Fail-Fast: 20s zero-alloc ("
+                                                + speedKBps
+                                                + "KB/s), aborting ExoPlayer for fallback/MPV",
+                                        null);
+                                com.poixtig.kino.media.KinoIsoEngine.abortSession(failFastIsoUrl);
+                                if (exo != null) {
+                                    try {
+                                        exo.stop();
+                                        exo.clearMediaItems();
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                                if (errorListener != null) {
+                                    errorListener.onError(
+                                            MoviePlayer.this,
+                                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                                            0);
+                                }
+                            }
+                        };
+                main.postDelayed(
+                        () -> {
+                            if (released
+                                    || preparation != diagTicket
+                                    || readySent
+                                    || !failFastIsoUrl.equals(activeIsoMountedUrl)) {
+                                return;
+                            }
+                            int allocMiB =
+                                    loadControl != null
+                                            ? loadControl.allocatedBytes() / (1024 * 1024)
+                                            : -1;
+                            long speedKBps = Math.max(0L, networkSpeedBytesPerSec()) / 1024L;
+                            String pmt = BluRayTsPayloadReaderFactory.getLastPmtSummary();
+                            if (pmt.isEmpty() && allocMiB == 0 && speedKBps >= 128L) {
+                                isoStuckRecoveryCount = 3;
+                                AppLog.w(
+                                        "MoviePlayer",
+                                        "ISO Pre-PMT Fail-Fast: 10s zero-alloc with active stream ("
+                                                + speedKBps
+                                                + "KB/s), aborting ExoPlayer for fallback/MPV",
+                                        null);
+                                com.poixtig.kino.media.KinoIsoEngine.abortSession(failFastIsoUrl);
+                                if (exo != null) {
+                                    try {
+                                        exo.stop();
+                                        exo.clearMediaItems();
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                                if (errorListener != null) {
+                                    errorListener.onError(
+                                            MoviePlayer.this,
+                                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                                            0);
+                                }
+                            } else if (pmt.isEmpty() && allocMiB == 0) {
+                                main.postDelayed(checkPrePmtStuck20s, 10_000L);
+                            }
+                        },
+                        10_000L);
+            }
             AppLog.i(
                     "PlaybackRoute",
                     "route="
@@ -2798,22 +2825,12 @@ public class MoviePlayer {
 
     static boolean retryUnverifiedManifest(
             boolean ambiguousName, boolean verifiedType, int errorCode) {
-        return ambiguousName
-                && !verifiedType
-                && (errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED
-                        || errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED);
+        return KinoMediaCodecFormatter.retryUnverifiedManifest(
+                ambiguousName, verifiedType, errorCode);
     }
 
     static boolean shouldRetryAsHlsFallback(String mediaMime, String episodeName, Uri address) {
-        if (address == null) return false;
-        return shouldRetryAsHlsFallback(
-                mediaMime,
-                episodeName,
-                address.getScheme(),
-                address.getHost(),
-                address.getPath(),
-                address.getQuery(),
-                address.toString());
+        return KinoMediaCodecFormatter.shouldRetryAsHlsFallback(mediaMime, episodeName, address);
     }
 
     static boolean shouldRetryAsHlsFallback(
@@ -2824,53 +2841,12 @@ public class MoviePlayer {
             String path,
             String query,
             String fullUrl) {
-        if (mediaMime != null && !mediaMime.isEmpty()) return false;
-        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
-        String fullLower = fullUrl == null ? "" : fullUrl.toLowerCase(Locale.ROOT);
-        if (fullLower.contains("m3u8") || fullLower.contains("hls")) return true;
-        if (!matchContainerToken(episodeName, CONTAINER_EXT_PATTERN).isEmpty()
-                || !matchContainerToken(path, CONTAINER_EXT_PATTERN).isEmpty()
-                || !matchContainerToken(query, QUERY_CONTAINER_EXT_PATTERN).isEmpty()) {
-            return false;
-        }
-        String hostLower = host == null ? "" : host.toLowerCase(Locale.ROOT);
-        if (isCloudDriveOrLocalProxyHost(hostLower, fullLower)) return false;
-        return true;
+        return KinoMediaCodecFormatter.shouldRetryAsHlsFallback(
+                mediaMime, episodeName, scheme, host, path, query, fullUrl);
     }
 
     static boolean isCloudDriveOrLocalProxyContainer(Uri address, String fullLower) {
-        if (fullLower == null || fullLower.isEmpty()) return false;
-        if (fullLower.contains("m3u8") || fullLower.contains(".mpd")) return false;
-        String host =
-                address == null || address.getHost() == null
-                        ? ""
-                        : address.getHost().toLowerCase(Locale.ROOT);
-        return isCloudDriveOrLocalProxyHost(host, fullLower);
-    }
-
-    private static boolean isCloudDriveOrLocalProxyHost(String host, String fullLower) {
-        if (fullLower == null || fullLower.isEmpty()) return false;
-        if (fullLower.contains("m3u8") || fullLower.contains(".mpd")) return false;
-        if (("127.0.0.1".equals(host) || "localhost".equals(host))
-                && (fullLower.contains("/proxy") || fullLower.contains("/iso/"))) {
-            return true;
-        }
-        return host.contains("quark.cn")
-                || host.contains("uc.cn")
-                || host.contains("aliyundrive")
-                || host.contains("alipan")
-                || host.contains("baidupcs")
-                || host.contains("pcs.baidu")
-                || host.contains("115.com")
-                || host.contains("115cdn")
-                || host.contains("123pan")
-                || host.contains("189.cn")
-                || host.contains("139.com")
-                || host.contains("xunlei")
-                || host.contains("pikpak")
-                || host.contains("mypikpak")
-                || fullLower.contains("/dav/")
-                || fullLower.contains("webdav");
+        return KinoMediaCodecFormatter.isCloudDriveOrLocalProxyContainer(address, fullLower);
     }
 
     static androidx.media3.extractor.ExtractorsFactory wrapDisguisedMp3Extractors(
@@ -2969,130 +2945,6 @@ public class MoviePlayer {
         };
     }
 
-    private static final class BluRayEpSeekMap implements androidx.media3.extractor.SeekMap {
-        private final long[] timesUs;
-        private final long[] positions;
-        private final long durationUs;
-
-        BluRayEpSeekMap(long[] timesUs, long[] positions, long durationUs) {
-            this.timesUs = timesUs;
-            this.positions = positions;
-            this.durationUs = durationUs;
-        }
-
-        @Override
-        public boolean isSeekable() {
-            return timesUs != null && timesUs.length >= 2;
-        }
-
-        @Override
-        public long getDurationUs() {
-            return durationUs > 0L ? durationUs : C.TIME_UNSET;
-        }
-
-        @Override
-        public SeekPoints getSeekPoints(long timeUs) {
-            if (timesUs == null || timesUs.length == 0) {
-                return new SeekPoints(androidx.media3.extractor.SeekPoint.START);
-            }
-            int idx = java.util.Arrays.binarySearch(timesUs, timeUs);
-            if (idx >= 0) {
-                androidx.media3.extractor.SeekPoint p =
-                        new androidx.media3.extractor.SeekPoint(timesUs[idx], positions[idx]);
-                return new SeekPoints(p);
-            }
-            int ins = -(idx + 1);
-            int left = Math.max(0, Math.min(ins - 1, timesUs.length - 1));
-            androidx.media3.extractor.SeekPoint first =
-                    new androidx.media3.extractor.SeekPoint(timesUs[left], positions[left]);
-            if (left + 1 < timesUs.length && timesUs[left] < timeUs) {
-                androidx.media3.extractor.SeekPoint second =
-                        new androidx.media3.extractor.SeekPoint(
-                                timesUs[left + 1], positions[left + 1]);
-                return new SeekPoints(first, second);
-            }
-            return new SeekPoints(first);
-        }
-    }
-
-    private static final class BluRaySeekMapExtractor
-            implements androidx.media3.extractor.Extractor {
-        private final androidx.media3.extractor.Extractor delegate;
-        private final com.poixtig.kino.media.KinoIsoEngine.IsoSeekIndex seekIndex;
-
-        BluRaySeekMapExtractor(
-                androidx.media3.extractor.Extractor delegate,
-                com.poixtig.kino.media.KinoIsoEngine.IsoSeekIndex seekIndex) {
-            this.delegate = delegate;
-            this.seekIndex = seekIndex;
-        }
-
-        @Override
-        public boolean sniff(androidx.media3.extractor.ExtractorInput input)
-                throws java.io.IOException {
-            return delegate.sniff(input);
-        }
-
-        @Override
-        public void init(final androidx.media3.extractor.ExtractorOutput output) {
-            delegate.init(
-                    new androidx.media3.extractor.ExtractorOutput() {
-                        @Override
-                        public androidx.media3.extractor.TrackOutput track(int id, int type) {
-                            return output.track(id, type);
-                        }
-
-                        @Override
-                        public void endTracks() {
-                            output.endTracks();
-                        }
-
-                        @Override
-                        public void seekMap(androidx.media3.extractor.SeekMap seekMap) {
-                            if (seekIndex != null
-                                    && seekIndex.timesUs != null
-                                    && seekIndex.positions != null
-                                    && seekIndex.timesUs.length >= 2
-                                    && seekIndex.timesUs.length == seekIndex.positions.length) {
-                                long dur =
-                                        seekIndex.durationUs > 0L
-                                                ? seekIndex.durationUs
-                                                : seekMap.getDurationUs();
-                                AppLog.i(
-                                        "BluRaySeek",
-                                        "EP_map SeekMap active: entries="
-                                                + seekIndex.timesUs.length
-                                                + " durMs="
-                                                + (dur / 1000L));
-                                output.seekMap(
-                                        new BluRayEpSeekMap(
-                                                seekIndex.timesUs, seekIndex.positions, dur));
-                            } else {
-                                output.seekMap(seekMap);
-                            }
-                        }
-                    });
-        }
-
-        @Override
-        public int read(
-                androidx.media3.extractor.ExtractorInput input,
-                androidx.media3.extractor.PositionHolder seekPosition)
-                throws java.io.IOException {
-            return delegate.read(input, seekPosition);
-        }
-
-        @Override
-        public void seek(long position, long timeUs) {
-            delegate.seek(position, timeUs);
-        }
-
-        @Override
-        public void release() {
-            delegate.release();
-        }
-    }
-
     private static androidx.media3.extractor.Extractor[] injectBluRayTsExtractor(
             androidx.media3.extractor.Extractor[] list,
             int tsFlags,
@@ -3103,87 +2955,20 @@ public class MoviePlayer {
             androidx.media3.extractor.text.SubtitleParser.Factory subtitleParserFactory,
             @androidx.annotation.Nullable
                     com.poixtig.kino.media.KinoIsoEngine.IsoSeekIndex isoSeekIndex) {
-        if (list == null) return null;
-        androidx.media3.extractor.ts.TsExtractor bluRayTs =
-                new androidx.media3.extractor.ts.TsExtractor(
-                        multiPmtBluRay
-                                ? androidx.media3.extractor.ts.TsExtractor.MODE_MULTI_PMT
-                                : androidx.media3.extractor.ts.TsExtractor.MODE_SINGLE_PMT,
-                        textTrackTranscodingEnabled
-                                ? 0
-                                : androidx.media3.extractor.ts.TsExtractor
-                                        .FLAG_EMIT_RAW_SUBTITLE_DATA,
-                        subtitleParserFactory,
-                        new androidx.media3.common.util.TimestampAdjuster(0),
-                        new BluRayTsPayloadReaderFactory(
-                                tsFlags, preferBluRayTs, bluRayAudioFallbackLevel),
-                        preferBluRayTs ? 2 * 1024 * 1024 : 1024 * 1024);
-        androidx.media3.extractor.Extractor bluRayExtractor =
-                (preferBluRayTs
-                                && isoSeekIndex != null
-                                && isoSeekIndex.timesUs != null
-                                && isoSeekIndex.timesUs.length >= 2)
-                        ? new BluRaySeekMapExtractor(bluRayTs, isoSeekIndex)
-                        : bluRayTs;
-        java.util.List<androidx.media3.extractor.Extractor> out =
-                new java.util.ArrayList<androidx.media3.extractor.Extractor>(list.length + 1);
-        if (preferBluRayTs) {
-            out.add(bluRayExtractor);
-        }
-        boolean replaced = preferBluRayTs;
-        for (int i = 0; i < list.length; i++) {
-            androidx.media3.extractor.Extractor ex = list[i];
-            if (ex instanceof androidx.media3.extractor.ts.TsExtractor) {
-                if (!replaced) {
-                    out.add(bluRayExtractor);
-                    replaced = true;
-                }
-            } else {
-                out.add(ex);
-            }
-        }
-        if (!replaced) {
-            out.add(bluRayExtractor);
-        }
-        return out.toArray(new androidx.media3.extractor.Extractor[0]);
+        return KinoBluRaySeekSupport.injectBluRayTsExtractor(
+                list,
+                tsFlags,
+                preferBluRayTs,
+                bluRayAudioFallbackLevel,
+                multiPmtBluRay,
+                textTrackTranscodingEnabled,
+                subtitleParserFactory,
+                isoSeekIndex);
     }
 
-    /**
-     * Netdisk shares frequently rename MP4/MKV/FLV video files to {@code .mp3} to evade content
-     * filters (#31). When Media3 places {@code Mp3Extractor} at index 0 based on the {@code .mp3}
-     * suffix or {@code audio/mpeg} header, its permissive sync-word scan can false-match H.264/HEVC
-     * bitstreams and drop the video track. Moving strict magic-byte video container extractors
-     * ahead of {@code Mp3Extractor} lets real video containers match at byte 0 while genuine MP3
-     * audio files fall through to {@code Mp3Extractor} immediately.
-     */
     static androidx.media3.extractor.Extractor[] reorderDisguisedMp3Extractors(
             androidx.media3.extractor.Extractor[] list) {
-        if (list == null || list.length <= 1) return list;
-        if (!list[0].getClass().getSimpleName().contains("Mp3")) return list;
-        java.util.List<androidx.media3.extractor.Extractor> strictVideo =
-                new java.util.ArrayList<androidx.media3.extractor.Extractor>(6);
-        java.util.List<androidx.media3.extractor.Extractor> rest =
-                new java.util.ArrayList<androidx.media3.extractor.Extractor>(list.length);
-        for (int i = 0; i < list.length; i++) {
-            androidx.media3.extractor.Extractor ex = list[i];
-            String name = ex.getClass().getSimpleName();
-            if (name.contains("Mp4")
-                    || name.contains("Matroska")
-                    || name.contains("Mkv")
-                    || name.contains("Flv")
-                    || name.contains("Avi")) {
-                strictVideo.add(ex);
-            } else {
-                rest.add(ex);
-            }
-        }
-        if (strictVideo.isEmpty()) return list;
-        androidx.media3.extractor.Extractor[] out =
-                new androidx.media3.extractor.Extractor[list.length];
-        int idx = 0;
-        for (int i = 0; i < strictVideo.size(); i++) out[idx++] = strictVideo.get(i);
-        for (int i = 0; i < rest.size(); i++) out[idx++] = rest.get(i);
-        return out;
+        return KinoBluRaySeekSupport.reorderDisguisedMp3Extractors(list);
     }
 
     private static String sniffMime(
@@ -3386,7 +3171,16 @@ public class MoviePlayer {
                                             bestGroup, bestIdx))
                             .build();
             exo.setTrackSelectionParameters(nextParams);
-            AppLog.i("PlaybackRoute", "32bit audio auto-switch lossless->compatible idx=" + bestIdx);
+            String switchedMime =
+                    bestGroup.getFormat(bestIdx) != null
+                            ? bestGroup.getFormat(bestIdx).sampleMimeType
+                            : "unknown";
+            AppLog.i(
+                    "PlaybackRoute",
+                    "32bit audio auto-switch lossless->compatible idx="
+                            + bestIdx
+                            + " mime="
+                            + switchedMime);
         }
     }
 
@@ -3427,6 +3221,16 @@ public class MoviePlayer {
                                 rustSnap =
                                         com.poixtig.kino.media.KinoRustStreamEngine
                                                 .snapshotSessionDiag(rsid);
+                                if (rustSnap != null && rustSnap.getBitrateKbps() <= 0L) {
+                                    long rTotal = rustSnap.getContentLength();
+                                    long rDurMs = exo.getDuration();
+                                    if (rTotal > 0L && rDurMs > 0L && rDurMs != C.TIME_UNSET) {
+                                        long rFallbackBps = (rTotal * 8_000L) / rDurMs;
+                                        com.poixtig.kino.media.KinoRustStreamEngine
+                                                .updateBitrateByUrl(
+                                                        activeRustStreamUrl, rFallbackBps);
+                                    }
+                                }
                             }
                         }
                         if (activeKcacheUrl != null) {
@@ -3528,7 +3332,21 @@ public class MoviePlayer {
     }
 
     private void maybeStartAheadPrefetcher() {
-        if (released || exo == null || activeKcacheUrl == null || options.optBoolean("live", false)) {
+        if (released || exo == null || options.optBoolean("live", false)) {
+            return;
+        }
+        if (activeRustStreamUrl != null) {
+            long rTotal =
+                    com.poixtig.kino.media.KinoRustStreamEngine.sessionContentLengthByUrl(
+                            activeRustStreamUrl);
+            long rDurMs = exo.getDuration();
+            if (rTotal > 0L && rDurMs > 0L && rDurMs != C.TIME_UNSET) {
+                long rFallbackBps = (rTotal * 8_000L) / rDurMs;
+                com.poixtig.kino.media.KinoRustStreamEngine.updateBitrateByUrl(
+                        activeRustStreamUrl, rFallbackBps);
+            }
+        }
+        if (activeKcacheUrl == null) {
             return;
         }
         if (aheadPrefetcher != null) return;
@@ -3604,92 +3422,23 @@ public class MoviePlayer {
     }
 
     private static String shortVideoCodec(String mime) {
-        if (mime == null) return "";
-        String m = mime.toLowerCase(Locale.ROOT);
-        if (m.contains("dolby-vision") || m.contains("dvhe") || m.contains("dvh1")) return "杜比视界";
-        if (m.contains("hevc") || m.contains("h265")) return "HEVC";
-        if (m.contains("avc") || m.contains("h264")) return "H.264";
-        if (m.contains("av01") || m.contains("av1")) return "AV1";
-        if (m.contains("vp9")) return "VP9";
-        if (m.contains("mp4v")) return "MPEG4";
-        return "";
+        return KinoMediaCodecFormatter.shortVideoCodec(mime);
     }
 
     static String formatChannelLayout(int ch) {
-        if (ch == 8) return "7.1";
-        if (ch == 6) return "5.1";
-        if (ch == 2) return "2.0";
-        if (ch == 1) return "1.0";
-        return ch > 0 ? (ch + " 声道") : "";
+        return KinoMediaCodecFormatter.formatChannelLayout(ch);
     }
 
     static String detailedAudioCodec(String mime, String codecs) {
-        String m = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
-        String c = codecs == null ? "" : codecs.toLowerCase(Locale.ROOT);
-        if (m.contains("truehd") || c.contains("truehd") || c.contains("mlp")) return "杜比 TrueHD";
-        if (m.contains("eac3-joc") || c.contains("ec+3")) return "杜比全景声";
-        if (m.contains("eac3") || c.contains("ec-3")) return "杜比 E-AC-3";
-        if (m.contains("ac3") || c.contains("ac-3")) return "杜比 AC-3";
-        if (m.contains("dts.hd") || m.contains("dts-hd") || m.contains("dtshd") || c.contains("dtsh") || c.contains("dtsl")) return "DTS-HD";
-        if (m.contains("dts-x") || c.contains("dtsx")) return "DTS:X";
-        if (m.contains("dts") || c.contains("dtsc")) return "DTS";
-        if (m.contains("pcm") || m.contains("raw")) return "LPCM 无损";
-        if (m.contains("flac")) return "FLAC 无损";
-        if (m.contains("opus")) return "Opus";
-        if (m.contains("mp4a") || m.contains("aac")) return "AAC";
-        if (m.contains("mpeg") || m.contains("mp3")) return "MP3";
-        return "";
+        return KinoMediaCodecFormatter.detailedAudioCodec(mime, codecs);
     }
 
     private static String shortAudioCodec(String mime) {
-        return detailedAudioCodec(mime, null);
+        return KinoMediaCodecFormatter.shortAudioCodec(mime);
     }
-
-    private static final java.util.regex.Pattern CONTAINER_EXT_PATTERN =
-            java.util.regex.Pattern.compile(
-                    "(?i)\\.(mkv|mp4|m4v|webm|avi|mov|flv|ts|m2ts)(?:$|[^a-z0-9])");
-
-    private static final java.util.regex.Pattern QUERY_CONTAINER_EXT_PATTERN =
-            java.util.regex.Pattern.compile(
-                    "(?i)\\.(mkv|mp4|m4v|webm|avi|mov|flv|m2ts)(?:$|[^a-z0-9])");
 
     static String detectKnownContainer(String epName, Uri address) {
-        String candidate = matchContainerToken(epName, CONTAINER_EXT_PATTERN);
-        if (!candidate.isEmpty()) return candidate;
-        if (address != null) {
-            candidate = matchContainerToken(address.getPath(), CONTAINER_EXT_PATTERN);
-            if (!candidate.isEmpty()) return candidate;
-            candidate = matchContainerToken(address.getQuery(), QUERY_CONTAINER_EXT_PATTERN);
-            if (!candidate.isEmpty()) return candidate;
-        }
-        return "";
-    }
-
-    private static String matchContainerToken(String input, java.util.regex.Pattern pattern) {
-        if (input == null || input.isEmpty()) return "";
-        java.util.regex.Matcher m = pattern.matcher(input);
-        if (!m.find()) return "";
-        String ext = m.group(1).toLowerCase(Locale.ROOT);
-        switch (ext) {
-            case "mkv":
-                return "MKV";
-            case "mp4":
-            case "m4v":
-                return "MP4";
-            case "webm":
-                return "WebM";
-            case "avi":
-                return "AVI";
-            case "mov":
-                return "MOV";
-            case "flv":
-                return "FLV";
-            case "ts":
-            case "m2ts":
-                return "TS";
-            default:
-                return "";
-        }
+        return KinoMediaCodecFormatter.detectKnownContainer(epName, address);
     }
 
     private String shortContainerFormat() {
@@ -3950,27 +3699,8 @@ public class MoviePlayer {
 
     static boolean isSystemPlayerUnsupportedContainer(
             String url, String episodeName, String declaredMime) {
-        String mime = declaredMime == null ? "" : declaredMime.trim().toLowerCase(Locale.ROOT);
-        if ("application/x-iso9660-image".equals(mime)
-                || mime.contains("iso9660")
-                || mime.contains("bdmv")) {
-            return true;
-        }
-        String path = url == null ? "" : url.trim().toLowerCase(Locale.ROOT);
-        int q = path.indexOf('?');
-        if (q >= 0) path = path.substring(0, q);
-        int h = path.indexOf('#');
-        if (h >= 0) path = path.substring(0, h);
-        String epLower = episodeName == null ? "" : episodeName.trim().toLowerCase(Locale.ROOT);
-        return path.endsWith(".iso")
-                || path.endsWith(".bdmv")
-                || path.endsWith(".m2ts")
-                || path.endsWith(".mpls")
-                || path.contains("/bdmv/")
-                || path.endsWith("/index.bdmv")
-                || epLower.endsWith(".iso")
-                || epLower.endsWith(".m2ts")
-                || epLower.contains("index.bdmv");
+        return KinoMediaCodecFormatter.isSystemPlayerUnsupportedContainer(
+                url, episodeName, declaredMime);
     }
 
     public void setCuesListener(CueListener listener) {
@@ -4203,65 +3933,11 @@ public class MoviePlayer {
     }
 
     static String readableLanguage(String lang) {
-        if (lang == null) return "";
-        String l = lang.trim().toLowerCase(Locale.ROOT);
-        if (l.isEmpty() || "und".equals(l) || "unknown".equals(l)) return "";
-        if (l.equals("zh-hans") || l.equals("zh-cn") || l.equals("zh_cn") || l.equals("chs")) {
-            return "简体中文";
-        }
-        if (l.equals("zh-hant")
-                || l.equals("zh-tw")
-                || l.equals("zh_tw")
-                || l.equals("zh-hk")
-                || l.equals("cht")) {
-            return "繁体中文";
-        }
-        if (l.equals("yue") || l.startsWith("yue-")) return "粤语";
-        if (l.equals("zh")
-                || l.startsWith("zh-")
-                || l.equals("zho")
-                || l.equals("chi")
-                || l.equals("cmn")) {
-            return "中文";
-        }
-        if (l.equals("en") || l.startsWith("en-") || l.equals("eng")) return "英语";
-        if (l.equals("ja") || l.startsWith("ja-") || l.equals("jpn")) return "日语";
-        if (l.equals("ko") || l.startsWith("ko-") || l.equals("kor")) return "韩语";
-        if (l.equals("fr") || l.equals("fre") || l.equals("fra")) return "法语";
-        if (l.equals("de") || l.equals("ger") || l.equals("deu")) return "德语";
-        if (l.equals("es") || l.equals("spa")) return "西班牙语";
-        if (l.equals("ru") || l.equals("rus")) return "俄语";
-        if (l.equals("th") || l.equals("tha")) return "泰语";
-        if (l.equals("vi") || l.equals("vie")) return "越南语";
-        return lang.trim();
+        return KinoMediaCodecFormatter.readableLanguage(lang);
     }
 
     static void disambiguateDuplicateTrackLabels(java.util.List<String> labels) {
-        java.util.Map<String, Integer> totals = new java.util.HashMap<>();
-        for (String raw : labels) {
-            String clean = raw == null ? "" : raw.replaceFirst("^✓\\s*", "");
-            Integer cur = totals.get(clean);
-            totals.put(clean, cur == null ? 1 : cur + 1);
-        }
-        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
-        for (int i = 0; i < labels.size(); i++) {
-            String raw = labels.get(i);
-            if (raw == null) continue;
-            boolean checked = raw.startsWith("✓");
-            String clean = checked ? raw.replaceFirst("^✓\\s*", "") : raw;
-            Integer total = totals.get(clean);
-            if (total != null && total > 1) {
-                Integer prev = seen.get(clean);
-                int ord = prev == null ? 1 : prev + 1;
-                seen.put(clean, ord);
-                int dot = clean.indexOf(" · ");
-                String numbered =
-                        dot > 0
-                                ? (clean.substring(0, dot) + " #" + ord + clean.substring(dot))
-                                : (clean + " #" + ord);
-                labels.set(i, (checked ? "✓ " : "") + numbered);
-            }
-        }
+        KinoMediaCodecFormatter.disambiguateDuplicateTrackLabels(labels);
     }
 
     public java.util.List<String> trackLabels(int type) {
@@ -4589,7 +4265,7 @@ public class MoviePlayer {
         }
     }
 
-    static final class LoadControlProfile {
+    public static final class LoadControlProfile {
         final int minBufferMs;
         final int maxBufferMs;
         final int startBufferMs;
@@ -4640,48 +4316,12 @@ public class MoviePlayer {
      */
     static LoadControlProfile resolveLoadControlProfile(
             int memoryClassMb, boolean lowRamDevice, int userBufferSeconds, boolean ijkMode) {
-        if (lowRamDevice || (memoryClassMb > 0 && memoryClassMb <= 128)) {
-            return new LoadControlProfile(
-                    6000,
-                    15000,
-                    ijkMode ? 400 : 500,
-                    ijkMode ? 800 : 1000,
-                    16 * 1024 * 1024,
-                    false,
-                    0);
-        }
-        if (memoryClassMb > 0 && memoryClassMb < 512) {
-            return new LoadControlProfile(
-                    15000,
-                    30000,
-                    ijkMode ? 800 : 1000,
-                    ijkMode ? 1800 : 2000,
-                    48 * 1024 * 1024,
-                    true,
-                    2000);
-        }
-        int clampedSec = Math.max(50, Math.min(150, userBufferSeconds > 0 ? userBufferSeconds : 50));
-        int maxBufferMs = clampedSec * 1000;
-        return new LoadControlProfile(
-                50000,
-                maxBufferMs,
-                ijkMode ? 1000 : 1500,
-                ijkMode ? 2000 : 2500,
-                128 * 1024 * 1024,
-                true,
-                2000);
+        return KinoMediaCodecFormatter.resolveLoadControlProfile(
+                memoryClassMb, lowRamDevice, userBufferSeconds, ijkMode);
     }
 
-    /**
-     * Detects premature progressive EOF (e.g., upstream HTTP connection reset on an online MKV)
-     * well before the real end of the title so the player can seamlessly reconnect at the current
-     * timestamp instead of prematurely ending playback.
-     */
     static boolean isPrematureProgressiveEnd(boolean live, int positionMs, int durationMs) {
-        return !live
-                && durationMs >= 60_000
-                && positionMs >= 5_000
-                && positionMs < durationMs - 15_000;
+        return KinoMediaCodecFormatter.isPrematureProgressiveEnd(live, positionMs, durationMs);
     }
 
     /** API-23-safe startup indicator read from ExoPlayer loader threads. */
@@ -4690,12 +4330,7 @@ public class MoviePlayer {
     }
 
     static boolean isSocketTimeout(Throwable error) {
-        Throwable cur = error;
-        for (int depth = 0; cur != null && depth < 5; depth++) {
-            if (cur instanceof java.net.SocketTimeoutException) return true;
-            cur = cur.getCause();
-        }
-        return false;
+        return KinoMediaCodecFormatter.isSocketTimeout(error);
     }
 
     static final class ResilientLoadErrorPolicy

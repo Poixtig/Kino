@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
  *       scroll-driven blur/veil transition.
  * </ul>
  */
-final class ImmersivePoster extends FrameLayout {
+public final class ImmersivePoster extends FrameLayout {
     interface AmbientListener {
         void onAmbientChanged(int color);
     }
@@ -53,7 +53,7 @@ final class ImmersivePoster extends FrameLayout {
         }
     }
 
-    static final class CastMember {
+    public static final class CastMember {
         final String name;
         final String role;
         final String avatarUrl;

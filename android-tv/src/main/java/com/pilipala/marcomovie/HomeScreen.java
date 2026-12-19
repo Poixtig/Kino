@@ -22,7 +22,7 @@ import org.json.JSONObject;
 import java.util.*;
 
 /** Recent history above one category-based, vertically browsed library. */
-final class HomeScreen {
+public final class HomeScreen {
     static final int MAX_RETAINED_CARDS = 360;
     static final long HERO_CROSSFADE_DURATION_MS = 360L;
     static final long HERO_FOCUS_DEBOUNCE_MS = 110L;
@@ -113,7 +113,7 @@ final class HomeScreen {
     float retainedFontScale;
     Map<String, Object> retainedAppearance;
 
-    static final class Snapshot {
+    public static final class Snapshot {
         long time = System.currentTimeMillis();
         final List<Cms.Video> videos;
         final List<Cms.Category> categories;

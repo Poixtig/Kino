@@ -42,10 +42,14 @@ SOURCEPATH_ARG = os.pathsep.join(str(p) for p in SOURCE_PATHS if p.exists())
 
 TARGET_SOURCES = [
     MAIN_JAVA_ROOT / "com/pilipala/marcomovie/Prefs.java",
+    MAIN_JAVA_ROOT / "com/pilipala/marcomovie/MoviePlayerChunkedDataSource.java",
     MAIN_JAVA_ROOT / "com/pilipala/marcomovie/MoviePlayer.java",
     MAIN_JAVA_ROOT / "com/pilipala/marcomovie/MpvPlayer.java",
     MAIN_JAVA_ROOT / "com/pilipala/marcomovie/HlsStreamProxy.java",
+    MAIN_JAVA_ROOT / "com/pilipala/marcomovie/MediaCacheDiskStore.java",
+    MAIN_JAVA_ROOT / "com/pilipala/marcomovie/MediaUpstreamClient.java",
     MAIN_JAVA_ROOT / "com/pilipala/marcomovie/MediaDiskCache.java",
+    MAIN_JAVA_ROOT / "com/pilipala/marcomovie/LocalProxyHttpSupport.java",
     MAIN_JAVA_ROOT / "com/pilipala/marcomovie/LocalProxy.java",
     MAIN_JAVA_ROOT / "com/pilipala/marcomovie/WebResolver.java",
     MAIN_JAVA_ROOT / "com/pilipala/marcomovie/WebViewJsEngine.java",

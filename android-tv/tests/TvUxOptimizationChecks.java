@@ -2229,7 +2229,15 @@ public final class TvUxOptimizationChecks {
         }
 
         // 3. Source wiring check: SourceController.showLiveImportDialog uses wrapWithFileUpload
-        String sourceCtrlSrc = readJavaSource("SourceController.java");
+        String sourceCtrlSrc =
+                readJavaSource("SourceController.java")
+                        + "\n"
+                        + new String(
+                                java.nio.file.Files.readAllBytes(
+                                        java.nio.file.Paths.get(
+                                                "android-tv/src/main/kotlin/com/pilipala/marcomovie",
+                                                "KinoSourceLiveImportDialogs.kt")),
+                                StandardCharsets.UTF_8);
         String qrHelperSrc = readJavaSource("TvQrInputHelper.java");
         check(
                 sourceCtrlSrc.contains("TvQrInputHelper.wrapWithFileUpload(")

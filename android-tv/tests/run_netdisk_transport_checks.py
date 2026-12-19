@@ -300,9 +300,10 @@ def run_transport_contract_tests() -> None:
     )
 
     # Test 7: Dynamic REDIRECT_CACHE Expires TTL + Resign hook + DNS 60s/race/cooldown + Netdiag + Settings sync
+    muc = read(JAVA_SRC / "MediaUpstreamClient.java")
     check(
         "MediaDiskCache REDIRECT_CACHE uses NetdiskResolveCache.computeUrlTtlMs and clearRedirectCache hook",
-        "computeUrlTtlMs" in mdc
+        ("computeUrlTtlMs" in mdc or "computeUrlTtlMs" in muc)
         and "clearRedirectCache" in mdc
         and "setOnResignListener" in mdc
         and "computeUrlTtlMs" in rc,
@@ -369,7 +370,7 @@ def run_transport_contract_tests() -> None:
         "int syncOff = findTsSyncOffset(bytes, bytes.length);" in hls_src
         and 'rebuilt.add("#EXT-X-DISCONTINUITY");' in hls_src
         and "Cloud slice fallback HTTP" in mdc
-        and "Post-seek recovery #" in mp,
+        and ("Post-seek recovery #" in mp or "Post-seek recovery #" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieErrorRecovery.kt")),
     )
     exo_buf_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoExoBufferFactory.kt")
     check(
@@ -379,7 +380,7 @@ def run_transport_contract_tests() -> None:
         and "int clean = findFirstCleanAudio(trackLabels);" in sub_src
         and "智能原声（优先影片原声，避开解说音轨）" in settings,
     )
-    iso_src = read(KOTLIN_MEDIA / "KinoIsoEngine.kt")
+    iso_src = read(KOTLIN_MEDIA / "KinoIsoRangeReader.kt")
     check(
         "Phase 1 transport: 128 MiB sliding span, head-of-line hedging, 2 MiB high-bitrate slices, zero-copy aligned block fast path",
         "CLOUD_SLIDING_MAX_BLOCKS = 63L" in mdc
@@ -407,6 +408,342 @@ def run_transport_contract_tests() -> None:
         and "System.loadLibrary(LIB_NAME)" in rust_kt
         and "activeRustStreamUrl" in mp,
     )
+    iso_ts_rs = read(ROOT / "native/kino-stream-core/src/iso_ts.rs")
+    iso_bridge_kt = read(KOTLIN_MEDIA / "KinoIsoNativeBridge.kt")
+    iso_cache_kt = read(KOTLIN_MEDIA / "KinoIsoPlanCache.kt")
+    check(
+        "Phase A Rust iso_ts JNI + modular ISO split: DV EL 0x1015 strip, AACS/ENC scan, atomic plan cache, 32-bit Process.is64Bit",
+        "Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStripBdav192To188" in rust_lib
+        and "Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFindBdav192SyncOffset" in rust_lib
+        and "Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeScanTsPatPmtAndCodec" in rust_lib
+        and "const TS_DV_EL_PID: u16 = 0x1015;" in iso_ts_rs
+        and "fn strip_bdav_192_to_188_into(" in iso_ts_rs
+        and "KinoIsoNativeBridge.stripBdav192To188(" in iso_kt
+        and "private external fun nativeStripBdav192To188(" in iso_bridge_kt
+        and "tmp.renameTo(file)" in iso_cache_kt
+        and "!android.os.Process.is64Bit()" in iso_src,
+    )
+    disk_store_java = read(JAVA_SRC / "MediaCacheDiskStore.java")
+    lp_http_java = read(JAVA_SRC / "LocalProxyHttpSupport.java")
+    lp_java = read(JAVA_SRC / "LocalProxy.java")
+    rust_server = read(ROOT / "native/kino-stream-core/src/server.rs")
+    check(
+        "Phase B MediaCacheDiskStore + LocalProxyHttpSupport + Rust server.rs hardening",
+        "MAX_READ_FILE_BYTES" in disk_store_java
+        and "tmp.delete();" in disk_store_java
+        and "inflater.end();" in lp_http_java
+        and "activeRequests.clear();" in lp_java
+        and ".unwrap()" not in rust_server
+        and 'eq_ignore_ascii_case("bytes=")' in rust_server,
+    )
+    rust_session = read(ROOT / "native/kino-stream-core/src/session.rs")
+    rust_fetcher = read(ROOT / "native/kino-stream-core/src/fetcher.rs")
+    check(
+        "Phase C MediaUpstreamClient split + Rust cross-origin Cookie strip & Accept-Encoding identity",
+        "openUpstreamCallWithClient(" in muc
+        and "MediaUpstreamClient.openUpstreamCallWithClient(" in mdc
+        and '!k.eq_ignore_ascii_case("cookie")' in rust_session
+        and 'HeaderValue::from_static("identity")' in rust_fetcher
+        and 'eq_ignore_ascii_case("bytes ")' in rust_fetcher,
+    )
+    chunked_ds = read(JAVA_SRC / "MoviePlayerChunkedDataSource.java")
+    hud_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackHudController.kt")
+    seek_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackSeekController.kt")
+    check(
+        "Phase D MoviePlayerChunkedDataSource + KinoPlaybackHudController + KinoPlaybackSeekController split & NPE/stale-slice fixes",
+        "class ChunkedProxyDataSource extends MoviePlayerChunkedDataSource" in mp
+        and "bufferedSlice = null;" in chunked_ds
+        and "KinoPlaybackHudController.showControls(" in pc
+        and "KinoPlaybackSeekController.beginSeek(" in pc
+        and "a.playStatus?.text" in seek_kt
+        and "a.playClock?.text" in seek_kt
+        and "a.root?.requestFocus()" in hud_kt
+        and "if (a.playbackControls.timeline != null)" in pc,
+    )
+    clock_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackClockController.kt")
+    key_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackKeyDispatcher.kt")
+    ring_rs = read(ROOT / "native/kino-stream-core/src/ring_cache.rs")
+    check(
+        "Phase E KinoPlaybackClockController + KinoPlaybackKeyDispatcher + Rust ring_cache hardening",
+        "KinoPlaybackClockController.clock(" in pc
+        and "KinoPlaybackKeyDispatcher.dispatchPlaybackKey(" in pc
+        and "finishSeek(a, !event.isCanceled(), true)" in pc
+        and "val media = ep?.media" in clock_kt
+        and "focus != null && (focus === a.root || focus === controls?.timeline)" in key_kt
+        and "unwrap_or_else(|e| e.into_inner())" in ring_rs,
+    )
+    lifecycle_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackSessionLifecycle.kt")
+    track_fmt_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackFormatter.kt")
+    check(
+        "Phase F KinoPlaybackSessionLifecycle + KinoMovieTrackFormatter + expandPlayback NPE guard",
+        "KinoPlaybackSessionLifecycle.changeEpisode(" in pc
+        and "KinoPlaybackSessionLifecycle.savePlaybackHistory(" in pc
+        and "if (a.playbackControls != null)" in pc
+        and "val media = ep.media ?: return false" in lifecycle_kt
+        and "KinoMovieTrackFormatter.buildTrackLabels(" in mp
+        and "KinoMovieTrackFormatter.logMediaTrackSummary(" in mp
+        and "fun buildTrackLabels(" in track_fmt_kt,
+    )
+    diag_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMoviePlayerDiagnostics.kt")
+    onboard_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSourcePickerOnboarding.kt")
+    sp_java = read(JAVA_SRC / "SourcePicker.java")
+    check(
+        "Phase G KinoMoviePlayerDiagnostics + KinoSourcePickerOnboarding split & regex/Path alloc fixes",
+        "KinoMoviePlayerDiagnostics.mediaBadges(" in mp
+        and "if (released || exo == null) return out;" in mp
+        and "KinoMoviePlayerDiagnostics.decoderDiagnostics(" in mp
+        and "private val DV_PROFILE_REGEX = Regex(" in diag_kt
+        and "Pattern.compile(" not in diag_kt
+        and "KinoSourcePickerOnboarding.showWelcomeOnboarding(" in sp_java
+        and "KinoSourcePickerOnboarding.attachTopToolVectorIcon(" in sp_java
+        and "static Button createLightweightPillButton(" in sp_java
+        and "shield.rewind()" in onboard_kt
+        and "fan.rewind()" in onboard_kt,
+    )
+    depot_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSourcePickerDepotDialogs.kt")
+    ext_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMoviePlayerExtractorSupport.kt")
+    check(
+        "Phase H KinoSourcePickerDepotDialogs + KinoMoviePlayerExtractorSupport split & null/finishing guards",
+        "KinoSourcePickerDepotDialogs.showLegacySavedConfigs(" in sp_java
+        and "KinoSourcePickerDepotDialogs.showWarehouses(" in sp_java
+        and "static void dismissActivePickerForHandoff(" in sp_java
+        and "a.config == null || a.configStore == null || a.prefs == null" in depot_kt
+        and "if (a.isFinishing) return@post" in depot_kt
+        and "KinoMoviePlayerExtractorSupport.wrapDisguisedMp3Extractors(" in mp
+        and "KinoMoviePlayerExtractorSupport.sniffMime(" in mp
+        and "if (requestHeaders != null)" in ext_kt,
+    )
+    title_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoImmersiveTitleParser.kt")
+    search_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSearchGroupAndHistory.kt")
+    ip_java = read(JAVA_SRC / "ImmersivePoster.java")
+    gs_java = read(JAVA_SRC / "GlobalSearchScreen.java")
+    check(
+        "Phase I KinoImmersiveTitleParser + KinoSearchGroupAndHistory split & precompiled regexes",
+        "KinoImmersiveTitleParser.extractEnglishTitleFromFilename(" in ip_java
+        and "KinoImmersiveTitleParser.normalizeForStrictCompare(" in ip_java
+        and "private val SEQUEL_PREFIX_PATTERN: Pattern" in title_kt
+        and "private val EMBY_PRIMARY_PATTERN: Pattern" in title_kt
+        and "Pattern.compile(" not in title_kt.split("@JvmStatic", 1)[1]
+        and "KinoSearchGroupAndHistory.chooseSearchGroup(" in gs_java
+        and "KinoSearchGroupAndHistory.buildTvQrIconButton(" in gs_java
+        and "if (a == null || !isCurrent || a.privateMode || a.prefs == null)" in search_kt,
+    )
+    perm_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMainStoragePermissions.kt")
+    menu_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackEngineMenus.kt")
+    ma_java = read(JAVA_SRC / "MainActivity.java")
+    pctrl_java = read(JAVA_SRC / "PlaybackControls.java")
+    check(
+        "Phase J KinoMainStoragePermissions + KinoPlaybackEngineMenus split & null/finishing guards",
+        "KinoMainStoragePermissions.ensureStoragePermissionForNetdisk(" in ma_java
+        and "KinoMainStoragePermissions.handlePermissionsResult(" in ma_java
+        and "if (proceed == null || a.isFinishing) return" in perm_kt
+        and "if (!a.isFinishing) next.run()" in perm_kt
+        and "KinoPlaybackEngineMenus.decoderMenu(" in pctrl_java
+        and "KinoPlaybackEngineMenus.openExternalPlayer(" in pctrl_java
+        and "val media = resolved?.media" in menu_kt
+        and "abs(PLAYBACK_SPEEDS[i] - curSpeed) < 0.01f" in menu_kt,
+    )
+    np_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailNameplateRenderer.kt")
+    shelf_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoHomeShelfNavigator.kt")
+    dt_java = read(JAVA_SRC / "TvV17DetailScreen.java")
+    hs_java = read(JAVA_SRC / "HomeScreen.java")
+    check(
+        "Phase K KinoDetailNameplateRenderer + KinoHomeShelfNavigator split & Kotlin float-dp/null guards",
+        "KinoDetailNameplateRenderer.rebuildNameplateBadges(this);" in dt_java
+        and "KinoHomeShelfNavigator.moveBetweenShelves(this, focus, key);" in hs_java
+        and "val host = s.host ?: return" in np_kt
+        and "val scroll = home.a.scroll ?: return" in shelf_kt
+        and "if (focus == null) return false" in shelf_kt,
+    )
+    pds_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPluginDialogWidgetStyler.kt")
+    live_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSourceLiveImportDialogs.kt")
+    pds_java = read(JAVA_SRC / "PluginDialogStyler.java")
+    sc_java = read(JAVA_SRC / "SourceController.java")
+    check(
+        "Phase L KinoPluginDialogWidgetStyler + KinoSourceLiveImportDialogs split & zero-channel/null guards",
+        "KinoPluginDialogWidgetStyler.styleAlertButtonBar(a, cardRoot);" in pds_java
+        and "KinoPluginDialogWidgetStyler.styleListItem(a, child, maxInnerW);" in pds_java
+        and "if (a == null || cardRoot == null) return" in pds_kt
+        and "KinoSourceLiveImportDialogs.showLiveImportDialog(a);" in sc_java
+        and "KinoSourceLiveImportDialogs.importLiveTextOrUrl(a, rawInput);" in sc_java
+        and "if (count <= 0) {" in live_kt
+        and "if (a.isFinishing) return@post" in live_kt,
+    )
+    wh_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMultiSourceWarehouseResolver.kt")
+    bk_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoBackupPrefsRestorer.kt")
+    tms_java = read(JAVA_SRC / "TvMultiSourceStore.java")
+    sbe_java = read(JAVA_SRC / "SettingsBackupEngine.java")
+    check(
+        "Phase M KinoMultiSourceWarehouseResolver + KinoBackupPrefsRestorer split & null/dedup guards",
+        "KinoMultiSourceWarehouseResolver.listSwitchableWarehouses(this, library, activeConfig);" in tms_java
+        and "KinoMultiSourceWarehouseResolver.switchDepotAndBuild(" in tms_java
+        and "private fun selectFirstAvailableSite(" in wh_kt
+        and "val activeName = active.name?.trim().orEmpty()" in wh_kt
+        and "KinoBackupPrefsRestorer.buildRestorablePrefsJson(settings);" in sbe_java
+        and "KinoBackupPrefsRestorer.applyRestorablePrefsSnapshot(prefs, settings, syncCommit, tx);" in sbe_java
+        and "synchronized(WatchHistory.PERSISTENCE_LOCK)" in bk_kt,
+    )
+    ms_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieMediaSourceBuilder.kt")
+    pg_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSearchPaginationController.kt")
+    mp_java = read(JAVA_SRC / "MoviePlayer.java")
+    gs_java = read(JAVA_SRC / "GlobalSearchScreen.java")
+    check(
+        "Phase N KinoMovieMediaSourceBuilder + KinoSearchPaginationController split & null/budget guards",
+        "KinoMovieMediaSourceBuilder.playbackSource(this, address);" in mp_java
+        and "KinoMovieMediaSourceBuilder.resolveLocalClearKeyJson(options);" in mp_java
+        and "val localCfg = item.localConfiguration" in ms_kt
+        and "KinoSearchPaginationController.loadNextPage(this);" in gs_java
+        and "KinoSearchPaginationController.retrySelected(this);" in gs_java
+        and "val srcPages = source.pages ?: return" in pg_kt
+        and "private fun enforceBudgetAndTrackPeak(" in pg_kt,
+    )
+    img_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoImmersiveImageCodec.kt")
+    toast_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMainToastAndExitController.kt")
+    ip_java2 = read(JAVA_SRC / "ImmersivePoster.java")
+    ma_java2 = read(JAVA_SRC / "MainActivity.java")
+    check(
+        "Phase O KinoImmersiveImageCodec + KinoMainToastAndExitController split & recycled/finishing guards",
+        "KinoImmersiveImageCodec.decodeWideBytes(bytes);" in ip_java2
+        and "KinoImmersiveImageCodec.improveCuratedHeroAfterDisplay(" in ip_java2
+        and "displayed.isRecycled" in img_kt
+        and "if (parent != null && !parent.exists())" in img_kt
+        and "KinoMainToastAndExitController.handleQuickExit(this, event);" in ma_java2
+        and "KinoMainToastAndExitController.toast(this, message);" in ma_java2
+        and "if (a == null || a.isFinishing || message.isNullOrBlank()) return" in toast_kt,
+    )
+    sub_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSourcePickerSubscriptionActions.kt")
+    ep_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackEpisodeAndLineMenus.kt")
+    sp_java2 = read(JAVA_SRC / "SourcePicker.java")
+    pc_java2 = read(JAVA_SRC / "PlaybackControls.java")
+    check(
+        "Phase P KinoSourcePickerSubscriptionActions + KinoPlaybackEpisodeAndLineMenus split & null/NPE guards",
+        "KinoSourcePickerSubscriptionActions.handleSiteCardSelected(" in sp_java2
+        and "KinoSourcePickerSubscriptionActions.showSubscriptionActionPanel(" in sp_java2
+        and "origin?.fromRetainedHome == true" in sub_kt
+        and "a.prefs?.getString(Prefs.PREFERRED_SITE" in sub_kt
+        and "KinoPlaybackEpisodeAndLineMenus.chooseEpisodes(this);" in pc_java2
+        and "KinoPlaybackEpisodeAndLineMenus.chooseLineBubble(this, onCancelBack);" in pc_java2
+        and 'val isLiveMode = site != null && "live" == site.key' in ep_kt
+        and "a.prefs?.getBoolean(Prefs.TV_EPISODE_CARDS, true) ?: true" in ep_kt,
+    )
+    buf_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieBufferingAndDecoderMonitor.kt")
+    slb_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSearchLifecycleAndBudget.kt")
+    mp_java3 = read(JAVA_SRC / "MoviePlayer.java")
+    gs_java3 = read(JAVA_SRC / "GlobalSearchScreen.java")
+    check(
+        "Phase Q KinoMovieBufferingAndDecoderMonitor + KinoSearchLifecycleAndBudget split & null/TOCTOU guards",
+        "KinoMovieBufferingAndDecoderMonitor.notifyBufferingChanged(this, buffering, percent);" in mp_java3
+        and "KinoMovieBufferingAndDecoderMonitor.checkDecoderStartup(this);" in mp_java3
+        and "val listener = player.videoOutputListener" in buf_kt
+        and 'player.options?.optBoolean("live", false) == true' in buf_kt
+        and "KinoSearchLifecycleAndBudget.pruneEvictedCards(this);" in gs_java3
+        and "KinoSearchLifecycleAndBudget.selectNextPageSource(" in gs_java3
+        and "result.site != null && filter == result.site.key" in slb_kt
+        and "if (result != null && result.outcome == SearchCoordinator.Outcome.VERIFICATION_REQUIRED)" in slb_kt,
+    )
+    ma_sc_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMainStartupAndCrashGuard.kt")
+    bd_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoImmersiveBackdropRenderer.kt")
+    ma_java3 = read(JAVA_SRC / "MainActivity.java")
+    ip_java3 = read(JAVA_SRC / "ImmersivePoster.java")
+    check(
+        "Phase R KinoMainStartupAndCrashGuard + KinoImmersiveBackdropRenderer split & null/recycled guards",
+        "KinoMainStartupAndCrashGuard.installPluginCrashGuard();" in ma_java3
+        and "KinoMainStartupAndCrashGuard.schedulePlaybackCodecWarmup(this, decor);" in ma_java3
+        and "val prefs = a.prefs ?: return@addIdleHandler false" in ma_sc_kt
+        and "KinoImmersiveBackdropRenderer.drawBackdrop(ImmersivePoster.this, this, c);" in ip_java3
+        and "if (bmp == null || bmp.isRecycled) return" in bd_kt
+        and "val radius = Math.max(1f, Math.max(w, h) * 0.75f)" in bd_kt,
+    )
+    enr_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailMetadataEnricher.kt")
+    cat_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoHomeCategoryLoader.kt")
+    det_java2 = read(JAVA_SRC / "TvV17DetailScreen.java")
+    hs_java2 = read(JAVA_SRC / "HomeScreen.java")
+    check(
+        "Phase S KinoDetailMetadataEnricher + KinoHomeCategoryLoader split & null/regex guards",
+        "KinoDetailMetadataEnricher.fetchMdbListRatings(this, explicitOv, anchorDetails);" in det_java2
+        and "KinoDetailMetadataEnricher.prefetchVisibleTmdbEpisodeTitles(this);" in det_java2
+        and "private val DIGITS_REGEX =" in enr_kt
+        and "KinoHomeCategoryLoader.loadCategory(this, first);" in hs_java2
+        and "if (v != null && v.id != null && ids.add(v.id))" in cat_kt,
+    )
+    tog_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPluginToggleAndOvalStyler.kt")
+    shl_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSourcePickerShellController.kt")
+    pds_java2 = read(JAVA_SRC / "PluginDialogStyler.java")
+    sp_java3 = read(JAVA_SRC / "SourcePicker.java")
+    check(
+        "Phase T KinoPluginToggleAndOvalStyler + KinoSourcePickerShellController split & dedup/lifecycle guards",
+        "KinoPluginToggleAndOvalStyler.styleCompoundToggle(a, v);" in pds_java2
+        and "KinoPluginToggleAndOvalStyler.suppressDecorativeOvalIfNeeded(a, v);" in pds_java2
+        and "private fun applyToggleTextViewStyle(" in tog_kt
+        and "KinoSourcePickerShellController.showUnified(a, requestedGroup, initialTab, origin);" in sp_java3
+        and "if (a == null || a.isFinishing || a.isDestroyed) return" in shl_kt
+        and "val selectedKey = shell.snap?.selectedKey" in shl_kt,
+    )
+    pmm_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackMoreMenu.kt")
+    acs_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoImmersiveArtworkCacheStore.kt")
+    pb_java3 = read(JAVA_SRC / "PlaybackControls.java")
+    ip_java4 = read(JAVA_SRC / "ImmersivePoster.java")
+    check(
+        "Phase U KinoPlaybackMoreMenu + KinoImmersiveArtworkCacheStore split & null/executor guards",
+        "KinoPlaybackMoreMenu.more(this, initialFocusActionIndex);" in pb_java3
+        and "KinoPlaybackMoreMenu.toggleTopRightHudPref(this, clockKey, nextClock);" in pb_java3
+        and 'controls.site != null && "live" == controls.site.key' in pmm_kt
+        and "controls.surface?.outputName().orEmpty()" in pmm_kt
+        and "KinoImmersiveArtworkCacheStore.putArtworkBundle(key, bundle, ctx, persist);" in ip_java4
+        and "KinoImmersiveArtworkCacheStore.trimMemory(level);" in ip_java4
+        and "ImmersivePoster.bundlePersistScheduled.set(false)" in acs_kt,
+    )
+    tmdb_dlg_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoTmdbSettingsDialog.kt")
+    dh_sel_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailSourceSelectionAndRecovery.kt")
+    tmdb_java2 = read(JAVA_SRC / "TvTmdbArtworkClient.java")
+    dh_java2 = read(JAVA_SRC / "TvDetailHost.java")
+    check(
+        "Phase V KinoTmdbSettingsDialog + KinoDetailSourceSelectionAndRecovery split & lifecycle/null guards",
+        "KinoTmdbSettingsDialog.showSettingsDialog(a, onSaved);" in tmdb_java2
+        and "if (a == null || a.isFinishing || a.isDestroyed) return" in tmdb_dlg_kt
+        and "KinoDetailSourceSelectionAndRecovery.tryRecoverSameSiteHistoryDetail(" in dh_java2
+        and "KinoDetailSourceSelectionAndRecovery.selectCuratedSearchSources(" in dh_java2
+        and "TvNativeCheckClient.fetchPage(a, context, site, query, 1)?.videos" in dh_sel_kt,
+    )
+    sar_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSettingsAccountRouter.kt")
+    msb_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMainSourceBootstrap.kt")
+    ss_java2 = read(JAVA_SRC / "SettingsScreen.java")
+    ma_java4 = read(JAVA_SRC / "MainActivity.java")
+    check(
+        "Phase W KinoSettingsAccountRouter + KinoMainSourceBootstrap split & null/destroy guards",
+        "KinoSettingsAccountRouter.accountAction(this, action, explicitConfigSite);" in ss_java2
+        and "KinoSettingsAccountRouter.openDynamicConfigSiteAction(this, targetSite, action);" in ss_java2
+        and "a.isFinishing || a.isDestroyed || ticket != a.generation" in sar_kt
+        and "KinoMainSourceBootstrap.loadStartupSources(this, priorBootCrashes);" in ma_java4
+        and "KinoMainSourceBootstrap.applyMultiSourceEffectiveBuild(" in ma_java4
+        and "if (built == null || a.isFinishing || a.isDestroyed) return" in msb_kt,
+    )
+    ssc_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSearchSubmitAndCoordinator.kt")
+    mer_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieErrorRecovery.kt")
+    gs_java4 = read(JAVA_SRC / "GlobalSearchScreen.java")
+    mp_java4 = read(JAVA_SRC / "MoviePlayer.java")
+    check(
+        "Phase X KinoSearchSubmitAndCoordinator + KinoMovieErrorRecovery split & null/TOCTOU guards",
+        "KinoSearchSubmitAndCoordinator.submitInternal(" in gs_java4
+        and "KinoSearchSubmitAndCoordinator.startSources(this, sources, query, serial);" in gs_java4
+        and "if (a.isFinishing || a.isDestroyed)" in ssc_kt
+        and "KinoMovieErrorRecovery.onPlayerError(MoviePlayer.this, error);" in mp_java4
+        and 'val isLive = p.options?.optBoolean("live", false) == true' in mer_kt
+        and "private fun dispatchFatalError(p: MoviePlayer, error: PlaybackException?)" in mer_kt,
+    )
+    mtr_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackAndReleaseController.kt")
+    msr_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMultiSourceRouteSignature.kt")
+    mp_java5 = read(JAVA_SRC / "MoviePlayer.java")
+    ms_java2 = read(JAVA_SRC / "TvMultiSourceStore.java")
+    check(
+        "Phase Y KinoMovieTrackAndReleaseController + KinoMultiSourceRouteSignature split & teardown/regex guards",
+        "KinoMovieTrackAndReleaseController.selectTrack(this, type, index);" in mp_java5
+        and "KinoMovieTrackAndReleaseController.release(this);" in mp_java5
+        and "KinoMovieTrackAndReleaseController.computeRetryDelayMs(" in mp_java5
+        and "KinoMultiSourceRouteSignature.extractSiteRoutes(subId, rawJson, origin);" in ms_java2
+        and "private val HEADER_NAME_REGEX =" in msr_kt
+        and "dc?.cancelSessionByUrl(kcacheUrlToAbort)" in mtr_kt,
+    )
 
 
 def main() -> int:
@@ -417,6 +754,23 @@ def main() -> int:
         for f in FAILURES:
             print(f"  - {f}")
         return 1
+    # Phase Z: KinoImmersiveLandscapeLoader + KinoHomeGridRenderer split & lifecycle/null guards
+    ip_z = read(JAVA_SRC / "ImmersivePoster.java")
+    il_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoImmersiveLandscapeLoader.kt")
+    hs_z = read(JAVA_SRC / "HomeScreen.java")
+    hg_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoHomeGridRenderer.kt")
+    check(
+        "Phase Z KinoImmersiveLandscapeLoader + KinoHomeGridRenderer split & lifecycle/null guards",
+        "KinoImmersiveLandscapeLoader.loadOfficialLandscapeInto(" in ip_z
+        and "KinoImmersiveLandscapeLoader.prewarmArtworkAndLogo(" in ip_z
+        and "a.isFinishing || a.isDestroyed" in il_kt
+        and "wideBmp.isRecycled" in il_kt
+        and "KinoHomeGridRenderer.appendCards(this, start, epoch, restore);" in hs_z
+        and "KinoHomeGridRenderer.card(this, video, index);" in hs_z
+        and "as? LinearLayout ?: break" in hg_kt
+        and "as? ViewGroup ?: continue" in hg_kt,
+    )
+
     print("\nALL NETDISK TRANSPORT REGRESSION CHECKS PASSED.")
     return 0
 

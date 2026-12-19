@@ -680,6 +680,7 @@ public final class CompatChecks {
                                 pkg.resolve("QuickJsDeadline.java").toString(),
                                 pkg.resolve("LocalSourcePackage.java").toString(),
                                 pkg.resolve("DrpyEngine.java").toString(),
+                                pkg.resolve("LocalProxyHttpSupport.java").toString(),
                                 pkg.resolve("LocalProxy.java").toString(),
                                 pkg.resolve("MagnetStream.java").toString(),
                                 root.resolve(

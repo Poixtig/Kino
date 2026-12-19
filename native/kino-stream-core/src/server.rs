@@ -60,14 +60,18 @@ pub async fn start_loopback_server(state: Arc<ServerState>) -> Result<u16, Strin
 }
 
 fn text_response(status: StatusCode, msg: &'static str) -> Response<UnsyncBoxBody<Bytes, Infallible>> {
-    Response::builder()
-        .status(status)
-        .body(Full::new(Bytes::from_static(msg.as_bytes())).boxed_unsync())
-        .unwrap()
+    let mut resp = Response::new(Full::new(Bytes::from_static(msg.as_bytes())).boxed_unsync());
+    *resp.status_mut() = status;
+    resp
 }
 
 fn parse_client_range(header: Option<&str>, total: u64) -> Option<(u64, u64)> {
-    let raw = header?.trim().strip_prefix("bytes=")?;
+    let trimmed = header?.trim();
+    let prefix = trimmed.get(..6)?;
+    if !prefix.eq_ignore_ascii_case("bytes=") {
+        return None;
+    }
+    let raw = trimmed.get(6..)?;
     let first = raw.split(',').next()?.trim();
     let (s, e) = first.split_once('-')?;
     if s.is_empty() {

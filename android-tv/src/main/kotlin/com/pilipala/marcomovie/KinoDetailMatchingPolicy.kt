@@ -28,7 +28,7 @@ object KinoDetailMatchingPolicy {
 
     @JvmStatic
     @JvmName("encodeArtworkBundlesJson")
-    internal fun encodeArtworkBundlesJson(snapshot: Map<String?, ImmersivePoster.ArtworkBundle?>?): String {
+    fun encodeArtworkBundlesJson(snapshot: Map<String?, ImmersivePoster.ArtworkBundle?>?): String {
         if (snapshot.isNullOrEmpty()) return "{}"
         return try {
             val root = JSONObject()
@@ -55,7 +55,7 @@ object KinoDetailMatchingPolicy {
 
     @JvmStatic
     @JvmName("parseArtworkBundlesJson")
-    internal fun parseArtworkBundlesJson(
+    fun parseArtworkBundlesJson(
         raw: String?,
         nowMs: Long,
         tmdbTtlMs: Long,
@@ -98,7 +98,7 @@ object KinoDetailMatchingPolicy {
 
     @JvmStatic
     @JvmName("compareCandidates")
-    internal fun compareCandidates(
+    fun compareCandidates(
         a: TvDetailHost.SourceCandidate?,
         b: TvDetailHost.SourceCandidate?
     ): Int {

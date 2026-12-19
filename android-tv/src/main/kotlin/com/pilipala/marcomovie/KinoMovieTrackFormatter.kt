@@ -1,0 +1,186 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
+package com.pilipala.marcomovie
+
+import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Tracks
+import com.poixtig.kino.media.KinoIsoEngine
+import java.util.Locale
+
+/**
+ * Media3 track-label formatting (audio/subtitle labels with Blu-ray ISO metadata enrichment and
+ * PGS feature tags) and compact track-summary logging extracted from [MoviePlayer].
+ */
+internal object KinoMovieTrackFormatter {
+
+    @JvmStatic
+    fun buildTrackLabels(
+        tracks: Tracks?,
+        type: Int,
+        activeIsoMountedUrl: String?,
+    ): MutableList<String> {
+        val out = ArrayList<String>()
+        if (tracks == null) return out
+        val isoMeta: List<KinoIsoEngine.IsoStreamMeta> =
+            when (type) {
+                C.TRACK_TYPE_AUDIO -> KinoIsoEngine.getAudioMetadata(activeIsoMountedUrl)
+                C.TRACK_TYPE_TEXT -> KinoIsoEngine.getSubtitleMetadata(activeIsoMountedUrl)
+                else -> emptyList()
+            }
+        for (group in tracks.groups) {
+            if (group.type != type) continue
+            for (i in 0 until group.length) {
+                val supported = group.isTrackSupported(i, true)
+                if (!supported && type != C.TRACK_TYPE_AUDIO) continue
+                val trackOrd = out.size
+                val f = group.getTrackFormat(i)
+                var meta: KinoIsoEngine.IsoStreamMeta? = null
+                val fid = f.id
+                if (isoMeta.isNotEmpty() && fid != null) {
+                    try {
+                        val idPart =
+                            if (fid.contains("/")) fid.substring(fid.lastIndexOf('/') + 1) else fid
+                        val parsedPid = idPart.trim().toInt()
+                        for (m in isoMeta) {
+                            if (m.pid == parsedPid) {
+                                meta = m
+                                break
+                            }
+                        }
+                    } catch (_: NumberFormatException) {
+                    }
+                }
+                if (meta == null && trackOrd < isoMeta.size) {
+                    meta = isoMeta[trackOrd]
+                }
+                val rawLbl = f.label?.trim().orEmpty()
+                var langName = MoviePlayer.readableLanguage(f.language)
+                if (langName.isEmpty() && meta != null) {
+                    langName = MoviePlayer.readableLanguage(meta.languageCode)
+                }
+                var label =
+                    when {
+                        rawLbl.isNotEmpty() && langName.isNotEmpty() -> {
+                            val rawBucket = SubtitlePreferenceStore.detectLangBucket(rawLbl)
+                            val langBucket = SubtitlePreferenceStore.detectLangBucket(langName)
+                            if (rawBucket.isNotEmpty() && rawBucket == langBucket) rawLbl
+                            else "$langName · $rawLbl"
+                        }
+                        rawLbl.isNotEmpty() -> rawLbl
+                        langName.isNotEmpty() -> langName
+                        else -> "轨道 ${trackOrd + 1}"
+                    }
+                if (type == C.TRACK_TYPE_AUDIO) {
+                    val roleTag =
+                        when {
+                            (f.roleFlags and C.ROLE_FLAG_COMMENTARY) != 0 -> "评论轨"
+                            (f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO) != 0 -> "口述影像"
+                            meta != null && meta.role.isNotEmpty() -> meta.role
+                            else -> ""
+                        }
+                    if (roleTag.isNotEmpty() && !label.contains(roleTag)) {
+                        label += " ($roleTag)"
+                    }
+                    val codec =
+                        if (meta != null && meta.codecName.isNotEmpty()) meta.codecName
+                        else MoviePlayer.detailedAudioCodec(f.sampleMimeType, f.codecs)
+                    if (codec.isNotEmpty() && !label.contains(codec)) {
+                        label += " · $codec"
+                    }
+                    val ch =
+                        if (f.channelCount > 0) MoviePlayer.formatChannelLayout(f.channelCount)
+                        else meta?.channelLayout.orEmpty()
+                    if (ch.isNotEmpty() && !label.contains(ch)) {
+                        label += " · $ch"
+                    }
+                    if (!supported && !label.contains("兼容解码")) {
+                        label += " (需兼容解码)"
+                    }
+                } else if (type == C.TRACK_TYPE_TEXT) {
+                    val pgsFlags = BluRayTsPayloadReaderFactory.getPgsFeatureFlags(fid)
+                    if (((f.selectionFlags and C.SELECTION_FLAG_FORCED) != 0 ||
+                            (pgsFlags and BluRayTsPayloadReaderFactory.PGS_FLAG_FORCED) != 0) &&
+                        !label.contains("强制")
+                    ) {
+                        label += " (强制)"
+                    }
+                    val pgsFeat = BluRayTsPayloadReaderFactory.describePgsFeatures(fid)
+                    if (pgsFeat.isNotEmpty() && !label.contains(pgsFeat)) {
+                        label += " ($pgsFeat)"
+                    }
+                    val subMime = f.sampleMimeType?.lowercase(Locale.ROOT).orEmpty()
+                    val subTag =
+                        when {
+                            MimeTypes.APPLICATION_PGS == subMime || subMime.contains("pgs") ->
+                                "PGS 图形字幕"
+                            subMime.contains("textst") || MimeTypes.APPLICATION_DVBSUBS == subMime ->
+                                "TextST 字幕"
+                            MimeTypes.TEXT_SSA == subMime ||
+                                subMime.contains("ssa") ||
+                                subMime.contains("ass") -> "ASS 特效字幕"
+                            MimeTypes.APPLICATION_SUBRIP == subMime ||
+                                subMime.contains("subrip") -> "SRT 字幕"
+                            MimeTypes.TEXT_VTT == subMime -> "VTT 字幕"
+                            meta != null && meta.codecName.isNotEmpty() -> meta.codecName
+                            else -> ""
+                        }
+                    if (subTag.isNotEmpty() && !label.contains(subTag) && !label.contains("PGS")) {
+                        label += " · $subTag"
+                    }
+                }
+                out.add((if (group.isTrackSelected(i)) "✓ " else "") + label)
+            }
+        }
+        if (type == C.TRACK_TYPE_TEXT && out.size > 1) {
+            MoviePlayer.disambiguateDuplicateTrackLabels(out)
+        }
+        return out
+    }
+
+    @JvmStatic
+    fun logMediaTrackSummary(tracks: Tracks?) {
+        if (tracks == null) return
+        try {
+            val vInfo = StringBuilder()
+            val aInfo = StringBuilder()
+            val tInfo = StringBuilder()
+            var aCount = 0
+            var tCount = 0
+            for (g in tracks.groups) {
+                val type = g.type
+                for (i in 0 until g.length) {
+                    val f = g.getTrackFormat(i)
+                    if (type == C.TRACK_TYPE_VIDEO && vInfo.isEmpty()) {
+                        vInfo.append(f.width).append('x').append(f.height)
+                        if (f.frameRate > 0) {
+                            vInfo.append('@').append(String.format(Locale.US, "%.2f", f.frameRate))
+                        }
+                        if (f.sampleMimeType != null) vInfo.append(' ').append(f.sampleMimeType)
+                        if (!f.codecs.isNullOrEmpty()) vInfo.append('(').append(f.codecs).append(')')
+                        if (f.bitrate > 0) vInfo.append(' ').append(f.bitrate / 1000).append("kbps")
+                    } else if (type == C.TRACK_TYPE_AUDIO) {
+                        aCount++
+                        if (aCount <= 4) {
+                            if (aInfo.isNotEmpty()) aInfo.append(',')
+                            val m = f.sampleMimeType?.replace("audio/", "") ?: "?"
+                            aInfo.append(m).append('/').append(f.channelCount).append("ch")
+                            if (!f.language.isNullOrEmpty()) aInfo.append(':').append(f.language)
+                        }
+                    } else if (type == C.TRACK_TYPE_TEXT) {
+                        tCount++
+                        if (tCount <= 4) {
+                            if (tInfo.isNotEmpty()) tInfo.append(',')
+                            tInfo.append(if (!f.language.isNullOrEmpty()) f.language else "und")
+                        }
+                    }
+                }
+            }
+            AppLog.i(
+                "MediaInfo",
+                "tracks video=[$vInfo] audio($aCount)=[$aInfo] text($tCount)=[$tInfo]"
+            )
+        } catch (_: Throwable) {
+        }
+    }
+}

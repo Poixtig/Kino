@@ -50,7 +50,7 @@ public class MoviePlayer {
         void changed(boolean wantsPlayback);
     }
 
-    private OnPlayIntentListener playIntentListener;
+    OnPlayIntentListener playIntentListener;
 
     void setOnPlayIntentListener(OnPlayIntentListener listener) {
         playIntentListener = listener;
@@ -66,15 +66,15 @@ public class MoviePlayer {
         void position(MoviePlayer player, long actualPosition);
     }
 
-    private OnSeekPositionListener seekPositionListener;
+    OnSeekPositionListener seekPositionListener;
     private final Object seekClockLock = new Object();
     private volatile long seekGeneration;
     private volatile long completedSeekGeneration;
     private volatile int lastSeekTargetMs = -1;
     private volatile int lastSeekPrePosMs = -1;
-    private volatile long exoPendingSeekGen;
+    volatile long exoPendingSeekGen;
     private volatile boolean exoSeekDiscontinuitySeen;
-    private volatile long lastUserSeekMs;
+    volatile long lastUserSeekMs;
 
     void setOnSeekPositionListener(OnSeekPositionListener listener) {
         onMain(
@@ -156,8 +156,8 @@ public class MoviePlayer {
         void onAudioTracksChanged();
     }
 
-    private OnTextTracksChangedListener textTracksChangedListener;
-    private OnAudioTracksChangedListener audioTracksChangedListener;
+    OnTextTracksChangedListener textTracksChangedListener;
+    OnAudioTracksChangedListener audioTracksChangedListener;
 
     public void setOnTextTracksChangedListener(OnTextTracksChangedListener listener) {
         onMain(
@@ -299,83 +299,58 @@ public class MoviePlayer {
         return sDefaultUserAgent;
     }
 
-    private final Handler main = new Handler(Looper.getMainLooper());
+    final Handler main = new Handler(Looper.getMainLooper());
     private final Context context;
-    private ExoPlayer exo;
-    private TvExoLoadControl loadControl;
+    ExoPlayer exo;
+    TvExoLoadControl loadControl;
     private DecoderRenderersFactory activeRenderers;
     private DvProfile5GlToneMapSurface dvToneMapSurface;
     private TvAudioEffectProcessor audioEffects;
-    private Uri uri;
-    private Map<String, String> headers = Collections.emptyMap();
-    private OnPreparedListener preparedListener;
-    private OnCompletionListener completionListener;
-    private OnVideoSizeChangedListener sizeListener;
-    private OnErrorListener errorListener;
-    private OnHdrChangedListener hdrChangedListener;
-    private OnBufferingListener bufferingListener;
-    private volatile boolean bufferingActive;
-    private int rebufferCount;
-    private int rapidShortStallCount;
-    private int livelockNudgeCount;
-    private long lastLivelockNudgeMs;
-    private volatile boolean forceHevcFallbackForDv;
-    private boolean httpExpiryRetryAttempted;
+    Uri uri;
+    Map<String, String> headers = Collections.emptyMap();
+    OnPreparedListener preparedListener;
+    OnCompletionListener completionListener;
+    OnVideoSizeChangedListener sizeListener;
+    OnErrorListener errorListener;
+    OnHdrChangedListener hdrChangedListener;
+    OnBufferingListener bufferingListener;
+    volatile boolean bufferingActive;
+    int rebufferCount;
+    int rapidShortStallCount;
+    int livelockNudgeCount;
+    long lastLivelockNudgeMs;
+    volatile boolean forceHevcFallbackForDv;
+    boolean httpExpiryRetryAttempted;
     private boolean loggedMediaTracks;
-    private long lastRebufferStartMs;
+    long lastRebufferStartMs;
 
     boolean isBuffering() {
         return bufferingActive;
     }
-    private final java.util.concurrent.atomic.AtomicLong transferredBytesTotal =
+    final java.util.concurrent.atomic.AtomicLong transferredBytesTotal =
             new java.util.concurrent.atomic.AtomicLong(0L);
-    private volatile boolean transferCounterInstalled;
-    private long lastRateBytesSample;
-    private long lastRateTimeMs;
-    private volatile long lastMeasuredBytesPerSec = -1L;
-    private volatile boolean readySent;
+    volatile boolean transferCounterInstalled;
+    long lastRateBytesSample;
+    long lastRateTimeMs;
+    volatile long lastMeasuredBytesPerSec = -1L;
+    volatile boolean readySent;
     private boolean unsupportedVideo, hdrVideo, unsupportedDvProfile5;
-    private volatile boolean released;
-    private int preparation;
-    private volatile RequestScope probeScope;
-    private long prepareStarted, firstFrameMs = -1, firstByteMs = -1, tracksReadyMs = -1;
-    private String lastError = "";
-    private String videoDecoder = "", audioDecoder = "";
-    private volatile long totalDroppedVideoFrames = 0L;
+    volatile boolean released;
+    int preparation;
+    volatile RequestScope probeScope;
+    long prepareStarted, firstFrameMs = -1, firstByteMs = -1, tracksReadyMs = -1;
+    String lastError = "";
+    String videoDecoder = "", audioDecoder = "";
+    volatile long totalDroppedVideoFrames = 0L;
     private final VideoDecoderInitFailure videoInitFailure = new VideoDecoderInitFailure();
-    private final DecoderStartupStall decoderStartupStall = new DecoderStartupStall();
-    private final Runnable checkDecoderStartup = this::checkDecoderStartup;
-    private final Runnable checkDvBlackScreen = this::checkDvBlackScreen;
+    final DecoderStartupStall decoderStartupStall = new DecoderStartupStall();
+    final Runnable checkDecoderStartup = this::checkDecoderStartup;
+    final Runnable checkDvBlackScreen = this::checkDvBlackScreen;
 
     private void checkDvBlackScreen() {
-        if (released || exo == null || firstFrameMs >= 0 || forceHevcFallbackForDv) return;
-        String vd = videoDecoder == null ? "" : videoDecoder.toLowerCase(Locale.ROOT);
-        if (!vd.contains("dolby") && !vd.contains("dvhe")) return;
-        long pos = 0L;
-        try {
-            pos = exo.getCurrentPosition();
-        } catch (Throwable ignored) {
-        }
-        if (pos >= 2500L && exo.getPlaybackState() == Player.STATE_READY) {
-            forceHevcFallbackForDv = true;
-            AppLog.w(
-                    "MoviePlayer",
-                    "DolbyVision black-screen detected (vdec="
-                            + videoDecoder
-                            + " audioPos="
-                            + pos
-                            + "ms without video frame); falling back to HEVC/HDR10",
-                    null);
-            try {
-                exo.stop();
-                exo.prepare();
-                exo.seekTo(pos);
-                exo.setPlayWhenReady(true);
-            } catch (Throwable ignored) {
-            }
-        }
+        KinoMovieBufferingAndDecoderMonitor.checkDvBlackScreen(this);
     }
-    private boolean hardwareInitFailed;
+    boolean hardwareInitFailed;
 
     /** Keep only the last failed candidate in this preparation. No exception text or media data. */
     static final class VideoDecoderInitFailure {
@@ -408,7 +383,7 @@ public class MoviePlayer {
 
     static final class DecoderStartupStall {
         private long stalledSince = -1;
-        private boolean reported;
+        boolean reported;
 
         boolean observe(long now, boolean eligible, boolean loading, long bufferedMs) {
             if (com.poixtig.kino.media.KinoStallRecoveryPolicy.shouldResetDecoderStall(
@@ -431,85 +406,51 @@ public class MoviePlayer {
     }
 
     private void checkDecoderStartup() {
-        if (released
-                || exo == null
-                || decoderStartupStall.reported
-                || readySent
-                || firstFrameMs >= 0
-                || !hardwareInitFailed
-                || videoOutputListener == null
-                || !isSoftwareVideoDecoderName(videoDecoder)
-                || exo.getPlaybackState() != Player.STATE_BUFFERING) return;
-        androidx.media3.common.Format format = exo.getVideoFormat();
-        if (format != null
-                && (!MimeTypes.VIDEO_H265.equals(format.sampleMimeType)
-                        || (format.width > 0
-                                && format.height > 0
-                                && format.width < 3840
-                                && format.height < 2160))) return;
-        boolean eligible =
-                currentSurface != null
-                        && currentSurface.isValid()
-                        && format != null
-                        && (format.width >= 3840 || format.height >= 2160);
-        if (decoderStartupStall.observe(
-                android.os.SystemClock.elapsedRealtime(),
-                eligible,
-                exo.isLoading(),
-                exo.getTotalBufferedDuration())) {
-            videoOutputListener.onVideoDecoderStartupStalled(this);
-        } else {
-            main.postDelayed(checkDecoderStartup, 2000);
-        }
+        KinoMovieBufferingAndDecoderMonitor.checkDecoderStartup(this);
     }
 
     private static boolean isSoftwareVideoDecoderName(String name) {
-        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
-        return lower.contains("ffmpeg")
-                || lower.contains("dav1d")
-                || lower.contains("libvpx")
-                || lower.startsWith("c2.android.")
-                || lower.startsWith("omx.google.");
+        return KinoMoviePlayerDiagnostics.isSoftwareVideoDecoderName(name);
     }
 
-    private int lastHttpStatus, lastErrorTrack;
-    private volatile boolean lastTlsError;
-    private volatile Surface currentSurface;
+    int lastHttpStatus, lastErrorTrack;
+    volatile boolean lastTlsError;
+    volatile Surface currentSurface;
     private volatile boolean firstFrameRenderedOnCurrentSurface;
     private volatile Boolean hasVideoTrack;
-    private volatile OnVideoOutputListener videoOutputListener;
-    private org.json.JSONObject options = new org.json.JSONObject();
-    private DefaultMediaSourceFactory mediaSourceFactory;
-    private androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory directMovieFactory;
-    private androidx.media3.datasource.DataSource.Factory subtitleDataSourceFactory;
-    private final boolean televisionSubtitles;
-    private String mediaMime;
-    private volatile String activeIsoMountedUrl;
-    private boolean explicitMediaMime;
-    private boolean ambiguousMediaName;
-    private boolean hlsFallbackAttempted;
-    private boolean isoFallbackAttempted;
-    private boolean isoSafeTsFallbackAttempted;
-    private int isoStuckRecoveryCount;
-    private boolean netdiskStuckFallbackAttempted;
-    private long lastSeekElapsedMs;
-    private int seekErrorRecoveryCount;
-    private static int lookupIsoFallbackLevel(String mountedUrl, Uri sourceUri) {
+    volatile OnVideoOutputListener videoOutputListener;
+    org.json.JSONObject options = new org.json.JSONObject();
+    DefaultMediaSourceFactory mediaSourceFactory;
+    androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory directMovieFactory;
+    androidx.media3.datasource.DataSource.Factory subtitleDataSourceFactory;
+    final boolean televisionSubtitles;
+    String mediaMime;
+    volatile String activeIsoMountedUrl;
+    boolean explicitMediaMime;
+    boolean ambiguousMediaName;
+    boolean hlsFallbackAttempted;
+    boolean isoFallbackAttempted;
+    boolean isoSafeTsFallbackAttempted;
+    int isoStuckRecoveryCount;
+    boolean netdiskStuckFallbackAttempted;
+    long lastSeekElapsedMs;
+    int seekErrorRecoveryCount;
+    static int lookupIsoFallbackLevel(String mountedUrl, Uri sourceUri) {
         return KinoBluRaySeekSupport.lookupIsoFallbackLevel(mountedUrl, sourceUri);
     }
 
-    private static void rememberIsoFallbackLevelAll(String mountedUrl, Uri sourceUri, int level) {
+    static void rememberIsoFallbackLevelAll(String mountedUrl, Uri sourceUri, int level) {
         KinoBluRaySeekSupport.rememberIsoFallbackLevelAll(mountedUrl, sourceUri, level);
     }
 
-    private static boolean isStuckPlayerThrowable(Throwable error) {
+    static boolean isStuckPlayerThrowable(Throwable error) {
         return KinoBluRaySeekSupport.isStuckPlayerThrowable(error);
     }
-    private volatile boolean disableChunkReadAhead;
-    private volatile boolean inProcessProxySpeed;
-    private volatile boolean isoUpstreamProxySpeed;
-    private volatile boolean rustUpstreamProxySpeed;
-    private final boolean ijkMode;
+    volatile boolean disableChunkReadAhead;
+    volatile boolean inProcessProxySpeed;
+    volatile boolean isoUpstreamProxySpeed;
+    volatile boolean rustUpstreamProxySpeed;
+    final boolean ijkMode;
 
     public interface OnVideoOutputListener {
         void onFileOpened(MoviePlayer player);
@@ -630,206 +571,24 @@ public class MoviePlayer {
     }
 
     protected void notifyBufferingChanged(final boolean buffering, final int percent) {
-        if (released) return;
-        boolean wasBuffering = bufferingActive;
-        bufferingActive = buffering;
-        if (readySent && buffering != wasBuffering) {
-            long now = android.os.SystemClock.elapsedRealtime();
-            long speedKBps = networkSpeedBytesPerSec() / 1024L;
-            long bufMs =
-                    exo != null
-                            ? Math.max(0L, exo.getBufferedPosition() - exo.getCurrentPosition())
-                            : -1L;
-            int allocMiB = loadControl != null ? loadControl.allocatedBytes() / (1024 * 1024) : -1;
-            int targetMiB =
-                    loadControl != null ? loadControl.targetBufferBytes() / (1024 * 1024) : -1;
-            com.poixtig.kino.media.NetdiskAheadPrefetcher activePf = aheadPrefetcher;
-            if (activePf != null) {
-                activePf.onPlaybackState(buffering, bufMs);
-            }
-            boolean isRecentUserSeek =
-                    (lastUserSeekMs > 0L && (now - lastUserSeekMs) <= 2500L)
-                            || (exoPendingSeekGen > completedSeekGeneration());
-            if (buffering && isRecentUserSeek) {
-                AppLog.i(
-                        "PlaybackMetrics",
-                        "Seek buffering (excluded from rebuffer count) bufMs="
-                                + bufMs
-                                + " alloc="
-                                + allocMiB
-                                + "/"
-                                + targetMiB
-                                + "MiB");
-            } else if (buffering
-                    && isTrackSwitchMicroRebuffer(
-                            now, lastAudioTrackSwitchMs, bufMs, activeIsoMountedUrl != null)) {
-                AppLog.i(
-                        "PlaybackMetrics",
-                        "TrackSwitch micro-rebuffer ignored bufMs="
-                                + bufMs
-                                + " alloc="
-                                + allocMiB
-                                + "/"
-                                + targetMiB
-                                + "MiB");
-            } else if (buffering) {
-                rebufferCount++;
-                lastRebufferStartMs = now;
-                boolean isIsoStream = activeIsoMountedUrl != null;
-                if (rebufferCount == 3
-                        && loadControl != null
-                        && !options.optBoolean("live", false)) {
-                    int targetCushion = isIsoStream ? 4500 : 6000;
-                    if (loadControl.adaptiveRebufferMs < targetCushion) {
-                        loadControl.adaptiveRebufferMs = targetCushion;
-                        AppLog.i(
-                                "PlaybackMetrics",
-                                "AdaptiveRebuffer bumped cushion to " + targetCushion + "ms after 3 stalls");
-                    }
-                }
-                if (rebufferCount <= 12) {
-                    boolean loadPaused =
-                            loadControl != null && !loadControl.lastShouldContinueLoading;
-                    String vd =
-                            videoDecoder != null && !videoDecoder.isEmpty() ? videoDecoder : "-";
-                    String ad =
-                            audioDecoder != null && !audioDecoder.isEmpty() ? audioDecoder : "-";
-                    AppLog.w(
-                            "PlaybackMetrics",
-                            "Rebuffer #"
-                                    + rebufferCount
-                                    + " bufMs="
-                                    + bufMs
-                                    + " alloc="
-                                    + allocMiB
-                                    + "/"
-                                    + targetMiB
-                                    + "MiB speed="
-                                    + speedKBps
-                                    + "KB/s loadPaused="
-                                    + loadPaused
-                                    + " dropped="
-                                    + totalDroppedVideoFrames
-                                    + " vdec="
-                                    + vd
-                                    + " adec="
-                                    + ad);
-                }
-            } else if (lastRebufferStartMs > 0L) {
-                long stallMs = Math.max(0L, now - lastRebufferStartMs);
-                lastRebufferStartMs = 0L;
-                if (rebufferCount <= 12) {
-                    AppLog.i(
-                            "PlaybackMetrics",
-                            "Recovered #"
-                                    + rebufferCount
-                                    + " stall="
-                                    + stallMs
-                                    + "ms bufMs="
-                                    + bufMs
-                                    + " alloc="
-                                    + allocMiB
-                                    + "/"
-                                    + targetMiB
-                                    + "MiB speed="
-                                    + speedKBps
-                                    + "KB/s");
-                }
-                if (stallMs < 500L
-                        && bufMs <= 100L
-                        && targetMiB > 0
-                        && allocMiB >= (targetMiB * 90) / 100) {
-                    rapidShortStallCount++;
-                    if (rapidShortStallCount >= 3
-                            && livelockNudgeCount < 4
-                            && (now - lastLivelockNudgeMs >= 4000L)
-                            && exo != null
-                            && !released) {
-                        rapidShortStallCount = 0;
-                        livelockNudgeCount++;
-                        lastLivelockNudgeMs = now;
-                        long curPos = Math.max(0L, exo.getCurrentPosition());
-                        long nudgePos = curPos + 1500L;
-                        AppLog.w(
-                                "PlaybackMetrics",
-                                "FullBufferLivelock #"
-                                        + livelockNudgeCount
-                                        + " detected (alloc="
-                                        + allocMiB
-                                        + "/"
-                                        + targetMiB
-                                        + "MiB bufMs="
-                                        + bufMs
-                                        + "); nudging seek "
-                                        + curPos
-                                        + "->"
-                                        + nudgePos
-                                        + "ms",
-                                null);
-                        if (loadControl != null) {
-                            loadControl.trimAllocator();
-                        }
-                        try {
-                            exo.seekTo(nudgePos);
-                        } catch (Throwable ignoredSeek) {
-                        }
-                    }
-                } else {
-                    rapidShortStallCount = 0;
-                }
-            }
-        }
-        final OnBufferingListener listener = bufferingListener;
-        if (listener != null) {
-            main.post(
-                    () -> {
-                        if (!released) listener.onBufferingChanged(buffering, percent);
-                    });
-        }
+        KinoMovieBufferingAndDecoderMonitor.notifyBufferingChanged(this, buffering, percent);
     }
 
     public long networkSpeedBytesPerSec() {
-        if (!transferCounterInstalled && !inProcessProxySpeed && !isoUpstreamProxySpeed && !rustUpstreamProxySpeed) {
-            return -1L;
-        }
-        long now = android.os.SystemClock.elapsedRealtime();
-        long total =
-                isoUpstreamProxySpeed
-                        ? com.poixtig.kino.media.KinoIsoEngine.totalUpstreamBytes()
-                        : (rustUpstreamProxySpeed
-                                ? com.poixtig.kino.media.KinoRustStreamEngine.totalUpstreamBytes()
-                                : (inProcessProxySpeed
-                                        ? MediaDiskCache.totalUpstreamBytes()
-                                        : transferredBytesTotal.get()));
-        if (lastRateTimeMs <= 0L) {
-            lastRateTimeMs = now;
-            lastRateBytesSample = total;
-            return lastMeasuredBytesPerSec;
-        }
-        long dt = now - lastRateTimeMs;
-        if (dt >= 250L) {
-            long delta = total - lastRateBytesSample;
-            long rate = NetworkSpeedMonitor.computeRateBytesPerSec(delta, dt);
-            lastRateTimeMs = now;
-            lastRateBytesSample = total;
-            if (rate >= 0L) {
-                lastMeasuredBytesPerSec = rate;
-            }
-        }
-        return lastMeasuredBytesPerSec;
+        return KinoMovieBufferingAndDecoderMonitor.networkSpeedBytesPerSec(this);
     }
 
     public interface SubtitleListener {
         void text(CharSequence text);
     }
 
-    private SubtitleListener subtitleListener;
+    SubtitleListener subtitleListener;
 
     public interface CueListener {
         void cues(androidx.media3.common.text.CueGroup group);
     }
 
-    private CueListener cueListener;
+    CueListener cueListener;
 
     public static MoviePlayer createIjk(Context context) {
         return new MoviePlayer(context, true, -1, true);
@@ -1280,511 +1039,7 @@ public class MoviePlayer {
 
                                 @Override
                                 public void onPlayerError(PlaybackException error) {
-                                    if (released) return;
-                                    Throwable errCause = error != null ? error.getCause() : null;
-                                    String errWhere = "";
-                                    if (errCause != null) {
-                                        StackTraceElement[] st = errCause.getStackTrace();
-                                        if (st != null && st.length > 0) {
-                                            StringBuilder sb = new StringBuilder(" @ ");
-                                            int n = Math.min(3, st.length);
-                                            for (int k = 0; k < n; k++) {
-                                                if (k > 0) sb.append(" <- ");
-                                                sb.append(st[k].getClassName())
-                                                        .append('.')
-                                                        .append(st[k].getMethodName())
-                                                        .append(':')
-                                                        .append(st[k].getLineNumber());
-                                            }
-                                            errWhere = sb.toString();
-                                        }
-                                    }
-                                    long errBufMs = -1L;
-                                    int errAllocMb = -1;
-                                    int errTargetMb = -1;
-                                    try {
-                                        if (exo != null) errBufMs = Math.max(0L, exo.getBufferedPosition() - exo.getCurrentPosition());
-                                        if (loadControl != null) {
-                                            errAllocMb = loadControl.allocatedBytes() / (1024 * 1024);
-                                            errTargetMb = loadControl.targetBufferBytes() / (1024 * 1024);
-                                        }
-                                    } catch (Throwable ignored) {
-                                    }
-                                    AppLog.w(
-                                            "MoviePlayer",
-                                            "onPlayerError code="
-                                                    + (error != null ? error.errorCode : -1)
-                                                    + " ("
-                                                    + (error != null ? error.getErrorCodeName() : "null")
-                                                    + ") iso="
-                                                    + (activeIsoMountedUrl != null)
-                                                    + " ready="
-                                                    + readySent
-                                                    + " bufMs="
-                                                    + errBufMs
-                                                    + " alloc="
-                                                    + errAllocMb
-                                                    + "/"
-                                                    + errTargetMb
-                                                    + "MiB"
-                                                    + (errCause != null
-                                                            ? " cause="
-                                                                    + errCause.getClass().getSimpleName()
-                                                                    + ": "
-                                                                    + errCause.getMessage()
-                                                                    + errWhere
-                                                            : ""),
-                                            null);
-                                    boolean isStuckPlayerCause = isStuckPlayerThrowable(error);
-                                    boolean isIsoStuck =
-                                            error != null
-                                                    && (isStuckPlayerCause
-                                                            || (!(errCause
-                                                                            instanceof
-                                                                            IllegalStateException)
-                                                                    && error.errorCode
-                                                                            == PlaybackException
-                                                                                    .ERROR_CODE_FAILED_RUNTIME_CHECK));
-                                    boolean isIsoNpe =
-                                            error != null
-                                                    && error.errorCode
-                                                            == PlaybackException
-                                                                    .ERROR_CODE_UNSPECIFIED
-                                                    && errCause instanceof NullPointerException;
-                                    if (activeIsoMountedUrl != null
-                                            && error != null
-                                            && ((isIsoNpe && !isoSafeTsFallbackAttempted)
-                                                    || (isIsoStuck
-                                                            && isoStuckRecoveryCount < 3
-                                                            && !(!readySent
-                                                                    && isoStuckRecoveryCount >= 1
-                                                                    && BluRayTsPayloadReaderFactory
-                                                                            .getLastPmtSummary()
-                                                                            .isEmpty())))) {
-                                        long resumeMs = 0L;
-                                        try {
-                                            if (exo != null) {
-                                                resumeMs = Math.max(0L, exo.getCurrentPosition());
-                                            }
-                                        } catch (Throwable ignored) {
-                                        }
-                                        final long targetResumeMs = resumeMs;
-                                        if (isIsoNpe) {
-                                            isoSafeTsFallbackAttempted = true;
-                                            AppLog.w(
-                                                    "MoviePlayer",
-                                                    "ISO NPE detected; retrying with Blu-ray safe-audio TS extractor (keeping PGS/DTS-HD) at "
-                                                            + targetResumeMs
-                                                            + "ms",
-                                                    null);
-                                        } else {
-                                            isoStuckRecoveryCount++;
-                                            boolean switchToMultiPmt = !readySent && !isoSafeTsFallbackAttempted;
-                                            if (!readySent) {
-                                                isoSafeTsFallbackAttempted = true;
-                                                int curLvl = lookupIsoFallbackLevel(activeIsoMountedUrl, uri);
-                                                int nextLvl = Math.min(3, Math.max(curLvl + 1, isoStuckRecoveryCount >= 2 ? 3 : 2));
-                                                rememberIsoFallbackLevelAll(
-                                                        activeIsoMountedUrl, uri, nextLvl);
-                                            }
-                                            com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
-                                                    isoStuckRecoveryCount >= 2
-                                                            ? "正在精简音轨重试 (" + isoStuckRecoveryCount + "/3)…"
-                                                            : "正在切换兼容音轨重试 (" + isoStuckRecoveryCount + "/3)…");
-                                            AppLog.w(
-                                                    "MoviePlayer",
-                                                    "ISO StuckPlayer #"
-                                                            + isoStuckRecoveryCount
-                                                            + " detected (ready="
-                                                            + readySent
-                                                            + "); "
-                                                            + (switchToMultiPmt
-                                                                    ? "escalating Blu-ray TS extractor at "
-                                                                    : "resuming Blu-ray TS extractor at ")
-                                                            + targetResumeMs
-                                                            + "ms",
-                                                    null);
-                                        }
-                                        final Uri retryUri = Uri.parse(activeIsoMountedUrl);
-                                        final String retryMime =
-                                                activeIsoMountedUrl.contains(".vob")
-                                                        ? MimeTypes.VIDEO_MPEG
-                                                        : MimeTypes.VIDEO_MP2T;
-                                        final int retryTicket = preparation;
-                                        final RequestScope retryScope =
-                                                probeScope != null ? probeScope : new RequestScope();
-                                        final boolean clearAudioOverride = isIsoNpe;
-                                        onMain(
-                                                () -> {
-                                                    if (!released && preparation == retryTicket) {
-                                                        if (exo != null) {
-                                                            try {
-                                                                exo.stop();
-                                                                exo.clearMediaItems();
-                                                                if (clearAudioOverride) {
-                                                                    exo.setTrackSelectionParameters(
-                                                                            exo.getTrackSelectionParameters()
-                                                                                    .buildUpon()
-                                                                                    .clearOverridesOfType(
-                                                                                            C.TRACK_TYPE_AUDIO)
-                                                                                    .build());
-                                                                }
-                                                            } catch (Throwable ignored) {
-                                                            }
-                                                        }
-                                                        if (loadControl != null) {
-                                                            loadControl.trimAllocator();
-                                                        }
-                                                        startExoPrepare(
-                                                                retryUri,
-                                                                Collections.emptyMap(),
-                                                                retryScope,
-                                                                retryMime,
-                                                                false,
-                                                                retryTicket);
-                                                        if (targetResumeMs > 0L && exo != null) {
-                                                            try {
-                                                                exo.seekTo(targetResumeMs);
-                                                            } catch (Throwable ignored) {
-                                                            }
-                                                        }
-                                                    }
-                                                    return null;
-                                                });
-                                        return;
-                                    }
-                                    if (errCause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
-                                            && !httpExpiryRetryAttempted
-                                            && exo != null) {
-                                        int httpCode =
-                                                ((androidx.media3.datasource.HttpDataSource
-                                                                        .InvalidResponseCodeException)
-                                                                errCause)
-                                                        .responseCode;
-                                        long curPos = Math.max(0L, exo.getCurrentPosition());
-                                        if ((httpCode == 403 || httpCode == 410 || httpCode == 416)
-                                                && curPos > 5000L) {
-                                            httpExpiryRetryAttempted = true;
-                                            AppLog.w(
-                                                    "UpstreamHttp",
-                                                    "Mid-playback HTTP "
-                                                            + httpCode
-                                                            + " at "
-                                                            + curPos
-                                                            + "ms; retrying stream",
-                                                    null);
-                                            final long resumePos = curPos;
-                                            onMain(
-                                                    () -> {
-                                                        if (!released && exo != null) {
-                                                            try {
-                                                                exo.prepare();
-                                                                exo.seekTo(resumePos);
-                                                                exo.setPlayWhenReady(true);
-                                                            } catch (Throwable ignored) {
-                                                            }
-                                                        }
-                                                        return null;
-                                                    });
-                                            return;
-                                        }
-                                    }
-                                    boolean recentSeek =
-                                            lastSeekElapsedMs > 0L
-                                                    && (android.os.SystemClock.elapsedRealtime()
-                                                                    - lastSeekElapsedMs
-                                                            <= 15_000L);
-                                    boolean seekRecoverableErr =
-                                            recentSeek
-                                                    && seekErrorRecoveryCount < 2
-                                                    && error != null
-                                                    && (error.errorCode
-                                                                    == PlaybackException
-                                                                            .ERROR_CODE_TIMEOUT
-                                                            || error.errorCode
-                                                                    == PlaybackException
-                                                                            .ERROR_CODE_PARSING_CONTAINER_MALFORMED
-                                                            || error.errorCode
-                                                                    == PlaybackException
-                                                                            .ERROR_CODE_IO_UNSPECIFIED
-                                                            || isIsoStuck);
-                                    if (activeIsoMountedUrl == null
-                                            && uri != null
-                                            && error != null
-                                            && ((!netdiskStuckFallbackAttempted
-                                                            && (error.errorCode
-                                                                            == PlaybackException
-                                                                                    .ERROR_CODE_TIMEOUT
-                                                                    || isIsoStuck))
-                                                    || seekRecoverableErr)
-                                            && (options == null
-                                                    || !options.optBoolean("live", false))) {
-                                        if (seekRecoverableErr) {
-                                            seekErrorRecoveryCount++;
-                                            com.poixtig.kino.media.KinoHlsPrefetcher.clear();
-                                        } else {
-                                            netdiskStuckFallbackAttempted = true;
-                                            disableChunkReadAhead = true;
-                                        }
-                                        long resumeMs = 0L;
-                                        long totalDurMs = 0L;
-                                        try {
-                                            if (exo != null) {
-                                                resumeMs = Math.max(0L, exo.getCurrentPosition());
-                                                long d = exo.getDuration();
-                                                if (d > 0L && d != C.TIME_UNSET) totalDurMs = d;
-                                            }
-                                        } catch (Throwable ignored) {
-                                        }
-                                        if (seekRecoverableErr) {
-                                            long nudged = resumeMs + 2500L;
-                                            if (totalDurMs > 2000L && nudged >= totalDurMs - 1000L) {
-                                                nudged = Math.max(0L, totalDurMs - 1000L);
-                                            }
-                                            resumeMs = nudged;
-                                        }
-                                        final long targetResumeMs = resumeMs;
-                                        final Uri retryUri = uri;
-                                        final Map<String, String> retryHeaders = headers;
-                                        final int retryTicket = preparation;
-                                        final RequestScope retryScope =
-                                                probeScope != null
-                                                        ? probeScope
-                                                        : new RequestScope();
-                                        AppLog.w(
-                                                "MoviePlayer",
-                                                (seekRecoverableErr
-                                                                ? ("Post-seek recovery #"
-                                                                        + seekErrorRecoveryCount
-                                                                        + "; nudging past stall to ")
-                                                                : "Netdisk StuckPlayer detected; retrying single-lane at ")
-                                                        + targetResumeMs
-                                                        + "ms",
-                                                null);
-                                        onMain(
-                                                () -> {
-                                                    if (!released && preparation == retryTicket) {
-                                                        startExoPrepare(
-                                                                retryUri,
-                                                                retryHeaders,
-                                                                retryScope,
-                                                                null,
-                                                                false,
-                                                                retryTicket);
-                                                        if (targetResumeMs > 0L && exo != null) {
-                                                            try {
-                                                                exo.seekTo(targetResumeMs);
-                                                            } catch (Throwable ignored) {
-                                                            }
-                                                        }
-                                                    }
-                                                    return null;
-                                                });
-                                        return;
-                                    }
-                                    if (!isoFallbackAttempted
-                                            && activeIsoMountedUrl == null
-                                            && uri != null
-                                            && error != null
-                                            && error.errorCode
-                                                    == PlaybackException
-                                                            .ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
-                                            && (options == null || !options.optBoolean("live", false))) {
-                                        String sch = uri.getScheme();
-                                        if ("http".equalsIgnoreCase(sch)
-                                                || "https".equalsIgnoreCase(sch)
-                                                || "file".equalsIgnoreCase(sch)) {
-                                            isoFallbackAttempted = true;
-                                            final Uri probeUri = uri;
-                                            final Map<String, String> probeHeaders = headers;
-                                            final int errTicket = preparation;
-                                            final RequestScope errScope =
-                                                    probeScope != null ? probeScope : new RequestScope();
-                                            com.poixtig.kino.core.KinoExecutors.executeIo(
-                                                    () -> {
-                                                        String mountedUrl =
-                                                                BlurayIsoProxy.probeAndMount(
-                                                                        probeUri, probeHeaders);
-                                                        if (mountedUrl != null) {
-                                                            if (released
-                                                                    || errScope.cancelled
-                                                                    || preparation != errTicket) {
-                                                                BlurayIsoProxy.abort(mountedUrl);
-                                                                return;
-                                                            }
-                                                            activeIsoMountedUrl = mountedUrl;
-                                                            Uri mountedUri = Uri.parse(mountedUrl);
-                                                            String isoMime =
-                                                                    mountedUrl.contains(".vob")
-                                                                            ? MimeTypes.VIDEO_MPEG
-                                                                            : MimeTypes.VIDEO_MP2T;
-                                                            onMain(
-                                                                    () -> {
-                                                                        if (!released
-                                                                                && preparation
-                                                                                        == errTicket) {
-                                                                            startExoPrepare(
-                                                                                    mountedUri,
-                                                                                    Collections
-                                                                                            .emptyMap(),
-                                                                                    errScope,
-                                                                                    isoMime,
-                                                                                    false,
-                                                                                    errTicket);
-                                                                        }
-                                                                        return null;
-                                                                    });
-                                                        } else {
-                                                            onMain(
-                                                                    () -> {
-                                                                        if (!released
-                                                                                && preparation
-                                                                                        == errTicket) {
-                                                                            String epName =
-                                                                                    options != null
-                                                                                            ? options.optString(
-                                                                                                    "_episodeName",
-                                                                                                    "")
-                                                                                            : "";
-                                                                            if (!hlsFallbackAttempted
-                                                                                    && mediaSourceFactory
-                                                                                            != null
-                                                                                    && shouldRetryAsHlsFallback(
-                                                                                            mediaMime,
-                                                                                            epName,
-                                                                                            probeUri)) {
-                                                                                hlsFallbackAttempted =
-                                                                                        true;
-                                                                                mediaMime =
-                                                                                        MimeTypes
-                                                                                                .APPLICATION_M3U8;
-                                                                                try {
-                                                                                    exo.setMediaSource(
-                                                                                            playbackSource(
-                                                                                                    probeUri));
-                                                                                    exo.prepare();
-                                                                                    return null;
-                                                                                } catch (Exception
-                                                                                        ignored) {
-                                                                                }
-                                                                            }
-                                                                            lastError =
-                                                                                    error
-                                                                                            .getErrorCodeName();
-                                                                            if (errorListener
-                                                                                    != null) {
-                                                                                errorListener
-                                                                                        .onError(
-                                                                                                MoviePlayer
-                                                                                                        .this,
-                                                                                                error.errorCode,
-                                                                                                0);
-                                                                            }
-                                                                        }
-                                                                        return null;
-                                                                    });
-                                                        }
-                                                    });
-                                            return;
-                                        }
-                                    }
-                                    if (!hlsFallbackAttempted
-                                            && uri != null
-                                            && mediaSourceFactory != null) {
-                                        String scheme = uri.getScheme();
-                                        if ("http".equalsIgnoreCase(scheme)
-                                                || "https".equalsIgnoreCase(scheme)) {
-                                            String epName =
-                                                    options != null
-                                                            ? options.optString("_episodeName", "")
-                                                            : "";
-                                            if ((error.errorCode
-                                                                    == PlaybackException
-                                                                            .ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
-                                                            || error.errorCode
-                                                                    == PlaybackException
-                                                                            .ERROR_CODE_PARSING_CONTAINER_MALFORMED)
-                                                    && shouldRetryAsHlsFallback(
-                                                            mediaMime, epName, uri)) {
-                                                hlsFallbackAttempted = true;
-                                                mediaMime = MimeTypes.APPLICATION_M3U8;
-                                                try {
-                                                    exo.setMediaSource(playbackSource(uri));
-                                                    exo.prepare();
-                                                    return;
-                                                } catch (Exception ignored) {
-                                                }
-                                            } else if (retryUnverifiedManifest(
-                                                            ambiguousMediaName,
-                                                            explicitMediaMime,
-                                                            error.errorCode)
-                                                    || ((ijkMode
-                                                                    || options.optBoolean(
-                                                                            "live", false))
-                                                            && MimeTypes.APPLICATION_M3U8
-                                                                    .equalsIgnoreCase(mediaMime)
-                                                            && (error.errorCode
-                                                                            == PlaybackException
-                                                                                    .ERROR_CODE_PARSING_MANIFEST_MALFORMED
-                                                                    || error.errorCode
-                                                                            == PlaybackException
-                                                                                    .ERROR_CODE_PARSING_CONTAINER_MALFORMED))) {
-                                                hlsFallbackAttempted = true;
-                                                // A redirect or a server rejecting a Range probe
-                                                // can leave
-                                                // only a misleading manifest hint. Try the
-                                                // progressive decoder once.
-                                                explicitMediaMime = ambiguousMediaName;
-                                                mediaMime =
-                                                        ambiguousMediaName
-                                                                ? MediaContentProbe.BINARY
-                                                                : null;
-                                                try {
-                                                    exo.setMediaSource(playbackSource(uri));
-                                                    exo.prepare();
-                                                    return;
-                                                } catch (Exception ignored) {
-                                                }
-                                            }
-                                        }
-                                    }
-                                    lastError = error.getErrorCodeName();
-                                    lastErrorTrack =
-                                            error
-                                                            instanceof
-                                                            androidx.media3.exoplayer
-                                                                    .ExoPlaybackException
-                                                    ? (((androidx.media3.exoplayer
-                                                                                            .ExoPlaybackException)
-                                                                                    error)
-                                                                            .rendererFormat
-                                                                    == null
-                                                            ? C.TRACK_TYPE_UNKNOWN
-                                                            : MimeTypes.getTrackType(
-                                                                    ((androidx.media3.exoplayer
-                                                                                            .ExoPlaybackException)
-                                                                                    error)
-                                                                            .rendererFormat
-                                                                            .sampleMimeType))
-                                                    : C.TRACK_TYPE_UNKNOWN;
-                                    lastHttpStatus = 0;
-                                    lastTlsError = PlaybackFailure.isTlsError(error);
-                                    for (Throwable cause = error;
-                                            cause != null;
-                                            cause = cause.getCause())
-                                        if (cause
-                                                instanceof
-                                                androidx.media3.datasource.HttpDataSource
-                                                        .InvalidResponseCodeException) {
-                                            lastHttpStatus =
-                                                    ((androidx.media3.datasource.HttpDataSource
-                                                                            .InvalidResponseCodeException)
-                                                                    cause)
-                                                            .responseCode;
-                                            break;
-                                        }
-                                    if (errorListener != null)
-                                        errorListener.onError(MoviePlayer.this, error.errorCode, 0);
+                                    KinoMovieErrorRecovery.onPlayerError(MoviePlayer.this, error);
                                 }
 
                                 @Override
@@ -1885,7 +1140,7 @@ public class MoviePlayer {
         return displaySurface;
     }
 
-    private void releaseDvToneMapSurface() {
+    void releaseDvToneMapSurface() {
         DvProfile5GlToneMapSurface pipe = dvToneMapSurface;
         dvToneMapSurface = null;
         if (pipe != null) {
@@ -2349,7 +1604,7 @@ public class MoviePlayer {
                 });
     }
 
-    private void startExoPrepare(
+    void startExoPrepare(
             Uri address,
             Map<String, String> requestHeaders,
             RequestScope scope,
@@ -2854,56 +2109,13 @@ public class MoviePlayer {
             final boolean multiPmtBluRay,
             @androidx.annotation.Nullable
                     final com.poixtig.kino.media.KinoIsoEngine.IsoSeekIndex isoSeekIndex) {
-        return new androidx.media3.extractor.ExtractorsFactory() {
-            private boolean textTrackTranscodingEnabled = true;
-            private androidx.media3.extractor.text.SubtitleParser.Factory subtitleParserFactory =
-                    new androidx.media3.extractor.text.DefaultSubtitleParserFactory();
-
-            @Override
-            public androidx.media3.extractor.ExtractorsFactory
-                    experimentalSetTextTrackTranscodingEnabled(boolean enabled) {
-                this.textTrackTranscodingEnabled = enabled;
-                base.experimentalSetTextTrackTranscodingEnabled(enabled);
-                return this;
-            }
-
-            @Override
-            public androidx.media3.extractor.ExtractorsFactory setSubtitleParserFactory(
-                    androidx.media3.extractor.text.SubtitleParser.Factory factory) {
-                if (factory != null) {
-                    this.subtitleParserFactory = factory;
-                }
-                base.setSubtitleParserFactory(factory);
-                return this;
-            }
-
-            @Override
-            public androidx.media3.extractor.Extractor[] createExtractors() {
-                return injectBluRayTsExtractor(
-                        reorderDisguisedMp3Extractors(base.createExtractors()),
-                        tsFlags,
-                        preferBluRayTs,
-                        bluRayAudioFallbackLevel,
-                        multiPmtBluRay,
-                        textTrackTranscodingEnabled,
-                        subtitleParserFactory,
-                        isoSeekIndex);
-            }
-
-            @Override
-            public androidx.media3.extractor.Extractor[] createExtractors(
-                    Uri uri, Map<String, java.util.List<String>> responseHeaders) {
-                return injectBluRayTsExtractor(
-                        reorderDisguisedMp3Extractors(base.createExtractors(uri, responseHeaders)),
-                        tsFlags,
-                        preferBluRayTs,
-                        bluRayAudioFallbackLevel,
-                        multiPmtBluRay,
-                        textTrackTranscodingEnabled,
-                        subtitleParserFactory,
-                        isoSeekIndex);
-            }
-        };
+        return KinoMoviePlayerExtractorSupport.wrapDisguisedMp3Extractors(
+                base,
+                tsFlags,
+                preferBluRayTs,
+                bluRayAudioFallbackLevel,
+                multiPmtBluRay,
+                isoSeekIndex);
     }
 
     private static androidx.media3.extractor.Extractor[] injectBluRayTsExtractor(
@@ -2934,32 +2146,7 @@ public class MoviePlayer {
 
     private static String sniffMime(
             Context context, Uri address, Map<String, String> requestHeaders, RequestScope scope) {
-        if (scope != null && scope.cancelled) return null;
-        try {
-            if ("file".equalsIgnoreCase(address.getScheme())
-                    || "content".equalsIgnoreCase(address.getScheme())) {
-                android.os.CancellationSignal signal = new android.os.CancellationSignal();
-                Runnable cancel = signal::cancel;
-                RequestScope.onCancel(cancel);
-                try (android.content.res.AssetFileDescriptor fd =
-                        context.getContentResolver()
-                                .openAssetFileDescriptor(address, "r", signal)) {
-                    if (fd == null || fd.getParcelFileDescriptor().getStatSize() < 0) return null;
-                    try (java.io.InputStream stream = fd.createInputStream()) {
-                        return MediaContentProbe.probeFile(stream);
-                    }
-                } finally {
-                    RequestScope.offCancel(cancel);
-                }
-            }
-            Map<String, String> probeHeaders = new LinkedHashMap<>(requestHeaders);
-            if (ProxyAddress.isLoopbackHost(address.getHost()))
-                probeHeaders.put(ChunkedProxyDataSource.HEADER_CHUNKED_CLIENT, "1");
-            return MediaContentProbe.probe(
-                    new URL(address.toString()), probeHeaders, defaultUserAgent(context), scope);
-        } catch (Exception ignored) {
-            return null;
-        }
+        return KinoMoviePlayerExtractorSupport.sniffMime(context, address, requestHeaders, scope);
     }
 
     public void start() {
@@ -3016,9 +2203,9 @@ public class MoviePlayer {
     }
 
     private int maxKnownDurationMs = 0;
-    private String activeKcacheUrl = null;
-    private String activeRustStreamUrl = null;
-    private com.poixtig.kino.media.NetdiskAheadPrefetcher aheadPrefetcher = null;
+    String activeKcacheUrl = null;
+    String activeRustStreamUrl = null;
+    com.poixtig.kino.media.NetdiskAheadPrefetcher aheadPrefetcher = null;
 
     private boolean autoSwitched32BitAudio = false;
 
@@ -3027,7 +2214,7 @@ public class MoviePlayer {
     }
     private int isoUnderSpeedTicks = 0;
     private boolean isoUnderSpeedWarned = false;
-    private volatile long lastAudioTrackSwitchMs = 0L;
+    volatile long lastAudioTrackSwitchMs = 0L;
 
     static boolean isTrackSwitchMicroRebuffer(long nowMs, long lastAudioSwitchMs, long bufMs) {
         return isTrackSwitchMicroRebuffer(nowMs, lastAudioSwitchMs, bufMs, false);
@@ -3211,7 +2398,7 @@ public class MoviePlayer {
         main.postDelayed(netdiagTicker, 5_000L);
     }
 
-    private void stopAheadPrefetcher() {
+    void stopAheadPrefetcher() {
         netdiagTickerRunning = false;
         main.removeCallbacks(netdiagTicker);
         com.poixtig.kino.core.KinoNetworkDns.setPlaybackActive(false);
@@ -3333,61 +2520,14 @@ public class MoviePlayer {
     }
 
     private String shortContainerFormat() {
-        String epName =
-                options != null
-                        ? options.optString("_episodeName", "").toLowerCase(Locale.ROOT)
-                        : "";
-        String u = uri != null ? uri.toString().toLowerCase(Locale.ROOT) : "";
-        String m = mediaMime != null ? mediaMime.toLowerCase(Locale.ROOT) : "";
-        if (m.contains("mpegurl") || u.contains(".m3u8")) return "HLS";
-        if (m.contains("dash") || u.contains(".mpd")) return "DASH";
-        if (m.contains("matroska")) return "MKV";
-        String detected = detectKnownContainer(epName, uri);
-        if (!detected.isEmpty()) return detected;
-        return "";
+        return KinoMoviePlayerDiagnostics.shortContainerFormat(options, uri, mediaMime);
     }
 
     public String videoResolution() {
         return onMain(
-                () -> {
-                    if (released || exo == null) return "分辨率未知";
-                    androidx.media3.common.Format format = exo.getVideoFormat();
-                    androidx.media3.common.Format audioFormat = exo.getAudioFormat();
-                    int w =
-                            format != null && format.width > 0
-                                    ? format.width
-                                    : exo.getVideoSize().width;
-                    int h =
-                            format != null && format.height > 0
-                                    ? format.height
-                                    : exo.getVideoSize().height;
-                    if (w <= 0 || h <= 0) return "分辨率未知";
-                    int longEdge = Math.max(w, h);
-                    String tier =
-                            longEdge >= 3800
-                                    ? "4K "
-                                    : longEdge >= 2500
-                                            ? "2K "
-                                            : longEdge >= 1900
-                                                    ? "1080P "
-                                                    : longEdge >= 1200 ? "720P " : "";
-                    StringBuilder sb = new StringBuilder();
-                    sb.append(tier).append(w).append(" × ").append(h);
-                    String vCodec = format != null ? shortVideoCodec(format.sampleMimeType) : "";
-                    if (!vCodec.isEmpty()) sb.append(" · ").append(vCodec);
-                    if (format != null
-                            && format.colorInfo != null
-                            && androidx.media3.common.ColorInfo.isTransferHdr(format.colorInfo)
-                            && !"杜比视界".equals(vCodec)) {
-                        sb.append(" HDR");
-                    }
-                    String aCodec =
-                            audioFormat != null ? shortAudioCodec(audioFormat.sampleMimeType) : "";
-                    if (!aCodec.isEmpty()) sb.append(" · ").append(aCodec);
-                    String container = shortContainerFormat();
-                    if (!container.isEmpty()) sb.append(" · ").append(container);
-                    return sb.toString();
-                });
+                () ->
+                        KinoMoviePlayerDiagnostics.videoResolution(
+                                exo, released, options, uri, mediaMime));
     }
 
     public java.util.List<String> mediaBadges() {
@@ -3395,89 +2535,8 @@ public class MoviePlayer {
                 () -> {
                     java.util.List<String> out = new java.util.ArrayList<>(4);
                     if (released || exo == null) return out;
-                    androidx.media3.common.Format vf = exo.getVideoFormat();
-                    androidx.media3.common.Format af = exo.getAudioFormat();
-                    int w = vf != null && vf.width > 0 ? vf.width : exo.getVideoSize().width;
-                    int h = vf != null && vf.height > 0 ? vf.height : exo.getVideoSize().height;
-                    int longEdge = Math.max(w, h);
-                    String tier =
-                            longEdge >= 3800
-                                    ? "4K"
-                                    : longEdge >= 2500
-                                            ? "2K"
-                                            : longEdge >= 1900
-                                                    ? "1080P"
-                                                    : longEdge >= 1200
-                                                            ? "720P"
-                                                            : (w > 0 && h > 0 ? h + "P" : "");
-                    String vMime =
-                            vf != null && vf.sampleMimeType != null
-                                    ? vf.sampleMimeType.toLowerCase(Locale.ROOT)
-                                    : "";
-                    String vCodecs =
-                            vf != null && vf.codecs != null
-                                    ? vf.codecs.toLowerCase(Locale.ROOT)
-                                    : "";
-                    boolean isDv =
-                            vMime.contains("dolby-vision")
-                                    || vCodecs.contains("dvhe")
-                                    || vCodecs.contains("dvh1")
-                                    || vCodecs.contains("dav1");
-                    String dvProfile = "";
-                    if (isDv) {
-                        java.util.regex.Matcher m =
-                                java.util.regex.Pattern.compile("(?:dvhe|dvh1|dav1)\\.0*(\\d+)")
-                                        .matcher(vCodecs);
-                        if (m.find()) dvProfile = "P" + m.group(1);
-                    }
-                    if (!dvProfile.isEmpty() && !tier.isEmpty()) {
-                        out.add("DOLBY " + dvProfile + " · " + tier);
-                    } else if (!tier.isEmpty()) {
-                        out.add(tier);
-                    }
-
-                    if (isDv) {
-                        out.add("DOLBY VISION");
-                    } else if (vf != null
-                            && vf.colorInfo != null
-                            && androidx.media3.common.ColorInfo.isTransferHdr(vf.colorInfo)) {
-                        out.add(
-                                vf.colorInfo.colorTransfer == C.COLOR_TRANSFER_HLG
-                                        ? "HLG HDR"
-                                        : "HDR10");
-                    } else if (vf != null) {
-                        String vc = shortVideoCodec(vf.sampleMimeType);
-                        if (!vc.isEmpty() && !"杜比视界".equals(vc)) out.add(vc);
-                    }
-
-                    if (af != null && af.sampleMimeType != null) {
-                        String am = af.sampleMimeType.toLowerCase(Locale.ROOT);
-                        int ch = af.channelCount;
-                        String chTag =
-                                ch == 8
-                                        ? " 7.1"
-                                        : ch == 6
-                                                ? " 5.1"
-                                                : ch == 2
-                                                        ? " 2.0"
-                                                        : ch == 1
-                                                                ? " 1.0"
-                                                                : (ch > 0 ? " " + ch + "CH" : "");
-                        if (am.contains("eac3-joc")) out.add("DD+ ATMOS" + chTag);
-                        else if (am.contains("eac3")) out.add("DD+" + chTag);
-                        else if (am.contains("ac3")) out.add("DOLBY AUDIO" + chTag);
-                        else if (am.contains("truehd")) out.add("TRUEHD" + chTag);
-                        else if (am.contains("vnd.dts.hd")) out.add("DTS-HD" + chTag);
-                        else if (am.contains("dts")) out.add("DTS" + chTag);
-                        else if (am.contains("flac")) out.add("FLAC" + chTag);
-                        else if (am.contains("opus")) out.add("OPUS" + chTag);
-                        else if (am.contains("mp4a") || am.contains("aac")) out.add("AAC" + chTag);
-                        else if (am.contains("mpeg") || am.contains("mp3")) out.add("MP3");
-                    }
-
-                    boolean swDec = isSoftwareVideoDecoderName(videoDecoder);
-                    out.add(ijkMode ? "IJK 播放" : (swDec ? "软解播放" : "原生播放"));
-                    return out;
+                    return KinoMoviePlayerDiagnostics.mediaBadges(
+                            exo, released, videoDecoder, ijkMode);
                 });
     }
 
@@ -3499,71 +2558,23 @@ public class MoviePlayer {
 
     public org.json.JSONObject decoderDiagnostics() {
         return onMain(
-                () -> {
-                    org.json.JSONObject info =
-                            new org.json.JSONObject()
-                                    .put("video_decoder", videoDecoder)
-                                    .put("audio_decoder", audioDecoder)
-                                    .put("output_state", videoOutputStateName())
-                                    .put("tls_error", lastTlsError);
-                    if (!videoInitFailure.name.isEmpty()) {
-                        info.put("video_init_failed_decoder", videoInitFailure.name)
-                                .put("video_init_failure_code", videoInitFailure.code);
-                    }
-                    if (hasVideoTrack != null) {
-                        info.put("has_video_track", hasVideoTrack.booleanValue());
-                    }
-                    if (released || exo == null) return info;
-                    androidx.media3.common.Format vf = exo.getVideoFormat(),
-                            af = exo.getAudioFormat();
-                    if (vf != null) {
-                        info.put("video_mime", vf.sampleMimeType)
-                                .put("width", vf.width)
-                                .put("height", vf.height)
-                                .put("frame_rate", vf.frameRate);
-                        if (vf.colorInfo != null)
-                            info.put("color_space", vf.colorInfo.colorSpace)
-                                    .put("color_transfer", vf.colorInfo.colorTransfer)
-                                    .put("color_range", vf.colorInfo.colorRange)
-                                    .put("luma_bitdepth", vf.colorInfo.lumaBitdepth)
-                                    .put(
-                                            "hdr",
-                                            androidx.media3.common.ColorInfo.isTransferHdr(
-                                                    vf.colorInfo));
-                    }
-                    info.put("first_frame_ms", firstFrameMs);
-                    if (af != null)
-                        info.put("audio_mime", af.sampleMimeType).put("channels", af.channelCount);
-                    androidx.media3.exoplayer.DecoderCounters vc = exo.getVideoDecoderCounters(),
-                            ac = exo.getAudioDecoderCounters();
-                    if (vc != null) {
-                        vc.ensureUpdated();
-                        info.put("video_rendered", vc.renderedOutputBufferCount)
-                                .put("video_dropped", vc.droppedBufferCount);
-                    }
-                    if (ac != null) {
-                        ac.ensureUpdated();
-                        info.put("audio_rendered", ac.renderedOutputBufferCount);
-                    }
-                    return info;
-                });
+                () ->
+                        KinoMoviePlayerDiagnostics.decoderDiagnostics(
+                                exo,
+                                released,
+                                videoDecoder,
+                                audioDecoder,
+                                videoOutputStateName(),
+                                lastTlsError,
+                                videoInitFailure.name,
+                                videoInitFailure.code,
+                                hasVideoTrack,
+                                firstFrameMs));
     }
 
     public String playbackInfo() {
-        org.json.JSONObject d = decoderDiagnostics();
-        return (ijkMode ? "IJK 兼容模式 (Media3 + FFmpeg)\n视频：" : "Exo (Media3)\n视频：")
-                + d.optString("video_mime", "尚未识别")
-                + " · "
-                + d.optString("video_decoder", "尚未启动")
-                + "\n音频："
-                + d.optString("audio_mime", "尚未识别")
-                + " · "
-                + d.optString("audio_decoder", "尚未启动")
-                + "\n"
-                + d.optInt("width")
-                + " × "
-                + d.optInt("height")
-                + (getLastError().isEmpty() ? "" : "\n" + getLastError());
+        return KinoMoviePlayerDiagnostics.playbackInfo(
+                decoderDiagnostics(), ijkMode, getLastError());
     }
 
     public int getAudioSessionId() {
@@ -3603,132 +2614,16 @@ public class MoviePlayer {
     }
 
     private String resolveLocalClearKeyJson() {
-        org.json.JSONObject drm = options == null ? null : options.optJSONObject("drm");
-        if (drm != null) {
-            String explicit = drm.optString("clearKeyJson", "").trim();
-            if (!explicit.isEmpty()) return explicit;
-        }
-        String scheme =
-                drm == null
-                        ? (options == null ? "" : options.optString("drmScheme"))
-                        : drm.optString("scheme", drm.optString("type"));
-        if (!LiveQualityPolicy.isClearKeyScheme(scheme)) return null;
-        String rawLicense =
-                drm == null
-                        ? (options == null ? "" : options.optString("drmLicenseUrl"))
-                        : drm.optString(
-                                "licenseUrl",
-                                drm.optString("licenseUri", drm.optString("licenseKey")));
-        return LiveQualityPolicy.normalizeClearKeyJwkJson(rawLicense);
+        return KinoMovieMediaSourceBuilder.resolveLocalClearKeyJson(options);
     }
 
-    private androidx.media3.exoplayer.source.MediaSource playbackSource(Uri address)
+    androidx.media3.exoplayer.source.MediaSource playbackSource(Uri address)
             throws Exception {
-        String localClearKeyJson = resolveLocalClearKeyJson();
-        if (localClearKeyJson != null && !localClearKeyJson.isEmpty()) {
-            androidx.media3.exoplayer.drm.LocalMediaDrmCallback callback =
-                    new androidx.media3.exoplayer.drm.LocalMediaDrmCallback(
-                            localClearKeyJson.getBytes("UTF-8"));
-            final androidx.media3.exoplayer.drm.DefaultDrmSessionManager drmManager =
-                    new androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()
-                            .setUuidAndExoMediaDrmProvider(
-                                    C.CLEARKEY_UUID,
-                                    androidx.media3.exoplayer.drm.FrameworkMediaDrm
-                                            .DEFAULT_PROVIDER)
-                            .setMultiSession(false)
-                            .build(callback);
-            mediaSourceFactory.setDrmSessionManagerProvider(unused -> drmManager);
-        }
-        MediaItem item = mediaItem(address, localClearKeyJson != null);
-        loadControl.localFile =
-                "file".equalsIgnoreCase(address.getScheme())
-                        || (address.getScheme() == null && address.toString().startsWith("/"));
-        loadControl.progressiveVod =
-                !ijkMode
-                        && !options.optBoolean("live", false)
-                        && Util.inferContentTypeForUriAndMimeType(
-                                        address, item.localConfiguration.mimeType)
-                                == C.CONTENT_TYPE_OTHER;
-        // Reduce loader handoffs while the playback thread configures a codec for a direct movie.
-        boolean directMovie =
-                directMovieFactory != null
-                        && loadControl.progressiveVod
-                        && item.localConfiguration.drmConfiguration == null
-                        && localClearKeyJson == null
-                        && item.localConfiguration.subtitleConfigurations.isEmpty();
-        androidx.media3.exoplayer.source.MediaSource video =
-                directMovie
-                        ? directMovieFactory.createMediaSource(item)
-                        : televisionSubtitles
-                                ? androidx.media3.exoplayer.source.TvSubtitleSource.create(
-                                        mediaSourceFactory, subtitleDataSourceFactory, item)
-                                : mediaSourceFactory.createMediaSource(item);
-        org.json.JSONObject extra = options.optJSONObject("extra");
-        String audio = extra == null ? "" : extra.optString("audio");
-        if (!Cms.isHttp(audio)) return video;
-        return new androidx.media3.exoplayer.source.MergingMediaSource(
-                true, video, mediaSourceFactory.createMediaSource(MediaItem.fromUri(audio)));
+        return KinoMovieMediaSourceBuilder.playbackSource(this, address);
     }
 
     private MediaItem mediaItem(Uri address, boolean usingLocalClearKey) throws Exception {
-        MediaItem.Builder item = new MediaItem.Builder().setUri(address);
-        if (mediaMime != null
-                && (explicitMediaMime
-                        || MimeTypes.APPLICATION_M3U8.equalsIgnoreCase(mediaMime)
-                        || MimeTypes.APPLICATION_MPD.equalsIgnoreCase(mediaMime)
-                        || MimeTypes.APPLICATION_SS.equalsIgnoreCase(mediaMime))) {
-            item.setMimeType(mediaMime);
-        }
-        if (options.optBoolean("live", false)) {
-            item.setLiveConfiguration(
-                    new MediaItem.LiveConfiguration.Builder()
-                            .setTargetOffsetMs(8000)
-                            .setMinPlaybackSpeed(0.97f)
-                            .setMaxPlaybackSpeed(1.0f)
-                            .build());
-        }
-        java.util.List<MediaItem.SubtitleConfiguration> tracks = new java.util.ArrayList<>();
-        org.json.JSONArray subtitles = options.optJSONArray("subtitles");
-        if (subtitles != null)
-            for (int i = 0; i < subtitles.length(); i++) {
-                org.json.JSONObject sub = subtitles.optJSONObject(i);
-                if (sub == null || sub.optString("url").isEmpty()) continue;
-                tracks.add(
-                        new MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.optString("url")))
-                                .setMimeType(
-                                        MediaOptions.subtitleMime(
-                                                sub.optString("url"), sub.optString("mimeType")))
-                                .setLabel(sub.optString("name", "外挂字幕"))
-                                .setLanguage(sub.optString("language", "zh"))
-                                .setSelectionFlags(i == subtitles.length() - 1 ? C.SELECTION_FLAG_DEFAULT : 0)
-                                .build());
-            }
-        item.setSubtitleConfigurations(tracks);
-        if (!usingLocalClearKey) {
-            org.json.JSONObject drm = options.optJSONObject("drm");
-            String scheme =
-                    drm == null
-                            ? options.optString("drmScheme")
-                            : drm.optString("scheme", drm.optString("type"));
-            String license =
-                    drm == null
-                            ? options.optString("drmLicenseUrl")
-                            : drm.optString("licenseUrl", drm.optString("licenseUri"));
-            if (!scheme.isEmpty()) {
-                java.util.UUID uuid = Util.getDrmUuid(scheme);
-                if (uuid == null || !Cms.isHttp(license))
-                    throw new IllegalArgumentException("来源缺少有效DRM许可配置");
-                java.util.Map<String, String> licenseHeaders = new LinkedHashMap<>();
-                if (drm != null && drm.optJSONObject("headers") != null)
-                    MediaOptions.headers(licenseHeaders, drm.optJSONObject("headers"));
-                item.setDrmConfiguration(
-                        new MediaItem.DrmConfiguration.Builder(uuid)
-                                .setLicenseUri(license)
-                                .setLicenseRequestHeaders(licenseHeaders)
-                                .build());
-            }
-        }
-        return item.build();
+        return KinoMovieMediaSourceBuilder.mediaItem(this, address, usingLocalClearKey);
     }
 
     public void addExternalSubtitle(Uri subtitle, String name, String mime) {
@@ -3834,303 +2729,33 @@ public class MoviePlayer {
     public java.util.List<String> trackLabels(int type) {
         return onMain(
                 () -> {
-                    java.util.List<String> out = new java.util.ArrayList<>();
-                    if (released || exo == null) return out;
-                    java.util.List<com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta> isoMeta =
-                            type == C.TRACK_TYPE_AUDIO
-                                    ? com.poixtig.kino.media.KinoIsoEngine.getAudioMetadata(activeIsoMountedUrl)
-                                    : type == C.TRACK_TYPE_TEXT
-                                            ? com.poixtig.kino.media.KinoIsoEngine.getSubtitleMetadata(activeIsoMountedUrl)
-                                            : java.util.Collections.emptyList();
-                    for (androidx.media3.common.Tracks.Group group :
-                            exo.getCurrentTracks().getGroups())
-                        if (group.getType() == type)
-                            for (int i = 0; i < group.length; i++) {
-                                boolean supported = group.isTrackSupported(i, true);
-                                if (supported || type == C.TRACK_TYPE_AUDIO) {
-                                    int trackOrd = out.size();
-                                    androidx.media3.common.Format f = group.getTrackFormat(i);
-                                    com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta = null;
-                                    if (!isoMeta.isEmpty() && f.id != null) {
-                                        try {
-                                            String idPart = f.id.contains("/") ? f.id.substring(f.id.lastIndexOf('/') + 1) : f.id;
-                                            int parsedPid = Integer.parseInt(idPart.trim());
-                                            for (com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta m : isoMeta) {
-                                                if (m.pid == parsedPid) { meta = m; break; }
-                                            }
-                                        } catch (NumberFormatException ignored) {}
-                                    }
-                                    if (meta == null && trackOrd < isoMeta.size()) {
-                                        meta = isoMeta.get(trackOrd);
-                                    }
-                                    String rawLbl = f.label == null ? "" : f.label.trim();
-                                    String langName = readableLanguage(f.language);
-                                    if (langName.isEmpty() && meta != null) {
-                                        langName = readableLanguage(meta.languageCode);
-                                    }
-                                    String label;
-                                    if (!rawLbl.isEmpty() && !langName.isEmpty()) {
-                                        String rawBucket =
-                                                SubtitlePreferenceStore.detectLangBucket(rawLbl);
-                                        String langBucket =
-                                                SubtitlePreferenceStore.detectLangBucket(langName);
-                                        if (!rawBucket.isEmpty() && rawBucket.equals(langBucket)) {
-                                            label = rawLbl;
-                                        } else {
-                                            label = langName + " · " + rawLbl;
-                                        }
-                                    } else if (!rawLbl.isEmpty()) {
-                                        label = rawLbl;
-                                    } else if (!langName.isEmpty()) {
-                                        label = langName;
-                                    } else {
-                                        label = "轨道 " + (trackOrd + 1);
-                                    }
-                                    if (type == C.TRACK_TYPE_AUDIO) {
-                                        String roleTag =
-                                                (f.roleFlags & C.ROLE_FLAG_COMMENTARY) != 0
-                                                        ? "评论轨"
-                                                        : (f.roleFlags & C.ROLE_FLAG_DESCRIBES_VIDEO) != 0
-                                                                ? "口述影像"
-                                                                : (meta != null && !meta.role.isEmpty() ? meta.role : "");
-                                        if (!roleTag.isEmpty() && !label.contains(roleTag)) {
-                                            label += " (" + roleTag + ")";
-                                        }
-                                        String codec =
-                                                meta != null && !meta.codecName.isEmpty()
-                                                        ? meta.codecName
-                                                        : detailedAudioCodec(f.sampleMimeType, f.codecs);
-                                        if (!codec.isEmpty() && !label.contains(codec)) {
-                                            label += " · " + codec;
-                                        }
-                                        String ch =
-                                                f.channelCount > 0
-                                                        ? formatChannelLayout(f.channelCount)
-                                                        : (meta != null ? meta.channelLayout : "");
-                                        if (!ch.isEmpty() && !label.contains(ch)) {
-                                            label += " · " + ch;
-                                        }
-                                        if (!supported && !label.contains("兼容解码")) {
-                                            label += " (需兼容解码)";
-                                        }
-                                    } else if (type == C.TRACK_TYPE_TEXT) {
-                                        int pgsFlags = BluRayTsPayloadReaderFactory.getPgsFeatureFlags(f.id);
-                                        if (((f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0
-                                                        || (pgsFlags & BluRayTsPayloadReaderFactory.PGS_FLAG_FORCED) != 0)
-                                                && !label.contains("强制")) {
-                                            label += " (强制)";
-                                        }
-                                        String pgsFeat = BluRayTsPayloadReaderFactory.describePgsFeatures(f.id);
-                                        if (!pgsFeat.isEmpty() && !label.contains(pgsFeat)) {
-                                            label += " (" + pgsFeat + ")";
-                                        }
-                                        String subMime = f.sampleMimeType == null ? "" : f.sampleMimeType.toLowerCase(Locale.ROOT);
-                                        String subTag = "";
-                                        if (MimeTypes.APPLICATION_PGS.equals(subMime) || subMime.contains("pgs")) {
-                                            subTag = "PGS 图形字幕";
-                                        } else if (subMime.contains("textst") || MimeTypes.APPLICATION_DVBSUBS.equals(subMime)) {
-                                            subTag = "TextST 字幕";
-                                        } else if (MimeTypes.TEXT_SSA.equals(subMime) || subMime.contains("ssa") || subMime.contains("ass")) {
-                                            subTag = "ASS 特效字幕";
-                                        } else if (MimeTypes.APPLICATION_SUBRIP.equals(subMime) || subMime.contains("subrip")) {
-                                            subTag = "SRT 字幕";
-                                        } else if (MimeTypes.TEXT_VTT.equals(subMime)) {
-                                            subTag = "VTT 字幕";
-                                        } else if (meta != null && !meta.codecName.isEmpty()) {
-                                            subTag = meta.codecName;
-                                        }
-                                        if (!subTag.isEmpty() && !label.contains(subTag) && !label.contains("PGS")) {
-                                            label += " · " + subTag;
-                                        }
-                                    }
-                                    out.add((group.isTrackSelected(i) ? "✓ " : "") + label);
-                                }
-                            }
-                    if (type == C.TRACK_TYPE_TEXT && out.size() > 1) {
-                        disambiguateDuplicateTrackLabels(out);
-                    }
-                    return out;
+                    if (released || exo == null) return new java.util.ArrayList<>();
+                    return KinoMovieTrackFormatter.buildTrackLabels(
+                            exo.getCurrentTracks(), type, activeIsoMountedUrl);
                 });
     }
 
     public void selectTrack(int type, int index) {
-        onMain(
-                () -> {
-                    check();
-                    androidx.media3.common.TrackSelectionParameters.Builder p =
-                            exo.getTrackSelectionParameters()
-                                    .buildUpon()
-                                    .clearOverridesOfType(type)
-                                    .setTrackTypeDisabled(type, index == -2);
-                    if (index >= 0) {
-                        int count = 0;
-                        for (androidx.media3.common.Tracks.Group group :
-                                exo.getCurrentTracks().getGroups())
-                            if (group.getType() == type)
-                                for (int i = 0; i < group.length; i++)
-                                    if ((group.isTrackSupported(i, true) || type == C.TRACK_TYPE_AUDIO)
-                                            && count++ == index)
-                                        p.addOverride(
-                                                new androidx.media3.common.TrackSelectionOverride(
-                                                        group.getMediaTrackGroup(), i));
-                    }
-                    long curPosMs = Math.max(0L, exo.getCurrentPosition());
-                    long curBufMs = Math.max(0L, exo.getBufferedPosition() - curPosMs);
-                    int allocMiB =
-                            loadControl != null ? loadControl.allocatedBytes() / (1024 * 1024) : -1;
-                    if (type == C.TRACK_TYPE_AUDIO) {
-                        lastAudioTrackSwitchMs = android.os.SystemClock.elapsedRealtime();
-                    }
-                    AppLog.i(
-                            "TrackSwitch",
-                            "type="
-                                    + (type == C.TRACK_TYPE_AUDIO
-                                            ? "audio"
-                                            : type == C.TRACK_TYPE_TEXT ? "text" : String.valueOf(type))
-                                    + " idx="
-                                    + index
-                                    + " pos="
-                                    + curPosMs
-                                    + "ms bufMs="
-                                    + curBufMs
-                                    + " alloc="
-                                    + allocMiB
-                                    + "MiB iso="
-                                    + (activeIsoMountedUrl != null));
-                    exo.setTrackSelectionParameters(p.build());
-                    if (activeIsoMountedUrl != null && type == C.TRACK_TYPE_AUDIO && curPosMs > 1500L) {
-                        exo.seekTo(curPosMs);
-                    }
-                    return null;
-                });
+        KinoMovieTrackAndReleaseController.selectTrack(this, type, index);
     }
 
     private void logMediaTrackSummary(androidx.media3.common.Tracks tracks) {
-        try {
-            StringBuilder vInfo = new StringBuilder();
-            StringBuilder aInfo = new StringBuilder();
-            StringBuilder tInfo = new StringBuilder();
-            int aCount = 0;
-            int tCount = 0;
-            for (androidx.media3.common.Tracks.Group g : tracks.getGroups()) {
-                int type = g.getType();
-                for (int i = 0; i < g.length; i++) {
-                    androidx.media3.common.Format f = g.getTrackFormat(i);
-                    if (type == C.TRACK_TYPE_VIDEO && vInfo.length() == 0) {
-                        vInfo.append(f.width).append('x').append(f.height);
-                        if (f.frameRate > 0) {
-                            vInfo.append('@').append(String.format(Locale.US, "%.2f", f.frameRate));
-                        }
-                        if (f.sampleMimeType != null) vInfo.append(' ').append(f.sampleMimeType);
-                        if (f.codecs != null && !f.codecs.isEmpty()) vInfo.append('(').append(f.codecs).append(')');
-                        if (f.bitrate > 0) vInfo.append(' ').append(f.bitrate / 1000).append("kbps");
-                    } else if (type == C.TRACK_TYPE_AUDIO) {
-                        aCount++;
-                        if (aCount <= 4) {
-                            if (aInfo.length() > 0) aInfo.append(',');
-                            String m = f.sampleMimeType != null ? f.sampleMimeType.replace("audio/", "") : "?";
-                            aInfo.append(m).append('/').append(f.channelCount).append("ch");
-                            if (f.language != null && !f.language.isEmpty()) aInfo.append(':').append(f.language);
-                        }
-                    } else if (type == C.TRACK_TYPE_TEXT) {
-                        tCount++;
-                        if (tCount <= 4) {
-                            if (tInfo.length() > 0) tInfo.append(',');
-                            tInfo.append(f.language != null && !f.language.isEmpty() ? f.language : "und");
-                        }
-                    }
-                }
-            }
-            AppLog.i(
-                    "MediaInfo",
-                    "tracks video=["
-                            + vInfo
-                            + "] audio("
-                            + aCount
-                            + ")=["
-                            + aInfo
-                            + "] text("
-                            + tCount
-                            + ")=["
-                            + tInfo
-                            + "]");
-        } catch (Throwable ignored) {
-        }
+        KinoMovieTrackFormatter.logMediaTrackSummary(tracks);
     }
 
     public void release() {
-        RequestScope activeScope = probeScope;
-        if (activeScope != null) activeScope.cancel();
-        onMain(
-                () -> {
-                    if (!released) {
-                        released = true;
-                        stopAheadPrefetcher();
-                        com.poixtig.kino.media.KinoIsoEngine.onIsoFirstFrameRendered();
-                        releaseDvToneMapSurface();
-                        main.removeCallbacks(checkDecoderStartup);
-                        main.removeCallbacks(checkDvBlackScreen);
-                        main.removeCallbacksAndMessages(null);
-                        preparation++;
-                        RequestScope current = probeScope;
-                        if (current != null) current.cancel();
-                        final String rustUrlToAbort = activeRustStreamUrl;
-                        activeRustStreamUrl = null;
-                        if (rustUrlToAbort != null && !rustUrlToAbort.isEmpty()) {
-                            com.poixtig.kino.media.KinoRustStreamEngine.cancelSessionByUrl(
-                                    rustUrlToAbort);
-                        }
-                        final String kcacheUrlToAbort = activeKcacheUrl;
-                        activeKcacheUrl = null;
-                        if (kcacheUrlToAbort != null && !kcacheUrlToAbort.isEmpty()) {
-                            MediaDiskCache dc = MediaDiskCache.currentInstance();
-                            if (dc != null) {
-                                dc.cancelSessionByUrl(kcacheUrlToAbort);
-                            }
-                        }
-                        final String isoUrlToAbort = activeIsoMountedUrl;
-                        activeIsoMountedUrl = null;
-                        if (isoUrlToAbort != null && !isoUrlToAbort.isEmpty()) {
-                            com.poixtig.kino.core.KinoExecutors.executeCleanup(
-                                    () -> BlurayIsoProxy.abort(isoUrlToAbort));
-                        }
-                        preparedListener = null;
-                        errorListener = null;
-                        completionListener = null;
-                        sizeListener = null;
-                        hdrChangedListener = null;
-                        bufferingListener = null;
-                        videoOutputListener = null;
-                        subtitleListener = null;
-                        cueListener = null;
-                        playIntentListener = null;
-                        seekPositionListener = null;
-                        textTracksChangedListener = null;
-                        audioTracksChangedListener = null;
-                        if (loadControl != null) loadControl.trimAllocator();
-                        if (exo != null) {
-                            try {
-                                exo.setPlayWhenReady(false);
-                                exo.clearVideoSurface();
-                            } catch (Throwable ignored) {
-                            }
-                            exo.release();
-                            exo = null;
-                        }
-                    }
-                    return null;
-                });
+        KinoMovieTrackAndReleaseController.release(this);
     }
 
     private static int milliseconds(long value) {
         return value == C.TIME_UNSET || value < 0 ? 0 : (int) Math.min(Integer.MAX_VALUE, value);
     }
 
-    private void check() {
+    void check() {
         if (released || exo == null) throw new IllegalStateException("Player released");
     }
 
-    private <T> T onMain(Callable<T> work) {
+    <T> T onMain(Callable<T> work) {
         if (Looper.myLooper() == Looper.getMainLooper())
             try {
                 return work.call();
@@ -4245,45 +2870,13 @@ public class MoviePlayer {
 
         @Override
         public int getMinimumLoadableRetryCount(int dataType) {
-            if (!isStarted()) {
-                return 2;
-            }
-            return 3;
+            return KinoMovieTrackAndReleaseController.computeMinimumLoadableRetryCount(isStarted());
         }
 
         @Override
         public long getRetryDelayMsFor(LoadErrorInfo loadErrorInfo) {
-            if (loadErrorInfo == null || loadErrorInfo.exception == null) {
-                return C.TIME_UNSET;
-            }
-            java.io.IOException ex = loadErrorInfo.exception;
-            if (ex instanceof androidx.media3.common.ParserException
-                    || ex instanceof java.io.FileNotFoundException) {
-                return C.TIME_UNSET;
-            }
-            if (ex
-                    instanceof
-                    androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
-                int code =
-                        ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
-                                        ex)
-                                .responseCode;
-                if (!isStarted() && code >= 400) {
-                    return C.TIME_UNSET;
-                }
-                if (code == 400 || code == 401 || code == 403 || code == 404 || code == 410) {
-                    return C.TIME_UNSET;
-                }
-            }
-            if (!isStarted()) {
-                if (loadErrorInfo.errorCount == 1) return 300L;
-                if (loadErrorInfo.errorCount == 2) return 800L;
-                return C.TIME_UNSET;
-            }
-            if (loadErrorInfo.errorCount > 3) {
-                return C.TIME_UNSET;
-            }
-            return Math.min(10_000L, 1000L * Math.max(1, loadErrorInfo.errorCount));
+            return KinoMovieTrackAndReleaseController.computeRetryDelayMs(
+                    isStarted(), loadErrorInfo);
         }
     }
 
@@ -4297,10 +2890,10 @@ public class MoviePlayer {
      * offsets, and closes each chunk cleanly in sub-millisecond time when {@code MatroskaExtractor}
      * seeks to end-of-file {@code Cues}.
      */
-    static final class ChunkedProxyDataSource implements androidx.media3.datasource.DataSource {
-        static final String HEADER_CHUNKED_CLIENT = "X-Movie-Chunked-Client";
-        static final int MAX_CHUNK_RETRIES =
-                com.poixtig.kino.media.KinoStallRecoveryPolicy.MAX_CHUNK_RETRIES;
+    static final class ChunkedProxyDataSource extends MoviePlayerChunkedDataSource {
+        static final String HEADER_CHUNKED_CLIENT =
+                MoviePlayerChunkedDataSource.HEADER_CHUNKED_CLIENT;
+        static final int MAX_CHUNK_RETRIES = MoviePlayerChunkedDataSource.MAX_CHUNK_RETRIES;
 
         interface BooleanSupplierCompat {
             boolean getAsBoolean();
@@ -4337,391 +2930,25 @@ public class MoviePlayer {
             }
         }
 
-        private final androidx.media3.datasource.DataSource.Factory innerFactory;
-        private final androidx.media3.datasource.DataSource inner;
-        private final java.util.List<androidx.media3.datasource.TransferListener> listeners =
-                new java.util.ArrayList<>();
-        private QuarkRangeReadAhead readAhead;
-        private java.io.ByteArrayInputStream bufferedSlice;
-        private final StartupState startupState;
-        private final BooleanSupplierCompat disableReadAheadSupplier;
-        private androidx.media3.datasource.DataSpec baseSpec;
-        private Uri lastUri;
-        private Map<String, java.util.List<String>> lastHeaders = Collections.emptyMap();
-        private boolean innerOpen;
-        private boolean chunkMode;
-        private long totalLength = C.LENGTH_UNSET;
-        private long currentPos;
-        private long chunkRemaining;
-        private int consecutiveReadRecoveries;
-
         ChunkedProxyDataSource(
                 androidx.media3.datasource.DataSource.Factory innerFactory,
                 StartupState startupState,
                 BooleanSupplierCompat disableReadAheadSupplier) {
-            this.innerFactory = innerFactory;
-            this.inner = innerFactory.createDataSource();
-            this.startupState = startupState;
-            this.disableReadAheadSupplier = disableReadAheadSupplier;
+            super(innerFactory, startupState, disableReadAheadSupplier);
         }
 
         static int resolveOpenMaxRetries(long position, boolean playbackStarted, Throwable error) {
-            return com.poixtig.kino.media.KinoStallRecoveryPolicy.resolveOpenMaxRetries(
-                    position, playbackStarted, isSocketTimeout(error));
+            return MoviePlayerChunkedDataSource.resolveOpenMaxRetries(
+                    position, playbackStarted, error);
         }
 
         static boolean isRetryableChunkError(Throwable error) {
-            if (error == null || Thread.currentThread().isInterrupted()) return false;
-            if (isSocketTimeout(error)) return true;
-            if (error instanceof java.io.InterruptedIOException) return false;
-            if (error
-                    instanceof
-                    androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
-                int code =
-                        ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
-                                        error)
-                                .responseCode;
-                return com.poixtig.kino.media.KinoStallRecoveryPolicy.isRetryableHttpCode(code);
-            }
-            return error instanceof java.io.IOException;
-        }
-
-        private static void sleepRetryBackoff(int attempt) throws java.io.IOException {
-            long delayMs =
-                    com.poixtig.kino.media.KinoStallRecoveryPolicy.computeChunkRetryBackoffMs(
-                            attempt);
-            try {
-                Thread.sleep(delayMs);
-            } catch (InterruptedException ie) {
-                Thread.currentThread().interrupt();
-                throw new java.io.InterruptedIOException("Interrupted during chunk retry");
-            }
-        }
-
-        @Override
-        public void addTransferListener(androidx.media3.datasource.TransferListener listener) {
-            if (!listeners.contains(listener)) listeners.add(listener);
-            inner.addTransferListener(listener);
-        }
-
-        @Override
-        public long open(androidx.media3.datasource.DataSpec spec) throws java.io.IOException {
-            stopReadAhead();
-            closeInnerQuietly();
-            baseSpec = spec;
-            chunkMode = false;
-            totalLength = C.LENGTH_UNSET;
-            currentPos = Math.max(0L, spec.position);
-            chunkRemaining = 0L;
-            consecutiveReadRecoveries = 0;
-            lastUri = spec.uri;
-            lastHeaders = Collections.emptyMap();
-
-            String uriPath = spec.uri != null ? spec.uri.getPath() : null;
-            boolean isProxyRoute = "/proxy".equals(uriPath);
-            boolean eligible =
-                    spec.uri != null
-                            && ProxyAddress.isLoopbackHost(spec.uri.getHost())
-                            && isProxyRoute
-                            && spec.length == C.LENGTH_UNSET;
-            if (!eligible) {
-                long len = inner.open(spec);
-                innerOpen = true;
-                if (inner.getUri() != null) lastUri = inner.getUri();
-                lastHeaders = inner.getResponseHeaders();
-                return len;
-            }
-
-            boolean started = startupState == null || startupState.isPlaybackStarted();
-            java.io.IOException lastError = null;
-            for (int attempt = 0; attempt <= MAX_CHUNK_RETRIES; attempt++) {
-                try {
-                    long innerLen = inner.open(buildChunkSpec(spec, currentPos));
-                    innerOpen = true;
-                    if (inner.getUri() != null) lastUri = inner.getUri();
-                    lastHeaders = inner.getResponseHeaders();
-                    long[] cr = parseResponseContentRange(lastHeaders);
-                    if (cr != null && (cr[2] == C.LENGTH_UNSET || cr[2] > currentPos)) {
-                        if (cr[0] > currentPos || cr[1] < currentPos) {
-                            throw new java.io.IOException(
-                                    "Unexpected Content-Range "
-                                            + cr[0]
-                                            + "-"
-                                            + cr[1]
-                                            + " at offset "
-                                            + currentPos);
-                        }
-                        if (cr[0] < currentPos) {
-                            skipInnerFully(currentPos - cr[0]);
-                        }
-                        chunkMode = true;
-                        totalLength = cr[2];
-                        chunkRemaining = (cr[1] - currentPos) + 1L;
-                        boolean readAheadDisabled =
-                                disableReadAheadSupplier != null
-                                        && disableReadAheadSupplier.getAsBoolean();
-                        if (!readAheadDisabled && QuarkRangeReadAhead.applies(spec, cr)) {
-                            readAhead =
-                                    QuarkRangeReadAhead.forProxy(
-                                            innerFactory,
-                                            spec,
-                                            cr,
-                                            listeners,
-                                            QuarkRangeReadAhead.etag(lastHeaders));
-                        }
-                        return totalLength != C.LENGTH_UNSET
-                                ? (totalLength - currentPos)
-                                : C.LENGTH_UNSET;
-                    }
-                    return innerLen;
-                } catch (java.io.IOException e) {
-                    closeInnerQuietly();
-                    lastError = e;
-                    int maxRetries = resolveOpenMaxRetries(currentPos, started, e);
-                    if (attempt >= maxRetries || !isRetryableChunkError(e)) {
-                        throw e;
-                    }
-                    sleepRetryBackoff(attempt);
-                } catch (RuntimeException e) {
-                    closeInnerQuietly();
-                    throw e;
-                }
-            }
-            throw lastError != null ? lastError : new java.io.IOException("Chunk open failed");
-        }
-
-        @Override
-        public int read(byte[] buffer, int offset, int length) throws java.io.IOException {
-            if (length == 0) return 0;
-            if (!chunkMode) {
-                return inner.read(buffer, offset, length);
-            }
-            if (totalLength != C.LENGTH_UNSET && currentPos >= totalLength) {
-                return C.RESULT_END_OF_INPUT;
-            }
-            while (true) {
-                while (chunkRemaining <= 0L) {
-                    if (totalLength != C.LENGTH_UNSET && currentPos >= totalLength) {
-                        return C.RESULT_END_OF_INPUT;
-                    }
-                    if (!openNextChunk()) {
-                        return C.RESULT_END_OF_INPUT;
-                    }
-                }
-                int toRead = (int) Math.min((long) length, chunkRemaining);
-                try {
-                    int n =
-                            bufferedSlice != null
-                                    ? bufferedSlice.read(buffer, offset, toRead)
-                                    : inner.read(buffer, offset, toRead);
-                    if (n == C.RESULT_END_OF_INPUT) {
-                        if (totalLength != C.LENGTH_UNSET && currentPos >= totalLength) {
-                            return C.RESULT_END_OF_INPUT;
-                        }
-                        if (consecutiveReadRecoveries < MAX_CHUNK_RETRIES
-                                && !Thread.currentThread().isInterrupted()) {
-                            int attempt = consecutiveReadRecoveries++;
-                            closeInnerQuietly();
-                            chunkRemaining = 0L;
-                            sleepRetryBackoff(attempt);
-                            continue;
-                        }
-                        throw new java.io.EOFException(
-                                "Chunk stream truncated at offset "
-                                        + currentPos
-                                        + " (missing "
-                                        + chunkRemaining
-                                        + " bytes)");
-                    }
-                    if (n > 0) {
-                        consecutiveReadRecoveries = 0;
-                        currentPos += n;
-                        chunkRemaining -= n;
-                    }
-                    return n;
-                } catch (java.io.IOException e) {
-                    if (consecutiveReadRecoveries < MAX_CHUNK_RETRIES && isRetryableChunkError(e)) {
-                        int attempt = consecutiveReadRecoveries++;
-                        closeInnerQuietly();
-                        chunkRemaining = 0L;
-                        sleepRetryBackoff(attempt);
-                        continue;
-                    }
-                    throw e;
-                }
-            }
-        }
-
-        @Override
-        public Uri getUri() {
-            Uri active = innerOpen ? inner.getUri() : null;
-            return active != null ? active : lastUri;
-        }
-
-        @Override
-        public Map<String, java.util.List<String>> getResponseHeaders() {
-            return innerOpen ? inner.getResponseHeaders() : lastHeaders;
-        }
-
-        @Override
-        public void close() throws java.io.IOException {
-            stopReadAhead();
-            chunkMode = false;
-            chunkRemaining = 0L;
-            consecutiveReadRecoveries = 0;
-            closeInner();
-        }
-
-        private void stopReadAhead() {
-            if (readAhead != null) readAhead.close();
-            readAhead = null;
-            bufferedSlice = null;
-        }
-
-        private boolean openNextChunk() throws java.io.IOException {
-            if (readAhead != null) {
-                closeInnerQuietly();
-                byte[] bytes = readAhead.take(currentPos);
-                if (bytes != null) {
-                    bufferedSlice = new java.io.ByteArrayInputStream(bytes);
-                    chunkRemaining = bytes.length;
-                    return true;
-                }
-                stopReadAhead();
-            }
-            java.io.IOException lastError = null;
-            for (int attempt = 0; attempt <= MAX_CHUNK_RETRIES; attempt++) {
-                closeInnerQuietly();
-                long innerLen;
-                try {
-                    innerLen = inner.open(buildChunkSpec(baseSpec, currentPos));
-                    innerOpen = true;
-                } catch (androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException e) {
-                    closeInnerQuietly();
-                    if (e.responseCode == 416
-                            && (totalLength == C.LENGTH_UNSET || currentPos >= totalLength)) {
-                        return false;
-                    }
-                    lastError = e;
-                    if (attempt >= MAX_CHUNK_RETRIES || !isRetryableChunkError(e)) {
-                        throw e;
-                    }
-                    sleepRetryBackoff(attempt);
-                    continue;
-                } catch (java.io.IOException e) {
-                    closeInnerQuietly();
-                    lastError = e;
-                    if (attempt >= MAX_CHUNK_RETRIES || !isRetryableChunkError(e)) {
-                        throw e;
-                    }
-                    sleepRetryBackoff(attempt);
-                    continue;
-                }
-                try {
-                    if (inner.getUri() != null) lastUri = inner.getUri();
-                    lastHeaders = inner.getResponseHeaders();
-                    long[] cr = parseResponseContentRange(lastHeaders);
-                    if (cr != null) {
-                        if (cr[2] > 0) {
-                            totalLength = cr[2];
-                        }
-                        if (cr[0] > currentPos || cr[1] < currentPos) {
-                            throw new java.io.IOException(
-                                    "Unexpected Content-Range "
-                                            + cr[0]
-                                            + "-"
-                                            + cr[1]
-                                            + " at offset "
-                                            + currentPos);
-                        }
-                        if (cr[0] < currentPos) {
-                            skipInnerFully(currentPos - cr[0]);
-                        }
-                        chunkRemaining = (cr[1] - currentPos) + 1L;
-                        return chunkRemaining > 0L;
-                    }
-                    if (innerLen == 0L) {
-                        return false;
-                    }
-                    chunkRemaining = innerLen != C.LENGTH_UNSET ? innerLen : Long.MAX_VALUE;
-                    return true;
-                } catch (java.io.IOException e) {
-                    closeInnerQuietly();
-                    lastError = e;
-                    if (attempt >= MAX_CHUNK_RETRIES || !isRetryableChunkError(e)) {
-                        throw e;
-                    }
-                    sleepRetryBackoff(attempt);
-                } catch (RuntimeException e) {
-                    closeInnerQuietly();
-                    throw e;
-                }
-            }
-            throw lastError != null ? lastError : new java.io.IOException("Next chunk open failed");
-        }
-
-        private void skipInnerFully(long bytesToSkip) throws java.io.IOException {
-            if (bytesToSkip <= 0L) return;
-            byte[] scratch = new byte[(int) Math.min(16384L, bytesToSkip)];
-            long remaining = bytesToSkip;
-            while (remaining > 0L) {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw new java.io.InterruptedIOException();
-                }
-                int n = inner.read(scratch, 0, (int) Math.min((long) scratch.length, remaining));
-                if (n == C.RESULT_END_OF_INPUT) {
-                    throw new java.io.EOFException(
-                            "Unexpected EOF skipping " + bytesToSkip + " bytes");
-                }
-                remaining -= n;
-            }
-        }
-
-        private void closeInner() throws java.io.IOException {
-            if (innerOpen) {
-                innerOpen = false;
-                inner.close();
-            }
-        }
-
-        private void closeInnerQuietly() {
-            if (innerOpen) {
-                innerOpen = false;
-                try {
-                    inner.close();
-                } catch (java.io.IOException ignored) {
-                }
-            }
-        }
-
-        private static androidx.media3.datasource.DataSpec buildChunkSpec(
-                androidx.media3.datasource.DataSpec template, long offset) {
-            Map<String, String> reqHeaders = new LinkedHashMap<>(template.httpRequestHeaders);
-            reqHeaders.put(HEADER_CHUNKED_CLIENT, "1");
-            reqHeaders.put("Range", "bytes=" + offset + "-");
-            return template.buildUpon()
-                    .setPosition(offset)
-                    .setLength(C.LENGTH_UNSET)
-                    .setHttpRequestHeaders(reqHeaders)
-                    .build();
+            return MoviePlayerChunkedDataSource.isRetryableChunkError(error);
         }
 
         static long[] parseResponseContentRange(
                 Map<String, java.util.List<String>> responseHeaders) {
-            if (responseHeaders == null) return null;
-            for (Map.Entry<String, java.util.List<String>> e : responseHeaders.entrySet()) {
-                if (e.getKey() != null
-                        && "Content-Range".equalsIgnoreCase(e.getKey())
-                        && e.getValue() != null
-                        && !e.getValue().isEmpty()) {
-                    long[] parsed = LocalProxy.parseContentRange(e.getValue().get(0));
-                    if (parsed != null) {
-                        if (parsed[2] < 0) parsed[2] = C.LENGTH_UNSET;
-                        return parsed;
-                    }
-                }
-            }
-            return null;
+            return MoviePlayerChunkedDataSource.parseResponseContentRange(responseHeaders);
         }
     }
 }

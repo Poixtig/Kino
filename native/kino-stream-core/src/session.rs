@@ -150,6 +150,14 @@ impl StreamSession {
             });
         if let Ok(ru) = self.resolved_url.lock() {
             if let Some(ref direct) = *ru {
+                let orig_host = extract_host(&base.url);
+                let direct_host = extract_host(direct);
+                if !orig_host.is_empty()
+                    && !direct_host.is_empty()
+                    && !orig_host.eq_ignore_ascii_case(&direct_host)
+                {
+                    base.headers.retain(|k, _| !k.eq_ignore_ascii_case("cookie"));
+                }
                 base.url = direct.clone();
             }
         }

@@ -1519,132 +1519,19 @@ public final class PlaybackControls {
     static final int EPISODE_GROUP_SIZE = 50;
 
     private String[] buildEpisodePickerLabels(Cms.Line line, int start, int count) {
-        String[] labels = new String[count];
-        TvSeriesScraper.ScrapedLine scraped = null;
-        boolean hasOverrideOrScrambled = false;
-        if (a != null && a.isTvDevice() && line != null && line.episodes != null) {
-            SeriesScrapeStore.OverrideRecord ov =
-                    SeriesScrapeStore.load(
-                            a,
-                            site != null && site.key != null ? site.key : "",
-                            video != null && video.id != null ? video.id : "",
-                            video != null && video.title != null ? video.title : "");
-            scraped =
-                    TvSeriesScraper.scrapeLine(
-                            video != null ? video.title : "",
-                            line.name != null ? line.name : "",
-                            line.episodes,
-                            ov);
-            hasOverrideOrScrambled = ov != null || scraped.sourceOrderScrambled;
-        }
-        for (int i = 0; i < count; i++) {
-            int epIdx = start + i;
-            Cms.Episode ep = line.episodes.get(epIdx);
-            if (scraped != null) {
-                TvSeriesScraper.ScrapedEpisode item = scraped.atSourceIndex(epIdx);
-                if (item != null) {
-                    labels[i] =
-                            TvSeriesScraper.formatGridEpisodeLabel(
-                                    item, false, hasOverrideOrScrambled);
-                    continue;
-                }
-            }
-            labels[i] = ep != null && ep.name != null ? ep.name : "";
-        }
-        return labels;
+        return KinoPlaybackEpisodeAndLineMenus.buildEpisodePickerLabels(this, line, start, count);
     }
 
     void chooseEpisodes() {
-        int l = lineIndex();
-        if (l < 0) {
-            message("此内容没有可切换的剧集。");
-            return;
-        }
-        Cms.Line line = video.lines.get(l);
-        int total = line.episodes.size();
-        int current = episodeIndex();
-        if (total > 0 && a.prefs.getBoolean(Prefs.TV_EPISODE_CARDS, true)) {
-            int page =
-                    EpisodeSelection.pageFor(
-                            Math.max(0, current),
-                            total,
-                            a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false));
-            dialogOpen = true;
-            TvDetailHost.showEpisodesDialog(
-                    a,
-                    site,
-                    video,
-                    l,
-                    page,
-                    () -> {
-                        dialogOpen = false;
-                        if (a.playbackControls == this) {
-                            restoreToolbarFocusAfterSubmenu();
-                            a.scheduleHide();
-                        }
-                    });
-            return;
-        }
-        if (total <= EPISODE_GROUP_SIZE) {
-            String[] labels = buildEpisodePickerLabels(line, 0, total);
-            choose(
-                    line.name + " · 选集",
-                    labels,
-                    current,
-                    i -> {
-                        markSleepTimerInPlaceSwitch();
-                        a.changeEpisode(site, video, line, line.episodes.get(i), 0);
-                    });
-            return;
-        }
-        int page = EpisodeSelection.pageFor(Math.max(0, current), total, false);
-        chooseEpisodePage(line, page);
+        KinoPlaybackEpisodeAndLineMenus.chooseEpisodes(this);
     }
 
     void chooseEpisodePage(Cms.Line line, int page) {
-        int total = line.episodes.size();
-        int groups = Math.max(1, (total + EPISODE_GROUP_SIZE - 1) / EPISODE_GROUP_SIZE);
-        int safePage = Math.max(0, Math.min(page, groups - 1));
-        int start = safePage * EPISODE_GROUP_SIZE;
-        int end = Math.min(total, start + EPISODE_GROUP_SIZE);
-        int count = end - start;
-        String[] epLabels = buildEpisodePickerLabels(line, start, count);
-        String[] labels = new String[count + 1];
-        labels[0] = "切换选集分组（当前 " + (start + 1) + "-" + end + " / 共 " + total + " 集）";
-        int current = episodeIndex();
-        int selected = 0;
-        for (int i = 0; i < count; i++) {
-            int epIndex = start + i;
-            labels[i + 1] = epLabels[i];
-            if (epIndex == current) selected = i + 1;
-        }
-        choose(
-                line.name + " · 选集 (" + (start + 1) + "-" + end + ")",
-                labels,
-                selected,
-                i -> {
-                    if (i == 0) {
-                        chooseEpisodeGroupList(line, safePage);
-                    } else {
-                        int target = start + (i - 1);
-                        if (target >= 0 && target < total) {
-                            markSleepTimerInPlaceSwitch();
-                            a.changeEpisode(site, video, line, line.episodes.get(target), 0);
-                        }
-                    }
-                });
+        KinoPlaybackEpisodeAndLineMenus.chooseEpisodePage(this, line, page);
     }
 
     void chooseEpisodeGroupList(Cms.Line line, int currentGroup) {
-        int total = line.episodes.size();
-        int groups = Math.max(1, (total + EPISODE_GROUP_SIZE - 1) / EPISODE_GROUP_SIZE);
-        String[] groupLabels = new String[groups];
-        for (int g = 0; g < groups; g++) {
-            int gStart = g * EPISODE_GROUP_SIZE + 1;
-            int gEnd = Math.min(total, (g + 1) * EPISODE_GROUP_SIZE);
-            groupLabels[g] = "第 " + gStart + " - " + gEnd + " 集";
-        }
-        choose(line.name + " · 选择分组", groupLabels, currentGroup, g -> chooseEpisodePage(line, g));
+        KinoPlaybackEpisodeAndLineMenus.chooseEpisodeGroupList(this, line, currentGroup);
     }
 
     void chooseLine() {
@@ -1656,212 +1543,7 @@ public final class PlaybackControls {
             TvInPlayerSourceSwitcher.chooseLineOrSource(a, this, onCancelBack);
             return;
         }
-        org.json.JSONArray qualities =
-                resolved != null && resolved.media != null
-                        ? resolved.media.optJSONArray("qualities")
-                        : null;
-        int qCount = qualities != null && qualities.length() > 1 ? qualities.length() : 0;
-        List<String> videoTracks =
-                (a.player != null && a.prepared)
-                        ? a.player.trackLabels(2)
-                        : Collections.emptyList();
-        int vTrackMenuCount = videoTracks.size() > 1 ? videoTracks.size() + 1 : 0;
-        boolean isLiveMode = "live".equals(site.key);
-        boolean canCrossSearch =
-                video != null
-                        && video.title != null
-                        && !video.title.trim().isEmpty()
-                        && !isLiveMode;
-        boolean canEpg = isLiveMode && a.liveSession != null && a.liveSession.index >= 0;
-        int lineCount = video != null && video.lines != null ? video.lines.size() : 0;
-        if (lineCount == 0 && qCount == 0 && vTrackMenuCount == 0 && !canCrossSearch && !canEpg) {
-            message("此内容只有当前地址。", onCancelBack);
-            return;
-        }
-        int groupCount =
-                (lineCount > 0 ? 1 : 0)
-                        + ((qCount > 0 || vTrackMenuCount > 0) ? 1 : 0)
-                        + (canEpg ? 1 : 0)
-                        + (canCrossSearch ? 1 : 0);
-        boolean useHeaders = groupCount > 1;
-        List<PlayerBubble.Row> rows = new ArrayList<>();
-        int nextActionIdx = 0;
-
-        // 1. 本片可选线路 first (active line marked and focused on open)
-        final int curLineIdx = lineIndex();
-        final int lineStart = nextActionIdx;
-        if (lineCount > 0) {
-            if (useHeaders) rows.add(PlayerBubble.Row.header("本片线路"));
-            for (int i = 0; i < lineCount; i++) {
-                boolean active = (i == curLineIdx);
-                String name = video.lines.get(i).name;
-                rows.add(
-                        PlayerBubble.Row.item(
-                                nextActionIdx++, active ? (name + "（当前）") : name, active));
-            }
-        }
-
-        // 2. 清晰度与视频轨 second
-        final int qStart = nextActionIdx;
-        int currentQualityIdx =
-                resolved != null && resolved.media != null
-                        ? resolved.media.optInt("_qualityIdx", 0)
-                        : 0;
-        if (qCount > 0 || vTrackMenuCount > 0) {
-            if (useHeaders) rows.add(PlayerBubble.Row.header("清晰度 / 视频轨"));
-        }
-        String qPrefix = isLiveMode ? "直播源 · " : "画质 · ";
-        for (int q = 0; q < qCount; q++) {
-            org.json.JSONObject qObj = qualities.optJSONObject(q);
-            String qName = qObj != null ? qObj.optString("name", "线路 " + (q + 1)) : "线路 " + (q + 1);
-            boolean activeQ = (q == currentQualityIdx);
-            rows.add(
-                    PlayerBubble.Row.item(
-                            nextActionIdx++, qPrefix + qName + (activeQ ? "（当前）" : ""), activeQ));
-        }
-        final int vTrackStart = nextActionIdx;
-        if (vTrackMenuCount > 0) {
-            boolean anyChecked = false;
-            for (String vt : videoTracks) {
-                if (vt != null && vt.startsWith("✓")) {
-                    anyChecked = true;
-                    break;
-                }
-            }
-            rows.add(PlayerBubble.Row.item(nextActionIdx++, "视频轨 · 自动优选画质", !anyChecked));
-            for (String vt : videoTracks) {
-                boolean checked = vt != null && vt.startsWith("✓");
-                String clean = vt == null ? "" : vt.replaceFirst("^✓\\s*", "");
-                rows.add(PlayerBubble.Row.item(nextActionIdx++, "视频轨 · " + clean, checked));
-            }
-        }
-
-        final int epgIndex = canEpg ? nextActionIdx : -1;
-        if (canEpg) {
-            if (useHeaders) rows.add(PlayerBubble.Row.header("直播节目单"));
-            rows.add(PlayerBubble.Row.item(nextActionIdx++, "节目单与回看 (EPG)", false));
-        }
-
-        // 3. 搜索同名其他片源 at bottom
-        final int crossSearchIndex = canCrossSearch ? nextActionIdx : -1;
-        if (canCrossSearch) {
-            if (useHeaders) rows.add(PlayerBubble.Row.header("其他片源"));
-            rows.add(PlayerBubble.Row.item(nextActionIdx++, "搜索同名其他片源 · " + video.title, false));
-        }
-
-        int initialFocus;
-        if (lineCount > 0) {
-            initialFocus = lineStart + Math.max(0, Math.min(lineCount - 1, curLineIdx));
-        } else if (qCount > 0) {
-            initialFocus = qStart + Math.max(0, Math.min(qCount - 1, currentQualityIdx));
-        } else if (vTrackMenuCount > 0) {
-            initialFocus = vTrackStart;
-        } else {
-            initialFocus = 0;
-        }
-
-        final int finalVTrackMenuCount = vTrackMenuCount;
-        final int finalQCount = qCount;
-        final org.json.JSONArray finalQualities = qualities;
-        String panelTitle =
-                (lineCount > 0 && (qCount > 0 || vTrackMenuCount > 0))
-                        ? "线路 / 画质"
-                        : (lineCount > 0
-                                ? "线路"
-                                : (qCount > 0 || vTrackMenuCount > 0 ? "清晰度 / 画质" : "片源"));
-        showStructuredBubble(
-                panelTitle,
-                "",
-                rows,
-                initialFocus,
-                i -> {
-                    if (epgIndex >= 0 && i == epgIndex) {
-                        LiveController.showEpgAndCatchupDialog(a);
-                        return;
-                    }
-                    if (crossSearchIndex >= 0 && i == crossSearchIndex) {
-                        clearSleepTimerOnLeave();
-                        a.leavePlayback();
-                        a.crossSearch(Cms.searchTitle(video));
-                        return;
-                    }
-                    if (finalVTrackMenuCount > 0
-                            && i >= vTrackStart
-                            && i < vTrackStart + finalVTrackMenuCount) {
-                        int vtChoice = i - vTrackStart;
-                        if (a.player != null && a.prepared) {
-                            a.player.selectTrack(2, vtChoice == 0 ? -1 : vtChoice - 1);
-                            a.toast(vtChoice == 0 ? "已切换为自动优选画质" : "已锁定所选视频画质轨道");
-                        }
-                        return;
-                    }
-                    int qChoice = i - qStart;
-                    if (qChoice >= 0 && qChoice < finalQCount && finalQualities != null) {
-                        org.json.JSONObject qObj = finalQualities.optJSONObject(qChoice);
-                        if (qObj != null) {
-                            String nextUrl = qObj.optString("url", "");
-                            if (!nextUrl.isEmpty()) {
-                                try {
-                                    resolved.media.put("_qualityIdx", qChoice);
-                                } catch (Exception ignored) {
-                                }
-                                PlaybackController.applyCandidateHeaders(site, resolved, qObj);
-                                a.resumeAt =
-                                        !isLiveMode && a.prepared && a.player != null
-                                                ? a.player.getCurrentPosition()
-                                                : 0;
-                                markSleepTimerInPlaceSwitch();
-                                if (LiveQualityPolicy.isEmbyLiveUrl(nextUrl)) {
-                                    LiveController.playEmbyLiveAsync(
-                                            a, site, video, resolved, nextUrl);
-                                } else {
-                                    resolved.url = LocalProxy.rewrite(nextUrl);
-                                    a.playerPage(site, video, resolved);
-                                }
-                            }
-                        }
-                        return;
-                    }
-                    int lineIdx = i - lineStart;
-                    if (lineIdx >= 0 && lineIdx < lineCount) {
-                        Cms.Line line = video.lines.get(lineIdx);
-                        if (!line.episodes.isEmpty()) {
-                            Cms.Episode prevEp =
-                                    a.activeEpisode != null ? a.activeEpisode : resolved;
-                            SeriesScrapeStore.OverrideRecord ov =
-                                    SeriesScrapeStore.load(
-                                            a, site != null ? site.key : "", video.id, video.title);
-                            Cms.Episode matched =
-                                    TvSeriesScraper.findMatchingEpisodeAcrossLines(
-                                            video.title, line, a.activeLine, prevEp, ov);
-                            if (matched == null) {
-                                int n =
-                                        Math.min(
-                                                Math.max(0, episodeIndex()),
-                                                line.episodes.size() - 1);
-                                matched = line.episodes.get(n);
-                            }
-                            String prevName =
-                                    prevEp != null && prevEp.name != null ? prevEp.name.trim() : "";
-                            String nextName =
-                                    matched != null && matched.name != null
-                                            ? matched.name.trim()
-                                            : "";
-                            if (!nextName.isEmpty() && !nextName.equalsIgnoreCase(prevName)) {
-                                a.toast("已切至 " + line.name + " · " + nextName);
-                            }
-                            int resumePos =
-                                    !isLiveMode && a.prepared && a.player != null
-                                            ? a.player.getCurrentPosition()
-                                            : 0;
-                            markSleepTimerInPlaceSwitch();
-                            a.changeEpisode(site, video, line, matched, resumePos);
-                        }
-                    }
-                },
-                "",
-                true,
-                onCancelBack);
+        KinoPlaybackEpisodeAndLineMenus.chooseLineBubble(this, onCancelBack);
     }
 
     boolean hasAdjacentEpisode(int direction) {
@@ -2011,29 +1693,7 @@ public final class PlaybackControls {
     }
 
     void speed() {
-        if (a.player == null) return;
-        float[] speeds = {.5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
-        String[] labels = {"0.5×", "0.75×", "1.0×", "1.25×", "1.5×", "1.75×", "2.0×"};
-        int current = 2;
-        for (int i = 0; i < speeds.length; i++) if (speeds[i] == a.player.getSpeed()) current = i;
-        choose(
-                "播放倍速（仅当前剧连播有效）",
-                labels,
-                current,
-                i -> {
-                    if (a.player != null) a.player.setSpeed(speeds[i]);
-                    onDanmuPlaySpeedChanged(speeds[i]);
-                    if (a.isTvDevice()) {
-                        TV_DRAMA_SPEED_SESSION.setSpeedForDrama(site, video, speeds[i]);
-                        if (a.prefs != null
-                                && Math.abs(a.prefs.getFloat(Prefs.PLAY_SPEED, 1f) - 1f) > 0.001f) {
-                            a.prefs.edit().putFloat(Prefs.PLAY_SPEED, 1f).apply();
-                        }
-                    } else if (a.prefs != null) {
-                        a.prefs.edit().putFloat(Prefs.PLAY_SPEED, speeds[i]).apply();
-                    }
-                    updateLabels();
-                });
+        KinoPlaybackEngineMenus.speed(this);
     }
 
     void aspect() {
@@ -2041,51 +1701,11 @@ public final class PlaybackControls {
     }
 
     void aspect(Runnable onCancelBack) {
-        String[] labels = {"适应画面", "铺满屏幕", "16:9", "4:3", "裁切填充"};
-        choose(
-                "画面比例（以后播放沿用）",
-                labels,
-                a.prefs.getInt(Prefs.ASPECT, 0),
-                i -> {
-                    a.prefs.edit().putInt(Prefs.ASPECT, i).apply();
-                    resize(videoWidth, videoHeight);
-                    updateLabels();
-                },
-                onCancelBack);
+        KinoPlaybackEngineMenus.aspect(this, onCancelBack);
     }
 
     void openExternalPlayer() {
-        if (resolved == null
-                || !Cms.isHttp(resolved.url)
-                || resolved.media.optJSONObject("drm") != null
-                || !resolved.media.optString("drmScheme", "").isEmpty()) {
-            message("当前资源需要应用内播放");
-            return;
-        }
-        android.net.Uri uri = android.net.Uri.parse(resolved.url);
-        if (uri.getUserInfo() != null || uri.getQueryParameter("_mm_token") != null) {
-            message("该资源使用应用内专用连接");
-            return;
-        }
-        if (!resolved.headers.isEmpty()
-                || (site != null
-                        && !Cms.inheritedHeaders(site.api, resolved.url, site.headers).isEmpty())) {
-            message("该线路需要专用请求头，请选择内置播放器");
-            return;
-        }
-        android.content.Intent intent =
-                new android.content.Intent(android.content.Intent.ACTION_VIEW)
-                        .setDataAndType(uri, "video/*");
-        if (intent.resolveActivity(a.getPackageManager()) == null) {
-            message("电视上没有能打开此视频的其他播放器");
-            return;
-        }
-        try {
-            a.startActivity(android.content.Intent.createChooser(intent, "用其他播放器打开本集"));
-            if (a.playing) a.togglePlayback();
-        } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
-            message("所选播放器无法打开此资源");
-        }
+        KinoPlaybackEngineMenus.openExternalPlayer(this);
     }
 
     void engine() {
@@ -2093,28 +1713,7 @@ public final class PlaybackControls {
     }
 
     void engine(Runnable onCancelBack) {
-        int cur = a.prefs.getInt(Prefs.PLAYER_ENGINE, 0);
-        final int[] vals = {0, 3, 2, 1};
-        int selected = cur == 3 ? 1 : (cur == 2 ? 2 : (cur == 1 ? 3 : 0));
-        choose(
-                "播放器内核（以后播放沿用）",
-                new String[] {
-                    "Exo 播放器 (Media3 · 默认)",
-                    "MPV 高画质内核 (libmpv · HDR / Anime4K / ASS)",
-                    "IJK 兼容模式 (Media3 + FFmpeg)",
-                    "系统播放器 (Android Native)",
-                    "用电视上其他播放器打开本集"
-                },
-                selected,
-                i -> {
-                    if (i == vals.length) openExternalPlayer();
-                    else if (i >= 0 && i < vals.length) {
-                        a.prefs.edit().putInt(Prefs.PLAYER_ENGINE, vals[i]).apply();
-                        updateLabels();
-                        reload(true);
-                    }
-                },
-                onCancelBack);
+        KinoPlaybackEngineMenus.engine(this, onCancelBack);
     }
 
     void output() {
@@ -2122,15 +1721,7 @@ public final class PlaybackControls {
     }
 
     void output(Runnable onCancelBack) {
-        choose(
-                "画面输出（以后播放沿用）",
-                new String[] {"保真输出 · HDR 与流畅度优先", "兼容输出 · 支持应用内调色"},
-                a.prefs.getInt(Prefs.VIDEO_OUTPUT, 0),
-                i -> {
-                    a.prefs.edit().putInt(Prefs.VIDEO_OUTPUT, i).apply();
-                    reload(true);
-                },
-                onCancelBack);
+        KinoPlaybackEngineMenus.output(this, onCancelBack);
     }
 
     void decoder() {
@@ -2138,16 +1729,7 @@ public final class PlaybackControls {
     }
 
     void decoder(Runnable onCancelBack) {
-        choose(
-                "解码方式（以后播放沿用）",
-                new String[] {"自动选择（默认）", "设备硬件解码", "软件解码优先（高分辨率可能较慢）"},
-                a.prefs.getInt(Prefs.DECODER_MODE, 0),
-                i -> {
-                    a.prefs.edit().putInt(Prefs.DECODER_MODE, i).apply();
-                    updateLabels();
-                    reload(true);
-                },
-                onCancelBack);
+        KinoPlaybackEngineMenus.decoder(this, onCancelBack);
     }
 
     void decoderMenu() {
@@ -2155,48 +1737,7 @@ public final class PlaybackControls {
     }
 
     void decoderMenu(Runnable onCancelBack) {
-        int decMode = a.prefs.getInt(Prefs.DECODER_MODE, 0);
-        int engMode = a.prefs.getInt(Prefs.PLAYER_ENGINE, 0);
-        int outMode = a.prefs.getInt(Prefs.VIDEO_OUTPUT, 0);
-        boolean anime4k = a.prefs.getBoolean(Prefs.ANIME4K_ENABLED, false);
-        String engLabel =
-                engMode == 3 ? "MPV" : (engMode == 2 ? "IJK" : (engMode == 1 ? "系统" : "Exo"));
-        String[] items = {
-            (engMode == 0 ? "✓ " : "") + "播放器内核 · Exo (Media3)",
-            (engMode == 3 ? "✓ " : "") + "播放器内核 · MPV 高画质 (HDR / Anime4K / ASS)",
-            (engMode == 2 ? "✓ " : "") + "播放器内核 · IJK 兼容模式 (Media3 + FFmpeg)",
-            (engMode == 1 ? "✓ " : "") + "播放器内核 · 系统播放器",
-            (decMode == 0 ? "✓ " : "") + "解码方式 · 自动解码（默认）",
-            (decMode == 1 ? "✓ " : "") + "解码方式 · 设备硬件解码 (HW)",
-            (decMode == 2 ? "✓ " : "") + "解码方式 · 软件解码优先 (SW)",
-            "画面输出 · " + (outMode == 0 ? "保真输出 (HDR)" : "兼容输出 (调色)"),
-            "Anime4K 实时超分 (MPV) · " + (anime4k ? "已开启" : "已关闭"),
-            "用电视上其他播放器打开本集"
-        };
-        int curIdx = engMode == 3 ? 1 : (engMode == 2 ? 2 : (engMode == 1 ? 3 : 0));
-        choose(
-                "播放器与解码 (" + engLabel + " · 以后播放沿用)",
-                items,
-                curIdx,
-                i -> {
-                    if (i >= 0 && i <= 3) {
-                        int nextEng = i == 1 ? 3 : (i == 2 ? 2 : (i == 3 ? 1 : 0));
-                        a.prefs.edit().putInt(Prefs.PLAYER_ENGINE, nextEng).apply();
-                        updateLabels();
-                        reload(true);
-                    } else if (i >= 4 && i <= 6) {
-                        a.prefs.edit().putInt(Prefs.DECODER_MODE, i - 4).apply();
-                        updateLabels();
-                        reload(true);
-                    } else if (i == 7) {
-                        output(() -> decoderMenu(onCancelBack));
-                    } else if (i == 8) {
-                        a.prefs.edit().putBoolean(Prefs.ANIME4K_ENABLED, !anime4k).apply();
-                        message(!anime4k ? "已开启 Anime4K 实时超分（MPV 内核生效）" : "已关闭 Anime4K 实时超分");
-                        if (engMode == 3) reload(true);
-                    } else if (i == 9) openExternalPlayer();
-                },
-                onCancelBack);
+        KinoPlaybackEngineMenus.decoderMenu(this, onCancelBack);
     }
 
     static String danmuServerSignature(DanmuSettingsPanel.DanmuConfig cfg) {
@@ -2574,7 +2115,7 @@ public final class PlaybackControls {
         openMergedSkipPanel(null);
     }
 
-    private String skipMenuSummary() {
+    String skipMenuSummary() {
         boolean cloudOn = TvCommunitySkipClient.isEnabled(a);
         boolean countdownOn = PlayerHudPrefs.isSkipCountdownEnabled(a);
         if (!cloudOn) return "云端自动跳过已关闭";
@@ -2860,349 +2401,12 @@ public final class PlaybackControls {
         more(0);
     }
 
-    private void titleLogoMenu(int focus, Runnable back) {
-        int mode = PlayerChrome.resolvePersistentLogoMode(a.prefs);
-        int position =
-                PlayerChrome.logoOption(
-                        a.prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_POSITION, 0), 0);
-        int size = PlayerChrome.logoOption(a.prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_SIZE, 1), 1);
-        choose(
-                "常显片名艺术字",
-                new String[] {
-                    "显示模式 · " + PlayerChrome.LOGO_MODES[mode],
-                    "位置 · " + PlayerChrome.LOGO_POSITIONS[position],
-                    "大小 · " + PlayerChrome.LOGO_SIZES[size]
-                },
-                focus,
-                i -> {
-                    if (i == 0) {
-                        int nextMode = (mode + 1) % 3;
-                        a.prefs
-                                .edit()
-                                .putInt(Prefs.TV_PLAYBACK_TITLE_LOGO_MODE, nextMode)
-                                .putBoolean(Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, nextMode != 0)
-                                .apply();
-                        if (a.playerChrome != null) a.playerChrome.applyPersistentLogoSettings();
-                        titleLogoMenu(0, back);
-                        return;
-                    }
-                    boolean pickPosition = i == 1;
-                    choose(
-                            pickPosition ? "艺术字位置" : "艺术字大小",
-                            pickPosition ? PlayerChrome.LOGO_POSITIONS : PlayerChrome.LOGO_SIZES,
-                            pickPosition ? position : size,
-                            option -> {
-                                a.prefs
-                                        .edit()
-                                        .putInt(
-                                                pickPosition
-                                                        ? Prefs.TV_PLAYBACK_TITLE_LOGO_POSITION
-                                                        : Prefs.TV_PLAYBACK_TITLE_LOGO_SIZE,
-                                                option)
-                                        .apply();
-                                if (a.playerChrome != null)
-                                    a.playerChrome.applyPersistentLogoSettings();
-                                titleLogoMenu(i, back);
-                            },
-                            () -> titleLogoMenu(i, back));
-                },
-                back);
-    }
-
     private void toggleTopRightHudPref(String clockKey, boolean nextClock) {
-        a.prefs.edit().putBoolean(clockKey, nextClock).apply();
-        if (a.playerChrome != null) {
-            a.playerChrome.lastHudProgressKey = "";
-            if (a.player != null && a.prepared) {
-                int rawPos = a.player.getCurrentPosition();
-                a.playerChrome.updatePlaybackHud(
-                        displayPosition(rawPos), a.player.getDuration(), a.isLive());
-            }
-            a.playerChrome.syncClockViews();
-        }
-        if (a.isTvDevice()) {
-            a.toast(nextClock ? "已开启右上角进度与时间" : "已关闭右上角进度与时间");
-            if (nextClock && a.ui != null) {
-                a.ui.post(() -> PlaybackController.showControls(a, false));
-            }
-        }
+        KinoPlaybackMoreMenu.toggleTopRightHudPref(this, clockKey, nextClock);
     }
 
     void more(int initialFocusActionIndex) {
-        if ("live".equals(site.key)) {
-            final String clockKey =
-                    a.isTvDevice() ? Prefs.TV_LIVE_TOP_RIGHT_CLOCK : Prefs.PLAYER_ALWAYS_SHOW_CLOCK;
-            boolean alwaysClock = a.prefs.getBoolean(clockKey, a.isTvDevice());
-            String sleepSummary =
-                    SESSION_SLEEP_TIMER.summaryLabel(android.os.SystemClock.elapsedRealtime());
-            List<String> liveList = new ArrayList<>();
-            liveList.add("上一频道");
-            liveList.add("选择频道");
-            liveList.add("播放线路");
-            liveList.add("节目单与回看 (EPG)");
-            liveList.add("播放器与解码（以后播放沿用）");
-            liveList.add("画面色彩（以后播放沿用）");
-            liveList.add("定时关闭：" + sleepSummary);
-            liveList.add(
-                    (a.isTvDevice() ? "右上角进度与时间：" : "播放页常显时间：")
-                            + (alwaysClock ? "开启" : "关闭")
-                            + "（以后播放沿用）");
-            liveList.add("播放信息");
-            liveList.add("返回频道列表");
-            choose(
-                    "直播更多",
-                    liveList.toArray(new String[0]),
-                    initialFocusActionIndex,
-                    i -> {
-                        switch (i) {
-                            case 0:
-                                a.liveStep(-1);
-                                break;
-                            case 1:
-                                if (a.controlsVisible) a.showControls(false);
-                                a.chooseLiveChannel();
-                                break;
-                            case 2:
-                                a.chooseLiveStream();
-                                break;
-                            case 3:
-                                LiveController.showEpgAndCatchupDialog(a);
-                                break;
-                            case 4:
-                                decoderMenu(() -> more(i));
-                                break;
-                            case 5:
-                                pictureEffect(() -> more(i));
-                                break;
-                            case 6:
-                                sleepTimerMenu(() -> more(i));
-                                break;
-                            case 7:
-                                toggleTopRightHudPref(clockKey, !alwaysClock);
-                                break;
-                            case 8:
-                                message(
-                                        a.player == null
-                                                ? "播放器尚未准备好。"
-                                                : a.player.playbackInfo()
-                                                        + "\n"
-                                                        + surface.outputName(),
-                                        () -> more(i));
-                                break;
-                            case 9:
-                                clearSleepTimerOnLeave();
-                                a.leavePlayback();
-                                break;
-                        }
-                    });
-            return;
-        }
-        final String clockKey =
-                a.isTvDevice() ? Prefs.TV_PLAYER_TOP_RIGHT_HUD : Prefs.PLAYER_ALWAYS_SHOW_CLOCK;
-        boolean alwaysClock = a.prefs.getBoolean(clockKey, a.isTvDevice());
-        boolean slimProgress = PlayerHudPrefs.isSlimProgressEnabled(a);
-        boolean autoNext = a.prefs.getBoolean(Prefs.AUTO_NEXT, true);
-        String sleepSummary =
-                SESSION_SLEEP_TIMER.summaryLabel(android.os.SystemClock.elapsedRealtime());
-        boolean danmuOnMainBar =
-                buttons.get(TvPlayerToolbarOrder.KEY_DANMAKU) instanceof KinoModernIconButton
-                        && buttons.get(TvPlayerToolbarOrder.KEY_DANMAKU).getVisibility()
-                                == View.VISIBLE;
-
-        final String[] aspectLabels = {"适应画面", "铺满屏幕", "16:9", "4:3", "裁切填充"};
-        int aspectIdx =
-                Math.max(0, Math.min(aspectLabels.length - 1, a.prefs.getInt(Prefs.ASPECT, 0)));
-        final String[] repeatLabels = {"关闭", "单集循环", "列表循环"};
-        int repIdx =
-                Math.max(
-                        0, Math.min(repeatLabels.length - 1, a.prefs.getInt(Prefs.REPEAT_MODE, 0)));
-        int engMode = a.prefs.getInt(Prefs.PLAYER_ENGINE, 0);
-        String engLabel =
-                engMode == 3 ? "MPV" : (engMode == 2 ? "IJK" : (engMode == 1 ? "系统" : "Exo"));
-        int decMode = a.prefs.getInt(Prefs.DECODER_MODE, 0);
-        String decLabel = decMode == 1 ? "硬件解码" : (decMode == 2 ? "软件优先" : "自动");
-        int outMode = a.prefs.getInt(Prefs.VIDEO_OUTPUT, 0);
-        String outLabel = outMode == 0 ? "保真输出" : "兼容输出";
-
-        List<PlayerBubble.Row> rows = new ArrayList<>();
-        final List<Runnable> actions = new ArrayList<>();
-        int idx = 0;
-
-        // 1. 剧集与时间
-        rows.add(PlayerBubble.Row.header("剧集与时间"));
-        final int prevEpIdx = idx++;
-        rows.add(PlayerBubble.Row.item(prevEpIdx, "上一集（本集）", false));
-        actions.add(
-                () -> {
-                    if (!step(-1)) message("已经是第一集。", () -> more(prevEpIdx));
-                });
-
-        final int restartIdx = idx++;
-        rows.add(PlayerBubble.Row.item(restartIdx, "从头重播（本集）", false));
-        actions.add(
-                () -> {
-                    pendingResumeMs = 0;
-                    if (a.playingBookmark != null) a.playingBookmark.position = 0;
-                    if (a.player != null && a.prepared) {
-                        recordUserSeek(0);
-                        a.player.seekTo(0);
-                        a.player.start();
-                        a.playing = true;
-                    } else {
-                        a.resumeAt = -1;
-                        reload(false);
-                    }
-                });
-
-        final int skipIdx = idx++;
-        rows.add(PlayerBubble.Row.item(skipIdx, "跳过片头片尾 · " + skipMenuSummary(), false));
-        actions.add(() -> openMergedSkipPanel(() -> more(skipIdx)));
-
-        final int repeatIdx = idx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        repeatIdx, "循环播放 · " + repeatLabels[repIdx] + "（以后播放沿用）", false));
-        actions.add(() -> repeat(() -> more(repeatIdx)));
-
-        final int autoNextIdx = idx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        autoNextIdx, "自动下一集：" + (autoNext ? "开启" : "关闭") + "（以后播放沿用）", autoNext));
-        actions.add(
-                () -> {
-                    boolean nextVal = !autoNext;
-                    a.prefs.edit().putBoolean(Prefs.AUTO_NEXT, nextVal).apply();
-                    a.toast(nextVal ? "已开启自动播放下一集（以后播放沿用）" : "已关闭自动播放下一集（以后播放沿用）");
-                });
-
-        final int sleepIdx = idx++;
-        rows.add(PlayerBubble.Row.item(sleepIdx, "定时关闭 · " + sleepSummary, false));
-        actions.add(() -> sleepTimerMenu(() -> more(sleepIdx)));
-
-        // 2. 画面与声音
-        rows.add(PlayerBubble.Row.header("画面与声音"));
-        final int aspectRowIdx = idx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        aspectRowIdx, "画面比例 · " + aspectLabels[aspectIdx] + "（以后播放沿用）", false));
-        actions.add(() -> aspect(() -> more(aspectRowIdx)));
-
-        final int picIdx = idx++;
-        rows.add(PlayerBubble.Row.item(picIdx, "画面色彩（以后播放沿用）", false));
-        actions.add(() -> pictureEffect(() -> more(picIdx)));
-
-        final int soundIdx = idx++;
-        rows.add(PlayerBubble.Row.item(soundIdx, "音效（以后播放沿用）", false));
-        actions.add(() -> soundEffect(() -> more(soundIdx)));
-
-        // 3. 播放故障
-        rows.add(PlayerBubble.Row.header("播放故障"));
-        final int retryIdx = idx++;
-        rows.add(PlayerBubble.Row.item(retryIdx, "重试播放（本集）", false));
-        actions.add(() -> reload(true));
-
-        final int lineIdx = idx++;
-        rows.add(PlayerBubble.Row.item(lineIdx, "切换线路 / 画质", false));
-        actions.add(() -> chooseLine(() -> more(lineIdx)));
-
-        final int engIdx = idx++;
-        rows.add(PlayerBubble.Row.item(engIdx, "播放器内核 · " + engLabel + "（以后播放沿用）", false));
-        actions.add(() -> engine(() -> more(engIdx)));
-
-        final int decIdx = idx++;
-        rows.add(PlayerBubble.Row.item(decIdx, "解码方式 · " + decLabel + "（以后播放沿用）", false));
-        actions.add(() -> decoder(() -> more(decIdx)));
-
-        final int outIdx = idx++;
-        rows.add(PlayerBubble.Row.item(outIdx, "画面输出 · " + outLabel + "（以后播放沿用）", false));
-        actions.add(() -> output(() -> more(outIdx)));
-
-        final int infoIdx = idx++;
-        rows.add(PlayerBubble.Row.item(infoIdx, "播放信息", false));
-        actions.add(
-                () ->
-                        message(
-                                a.player == null
-                                        ? "播放器尚未准备好。"
-                                        : a.player.playbackInfo() + "\n" + surface.outputName(),
-                                () -> more(infoIdx)));
-
-        // 4. 界面显示
-        rows.add(PlayerBubble.Row.header("界面显示"));
-        if (!danmuOnMainBar) {
-            final int danmuFallbackIdx = idx++;
-            rows.add(PlayerBubble.Row.item(danmuFallbackIdx, "弹幕（状态 / 重试 / 偏好）", false));
-            actions.add(() -> danmaku(() -> more(danmuFallbackIdx)));
-        }
-        final int clockIdx = idx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        clockIdx,
-                        (a.isTvDevice() ? "右上角进度与时间：" : "播放页常显时间：")
-                                + (alwaysClock ? "开启" : "关闭")
-                                + "（以后播放沿用）",
-                        alwaysClock));
-        actions.add(() -> toggleTopRightHudPref(clockKey, !alwaysClock));
-
-        if (a.isTvDevice()) {
-            final int logoIdx = idx++;
-            int logoMode = PlayerChrome.resolvePersistentLogoMode(a.prefs);
-            rows.add(
-                    PlayerBubble.Row.item(
-                            logoIdx, "片名艺术字 · " + PlayerChrome.LOGO_MODE_SHORT[logoMode], logoMode != 0));
-            actions.add(() -> titleLogoMenu(0, () -> more(logoIdx)));
-        }
-
-        final int slimIdx = idx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        slimIdx,
-                        "底部细进度条：" + (slimProgress ? "开启" : "关闭") + "（以后播放沿用）",
-                        slimProgress));
-        actions.add(
-                () -> {
-                    boolean nextSlim = !slimProgress;
-                    PlayerHudPrefs.setSlimProgressEnabled(a, nextSlim);
-                    if (a.playerChrome != null) a.playerChrome.update();
-                    a.toast(nextSlim ? "已开启播放中底部细进度条" : "已关闭播放中底部细进度条");
-                });
-
-        if (a.isTvDevice()) {
-            final int toolbarOrderIdx = idx++;
-            rows.add(PlayerBubble.Row.item(toolbarOrderIdx, "播放工具栏排列", false));
-            actions.add(
-                    () ->
-                            new SettingsScreen(a)
-                                    .showTvToolbarOrderDialogForPlayer(
-                                            this::rebuildTvToolbarFromPrefs,
-                                            () -> more(toolbarOrderIdx)));
-        }
-
-        final int backDetailIdx = idx++;
-        rows.add(PlayerBubble.Row.item(backDetailIdx, "返回详情", false));
-        actions.add(
-                () -> {
-                    clearSleepTimerOnLeave();
-                    a.leavePlayback();
-                });
-
-        int safeFocus =
-                initialFocusActionIndex >= 0 && initialFocusActionIndex < actions.size()
-                        ? initialFocusActionIndex
-                        : 0;
-        showStructuredBubble(
-                "更多",
-                "",
-                rows,
-                safeFocus,
-                i -> {
-                    if (i >= 0 && i < actions.size()) {
-                        actions.get(i).run();
-                    }
-                },
-                "",
-                true,
-                null);
+        KinoPlaybackMoreMenu.more(this, initialFocusActionIndex);
     }
 
     void updateLabels() {

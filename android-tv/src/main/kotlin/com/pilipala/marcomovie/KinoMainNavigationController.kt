@@ -793,13 +793,23 @@ object KinoMainNavigationController {
                 return true
             }
             if (host.isTvDevice() && event.action == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_UP && host.current.retainedHome != null) {
+                val home = host.current.retainedHome
+                if (key == KeyEvent.KEYCODE_DPAD_UP && home != null) {
                     if (host.homeKeys.up(event.eventTime, event.repeatCount)) {
-                        val home = host.current.retainedHome
                         if (home.canReturnToCategoriesOnUp() && home.returnLibraryToCategories()) {
                             return true
                         }
+                        if (home.isFocusAboveLibrary()) {
+                            jumpHomeTop(host)
+                            return true
+                        }
                         if (home.returnHomeToLibraryTop()) {
+                            return true
+                        }
+                    }
+                } else if (key == KeyEvent.KEYCODE_DPAD_DOWN && home != null) {
+                    if (host.homeKeys.down(event.eventTime, event.repeatCount)) {
+                        if (home.jumpToLibraryFromAbove()) {
                             return true
                         }
                     }

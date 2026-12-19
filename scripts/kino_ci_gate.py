@@ -292,7 +292,7 @@ def check_tv_ux_and_stability_invariants() -> None:
             "Rapid DPAD key-repeat animation downgrade for weak TV GPUs",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackAndReleaseController.kt",
             "main.removeCallbacksAndMessages(null)",
             "MoviePlayer main-looper cleanup on release",
         ),
@@ -322,7 +322,7 @@ def check_tv_ux_and_stability_invariants() -> None:
             "Zero-bitmap PGS binary header feature sniffer",
         ),
         (
-            "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoEngine.kt",
+            "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoRangeReader.kt",
             "LazyProxyDirectInputStream",
             "Deferred multi-thread PROXY_DIRECT ramp for ISO probe efficiency",
         ),

@@ -639,7 +639,11 @@ object KinoCompanionServer {
             }
             val s = lanSession
             if (s != null && !s.isClosed()) {
-                s.execute(Runnable { handleClient(client) })
+                try {
+                    s.execute(Runnable { handleClient(client) })
+                } catch (_: Throwable) {
+                    try { client.close() } catch (_: Throwable) {}
+                }
             } else {
                 try { client.close() } catch (_: Throwable) {}
             }

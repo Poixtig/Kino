@@ -4,6 +4,8 @@ from pathlib import Path
 import hashlib
 import json
 import os
+import time
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,8 +22,38 @@ def verified_file(path: Path, url: str, sha256: str) -> bytes:
     if path.exists():
         data = path.read_bytes()
     else:
-        with urllib.request.urlopen(url, timeout=60) as response:
-            data = response.read()
+        candidate_urls = [url]
+        for prefix in (
+            "https://repo.maven.apache.org/maven2/",
+            "https://repo1.maven.org/maven2/",
+        ):
+            if url.startswith(prefix):
+                rel = url[len(prefix):]
+                candidate_urls = [
+                    "https://maven-central.storage-download.googleapis.com/maven2/" + rel,
+                    "https://repo1.maven.org/maven2/" + rel,
+                    "https://repo.maven.apache.org/maven2/" + rel,
+                ]
+                break
+        data = None
+        last_err = None
+        for attempt in range(3):
+            for candidate in candidate_urls:
+                try:
+                    req = urllib.request.Request(
+                        candidate,
+                        headers={"User-Agent": "Kino-CI-Test-Runner/1.0"},
+                    )
+                    with urllib.request.urlopen(req, timeout=60) as response:
+                        data = response.read()
+                    break
+                except Exception as exc:
+                    last_err = exc
+            if data is not None:
+                break
+            time.sleep(2 * (attempt + 1))
+        if data is None:
+            raise RuntimeError(f"Failed to download {path.name} from {candidate_urls}: {last_err}") from last_err
     actual = hashlib.sha256(data).hexdigest()
     if actual != expected:
         raise RuntimeError(

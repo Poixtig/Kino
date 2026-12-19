@@ -81,7 +81,7 @@ internal object KinoSourceActionAndAutoUpdater {
                 box.addView(mt)
             }
             val iv = ImageView(a)
-            val sz = a.dp(if (a.isTvDevice()) 164 else 188)
+            val sz = a.dp(if (a.isTvDevice()) 164f else 188f)
             iv.scaleType = ImageView.ScaleType.FIT_CENTER
             val frame = GradientDrawable()
             frame.setColor(0xffffffff.toInt())

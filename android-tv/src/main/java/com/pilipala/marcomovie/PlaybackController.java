@@ -1345,8 +1345,8 @@ final class PlaybackController {
                                                         cacheTargetUrl, declaredMime)) {
                                             try {
                                                 String rustUrl = null;
-                                                if (Prefs.getBool(
-                                                        a, Prefs.RUST_STREAM_ENGINE, false)) {
+                                                if (a.prefs.getBoolean(
+                                                        Prefs.RUST_STREAM_ENGINE, false)) {
                                                     rustUrl =
                                                             com.poixtig.kino.media
                                                                     .KinoRustStreamEngine.register(

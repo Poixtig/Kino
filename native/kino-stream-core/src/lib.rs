@@ -4,6 +4,7 @@ mod session;
 mod server;
 mod iso_ts;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,6 +22,7 @@ use crate::server::{start_loopback_server, ServerState};
 use crate::session::StreamSession;
 
 struct EngineHandle {
+    #[allow(dead_code)]
     runtime: Runtime,
     port: u16,
     state: Arc<ServerState>,
@@ -129,6 +131,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeRe
         );
         if let Some(old) = engine.state.sessions.insert(sid_str.clone(), session) {
             old.cancel();
+            engine.state.cache.evict_session(&sid_str);
         }
         // Keep session table bounded to prevent unbounded growth across long TV sessions.
         if engine.state.sessions.len() > 16 {
@@ -239,6 +242,41 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSn
 // Native ISO/M2TS hot-path JNI exports (com.poixtig.kino.media.KinoIsoNativeBridge)
 // ---------------------------------------------------------------------------
 
+const MAX_RETAINED_SCRATCH_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Default)]
+struct IsoJniScratch {
+    raw_i8: Vec<jbyte>,
+    raw_u8: Vec<u8>,
+    out_u8: Vec<u8>,
+    out_i8: Vec<jbyte>,
+}
+
+impl IsoJniScratch {
+    fn maybe_trim(&mut self) {
+        if self.raw_i8.capacity() > MAX_RETAINED_SCRATCH_BYTES {
+            self.raw_i8.clear();
+            self.raw_i8.shrink_to(MAX_RETAINED_SCRATCH_BYTES);
+        }
+        if self.raw_u8.capacity() > MAX_RETAINED_SCRATCH_BYTES {
+            self.raw_u8.clear();
+            self.raw_u8.shrink_to(MAX_RETAINED_SCRATCH_BYTES);
+        }
+        if self.out_u8.capacity() > MAX_RETAINED_SCRATCH_BYTES {
+            self.out_u8.clear();
+            self.out_u8.shrink_to(MAX_RETAINED_SCRATCH_BYTES);
+        }
+        if self.out_i8.capacity() > MAX_RETAINED_SCRATCH_BYTES {
+            self.out_i8.clear();
+            self.out_i8.shrink_to(MAX_RETAINED_SCRATCH_BYTES);
+        }
+    }
+}
+
+thread_local! {
+    static ISO_JNI_SCRATCH: RefCell<IsoJniScratch> = RefCell::new(IsoJniScratch::default());
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStripBdav192To188(
     env: JNIEnv,
@@ -268,21 +306,33 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStr
             return 0;
         }
         let read_bytes = max_pkts * iso_ts::M2TS_PACKET_SIZE;
-        let mut raw_i8: Vec<jbyte> = vec![0; read_bytes];
-        if env.get_byte_array_region(&raw_buf, 0, &mut raw_i8).is_err() {
-            return -1;
-        }
-        let raw_u8: Vec<u8> = raw_i8.into_iter().map(|b| b as u8).collect();
-        let mut out_u8: Vec<u8> = vec![0u8; max_pkts * iso_ts::TS_PACKET_SIZE];
-        let done = iso_ts::strip_bdav_192_to_188_into(&raw_u8, &mut out_u8, shift_90k as i64);
-        let out_i8: Vec<jbyte> = out_u8[..done * iso_ts::TS_PACKET_SIZE]
-            .iter()
-            .map(|&b| b as jbyte)
-            .collect();
-        if env.set_byte_array_region(&out_buf, 0, &out_i8).is_err() {
-            return -1;
-        }
-        done as jint
+        let out_bytes = max_pkts * iso_ts::TS_PACKET_SIZE;
+        ISO_JNI_SCRATCH.with(|cell| {
+            let mut s = cell.borrow_mut();
+            s.raw_i8.resize(read_bytes, 0);
+            if env.get_byte_array_region(&raw_buf, 0, &mut s.raw_i8).is_err() {
+                return -1;
+            }
+            s.raw_u8.clear();
+            s.raw_u8.extend(s.raw_i8.iter().map(|&b| b as u8));
+            s.out_u8.resize(out_bytes, 0);
+            let done = {
+                let IsoJniScratch {
+                    raw_u8, out_u8, ..
+                } = &mut *s;
+                iso_ts::strip_bdav_192_to_188_into(raw_u8, out_u8, shift_90k as i64)
+            };
+            let written = done * iso_ts::TS_PACKET_SIZE;
+            s.out_i8.clear();
+            s.out_i8.extend(s.out_u8[..written].iter().map(|&b| b as jbyte));
+            let rc = if env.set_byte_array_region(&out_buf, 0, &s.out_i8).is_err() {
+                -1
+            } else {
+                done as jint
+            };
+            s.maybe_trim();
+            rc
+        })
     }));
     result.unwrap_or(-1)
 }
@@ -306,12 +356,18 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFin
             return -1;
         }
         let clamped_len = (len as usize).min(arr_len as usize);
-        let mut tmp_i8: Vec<jbyte> = vec![0; clamped_len];
-        if env.get_byte_array_region(&buf, 0, &mut tmp_i8).is_err() {
-            return -2;
-        }
-        let bytes_u8: Vec<u8> = tmp_i8.into_iter().map(|b| b as u8).collect();
-        iso_ts::find_bdav_192_sync_offset(&bytes_u8, max_scan_bytes as usize) as jint
+        ISO_JNI_SCRATCH.with(|cell| {
+            let mut s = cell.borrow_mut();
+            s.raw_i8.resize(clamped_len, 0);
+            if env.get_byte_array_region(&buf, 0, &mut s.raw_i8).is_err() {
+                return -2;
+            }
+            s.raw_u8.clear();
+            s.raw_u8.extend(s.raw_i8.iter().map(|&b| b as u8));
+            let off = iso_ts::find_bdav_192_sync_offset(&s.raw_u8, max_scan_bytes as usize) as jint;
+            s.maybe_trim();
+            off
+        })
     }));
     result.unwrap_or(-2)
 }
@@ -336,27 +392,32 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeSca
             return std::ptr::null_mut();
         }
         let clamped_len = (len as usize).min(arr_len as usize);
-        let mut tmp_i8: Vec<jbyte> = vec![0; clamped_len];
-        if env.get_byte_array_region(&buf, 0, &mut tmp_i8).is_err() {
-            return std::ptr::null_mut();
-        }
-        let bytes_u8: Vec<u8> = tmp_i8.into_iter().map(|b| b as u8).collect();
-        let scan = iso_ts::scan_ts_pat_pmt_and_codec(
-            &bytes_u8,
-            is_bdav192 == JNI_TRUE,
-            sync_offset as usize,
-        );
-        let wire = format!(
-            "{}|{}|{}|{}|{}",
-            scan.codec_summary,
-            if scan.prefer_mpv { 1 } else { 0 },
-            scan.pmt_pid,
-            scan.aacs_packets,
-            scan.scrambled_packets
-        );
-        env.new_string(wire)
-            .map(|s| s.into_raw())
-            .unwrap_or(std::ptr::null_mut())
+        ISO_JNI_SCRATCH.with(|cell| {
+            let mut s = cell.borrow_mut();
+            s.raw_i8.resize(clamped_len, 0);
+            if env.get_byte_array_region(&buf, 0, &mut s.raw_i8).is_err() {
+                return std::ptr::null_mut();
+            }
+            s.raw_u8.clear();
+            s.raw_u8.extend(s.raw_i8.iter().map(|&b| b as u8));
+            let scan = iso_ts::scan_ts_pat_pmt_and_codec(
+                &s.raw_u8,
+                is_bdav192 == JNI_TRUE,
+                sync_offset as usize,
+            );
+            s.maybe_trim();
+            let wire = format!(
+                "{}|{}|{}|{}|{}",
+                scan.codec_summary,
+                if scan.prefer_mpv { 1 } else { 0 },
+                scan.pmt_pid,
+                scan.aacs_packets,
+                scan.scrambled_packets
+            );
+            env.new_string(wire)
+                .map(|s| s.into_raw())
+                .unwrap_or(std::ptr::null_mut())
+        })
     }));
     result.unwrap_or(std::ptr::null_mut())
 }

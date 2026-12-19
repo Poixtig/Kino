@@ -45,9 +45,9 @@ impl RingBlockCache {
         let key = (sid.to_string(), block_idx);
         if let Some(old) = guard.map.insert(key.clone(), data) {
             guard.current_bytes = guard.current_bytes.saturating_sub(old.len());
-        } else {
-            guard.order.push_back(key);
+            guard.order.retain(|k| k != &key);
         }
+        guard.order.push_back(key);
         guard.current_bytes = guard.current_bytes.saturating_add(data_len);
         while guard.current_bytes > self.max_bytes {
             let Some(evict_key) = guard.order.pop_front() else {
@@ -90,6 +90,18 @@ mod tests {
         assert!(cache.get("s1", 0).is_none());
         assert_eq!(cache.get("s1", 1).as_deref(), Some(&b"67890"[..]));
         assert_eq!(cache.get("s1", 2).as_deref(), Some(&b"abc"[..]));
+    }
+
+    #[test]
+    fn overwriting_key_refreshes_eviction_order() {
+        let cache = RingBlockCache::new(10);
+        cache.put("s1", 0, Bytes::from_static(b"12345"));
+        cache.put("s1", 1, Bytes::from_static(b"67890"));
+        cache.put("s1", 0, Bytes::from_static(b"abcde"));
+        cache.put("s1", 2, Bytes::from_static(b"xyz"));
+        assert_eq!(cache.get("s1", 0).as_deref(), Some(&b"abcde"[..]));
+        assert!(cache.get("s1", 1).is_none());
+        assert_eq!(cache.get("s1", 2).as_deref(), Some(&b"xyz"[..]));
     }
 
     #[test]

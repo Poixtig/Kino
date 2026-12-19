@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-pub const BLOCK_SIZE: u64 = 2 * 1024 * 1024;
+pub const BLOCK_SIZE: u64 = 1024 * 1024;
 pub const HIGH_BITRATE_FILE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 pub const HIGH_BITRATE_BPS: u64 = 50_000_000;
 pub const HEDGE_TIMEOUT_MS: u64 = 1_200;
@@ -156,7 +156,7 @@ impl StreamSession {
                     && !direct_host.is_empty()
                     && !orig_host.eq_ignore_ascii_case(&direct_host)
                 {
-                    base.headers.retain(|k, _| !k.eq_ignore_ascii_case("cookie"));
+                    base.headers.retain(|k, _| !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("authorization"));
                 }
                 base.url = direct.clone();
             }
@@ -221,7 +221,7 @@ impl StreamSession {
         }
         let len = self.content_length.load(Ordering::Relaxed).max(0) as u64;
         let br = self.bitrate_bps.load(Ordering::Relaxed);
-        if len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS {
+        if !self.is_32bit && (len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS) {
             2 * 1024 * 1024
         } else {
             1024 * 1024
@@ -233,16 +233,21 @@ impl StreamSession {
             return 2;
         }
         let slice = self.effective_slice_bytes();
+        let len = self.content_length.load(Ordering::Relaxed).max(0) as u64;
+        let br = self.bitrate_bps.load(Ordering::Relaxed);
+        let high_bitrate = len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS;
+        // On 32-bit TVs, prefer 1 MiB x 12 lanes (12 MiB in-flight, less RAM than 2 MiB x 8 = 16 MiB)
+        // so per-connection netdisk CDN throttling doesn't starve 60-90 Mbps 4K remuxes.
         let full = if slice >= 2 * 1024 * 1024 {
             if self.is_32bit { 8 } else { 10 }
         } else if self.is_32bit {
-            8
+            if high_bitrate { 12 } else { 8 }
         } else {
             12
         };
         match self.delivered_slices.load(Ordering::Relaxed) {
-            0 => full.min(2),
-            1 => full.min(6),
+            0 => full.min(4),
+            1 => full.min(8),
             _ => full,
         }
     }
@@ -252,7 +257,7 @@ impl StreamSession {
         let hits = self.cache_hits.load(Ordering::Relaxed);
         let misses = self.cache_misses.load(Ordering::Relaxed);
         let total = hits.saturating_add(misses);
-        let hit_pct = if total > 0 { (hits * 100) / total } else { 0 };
+        let hit_pct = if total > 0 { (((hits as u64) * 100) / (total as u64)) as u32 } else { 0 };
         let host = self
             .resolved_host
             .lock()

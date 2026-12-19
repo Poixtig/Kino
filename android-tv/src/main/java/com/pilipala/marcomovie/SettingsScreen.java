@@ -66,15 +66,15 @@ final class SettingsScreen {
         return TvSettingsRegistry.resolveCategoryIndex(idOrLegacyTitle);
     }
 
-    private View tvActiveCategoryButton;
+    View tvActiveCategoryButton;
     private View tvFirstRightControl;
-    private FrameLayout tvRightHost;
-    private TvScrollView tvActiveScroll;
-    private int tvSelectedCategory = TV_CAT_SOURCES;
+    FrameLayout tvRightHost;
+    TvScrollView tvActiveScroll;
+    int tvSelectedCategory = TV_CAT_SOURCES;
     private int tvBuildingCategory = -1;
-    private boolean tvDirectEntryMode = false;
+    boolean tvDirectEntryMode = false;
     private final TvScrollView[] tvCategoryScrolls = new TvScrollView[TV_CAT_COUNT];
-    private final LinearLayout[] tvCategoryPanes = new LinearLayout[TV_CAT_COUNT];
+    final LinearLayout[] tvCategoryPanes = new LinearLayout[TV_CAT_COUNT];
     private final View[] tvCategoryFirstControls = new View[TV_CAT_COUNT];
 
     @SuppressWarnings("unchecked")
@@ -83,12 +83,12 @@ final class SettingsScreen {
     @SuppressWarnings("unchecked")
     private final java.util.List<String>[] tvCategoryControlTags = new java.util.List[TV_CAT_COUNT];
 
-    private final android.util.SparseArray<Runnable> tvCategoryRefreshers =
+    final android.util.SparseArray<Runnable> tvCategoryRefreshers =
             new android.util.SparseArray<>();
-    private final android.util.SparseArray<View> tvCategoryViews = new android.util.SparseArray<>();
+    final android.util.SparseArray<View> tvCategoryViews = new android.util.SparseArray<>();
     private Runnable pendingTvCategorySwitch;
     private int pendingTvCategoryTarget = -1;
-    private Runnable pendingCategoryPrefWrite;
+    Runnable pendingCategoryPrefWrite;
 
     static long tvCategorySwitchDebounceMs(boolean reducedMotion, boolean rapidRepeat) {
         return KinoSettingsSupport.tvCategorySwitchDebounceMs(reducedMotion, rapidRepeat);
@@ -354,7 +354,7 @@ final class SettingsScreen {
         }
     }
 
-    private TvScrollView ensureTvCategoryScroll(final int catIndex, boolean active) {
+    TvScrollView ensureTvCategoryScroll(final int catIndex, boolean active) {
         TvScrollView existing = tvCategoryScrolls[catIndex];
         if (existing != null) return existing;
         LinearLayout prevBody = a.body;
@@ -450,13 +450,13 @@ final class SettingsScreen {
         a.body.addView(head, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private void updateTvCategoryRenderBinding(int catIndex) {
+    void updateTvCategoryRenderBinding(int catIndex) {
         if (a.current == null) return;
         final String catId = TvSettingsRegistry.specAt(catIndex).id;
         a.current.render = () -> new SettingsScreen(a).openTvCategoryById(catId, null, false);
     }
 
-    private View resolveTargetRightControl(int catIndex) {
+    View resolveTargetRightControl(int catIndex) {
         if (catIndex < 0 || catIndex >= TV_CAT_COUNT) return tvFirstRightControl;
         java.util.List<View> controls = tvCategoryControls[catIndex];
         java.util.List<View> visibleControls = new java.util.ArrayList<>();
@@ -482,7 +482,7 @@ final class SettingsScreen {
                 : visibleControls.get(0);
     }
 
-    private void syncTvCategoryRightFocusLink(int catIndex) {
+    void syncTvCategoryRightFocusLink(int catIndex) {
         if (catIndex < 0 || catIndex >= TV_CAT_COUNT) return;
         View catBtn = tvCategoryViews.get(catIndex);
         View target = resolveTargetRightControl(catIndex);
@@ -515,56 +515,7 @@ final class SettingsScreen {
     }
 
     private void switchTvCategoryInPlace(int catIndex, boolean moveFocusToRight) {
-        if (tvRightHost == null || a.isFinishing()) return;
-        if (catIndex < 0 || catIndex >= TV_CAT_COUNT) catIndex = TV_CAT_SOURCES;
-        TvScrollView targetScroll = ensureTvCategoryScroll(catIndex, true);
-        boolean changed = (catIndex != tvSelectedCategory) || tvActiveScroll != targetScroll;
-        if (changed) {
-            int prevSelected = tvSelectedCategory;
-            if (tvActiveScroll != null && tvActiveScroll != targetScroll) {
-                tvActiveScroll.cancelMotion();
-                tvActiveScroll.setAlpha(0f);
-                tvActiveScroll.setVisibility(View.INVISIBLE);
-                tvActiveScroll.setFocusable(false);
-                tvActiveScroll.setDescendantFocusability(
-                        android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-            }
-            tvSelectedCategory = catIndex;
-            tvActiveCategoryButton = tvCategoryViews.get(catIndex);
-            tvActiveScroll = targetScroll;
-            a.scroll = targetScroll;
-            a.body = tvCategoryPanes[catIndex];
-            if (targetScroll.getScrollY() != 0) targetScroll.scrollTo(0, 0);
-            targetScroll.setVisibility(View.VISIBLE);
-            targetScroll.setFocusable(true);
-            targetScroll.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
-            targetScroll.setAlpha(1f);
-
-            if (!tvDirectEntryMode && a.prefs != null && a.ui != null) {
-                if (pendingCategoryPrefWrite != null) {
-                    a.ui.removeCallbacks(pendingCategoryPrefWrite);
-                }
-                final String catId = TvSettingsRegistry.specAt(catIndex).id;
-                pendingCategoryPrefWrite =
-                        () -> {
-                            pendingCategoryPrefWrite = null;
-                            if (a != null && a.prefs != null) {
-                                a.prefs.edit().putString(Prefs.TV_SETTINGS_LAST_CATEGORY, catId).apply();
-                            }
-                        };
-                a.ui.postDelayed(pendingCategoryPrefWrite, 350L);
-            }
-            syncTvCategoryRightFocusLink(catIndex);
-            Runnable prevRef = tvCategoryRefreshers.get(prevSelected);
-            if (prevRef != null && prevSelected != catIndex) prevRef.run();
-            Runnable currRef = tvCategoryRefreshers.get(catIndex);
-            if (currRef != null) currRef.run();
-            updateTvCategoryRenderBinding(catIndex);
-        }
-        View targetControl = resolveTargetRightControl(catIndex);
-        if (moveFocusToRight && targetControl != null) {
-            targetControl.requestFocus();
-        }
+        KinoSettingsCategoryAndRowHelper.switchTvCategoryInPlace(this, catIndex, moveFocusToRight);
     }
 
     void registerTvRightControl(final View control) {
@@ -626,7 +577,7 @@ final class SettingsScreen {
         label.setSingleLine(true);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        final boolean reducedTrans = a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false);
+        final boolean reducedTrans = a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false);
         final int idleFill = reducedTrans ? 0xff303541 : 0x00000000;
         final int idleStroke = 0x00000000;
         final int activeFill = 0x36ffffff;
@@ -799,114 +750,7 @@ final class SettingsScreen {
     }
 
     void link(String title, String detail, String key, Runnable action) {
-        boolean tv = true;
-        LinearLayout row = a.row();
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(
-                a.dp(tv ? 22 : 18), a.dp(tv ? 18 : 14), a.dp(tv ? 22 : 18), a.dp(tv ? 18 : 14));
-        MobileShell.SettingIconView icon =
-                new MobileShell.SettingIconView(
-                        a, MobileShell.SettingIconView.kindForSetting(key, title));
-        LinearLayout.LayoutParams iconLp =
-                new LinearLayout.LayoutParams(a.dp(tv ? 36 : 38), a.dp(tv ? 36 : 38));
-        iconLp.rightMargin = a.dp(tv ? 16 : 14);
-        row.addView(icon, iconLp);
-
-        boolean inlineValue = tv && detail != null && !detail.isEmpty() && detail.length() <= 20;
-        LinearLayout copy = a.vertical();
-        final TextView titleView = a.text(title, tv ? 16 : 17, MainActivity.WHITE);
-        titleView.setTypeface(null, Typeface.BOLD);
-        copy.addView(titleView);
-        final TextView caption;
-        if (!inlineValue && detail != null && !detail.isEmpty()) {
-            caption = a.text(detail, 14f, 0xa8ebebf5);
-            caption.setPadding(0, a.dp(3), 0, 0);
-            copy.addView(caption);
-        } else {
-            caption = null;
-        }
-        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-
-        final TextView rightValue;
-        if (inlineValue) {
-            rightValue = a.text(detail, 14, 0xb8ebebf5);
-            rightValue.setSingleLine(true);
-            rightValue.setPadding(a.dp(10), 0, a.dp(8), 0);
-            row.addView(rightValue);
-        } else {
-            rightValue = null;
-        }
-        final TextView chevron = a.text("›", 22, 0x88ebebf5);
-        row.addView(chevron);
-        row.setTag(key);
-        row.setId(View.generateViewId());
-        row.setFocusable(tv);
-        row.setFocusableInTouchMode(tv);
-        row.setClickable(true);
-        final int surface =
-                tv && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
-                        ? 0xee1c212b
-                        : 0xbf1a1f29;
-        final int strokePx = Math.max(1, a.dp(1));
-        final android.graphics.drawable.GradientDrawable rowBg =
-                tv
-                        ? TvV17Surface.rounded(
-                                surface, a.dp(14), android.graphics.Color.TRANSPARENT, 0)
-                        : null;
-        row.setBackground(tv ? rowBg : a.bg(0xff222226, 14));
-        final FocusMotion.SpringHandle tvRowSpring =
-                tv
-                        ? FocusMotion.bindCustomSpring(
-                                a,
-                                row,
-                                1.018f,
-                                p -> {
-                                    rowBg.setColor(FocusMotion.lerpColor(surface, 0xfff5f5f7, p));
-                                    rowBg.setStroke(0, android.graphics.Color.TRANSPARENT);
-                                    titleView.setTextColor(
-                                            FocusMotion.lerpColor(
-                                                    MainActivity.WHITE, 0xff101013, p));
-                                    if (caption != null) {
-                                        caption.setTextColor(
-                                                FocusMotion.lerpColor(0xa8ebebf5, 0xff48484a, p));
-                                    }
-                                    if (rightValue != null) {
-                                        rightValue.setTextColor(
-                                                FocusMotion.lerpColor(0xb8ebebf5, 0xff3a3a3c, p));
-                                    }
-                                    chevron.setTextColor(
-                                            FocusMotion.lerpColor(0x88ebebf5, 0xff636366, p));
-                                    icon.setFocusProgress(p);
-                                })
-                        : null;
-        row.setOnFocusChangeListener(
-                (v, f) -> {
-                    if (!tv) {
-                        FocusMotion.style(
-                                a,
-                                row,
-                                f,
-                                0xff222226,
-                                0xff37373e,
-                                14,
-                                MainActivity.WHITE,
-                                MainActivity.WHITE,
-                                true,
-                                1.008f);
-                        return;
-                    }
-                    tvRowSpring.setFocused(f);
-                });
-        if (tv) {
-            a.pressFeedback(row);
-            registerTvRightControl(row);
-        } else {
-            MobileShell.bindCardTouchFeedback(a, row, a.bg(0xff222226, 14), a.bg(0xff303038, 14));
-        }
-        row.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
-        size.bottomMargin = a.dp(14);
-        a.body.addView(row, size);
+        KinoSettingsCategoryAndRowHelper.addLinkRow(this, title, detail, key, action);
     }
 
     void open(Runnable page) {

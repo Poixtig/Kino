@@ -508,7 +508,15 @@ internal class HttpRangeIsoReader(
         private var bytesDelivered = 0L
         private var curBuf: ByteArray? = null
 
+        private val isMidStreamSeek = startOffset >= 4L * 1024L * 1024L && totalLength > 4L * 1024L * 1024L
+
         private fun targetLanesForProgress(): Int {
+            if (isMidStreamSeek) {
+                return when {
+                    bytesDelivered < 512L * 1024L -> min(activeLanes, 6)
+                    else -> activeLanes
+                }
+            }
             return when {
                 bytesDelivered < 256L * 1024L -> min(activeLanes, 2)
                 bytesDelivered < 1024L * 1024L -> min(activeLanes, 6)
@@ -532,6 +540,12 @@ internal class HttpRangeIsoReader(
             val proxyChunk = observedProxyChunkSize
             if (isLoopbackProxy && proxyChunk in (256 * 1024)..sliceSize && sliceIndex >= 4) {
                 return proxyChunk
+            }
+            if (isMidStreamSeek) {
+                return when (sliceIndex) {
+                    0, 1 -> 512 * 1024
+                    else -> sliceSize
+                }
             }
             return when (sliceIndex) {
                 0, 1 -> 256 * 1024

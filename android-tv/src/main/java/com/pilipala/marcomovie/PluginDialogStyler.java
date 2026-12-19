@@ -1023,54 +1023,15 @@ final class PluginDialogStyler {
         return false;
     }
 
+    // Clears FLAG_NOT_FOCUSABLE on TV windows and clamps dialog bounds via Kotlin helper.
     private static void adjustWindowLayoutParams(
             MainActivity a,
             ViewGroup decor,
             int targetWidth,
             int maxHeight,
             boolean forceClampHeight) {
-        try {
-            ViewGroup.LayoutParams raw = decor.getLayoutParams();
-            if (!(raw instanceof WindowManager.LayoutParams)) return;
-            WindowManager.LayoutParams wlp = (WindowManager.LayoutParams) raw;
-            boolean changed = false;
-            if (a != null
-                    && a.isTvDevice()
-                    && (wlp.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0) {
-                wlp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
-                changed = true;
-            }
-            if (wlp.width != targetWidth) {
-                wlp.width = targetWidth;
-                changed = true;
-            }
-            if ((forceClampHeight && wlp.height != maxHeight) || wlp.height > maxHeight) {
-                wlp.height = maxHeight;
-                changed = true;
-            }
-            if (wlp.gravity != Gravity.CENTER
-                    || wlp.x != 0
-                    || wlp.y != 0
-                    || wlp.horizontalMargin != 0f) {
-                wlp.gravity = Gravity.CENTER;
-                wlp.x = 0;
-                wlp.y = 0;
-                wlp.horizontalMargin = 0f;
-                changed = true;
-            }
-            if ((wlp.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) == 0
-                    || wlp.dimAmount < 0.58f) {
-                wlp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
-                wlp.dimAmount = 0.68f;
-                changed = true;
-            }
-            if (changed) {
-                WindowManager wm = (WindowManager) a.getSystemService(Context.WINDOW_SERVICE);
-                if (wm != null) wm.updateViewLayout(decor, wlp);
-                decor.requestLayout();
-            }
-        } catch (Throwable ignored) {
-        }
+        KinoPluginWindowAndCapsuleStyler.adjustWindowLayoutParams(
+                a, decor, targetWidth, maxHeight, forceClampHeight);
     }
 
     private static boolean isAncestorOrSelf(View ancestor, View target) {
@@ -2590,7 +2551,7 @@ final class PluginDialogStyler {
         return new StyledSpiderStateBg(stateKey, normal, focused);
     }
 
-    private static boolean hasAppliedKey(Drawable existing, String stateKey) {
+    static boolean hasAppliedKey(Drawable existing, String stateKey) {
         if (existing instanceof StyledSpiderStateBg) {
             return stateKey.equals(((StyledSpiderStateBg) existing).appliedKey);
         }
@@ -2676,111 +2637,13 @@ final class PluginDialogStyler {
 
     static void applyIosActionCapsuleStyle(
             MainActivity a, TextView btn, boolean highlightPrimary) {
-        String label = textOf(btn);
-        String stateKey = (highlightPrimary ? "pri:" : "sec:") + label;
-        if (hasAppliedKey(btn.getBackground(), stateKey)) {
-            return;
-        }
-
-        boolean toggleOn =
-                "开启".equals(label)
-                        || "已开启".equals(label)
-                        || "启用".equals(label)
-                        || "ON".equalsIgnoreCase(label);
-        boolean toggleOff =
-                "已关闭".equals(label)
-                        || "未启用".equals(label)
-                        || "已停用".equals(label)
-                        || "停用".equals(label)
-                        || "OFF".equalsIgnoreCase(label);
-        boolean positive =
-                label.contains("已登录") || label.contains("启用中") || label.contains("已启用") || toggleOn;
-        boolean cancel = isCancelLabel(label) || toggleOff;
-
-        int fill;
-        int stroke;
-        int focusFill;
-        int textCol;
-        if (highlightPrimary && !cancel && !toggleOn) {
-            fill = 0xfff5f5f7;
-            stroke = 0x00000000;
-            focusFill = 0xffffffff;
-            textCol = 0xff111114;
-        } else if (positive) {
-            fill = 0x33FFFFFF;
-            stroke = 0x73FFFFFF;
-            focusFill = 0x66FFFFFF;
-            textCol = 0xFFE8ECF2;
-        } else if (cancel) {
-            fill = 0x8c3a3a42;
-            stroke = 0x26ffffff;
-            focusFill = 0xcc505664;
-            textCol = 0xe6f5f5f7;
-        } else {
-            fill = 0x280a84ff;
-            stroke = 0x660a84ff;
-            focusFill = 0x5c0a84ff;
-            textCol = 0xff82c4ff;
-        }
-
-        Drawable bg =
-                buildStatefulPill(
-                        a,
-                        stateKey,
-                        a.dp(999),
-                        fill,
-                        stroke,
-                        0.8f,
-                        focusFill,
-                        highlightPrimary && !cancel ? 0xff0a84ff : 0xffffffff);
-
-        btn.setAllCaps(false);
-        btn.setIncludeFontPadding(false);
-        btn.setSingleLine(true);
-        btn.setEllipsize(TextUtils.TruncateAt.END);
-        btn.setGravity(Gravity.CENTER);
-        btn.setTypeface(null, Typeface.BOLD);
-        btn.setTextSize(13f);
-        btn.setTextColor(textCol);
-        UiCompat.setDefaultFocusHighlightEnabled(btn, false);
-        btn.setStateListAnimator(null);
-        btn.setElevation(0f);
-        btn.setBackground(bg);
+        KinoPluginWindowAndCapsuleStyler.applyIosActionCapsuleStyle(a, btn, highlightPrimary);
     }
 
     static void styleGenericPluginButton(
             MainActivity a, Button btn, boolean inHScroll, boolean inHorizontalRow) {
-        if (isPluginToggleWidget(btn)) {
-            styleCompoundToggle(a, btn);
-            return;
-        }
-        int id = btn.getId();
-        if (id == android.R.id.button1
-                || id == android.R.id.button2
-                || id == android.R.id.button3) {
-            return;
-        }
-        btn.setMinWidth(0);
-        btn.setMinimumWidth(0);
-        btn.setMinHeight(a.dp(38));
-        btn.setMinimumHeight(a.dp(38));
-        if (shouldExpandToMatchParent(inHScroll, inHorizontalRow)) {
-            ViewGroup.LayoutParams lp = btn.getLayoutParams();
-            if (lp != null) {
-                if (isCancelLabel(textOf(btn)) && a.isTvDevice()) {
-                    lp.width = a.dp(180);
-                    if (lp instanceof LinearLayout.LayoutParams) {
-                        ((LinearLayout.LayoutParams) lp).gravity = Gravity.CENTER_HORIZONTAL;
-                    }
-                    btn.setLayoutParams(lp);
-                } else if (lp.width > 0) {
-                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                    btn.setLayoutParams(lp);
-                }
-            }
-        }
-        btn.setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6));
-        applyIosActionCapsuleStyle(a, btn, false);
+        KinoPluginWindowAndCapsuleStyler.styleGenericPluginButton(
+                a, btn, inHScroll, inHorizontalRow);
     }
 
     private static void styleAlertButtonBar(MainActivity a, ViewGroup cardRoot) {

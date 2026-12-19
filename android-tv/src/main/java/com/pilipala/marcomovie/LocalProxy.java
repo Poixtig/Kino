@@ -55,6 +55,30 @@ public final class LocalProxy implements Closeable {
             new ConcurrentHashMap<>();
     private static final java.util.concurrent.ConcurrentLinkedQueue<String> LOCAL_CONTENT_ORDER =
             new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private static final Set<String> SCRIPT_RESERVED_KEYS =
+            Collections.unmodifiableSet(
+                    new HashSet<>(Arrays.asList("do", "site", "sitekey", "_mm_token")));
+    private static final Set<String> BASE_SCRIPT_HOP_HEADERS =
+            Collections.unmodifiableSet(
+                    new HashSet<>(
+                            Arrays.asList(
+                                    "connection",
+                                    "keep-alive",
+                                    "proxy-authenticate",
+                                    "proxy-authorization",
+                                    "te",
+                                    "trailer",
+                                    "transfer-encoding",
+                                    "upgrade",
+                                    "set-cookie",
+                                    "set-cookie2")));
+    private static final java.util.regex.Pattern SCRIPT_KEY_PATTERN =
+            java.util.regex.Pattern.compile("[a-f0-9]{32}");
+    private static final java.util.regex.Pattern SCRIPT_CONTENT_RANGE_PATTERN =
+            java.util.regex.Pattern.compile("bytes [0-9]+-[0-9]+/([0-9]+|\\*)");
+    private static final byte[] CRLF = new byte[] {13, 10};
+    private static final byte[] CHUNKED_EOF =
+            "0\r\n\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
 
     static String registerContentUri(android.net.Uri uri) {
         if (uri == null || ProxyAddress.port <= 0 || ProxyAddress.token == null) return "";
@@ -320,159 +344,13 @@ public final class LocalProxy implements Closeable {
     private boolean serveLocalContentUri(
             String path, String method, Map<String, String> headers, OutputStream out)
             throws IOException {
-        String id = path.substring("/local-content/".length());
-        android.net.Uri uri = LOCAL_CONTENT_URIS.get(id);
-        if (uri == null || app == null) {
-            simple(out, 404, "Content URI not found");
-            return false;
-        }
-        android.os.ParcelFileDescriptor pfd = null;
-        try {
-            pfd = app.getContentResolver().openFileDescriptor(uri, "r");
-            if (pfd == null) {
-                simple(out, 404, "Unreadable content URI");
-                return false;
-            }
-            long total = pfd.getStatSize();
-            String range = headers.get("range");
-            long start = 0L;
-            long end = total > 0 ? (total - 1L) : -1L;
-            boolean partial = false;
-            if (range != null && range.regionMatches(true, 0, "bytes=", 0, 6)) {
-                String spec = range.substring(6).trim();
-                int comma = spec.indexOf(',');
-                if (comma >= 0) spec = spec.substring(0, comma).trim();
-                int dash = spec.indexOf('-');
-                if (dash >= 0) {
-                    String sPart = spec.substring(0, dash).trim();
-                    String ePart = spec.substring(dash + 1).trim();
-                    try {
-                        if (!sPart.isEmpty()) start = Math.max(0L, Long.parseLong(sPart));
-                        if (!ePart.isEmpty()) end = Long.parseLong(ePart);
-                        partial = true;
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-            }
-            if (total > 0 && (end < 0 || end >= total)) end = total - 1L;
-            long length = (total > 0 && end >= start) ? (end - start + 1L) : -1L;
-
-            StringBuilder hdr = new StringBuilder();
-            if (partial && total > 0) {
-                hdr.append("HTTP/1.1 206 Partial Content\r\n");
-                hdr.append("Content-Range: bytes ")
-                        .append(start)
-                        .append('-')
-                        .append(end)
-                        .append('/')
-                        .append(total)
-                        .append("\r\n");
-            } else {
-                hdr.append("HTTP/1.1 200 OK\r\n");
-            }
-            hdr.append("Content-Type: application/octet-stream\r\n");
-            hdr.append("Accept-Ranges: bytes\r\n");
-            if (length >= 0) hdr.append("Content-Length: ").append(length).append("\r\n");
-            hdr.append("Connection: close\r\n\r\n");
-            out.write(hdr.toString().getBytes("US-ASCII"));
-            if ("HEAD".equalsIgnoreCase(method)) {
-                out.flush();
-                return false;
-            }
-            try (FileInputStream fis = new FileInputStream(pfd.getFileDescriptor())) {
-                if (start > 0) {
-                    fis.getChannel().position(start);
-                }
-                byte[] buf = new byte[64 * 1024];
-                long remaining = length;
-                while (!closed && (remaining < 0 || remaining > 0)) {
-                    int toRead = remaining < 0 ? buf.length : (int) Math.min(buf.length, remaining);
-                    int n = fis.read(buf, 0, toRead);
-                    if (n < 0) break;
-                    out.write(buf, 0, n);
-                    if (remaining > 0) remaining -= n;
-                }
-            }
-            out.flush();
-            return false;
-        } finally {
-            if (pfd != null) {
-                try {
-                    pfd.close();
-                } catch (IOException ignored) {
-                }
-            }
-        }
+        return KinoLocalFileEndpoints.serveLocalContentUri(
+                this, LOCAL_CONTENT_URIS, path, method, headers, out);
     }
 
     /** Resolves loopback {@code /file/...} requests strictly inside whitelisted TV roots. */
     static File resolveSandboxedTvFile(String urlPath, List<File> allowedTvRoots) {
-        if (urlPath == null || !urlPath.startsWith("/file/") || allowedTvRoots == null) {
-            return null;
-        }
-        String rel;
-        try {
-            rel = URLDecoder.decode(urlPath.substring("/file/".length()), "UTF-8");
-        } catch (Throwable ignored) {
-            return null;
-        }
-        rel = rel.trim();
-        while (rel.startsWith("/")) rel = rel.substring(1);
-        if (rel.isEmpty() || rel.indexOf('\0') >= 0 || rel.contains("..") || rel.contains("\\")) {
-            return null;
-        }
-        String lower = rel.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("tv/")) {
-            rel = rel.substring(3);
-            lower = rel.toLowerCase(Locale.ROOT);
-        } else if (lower.startsWith("tvbox/tv/")) {
-            rel = rel.substring(9);
-            lower = rel.toLowerCase(Locale.ROOT);
-        }
-        if (rel.isEmpty()) return null;
-        if (!(lower.endsWith(".txt")
-                || lower.endsWith(".json")
-                || lower.endsWith(".quark")
-                || lower.endsWith(".uc")
-                || lower.endsWith(".ali")
-                || lower.endsWith(".baidu")
-                || lower.endsWith(".115")
-                || lower.endsWith(".189")
-                || lower.endsWith(".139")
-                || lower.endsWith(".123")
-                || lower.endsWith(".thunder")
-                || lower.endsWith(".bili"))) {
-            return null;
-        }
-        int singleSlash = rel.indexOf('/');
-        String bareFileName =
-                (singleSlash > 0 && rel.indexOf('/', singleSlash + 1) < 0)
-                        ? rel.substring(singleSlash + 1)
-                        : null;
-        for (File root : allowedTvRoots) {
-            if (root == null || !root.isDirectory()) continue;
-            try {
-                String rootCanon = root.getCanonicalPath();
-                File candidate = new File(root, rel);
-                String candCanon = candidate.getCanonicalPath();
-                if (candCanon.startsWith(rootCanon + File.separator)
-                        && candidate.isFile()
-                        && candidate.length() <= 512L * 1024L) {
-                    return candidate;
-                }
-                if (bareFileName != null && !bareFileName.isEmpty()) {
-                    File bare = new File(root, bareFileName);
-                    String bareCanon = bare.getCanonicalPath();
-                    if (bareCanon.startsWith(rootCanon + File.separator)
-                            && bare.isFile()
-                            && bare.length() <= 512L * 1024L) {
-                        return bare;
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
+        return KinoLocalFileEndpoints.resolveSandboxedTvFile(urlPath, allowedTvRoots);
     }
 
     private boolean serveLocalTvFile(
@@ -482,58 +360,17 @@ public final class LocalProxy implements Closeable {
             String requestToken,
             OutputStream out)
             throws IOException {
-        if (!ProxyAddress.isAllowedRequest(
-                headers.get("host"),
-                headers.get("origin"),
-                headers.get("sec-fetch-site"),
-                requestToken,
-                token,
-                false)) {
-            simple(out, 403, "Forbidden");
-            return false;
-        }
-        List<File> roots = new ArrayList<>();
-        if (app != null) {
-            if (app.getFilesDir() != null) roots.add(new File(app.getFilesDir(), "TV"));
-            File extFiles = app.getExternalFilesDir(null);
-            if (extFiles != null) roots.add(new File(extFiles, "TV"));
-            if (app.getCacheDir() != null) roots.add(new File(app.getCacheDir(), "TV"));
-        }
-        try {
-            roots.add(new File(android.os.Environment.getExternalStorageDirectory(), "TV"));
-        } catch (Throwable ignored) {
-        }
-        File target = resolveSandboxedTvFile(path, roots);
-        if (target == null) {
-            simple(out, 404, "Not found");
-            return false;
-        }
-        byte[] data = new byte[(int) target.length()];
-        try (FileInputStream fis = new FileInputStream(target)) {
-            int off = 0;
-            while (off < data.length) {
-                int r = fis.read(data, off, data.length - off);
-                if (r < 0) break;
-                off += r;
+        return KinoLocalFileEndpoints.serveLocalTvFile(
+                app, token, path, method, headers, requestToken, out);
+    }
+
+    private static void closeQuietly(Object maybeCloseable) {
+        if (maybeCloseable instanceof Closeable) {
+            try {
+                ((Closeable) maybeCloseable).close();
+            } catch (Throwable ignored) {
             }
-            if (off < data.length) data = Arrays.copyOf(data, off);
         }
-        String contentType =
-                target.getName().toLowerCase(Locale.ROOT).endsWith(".json")
-                        ? "application/json; charset=utf-8"
-                        : "text/plain; charset=utf-8";
-        out.write(
-                ("HTTP/1.1 200 OK\r\nContent-Type: "
-                                + contentType
-                                + "\r\nContent-Length: "
-                                + data.length
-                                + "\r\nConnection: close\r\n\r\n")
-                        .getBytes("US-ASCII"));
-        if (!"HEAD".equalsIgnoreCase(method)) {
-            out.write(data);
-        }
-        out.flush();
-        return false;
     }
 
     private boolean serveSingleRequest(String requestLine, InputStream in, OutputStream out)
@@ -636,8 +473,9 @@ public final class LocalProxy implements Closeable {
                     String key = URLDecoder.decode(p[0], "UTF-8");
                     String value = p.length == 2 ? URLDecoder.decode(p[1], "UTF-8") : "";
                     if (queryParams.containsKey(key)
-                            && Arrays.asList("do", "site", "sitekey", "_mm_token")
-                                    .contains(key.toLowerCase(Locale.ROOT))) duplicateQuery = true;
+                            && SCRIPT_RESERVED_KEYS.contains(key.toLowerCase(Locale.ROOT))) {
+                        duplicateQuery = true;
+                    }
                     queryParams.put(key, value);
                     params.put(key, value);
                 } catch (Exception ignored) {
@@ -679,7 +517,7 @@ public final class LocalProxy implements Closeable {
             if (duplicateQuery
                     || !("js".equalsIgnoreCase(route) || "py".equalsIgnoreCase(route))
                     || key == null
-                    || !key.matches("[a-f0-9]{32}")) {
+                    || !SCRIPT_KEY_PATTERN.matcher(key).matches()) {
                 simple(out, 400, "Invalid script route");
                 return false;
             }
@@ -808,7 +646,7 @@ public final class LocalProxy implements Closeable {
             Map<String, String> scriptParams = new LinkedHashMap<>(params);
             for (Map.Entry<String, String> header : headers.entrySet()) {
                 String key = header.getKey().toLowerCase(Locale.ROOT);
-                if (!Arrays.asList("do", "site", "sitekey", "_mm_token").contains(key))
+                if (!SCRIPT_RESERVED_KEYS.contains(key))
                     scriptParams.put(key, header.getValue());
             }
             scriptParams.put("do", queryParams.get("do").toLowerCase(Locale.ROOT));
@@ -858,19 +696,7 @@ public final class LocalProxy implements Closeable {
         boolean hasAcceptRanges = false;
         Map<String, String> extraHeaders = new LinkedHashMap<>();
         if (response.length > 3 && response[3] instanceof Map) {
-            Set<String> scriptHopHeaders =
-                    new HashSet<>(
-                            Arrays.asList(
-                                    "connection",
-                                    "keep-alive",
-                                    "proxy-authenticate",
-                                    "proxy-authorization",
-                                    "te",
-                                    "trailer",
-                                    "transfer-encoding",
-                                    "upgrade",
-                                    "set-cookie",
-                                    "set-cookie2"));
+            Set<String> scriptHopHeaders = new HashSet<>(BASE_SCRIPT_HOP_HEADERS);
             if (isJs)
                 for (Map.Entry<?, ?> e : ((Map<?, ?>) response[3]).entrySet())
                     if (String.valueOf(e.getKey()).equalsIgnoreCase("Connection"))
@@ -894,6 +720,7 @@ public final class LocalProxy implements Closeable {
                                     throw new NumberFormatException();
                                 contentLength = declared;
                             } catch (NumberFormatException invalid) {
+                                closeQuietly(body);
                                 simple(out, 502, "Invalid script HEAD length");
                                 return false;
                             }
@@ -923,9 +750,10 @@ public final class LocalProxy implements Closeable {
                 && code == 206
                 && (cr == null
                         || fixedBytes == null
-                        || !contentRange.matches("bytes [0-9]+-[0-9]+/([0-9]+|\\*)")
+                        || !SCRIPT_CONTENT_RANGE_PATTERN.matcher(contentRange).matches()
                         || (!contentRange.endsWith("/*") && (cr[2] <= 0 || cr[1] >= cr[2]))
                         || (!method.equals("HEAD") && cr[1] - cr[0] + 1 != fixedBytes.length))) {
+            closeQuietly(body);
             simple(out, 502, "Invalid script byte range");
             return false;
         }
@@ -1028,15 +856,15 @@ public final class LocalProxy implements Closeable {
                         out.write(
                                 (Integer.toHexString(prefetchedLen) + "\r\n").getBytes("US-ASCII"));
                         out.write(prefetched, 0, prefetchedLen);
-                        out.write(new byte[] {13, 10});
+                        out.write(CRLF);
                     }
                     while ((n = payload.read(buffer)) != -1) {
                         if (n == 0) continue;
                         out.write((Integer.toHexString(n) + "\r\n").getBytes("US-ASCII"));
                         out.write(buffer, 0, n);
-                        out.write(new byte[] {13, 10});
+                        out.write(CRLF);
                     }
-                    out.write("0\r\n\r\n".getBytes("US-ASCII"));
+                    out.write(CHUNKED_EOF);
                 } else {
                     long remaining = contentLength;
                     long currentOffset = cr != null ? cr[0] : 0L;
@@ -1079,6 +907,7 @@ public final class LocalProxy implements Closeable {
                         }
                         int nextCode = ((Number) nextResp[0]).intValue();
                         if (nextCode != 206 && nextCode != 200) {
+                            closeQuietly(nextResp[2]);
                             break;
                         }
                         long skipBytes = 0L;
@@ -1088,6 +917,7 @@ public final class LocalProxy implements Closeable {
                                             extractHeaderIgnoreCase(nextResp[3], "Content-Range"));
                             if (nextCr != null) {
                                 if (nextCr[0] > currentOffset || nextCr[1] < currentOffset) {
+                                    closeQuietly(nextResp[2]);
                                     break;
                                 }
                                 skipBytes = currentOffset - nextCr[0];

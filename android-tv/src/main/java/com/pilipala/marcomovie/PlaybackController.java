@@ -305,151 +305,11 @@ final class PlaybackController {
     }
 
     static void openPlayer(MainActivity a, Cms.Site s, Cms.Video v, Cms.Episode e) {
-        com.poixtig.kino.core.KinoMemoryGuardian.onPrepareHeavyPlayback();
-        clearMismatchedHistoryMigration(a, s, v);
-        if (e.url != null) {
-            e.url = e.url.trim();
-            if (e.url.startsWith("//")) {
-                e.url = "https:" + e.url;
-            }
-            if (e.url.regionMatches(true, 0, "webview://", 0, 10)) {
-                e.url = e.url.substring(10).trim();
-                resolveWebPage(a, s, v, e, "");
-                return;
-            }
-            if (a.config != null
-                    && (e.url.regionMatches(true, 0, "proxy://", 0, 8)
-                            || e.url.contains("/proxy"))) {
-                try {
-                    a.ensureProxy(a.config);
-                } catch (Exception ignored) {
-                }
-            }
-            e.url = LocalProxy.rewrite(e.url);
-        }
-        if (e.url != null && e.url.startsWith("magnet:?")) {
-            magnetPlayer(a, s, v, e);
-            return;
-        }
-        if (!Cms.isMedia(e.url)) {
-            clearPendingHistoryMigration(a);
-            if (a.playerChrome != null) a.playerChrome.setLoading(false);
-            a.notice("这条剧集需要解析或使用了特殊协议，基础版尚未支持。");
-            return;
-        }
-        if (a != null
-                && s != null
-                && !s.supported()
-                && a.activeLine != null
-                && a.activeLine.episodes != null
-                && !isDeadGoProxyLine(a.activeLine)) {
-            int curEpIdx =
-                    a.activeLine.episodes.indexOf(a.activeEpisode != null ? a.activeEpisode : e);
-            if (curEpIdx >= 0 && curEpIdx + 1 < a.activeLine.episodes.size()) {
-                Cms.Episode nextEp = a.activeLine.episodes.get(curEpIdx + 1);
-                String nextId = nextEp != null && nextEp.url != null ? nextEp.url.trim() : "";
-                String lineFlag = a.activeLine.name == null ? "" : a.activeLine.name;
-                if (!nextId.isEmpty()
-                        && !nextId.regionMatches(true, 0, "push://", 0, 7)
-                        && !Cms.isDirectStreamUrl(LocalProxy.rewrite(nextId))) {
-                    com.poixtig.kino.core.KinoEpisodePrefetcher.scheduleNextEpisode(
-                            s.key,
-                            lineFlag,
-                            nextId,
-                            () -> a.engine(s).player(lineFlag, nextId));
-                }
-            }
-        }
-        final boolean quiet = a.quietResolveGeneration == a.generation;
-        a.quietResolveGeneration = -1;
-        MainActivity.Screen screen = new MainActivity.Screen(() -> playerPage(a, s, v, e, true, quiet));
-        screen.player = true;
-        a.open(screen, a.current == null || !a.current.player);
+        KinoPlaybackEntryAndTeardown.openPlayer(a, s, v, e);
     }
 
     static void magnetPlayer(MainActivity a, Cms.Site site, Cms.Video video, Cms.Episode episode) {
-        a.open(
-                new MainActivity.Screen(
-                        () -> {
-                            a.renderPage(video.title, "MAGNET PLAYBACK");
-                            TextView state = a.text("正在获取磁力文件列表…", 17, MainActivity.MUTED);
-                            a.body.addView(state);
-                            final int ticket = a.generation;
-                            try {
-                                a.magnetStream =
-                                        MagnetStream.start(
-                                                a,
-                                                episode.url,
-                                                new MagnetStream.Listener() {
-                                                    public void progress(String message) {
-                                                        if (ticket == a.generation)
-                                                            state.setText(message);
-                                                    }
-
-                                                    public void files(
-                                                            List<MagnetStream.MediaFile> files,
-                                                            int suggested,
-                                                            MagnetStream.Selection selection) {
-                                                        if (ticket != a.generation) return;
-                                                        String[] names = new String[files.size()];
-                                                        for (int i = 0; i < names.length; i++)
-                                                            names[i] = files.get(i).name;
-                                                        new AppDialog.Builder(a)
-                                                                .setTitle("选择要播放的视频")
-                                                                .setSingleChoiceItems(
-                                                                        names,
-                                                                        suggested,
-                                                                        (dialog, index) -> {
-                                                                            dialog.dismiss();
-                                                                            selection.select(index);
-                                                                        })
-                                                                .setNegativeButton(
-                                                                        "取消",
-                                                                        (dialog, index) ->
-                                                                                a.onBackPressed())
-                                                                .setOnCancelListener(
-                                                                        dialog -> a.onBackPressed())
-                                                                .show();
-                                                    }
-
-                                                    public void ready(
-                                                            String url, String mime, String name) {
-                                                        if (ticket != a.generation) return;
-                                                        Cms.Episode resolved = new Cms.Episode();
-                                                        resolved.name = name;
-                                                        resolved.url = url;
-                                                        resolved.headers.putAll(episode.headers);
-                                                        try {
-                                                            resolved.media =
-                                                                    new JSONObject(
-                                                                                    episode.media
-                                                                                            .toString())
-                                                                            .put("mimeType", mime);
-                                                        } catch (Exception ignored) {
-                                                        }
-                                                        if (!a.back.isEmpty())
-                                                            a.current = a.back.pop();
-                                                        openPlayer(a, site, video, resolved);
-                                                    }
-
-                                                    public void error(String message) {
-                                                        if (ticket == a.generation) {
-                                                            state.setText(message);
-                                                            a.addButton(
-                                                                    a.body,
-                                                                    a.button(
-                                                                            "重试",
-                                                                            "primary",
-                                                                            a::refresh));
-                                                        }
-                                                    }
-                                                });
-                            } catch (Throwable error) {
-                                AppLog.w("PlaybackController", "MagnetStream start failed", error);
-                                state.setText("磁力播放初始化失败：" + error.getClass().getSimpleName());
-                            }
-                        }),
-                true);
+        KinoPlaybackEntryAndTeardown.magnetPlayer(a, site, video, episode);
     }
 
     static void changeEpisode(
@@ -487,78 +347,15 @@ final class PlaybackController {
     }
 
     static void leavePlayback(MainActivity a) {
-        a.playerLocked = false;
-        if (a.hideLockButton != null) {
-            a.ui.removeCallbacks(a.hideLockButton);
-            a.hideLockButton = null;
-        }
-        if (!a.back.isEmpty()) {
-            releasePlayer(a);
-            clearPendingHistoryMigration(a);
-            a.current = a.back.pop();
-            a.renderReturn(a.current);
-            a.restore(a.current);
-        } else {
-            clearPendingHistoryMigration(a);
-            a.onBackPressed();
-        }
+        KinoPlaybackEntryAndTeardown.leavePlayback(a);
     }
 
     static void minimizePlayback(MainActivity a) {
-        if (a.playbackControls == null || a.miniMode) return;
-        a.playbackControls.cancelCommittedSeekPreview();
-        if (a.playerLocked) {
-            setPlayerLocked(a, false);
-        }
-        a.miniMode = true;
-        if (a.playerChrome != null && a.playerChrome.startSpecBanner != null) {
-            a.playerChrome.startSpecBanner.setMiniModeSuppressed(true);
-        }
-        showControls(a, false);
-        if (a.playerChrome != null) a.playerChrome.syncClockViews();
-        a.playbackControls.subtitle.setVisibility(View.GONE);
-        a.playbackControls.danmaku.setVisibility(View.GONE);
-        a.miniDetails = new MiniDetails(a);
+        KinoPlaybackEntryAndTeardown.minimizePlayback(a);
     }
 
     static void expandPlayback(MainActivity a) {
-        if (!a.miniMode) return;
-        a.miniMode = false;
-        if (a.miniDetails != null) {
-            a.miniDetails.remove();
-            a.miniDetails = null;
-        }
-        if (a.playbackLayer != null) {
-            UiCompat.setClipToOutline(a.playbackLayer, false);
-            a.playbackLayer.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
-        }
-        if (a.playbackControls != null) {
-            if (a.playbackControls.subtitle != null) {
-                a.playbackControls.subtitle.setVisibility(View.VISIBLE);
-            }
-            if (a.playbackControls.danmaku != null) {
-                a.playbackControls.danmaku.setVisibility(View.VISIBLE);
-            }
-        }
-        if (a.playerChrome != null) {
-            if (a.playerChrome.startSpecBanner != null) {
-                a.playerChrome.startSpecBanner.setMiniModeSuppressed(false);
-            }
-            a.playerChrome.syncClockViews();
-        }
-        if (a.playbackLayer != null) {
-            a.playbackLayer.post(
-                    () -> {
-                        if (a.playbackControls != null) {
-                            a.playbackControls.resize(
-                                    a.playbackControls.videoWidth, a.playbackControls.videoHeight);
-                            showControls(a, true);
-                            if (a.playbackControls.timeline != null) {
-                                a.playbackControls.timeline.requestFocus();
-                            }
-                        }
-                    });
-        }
+        KinoPlaybackEntryAndTeardown.expandPlayback(a);
     }
 
     static boolean useAutomaticDecoderFallback(int decoderPreference, boolean fallbackRequested) {
@@ -603,7 +400,7 @@ final class PlaybackController {
         playerPage(a, s, v, ep, playWhenPrepared, false);
     }
 
-    private static void playerPage(MainActivity a, Cms.Site s, Cms.Video v, Cms.Episode ep,
+    static void playerPage(MainActivity a, Cms.Site s, Cms.Video v, Cms.Episode ep,
             boolean playWhenPrepared, boolean quiet) {
         ep.url = LocalProxy.rewrite(ep.url);
         final DanmuOwnership.RequestContext pageDanmuCtx =
@@ -1617,7 +1414,7 @@ final class PlaybackController {
                                                                     }
                                                                 }
                                                                 savePlaybackHistoryOnPrepared(a);
-                                                                a.playStatus.setText(
+                                                                if (a.playStatus != null) a.playStatus.setText(
                                                                         a.playing
                                                                                 ? ("live"
                                                                                                 .equals(
@@ -1870,6 +1667,49 @@ final class PlaybackController {
                                                                         return true;
                                                                     }
                                                                 }
+                                                                boolean isIsoSourceForFallback =
+                                                                        ep.media.optBoolean("_detectedIso")
+                                                                                || BlurayIsoProxy.isIsoSource(
+                                                                                        Uri.parse(ep.url == null ? "" : ep.url),
+                                                                                        ep.name,
+                                                                                        ep.media.optString("fileName", ""),
+                                                                                        MediaOptions.mime(ep.media));
+                                                                boolean isoExoFallbackEligible =
+                                                                        isIsoSourceForFallback
+                                                                                && !(mp instanceof MpvPlayer)
+                                                                                && !(mp instanceof SystemPlayer)
+                                                                                && MpvPlayer.isAvailable()
+                                                                                && !ep.media.optBoolean("_exoToMpvFallback")
+                                                                                && !ep.media.optBoolean("_mpvFallback")
+                                                                                && (PlaybackFailure.isContainerOrDecoderFatal(what)
+                                                                                        || what == androidx.media3.common.PlaybackException.ERROR_CODE_UNSPECIFIED);
+                                                                if (isoExoFallbackEligible) {
+                                                                    try {
+                                                                        KinoPlaybackEngineRouter.markExoToMpvFallback(ep.media);
+                                                                    } catch (Exception ignored) {
+                                                                    }
+                                                                    a.resumeAt = preservedResumePos;
+                                                                    a.playStatus.setText("Media3 蓝光解码异常，正在自动切换 MPV 内核续播…");
+                                                                    AppLog.w(
+                                                                            "Playback",
+                                                                            "ExoPlayer ISO fatal error (code="
+                                                                                    + what
+                                                                                    + "), falling back to MPV");
+                                                                    a.ui.post(
+                                                                            () -> {
+                                                                                if (ticket == a.generation
+                                                                                        && sessionId == a.playbackSessionId
+                                                                                        && !a.isFinishing()) {
+                                                                                    playerPage(
+                                                                                            a,
+                                                                                            s,
+                                                                                            v,
+                                                                                            ep,
+                                                                                            playWhenPrepared);
+                                                                                }
+                                                                            });
+                                                                    return true;
+                                                                }
                                                                 if (a.activeLine != null
                                                                         && a.activeEpisode != null
                                                                         && shouldFreshReResolveOriginalLine(
@@ -2035,49 +1875,6 @@ final class PlaybackController {
                                                                                             v,
                                                                                             ep,
                                                                                             playWhenPrepared);
-                                                                            });
-                                                                    return true;
-                                                                }
-                                                                boolean isIsoSourceForFallback =
-                                                                        ep.media.optBoolean("_detectedIso")
-                                                                                || BlurayIsoProxy.isIsoSource(
-                                                                                        Uri.parse(ep.url == null ? "" : ep.url),
-                                                                                        ep.name,
-                                                                                        ep.media.optString("fileName", ""),
-                                                                                        MediaOptions.mime(ep.media));
-                                                                boolean isoExoFallbackEligible =
-                                                                        isIsoSourceForFallback
-                                                                                && !(mp instanceof MpvPlayer)
-                                                                                && !(mp instanceof SystemPlayer)
-                                                                                && MpvPlayer.isAvailable()
-                                                                                && !ep.media.optBoolean("_exoToMpvFallback")
-                                                                                && !ep.media.optBoolean("_mpvFallback")
-                                                                                && (PlaybackFailure.isContainerOrDecoderFatal(what)
-                                                                                        || what == androidx.media3.common.PlaybackException.ERROR_CODE_UNSPECIFIED);
-                                                                if (isoExoFallbackEligible) {
-                                                                    try {
-                                                                        KinoPlaybackEngineRouter.markExoToMpvFallback(ep.media);
-                                                                    } catch (Exception ignored) {
-                                                                    }
-                                                                    a.resumeAt = preservedResumePos;
-                                                                    a.playStatus.setText("Media3 蓝光解码异常，正在自动切换 MPV 内核续播…");
-                                                                    AppLog.w(
-                                                                            "Playback",
-                                                                            "ExoPlayer ISO fatal error (code="
-                                                                                    + what
-                                                                                    + "), falling back to MPV");
-                                                                    a.ui.post(
-                                                                            () -> {
-                                                                                if (ticket == a.generation
-                                                                                        && sessionId == a.playbackSessionId
-                                                                                        && !a.isFinishing()) {
-                                                                                    playerPage(
-                                                                                            a,
-                                                                                            s,
-                                                                                            v,
-                                                                                            ep,
-                                                                                            playWhenPrepared);
-                                                                                }
                                                                             });
                                                                     return true;
                                                                 }
@@ -2747,73 +2544,7 @@ final class PlaybackController {
     }
 
     private static void finishSeek(MainActivity a, boolean commit, boolean releasedRemoteKey) {
-        if (!a.seekGesture.active) return;
-        boolean settle =
-                releasedRemoteKey && commit && a.isTvDevice() && a.player != null && a.prepared;
-        if (!settle && a.playbackControls != null) a.playbackControls.cancelSeekPreview();
-        int dir = a.seekGesture.direction;
-        a.seekGesture.advance(SystemClock.uptimeMillis());
-        int target = a.seekGesture.target;
-        a.seekGesture.cancel();
-        a.ui.removeCallbacks(a.seekPulse);
-        if (commit && a.player != null && a.prepared) {
-            if (a.playbackControls != null) a.playbackControls.recordUserSeek(target);
-            else notifyPendingHistoryMigrationSeek(a, target);
-            a.player.seekTo(target);
-            if (settle && a.playbackControls != null) {
-                a.playbackControls.settleSeekPreview(target, a.seekGesture.duration);
-            }
-            if (a.playingBookmark != null) a.playingBookmark.position = Math.max(0, target);
-            savePlaybackHistory(a, true);
-        }
-        boolean light = a.seekLightCapsuleMode;
-        int ser = a.seekGestureSerial;
-        a.seekLightCapsuleMode = false;
-        a.activeSeekKeyCode = 0;
-        if (light) {
-            if (a.player != null && a.prepared && a.playbackControls != null) {
-                int position = commit ? target : a.player.getCurrentPosition();
-                int dur = a.player.getDuration();
-                if (a.playbackControls.timeline != null) {
-                    a.playbackControls.timeline.setProgress(position);
-                }
-                if (a.playClock != null) {
-                    a.playClock.setText(formatTime(position) + " / " + formatTime(dur));
-                }
-                if (a.playerChrome != null) {
-                    a.playerChrome.updatePlaybackHud(
-                            a.playbackControls.displayPosition(position), dur, a.isLive());
-                }
-            }
-            if (a.playerChrome != null) {
-                if (commit) {
-                    a.playerChrome.showLightSeekCapsule(dir, target, ser, a.generation);
-                    a.playerChrome.scheduleLightSeekCapsuleHide(ser, a.generation, 1100L);
-                } else {
-                    a.playerChrome.hideLightSeekCapsuleNow();
-                }
-            }
-            return;
-        }
-        if (a.playStatus != null) a.playStatus.setText(a.seekStatus);
-        if (a.playerChrome != null && a.playerChrome.seekHint != null) {
-            a.playerChrome.seekHint.setText("");
-        }
-        if (a.player != null && a.prepared && a.playbackControls != null) {
-            int position = commit ? target : a.player.getCurrentPosition();
-            int dur = a.player.getDuration();
-            if (a.playbackControls.timeline != null) {
-                a.playbackControls.timeline.setProgress(position);
-            }
-            if (a.playClock != null) {
-                a.playClock.setText(formatTime(position) + " / " + formatTime(dur));
-            }
-            if (a.playerChrome != null) {
-                a.playerChrome.updatePlaybackHud(
-                        a.playbackControls.displayPosition(position), dur, a.isLive());
-            }
-        }
-        if (commit) scheduleHide(a);
+        KinoPlaybackEntryAndTeardown.finishSeek(a, commit, releasedRemoteKey);
     }
 
     static boolean tryAdvanceQualityOrLiveStream(
@@ -2858,55 +2589,11 @@ final class PlaybackController {
     }
 
     static void updatePlaybackScreenOn(MainActivity a, boolean wantsPlayback) {
-        if (a.playbackLayer != null) {
-            a.playbackLayer.setKeepScreenOn(
-                    wantsPlayback || !a.prefs.getBoolean(Prefs.TV_PAUSE_SCREENSAVER, true));
-        }
+        KinoPlaybackEntryAndTeardown.updatePlaybackScreenOn(a, wantsPlayback);
     }
 
     static void releasePlayer(MainActivity a, boolean preserveDanmuScope) {
-        com.poixtig.kino.media.KinoPlaybackSession.endSession(a.playbackSessionId);
-        a.playbackSessionId++;
-        a.playbackOutputState = null;
-        if (!preserveDanmuScope) {
-            DanmuOwnership.GLOBAL.clearActiveScope();
-            a.activeDanmuContext = null;
-        }
-        if (a.markerHost != null) a.markerHost.abort();
-        a.seekGestureSerial++;
-        a.suppressBackUpAfterSeekCancel = false;
-        a.activeSeekKeyCode = 0;
-        if (a.playerChrome != null) {
-            a.playerChrome.close();
-        }
-        finishSeek(a, false);
-        if (a.hideLockButton != null) {
-            a.ui.removeCallbacks(a.hideLockButton);
-            a.hideLockButton = null;
-        }
-        a.playerLocked = false;
-        LiveController.cancelLiveStep(a);
-        a.clearLiveNumber();
-        savePlaybackHistory(a, true);
-        a.deferPlayingBookmarkUntilMigrationCommit = false;
-        stopEmbySession(a);
-        a.miniMode = false;
-        a.miniDetails = null;
-        if (a.playbackControls != null) a.playbackControls.close();
-        a.playbackControls = null;
-        a.prepared = false;
-        a.playing = false;
-        if (a.player != null) {
-            CrashReportStore.notePlayerState(a, CrashReportStore.ExitPhase.PLAYER_RELEASE);
-            try {
-                a.player.release();
-            } catch (Exception error) {
-                AppLog.w("PlaybackController", "player.release failed", error);
-            }
-            a.player = null;
-        }
-        VideoOutput.setWindowHdrMode(a, false);
-        if (a.playbackLayer != null) a.playbackLayer.setKeepScreenOn(false);
+        KinoPlaybackEntryAndTeardown.releasePlayer(a, preserveDanmuScope);
     }
 
     /**

@@ -341,7 +341,7 @@ public final class ImmersivePoster extends FrameLayout {
     final Art image;
     final Backdrop backdrop;
     boolean immersiveMode = true;
-    int revision;
+    volatile int revision;
     int hdRevision;
     String currentAddress = "";
     String currentBackdrop = "";
@@ -656,107 +656,7 @@ public final class ImmersivePoster extends FrameLayout {
     }
 
     void soften(Bitmap bitmap) {
-        final int token = ++revision;
-        final int generation = a.generation;
-        if (bitmap == null) {
-            backdrop.rawBitmap = null;
-            backdrop.bitmap = null;
-            backdrop.invalidate();
-            return;
-        }
-        backdrop.rawBitmap = bitmap;
-        backdrop.invalidate();
-        HD_POOL.execute(
-                () -> {
-                    try {
-                        if (bitmap.isRecycled()) return;
-                        final int extractedAmbient =
-                                MobileDetailScreen.extractAmbientColor(bitmap, 0xff090c14);
-                        Bitmap blurred = createSoftenedBitmap(bitmap, 72, 108, 3, 3);
-                        a.ui.post(
-                                () -> {
-                                    if (token != revision
-                                            || generation != a.generation
-                                            || a.isFinishing()) {
-                                        return;
-                                    }
-                                    backdrop.rawBitmap = bitmap;
-                                    backdrop.bitmap = blurred;
-                                    if (backdrop.wideBitmap == null) {
-                                        backdrop.ambientColor = extractedAmbient;
-                                        if (onAmbientChanged != null) {
-                                            onAmbientChanged.onAmbientChanged(extractedAmbient);
-                                        }
-                                    }
-                                    backdrop.invalidate();
-                                });
-                    } catch (Throwable ignored) {
-                    }
-                });
-    }
-
-    private static Bitmap createSoftenedBitmap(
-            Bitmap source, int targetW, int targetH, int passes, int radius) {
-        if (source == null || source.isRecycled()) return null;
-        // Never alter or recycle the shared image-cache bitmap.
-        Bitmap small = Bitmap.createScaledBitmap(source, targetW, targetH, true);
-        int[] src = new int[targetW * targetH];
-        small.getPixels(src, 0, targetW, 0, 0, targetW, targetH);
-        if (small != source) small.recycle();
-        int[] tmp = new int[src.length];
-        int window = radius * 2 + 1;
-        for (int pass = 0; pass < passes; pass++) {
-            // Fast separable 1D horizontal blur
-            for (int y = 0; y < targetH; y++) {
-                int row = y * targetW;
-                int rSum = 0, gSum = 0, bSum = 0;
-                for (int dx = -radius; dx <= radius; dx++) {
-                    int c = src[row + Math.max(0, Math.min(targetW - 1, dx))];
-                    rSum += (c >> 16) & 0xff;
-                    gSum += (c >> 8) & 0xff;
-                    bSum += c & 0xff;
-                }
-                for (int x = 0; x < targetW; x++) {
-                    tmp[row + x] =
-                            0xff000000
-                                    | ((rSum / window) << 16)
-                                    | ((gSum / window) << 8)
-                                    | (bSum / window);
-                    int addX = Math.min(targetW - 1, x + radius + 1);
-                    int subX = Math.max(0, x - radius);
-                    int addC = src[row + addX];
-                    int subC = src[row + subX];
-                    rSum += ((addC >> 16) & 0xff) - ((subC >> 16) & 0xff);
-                    gSum += ((addC >> 8) & 0xff) - ((subC >> 8) & 0xff);
-                    bSum += (addC & 0xff) - (subC & 0xff);
-                }
-            }
-            // Fast separable 1D vertical blur
-            for (int x = 0; x < targetW; x++) {
-                int rSum = 0, gSum = 0, bSum = 0;
-                for (int dy = -radius; dy <= radius; dy++) {
-                    int c = tmp[Math.max(0, Math.min(targetH - 1, dy)) * targetW + x];
-                    rSum += (c >> 16) & 0xff;
-                    gSum += (c >> 8) & 0xff;
-                    bSum += c & 0xff;
-                }
-                for (int y = 0; y < targetH; y++) {
-                    src[y * targetW + x] =
-                            0xff000000
-                                    | ((rSum / window) << 16)
-                                    | ((gSum / window) << 8)
-                                    | (bSum / window);
-                    int addY = Math.min(targetH - 1, y + radius + 1);
-                    int subY = Math.max(0, y - radius);
-                    int addC = tmp[addY * targetW + x];
-                    int subC = tmp[subY * targetW + x];
-                    rSum += ((addC >> 16) & 0xff) - ((subC >> 16) & 0xff);
-                    gSum += ((addC >> 8) & 0xff) - ((subC >> 8) & 0xff);
-                    bSum += (addC & 0xff) - (subC & 0xff);
-                }
-            }
-        }
-        return Bitmap.createBitmap(src, targetW, targetH, Bitmap.Config.ARGB_8888);
+        KinoImmersiveBlurHelper.soften(this, bitmap);
     }
 
     static String extractFourDigitYear(String raw) {

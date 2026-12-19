@@ -508,64 +508,8 @@ public final class TvDetailHost {
             String preferred,
             EpisodeSelection saved,
             boolean descending) {
-        int line = 0, page = 0;
-        if (video == null || video.lines == null || video.lines.isEmpty()) {
-            return new int[] {0, 0};
-        }
-        int matchedPref = SourcePreferences.matchPreferredLineIndex(video.lines, preferred);
-        line = readyLineIndex(video.lines, matchedPref);
-        boolean preferReady = readyLine(video.lines.get(line));
-        if (bookmark != null) {
-            for (int i = 0; i < video.lines.size(); i++) {
-                Cms.Line candidate = video.lines.get(i);
-                if (candidate == null
-                        || candidate.name == null
-                        || !candidate.name.equals(bookmark.line)
-                        || (preferReady && !readyLine(candidate))) continue;
-                line = i;
-                if (candidate.episodes != null) {
-                    int foundIdx = -1;
-                    int bmEpNum = TvSeriesScraper.extractEpisodeNumber(bookmark.episode);
-                    for (int n = 0; n < candidate.episodes.size(); n++) {
-                        Cms.Episode ep = candidate.episodes.get(n);
-                        if (ep != null && Objects.equals(ep.name, bookmark.episode)) {
-                            foundIdx = n;
-                            break;
-                        }
-                    }
-                    if (foundIdx < 0 && bmEpNum > 0) {
-                        for (int n = 0; n < candidate.episodes.size(); n++) {
-                            Cms.Episode ep = candidate.episodes.get(n);
-                            if (ep != null
-                                    && TvSeriesScraper.extractEpisodeNumber(ep.name) == bmEpNum) {
-                                foundIdx = n;
-                                break;
-                            }
-                        }
-                    }
-                    if (foundIdx >= 0) {
-                        page =
-                                (descending ? candidate.episodes.size() - 1 - foundIdx : foundIdx)
-                                        / EpisodeSelection.pageSizeFor(candidate.episodes.size());
-                    }
-                }
-                break;
-            }
-        }
-        if (saved != null && saved.selected)
-            for (int i = 0; i < video.lines.size(); i++) {
-                Cms.Line candidate = video.lines.get(i);
-                if (candidate != null
-                        && candidate.name != null
-                        && candidate.name.equals(saved.line)
-                        && (!preferReady || readyLine(candidate))) {
-                    line = i;
-                    int epCount = candidate.episodes == null ? 0 : candidate.episodes.size();
-                    page = EpisodeSelection.boundPage(saved.page, epCount);
-                    break;
-                }
-            }
-        return new int[] {line, page};
+        return KinoDetailWarehouseAndSelectionHelper.initialSelection(
+                video, bookmark, preferred, saved, descending);
     }
 
     static String formatHistoryCaption(
@@ -1240,7 +1184,7 @@ public final class TvDetailHost {
                         : "";
         String excludeKey = bindFirstPlayable ? "" : activeKey;
         String primaryKey =
-                !activeKey.isEmpty() ? activeKey : a.prefs.getString(Prefs.SELECTED_SITE, "");
+                !activeKey.isEmpty() ? activeKey : (a.prefs != null ? a.prefs.getString(Prefs.SELECTED_SITE, "") : "");
         if (bindFirstPlayable) allSources = cardSearchSites(a, allSources, primaryKey);
         final List<Cms.Site> orderedSites =
                 selectPreSearchSources(
@@ -1571,125 +1515,22 @@ public final class TvDetailHost {
             final Cms.Video[] activeVideo,
             final WatchHistory.Entry[] activeBookmark,
             final String query) {
-        if (a == null || !valid.get()) return;
-        if (a.multiSourceStore == null || a.configStore == null) {
-            a.toast("当前模式不支持切换仓库");
-            return;
-        }
-        a.worker.execute(
-                () -> {
-                    final ConfigLibrary lib = new ConfigLibrary(a.configStore.directory);
-                    final List<TvMultiSourceStore.WarehouseOption> options =
-                            a.multiSourceStore.listSwitchableWarehouses(lib, a.config);
-                    a.ui.post(
-                            () -> {
-                                if (!valid.get()) return;
-                                if (options.isEmpty()) {
-                                    a.toast("当前没有可切换的多仓订阅或子仓库");
-                                    return;
-                                }
-                                final String curFilterSub =
-                                        sessionRef[0] != null && sessionRef[0].filterSubscriptionId != null
-                                                ? sessionRef[0].filterSubscriptionId
-                                                : "";
-                                String[] labels = new String[options.size() + 1];
-                                labels[0] =
-                                        (curFilterSub.isEmpty() ? "● " : "")
-                                                + "全部聚合（聚合全部已启用仓库 · 默认）";
-                                for (int i = 0; i < options.size(); i++) {
-                                    TvMultiSourceStore.WarehouseOption opt = options.get(i);
-                                    boolean isSelectedSub =
-                                            opt.kind
-                                                            == TvMultiSourceStore.WarehouseOption
-                                                                    .KIND_SUBSCRIPTION
-                                                    && !curFilterSub.isEmpty()
-                                                    && curFilterSub.equals(opt.subscriptionId);
-                                    String prefix =
-                                            isSelectedSub
-                                                    ? "● "
-                                                    : (curFilterSub.isEmpty() && opt.current
-                                                            ? "◦ "
-                                                            : "");
-                                    String kindTag =
-                                            opt.kind
-                                                            == TvMultiSourceStore.WarehouseOption
-                                                                    .KIND_DEPOT
-                                                    ? " [子仓库]"
-                                                    : (opt.enabled ? " [仅搜此仓]" : " [启用并切换]");
-                                    labels[i + 1] = prefix + opt.displayLabel() + kindTag;
-                                }
-                                new AppDialog.Builder(a)
-                                        .wrapChoices()
-                                        .setTitle("选择片源仓库（默认全部聚合）")
-                                        .setItems(
-                                                labels,
-                                                (dialog, which) -> {
-                                                    if (which < 0 || which > options.size())
-                                                        return;
-                                                    if (which == 0) {
-                                                        rerunPreSearchWithSubFilter(
-                                                                a,
-                                                                ui,
-                                                                screen,
-                                                                contextRef,
-                                                                valid,
-                                                                sessionRef,
-                                                                sessionSerialRef,
-                                                                activeSourceRequestSerial,
-                                                                activeSite,
-                                                                activeVideo,
-                                                                activeBookmark,
-                                                                query,
-                                                                "",
-                                                                "");
-                                                        return;
-                                                    }
-                                                    final TvMultiSourceStore.WarehouseOption
-                                                            picked = options.get(which - 1);
-                                                    if (picked.kind
-                                                                    == TvMultiSourceStore
-                                                                            .WarehouseOption
-                                                                            .KIND_SUBSCRIPTION
-                                                            && picked.enabled) {
-                                                        rerunPreSearchWithSubFilter(
-                                                                a,
-                                                                ui,
-                                                                screen,
-                                                                contextRef,
-                                                                valid,
-                                                                sessionRef,
-                                                                sessionSerialRef,
-                                                                activeSourceRequestSerial,
-                                                                activeSite,
-                                                                activeVideo,
-                                                                activeBookmark,
-                                                                query,
-                                                                picked.subscriptionId,
-                                                                picked.displayLabel());
-                                                        return;
-                                                    }
-                                                    switchWarehouseInPlace(
-                                                            a,
-                                                            ui,
-                                                            screen,
-                                                            contextRef,
-                                                            valid,
-                                                            sessionRef,
-                                                            sessionSerialRef,
-                                                            activeSourceRequestSerial,
-                                                            activeSite,
-                                                            activeVideo,
-                                                            activeBookmark,
-                                                            query,
-                                                            picked);
-                                                })
-                                        .setNegativeButton("取消", null)
-                                        .show();
-                            });
-                });
+        KinoDetailWarehouseAndSelectionHelper.showWarehouseSwitcher(
+                a,
+                ui,
+                screen,
+                contextRef,
+                valid,
+                sessionRef,
+                sessionSerialRef,
+                activeSourceRequestSerial,
+                activeSite,
+                activeVideo,
+                activeBookmark,
+                query);
     }
 
-    private static void rerunPreSearchWithSubFilter(
+    static void invokeSwitchWarehouseInPlace(
             final MainActivity a,
             final TvV17DetailScreen ui,
             final MainActivity.Screen screen,
@@ -1702,56 +1543,55 @@ public final class TvDetailHost {
             final Cms.Video[] activeVideo,
             final WatchHistory.Entry[] activeBookmark,
             final String query,
-            final String subFilterId,
-            final String subFilterLabel) {
-        if (a == null || !valid.get()) return;
-        int nextSerial = ++sessionSerialRef[0];
-        if (sessionRef[0] != null) sessionRef[0].cancel();
-        PreSearchSession nextSession = new PreSearchSession(nextSerial);
-        nextSession.filterSubscriptionId = subFilterId == null ? "" : subFilterId.trim();
-        sessionRef[0] = nextSession;
-        activeSourceRequestSerial[0]++;
+            final TvMultiSourceStore.WarehouseOption picked) {
+        switchWarehouseInPlace(
+                a,
+                ui,
+                screen,
+                contextRef,
+                valid,
+                sessionRef,
+                sessionSerialRef,
+                activeSourceRequestSerial,
+                activeSite,
+                activeVideo,
+                activeBookmark,
+                query,
+                picked);
+    }
 
-        String pillLabel = resolveAggregateWarehouseLabel(a, subFilterId, subFilterLabel);
-        ui.setWarehouseControl(
-                pillLabel,
-                () ->
-                        showWarehouseSwitcher(
-                                a,
-                                ui,
-                                screen,
-                                contextRef,
-                                valid,
-                                sessionRef,
-                                sessionSerialRef,
-                                activeSourceRequestSerial,
-                                activeSite,
-                                activeVideo,
-                                activeBookmark,
-                                query));
-        ui.updateSourceCandidates(Collections.emptyList());
-        String statusMsg =
-                nextSession.filterSubscriptionId.isEmpty()
-                        ? "正在全部已启用仓库中聚合匹配《" + query + "》…"
-                        : "正在「" + pillLabel + "」中精确匹配《" + query + "》…";
-        ui.setPreSearchStatus(statusMsg);
-        final boolean[] boundFlag = {false};
+    static void invokeStartConcurrentPreSearch(
+            final MainActivity a,
+            final TvV17DetailScreen ui,
+            final Valid valid,
+            final TvSearchContext context,
+            final Cms.Video targetVideo,
+            final String query,
+            final PreSearchSession session,
+            final Cms.Site[] activeSite,
+            final Cms.Video[] activeVideo,
+            final WatchHistory.Entry[] activeBookmark,
+            final MainActivity.Screen screen,
+            final boolean bindFirstPlayable,
+            final boolean[] detailBoundFlag,
+            final int[] activeSourceRequestSerial,
+            final Runnable onBoundCallback) {
         startConcurrentPreSearch(
                 a,
                 ui,
                 valid,
-                contextRef[0],
-                activeVideo[0],
+                context,
+                targetVideo,
                 query,
-                nextSession,
+                session,
                 activeSite,
                 activeVideo,
                 activeBookmark,
                 screen,
-                true,
-                boundFlag,
+                bindFirstPlayable,
+                detailBoundFlag,
                 activeSourceRequestSerial,
-                null);
+                onBoundCallback);
     }
 
     private static void switchWarehouseInPlace(
@@ -1768,7 +1608,7 @@ public final class TvDetailHost {
             final WatchHistory.Entry[] activeBookmark,
             final String query,
             final TvMultiSourceStore.WarehouseOption picked) {
-        if (a == null || picked == null || !valid.get()) return;
+        if (a == null || picked == null || a.worker == null || a.ui == null || a.configStore == null || a.multiSourceStore == null || !valid.get()) return;
         final int nextSerial = ++sessionSerialRef[0];
 
         ui.setPreSearchStatus("正在切换至「" + picked.displayLabel() + "」并搜索《" + query + "》…");
@@ -1782,7 +1622,7 @@ public final class TvDetailHost {
                                     lib,
                                     a.config != null ? a.config.raw : "",
                                     a.configOrigin,
-                                    a.prefs.getString(Prefs.SELECTED_SITE, ""));
+                                    (a.prefs != null ? a.prefs.getString(Prefs.SELECTED_SITE, "") : ""));
                         }
                         TvMultiSourceStore.EffectiveBuild built;
                         if (picked.kind == TvMultiSourceStore.WarehouseOption.KIND_DEPOT) {
@@ -1794,7 +1634,7 @@ public final class TvDetailHost {
                                             picked.subscriptionId,
                                             picked.warehouseRoot,
                                             leafCfg,
-                                            a.prefs.getString(Prefs.PREFERRED_SITE, ""),
+                                            (a.prefs != null ? a.prefs.getString(Prefs.PREFERRED_SITE, "") : ""),
                                             (cfg, st) -> SourceController.available(a, cfg, st),
                                             System.currentTimeMillis());
                         } else {
@@ -1802,13 +1642,14 @@ public final class TvDetailHost {
                                     a.multiSourceStore.activateSubscriptionAndBuild(
                                             lib,
                                             picked.subscriptionId,
-                                            a.prefs.getString(Prefs.PREFERRED_SITE, ""),
+                                            (a.prefs != null ? a.prefs.getString(Prefs.PREFERRED_SITE, "") : ""),
                                             (cfg, st) -> SourceController.available(a, cfg, st));
                         }
                         final TvMultiSourceStore.EffectiveBuild finalBuilt = built;
                         a.ui.post(
                                 () -> {
                                     if (a.isFinishing()
+                                            || a.isDestroyed()
                                             || !valid.get()
                                             || sessionSerialRef[0] != nextSerial) {
                                         return;
@@ -1909,6 +1750,7 @@ public final class TvDetailHost {
                         a.ui.post(
                                 () -> {
                                     if (a.isFinishing()
+                                            || a.isDestroyed()
                                             || !valid.get()
                                             || sessionSerialRef[0] != nextSerial) {
                                         return;

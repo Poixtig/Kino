@@ -60,7 +60,7 @@ internal object KinoMoviePlayerExtractorSupport {
                     textTrackTranscodingEnabled,
                     subtitleParserFactory,
                     isoSeekIndex,
-                )
+                ) ?: emptyArray()
             }
 
             override fun createExtractors(
@@ -78,7 +78,7 @@ internal object KinoMoviePlayerExtractorSupport {
                     textTrackTranscodingEnabled,
                     subtitleParserFactory,
                     isoSeekIndex,
-                )
+                ) ?: emptyArray()
             }
         }
     }

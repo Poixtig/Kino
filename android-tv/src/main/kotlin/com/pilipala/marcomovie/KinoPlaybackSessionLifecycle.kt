@@ -273,7 +273,7 @@ internal object KinoPlaybackSessionLifecycle {
             if (player != null && a.prepared) position = player.currentPosition
         } catch (_: Exception) {
         }
-        reporter.stop(position)
+        reporter.stop(position.toLong())
         a.embyReporter = null
     }
 }

@@ -61,7 +61,7 @@ internal object KinoPlaybackSeekController {
                     else "正在播放 · 双击暂停 · 左右滑快进 · 上下滑调亮度音量"
             }
             a.playerChrome?.update()
-            a.embyReporter?.update(player.currentPosition, !a.playing)
+            a.embyReporter?.update(player.currentPosition.toLong(), !a.playing)
         } catch (error: Exception) {
             AppLog.w("PlaybackController", "togglePlayback failed", error)
         }

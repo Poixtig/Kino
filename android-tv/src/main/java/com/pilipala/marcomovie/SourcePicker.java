@@ -155,7 +155,7 @@ final class SourcePicker {
         showLegacySavedConfigs(a);
     }
 
-    static final class Origin {
+    public static final class Origin {
         final MainActivity.Screen screen;
         final int homeGeneration;
         final boolean fromRetainedHome;
@@ -278,7 +278,7 @@ final class SourcePicker {
     }
 
     /** Immutable precomputed snapshot of sites, groups, availability, and preferences. */
-    static final class SiteRow {
+    public static final class SiteRow {
         final Cms.Site site;
         final String key;
         final String name;
@@ -557,7 +557,7 @@ final class SourcePicker {
         return d;
     }
 
-    private static final class SiteViewHolder extends RecyclerView.ViewHolder {
+    public static final class SiteViewHolder extends RecyclerView.ViewHolder {
         final LinearLayout card;
         final TextView titleView;
         final TextView statusPill;
@@ -688,7 +688,7 @@ final class SourcePicker {
         boolean onKey(SiteRow row, int position, int keyCode, KeyEvent ev);
     }
 
-    private static final class SiteGridAdapter extends RecyclerView.Adapter<SiteViewHolder> {
+    public static final class SiteGridAdapter extends RecyclerView.Adapter<SiteViewHolder> {
         private final MainActivity a;
         private final boolean tv;
         private final SiteRowListener listener;
@@ -1154,7 +1154,7 @@ final class SourcePicker {
 
     static volatile OpenProfile lastOpenProfile = new OpenProfile();
 
-    static final class PickerShell {
+    public static final class PickerShell {
         final MainActivity activity;
         final int panelWidth;
         final int maxDialogH;

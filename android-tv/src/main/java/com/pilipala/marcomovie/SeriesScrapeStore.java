@@ -20,7 +20,7 @@ final class SeriesScrapeStore {
     private static final String PREF_KEY = "records_v1";
     private static final int MAX_ENTRIES = 300;
 
-    static final class OverrideRecord {
+    public static final class OverrideRecord {
         String key = "";
         String matchedTitle = "";
         String metadataSource = "";

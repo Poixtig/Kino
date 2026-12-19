@@ -7,7 +7,7 @@ import java.util.*;
 import org.json.*;
 
 /** Independent saved subscriptions; each retains its own base URL, spider and account settings. */
-final class ConfigLibrary {
+public final class ConfigLibrary {
     /** Unified single-subscription UTF-8 byte cap shared by download, parse, storage & readback. */
     static final int MAX_SUBSCRIPTION_BYTES = 16 * 1024 * 1024;
 

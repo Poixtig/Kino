@@ -25,20 +25,11 @@ final class SettingsBackupEngine {
     private static final String LAST_SAFE_BACKUP_NAME = "last-safe-backup.json";
 
     static String defaultBackupFileName() {
-        String stamp =
-                new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.ROOT)
-                        .format(new java.util.Date());
-        return "Kino-backup-" + stamp + ".json";
+        return KinoSettingsSupport.defaultBackupFileName();
     }
 
     static String formatBackupSize(long bytes) {
-        if (bytes >= 1024L * 1024L) {
-            return String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0));
-        }
-        if (bytes >= 1024L) {
-            return String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024.0);
-        }
-        return bytes + " B";
+        return KinoSettingsSupport.formatBackupSize(bytes);
     }
 
     static File lastSafeBackupFile(MainActivity a) {
@@ -475,39 +466,7 @@ final class SettingsBackupEngine {
     }
 
     private static boolean isStructurallyValidJsonObjectString(String text) {
-        if (text == null || text.length() < 2) return false;
-        int depth = 0;
-        boolean inStr = false;
-        boolean esc = false;
-        int len = text.length();
-        for (int i = 0; i < len; i++) {
-            char c = text.charAt(i);
-            if (inStr) {
-                if (esc) {
-                    esc = false;
-                } else if (c == '\\') {
-                    esc = true;
-                } else if (c == '"') {
-                    inStr = false;
-                }
-                continue;
-            }
-            if (c == '"') {
-                inStr = true;
-            } else if (c == '{' || c == '[') {
-                depth++;
-            } else if (c == '}' || c == ']') {
-                depth--;
-                if (depth < 0) return false;
-                if (depth == 0 && i < len - 1) {
-                    for (int j = i + 1; j < len; j++) {
-                        if (!Character.isWhitespace(text.charAt(j))) return false;
-                    }
-                    return true;
-                }
-            }
-        }
-        return !inStr && depth == 0;
+        return KinoSettingsSupport.isStructurallyValidJsonObjectString(text);
     }
 
     /** Streaming structural & size readback check for a staged backup temp file (zero DOM heap). */

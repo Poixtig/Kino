@@ -121,69 +121,19 @@ final class PluginDialogStyler {
     }
 
     static boolean shouldExpandToMatchParent(boolean inHScroll, boolean inHorizontalLinearLayout) {
-        return !inHScroll && !inHorizontalLinearLayout;
+        return KinoSettingsSupport.shouldExpandToMatchParent(inHScroll, inHorizontalLinearLayout);
     }
 
     static String detectDriveKeyFromLabel(String text) {
-        if (text == null || text.trim().isEmpty()) return null;
-        String raw = text.trim();
-        String upper = raw.toUpperCase(Locale.ROOT);
-        if (raw.contains("夸父")
-                || raw.contains("夸夸")
-                || raw.contains("夸克")
-                || upper.contains("QUARK")) return "quark";
-        if (raw.contains("优汐") || upper.contains("UC")) return "uc";
-        if (raw.contains("嘟嘟")
-                || raw.contains("摆渡")
-                || raw.contains("百度")
-                || upper.contains("BAIDU")) return "baidu";
-        if (raw.contains("光鸭")
-                || raw.contains("光雅")
-                || raw.contains("派克")
-                || upper.contains("PIKPAK")
-                || upper.contains("GUANGYA")) return "pikpak";
-        if (raw.contains("阿狸") || raw.contains("阿里") || upper.contains("ALI")) return "ali";
-        if (raw.contains("115")) return "115";
-        if (raw.contains("天翼") || raw.contains("天意") || raw.contains("189")) return "189";
-        if (raw.contains("移动")
-                || raw.contains("和彩")
-                || raw.contains("逸动")
-                || raw.contains("139")
-                || upper.contains("YDYUN")
-                || upper.contains("YUN139")) return "139";
-        if (raw.contains("123")) return "123";
-        if (raw.contains("迅雷")
-                || raw.contains("迅蕾")
-                || upper.contains("THUNDER")
-                || upper.contains("XUNLEI")) return "thunder";
-        if (raw.contains("哔哩") || raw.contains("B站") || upper.contains("BILI")) return "bili";
-        return null;
+        return KinoSettingsSupport.detectDriveKeyFromLabel(text);
     }
 
     static boolean isPluginToggleClassName(String className) {
-        if (className == null || className.isEmpty()) return false;
-        return className.contains("Switch")
-                || className.contains("Toggle")
-                || className.contains("CheckBox");
+        return KinoSettingsSupport.isPluginToggleClassName(className);
     }
 
     static boolean isGenericToggleLabel(String text) {
-        if (text == null) return false;
-        String t = text.trim();
-        return "开启".equals(t)
-                || "关闭".equals(t)
-                || "已开启".equals(t)
-                || "已关闭".equals(t)
-                || "启用".equals(t)
-                || "停用".equals(t)
-                || "启用中".equals(t)
-                || "已启用".equals(t)
-                || "未启用".equals(t)
-                || "已停用".equals(t)
-                || "ON".equalsIgnoreCase(t)
-                || "OFF".equalsIgnoreCase(t)
-                || "开".equals(t)
-                || "关".equals(t);
+        return KinoSettingsSupport.isGenericToggleLabel(text);
     }
 
     static boolean isPluginToggleWidget(View v) {
@@ -195,39 +145,15 @@ final class PluginDialogStyler {
     }
 
     static boolean isDriveStatusToggleLabel(String text) {
-        if (text == null || text.trim().isEmpty()) return false;
-        String t = text.trim();
-        return t.contains("启用中")
-                || t.contains("已启用")
-                || t.contains("未启用")
-                || t.contains("已停用")
-                || t.contains("停用")
-                || "开启".equals(t)
-                || "关闭".equals(t);
+        return KinoSettingsSupport.isDriveStatusToggleLabel(text);
     }
 
     static boolean isDriveLoginBadgeLabel(String text) {
-        if (text == null || text.trim().isEmpty()) return false;
-        String t = text.trim();
-        if (t.length() > 8 || detectDriveKeyFromLabel(t) != null) return false;
-        return "未登录".equals(t)
-                || "已登录".equals(t)
-                || "未配置".equals(t)
-                || "已配置".equals(t)
-                || "未绑定".equals(t)
-                || "已绑定".equals(t)
-                || "点击登录".equals(t)
-                || "去登录".equals(t)
-                || "登录".equals(t)
-                || "注销".equals(t)
-                || "解绑".equals(t);
+        return KinoSettingsSupport.isDriveLoginBadgeLabel(text);
     }
 
     static boolean isDirectDriveLoginTarget(String targetDriveKey, String buttonText) {
-        if (targetDriveKey == null || targetDriveKey.trim().isEmpty()) return false;
-        String detected = detectDriveKeyFromLabel(buttonText);
-        return targetDriveKey.trim().equalsIgnoreCase(detected)
-                && !isDriveStatusToggleLabel(buttonText);
+        return KinoSettingsSupport.isDirectDriveLoginTarget(targetDriveKey, buttonText);
     }
 
     static void watch(final MainActivity a) {
@@ -283,7 +209,8 @@ final class PluginDialogStyler {
             boolean accountDialogShowing,
             boolean qrBubbleActive,
             boolean qrInputActive) {
-        return searchScreenOpen && !accountDialogShowing && !qrBubbleActive && !qrInputActive;
+        return KinoSettingsSupport.shouldSuppressUnsolicitedSearchPluginDialog(
+                searchScreenOpen, accountDialogShowing, qrBubbleActive, qrInputActive);
     }
 
     static boolean scanAndStyleWindows(final MainActivity a) {
@@ -450,15 +377,8 @@ final class PluginDialogStyler {
 
     static boolean isLikelyQrDimensions(
             int viewW, int viewH, int intrinsicW, int intrinsicH, int minViewPx) {
-        if (viewW >= minViewPx && viewH >= minViewPx) {
-            float ratio = viewH > 0 ? (viewW / (float) viewH) : 1f;
-            if (ratio >= 0.55f && ratio <= 1.85f) return true;
-        }
-        if (intrinsicW >= 120 && intrinsicH >= 120) {
-            float ratio = intrinsicW / (float) intrinsicH;
-            if (ratio >= 0.55f && ratio <= 1.85f) return true;
-        }
-        return false;
+        return KinoSettingsSupport.isLikelyQrDimensions(
+                viewW, viewH, intrinsicW, intrinsicH, minViewPx);
     }
 
     private static boolean containsListOrInput(View v, int depth) {

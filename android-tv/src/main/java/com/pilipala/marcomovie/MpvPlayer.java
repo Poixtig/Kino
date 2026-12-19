@@ -1441,6 +1441,24 @@ public final class MpvPlayer extends MoviePlayer {
                                         return;
                                     }
                                     final String mountedFinal = mountedUrl;
+                                    if ((mountedUrl == null || mountedUrl.isEmpty())
+                                            && !android.os.Process.is64Bit()) {
+                                        AppLog.w(
+                                                "MpvPlayer",
+                                                "32-bit ISO loopback mount failed; refusing raw ISO load in libmpv to prevent OOM",
+                                                null);
+                                        onMain(
+                                                () -> {
+                                                    if (!released && errorListener != null) {
+                                                        errorListener.onError(
+                                                                MpvPlayer.this,
+                                                                androidx.media3.common.PlaybackException
+                                                                        .ERROR_CODE_IO_UNSPECIFIED,
+                                                                0);
+                                                    }
+                                                });
+                                        return;
+                                    }
                                     final String finalPath =
                                             mountedUrl != null && !mountedUrl.isEmpty()
                                                     ? mountedUrl

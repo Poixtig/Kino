@@ -2182,6 +2182,28 @@ public class MoviePlayer {
                                                     BlurayIsoProxy.abort(mountedUrl);
                                                     return;
                                                 }
+                                                if (!options.optBoolean("_mpvFallback", false)
+                                                        && KinoPrepareWatchdog.maybeFastFailIncompatibleIso(
+                                                        mountedUrl,
+                                                        MpvPlayer.isAvailable(),
+                                                        (reason, errCode) -> {
+                                                            main.post(
+                                                                    () -> {
+                                                                        if (released
+                                                                                || ticket != preparation) {
+                                                                            return;
+                                                                        }
+                                                                        if (errorListener != null) {
+                                                                            errorListener.onError(
+                                                                                    MoviePlayer.this,
+                                                                                    errCode,
+                                                                                    0);
+                                                                        }
+                                                                    });
+                                                            return kotlin.Unit.INSTANCE;
+                                                        })) {
+                                                    return;
+                                                }
                                                 activeIsoMountedUrl = mountedUrl;
                                                 Uri mountedUri = Uri.parse(mountedUrl);
                                                 String isoMime =
@@ -2535,119 +2557,72 @@ public class MoviePlayer {
             main.removeCallbacks(checkDvBlackScreen);
             main.postDelayed(checkDvBlackScreen, 5500L);
             final int diagTicket = ticket;
-            main.postDelayed(
-                    () -> {
-                        if (released || preparation != diagTicket || readySent) return;
-                        int allocMiB =
-                                loadControl != null
-                                        ? loadControl.allocatedBytes() / (1024 * 1024)
-                                        : -1;
-                        int targetMiB =
-                                loadControl != null
-                                        ? loadControl.targetBufferBytes() / (1024 * 1024)
-                                        : -1;
-                        long speedKBps = Math.max(0L, networkSpeedBytesPerSec()) / 1024L;
-                        String pmt =
-                                activeIsoMountedUrl != null
-                                        ? BluRayTsPayloadReaderFactory.getLastPmtSummary()
-                                        : "";
-                        AppLog.i(
-                                "PrepareDiag",
-                                "stillPreparing 4s alloc="
-                                        + allocMiB
-                                        + "/"
-                                        + targetMiB
-                                        + "MiB speed="
-                                        + speedKBps
-                                        + "KB/s vdec="
-                                        + (videoDecoder.isEmpty() ? "-" : videoDecoder)
-                                        + " adec="
-                                        + (audioDecoder.isEmpty() ? "-" : audioDecoder)
-                                        + (pmt.isEmpty() ? "" : (" pmt=[" + pmt + "]")));
-                    },
-                    4000L);
-            if (activeIsoMountedUrl != null) {
-                final String failFastIsoUrl = activeIsoMountedUrl;
-                final Runnable checkPrePmtStuck20s =
-                        () -> {
-                            if (released
-                                    || preparation != diagTicket
-                                    || readySent
-                                    || !failFastIsoUrl.equals(activeIsoMountedUrl)) {
-                                return;
-                            }
-                            int allocMiB =
-                                    loadControl != null
-                                            ? loadControl.allocatedBytes() / (1024 * 1024)
-                                            : -1;
-                            long speedKBps = Math.max(0L, networkSpeedBytesPerSec()) / 1024L;
-                            String pmt = BluRayTsPayloadReaderFactory.getLastPmtSummary();
-                            if (pmt.isEmpty() && allocMiB == 0) {
-                                isoStuckRecoveryCount = 3;
-                                AppLog.w(
-                                        "MoviePlayer",
-                                        "ISO Pre-PMT Fail-Fast: 20s zero-alloc ("
-                                                + speedKBps
-                                                + "KB/s), aborting ExoPlayer for fallback/MPV",
-                                        null);
-                                com.poixtig.kino.media.KinoIsoEngine.abortSession(failFastIsoUrl);
-                                if (exo != null) {
-                                    try {
-                                        exo.stop();
-                                        exo.clearMediaItems();
-                                    } catch (Throwable ignored) {
-                                    }
-                                }
-                                if (errorListener != null) {
-                                    errorListener.onError(
-                                            MoviePlayer.this,
-                                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-                                            0);
+            KinoPrepareWatchdog.schedulePrepareDiagnostics(
+                    main,
+                    diagTicket,
+                    activeIsoMountedUrl,
+                    new KinoPrepareWatchdog.Host() {
+                        @Override
+                        public boolean isStillPreparing(int t) {
+                            return !released && preparation == t && !readySent;
+                        }
+
+                        @Override
+                        public boolean isActiveIsoUrl(String isoUrl) {
+                            return isoUrl.equals(activeIsoMountedUrl);
+                        }
+
+                        @Override
+                        public int allocatedMiB() {
+                            return loadControl != null
+                                    ? loadControl.allocatedBytes() / (1024 * 1024)
+                                    : -1;
+                        }
+
+                        @Override
+                        public int targetMiB() {
+                            return loadControl != null
+                                    ? loadControl.targetBufferBytes() / (1024 * 1024)
+                                    : -1;
+                        }
+
+                        @Override
+                        public long networkSpeedKBps() {
+                            return Math.max(0L, networkSpeedBytesPerSec()) / 1024L;
+                        }
+
+                        @Override
+                        public String videoDecoderName() {
+                            return videoDecoder;
+                        }
+
+                        @Override
+                        public String audioDecoderName() {
+                            return audioDecoder;
+                        }
+
+                        @Override
+                        public String activeIsoUrl() {
+                            return activeIsoMountedUrl;
+                        }
+
+                        @Override
+                        public void abortIsoExoAndFail(
+                                String isoUrl, String reasonLog, int errorCode) {
+                            isoStuckRecoveryCount = 3;
+                            com.poixtig.kino.media.KinoIsoEngine.abortSession(isoUrl);
+                            if (exo != null) {
+                                try {
+                                    exo.stop();
+                                    exo.clearMediaItems();
+                                } catch (Throwable ignored) {
                                 }
                             }
-                        };
-                main.postDelayed(
-                        () -> {
-                            if (released
-                                    || preparation != diagTicket
-                                    || readySent
-                                    || !failFastIsoUrl.equals(activeIsoMountedUrl)) {
-                                return;
+                            if (errorListener != null) {
+                                errorListener.onError(MoviePlayer.this, errorCode, 0);
                             }
-                            int allocMiB =
-                                    loadControl != null
-                                            ? loadControl.allocatedBytes() / (1024 * 1024)
-                                            : -1;
-                            long speedKBps = Math.max(0L, networkSpeedBytesPerSec()) / 1024L;
-                            String pmt = BluRayTsPayloadReaderFactory.getLastPmtSummary();
-                            if (pmt.isEmpty() && allocMiB == 0 && speedKBps >= 128L) {
-                                isoStuckRecoveryCount = 3;
-                                AppLog.w(
-                                        "MoviePlayer",
-                                        "ISO Pre-PMT Fail-Fast: 10s zero-alloc with active stream ("
-                                                + speedKBps
-                                                + "KB/s), aborting ExoPlayer for fallback/MPV",
-                                        null);
-                                com.poixtig.kino.media.KinoIsoEngine.abortSession(failFastIsoUrl);
-                                if (exo != null) {
-                                    try {
-                                        exo.stop();
-                                        exo.clearMediaItems();
-                                    } catch (Throwable ignored) {
-                                    }
-                                }
-                                if (errorListener != null) {
-                                    errorListener.onError(
-                                            MoviePlayer.this,
-                                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-                                            0);
-                                }
-                            } else if (pmt.isEmpty() && allocMiB == 0) {
-                                main.postDelayed(checkPrePmtStuck20s, 10_000L);
-                            }
-                        },
-                        10_000L);
-            }
+                        }
+                    });
             AppLog.i(
                     "PlaybackRoute",
                     "route="
@@ -2677,21 +2652,7 @@ public class MoviePlayer {
                     new androidx.media3.extractor.DefaultExtractorsFactory()
                             .setConstantBitrateSeekingEnabled(true)
                             .setTsExtractorTimestampSearchBytes(1024 * 1024);
-            int tsFlags =
-                    androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-                            .FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS;
-            if (ijkMode || isIsoMounted) {
-                tsFlags |=
-                        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-                                        .FLAG_ALLOW_NON_IDR_KEYFRAMES
-                                | androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-                                        .FLAG_IGNORE_SPLICE_INFO_STREAM;
-                if (ijkMode && !isIsoMounted) {
-                    tsFlags |=
-                            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-                                    .FLAG_DETECT_ACCESS_UNITS;
-                }
-            }
+            int tsFlags = KinoExoBufferFactory.buildTsExtractorFlags(ijkMode, isIsoMounted);
             extractors.setTsExtractorFlags(tsFlags);
             if (loadControl != null) {
                 loadControl.isoSource = isIsoMounted;
@@ -3101,86 +3062,16 @@ public class MoviePlayer {
     }
 
     private void maybePreferCompatible32BitAudio(androidx.media3.common.Tracks tracks) {
-        if (autoSwitched32BitAudio || released || exo == null || android.os.Process.is64Bit()) {
+        if (autoSwitched32BitAudio || released || exo == null) {
             return;
         }
         android.content.SharedPreferences sp = this.context.getSharedPreferences(Prefs.FILE, 0);
-        if (sp.getBoolean(Prefs.PREFER_AAC, false)) return;
-        boolean selectedHeavyLossless = false;
-        String selectedLang = null;
-        for (androidx.media3.common.Tracks.Group g : tracks.getGroups()) {
-            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
-            for (int i = 0; i < g.length; i++) {
-                if (g.isTrackSelected(i)) {
-                    androidx.media3.common.Format f = g.getTrackFormat(i);
-                    if (com.poixtig.kino.media.KinoAudioPolicy.isHeavyLosslessMime(
-                            f.sampleMimeType)) {
-                        selectedHeavyLossless = true;
-                        selectedLang = f.language;
-                    }
-                }
-            }
-        }
-        if (!selectedHeavyLossless) return;
-        androidx.media3.common.TrackGroup bestGroup = null;
-        int bestIdx = -1;
-        int bestScore = -1;
-        for (androidx.media3.common.Tracks.Group g : tracks.getGroups()) {
-            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
-            for (int i = 0; i < g.length; i++) {
-                androidx.media3.common.Format f = g.getTrackFormat(i);
-                if ((f.roleFlags
-                                & (C.ROLE_FLAG_COMMENTARY
-                                        | C.ROLE_FLAG_DESCRIBES_VIDEO
-                                        | C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND))
-                        != 0) {
-                    continue;
-                }
-                if (f.label != null && SubtitlePreferenceStore.isCommentaryOrAdTrack(f.label)) {
-                    continue;
-                }
-                boolean hasKnownSelectedLang =
-                        com.poixtig.kino.media.KinoAudioPolicy.hasKnownLanguage(selectedLang);
-                boolean sameLang =
-                        com.poixtig.kino.media.KinoAudioPolicy.isSameLanguage(
-                                selectedLang, f.language);
-                if (hasKnownSelectedLang && !sameLang) {
-                    // Never switch away from the movie's original language onto a different-language dub.
-                    continue;
-                }
-                int score =
-                        com.poixtig.kino.media.KinoAudioPolicy.compatible32BitScore(
-                                f.sampleMimeType);
-                if (score < 0) continue;
-                if (sameLang) score += 100;
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestGroup = g.getMediaTrackGroup();
-                    bestIdx = i;
-                }
-            }
-        }
-        if (bestGroup != null && bestIdx >= 0) {
+        if (KinoExoBufferFactory.tryAutoSwitch32BitCompatibleAudio(
+                exo,
+                tracks,
+                sp.getBoolean(Prefs.PREFER_AAC, false),
+                android.os.Process.is64Bit())) {
             autoSwitched32BitAudio = true;
-            androidx.media3.common.TrackSelectionParameters nextParams =
-                    exo.getTrackSelectionParameters()
-                            .buildUpon()
-                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                            .addOverride(
-                                    new androidx.media3.common.TrackSelectionOverride(
-                                            bestGroup, bestIdx))
-                            .build();
-            exo.setTrackSelectionParameters(nextParams);
-            String switchedMime =
-                    bestGroup.getFormat(bestIdx) != null
-                            ? bestGroup.getFormat(bestIdx).sampleMimeType
-                            : "unknown";
-            AppLog.i(
-                    "PlaybackRoute",
-                    "32bit audio auto-switch lossless->compatible idx="
-                            + bestIdx
-                            + " mime="
-                            + switchedMime);
         }
     }
 

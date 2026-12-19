@@ -280,25 +280,7 @@ final class TvDetailHost {
     }
 
     static int compareCandidates(SourceCandidate a, SourceCandidate b) {
-        boolean aPending =
-                a.effectiveVideo() != null
-                        && a.effectiveVideo().hasPendingLinkNotice
-                        && !Cms.hasReadyLines(a.effectiveVideo());
-        boolean bPending =
-                b.effectiveVideo() != null
-                        && b.effectiveVideo().hasPendingLinkNotice
-                        && !Cms.hasReadyLines(b.effectiveVideo());
-        if (aPending != bPending) return aPending ? 1 : -1;
-        int score = Integer.compare(b.matchScore, a.matchScore);
-        if (score != 0) return score;
-        int ready =
-                Boolean.compare(
-                        Cms.hasReadyLines(b.effectiveVideo()),
-                        Cms.hasReadyLines(a.effectiveVideo()));
-        if (ready != 0) return ready;
-        return Long.compare(
-                a.latencyMs > 0 ? a.latencyMs : Long.MAX_VALUE,
-                b.latencyMs > 0 ? b.latencyMs : Long.MAX_VALUE);
+        return KinoDetailMatchingPolicy.compareCandidates(a, b);
     }
 
     static boolean sameEdition(Cms.Video target, Cms.Video candidate) {
@@ -513,19 +495,11 @@ final class TvDetailHost {
     }
 
     static int readyLineIndex(List<Cms.Line> lines, int desired) {
-        if (lines == null || lines.isEmpty()) return 0;
-        int fallback = Math.max(0, Math.min(lines.size() - 1, desired));
-        if (readyLine(lines.get(fallback))) return fallback;
-        for (int i = 0; i < lines.size(); i++) if (readyLine(lines.get(i))) return i;
-        return fallback; // Keep manually accessible opaque targets when no ready line exists.
+        return KinoDetailMatchingPolicy.readyLineIndex(lines, desired);
     }
 
     private static boolean readyLine(Cms.Line line) {
-        if (line == null || Cms.pendingLine(line)) return false;
-        for (Cms.Episode e : line.episodes)
-            if (e != null && !Cms.pendingLinkNotice(e.name) && Cms.hasEpisodeTarget(e.url))
-                return true;
-        return false;
+        return KinoDetailMatchingPolicy.readyLine(line);
     }
 
     static int[] initialSelection(

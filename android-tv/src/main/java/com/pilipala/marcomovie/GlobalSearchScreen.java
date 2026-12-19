@@ -1715,7 +1715,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
     static boolean shouldAutoCollapseLeftPanelOnSubmit(
             boolean tvDevice, boolean remember, boolean focusFirstOnResult, boolean hasQuery) {
-        return tvDevice && hasQuery && (remember || focusFirstOnResult);
+        return KinoUiLayoutPolicy.shouldAutoCollapseLeftPanelOnSubmit(
+                tvDevice, remember, focusFirstOnResult, hasQuery);
     }
 
     static boolean shouldAutoCollapseOnFocusLeaveKeyboard(
@@ -1723,12 +1724,14 @@ public final class GlobalSearchScreen implements AutoCloseable {
             boolean alreadyCollapsed,
             boolean oldInLeftPanel,
             boolean newInRightPanel) {
-        return tvDevice && !alreadyCollapsed && oldInLeftPanel && newInRightPanel;
+        return KinoUiLayoutPolicy.shouldAutoCollapseOnFocusLeaveKeyboard(
+                tvDevice, alreadyCollapsed, oldInLeftPanel, newInRightPanel);
     }
 
     static boolean shouldAutoExpandOnLeftBoundary(
             boolean tvDevice, boolean leftCollapsed, boolean atLeftBoundary) {
-        return tvDevice && leftCollapsed && atLeftBoundary;
+        return KinoUiLayoutPolicy.shouldAutoExpandOnLeftBoundary(
+                tvDevice, leftCollapsed, atLeftBoundary);
     }
 
     static boolean shouldFocusRightFromLeftPanelBoundary(
@@ -1736,14 +1739,12 @@ public final class GlobalSearchScreen implements AutoCloseable {
             boolean leftCollapsed,
             boolean imeEditingInput,
             boolean hasSameRowRightSiblingInLeftPanel) {
-        return tvDevice && !leftCollapsed && !imeEditingInput && !hasSameRowRightSiblingInLeftPanel;
+        return KinoUiLayoutPolicy.shouldFocusRightFromLeftPanelBoundary(
+                tvDevice, leftCollapsed, imeEditingInput, hasSameRowRightSiblingInLeftPanel);
     }
 
     static boolean rectanglesShareRow(int aTop, int aBottom, int bTop, int bBottom) {
-        int minH = Math.min(aBottom - aTop, bBottom - bTop);
-        if (minH <= 0) return false;
-        int overlap = Math.min(aBottom, bBottom) - Math.max(aTop, bTop);
-        return overlap > 0 && overlap * 4 >= minH;
+        return KinoUiLayoutPolicy.rectanglesShareRow(aTop, aBottom, bTop, bBottom);
     }
 
     private static boolean isSameRowRightNeighbor(ViewGroup container, View focused, View cand) {
@@ -2116,23 +2117,17 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     static int safeSelectionIndex(int requested, int textLength) {
-        if (textLength <= 0) return 0;
-        return Math.max(0, Math.min(textLength, requested));
+        return KinoUiLayoutPolicy.safeSelectionIndex(requested, textLength);
     }
 
     static int computeEffectiveSearchThreads(
             int requestedThreads, boolean tvDevice, boolean lowRamTv) {
-        int clamped = Math.max(2, Math.min(8, requestedThreads));
-        if (tvDevice && lowRamTv) {
-            return Math.min(clamped, 3);
-        }
-        return clamped;
+        return KinoUiLayoutPolicy.computeEffectiveSearchThreads(
+                requestedThreads, tvDevice, lowRamTv);
     }
 
     static boolean isLowRamMemoryClass(boolean lowRamFlag, int memoryClassMb, long maxHeapBytes) {
-        if (lowRamFlag) return true;
-        if (memoryClassMb > 0 && memoryClassMb <= 128) return true;
-        return maxHeapBytes > 0L && maxHeapBytes <= 128L * 1024L * 1024L;
+        return KinoUiLayoutPolicy.isLowRamMemoryClass(lowRamFlag, memoryClassMb, maxHeapBytes);
     }
 
     boolean isLowRamTv() {
@@ -2485,26 +2480,11 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     static List<String> collectSearchableGroups(List<Cms.Site> sites) {
-        List<String> groups = new ArrayList<>();
-        if (sites == null) return groups;
-        for (Cms.Site site : sites) {
-            if (site == null || !site.searchable || !SourceController.unsupportedRuntimeReason(site).isEmpty()) continue;
-            String group = SourcePicker.siteGroup(site);
-            if (!groups.contains(group)) groups.add(group);
-        }
-        return groups;
+        return KinoUiLayoutPolicy.collectSearchableGroups(sites);
     }
 
     static List<Cms.Site> filterSitesByGroup(List<Cms.Site> sites, String group) {
-        if (sites == null || sites.isEmpty()) return Collections.emptyList();
-        if (group == null || group.trim().isEmpty()) return new ArrayList<>(sites);
-        String target = group.trim();
-        List<Cms.Site> filtered = new ArrayList<>();
-        for (Cms.Site site : sites) {
-            if (site == null) continue;
-            if (target.equals(SourcePicker.siteGroup(site))) filtered.add(site);
-        }
-        return filtered.isEmpty() ? new ArrayList<>(sites) : filtered;
+        return KinoUiLayoutPolicy.filterSitesByGroup(sites, group);
     }
 
     String noSearchSourcesMessage() {

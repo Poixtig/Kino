@@ -498,6 +498,18 @@ object KinoIsoEngine {
                     )
                 }
             }
+            if (obj.optInt("schemaVersion", 1) < 2) return@runCatching null
+            val epT = obj.optJSONArray("epT")
+            val epP = obj.optJSONArray("epP")
+            val epDur = obj.optLong("epDur", 0L)
+            val restoredSeek =
+                if (epT != null && epP != null && epT.length() >= 8 && epT.length() == epP.length() && epDur > 0L) {
+                    val tArr = LongArray(epT.length()) { idx -> epT.optLong(idx, 0L) }
+                    val pArr = LongArray(epP.length()) { idx -> epP.optLong(idx, 0L) }
+                    IsoSeekIndex(tArr, pArr, epDur)
+                } else {
+                    null
+                }
             MountPlan(
                 kind = obj.optString("kind", "BDMV"),
                 virtualName = obj.optString("virtualName", "main.m2ts"),
@@ -510,6 +522,9 @@ object KinoIsoEngine {
                 durationMinutes = obj.optInt("durationMinutes", 0),
                 audioStreams = audios,
                 pgsStreams = pgs,
+                seekIndex = restoredSeek,
+                videoCodecSummary = obj.optString("videoCodecSummary", ""),
+                preferMpv = obj.optBoolean("preferMpv", false),
             )
         }.getOrNull()
     }
@@ -554,6 +569,7 @@ object KinoIsoEngine {
             }
             val obj =
                 org.json.JSONObject()
+                    .put("schemaVersion", 2)
                     .put("avdpSig", avdpSig)
                     .put("kind", plan.kind)
                     .put("virtualName", plan.virtualName)
@@ -563,9 +579,24 @@ object KinoIsoEngine {
                     .put("rawTotalLength", plan.rawTotalLength)
                     .put("mplsName", plan.mplsName)
                     .put("durationMinutes", plan.durationMinutes)
+                    .put("videoCodecSummary", plan.videoCodecSummary)
+                    .put("preferMpv", plan.preferMpv)
                     .put("segments", segArr)
                     .put("audioStreams", aArr)
                     .put("pgsStreams", pArr)
+            val si = plan.seekIndex
+            if (si != null && si.timesUs.size >= 8 && si.timesUs.size == si.positions.size && si.durationUs > 0L) {
+                val epT = org.json.JSONArray()
+                val epP = org.json.JSONArray()
+                val step = max(1, si.timesUs.size / 4096)
+                var i = 0
+                while (i < si.timesUs.size) {
+                    epT.put(si.timesUs[i])
+                    epP.put(si.positions[i])
+                    i += step
+                }
+                obj.put("epT", epT).put("epP", epP).put("epDur", si.durationUs)
+            }
             file.writeText(obj.toString(), StandardCharsets.UTF_8)
         }
     }
@@ -718,14 +749,23 @@ object KinoIsoEngine {
     }
 
     @JvmStatic
+    fun prefersMpvForUrl(mountedUrl: String?): Boolean =
+        extractSession(mountedUrl)?.plan?.preferMpv == true
+
+    @JvmStatic
+    fun videoCodecSummary(mountedUrl: String?): String =
+        extractSession(mountedUrl)?.plan?.videoCodecSummary.orEmpty()
+
+    @JvmStatic
     fun describeSession(mountedUrl: String?): String {
         val s = extractSession(mountedUrl) ?: return "unknown"
         val gb = s.plan.totalLength.toDouble() / (1024.0 * 1024.0 * 1024.0)
         val mplsPart = if (s.plan.mplsName.isNotEmpty()) "${s.plan.mplsName}, " else ""
         val durPart = if (s.plan.durationMinutes > 0) "${s.plan.durationMinutes}m, " else ""
+        val codecPart = if (s.plan.videoCodecSummary.isNotEmpty()) ", codec=${s.plan.videoCodecSummary}" else ""
         return String.format(
             Locale.US,
-            "%s (%s%s%d segs, %.2f GiB, audio=%d, pgs=%d, ep=%d)",
+            "%s (%s%s%d segs, %.2f GiB, audio=%d, pgs=%d, ep=%d%s)",
             s.plan.kind,
             mplsPart,
             durPart,
@@ -733,7 +773,8 @@ object KinoIsoEngine {
             gb,
             s.plan.audioStreams.size,
             s.plan.pgsStreams.size,
-            s.plan.seekIndex?.timesUs?.size ?: 0
+            s.plan.seekIndex?.timesUs?.size ?: 0,
+            codecPart
         )
     }
 
@@ -908,12 +949,140 @@ object KinoIsoEngine {
         return dstPos
     }
 
+    data class TsCodecScan(
+        val videoCodecSummary: String,
+        val preferMpv: Boolean,
+        val pmtPid: Int
+    )
+
     private data class M2tsSyncProbe(
         val isBdav192: Boolean,
         val isTs188: Boolean,
         val syncOffset: Int,
-        val first32Hex: String
+        val first32Hex: String,
+        val codecScan: TsCodecScan = TsCodecScan("", false, -1)
     )
+
+    /**
+     * Scans an already-fetched initial M2TS/TS buffer for PAT (PID 0x0000) -> PMT -> video
+     * elementary stream type. Uses zero additional network requests and lets ExoPlayer fail-fast
+     * (<1s) directly into MPV loopback TS for unsupported codecs (e.g. VC-1 0xEA) or streams with
+     * no PAT/PMT in the opening probe window.
+     */
+    @JvmStatic
+    fun scanTsPatPmtAndCodec(
+        buf: ByteArray,
+        len: Int,
+        isBdav192: Boolean,
+        syncOffset: Int
+    ): TsCodecScan {
+        val stride = if (isBdav192) M2TS_PACKET_SIZE else TS_PACKET_SIZE
+        val tsLead = if (isBdav192) 4 else 0
+        if (syncOffset < 0 || len < syncOffset + stride) {
+            return TsCodecScan("NO_PMT", true, -1)
+        }
+        val pmtPids = LinkedHashSet<Int>()
+        // Pass 1: find PAT (PID 0x0000) -> collect PMT PIDs
+        var pos = syncOffset
+        while (pos + stride <= len) {
+            val pkt = pos + tsLead
+            if ((buf[pkt].toInt() and 0xFF) == 0x47) {
+                val pusi = (buf[pkt + 1].toInt() and 0x40) != 0
+                val pid = ((buf[pkt + 1].toInt() and 0x1F) shl 8) or (buf[pkt + 2].toInt() and 0xFF)
+                if (pid == 0x0000 && pusi) {
+                    val afc = (buf[pkt + 3].toInt() ushr 4) and 0x03
+                    if ((afc and 0x01) != 0) {
+                        var off = pkt + 4
+                        if ((afc and 0x02) != 0) {
+                            val afLen = buf[off].toInt() and 0xFF
+                            off += 1 + afLen
+                        }
+                        if (off < pkt + TS_PACKET_SIZE) {
+                            val ptr = buf[off].toInt() and 0xFF
+                            off += 1 + ptr
+                            if (off + 8 <= pkt + TS_PACKET_SIZE && (buf[off].toInt() and 0xFF) == 0x00) {
+                                val secLen = ((buf[off + 1].toInt() and 0x0F) shl 8) or (buf[off + 2].toInt() and 0xFF)
+                                val secEnd = min(pkt + TS_PACKET_SIZE, off + 3 + secLen - 4)
+                                var entry = off + 8
+                                while (entry + 4 <= secEnd) {
+                                    val progNum = ((buf[entry].toInt() and 0xFF) shl 8) or (buf[entry + 1].toInt() and 0xFF)
+                                    val pmtPid = ((buf[entry + 2].toInt() and 0x1F) shl 8) or (buf[entry + 3].toInt() and 0xFF)
+                                    if (progNum != 0 && pmtPid != 0) {
+                                        pmtPids.add(pmtPid)
+                                    }
+                                    entry += 4
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pos += stride
+        }
+        if (pmtPids.isEmpty()) {
+            // Blu-ray default PMT PID fallback (0x0100) in case PAT was outside window
+            pmtPids.add(0x0100)
+        }
+        // Pass 2: find PMT (table_id 0x02) -> inspect video stream types
+        val videoCodecs = LinkedHashSet<String>()
+        var foundPmtPid = -1
+        pos = syncOffset
+        while (pos + stride <= len) {
+            val pkt = pos + tsLead
+            if ((buf[pkt].toInt() and 0xFF) == 0x47) {
+                val pusi = (buf[pkt + 1].toInt() and 0x40) != 0
+                val pid = ((buf[pkt + 1].toInt() and 0x1F) shl 8) or (buf[pkt + 2].toInt() and 0xFF)
+                if (pid in pmtPids && pusi) {
+                    val afc = (buf[pkt + 3].toInt() ushr 4) and 0x03
+                    if ((afc and 0x01) != 0) {
+                        var off = pkt + 4
+                        if ((afc and 0x02) != 0) {
+                            val afLen = buf[off].toInt() and 0xFF
+                            off += 1 + afLen
+                        }
+                        if (off < pkt + TS_PACKET_SIZE) {
+                            val ptr = buf[off].toInt() and 0xFF
+                            off += 1 + ptr
+                            if (off + 12 <= pkt + TS_PACKET_SIZE && (buf[off].toInt() and 0xFF) == 0x02) {
+                                foundPmtPid = pid
+                                val secLen = ((buf[off + 1].toInt() and 0x0F) shl 8) or (buf[off + 2].toInt() and 0xFF)
+                                val progInfoLen = ((buf[off + 10].toInt() and 0x0F) shl 8) or (buf[off + 11].toInt() and 0xFF)
+                                val secEnd = min(pkt + TS_PACKET_SIZE, off + 3 + secLen - 4)
+                                var es = off + 12 + progInfoLen
+                                while (es + 5 <= secEnd) {
+                                    val streamType = buf[es].toInt() and 0xFF
+                                    val esInfoLen = ((buf[es + 3].toInt() and 0x0F) shl 8) or (buf[es + 4].toInt() and 0xFF)
+                                    when (streamType) {
+                                        0x1B -> videoCodecs.add("H264")
+                                        0x24 -> videoCodecs.add("HEVC")
+                                        0xEA -> videoCodecs.add("VC1")
+                                        0x02 -> videoCodecs.add("MPEG2")
+                                        0x01 -> videoCodecs.add("MPEG1")
+                                        0x20 -> videoCodecs.add("MVC")
+                                    }
+                                    es += 5 + esInfoLen
+                                }
+                                if (videoCodecs.isNotEmpty()) break
+                            }
+                        }
+                    }
+                }
+            }
+            pos += stride
+        }
+        if (foundPmtPid < 0) {
+            // Do not force MPV on NO_PMT alone (PAT/PMT may appear later in stream);
+            // log for diagnostics and let Pre-PMT Fail-Fast handle genuine zero-PMT discs.
+            return TsCodecScan("NO_PMT", false, -1)
+        }
+        if (videoCodecs.isEmpty()) {
+            return TsCodecScan("NO_VIDEO", false, foundPmtPid)
+        }
+        val summary = videoCodecs.joinToString("+")
+        val hasExoSupported = ("H264" in videoCodecs) || ("HEVC" in videoCodecs) || ("MPEG2" in videoCodecs)
+        val preferMpv = !hasExoSupported && ("VC1" in videoCodecs || "MVC" in videoCodecs)
+        return TsCodecScan(summary, preferMpv, foundPmtPid)
+    }
 
     private fun findBdav192SyncOffset(buf: ByteArray, len: Int, maxScanBytes: Int): Int {
         val limit = min(maxScanBytes, len - M2TS_PACKET_SIZE * 2 - 5)
@@ -931,7 +1100,8 @@ object KinoIsoEngine {
 
     private fun probeM2tsSync(reader: IsoReader, segments: List<Segment>): M2tsSyncProbe {
         val scanWindow = M2TS_PACKET_SIZE * SYNC_SCAN_PACKETS
-        val sample = ByteArray(scanWindow + M2TS_PACKET_SIZE * 3)
+        // Read up to 64 KiB (single cached block, 0 extra HTTP round-trips) so PAT/PMT pre-scan sees opening GOP
+        val sample = ByteArray(max(65536, scanWindow + M2TS_PACKET_SIZE * 3))
         val got = readRawSegments(reader, segments, 0L, sample, sample.size)
         val hex32 = formatHex32(sample, got)
         if (got < M2TS_PACKET_SIZE * 2 + 5) {
@@ -942,18 +1112,18 @@ object KinoIsoEngine {
             (sample[4 + M2TS_PACKET_SIZE].toInt() and 0xFF) == 0x47 &&
             (sample[4 + M2TS_PACKET_SIZE * 2].toInt() and 0xFF) == 0x47
         ) {
-            return M2tsSyncProbe(true, false, 0, hex32)
+            return M2tsSyncProbe(true, false, 0, hex32, scanTsPatPmtAndCodec(sample, got, true, 0))
         }
         if ((sample[0].toInt() and 0xFF) == 0x47 &&
             (sample[TS_PACKET_SIZE].toInt() and 0xFF) == 0x47 &&
             (sample[TS_PACKET_SIZE * 2].toInt() and 0xFF) == 0x47
         ) {
-            return M2tsSyncProbe(false, true, 0, hex32)
+            return M2tsSyncProbe(false, true, 0, hex32, scanTsPatPmtAndCodec(sample, got, false, 0))
         }
         val shifted = findBdav192SyncOffset(sample, got, scanWindow)
         if (shifted >= 0) {
             logWarn("BlurayIsoProxy", "BDMV .m2ts 首包偏移修正: syncOffset=$shifted bytes (first32=$hex32)")
-            return M2tsSyncProbe(true, false, shifted, hex32)
+            return M2tsSyncProbe(true, false, shifted, hex32, scanTsPatPmtAndCodec(sample, got, true, shifted))
         }
         logWarn("BlurayIsoProxy", "疑似 AACS 加密原盘或扇区偏移异常: 首 ${scanWindow}B 未命中 0x47 同步字节 (first32=$hex32)")
         return M2tsSyncProbe(false, false, -1, hex32)
@@ -1082,76 +1252,11 @@ object KinoIsoEngine {
      * In-place shifts 33-bit PCR (Adaptation Field) and 33-bit PTS/DTS (PES header) by {@code shift90k}
      * modulo 2^33 so multi-clip seamless-branching Blu-ray MPLS playlists present a continuous timeline.
      */
-    internal fun shiftTsPacket(buf: ByteArray, off: Int, shift90k: Long) {
-        if ((buf[off].toInt() and 0xFF) != 0x47) return
-        val b1 = buf[off + 1].toInt() and 0xFF
-        val pusi = (b1 and 0x40) != 0
-        val afc = (buf[off + 3].toInt() ushr 4) and 0x03
-        var payloadOff = off + 4
-        if ((afc and 0x02) != 0) {
-            if (payloadOff >= off + TS_PACKET_SIZE) return
-            val afLen = buf[payloadOff].toInt() and 0xFF
-            if (afLen >= 7 && payloadOff + 1 + afLen <= off + TS_PACKET_SIZE) {
-                val afFlags = buf[payloadOff + 1].toInt() and 0xFF
-                if ((afFlags and 0x10) != 0) {
-                    val p = payloadOff + 2
-                    val pcrBase =
-                        ((buf[p].toLong() and 0xFFL) shl 25) or
-                            ((buf[p + 1].toLong() and 0xFFL) shl 17) or
-                            ((buf[p + 2].toLong() and 0xFFL) shl 9) or
-                            ((buf[p + 3].toLong() and 0xFFL) shl 1) or
-                            ((buf[p + 4].toLong() ushr 7) and 0x01L)
-                    val s = (pcrBase + shift90k) and 0x1FFFFFFFFL
-                    buf[p] = ((s ushr 25) and 0xFFL).toByte()
-                    buf[p + 1] = ((s ushr 17) and 0xFFL).toByte()
-                    buf[p + 2] = ((s ushr 9) and 0xFFL).toByte()
-                    buf[p + 3] = ((s ushr 1) and 0xFFL).toByte()
-                    buf[p + 4] = ((((s and 0x01L) shl 7).toInt()) or (buf[p + 4].toInt() and 0x7F)).toByte()
-                }
-            }
-            payloadOff += 1 + afLen
-        }
-        if (!pusi || (afc and 0x01) == 0 || payloadOff + 14 > off + TS_PACKET_SIZE) return
-        if (buf[payloadOff].toInt() != 0 || buf[payloadOff + 1].toInt() != 0 || buf[payloadOff + 2].toInt() != 1) {
-            return
-        }
-        val streamId = buf[payloadOff + 3].toInt() and 0xFF
-        if (streamId == 0xBC || streamId == 0xBE || streamId == 0xBF ||
-            streamId == 0xF0 || streamId == 0xF1 || streamId == 0xF2 ||
-            streamId == 0xF8 || streamId == 0xFF
-        ) {
-            return
-        }
-        if ((buf[payloadOff + 6].toInt() and 0xC0) != 0x80) return
-        val ptsDtsFlags = (buf[payloadOff + 7].toInt() ushr 6) and 0x03
-        val pesHdrLen = buf[payloadOff + 8].toInt() and 0xFF
-        if ((ptsDtsFlags == 2 || ptsDtsFlags == 3) && pesHdrLen >= 5 && payloadOff + 14 <= off + TS_PACKET_SIZE) {
-            shiftPesTimestamp(buf, payloadOff + 9, shift90k)
-        }
-        if (ptsDtsFlags == 3 && pesHdrLen >= 10 && payloadOff + 19 <= off + TS_PACKET_SIZE) {
-            shiftPesTimestamp(buf, payloadOff + 14, shift90k)
-        }
-    }
+    internal fun shiftTsPacket(buf: ByteArray, off: Int, shift90k: Long) =
+        KinoBlurayMetadataParser.shiftTsPacket(buf, off, shift90k)
 
-    private fun shiftPesTimestamp(buf: ByteArray, p: Int, shift90k: Long) {
-        val b0 = buf[p].toInt() and 0xFF
-        val b1 = buf[p + 1].toInt() and 0xFF
-        val b2 = buf[p + 2].toInt() and 0xFF
-        val b3 = buf[p + 3].toInt() and 0xFF
-        val b4 = buf[p + 4].toInt() and 0xFF
-        val ts =
-            (((b0.toLong() ushr 1) and 0x07L) shl 30) or
-                ((b1.toLong() and 0xFFL) shl 22) or
-                (((b2.toLong() ushr 1) and 0x7FL) shl 15) or
-                ((b3.toLong() and 0xFFL) shl 7) or
-                ((b4.toLong() ushr 1) and 0x7FL)
-        val s = (ts + shift90k) and 0x1FFFFFFFFL
-        buf[p] = ((b0 and 0xF1) or (((s ushr 30) and 0x07L).toInt() shl 1)).toByte()
-        buf[p + 1] = ((s ushr 22) and 0xFFL).toByte()
-        buf[p + 2] = ((b2 and 0x01) or (((s ushr 15) and 0x7FL).toInt() shl 1)).toByte()
-        buf[p + 3] = ((s ushr 7) and 0xFFL).toByte()
-        buf[p + 4] = ((b4 and 0x01) or ((s and 0x7FL).toInt() shl 1)).toByte()
-    }
+    internal fun parseClpiEpMap(data: ByteArray): List<Pair<Long, Long>> =
+        KinoBlurayMetadataParser.parseClpiEpMap(data)
 
     private fun writeStatus(out: OutputStream, code: Int, msg: String) {
         val body = msg.toByteArray(StandardCharsets.UTF_8)
@@ -1237,7 +1342,7 @@ object KinoIsoEngine {
         for (p in playlists) {
             val up = p.name.uppercase(Locale.ROOT)
             if (!fastHit && (up == "00800.MPLS" || up == "00000.MPLS" || up == "00001.MPLS")) {
-                val info = runCatching { parseMpls(fs.readFile(p)) }.getOrNull()
+                val info = runCatching { KinoBlurayMetadataParser.parseMpls(fs.readFile(p)) }.getOrNull()
                 if (info != null) {
                     considerPlaylist(p, info)
                     if (bestClips != null && bestBytes >= largestStreamBytes && bestTicks >= fastFeatureTicks) {
@@ -1255,7 +1360,7 @@ object KinoIsoEngine {
                 remaining.chunked(4).flatMap { group ->
                     group.map { p ->
                         async {
-                            p to runCatching { parseMpls(fs.readFile(p)) }.getOrNull()
+                            p to runCatching { KinoBlurayMetadataParser.parseMpls(fs.readFile(p)) }.getOrNull()
                         }
                     }.awaitAll()
                 }
@@ -1291,10 +1396,10 @@ object KinoIsoEngine {
                     .getOrDefault(emptyList())
                     .firstOrNull { !it.isDir && it.name.equals("$firstClipKey.CLPI", ignoreCase = true) && it.size in 40L..(4L * 1024L * 1024L) }
                 if (clpiEntry != null) {
-                    val clpiParsed = runCatching { parseClpiProgramInfo(fs.readFile(clpiEntry)) }.getOrNull()
+                    val clpiParsed = runCatching { KinoBlurayMetadataParser.parseClpiProgramInfo(fs.readFile(clpiEntry)) }.getOrNull()
                     if (clpiParsed != null) {
-                        bestAudioStreams = mergeStreamMeta(bestAudioStreams, clpiParsed.first)
-                        bestPgsStreams = mergeStreamMeta(bestPgsStreams, clpiParsed.second)
+                        bestAudioStreams = KinoBlurayMetadataParser.mergeStreamMeta(bestAudioStreams, clpiParsed.first)
+                        bestPgsStreams = KinoBlurayMetadataParser.mergeStreamMeta(bestPgsStreams, clpiParsed.second)
                     }
                 }
             }
@@ -1311,7 +1416,12 @@ object KinoIsoEngine {
         if (!syncProbe.isBdav192 && !syncProbe.isTs188) {
             throw IOException("疑似 AACS 加密原盘或扇区偏移异常 (first32=${syncProbe.first32Hex})")
         }
-        if (!syncProbe.isBdav192) return rawPlan
+        if (!syncProbe.isBdav192) {
+            return rawPlan.copy(
+                videoCodecSummary = syncProbe.codecScan.videoCodecSummary,
+                preferMpv = syncProbe.codecScan.preferMpv,
+            )
+        }
         val alignedSegments = mutableListOf<Segment>()
         val firstInTime45k = chosenTimings.firstOrNull()?.inTime45k ?: 0L
         var accDuration45k = 0L
@@ -1387,7 +1497,7 @@ object KinoIsoEngine {
         if (packetCount <= 0L) return rawPlan
         val totalLen188 = packetCount * 188L
         val seekIndex = runCatching {
-            buildClpiSeekIndex(fs, clipMetaForEp, accDuration45k, totalLen188)
+            KinoBlurayMetadataParser.buildClpiSeekIndex(fs, clipMetaForEp, accDuration45k, totalLen188)
         }.getOrNull()
         return MountPlan(
             kind = "BDMV-TS",
@@ -1402,6 +1512,8 @@ object KinoIsoEngine {
             audioStreams = bestAudioStreams,
             pgsStreams = bestPgsStreams,
             seekIndex = seekIndex,
+            videoCodecSummary = syncProbe.codecScan.videoCodecSummary,
+            preferMpv = syncProbe.codecScan.preferMpv,
         )
     }
 
@@ -1443,7 +1555,7 @@ object KinoIsoEngine {
         return MountPlan(kind, virtualName, mime, segments, cursor)
     }
 
-    private fun readEntryBytes(
+    internal fun readEntryBytesInternal(
         physicalReader: IsoReader,
         metaReader: IsoReader?,
         entry: FsEntry
@@ -1467,752 +1579,6 @@ object KinoIsoEngine {
             pos += got
         }
         return out
-    }
-
-    private fun parseMpls(data: ByteArray): MplsInfo? {
-        if (data.size < 58) return null
-        if (data[0] != 'M'.code.toByte() || data[1] != 'P'.code.toByte() ||
-            data[2] != 'L'.code.toByte() || data[3] != 'S'.code.toByte()
-        ) return null
-        val playListStart = u32be(data, 8)
-        if (playListStart <= 0 || playListStart + 10 > data.size) return null
-        val numItems = u16be(data, playListStart + 6)
-        var off = playListStart + 10
-        val clips = mutableListOf<MplsClip>()
-        var ticks = 0L
-        var audioStreams: List<IsoStreamMeta> = emptyList()
-        var pgsStreams: List<IsoStreamMeta> = emptyList()
-        for (i in 0 until numItems) {
-            if (off + 2 > data.size) break
-            val itemLen = u16be(data, off)
-            off += 2
-            if (itemLen < 22 || off + itemLen > data.size) break
-            val clipName = String(data, off, 5, StandardCharsets.US_ASCII).uppercase(Locale.ROOT)
-            val inTime = u32beUnsigned(data, off + 12)
-            val outTime = u32beUnsigned(data, off + 16)
-            if (outTime > inTime) ticks += (outTime - inTime)
-            clips.add(MplsClip(clipName, inTime, outTime))
-            if (i == 0) {
-                runCatching {
-                    val parsed = parsePlayItemStn(data, off, off + itemLen)
-                    audioStreams = parsed.first
-                    pgsStreams = parsed.second
-                }
-            }
-            off += itemLen
-        }
-        return MplsInfo(clips, ticks, audioStreams, pgsStreams)
-    }
-
-    private fun parsePlayItemStn(
-        data: ByteArray,
-        itemStart: Int,
-        itemEnd: Int
-    ): Pair<List<IsoStreamMeta>, List<IsoStreamMeta>> {
-        if (itemStart + 34 > itemEnd) return Pair(emptyList(), emptyList())
-        val isMultiAngle = ((data[itemStart + 10].toInt() and 0x10) != 0)
-        var pos = itemStart + 32
-        if (isMultiAngle) {
-            if (pos + 2 > itemEnd) return Pair(emptyList(), emptyList())
-            val numAngles = data[pos].toInt() and 0xFF
-            pos += 2
-            if (numAngles > 1) {
-                pos += (numAngles - 1) * 10
-            }
-        }
-        if (pos + 16 > itemEnd) return Pair(emptyList(), emptyList())
-        val stnLen = u16be(data, pos)
-        val stnEnd = min(itemEnd, pos + 2 + stnLen)
-        val numVideo = data[pos + 4].toInt() and 0xFF
-        val numAudio = data[pos + 5].toInt() and 0xFF
-        val numPg = data[pos + 6].toInt() and 0xFF
-        val numIg = data[pos + 7].toInt() and 0xFF
-        val numSecAudio = data[pos + 8].toInt() and 0xFF
-        var cur = pos + 16
-
-        fun readStream(): Pair<Int, Pair<Int, ByteArray>>? {
-            if (cur >= stnEnd) return null
-            val entryLen = data[cur].toInt() and 0xFF
-            cur += 1
-            if (cur + entryLen > stnEnd) return null
-            val streamType = if (entryLen >= 1) (data[cur].toInt() and 0xFF) else 0
-            val pid = when (streamType) {
-                1 -> if (entryLen >= 3) u16be(data, cur + 1) else 0
-                2 -> if (entryLen >= 5) u16be(data, cur + 3) else 0
-                3, 4 -> if (entryLen >= 4) u16be(data, cur + 2) else 0
-                else -> if (entryLen >= 3) u16be(data, cur + 1) else 0
-            }
-            cur += entryLen
-            if (cur >= stnEnd) return null
-            val attrLen = data[cur].toInt() and 0xFF
-            cur += 1
-            if (cur + attrLen > stnEnd) return null
-            val coding = if (attrLen >= 1) (data[cur].toInt() and 0xFF) else 0
-            val attrBytes = data.copyOfRange(cur, cur + attrLen)
-            cur += attrLen
-            return Pair(pid, Pair(coding, attrBytes))
-        }
-
-        fun decodeAudioMeta(pid: Int, coding: Int, attr: ByteArray, isSecondary: Boolean): IsoStreamMeta {
-            val fmt = if (attr.size >= 2) ((attr[1].toInt() ushr 4) and 0x0F) else 0
-            val lang = if (attr.size >= 5) {
-                String(attr, 2, 3, StandardCharsets.US_ASCII).replace("\u0000", "").trim().lowercase(Locale.ROOT)
-            } else ""
-            val codecName = when (coding) {
-                0x80 -> "LPCM 无损"
-                0x81 -> "Dolby Digital (AC-3)"
-                0x82 -> "DTS"
-                0x83 -> "Dolby TrueHD"
-                0x84 -> "Dolby Digital Plus (E-AC-3)"
-                0x85 -> "DTS-HD HR"
-                0x86 -> "DTS-HD MA"
-                0xA1 -> "Dolby Digital Plus"
-                0xA2 -> "DTS Express"
-                else -> ""
-            }
-            val channels = when (fmt) {
-                1 -> "1.0"
-                3 -> "2.0"
-                6 -> "5.1"
-                12 -> "7.1"
-                else -> ""
-            }
-            val role = if (isSecondary || coding == 0xA1 || coding == 0xA2) "评论/副轨" else ""
-            return IsoStreamMeta(pid, lang, codecName, channels, role)
-        }
-
-        repeat(numVideo) { readStream() }
-        val audios = mutableListOf<IsoStreamMeta>()
-        repeat(numAudio) {
-            val st = readStream() ?: return@repeat
-            audios.add(decodeAudioMeta(st.first, st.second.first, st.second.second, false))
-        }
-        val pgs = mutableListOf<IsoStreamMeta>()
-        repeat(numPg) {
-            val st = readStream() ?: return@repeat
-            val pid = st.first
-            val coding = st.second.first
-            val attr = st.second.second
-            val lang = if (attr.size >= 4) {
-                String(attr, 1, 3, StandardCharsets.US_ASCII).replace("\u0000", "").trim().lowercase(Locale.ROOT)
-            } else ""
-            val label = if (coding == 0x92) "TextST 字幕" else "PGS 图形字幕"
-            pgs.add(IsoStreamMeta(pid, lang, label, "", ""))
-        }
-        repeat(numIg) { readStream() }
-        repeat(numSecAudio) {
-            val st = readStream() ?: return@repeat
-            audios.add(decodeAudioMeta(st.first, st.second.first, st.second.second, true))
-        }
-        return Pair(audios, pgs)
-    }
-
-    private fun parseClpiProgramInfo(data: ByteArray): Pair<List<IsoStreamMeta>, List<IsoStreamMeta>>? {
-        if (data.size < 40) return null
-        if (data[0] != 'H'.code.toByte() || data[1] != 'D'.code.toByte() ||
-            data[2] != 'M'.code.toByte() || data[3] != 'V'.code.toByte()
-        ) return null
-        val progStart = u32be(data, 12)
-        if (progStart <= 0 || progStart + 6 > data.size) return null
-        val progLen = u32be(data, progStart)
-        val progEnd = min(data.size, progStart + 4 + progLen)
-        var off = progStart + 5
-        if (off >= progEnd) return null
-        val numPrograms = data[off].toInt() and 0xFF
-        off += 1
-        val audios = mutableListOf<IsoStreamMeta>()
-        val pgs = mutableListOf<IsoStreamMeta>()
-        for (p in 0 until numPrograms) {
-            if (off + 8 > progEnd) break
-            off += 6 // spn_program_sequence_start (4) + program_map_pid (2)
-            val numStreams = data[off].toInt() and 0xFF
-            off += 2 // num_streams_in_ps (1) + num_groups (1)
-            for (s in 0 until numStreams) {
-                if (off + 3 > progEnd) break
-                val pid = u16be(data, off)
-                off += 2
-                val attrLen = data[off].toInt() and 0xFF
-                off += 1
-                if (off + attrLen > progEnd) break
-                val coding = if (attrLen >= 1) (data[off].toInt() and 0xFF) else 0
-                when (coding) {
-                    in 0x80..0x86, 0xA1, 0xA2 -> {
-                        val fmt = if (attrLen >= 2) ((data[off + 1].toInt() ushr 4) and 0x0F) else 0
-                        val lang = if (attrLen >= 5) {
-                            String(data, off + 2, 3, StandardCharsets.US_ASCII).replace("\u0000", "").trim().lowercase(Locale.ROOT)
-                        } else ""
-                        val codecName = when (coding) {
-                            0x80 -> "LPCM 无损"
-                            0x81 -> "Dolby Digital (AC-3)"
-                            0x82 -> "DTS"
-                            0x83 -> "Dolby TrueHD"
-                            0x84 -> "Dolby Digital Plus (E-AC-3)"
-                            0x85 -> "DTS-HD HR"
-                            0x86 -> "DTS-HD MA"
-                            0xA1 -> "Dolby Digital Plus"
-                            0xA2 -> "DTS Express"
-                            else -> ""
-                        }
-                        val ch = when (fmt) { 1 -> "1.0"; 3 -> "2.0"; 6 -> "5.1"; 12 -> "7.1"; else -> "" }
-                        val role = if (coding == 0xA1 || coding == 0xA2) "评论/副轨" else ""
-                        audios.add(IsoStreamMeta(pid, lang, codecName, ch, role))
-                    }
-                    0x90, 0x91, 0x92 -> {
-                        val lang = if (attrLen >= 4) {
-                            String(data, off + 1, 3, StandardCharsets.US_ASCII).replace("\u0000", "").trim().lowercase(Locale.ROOT)
-                        } else ""
-                        val label = if (coding == 0x92) "TextST 字幕" else "PGS 图形字幕"
-                        pgs.add(IsoStreamMeta(pid, lang, label, "", ""))
-                    }
-                }
-                off += attrLen
-            }
-        }
-        return Pair(audios, pgs)
-    }
-
-
-    private fun buildClpiSeekIndex(
-        fs: IsoFs,
-        clipMeta: List<Triple<String, Long, Pair<Long, Long>>>,
-        totalDuration45k: Long,
-        totalLen188: Long
-    ): IsoSeekIndex? {
-        if (clipMeta.isEmpty() || clipMeta.size > 16 || totalLen188 <= 0L) return null
-        val clpiDir = runCatching { fs.listDir("BDMV/CLIPINF").orEmpty() }.getOrDefault(emptyList())
-        if (clpiDir.isEmpty()) return null
-        val byName = HashMap<String, FsEntry>()
-        for (e in clpiDir) {
-            if (!e.isDir && e.size in 40L..(4L * 1024L * 1024L)) {
-                byName[e.name.uppercase(Locale.ROOT)] = e
-            }
-        }
-        val times = ArrayList<Long>(512)
-        val positions = ArrayList<Long>(512)
-        var lastTimeUs = -1L
-        var lastPos = -1L
-        val parsedCache = HashMap<String, List<Pair<Long, Long>>>()
-        for ((clipKey, startPacket, timingPair) in clipMeta) {
-            val acc45k = timingPair.first
-            val in45k = timingPair.second
-            val epList = parsedCache[clipKey] ?: run {
-                val entry = byName["$clipKey.CLPI"] ?: return@run emptyList()
-                val raw = runCatching { fs.readFile(entry) }.getOrNull() ?: return@run emptyList()
-                val parsed = runCatching { parseClpiEpMap(raw) }.getOrDefault(emptyList())
-                parsedCache[clipKey] = parsed
-                parsed
-            }
-            if (epList.isEmpty()) continue
-            val basePts45k = if (in45k > 0L) in45k else epList.first().first
-            for ((pts45k, spn) in epList) {
-                val rel45k = pts45k - basePts45k
-                if (rel45k < -45_000L) continue
-                val virtual45k = acc45k + max(0L, rel45k)
-                val timeUs = (virtual45k * 1_000_000L) / 45_000L
-                val bytePos = (startPacket + spn) * 188L
-                if (bytePos < 0L || bytePos >= totalLen188) continue
-                if (timeUs > lastTimeUs && bytePos > lastPos) {
-                    times.add(timeUs)
-                    positions.add(bytePos)
-                    lastTimeUs = timeUs
-                    lastPos = bytePos
-                }
-            }
-        }
-        if (times.size < 8) return null
-        val durUs = if (totalDuration45k > 0L) {
-            max((totalDuration45k * 1_000_000L) / 45_000L, lastTimeUs)
-        } else {
-            lastTimeUs
-        }
-        if (durUs <= 0L) return null
-        val tArr = LongArray(times.size)
-        val pArr = LongArray(positions.size)
-        for (i in times.indices) {
-            tArr[i] = times[i]
-            pArr[i] = positions[i]
-        }
-        return IsoSeekIndex(tArr, pArr, durUs)
-    }
-
-    /**
-     * Parses the Blu-ray CLPI CPI/EP_map coarse keyframe table for the primary video stream.
-     * Returns monotonically ordered (pts45k, spn) pairs where spn is the 192-byte packet index.
-     */
-    private fun parseClpiEpMap(data: ByteArray): List<Pair<Long, Long>> {
-        if (data.size < 40) return emptyList()
-        if (data[0] != 'H'.code.toByte() || data[1] != 'D'.code.toByte() ||
-            data[2] != 'M'.code.toByte() || data[3] != 'V'.code.toByte()
-        ) return emptyList()
-        val cpiStart = u32be(data, 16)
-        if (cpiStart <= 0 || cpiStart + 8 > data.size) return emptyList()
-        val cpiLen = u32be(data, cpiStart)
-        if (cpiLen <= 6) return emptyList()
-        val cpiEnd = min(data.size, cpiStart + 4 + cpiLen)
-        val cpiType = data[cpiStart + 5].toInt() and 0x0F
-        if (cpiType != 1) return emptyList()
-        val epMapStart = cpiStart + 6
-        if (epMapStart + 2 > cpiEnd) return emptyList()
-        val numStreams = data[epMapStart + 1].toInt() and 0xFF
-        if (numStreams <= 0) return emptyList()
-        var chosenCoarse = 0
-        var chosenStreamOffset = -1
-        var p = epMapStart + 2
-        for (i in 0 until numStreams) {
-            if (p + 12 > cpiEnd) break
-            val pid = u16be(data, p)
-            val b3 = data[p + 3].toInt() and 0xFF
-            val b4 = data[p + 4].toInt() and 0xFF
-            val b5 = data[p + 5].toInt() and 0xFF
-            val streamType = (b3 ushr 2) and 0x0F
-            val numCoarse = ((b3 and 0x03) shl 14) or (b4 shl 6) or ((b5 ushr 2) and 0x3F)
-            val relAddr = u32be(data, p + 8)
-            p += 12
-            if (numCoarse > 0 && relAddr > 0 && (streamType == 1 || pid == 0x1011 || chosenStreamOffset < 0)) {
-                chosenCoarse = numCoarse
-                chosenStreamOffset = epMapStart + relAddr
-                if (streamType == 1 || pid == 0x1011) break
-            }
-        }
-        if (chosenStreamOffset < 0 || chosenCoarse <= 0 || chosenStreamOffset + 4 > cpiEnd) {
-            return emptyList()
-        }
-        var c = chosenStreamOffset + 4
-        val out = ArrayList<Pair<Long, Long>>(min(chosenCoarse, 4096))
-        for (i in 0 until chosenCoarse) {
-            if (c + 8 > cpiEnd) break
-            val hi = u32beUnsigned(data, c)
-            val spn = u32beUnsigned(data, c + 4)
-            c += 8
-            val ptsCoarse14 = hi and 0x3FFFL
-            val pts45k = ptsCoarse14 shl 18
-            out.add(Pair(pts45k, spn))
-        }
-        return out
-    }
-
-    private fun mergeStreamMeta(
-        primary: List<IsoStreamMeta>,
-        secondary: List<IsoStreamMeta>
-    ): List<IsoStreamMeta> {
-        if (primary.isEmpty()) return secondary
-        if (secondary.isEmpty()) return primary
-        val byPid = secondary.associateBy { it.pid }
-        val merged = primary.map { p ->
-            val s = byPid[p.pid]
-            if (s == null) p else IsoStreamMeta(
-                pid = p.pid,
-                languageCode = p.languageCode.ifEmpty { s.languageCode },
-                codecName = p.codecName.ifEmpty { s.codecName },
-                channelLayout = p.channelLayout.ifEmpty { s.channelLayout },
-                role = p.role.ifEmpty { s.role }
-            )
-        }.toMutableList()
-        val seenPids = merged.map { it.pid }.toHashSet()
-        for (s in secondary) {
-            if (s.pid !in seenPids) merged.add(s)
-        }
-        return merged
-    }
-
-    private fun tryMountUdf(reader: IsoReader): IsoFs? {
-        return try {
-            val avdp = reader.readSector(256) ?: return null
-            if (u16le(avdp, 0) != 2) return null
-            val mvdsLen = u32le(avdp, 16).toInt()
-            val mvdsLoc = u32le(avdp, 20).toInt()
-            val sectors = min(64, max(1, mvdsLen / SECTOR_SIZE))
-            var partStart = -1L
-            var fsdBlock = -1
-            var fsdPartRef = 0
-            var metaFileLoc = -1L
-            var metaMirrorLoc = -1L
-            var metaPartIndex = -1
-
-            for (i in 0 until sectors) {
-                val sec = reader.readSector((mvdsLoc + i).toLong()) ?: break
-                when (u16le(sec, 0)) {
-                    8 -> break
-                    5 -> partStart = u32le(sec, 188)
-                    6 -> {
-                        fsdBlock = u32le(sec, 252).toInt()
-                        fsdPartRef = u16le(sec, 256)
-                        val mtLen = u32le(sec, 264).toInt()
-                        val nPm = u32le(sec, 268).toInt()
-                        var off = 440
-                        var pmIdx = 0
-                        while (pmIdx < nPm && off + 2 <= min(sec.size, 440 + mtLen)) {
-                            val mapType = sec[off].toInt() and 0xFF
-                            val mapLen = sec[off + 1].toInt() and 0xFF
-                            if (mapLen <= 0 || off + mapLen > sec.size) break
-                            if (mapType == 2 && mapLen >= 64) {
-                                val id = String(sec, off + 5, 22, StandardCharsets.US_ASCII)
-                                if (id.contains("UDF Metadata")) {
-                                    metaPartIndex = pmIdx
-                                    metaFileLoc = u32le(sec, off + 40)
-                                    metaMirrorLoc = u32le(sec, off + 44)
-                                }
-                            }
-                            off += mapLen
-                            pmIdx++
-                        }
-                    }
-                }
-            }
-            if (partStart < 0L || fsdBlock < 0) return null
-
-            var metaReader: IsoReader? = null
-            if (metaPartIndex >= 0 && (fsdPartRef == metaPartIndex || metaFileLoc in 0L until 0xFFFFFFFFL)) {
-                val candidateLocs = ArrayList<Long>(2)
-                if (metaFileLoc in 0L until 0xFFFFFFFFL) candidateLocs.add(metaFileLoc)
-                if (metaMirrorLoc in 0L until 0xFFFFFFFFL && metaMirrorLoc != metaFileLoc) candidateLocs.add(metaMirrorLoc)
-                for (loc in candidateLocs) {
-                    val metaEntry = parseUdfFileEntry(reader, partStart, -1, "meta", false, loc.toInt(), usePhysicalOffset = true)
-                    if (metaEntry != null && metaEntry.extents.isNotEmpty()) {
-                        metaReader = ExtentIsoReader(reader, metaEntry.extents)
-                        break
-                    }
-                }
-            }
-
-            val activeMetaReader = metaReader ?: reader
-            val fsdSectorIdx = if (metaReader != null && fsdPartRef == metaPartIndex) fsdBlock.toLong() else (partStart + fsdBlock)
-            var fsd = activeMetaReader.readSector(fsdSectorIdx)
-            if ((fsd == null || u16le(fsd, 0) != 256) && metaReader != null) {
-                // Fallback to physical partition if FSD wasn't in metadata partition
-                fsd = reader.readSector(partStart + fsdBlock)
-                if (fsd != null && u16le(fsd, 0) == 256) {
-                    metaReader = null
-                }
-            }
-            if (fsd == null || u16le(fsd, 0) != 256) {
-                android.util.Log.w("KinoIsoEngine", "UDF FSD tag mismatch (partStart=$partStart, fsdBlock=$fsdBlock, meta=${metaReader != null})")
-                return null
-            }
-            val rootIcb = u32le(fsd, 404).toInt()
-            UdfFs(reader, metaReader, partStart, metaPartIndex, rootIcb)
-        } catch (t: Throwable) {
-            android.util.Log.w("KinoIsoEngine", "tryMountUdf error: ${t.message}")
-            null
-        }
-    }
-
-    private fun parseUdfFileEntry(
-        secReader: IsoReader,
-        partStart: Long,
-        metaPartIndex: Int,
-        name: String,
-        isDir: Boolean,
-        icbBlock: Int,
-        usePhysicalOffset: Boolean
-    ): FsEntry? {
-        val sectorNum = if (usePhysicalOffset) partStart + icbBlock else icbBlock.toLong()
-        val sec = secReader.readSector(sectorNum) ?: return null
-        val extended = when (u16le(sec, 0)) {
-            261 -> false
-            266 -> true
-            else -> return null
-        }
-        val adType = u16le(sec, 34) and 0x07
-        val infoLen = u64le(sec, 56)
-        val lEa = u32le(sec, if (extended) 208 else 168).toInt()
-        var lAd = u32le(sec, if (extended) 212 else 172).toInt()
-        val adOff = (if (extended) 216 else 176) + lEa
-        if (adOff + lAd > sec.size) lAd = max(0, sec.size - adOff)
-
-        if (adType == 3) {
-            val inline = sec.copyOfRange(adOff, adOff + min(infoLen.toInt(), lAd))
-            return FsEntry(name, isDir, inline.size.toLong(), emptyList(), inline, icbBlock)
-        }
-        val extents = mutableListOf<Extent>()
-        val step = if (adType == 0) 8 else if (adType == 1) 16 else 0
-        if (step > 0) {
-            var curBuf = sec
-            var curOff = adOff
-            var curLen = lAd
-            var chainDepth = 0
-            while (chainDepth < 64) {
-                var continued = false
-                var p = curOff
-                while (p + step <= curOff + curLen) {
-                    val rawLen = u32le(curBuf, p)
-                    val extType = (rawLen ushr 30).toInt() and 0x03
-                    val len = rawLen and 0x3FFFFFFFL
-                    val loc = u32le(curBuf, p + 4)
-                    val inMeta = when {
-                        usePhysicalOffset || metaPartIndex < 0 -> false
-                        adType == 1 -> u16le(curBuf, p + 8) == metaPartIndex
-                        else -> isDir
-                    }
-                    val baseOffset = if (inMeta) 0L else partStart
-                    if (extType == 3 && len > 0L) {
-                        val nextSecNum = if (usePhysicalOffset) partStart + loc else loc
-                        val nextSec = secReader.readSector(nextSecNum)
-                        if (nextSec != null && u16le(nextSec, 0) == 258) {
-                            val contAdLen = min(u32le(nextSec, 20).toInt(), max(0, nextSec.size - 24))
-                            curBuf = nextSec
-                            curOff = 24
-                            curLen = contAdLen
-                            chainDepth++
-                            continued = true
-                        }
-                        break
-                    }
-                    if (len > 0L && extType == 0) {
-                        extents.add(Extent((baseOffset + loc) * SECTOR_SIZE, len, inMeta))
-                    }
-                    p += step
-                }
-                if (!continued) break
-            }
-        }
-        return FsEntry(name, isDir, infoLen, extents, null, icbBlock)
-    }
-
-    private class ExtentIsoReader(
-        private val backing: IsoReader,
-        private val extents: List<Extent>
-    ) : IsoReader {
-        override fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int {
-            var cursor = 0L
-            for (ext in extents) {
-                if (offset < cursor + ext.length) {
-                    val inExt = offset - cursor
-                    val toRead = min(len.toLong(), ext.length - inExt).toInt()
-                    return backing.readAt(ext.isoOffset + inExt, dst, dstOff, toRead)
-                }
-                cursor += ext.length
-            }
-            return -1
-        }
-
-        override fun close() {}
-    }
-
-    private class UdfFs(
-        private val physicalReader: IsoReader,
-        private val metaReader: IsoReader?,
-        private val partStart: Long,
-        private val metaPartIndex: Int,
-        private val rootIcb: Int
-    ) : IsoFs {
-        private val icbReader: IsoReader = metaReader ?: physicalReader
-
-        override fun readFile(entry: FsEntry): ByteArray =
-            readEntryBytes(physicalReader, metaReader, entry)
-
-        override fun listDir(path: String): List<FsEntry>? {
-            var icb = rootIcb
-            for (part in path.split('/')) {
-                if (part.isEmpty()) continue
-                val match = readDir(icb).firstOrNull { it.isDir && it.name.equals(part, true) }
-                    ?: return null
-                icb = match.udfIcbBlock
-            }
-            return readDir(icb)
-        }
-
-        private fun readDir(dirIcb: Int): List<FsEntry> {
-            val dirEntry = parseUdfFileEntry(icbReader, partStart, metaPartIndex, "dir", true, dirIcb, usePhysicalOffset = metaReader == null)
-                ?: return emptyList()
-            val dirBytes = readEntryBytes(physicalReader, metaReader, dirEntry)
-            val out = mutableListOf<FsEntry>()
-            var off = 0
-            while (off + 38 <= dirBytes.size) {
-                if (u16le(dirBytes, off) != 257) break
-                val chars = dirBytes[off + 18].toInt() and 0xFF
-                val lFi = dirBytes[off + 19].toInt() and 0xFF
-                val childIcb = u32le(dirBytes, off + 24).toInt()
-                val lIu = u16le(dirBytes, off + 36)
-                val nameOff = off + 38 + lIu
-                if (nameOff + lFi > dirBytes.size) break
-                val isParent = (chars and 0x08) != 0
-                val isDeleted = (chars and 0x04) != 0
-                val isDir = (chars and 0x02) != 0
-                if (!isParent && !isDeleted && lFi > 0) {
-                    val name = decodeOstaCs0(dirBytes, nameOff, lFi)
-                    if (name.isNotEmpty()) {
-                        parseUdfFileEntry(icbReader, partStart, metaPartIndex, name, isDir, childIcb, usePhysicalOffset = metaReader == null)
-                            ?.let { out.add(it) }
-                    }
-                }
-                val recLen = ((38 + lIu + lFi) + 3) and 3.inv()
-                if (recLen <= 0) break
-                off += recLen
-            }
-            return out
-        }
-
-        private fun decodeOstaCs0(data: ByteArray, off: Int, len: Int): String {
-            if (len <= 1) return ""
-            return when (data[off].toInt() and 0xFF) {
-                8 -> String(data, off + 1, len - 1, StandardCharsets.ISO_8859_1)
-                16 -> String(data, off + 1, len - 1, StandardCharsets.UTF_16BE)
-                else -> String(data, off, len, StandardCharsets.ISO_8859_1)
-            }
-        }
-    }
-
-    private fun tryMountIso9660(reader: IsoReader): IsoFs? {
-        return try {
-            val pvd = reader.readSector(16) ?: return null
-            if (pvd[0] != 1.toByte() || pvd[1] != 'C'.code.toByte() || pvd[2] != 'D'.code.toByte() ||
-                pvd[3] != '0'.code.toByte() || pvd[4] != '0'.code.toByte() || pvd[5] != '1'.code.toByte()
-            ) return null
-            Iso9660Fs(reader, u32le(pvd, 158), u32le(pvd, 166))
-        } catch (_: IOException) {
-            null
-        }
-    }
-
-    private class Iso9660Fs(
-        private val reader: IsoReader,
-        private val rootLba: Long,
-        private val rootSize: Long
-    ) : IsoFs {
-        override fun readFile(entry: FsEntry): ByteArray = readEntryBytes(reader, null, entry)
-        override fun listDir(path: String): List<FsEntry>? {
-            var lba = rootLba
-            var size = rootSize
-            for (part in path.split('/')) {
-                if (part.isEmpty()) continue
-                val match = readDir(lba, size).firstOrNull { it.isDir && it.name.equals(part, true) }
-                    ?: return null
-                val firstExt = match.extents.firstOrNull() ?: return null
-                lba = firstExt.isoOffset / SECTOR_SIZE
-                size = match.size
-            }
-            return readDir(lba, size)
-        }
-
-        private fun readDir(lba: Long, size: Long): List<FsEntry> {
-            val len = min(size, 2L * 1024L * 1024L).toInt()
-            val data = ByteArray(len)
-            var got = 0
-            while (got < len) {
-                val n = reader.readAt(lba * SECTOR_SIZE + got, data, got, len - got)
-                if (n <= 0) break
-                got += n
-            }
-            val out = mutableListOf<FsEntry>()
-            var off = 0
-            while (off < got) {
-                val recLen = data[off].toInt() and 0xFF
-                if (recLen == 0) {
-                    off = ((off / SECTOR_SIZE) + 1) * SECTOR_SIZE
-                    continue
-                }
-                if (off + recLen > got || recLen < 34) break
-                val extLba = u32le(data, off + 2)
-                val extSize = u32le(data, off + 10)
-                val flags = data[off + 25].toInt() and 0xFF
-                val idLen = data[off + 32].toInt() and 0xFF
-                if (idLen > 0 && off + 33 + idLen <= got) {
-                    if (!(idLen == 1 && (data[off + 33] == 0.toByte() || data[off + 33] == 1.toByte()))) {
-                        var raw = String(data, off + 33, idLen, StandardCharsets.ISO_8859_1)
-                        val semi = raw.indexOf(';')
-                        if (semi >= 0) raw = raw.substring(0, semi)
-                        if (raw.endsWith('.')) raw = raw.dropLast(1)
-                        out.add(
-                            FsEntry(
-                                raw,
-                                (flags and 2) != 0,
-                                extSize,
-                                listOf(Extent(extLba * SECTOR_SIZE, extSize)),
-                                null,
-                                0
-                            )
-                        )
-                    }
-                }
-                off += recLen
-            }
-            return out
-        }
-    }
-
-    private interface IsoReader : Closeable {
-        fun enableStreamingMode() {}
-        fun warmStart(firstIsoOffset: Long) {}
-        fun abortActiveCalls() {}
-        fun upstreamHostHint(): String? = null
-        fun setBitrateHintBps(bps: Long) {}
-        fun lastTtfbMs(): Long = 0L
-        fun lastSliceBytes(): Int = 0
-        fun totalRetries(): Int = 0
-        fun liveLanes(): Int = 0
-
-        @Throws(IOException::class)
-        fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int
-
-        @Throws(IOException::class)
-        fun openStream(offset: Long, length: Long, tierSizeHint: Long = length): InputStream =
-            object : InputStream() {
-                private var pos = offset
-                private var rem = length
-                private val one = ByteArray(1)
-                override fun read(): Int {
-                    val n = read(one, 0, 1)
-                    return if (n <= 0) -1 else (one[0].toInt() and 0xFF)
-                }
-                override fun read(b: ByteArray, off: Int, len: Int): Int {
-                    if (rem <= 0L) return -1
-                    val want = min(len.toLong(), rem).toInt()
-                    val n = readAt(pos, b, off, want)
-                    if (n <= 0) return -1
-                    pos += n
-                    rem -= n
-                    return n
-                }
-            }
-
-        @Throws(IOException::class)
-        fun readSector(lba: Long): ByteArray? {
-            val sec = ByteArray(SECTOR_SIZE)
-            var got = 0
-            while (got < SECTOR_SIZE) {
-                val n = readAt(lba * SECTOR_SIZE + got, sec, got, SECTOR_SIZE - got)
-                if (n <= 0) return null
-                got += n
-            }
-            return sec
-        }
-    }
-
-    private class LocalFileIsoReader(private val file: File) : IsoReader {
-        private val raf = RandomAccessFile(file, "r")
-
-        @Synchronized
-        override fun readAt(offset: Long, dst: ByteArray, dstOff: Int, len: Int): Int {
-            raf.seek(offset)
-            return raf.read(dst, dstOff, len)
-        }
-
-        override fun openStream(offset: Long, length: Long, tierSizeHint: Long): InputStream {
-            val fis = FileInputStream(file)
-            if (offset > 0L) {
-                fis.channel.position(offset)
-            }
-            val bis = BufferedInputStream(fis, STREAM_CHUNK)
-            return object : InputStream() {
-                private var rem = length
-                override fun read(): Int {
-                    if (rem <= 0L) return -1
-                    val v = bis.read()
-                    if (v >= 0) rem--
-                    return v
-                }
-                override fun read(b: ByteArray, off: Int, len: Int): Int {
-                    if (rem <= 0L) return -1
-                    val n = bis.read(b, off, min(len.toLong(), rem).toInt())
-                    if (n > 0) rem -= n
-                    return n
-                }
-                override fun close() = bis.close()
-            }
-        }
-
-        override fun close() = raf.close()
     }
 
     private class PendingBlock {
@@ -3462,25 +2828,6 @@ object KinoIsoEngine {
         }
     }
 
-    private interface IsoFs {
-        @Throws(IOException::class)
-        fun listDir(path: String): List<FsEntry>?
-
-        @Throws(IOException::class)
-        fun readFile(entry: FsEntry): ByteArray
-    }
-
-    private data class Extent(val isoOffset: Long, val length: Long, val inMetaPartition: Boolean = false)
-
-    private class FsEntry(
-        val name: String,
-        val isDir: Boolean,
-        val size: Long,
-        val extents: List<Extent>,
-        val inlineData: ByteArray?,
-        val udfIcbBlock: Int
-    )
-
     private data class Segment(
         val virtualStart: Long,
         val virtualEnd: Long,
@@ -3507,20 +2854,9 @@ object KinoIsoEngine {
         val durationMinutes: Int = 0,
         val audioStreams: List<IsoStreamMeta> = emptyList(),
         val pgsStreams: List<IsoStreamMeta> = emptyList(),
-        val seekIndex: IsoSeekIndex? = null
-    )
-
-    private data class MplsClip(
-        val name: String,
-        val inTime45k: Long,
-        val outTime45k: Long
-    )
-
-    private data class MplsInfo(
-        val clips: List<MplsClip>,
-        val durationTicks: Long,
-        val audioStreams: List<IsoStreamMeta> = emptyList(),
-        val pgsStreams: List<IsoStreamMeta> = emptyList()
+        val seekIndex: IsoSeekIndex? = null,
+        val videoCodecSummary: String = "",
+        val preferMpv: Boolean = false
     )
 
     private class IsoSession(
@@ -3532,25 +2868,4 @@ object KinoIsoEngine {
         val activeStreams: MutableSet<Closeable> = Collections.newSetFromMap(ConcurrentHashMap<Closeable, Boolean>())
     )
 
-    private fun u16le(b: ByteArray, o: Int): Int =
-        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
-
-    private fun u32le(b: ByteArray, o: Int): Long =
-        (b[o].toLong() and 0xFFL) or
-            ((b[o + 1].toLong() and 0xFFL) shl 8) or
-            ((b[o + 2].toLong() and 0xFFL) shl 16) or
-            ((b[o + 3].toLong() and 0xFFL) shl 24)
-
-    private fun u64le(b: ByteArray, o: Int): Long = u32le(b, o) or (u32le(b, o + 4) shl 32)
-
-    private fun u16be(b: ByteArray, o: Int): Int =
-        ((b[o].toInt() and 0xFF) shl 8) or (b[o + 1].toInt() and 0xFF)
-
-    private fun u32be(b: ByteArray, o: Int): Int =
-        ((b[o].toInt() and 0xFF) shl 24) or
-            ((b[o + 1].toInt() and 0xFF) shl 16) or
-            ((b[o + 2].toInt() and 0xFF) shl 8) or
-            (b[o + 3].toInt() and 0xFF)
-
-    private fun u32beUnsigned(b: ByteArray, o: Int): Long = u32be(b, o).toLong() and 0xFFFFFFFFL
 }

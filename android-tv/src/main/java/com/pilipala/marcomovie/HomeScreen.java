@@ -727,22 +727,13 @@ public final class HomeScreen {
     // The public TV shelves are independent of the selected source's native plugin.
     static boolean deferPluginLibrary(
             boolean publicTvHome, boolean explicitSelection, Cms.Site site) {
-        return publicTvHome
-                && !explicitSelection
-                && (CspEngine.eligible(site) || NativePythonEngine.eligible(site));
+        return KinoUiLayoutPolicy.deferPluginLibrary(publicTvHome, explicitSelection, site);
     }
 
     static boolean canRestoreDeferredLibrary(
             boolean publicTvHome, Cms.Config config, String selected, String interrupted) {
-        if (config == null
-                || selected == null
-                || selected.isEmpty()
-                || !selected.equals(interrupted)) return false;
-        for (Cms.Site candidate : config.sites) {
-            if (candidate != null && selected.equals(candidate.key))
-                return deferPluginLibrary(publicTvHome, false, candidate);
-        }
-        return false;
+        return KinoUiLayoutPolicy.canRestoreDeferredLibrary(
+                publicTvHome, config, selected, interrupted);
     }
 
     static boolean needsLibraryRefresh(Snapshot cached, boolean tv) {
@@ -1855,10 +1846,8 @@ public final class HomeScreen {
 
     static boolean isCategoryReturnEligible(
             String focusTag, boolean inCategory, boolean scrolledOrPastFirstRow) {
-        if (!inCategory || !scrolledOrPastFirstRow || focusTag == null) return false;
-        return focusTag.startsWith("home-video:")
-                || "home-load-more".equals(focusTag)
-                || "home-earlier".equals(focusTag);
+        return KinoUiLayoutPolicy.isCategoryReturnEligible(
+                focusTag, inCategory, scrolledOrPastFirstRow);
     }
 
     boolean returnLibraryToCategories() {
@@ -2317,7 +2306,15 @@ public final class HomeScreen {
         final Cms.Listing unfilteredBaseline = first ? state.categoryCache.get(category) : null;
         status.setVisibility(first ? View.VISIBLE : View.GONE);
         status.setText(selections.isEmpty() ? "正在读取分类…" : "正在按筛选条件加载…");
-        more.setVisibility(View.GONE);
+        if (!first && more.hasFocus() && !rows.isEmpty()) {
+            List<View> lastRow = rows.get(rows.size() - 1);
+            if (!lastRow.isEmpty()) {
+                lastRow.get(0).requestFocus();
+            }
+        }
+        if (first || !more.hasFocus()) {
+            more.setVisibility(View.GONE);
+        }
         DetailRequest timing = new DetailRequest("MovieCategoryTiming");
         a.submitPage(
                 () -> {

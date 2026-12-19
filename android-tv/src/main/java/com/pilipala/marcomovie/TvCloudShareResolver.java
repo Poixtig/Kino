@@ -213,63 +213,11 @@ final class TvCloudShareResolver {
     private TvCloudShareResolver() {}
 
     static String detectDriveFromLineName(String flag) {
-        if (flag == null || flag.trim().isEmpty()) return "";
-        String lower = flag.trim().toLowerCase(Locale.ROOT);
-        if (lower.contains("夸父")
-                || lower.contains("夸克")
-                || lower.contains("quark")
-                || lower.contains("kuake")) {
-            return "quark";
-        }
-        if (lower.contains("优汐")
-                || lower.contains("优视")
-                || lower.contains("ucpan")
-                || lower.contains("uc4k")
-                || lower.contains("ucgo")
-                || lower.startsWith("uc")
-                || lower.contains(" uc")
-                || lower.contains("_uc")
-                || lower.contains("-uc")) {
-            return "uc";
-        }
-        if (lower.contains("嘟嘟") || lower.contains("百度") || lower.contains("baidu")) {
-            return "baidu";
-        }
-        if (lower.contains("阿狸")
-                || lower.contains("阿里")
-                || lower.contains("aliyun")
-                || lower.contains("alipan")) {
-            return "ali";
-        }
-        if (lower.contains("115")) return "115";
-        if (lower.contains("天翼") || lower.contains("189") || lower.contains("tianyi")) return "189";
-        if (lower.contains("移动")
-                || lower.contains("139")
-                || lower.contains("和彩云")
-                || lower.contains("ydyun")) {
-            return "139";
-        }
-        if (lower.contains("123")) return "123";
-        if (lower.contains("迅雷") || lower.contains("thunder") || lower.contains("xunlei"))
-            return "thunder";
-        if (lower.contains("光鸭") || lower.contains("pikpak") || lower.contains("guangya"))
-            return "pikpak";
-        return "";
+        return KinoCmsUrlRules.detectDriveFromLineName(flag);
     }
 
     static boolean isFtyLocalProxyUrl(String address) {
-        if (address == null || address.trim().isEmpty()) return false;
-        try {
-            String normalized = Cms.normalizeHttp(address.trim());
-            URI uri = URI.create(normalized);
-            return "http".equalsIgnoreCase(uri.getScheme())
-                    && "127.0.0.1".equals(uri.getHost())
-                    && uri.getUserInfo() == null
-                    && uri.getPort() >= 6677
-                    && uri.getPort() < 7000;
-        } catch (Exception invalid) {
-            return false;
-        }
+        return KinoCmsUrlRules.isFtyLocalProxyUrl(address);
     }
 
     static boolean deliversLocalProxyBytes(String url, Map<String, String> headers) {
@@ -1043,46 +991,12 @@ final class TvCloudShareResolver {
 
     /** Parses simple HTTP byte range headers: returns {start, endOrMinus1} or null if unsupported. */
     static long[] parseClientRange(String rangeHeader) {
-        if (rangeHeader == null) return null;
-        String s = rangeHeader.trim();
-        if (!s.regionMatches(true, 0, "bytes=", 0, 6)) return null;
-        String spec = s.substring(6).trim();
-        if (spec.isEmpty() || spec.indexOf(',') >= 0) return null;
-        int dash = spec.indexOf('-');
-        if (dash <= 0) return null; // skip suffix ranges like bytes=-500
-        try {
-            long start = Long.parseLong(spec.substring(0, dash).trim());
-            String endStr = spec.substring(dash + 1).trim();
-            long end = endStr.isEmpty() ? -1L : Long.parseLong(endStr);
-            if (start < 0 || (end >= 0 && end < start)) return null;
-            return new long[] {start, end};
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return KinoCmsUrlRules.parseClientRange(rangeHeader);
     }
 
     /** Parses Content-Range: bytes start-end/total -> {start, end, total} or null. */
     static long[] parseContentRange(String header) {
-        if (header == null) return null;
-        String s = header.trim();
-        if (!s.regionMatches(true, 0, "bytes ", 0, 6)) return null;
-        String body = s.substring(6).trim();
-        int slash = body.indexOf('/');
-        if (slash <= 0 || slash + 1 >= body.length()) return null;
-        String totalStr = body.substring(slash + 1).trim();
-        if ("*".equals(totalStr)) return null;
-        String span = body.substring(0, slash).trim();
-        int dash = span.indexOf('-');
-        if (dash <= 0 || dash + 1 >= span.length()) return null;
-        try {
-            long start = Long.parseLong(span.substring(0, dash).trim());
-            long end = Long.parseLong(span.substring(dash + 1).trim());
-            long total = Long.parseLong(totalStr);
-            if (start < 0 || end < start || total <= end) return null;
-            return new long[] {start, end, total};
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return KinoCmsUrlRules.parseContentRange(header);
     }
 
     static Object[] resolveLease(String leaseId, Map<String, String> requestHeaders)
@@ -1574,27 +1488,7 @@ final class TvCloudShareResolver {
 
     static boolean shouldPreferOriginalOverTranscoded4k(
             JSONObject topTranscoded, boolean hwSupportsAvc4k60) {
-        if (hwSupportsAvc4k60 || topTranscoded == null) return false;
-        String res = topTranscoded.optString("resolution", "").trim().toLowerCase(Locale.ROOT);
-        JSONObject vi = topTranscoded.optJSONObject("video_info");
-        int width = vi == null ? 0 : vi.optInt("width", 0);
-        double fps = vi == null ? 0.0 : vi.optDouble("fps", 0.0);
-        String codec = "";
-        if (vi != null) {
-            codec =
-                    vi.optString("video_codec", vi.optString("codec", vi.optString("vcodec", "")))
-                            .trim()
-                            .toLowerCase(Locale.ROOT);
-        }
-        boolean is4k = "4k".equals(res) || width >= 3000;
-        if (!is4k) return false;
-        boolean isHevc =
-                codec.contains("265")
-                        || codec.contains("hevc")
-                        || codec.contains("hev1")
-                        || codec.contains("hvc1");
-        if (isHevc) return false;
-        return fps <= 0.0 || fps > 32.0;
+        return KinoCmsUrlRules.shouldPreferOriginalOverTranscoded4k(topTranscoded, hwSupportsAvc4k60);
     }
 
     static String registerLease(

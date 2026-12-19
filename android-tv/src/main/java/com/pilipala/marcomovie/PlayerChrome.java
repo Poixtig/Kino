@@ -85,7 +85,7 @@ final class PlayerChrome {
     }
     static final String[] LOGO_SIZES = {"小", "中", "大"};
     final Button fsBtn;
-    final StateGlyph state;
+    final KinoStateGlyph state;
     final View tvMinimalPauseBadge;
     final TextView resolution;
     final Cms.Video chromeVideo;
@@ -395,26 +395,13 @@ final class PlayerChrome {
     }
 
     private static boolean isGenericSingleEpisodeLabel(String ep) {
-        return "正片".equals(ep)
-                || "HD".equalsIgnoreCase(ep)
-                || "4K".equalsIgnoreCase(ep)
-                || "1080P".equalsIgnoreCase(ep)
-                || "超清".equals(ep);
+        return KinoPlayerChromeSupport.isGenericEpisodeLabel(ep);
     }
 
     static String formatStyle1HeaderTitle(
             String videoTitle, String episodeName, String siteName, String lineName) {
-        String base = videoTitle != null ? videoTitle.trim() : "";
-        String ep = episodeName != null ? episodeName.trim() : "";
-        StringBuilder sb = new StringBuilder();
-        if (!base.isEmpty()) sb.append(base);
-        if (!ep.isEmpty() && !ep.equalsIgnoreCase(base)) {
-            if (!isGenericSingleEpisodeLabel(ep) || sb.length() == 0) {
-                if (sb.length() > 0) sb.append(" · ");
-                sb.append(ep);
-            }
-        }
-        return sb.toString();
+        return KinoPlayerChromeSupport.formatStyle1HeaderTitle(
+                videoTitle, episodeName, siteName, lineName);
     }
 
     private void bindPlaybackArtisticTitle(Cms.Video video, Cms.Episode episode) {
@@ -567,67 +554,24 @@ final class PlayerChrome {
     }
 
     private static void addUniqueBadgeLabel(java.util.List<String> out, String label) {
-        if (label == null || label.isEmpty()) return;
-        for (int i = 0; i < out.size(); i++) {
-            if (out.get(i).equalsIgnoreCase(label)) return;
-        }
-        out.add(label);
+        KinoPlayerChromeSupport.addUniqueBadgeLabel(out, label);
     }
 
     private static String findChannelEnrichedAudio(
             java.util.List<String> trackBadges, String baseAudioLabel) {
-        if (trackBadges == null || baseAudioLabel == null) return "";
-        String baseUpper = baseAudioLabel.toUpperCase(java.util.Locale.ROOT);
-        for (String raw : trackBadges) {
-            if (raw == null) continue;
-            String trimmed = raw.trim();
-            if (trimmed.isEmpty()) continue;
-            String upper = trimmed.toUpperCase(java.util.Locale.ROOT);
-            if (upper.equals(baseUpper)) continue;
-            if (upper.startsWith(baseUpper + " ") && !upper.contains("ATMOS")) {
-                return trimmed;
-            }
-        }
-        return "";
+        return KinoPlayerChromeSupport.findChannelEnrichedAudio(trackBadges, baseAudioLabel);
     }
 
     private static boolean isExtraAudioBadge(String raw) {
-        if (raw == null) return false;
-        String u = raw.trim().toUpperCase(java.util.Locale.ROOT);
-        return u.startsWith("DTS")
-                || u.startsWith("DOLBY AUDIO")
-                || u.startsWith("DD+")
-                || u.startsWith("DD ")
-                || "DD".equals(u)
-                || u.startsWith("DD5")
-                || u.startsWith("AC3")
-                || u.startsWith("OPUS")
-                || u.startsWith("LPCM")
-                || u.startsWith("PCM")
-                || u.startsWith("MP3");
+        return KinoPlayerChromeSupport.isExtraAudioBadge(raw);
     }
 
     private static boolean isEngineBadge(String raw) {
-        if (raw == null) return false;
-        String t = raw.trim();
-        return t.startsWith("MPV")
-                || "原生播放".equals(t)
-                || "IJK 播放".equals(t)
-                || "软解播放".equals(t)
-                || "系统播放".equals(t);
+        return KinoPlayerChromeSupport.isEngineBadge(raw);
     }
 
     static String formatResolutionSubline(int width, int height) {
-        if (width <= 0 || height <= 0) return "";
-        int maxDim = Math.max(width, height);
-        String tier;
-        if (maxDim >= 7000) tier = "8K";
-        else if (maxDim >= 3600) tier = "4K";
-        else if (maxDim >= 2400) tier = "2K";
-        else if (maxDim >= 1800) tier = "1080P";
-        else if (maxDim >= 1200) tier = "720P";
-        else tier = "SD";
-        return width + "×" + height + " · " + tier;
+        return KinoPlayerChromeSupport.formatResolutionSubline(width, height);
     }
 
     private void renderBadgePills(java.util.List<String> badges) {
@@ -1042,7 +986,7 @@ final class PlayerChrome {
             overlay.addView(dock, dockLp);
         }
 
-        state = new StateGlyph();
+        state = new KinoStateGlyph(a);
         state.setTag("player-state");
         state.setFocusable(false);
         state.setVisibility(View.GONE);
@@ -1257,7 +1201,7 @@ final class PlayerChrome {
         overlay.addView(errorCard, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
         {
-            tvMinimalPauseBadge = new MinimalPauseBadge();
+            tvMinimalPauseBadge = new KinoMinimalPauseBadge(a);
             tvMinimalPauseBadge.setTag("player-minimal-pause");
             tvMinimalPauseBadge.setFocusable(false);
             tvMinimalPauseBadge.setClickable(false);
@@ -2036,130 +1980,20 @@ final class PlayerChrome {
 
     static int resolveLoadingCardMaxWidthPx(
             int containerWidth, int sideMarginPx, int minWidthPx, int maxCapPx) {
-        int safeCap = Math.max(1, maxCapPx);
-        int safeMin = Math.max(1, Math.min(minWidthPx, safeCap));
-        if (containerWidth <= 0) return safeCap;
-        int available = Math.max(1, containerWidth - Math.max(0, sideMarginPx) * 2);
-        return Math.max(Math.min(safeMin, available), Math.min(safeCap, available));
+        return KinoPlayerChromeSupport.resolveLoadingCardMaxWidthPx(
+                containerWidth, sideMarginPx, minWidthPx, maxCapPx);
     }
 
-    private static final java.util.regex.Pattern LOADING_SIZE_TAG_PATTERN =
-            java.util.regex.Pattern.compile(
-                    "(?i)[\\[\\(【（]\\s*(\\d+(?:\\.\\d+)?\\s*(?:TB|GB|MB|GiB|MiB))\\s*[\\]\\)】）]");
-    private static final java.util.regex.Pattern LOADING_EPISODE_MARKER_PATTERN =
-            java.util.regex.Pattern.compile(
-                    "(?i)(第\\s*\\d+\\s*[集话期]|(?:^|[^a-z0-9])(S\\d{1,2}E\\d{1,3}|EP?\\d{1,3})(?:$|[^a-z0-9]))");
-    private static final java.util.regex.Pattern LOADING_RAW_RELEASE_PATTERN =
-            java.util.regex.Pattern.compile(
-                    "(?i)(?:\\.(?:mkv|mp4|m4v|avi|ts|m2ts|mov|webm|flv)(?:$|[^a-z0-9])|"
-                            + "(?:^|[^a-z0-9])(?:web[-.]?dl|webrip|bluray|remux|2160p|1080p|720p|"
-                            + "h\\.?265|h\\.?264|x265|x264|hevc|ddp\\d|atmos|hdr10)(?:$|[^a-z0-9]))");
-
     static String decodeDisplayEntities(String raw) {
-        if (raw == null || raw.isEmpty()) return "";
-        if (raw.indexOf('&') < 0) return raw;
-        String s = raw
-                .replace("& -39;", "'")
-                .replace("&#-39;", "'")
-                .replace("&#39;", "'")
-                .replace("&#x27;", "'")
-                .replace("&#X27;", "'")
-                .replace("&apos;", "'")
-                .replace("&quot;", "\"")
-                .replace("&amp;", "&")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&nbsp;", " ");
-        if (s.indexOf("&#") >= 0) {
-            java.util.regex.Matcher m =
-                    java.util.regex.Pattern.compile("&#(x[0-9a-fA-F]+|[0-9]+);").matcher(s);
-            StringBuffer sb = new StringBuffer();
-            while (m.find()) {
-                try {
-                    String tok = m.group(1);
-                    int code = (tok.startsWith("x") || tok.startsWith("X"))
-                            ? Integer.parseInt(tok.substring(1), 16)
-                            : Integer.parseInt(tok, 10);
-                    if (code >= 32 && code <= 0x10FFFF) {
-                        m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(new String(Character.toChars(code))));
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            m.appendTail(sb);
-            s = sb.toString();
-        }
-        return s;
+        return KinoPlayerChromeSupport.decodeDisplayEntities(raw);
     }
 
     static String formatLoadingSubtitle(String videoTitle, String episodeName) {
-        String title = videoTitle == null ? "" : videoTitle.trim();
-        String ep = episodeName == null ? "" : episodeName.trim();
-        String out;
-        if (ep.isEmpty() || ep.equalsIgnoreCase(title) || isGenericEpisodeLabel(ep)) {
-            out = title;
-        } else {
-            boolean rawFilename =
-                    ep.length() > 26 || LOADING_RAW_RELEASE_PATTERN.matcher(ep).find();
-            if (rawFilename) {
-                String epMarker = extractEpisodeMarker(ep);
-                String sizeTag = extractSizeTag(ep);
-                if (!title.isEmpty()) {
-                    if (!epMarker.isEmpty()) {
-                        out = title + " · " + epMarker;
-                    } else if (!sizeTag.isEmpty()) {
-                        out = title + " · " + sizeTag;
-                    } else {
-                        out = title;
-                    }
-                } else if (!epMarker.isEmpty()) {
-                    out = sizeTag.isEmpty() ? epMarker : epMarker + " · " + sizeTag;
-                } else {
-                    String cleaned =
-                            LOADING_SIZE_TAG_PATTERN
-                                    .matcher(ep)
-                                    .replaceAll(" ")
-                                    .replaceAll(
-                                            "(?i)\\.(?:mkv|mp4|m4v|avi|ts|m2ts|mov|webm|flv)$", "")
-                                    .replaceAll("\\s+", " ")
-                                    .trim();
-                    out = cleaned.isEmpty() ? ep : cleaned;
-                }
-            } else {
-                out = title.isEmpty() ? ep : title + " · " + ep;
-            }
-        }
-        return clampLoadingText(out, 34);
-    }
-
-    private static boolean isGenericEpisodeLabel(String ep) {
-        return "正片".equals(ep)
-                || "HD".equalsIgnoreCase(ep)
-                || "4K".equalsIgnoreCase(ep)
-                || "1080P".equalsIgnoreCase(ep)
-                || "超清".equals(ep);
-    }
-
-    private static String extractEpisodeMarker(String raw) {
-        java.util.regex.Matcher m = LOADING_EPISODE_MARKER_PATTERN.matcher(raw);
-        if (!m.find()) return "";
-        String g2 = m.group(2);
-        String token = (g2 != null && !g2.isEmpty()) ? g2 : m.group(1);
-        return token == null ? "" : token.replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
-    }
-
-    private static String extractSizeTag(String raw) {
-        java.util.regex.Matcher m = LOADING_SIZE_TAG_PATTERN.matcher(raw);
-        if (!m.find()) return "";
-        String g1 = m.group(1);
-        return g1 == null ? "" : g1.replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
+        return KinoPlayerChromeSupport.formatLoadingSubtitle(videoTitle, episodeName);
     }
 
     private static String clampLoadingText(String text, int maxChars) {
-        if (text == null) return "";
-        String trimmed = text.trim();
-        if (trimmed.length() <= maxChars) return trimmed;
-        return trimmed.substring(0, Math.max(1, maxChars - 1)).trim() + "…";
+        return KinoPlayerChromeSupport.clampLoadingText(text, maxChars);
     }
 
     private static String resolveInitialLoadingHeadline(Cms.Episode episode) {
@@ -2514,12 +2348,14 @@ final class PlayerChrome {
      */
     static boolean shouldSuppressLiveHudRedraws(
             boolean tvDevice, boolean hdrSurfaceActive, boolean controlsVisible) {
-        return tvDevice && hdrSurfaceActive && !controlsVisible;
+        return KinoPlayerChromeSupport.shouldSuppressLiveHudRedraws(
+                tvDevice, hdrSurfaceActive, controlsVisible);
     }
 
     static boolean shouldShowTvTopRightHud(
             boolean tvDevice, boolean hudEnabled, boolean miniMode, boolean controlsVisible) {
-        return tvDevice && hudEnabled && !miniMode && !controlsVisible;
+        return KinoPlayerChromeSupport.shouldShowTvTopRightHud(
+                tvDevice, hudEnabled, miniMode, controlsVisible);
     }
 
     void switchEpisode(Cms.Episode episode, Cms.Line line) {
@@ -2579,7 +2415,8 @@ final class PlayerChrome {
      */
     static boolean resolveProgressOnlyMode(
             boolean requestedProgressOnly, boolean slimProgressEnabled) {
-        return requestedProgressOnly;
+        return KinoPlayerChromeSupport.resolveProgressOnlyMode(
+                requestedProgressOnly, slimProgressEnabled);
     }
 
     static boolean shouldShowSlimProgressBar(
@@ -2589,12 +2426,8 @@ final class PlayerChrome {
             boolean prepared,
             int durationMs,
             boolean slimProgressEnabled) {
-        return !controlsVisible
-                && !miniMode
-                && !live
-                && prepared
-                && durationMs > 0
-                && slimProgressEnabled;
+        return KinoPlayerChromeSupport.shouldShowSlimProgressBar(
+                controlsVisible, miniMode, live, prepared, durationMs, slimProgressEnabled);
     }
 
     void setProgressOnlyMode(boolean progressOnly) {
@@ -2630,11 +2463,12 @@ final class PlayerChrome {
 
     static boolean shouldBringTopRightHudToFront(
             boolean showHud, boolean wasHudHidden, boolean suppressLiveHud, boolean isTopMost) {
-        return showHud && (wasHudHidden || (!suppressLiveHud && !isTopMost));
+        return KinoPlayerChromeSupport.shouldBringTopRightHudToFront(
+                showHud, wasHudHidden, suppressLiveHud, isTopMost);
     }
 
     static boolean shouldRefreshHudText(String previous, String current, boolean hasDisplayedText) {
-        return !hasDisplayedText || !current.equals(previous);
+        return KinoPlayerChromeSupport.shouldRefreshHudText(previous, current, hasDisplayedText);
     }
 
     void updatePlaybackHud(int displayPosMs, int durationMs, boolean live) {
@@ -2688,13 +2522,11 @@ final class PlayerChrome {
     }
 
     static int logoOption(int value, int fallback) {
-        return value >= 0 && value < 3 ? value : fallback;
+        return KinoPlayerChromeSupport.logoOption(value, fallback);
     }
 
     static int logoGravity(int position) {
-        if (position == 1) return Gravity.LEFT | Gravity.BOTTOM;
-        if (position == 2) return Gravity.RIGHT | Gravity.BOTTOM;
-        return Gravity.LEFT | Gravity.TOP;
+        return KinoPlayerChromeSupport.logoGravity(position);
     }
 
     private int persistentLogoMode;
@@ -2998,141 +2830,4 @@ final class PlayerChrome {
         state.invalidate();
     }
 
-    /** Subtle unobtrusive frosted pause circle shown when TV pauses without opening HUD. */
-    final class MinimalPauseBadge extends View {
-        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final RectF rect = new RectF();
-
-        MinimalPauseBadge() {
-            super(a);
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float cx = w * .5f, cy = h * .5f, r = Math.min(w, h) * .5f;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0x99141822);
-            canvas.drawCircle(cx, cy, r - 1f, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1.2f, r * .045f));
-            paint.setColor(0x38ffffff);
-            canvas.drawCircle(cx, cy, r - paint.getStrokeWidth(), paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xf2ffffff);
-            float bw = r * .17f, bh = r * .33f, gap = r * .12f, cr = r * .07f;
-            rect.set(cx - gap - bw, cy - bh, cx - gap, cy + bh);
-            canvas.drawRoundRect(rect, cr, cr, paint);
-            rect.set(cx + gap, cy - bh, cx + gap + bw, cy + bh);
-            canvas.drawRoundRect(rect, cr, cr, paint);
-        }
-    }
-
-    final class StateGlyph extends View {
-        final Paint paint = new Paint(3);
-        private final RectF barRect = new RectF();
-        private final Path playPath = new Path();
-
-        StateGlyph() {
-            super(a);
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float cx = getWidth() / 2f, cy = getHeight() / 2f;
-            paint.setColor(0x99303034);
-            canvas.drawCircle(cx, cy, getWidth() / 2f, paint);
-            paint.setColor(MainActivity.WHITE);
-            if (!a.prepared) {
-                paint.setStrokeWidth(a.dp(3));
-                paint.setStyle(Paint.Style.STROKE);
-                canvas.drawCircle(cx, cy, a.dp(12), paint);
-                paint.setStyle(Paint.Style.FILL);
-                return;
-            }
-            if (a.playing) {
-                barRect.set(cx - a.dp(10), cy - a.dp(13), cx - a.dp(3), cy + a.dp(13));
-                canvas.drawRoundRect(barRect, a.dp(2), a.dp(2), paint);
-                barRect.set(cx + a.dp(3), cy - a.dp(13), cx + a.dp(10), cy + a.dp(13));
-                canvas.drawRoundRect(barRect, a.dp(2), a.dp(2), paint);
-            } else {
-                Path p = playPath;
-                p.rewind();
-                p.moveTo(cx - a.dp(8), cy - a.dp(14));
-                p.lineTo(cx + a.dp(15), cy);
-                p.lineTo(cx - a.dp(8), cy + a.dp(14));
-                p.close();
-                paint.setStrokeJoin(Paint.Join.ROUND);
-                paint.setStrokeWidth(a.dp(3));
-                paint.setStyle(Paint.Style.FILL_AND_STROKE);
-                canvas.drawPath(p, paint);
-                paint.setStyle(Paint.Style.FILL);
-            }
-        }
-    }
-
-    final class PadlockGlyph extends View {
-        final boolean closed;
-        final int color;
-        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final RectF rect = new RectF();
-
-        PadlockGlyph(boolean closed, int color) {
-            super(a);
-            this.closed = closed;
-            this.color = color;
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float cx = w * 0.5f;
-            float stroke = Math.max(a.dp(1.6f), w * 0.105f);
-            paint.reset();
-            paint.setAntiAlias(true);
-            paint.setColor(color);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeJoin(Paint.Join.ROUND);
-
-            float bodyW = w * 0.68f;
-            float bodyH = h * 0.48f;
-            float bodyLeft = cx - bodyW * 0.5f;
-            float bodyTop = h * 0.44f;
-            rect.set(bodyLeft, bodyTop, bodyLeft + bodyW, bodyTop + bodyH);
-            paint.setStyle(Paint.Style.FILL);
-            canvas.drawRoundRect(rect, w * 0.14f, w * 0.14f, paint);
-
-            float shackleW = bodyW * 0.62f;
-            float shackleLeft = cx - shackleW * 0.5f;
-            float shackleTop = closed ? h * 0.13f : h * 0.08f;
-            rect.set(shackleLeft, shackleTop, shackleLeft + shackleW, shackleTop + shackleW);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(stroke);
-            if (closed) {
-                canvas.drawArc(rect, 180f, 180f, false, paint);
-                canvas.drawLine(
-                        shackleLeft, shackleTop + shackleW * 0.5f, shackleLeft, bodyTop, paint);
-                canvas.drawLine(
-                        shackleLeft + shackleW,
-                        shackleTop + shackleW * 0.5f,
-                        shackleLeft + shackleW,
-                        bodyTop,
-                        paint);
-            } else {
-                canvas.drawArc(rect, 195f, 165f, false, paint);
-                canvas.drawLine(
-                        shackleLeft + shackleW,
-                        shackleTop + shackleW * 0.5f,
-                        shackleLeft + shackleW,
-                        bodyTop,
-                        paint);
-            }
-
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xff181a22);
-            canvas.drawCircle(cx, bodyTop + bodyH * 0.48f, Math.max(1.2f, w * 0.075f), paint);
-        }
-    }
 }

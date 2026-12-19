@@ -91,8 +91,7 @@ final class SettingsScreen {
     private Runnable pendingCategoryPrefWrite;
 
     static long tvCategorySwitchDebounceMs(boolean reducedMotion, boolean rapidRepeat) {
-        if (reducedMotion) return 0L;
-        return rapidRepeat ? 140L : 95L;
+        return KinoSettingsSupport.tvCategorySwitchDebounceMs(reducedMotion, rapidRepeat);
     }
 
     private void cancelPendingTvCategoryCallbacks() {
@@ -1669,57 +1668,11 @@ final class SettingsScreen {
     }
 
     static Cms.Video findSortCard(java.util.List<Cms.Video> videos) {
-        if (videos == null) return null;
-        for (Cms.Video v : videos) {
-            if (v == null) continue;
-            String id = v.id == null ? "" : v.id.toLowerCase(java.util.Locale.ROOT);
-            String act = v.action == null ? "" : v.action.toLowerCase(java.util.Locale.ROOT);
-            String title = v.title == null ? "" : v.title;
-            if (id.contains("pan_order")
-                    || id.contains("panorder")
-                    || id.contains("panpaixu")
-                    || act.contains("pan_order")
-                    || act.contains("panorder")
-                    || act.contains("panpaixu")
-                    || title.contains("优先顺序")
-                    || title.contains("搜索顺序")
-                    || title.contains("网盘排序")
-                    || title.contains("网盘顺序")
-                    || title.contains("盘序")) {
-                return v;
-            }
-        }
-        return null;
+        return KinoSettingsSupport.findSortCard(videos);
     }
 
     static Cms.Video findDirectDriveCard(java.util.List<Cms.Video> videos, String driveKey) {
-        if (videos == null || driveKey == null || driveKey.trim().isEmpty()) return null;
-        String target = driveKey.trim().toLowerCase(java.util.Locale.ROOT);
-        Cms.Video fallback = null;
-        for (Cms.Video v : videos) {
-            if (v == null) continue;
-            String title = v.title == null ? "" : v.title.trim();
-            String id = v.id == null ? "" : v.id.toLowerCase(java.util.Locale.ROOT);
-            String act = v.action == null ? "" : v.action.toLowerCase(java.util.Locale.ROOT);
-            if (title.contains("清除") || title.contains("重置") || id.contains("clear")) {
-                continue;
-            }
-            String detected = PluginDialogStyler.detectDriveKeyFromLabel(title);
-            if (detected == null) detected = PluginDialogStyler.detectDriveKeyFromLabel(id);
-            if (detected == null) detected = PluginDialogStyler.detectDriveKeyFromLabel(act);
-            if (!target.equals(detected)) continue;
-            if (title.contains("扫码")
-                    || title.contains("二维码")
-                    || title.contains("登录")
-                    || title.contains("登入")
-                    || id.contains("qr")
-                    || id.contains("scan")
-                    || id.contains("login")) {
-                return v;
-            }
-            if (fallback == null) fallback = v;
-        }
-        return fallback;
+        return KinoSettingsSupport.findDirectDriveCard(videos, driveKey);
     }
 
     void openDirectDriveConfigAction(

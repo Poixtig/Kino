@@ -406,18 +406,11 @@ public final class MainActivity extends Activity {
     private Runnable pendingStorageAction;
 
     static boolean isManageAllFilesAction(String action) {
-        return "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION".equals(action)
-                || "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION".equals(action);
+        return KinoUiLayoutPolicy.isManageAllFilesAction(action);
     }
 
     static List<String> storagePermissionFallbackActions(int sdkInt) {
-        List<String> actions = new ArrayList<>();
-        if (sdkInt >= 30) {
-            actions.add("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION");
-            actions.add("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION");
-        }
-        actions.add(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-        return actions;
+        return KinoUiLayoutPolicy.storagePermissionFallbackActions(sdkInt);
     }
 
     boolean hasFullStoragePermission() {
@@ -2837,25 +2830,18 @@ public final class MainActivity extends Activity {
             int dp32,
             int minWidthPx,
             int maxCapPx) {
-        int safeW = Math.max(dp32 * 4, containerW);
-        int bottomMargin = dp24;
-        int rightMargin = 0;
-        if (dockW > 0 || dockH > 0) {
-            int vGrav = dockGravity & Gravity.VERTICAL_GRAVITY_MASK;
-            int hGrav = dockGravity & Gravity.HORIZONTAL_GRAVITY_MASK;
-            if (vGrav == Gravity.BOTTOM) {
-                bottomMargin = Math.max(bottomMargin, dockH + dockBottomMargin + dp10);
-            } else if (vGrav != Gravity.TOP
-                    && hGrav == Gravity.RIGHT
-                    && dockW > 0
-                    && dockW < safeW / 2) {
-                rightMargin = dockW + dockRightMargin + dp10;
-            }
-        }
-        int availW = Math.max(dp32 * 3, safeW - rightMargin - dp32);
-        int preferredCap = Math.min(maxCapPx, Math.round(availW * 0.78f));
-        int maxWidth = Math.min(availW, Math.max(minWidthPx, preferredCap));
-        return new int[] {bottomMargin, rightMargin, maxWidth};
+        return KinoUiLayoutPolicy.computeToastLayout(
+                containerW,
+                dockW,
+                dockH,
+                dockGravity,
+                dockBottomMargin,
+                dockRightMargin,
+                dp10,
+                dp24,
+                dp32,
+                minWidthPx,
+                maxCapPx);
     }
 
     void toast(String message) {

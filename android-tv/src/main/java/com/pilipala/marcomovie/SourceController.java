@@ -422,159 +422,19 @@ final class SourceController {
     static volatile boolean pendingConfigRefreshOnFocus;
 
     static boolean isDedicatedConfigSite(Cms.Site site) {
-        if (site == null) return false;
-        String api = site.api == null ? "" : site.api.toLowerCase(java.util.Locale.ROOT);
-        String key = site.key == null ? "" : site.key.toLowerCase(java.util.Locale.ROOT);
-        String name = site.name == null ? "" : site.name;
-        return api.contains("mydrive")
-                || api.contains("config")
-                || api.contains("panconfig")
-                || api.contains("wexconfig")
-                || api.contains("wexokconfig")
-                || api.contains("pconfig")
-                || api.contains("localconfig")
-                || api.contains("csp_token")
-                || key.contains("mydrive")
-                || key.contains("config")
-                || key.contains("panconfig")
-                || key.contains("wexconfig")
-                || key.contains("pconfig")
-                || name.contains("配置中心")
-                || name.contains("配置┃中心")
-                || name.contains("配置丨中心")
-                || name.contains("配置|中心")
-                || (name.contains("配置") && name.contains("中心"))
-                || name.contains("设置中心")
-                || name.contains("账号配置")
-                || name.contains("玩偶配置")
-                || (name.contains("云盘") && (name.contains("配置") || name.contains("设置")))
-                || (name.contains("网盘") && (name.contains("配置") || name.contains("设置")));
+        return KinoSourceKeyCodec.isDedicatedConfigSite(site);
     }
 
     static boolean isConfigOrNetdiskSite(Cms.Site site) {
-        if (site == null) return false;
-        if (isDedicatedConfigSite(site)) return true;
-        String api = site.api == null ? "" : site.api.toLowerCase(java.util.Locale.ROOT);
-        String key = site.key == null ? "" : site.key.toLowerCase(java.util.Locale.ROOT);
-        String name = site.name == null ? "" : site.name;
-        return api.contains("mypan")
-                || api.contains("csp_panquark")
-                || api.contains("csp_panuc")
-                || api.contains("csp_panbaidu")
-                || api.contains("csp_pan123")
-                || api.contains("csp_panali")
-                || key.contains("mypan")
-                || name.contains("我的云盘")
-                || name.contains("我的网盘")
-                || name.contains("我的┃网盘")
-                || name.contains("我的┃云盘")
-                || name.contains("我的夸克")
-                || name.contains("我的UC")
-                || name.contains("我的阿里")
-                || name.contains("我的百度");
+        return KinoSourceKeyCodec.isConfigOrNetdiskSite(site);
     }
 
     static boolean isConfigOrNetdiskActionCard(Cms.Site site, Cms.Video v) {
-        if (!isConfigOrNetdiskSite(site) || v == null) return false;
-        if ("folder".equalsIgnoreCase(v.tag)) return false;
-        if (v.lines != null && !v.lines.isEmpty()) return false;
-        String id = v.id == null ? "" : v.id.trim();
-        if (id.isEmpty() || id.startsWith("msearch:")) return false;
-        String api = site.api == null ? "" : site.api.toLowerCase(java.util.Locale.ROOT);
-        String key = site.key == null ? "" : site.key.toLowerCase(java.util.Locale.ROOT);
-        if ((api.contains("mydrive") || key.contains("mydrive")) && id.startsWith("{")) {
-            return false;
-        }
-        String title = v.title == null ? "" : v.title.trim();
-        String remarks = v.remarks == null ? "" : v.remarks.trim();
-        // Never hijack real media files inside personal cloud drives (我的夸克 / 我的UC / 我的百度
-        // / 我的阿里 / 我的115 / 我的云盘) as config action cards.
-        if (looksLikePersonalNetdiskMediaFile(title, remarks, id)) {
-            return false;
-        }
-        if (isDedicatedConfigSite(site)
-                && !id.contains("/")
-                && !id.startsWith("http://")
-                && !id.startsWith("https://")) {
-            return true;
-        }
-        if (title.contains("登入")
-                || title.contains("登录")
-                || title.contains("清除")
-                || title.contains("配置")
-                || title.contains("顺序")
-                || title.contains("设置")
-                || title.contains("扫码")
-                || title.contains("Cookie")
-                || title.contains("token")
-                || title.contains("Token")
-                || title.contains("刷新")
-                || title.contains("注册")
-                || title.contains("输入")
-                || title.contains("代理")
-                || title.contains("加速")
-                || title.contains("适配")
-                || title.contains("DNS")
-                || title.contains("弹幕")
-                || title.contains("日志")
-                || title.contains("备份")
-                || title.contains("还原")
-                || title.contains("突破")) {
-            return true;
-        }
-        String lowerId = id.toLowerCase(java.util.Locale.ROOT);
-        return id.startsWith("{")
-                || lowerId.startsWith("action")
-                || lowerId.contains("cookie")
-                || lowerId.contains("token")
-                || lowerId.contains("login")
-                || lowerId.contains("clear")
-                || lowerId.contains("manual")
-                || lowerId.contains("register");
+        return KinoSourceKeyCodec.isConfigOrNetdiskActionCard(site, v);
     }
 
     static boolean looksLikePersonalNetdiskMediaFile(String title, String remarks, String id) {
-        String tLower = title == null ? "" : title.trim().toLowerCase(java.util.Locale.ROOT);
-        if (tLower.endsWith(".mp4")
-                || tLower.endsWith(".mkv")
-                || tLower.endsWith(".avi")
-                || tLower.endsWith(".mov")
-                || tLower.endsWith(".ts")
-                || tLower.endsWith(".m2ts")
-                || tLower.endsWith(".flv")
-                || tLower.endsWith(".rmvb")
-                || tLower.endsWith(".wmv")
-                || tLower.endsWith(".webm")
-                || tLower.endsWith(".m4v")
-                || tLower.endsWith(".iso")) {
-            return true;
-        }
-        String remUpper = remarks == null ? "" : remarks.trim().toUpperCase(java.util.Locale.ROOT);
-        if (remUpper.matches(".*\\b\\d+(?:\\.\\d+)?\\s*(?:GB|MB|KB|TB)\\b.*")) {
-            return true;
-        }
-        String trimId = id == null ? "" : id.trim();
-        if (trimId.startsWith("{")) {
-            String low = trimId.toLowerCase(java.util.Locale.ROOT);
-            boolean hasActionCue =
-                    low.contains("\"actionid\"")
-                            || low.contains("\"cookie\"")
-                            || low.contains("\"login\"")
-                            || low.contains("\"qrcode\"");
-            boolean hasFileCue =
-                    low.contains("\"fid\"")
-                            || low.contains("\"file_id\"")
-                            || low.contains("\"fs_id\"")
-                            || low.contains("\"pick_code\"")
-                            || low.contains("\"pwd_id\"")
-                            || low.contains("\"share_id\"")
-                            || low.contains("\"path\"")
-                            || low.contains("\"vod_id\"");
-            if (hasFileCue && !hasActionCue) {
-                return true;
-            }
-        }
-        return false;
+        return KinoSourceKeyCodec.looksLikePersonalNetdiskMediaFile(title, remarks, id);
     }
 
     private static final long DETAIL_DISK_TTL_MS = 15L * 60L * 1000L;

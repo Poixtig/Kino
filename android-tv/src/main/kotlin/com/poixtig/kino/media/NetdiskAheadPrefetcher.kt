@@ -67,12 +67,13 @@ class NetdiskAheadPrefetcher(
         if (mode != KinoTransportMode.TransportMode.STEADY) return
         val clampedPosMs = max(0L, min(playheadMs, durationMs))
         val posBytes = (totalBytes * clampedPosMs) / durationMs
+        val startByte = min(totalBytes - 1L, posBytes + 8L * 1024L * 1024L)
         val rawAhead = (totalBytes * AHEAD_MS) / durationMs
         val aheadBytes = max(MIN_AHEAD_BYTES, min(MAX_AHEAD_BYTES, rawAhead))
         val endByte = min(totalBytes - 1L, posBytes + aheadBytes)
-        if (endByte <= posBytes) return
+        if (endByte <= startByte) return
         try {
-            cache.prefetchRange(sid, posBytes, endByte, SLICE_BYTES)
+            cache.prefetchRange(sid, startByte, endByte, SLICE_BYTES)
         } catch (_: MediaDiskCache.RateLimitedException) {
             backoffUntilMs = System.currentTimeMillis() + RATE_LIMIT_BACKOFF_MS
         } catch (_: Throwable) {

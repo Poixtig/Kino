@@ -946,6 +946,56 @@ def check_v175_playback_startup_detail_return() -> None:
         and "ListingPairRenderer" in cat,
     )
 
+
+
+def check_v176_kcache_fallback_speed_and_diag() -> None:
+    cache = read(JAVA_SRC / "MediaDiskCache.java")
+    nap = read(KT_SRC / "com/poixtig/kino/media/NetdiskAheadPrefetcher.kt")
+    mp = read(JAVA_SRC / "MoviePlayer.java")
+    pmt = read(JAVA_SRC / "BluRayTsPayloadReaderFactory.java")
+    iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
+
+    # 1. serveCold isolates upstream probe from serveWithMeta and clears fallbackUrl on 206/200
+    check(
+        "v0.1.67 kcache: serveCold isolates downstream serveWithMeta from fallback catch and credits readQuarkRange bytes",
+        "UpstreamCall handoffUp = null;" in cache
+        and "if (handoffUp != null)" in cache
+        and "s.rateEstimator.sample(nowMs, totalUpstreamBytes());" in cache
+        and "!session.fallbackToProxy" in cache
+        and "fetchedBlocks < 4" in cache,
+    )
+    # Verify recordUpstreamBytes(n) is inside readQuarkRange
+    rqr_idx = cache.find("private static byte[] readQuarkRange(")
+    rqr_end = cache.find("private long streamMissWithoutRange(", rqr_idx)
+    check(
+        "v0.1.67 kcache: readQuarkRange credits recordUpstreamBytes(n)",
+        rqr_idx > 0 and rqr_end > rqr_idx and "recordUpstreamBytes(n);" in cache[rqr_idx:rqr_end],
+    )
+    # 2. NetdiskAheadPrefetcher offsets ahead of active playback window
+    check(
+        "v0.1.67 prefetch: NetdiskAheadPrefetcher starts 8 MiB ahead of playhead",
+        "posBytes + 8L * 1024L * 1024L" in nap,
+    )
+    # 3. MoviePlayer & BluRayTsPayloadReaderFactory & KinoIsoEngine diagnostics
+    check(
+        "v0.1.67 diagnostics: liveRate isoUnderSpeed guard, ISO audio switch micro-rebuffer, PMT reset, RateTier dedup",
+        "liveBytesPerSec >= (requiredBytesPerSec * 85L) / 100L" in mp
+        and "return isIso && dt <= 1_500L;" in mp
+        and "BluRayTsPayloadReaderFactory.clearLastPmtSummary();" in mp
+        and "static void clearLastPmtSummary()" in pmt
+        and 'val tierSig = "$tierLabel|$maxLanes|$windowMiB$threadSuffix"' in iso,
+    )
+    ptc = read(JAVA_SRC / "PlaybackTrackController.java")
+    check(
+        "v0.1.67 cross-verify: cloud slice session binding, lazy lane ramp-up (2->6->full), and 32-bit audio auto-switch preservation",
+        cache.count("up.bindSession(session);") >= 2
+        and "deliveredCloudSlices" in cache
+        and "deliveredSoFar == 0" in cache
+        and "session.directVerified" in cache
+        and "didAutoSwitch32BitAudio()" in mp
+        and "didAutoSwitch32BitAudio()" in ptc,
+    )
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -966,6 +1016,7 @@ def main() -> int:
     check_v173_iso_rampup_and_multi_sub()
     check_v174_ui_fluidity_and_log_hardening()
     check_v175_playback_startup_detail_return()
+    check_v176_kcache_fallback_speed_and_diag()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

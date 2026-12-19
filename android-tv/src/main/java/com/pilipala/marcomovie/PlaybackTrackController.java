@@ -362,6 +362,11 @@ final class PlaybackTrackController {
                                 Prefs.AUDIO_TRACK_PREFERENCE,
                                 SubtitlePreferenceStore.AUDIO_PREF_SMART)
                         : SubtitlePreferenceStore.AUDIO_PREF_SMART;
+        if (prefMode == SubtitlePreferenceStore.AUDIO_PREF_SMART
+                && a.player instanceof MoviePlayer
+                && ((MoviePlayer) a.player).didAutoSwitch32BitAudio()) {
+            return;
+        }
         int autoAudio = SubtitlePreferenceStore.pickBestAudioTrack(labels, prefMode);
         if (autoAudio >= 0) {
             String current = labels.get(autoAudio);

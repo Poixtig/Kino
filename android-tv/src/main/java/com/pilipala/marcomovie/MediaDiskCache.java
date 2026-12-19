@@ -199,6 +199,9 @@ public final class MediaDiskCache {
         volatile String fallbackUrl;
         volatile Map<String, String> fallbackHeaders;
         volatile boolean fallbackToProxy;
+        volatile boolean directVerified;
+        final java.util.concurrent.atomic.AtomicInteger deliveredCloudSlices =
+                new java.util.concurrent.atomic.AtomicInteger(0);
         final String cacheKey;
         final boolean quark;
         final boolean baidu;
@@ -504,6 +507,7 @@ public final class MediaDiskCache {
                         ? s.modeController.currentMode()
                         : com.poixtig.kino.media.KinoTransportMode.TransportMode.STEADY;
         long nowMs = android.os.SystemClock.elapsedRealtime();
+        s.rateEstimator.sample(nowMs, totalUpstreamBytes());
         long rateBps = s.rateEstimator.bytesPerSec(nowMs);
         int hits = s.cacheHits.get();
         int misses = s.cacheMisses.get();
@@ -557,7 +561,7 @@ public final class MediaDiskCache {
             throws IOException {
         if (maxBytes <= 0L || rootDir == null) return;
         Session session = getSession(sid);
-        if (session == null || session.cancelled) return;
+        if (session == null || session.cancelled || session.fallbackToProxy) return;
         File entryDir = new File(rootDir, session.cacheKey);
         Meta meta = loadMeta(entryDir);
         if (meta == null || meta.contentLength <= 0L || !meta.rangeSupported) return;
@@ -565,7 +569,8 @@ public final class MediaDiskCache {
         long startBlock = Math.max(0L, fromByte / (long) BLOCK_SIZE);
         long endBlock = Math.min((total - 1L) / (long) BLOCK_SIZE, toByteInclusive / (long) BLOCK_SIZE);
         int step = Math.max(256 * 1024, Math.min(BLOCK_SIZE, sliceBytes));
-        for (long b = startBlock; b <= endBlock; b++) {
+        int fetchedBlocks = 0;
+        for (long b = startBlock; b <= endBlock && fetchedBlocks < 4; b++) {
             if (session.cancelled || Thread.currentThread().isInterrupted()) return;
             if (hasCachedBlock(entryDir, b)) continue;
             long blockStart = b * (long) BLOCK_SIZE;
@@ -584,6 +589,7 @@ public final class MediaDiskCache {
                                 session.url,
                                 session.headers,
                                 "bytes=" + reqStart + "-" + reqEnd)) {
+                    up.bindSession(session);
                     int code = up.response.code();
                     if (code == 429 || code == 503) {
                         throw new RateLimitedException("Prefetch HTTP " + code);
@@ -605,6 +611,7 @@ public final class MediaDiskCache {
             }
             if (filled == blockLen) {
                 enqueueBlockWrite(entryDir, b, blockData);
+                fetchedBlocks++;
             }
         }
     }
@@ -893,7 +900,8 @@ public final class MediaDiskCache {
                     session, entryDir, meta, startPos, endPos, windowEnd, lastMissBlock, out);
         }
         boolean tryParallel =
-                !meta.cappedRanges
+                !session.fallbackToProxy
+                        && !meta.cappedRanges
                         && !isTailMetadataProbe
                         && meta.rangeSupported
                         && meta.contentLength >= PARALLEL_MIN_FILE_BYTES
@@ -950,7 +958,8 @@ public final class MediaDiskCache {
                 }
                 if (cr != null && cr[2] == meta.contentLength) {
                     long size = cr[1] - cr[0] + 1;
-                    if ((tryParallel || meta.cappedRanges || session.isMajorNetdisk())
+                    if (!session.fallbackToProxy
+                            && (tryParallel || meta.cappedRanges || session.isMajorNetdisk())
                             && QuarkRangeReadAhead.suitableSlice(cr[2], size)) {
                         parallelSlice = (int) size;
                     }
@@ -1070,6 +1079,14 @@ public final class MediaDiskCache {
                 if (session.cancelled) {
                     throw new java.io.InterruptedIOException("kcache session cancelled");
                 }
+                if (session.modeController != null) {
+                    com.poixtig.kino.media.KinoTransportMode.TransportMode synced =
+                            session.modeController.currentMode();
+                    if (synced != activeMode) {
+                        activeMode = synced;
+                        session.lastLoggedMode = activeMode.getCode();
+                    }
+                }
                 long nowMs = android.os.SystemClock.elapsedRealtime();
                 session.rateEstimator.sample(nowMs, totalUpstreamBytes());
                 if (session.modeController != null && nowMs - session.lastModeEvalMs >= 5_000L) {
@@ -1109,7 +1126,12 @@ public final class MediaDiskCache {
                         }
                     }
                 }
-                int targetLanes = activeMode.getLanes();
+                int fullLanes = activeMode.getLanes();
+                int deliveredSoFar = session.deliveredCloudSlices.get();
+                int targetLanes =
+                        deliveredSoFar == 0
+                                ? Math.min(fullLanes, 2)
+                                : (deliveredSoFar == 1 ? Math.min(fullLanes, 6) : fullLanes);
                 int targetSlice = activeMode.getSliceBytes();
                 while (inflight.size() < targetLanes && nextLaunch <= windowEnd) {
                     final long sliceStart = nextLaunch;
@@ -1145,10 +1167,33 @@ public final class MediaDiskCache {
                             fallbackEnd >= meta.contentLength - 1L
                                     ? ("bytes=" + pos + "-")
                                     : ("bytes=" + pos + "-" + fallbackEnd);
-                    try (UpstreamCall up = openUpstreamCall(session, fallbackRange)) {
-                        int fbCode = up.response.code();
-                        ResponseBody fbBody = up.response.body();
-                        if ((fbCode == 206 || fbCode == 200) && fbBody != null) {
+                    for (int fbTry = 0; fbTry < 2; fbTry++) {
+                        try (UpstreamCall up = openUpstreamCall(session, fallbackRange)) {
+                            int fbCode = up.response.code();
+                            if (fbCode >= 400
+                                    && fbCode != 416
+                                    && !session.directVerified
+                                    && session.fallbackUrl != null) {
+                                AppLog.w(
+                                        "PlaybackRoute",
+                                        "kcache warm direct HTTP "
+                                                + fbCode
+                                                + "; falling back to proxy URL");
+                                session.url = session.fallbackUrl;
+                                session.headers =
+                                        session.fallbackHeaders != null
+                                                ? session.fallbackHeaders
+                                                : Collections.emptyMap();
+                                session.fallbackToProxy = true;
+                                session.fallbackUrl = null;
+                                session.fallbackHeaders = null;
+                                continue;
+                            }
+                            ResponseBody fbBody = up.response.body();
+                            if ((fbCode == 206 || fbCode == 200) && fbBody != null) {
+                                session.directVerified = true;
+                                session.fallbackUrl = null;
+                                session.fallbackHeaders = null;
                             long fbAlignEnd = fallbackEnd;
                             if (fbCode == 206) {
                                 long[] fbCr = LocalProxy.parseContentRange(up.response.header("Content-Range"));
@@ -1169,8 +1214,10 @@ public final class MediaDiskCache {
                                             lastMissBlock,
                                             fbAlignEnd,
                                             out);
-                        } else {
-                            throw new IOException("Cloud slice fallback HTTP " + fbCode + " at " + pos);
+                            } else {
+                                throw new IOException("Cloud slice fallback HTTP " + fbCode + " at " + pos);
+                            }
+                            break;
                         }
                     }
                     break;
@@ -1186,6 +1233,7 @@ public final class MediaDiskCache {
                                 lastMissBlock,
                                 pos + bytes.length - 1L,
                                 out);
+                session.deliveredCloudSlices.incrementAndGet();
             }
             return pos;
         } finally {
@@ -1227,6 +1275,7 @@ public final class MediaDiskCache {
                         session.url,
                         session.headers,
                         "bytes=" + start + "-" + end)) {
+            up.bindSession(session);
             Response response = up.response;
             int statusCode = response.code();
             if (statusCode == 429 || statusCode == 503) {
@@ -1245,6 +1294,11 @@ public final class MediaDiskCache {
             int actualCount = (int) (cr[1] - start + 1L);
             if (actualCount <= 0 || actualCount > count) {
                 return null;
+            }
+            if (!session.directVerified) {
+                session.directVerified = true;
+                session.fallbackUrl = null;
+                session.fallbackHeaders = null;
             }
             byte[] bytes = new byte[actualCount];
             InputStream in = response.body().byteStream();
@@ -1283,6 +1337,7 @@ public final class MediaDiskCache {
             while (read < count && !Thread.currentThread().isInterrupted()) {
                 int n = in.read(bytes, read, count - read);
                 if (n <= 0) return null;
+                recordUpstreamBytes(n);
                 read += n;
             }
             return read == count ? bytes : null;
@@ -1444,8 +1499,13 @@ public final class MediaDiskCache {
                         : (long) CLOUD_SLICE - 1L;
         requestedEnd = Math.min(requestedEnd, probeCap);
         Meta meta = new Meta();
+        UpstreamCall handoffUp = null;
+        long handoffEnd = -1L;
         while (true) {
-            try (UpstreamCall up = openUpstreamCall(session, "bytes=0-" + requestedEnd)) {
+            UpstreamCall up = null;
+            boolean transferred = false;
+            try {
+                up = openUpstreamCall(session, "bytes=0-" + requestedEnd);
                 Response resp = up.response;
                 int code = resp.code();
                 if (code >= 400 && code != 416 && session.fallbackUrl != null) {
@@ -1479,13 +1539,20 @@ public final class MediaDiskCache {
                         if (cr[1] > expectedEnd || (length >= 0 && length != cr[1] + 1)) {
                             throw new IOException("Inconsistent upstream probe range");
                         }
+                        // Direct URL succeeded with valid HTTP 206; clear proxy fallback so a
+                        // later downstream ExoPlayer socket close/seek never triggers fallback.
+                        session.directVerified = true;
+                        session.fallbackUrl = null;
+                        session.fallbackHeaders = null;
                         meta.contentLength = cr[2];
                         meta.rangeSupported = true;
                         meta.cappedRanges = cr[1] < expectedEnd;
                         if (initialEnd >= 0 && length >= 0) {
                             saveMeta(entryDir, meta);
-                            return serveWithMeta(
-                                    session, entryDir, method, rangeHeader, out, meta, up, cr[1]);
+                            handoffUp = up;
+                            handoffEnd = cr[1];
+                            transferred = true;
+                            break;
                         }
                         int firstSize = (int) Math.min((long) BLOCK_SIZE, meta.contentLength);
                         byte[] firstBlock = readExactUpTo(body.byteStream(), firstSize);
@@ -1495,6 +1562,9 @@ public final class MediaDiskCache {
                         saveMeta(entryDir, meta);
                     }
                 } else if (code == 200 && body != null) {
+                    session.directVerified = true;
+                    session.fallbackUrl = null;
+                    session.fallbackHeaders = null;
                     long len = parseOkHttpContentLength(resp);
                     meta.contentLength = len;
                     meta.rangeSupported = "bytes".equalsIgnoreCase(resp.header("Accept-Ranges"));
@@ -1510,6 +1580,7 @@ public final class MediaDiskCache {
                 } else if (code == 416) {
                     meta.rangeSupported = false;
                 }
+                break;
             } catch (IOException directErr) {
                 if (!session.cancelled && session.fallbackUrl != null) {
                     AppLog.w(
@@ -1528,9 +1599,19 @@ public final class MediaDiskCache {
                     continue;
                 }
                 throw directErr;
+            } finally {
+                if (up != null && !transferred) {
+                    up.close();
+                }
             }
-            return serveWithMeta(session, entryDir, method, rangeHeader, out, meta, null, -1);
         }
+        if (handoffUp != null) {
+            try (UpstreamCall up = handoffUp) {
+                return serveWithMeta(
+                        session, entryDir, method, rangeHeader, out, meta, up, handoffEnd);
+            }
+        }
+        return serveWithMeta(session, entryDir, method, rangeHeader, out, meta, null, -1);
     }
 
     private boolean passthroughStream(

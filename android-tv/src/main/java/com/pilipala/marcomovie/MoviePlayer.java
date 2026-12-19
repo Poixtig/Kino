@@ -704,7 +704,9 @@ public class MoviePlayer {
             if (activePf != null) {
                 activePf.onPlaybackState(buffering, bufMs);
             }
-            if (buffering && isTrackSwitchMicroRebuffer(now, lastAudioTrackSwitchMs, bufMs)) {
+            if (buffering
+                    && isTrackSwitchMicroRebuffer(
+                            now, lastAudioTrackSwitchMs, bufMs, activeIsoMountedUrl != null)) {
                 AppLog.i(
                         "PlaybackMetrics",
                         "TrackSwitch micro-rebuffer ignored bufMs="
@@ -2558,6 +2560,7 @@ public class MoviePlayer {
             totalDroppedVideoFrames = 0L;
             httpExpiryRetryAttempted = false;
             loggedMediaTracks = false;
+            BluRayTsPayloadReaderFactory.clearLastPmtSummary();
             if (!readySent) {
                 forceHevcFallbackForDv = false;
                 if (loadControl != null) loadControl.trimAllocator();
@@ -2577,7 +2580,10 @@ public class MoviePlayer {
                                         ? loadControl.targetBufferBytes() / (1024 * 1024)
                                         : -1;
                         long speedKBps = Math.max(0L, networkSpeedBytesPerSec()) / 1024L;
-                        String pmt = BluRayTsPayloadReaderFactory.getLastPmtSummary();
+                        String pmt =
+                                activeIsoMountedUrl != null
+                                        ? BluRayTsPayloadReaderFactory.getLastPmtSummary()
+                                        : "";
                         AppLog.i(
                                 "PrepareDiag",
                                 "stillPreparing 4s alloc="
@@ -3246,15 +3252,26 @@ public class MoviePlayer {
     private com.poixtig.kino.media.NetdiskAheadPrefetcher aheadPrefetcher = null;
 
     private boolean autoSwitched32BitAudio = false;
+
+    public boolean didAutoSwitch32BitAudio() {
+        return autoSwitched32BitAudio;
+    }
     private int isoUnderSpeedTicks = 0;
     private boolean isoUnderSpeedWarned = false;
     private volatile long lastAudioTrackSwitchMs = 0L;
 
     static boolean isTrackSwitchMicroRebuffer(long nowMs, long lastAudioSwitchMs, long bufMs) {
-        return lastAudioSwitchMs > 0L
-                && nowMs - lastAudioSwitchMs >= 0L
-                && nowMs - lastAudioSwitchMs <= 3_500L
-                && bufMs >= 5_000L;
+        return isTrackSwitchMicroRebuffer(nowMs, lastAudioSwitchMs, bufMs, false);
+    }
+
+    static boolean isTrackSwitchMicroRebuffer(
+            long nowMs, long lastAudioSwitchMs, long bufMs, boolean isIso) {
+        if (lastAudioSwitchMs <= 0L) return false;
+        long dt = nowMs - lastAudioSwitchMs;
+        if (dt < 0L) return false;
+        if (dt <= 3_500L && bufMs >= 5_000L) return true;
+        // On Blu-ray ISO, switching audio triggers exo.seekTo(curPosMs), briefly flushing bufMs to 0.
+        return isIso && dt <= 1_500L;
     }
 
     static boolean shouldWarnIsoUnderSpeed(
@@ -3263,7 +3280,19 @@ public class MoviePlayer {
             long bufMs,
             int allocMiB,
             int targetMiB) {
+        return shouldWarnIsoUnderSpeed(
+                ewmaBytesPerSec, 0L, requiredBytesPerSec, bufMs, allocMiB, targetMiB);
+    }
+
+    static boolean shouldWarnIsoUnderSpeed(
+            long ewmaBytesPerSec,
+            long liveBytesPerSec,
+            long requiredBytesPerSec,
+            long bufMs,
+            int allocMiB,
+            int targetMiB) {
         if (ewmaBytesPerSec <= 0L || requiredBytesPerSec <= 0L) return false;
+        if (liveBytesPerSec >= (requiredBytesPerSec * 85L) / 100L) return false;
         if (bufMs >= 15_000L) return false;
         if (targetMiB > 0 && allocMiB * 100 >= targetMiB * 80) return false;
         return ewmaBytesPerSec < (requiredBytesPerSec * 75L) / 100L;
@@ -3452,6 +3481,7 @@ public class MoviePlayer {
                                         com.poixtig.kino.media.KinoNetdiag.updateEwma(0L);
                                 if (shouldWarnIsoUnderSpeed(
                                         ewmaBytesPerSec,
+                                        liveRate,
                                         requiredBytesPerSec,
                                         bufMs,
                                         allocMiB,

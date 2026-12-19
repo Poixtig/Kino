@@ -19,6 +19,42 @@ object KinoTransportMode {
     const val PREF_STEADY = 1
     const val PREF_BURST = 2
 
+    const val HIGH_BITRATE_SLICE_BYTES = 2 * 1024 * 1024
+    const val HIGH_BITRATE_FILE_BYTES = 16L * 1024L * 1024L * 1024L
+    const val HIGH_BITRATE_BPS = 50_000_000L
+
+    @JvmStatic
+    fun resolveEffectiveSliceBytes(
+        mode: TransportMode,
+        fileSizeBytes: Long,
+        bitrateBps: Long,
+    ): Int {
+        if (mode == TransportMode.RESCUE) return mode.sliceBytes
+        if (fileSizeBytes >= HIGH_BITRATE_FILE_BYTES || bitrateBps >= HIGH_BITRATE_BPS) {
+            return HIGH_BITRATE_SLICE_BYTES
+        }
+        return mode.sliceBytes
+    }
+
+    @JvmStatic
+    fun resolveEffectiveLanes(
+        mode: TransportMode,
+        fileSizeBytes: Long,
+        bitrateBps: Long,
+        is32Bit: Boolean,
+    ): Int {
+        if (mode == TransportMode.RESCUE) return mode.lanes
+        val effectiveSlice = resolveEffectiveSliceBytes(mode, fileSizeBytes, bitrateBps)
+        if (effectiveSlice >= HIGH_BITRATE_SLICE_BYTES) {
+            return when (mode) {
+                TransportMode.BURST -> if (is32Bit) 8 else 10
+                TransportMode.STEADY -> if (is32Bit) 6 else 8
+                TransportMode.RESCUE -> mode.lanes
+            }
+        }
+        return mode.lanes
+    }
+
     enum class TransportMode(
         val code: String,
         val lanes: Int,

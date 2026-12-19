@@ -51,6 +51,31 @@ public final class MediaDiskCache {
     private static final long PARALLEL_MIN_FILE_BYTES = 32L * 1024L * 1024L;
     private static final int CLOUD_LANES = 6;
     private static final int CLOUD_SLICE = 512 * 1024;
+    private static final long CLOUD_SLIDING_MAX_BLOCKS = 63L;
+    private static final long CLOUD_HEDGE_TIMEOUT_MS = 1_200L;
+    private static final long CLOUD_HEDGE_MAX_WAIT_MS = 12_000L;
+
+    private static final class InflightSlice {
+        final long start;
+        final int len;
+        final Future<byte[]> future;
+
+        InflightSlice(long start, int len, Future<byte[]> future) {
+            this.start = start;
+            this.len = len;
+            this.future = future;
+        }
+    }
+
+    private static boolean is32BitProcess() {
+        try {
+            String[] abis64 = android.os.Build.SUPPORTED_64_BIT_ABIS;
+            if (abis64 != null) return abis64.length == 0;
+        } catch (Throwable ignored) {
+        }
+        String arch = System.getProperty("os.arch", "");
+        return arch != null && !arch.contains("64");
+    }
     private static final int COLD_NETDISK_PROBE_BYTES = 64 * 1024;
     private static final long AUTO_BURST_MIN_FILE_BYTES = 15L * 1024L * 1024L * 1024L;
     private static final long CLOUD_MIN_FILE_BYTES = 16L * 1024L * 1024L;
@@ -63,6 +88,29 @@ public final class MediaDiskCache {
     private static volatile OkHttpClient sharedCloudParallelClient;
     private static final AtomicInteger CLOUD_THREAD_SEQ = new AtomicInteger(1);
     private static final ThreadPoolExecutor CLOUD_POOL = createCloudPool();
+    private static final ThreadPoolExecutor CLOUD_HEDGE_POOL = createCloudHedgePool();
+
+    private static ThreadPoolExecutor createCloudHedgePool() {
+        ThreadPoolExecutor exec =
+                new ThreadPoolExecutor(
+                        2,
+                        4,
+                        30L,
+                        TimeUnit.SECONDS,
+                        new LinkedBlockingQueue<Runnable>(8),
+                        r -> {
+                            Thread t =
+                                    new Thread(
+                                            r,
+                                            "marco-tv-cloud-hedge-"
+                                                    + CLOUD_THREAD_SEQ.getAndIncrement());
+                            t.setDaemon(true);
+                            return t;
+                        },
+                        new ThreadPoolExecutor.DiscardPolicy());
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
+    }
 
     private static ThreadPoolExecutor createCloudPool() {
         ThreadPoolExecutor exec =
@@ -521,6 +569,13 @@ public final class MediaDiskCache {
                 host = "";
             }
         }
+        boolean abi32 = is32BitProcess();
+        int effSlice =
+                com.poixtig.kino.media.KinoTransportMode.resolveEffectiveSliceBytes(
+                        mode, s.knownContentLength, s.bitrateBps);
+        int effLanes =
+                com.poixtig.kino.media.KinoTransportMode.resolveEffectiveLanes(
+                        mode, s.knownContentLength, s.bitrateBps, abi32);
         return new SessionDiagSnapshot(
                 s.id,
                 s.providerName(),
@@ -528,8 +583,8 @@ public final class MediaDiskCache {
                 s.bitrateBps > 0L ? (s.bitrateBps / 1000L) : 0L,
                 rateBps,
                 host == null ? "" : host,
-                mode.getSliceBytes(),
-                mode.getLanes(),
+                effSlice,
+                effLanes,
                 lastGlobalTtfbMs,
                 s.retryCount.get(),
                 hitPct);
@@ -758,8 +813,13 @@ public final class MediaDiskCache {
                 continue;
             }
             session.cacheMisses.incrementAndGet();
-            // Bound filesystem lookups before the first byte, even for an open-ended UHD seek.
-            long endBlock = Math.min(end / (long) BLOCK_SIZE, blockIndex + 7);
+            // Bound filesystem lookups before the first byte; use a 128 MiB sliding span for
+            // major netdisks to eliminate the every-16-MiB batch-drain stall on 100+ Mbps Remuxes.
+            long maxSpanBlocks =
+                    (session.isMajorNetdisk() && !meta.cappedRanges)
+                            ? CLOUD_SLIDING_MAX_BLOCKS
+                            : 7L;
+            long endBlock = Math.min(end / (long) BLOCK_SIZE, blockIndex + maxSpanBlocks);
             long lastMissBlock = blockIndex;
             while (lastMissBlock + 1L <= endBlock
                     && !hasCachedBlock(entryDir, lastMissBlock + 1L)) {
@@ -840,12 +900,8 @@ public final class MediaDiskCache {
         if (pendingBlocks.containsKey(key)) {
             return;
         }
-        try {
-            if (!pendingWritePermits.tryAcquire(5L, TimeUnit.SECONDS)) {
-                return;
-            }
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
+        // Best-effort non-blocking disk cache enqueue: never stall video delivery waiting for slow TV flash.
+        if (!pendingWritePermits.tryAcquire()) {
             return;
         }
         if (pendingBlocks.putIfAbsent(key, data) != null) {
@@ -1054,6 +1110,13 @@ public final class MediaDiskCache {
                 session.modeController != null
                         ? session.modeController.currentMode()
                         : com.poixtig.kino.media.KinoTransportMode.TransportMode.STEADY;
+        final boolean abi32 = is32BitProcess();
+        int initLanes =
+                com.poixtig.kino.media.KinoTransportMode.resolveEffectiveLanes(
+                        activeMode, meta.contentLength, session.bitrateBps, abi32);
+        int initSlice =
+                com.poixtig.kino.media.KinoTransportMode.resolveEffectiveSliceBytes(
+                        activeMode, meta.contentLength, session.bitrateBps);
         if (!activeMode.getCode().equals(session.lastLoggedMode)) {
             session.lastLoggedMode = activeMode.getCode();
             AppLog.i(
@@ -1061,16 +1124,16 @@ public final class MediaDiskCache {
                     "kcache mode="
                             + activeMode.getCode()
                             + " lanes="
-                            + activeMode.getLanes()
+                            + initLanes
                             + " slice="
-                            + activeMode.getSliceBytes()
+                            + initSlice
                             + " window="
-                            + (activeMode.getLanes() * activeMode.getSliceBytes())
+                            + ((long) initLanes * (long) initSlice)
                             + " size="
                             + com.poixtig.kino.media.NetdiskRangeReadAhead.formatBytesGiB(
                                     meta.contentLength));
         }
-        ArrayDeque<Future<byte[]>> inflight = new ArrayDeque<>();
+        ArrayDeque<InflightSlice> inflight = new ArrayDeque<>();
         long nextLaunch = startPos;
         long pos = startPos;
         try {
@@ -1110,9 +1173,19 @@ public final class MediaDiskCache {
                                         + "->"
                                         + activeMode.getCode()
                                         + " lanes="
-                                        + activeMode.getLanes()
+                                        + com.poixtig.kino.media.KinoTransportMode
+                                                .resolveEffectiveLanes(
+                                                        activeMode,
+                                                        meta.contentLength,
+                                                        session.bitrateBps,
+                                                        abi32)
                                         + " slice="
-                                        + (activeMode.getSliceBytes() / 1024)
+                                        + (com.poixtig.kino.media.KinoTransportMode
+                                                        .resolveEffectiveSliceBytes(
+                                                                activeMode,
+                                                                meta.contentLength,
+                                                                session.bitrateBps)
+                                                / 1024)
                                         + "K rate="
                                         + (rateBps / 1024L)
                                         + "KBps retries="
@@ -1126,41 +1199,41 @@ public final class MediaDiskCache {
                         }
                     }
                 }
-                int fullLanes = activeMode.getLanes();
+                int fullLanes =
+                        com.poixtig.kino.media.KinoTransportMode.resolveEffectiveLanes(
+                                activeMode, meta.contentLength, session.bitrateBps, abi32);
                 int deliveredSoFar = session.deliveredCloudSlices.get();
                 int targetLanes =
                         deliveredSoFar == 0
                                 ? Math.min(fullLanes, 2)
                                 : (deliveredSoFar == 1 ? Math.min(fullLanes, 6) : fullLanes);
-                int targetSlice = activeMode.getSliceBytes();
+                int targetSlice =
+                        com.poixtig.kino.media.KinoTransportMode.resolveEffectiveSliceBytes(
+                                activeMode, meta.contentLength, session.bitrateBps);
                 while (inflight.size() < targetLanes && nextLaunch <= windowEnd) {
                     final long sliceStart = nextLaunch;
                     final int sliceLen =
                             (int) Math.min((long) targetSlice, windowEnd - sliceStart + 1L);
                     nextLaunch += sliceLen;
-                    inflight.addLast(
+                    Future<byte[]> fut =
                             CLOUD_POOL.submit(
                                     () ->
                                             readCloudSliceWithRetry(
-                                                    session, meta.contentLength, sliceStart, sliceLen)));
+                                                    session,
+                                                    meta.contentLength,
+                                                    sliceStart,
+                                                    sliceLen));
+                    inflight.addLast(new InflightSlice(sliceStart, sliceLen, fut));
                 }
-                Future<byte[]> head = inflight.pollFirst();
+                InflightSlice head = inflight.pollFirst();
                 if (head == null) break;
-                byte[] bytes;
-                try {
-                    bytes = head.get();
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    throw new java.io.InterruptedIOException("Interrupted waiting for cloud slice");
-                } catch (java.util.concurrent.ExecutionException ee) {
-                    bytes = null;
-                }
+                byte[] bytes = awaitCloudSliceWithHedge(session, meta.contentLength, head);
                 if (bytes == null || bytes.length == 0) {
                     // Cancel remaining parallel slices and fall back to a single-lane Range
                     // request from the exact failed offset so seeks never suffer silent EOF.
                     while (!inflight.isEmpty()) {
-                        Future<byte[]> rem = inflight.pollFirst();
-                        if (rem != null) rem.cancel(true);
+                        InflightSlice rem = inflight.pollFirst();
+                        if (rem != null) rem.future.cancel(true);
                     }
                     long fallbackEnd = Math.min(windowEnd, endPos);
                     String fallbackRange =
@@ -1222,25 +1295,120 @@ public final class MediaDiskCache {
                     }
                     break;
                 }
-                pos =
-                        pumpUpstreamAndCacheBlocks(
-                                entryDir,
-                                meta,
-                                new ByteArrayInputStream(bytes),
-                                pos,
-                                pos,
-                                endPos,
-                                lastMissBlock,
-                                pos + bytes.length - 1L,
-                                out);
+                if ((pos % (long) BLOCK_SIZE) == 0L
+                        && (bytes.length == BLOCK_SIZE
+                                || pos + (long) bytes.length == meta.contentLength)
+                        && pos + (long) bytes.length - 1L <= endPos) {
+                    out.write(bytes, 0, bytes.length);
+                    enqueueBlockWrite(entryDir, pos / (long) BLOCK_SIZE, bytes);
+                    pos += bytes.length;
+                } else {
+                    pos =
+                            pumpUpstreamAndCacheBlocks(
+                                    entryDir,
+                                    meta,
+                                    new ByteArrayInputStream(bytes),
+                                    pos,
+                                    pos,
+                                    endPos,
+                                    lastMissBlock,
+                                    pos + bytes.length - 1L,
+                                    out);
+                }
                 session.deliveredCloudSlices.incrementAndGet();
             }
             return pos;
         } finally {
             while (!inflight.isEmpty()) {
-                Future<byte[]> f = inflight.pollFirst();
-                if (f != null) f.cancel(true);
+                InflightSlice f = inflight.pollFirst();
+                if (f != null) f.future.cancel(true);
             }
+        }
+    }
+
+    private static byte[] awaitCloudSliceWithHedge(
+            Session session, long total, InflightSlice head) throws IOException {
+        if (session.fallbackToProxy) {
+            try {
+                return head.future.get();
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw new java.io.InterruptedIOException("Interrupted waiting for cloud slice");
+            } catch (java.util.concurrent.ExecutionException ee) {
+                return null;
+            }
+        }
+        try {
+            return head.future.get(CLOUD_HEDGE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw new java.io.InterruptedIOException("Interrupted waiting for cloud slice");
+        } catch (java.util.concurrent.ExecutionException ee) {
+            return null;
+        } catch (java.util.concurrent.TimeoutException te) {
+            if (session.cancelled) {
+                head.future.cancel(true);
+                throw new java.io.InterruptedIOException("kcache session cancelled");
+            }
+            Future<byte[]> hedge =
+                    CLOUD_HEDGE_POOL.submit(
+                            () -> {
+                                try {
+                                    byte[] d = readCloudSlice(session, total, head.start, head.len);
+                                    return (d != null && d.length == head.len) ? d : null;
+                                } catch (IOException ignored) {
+                                    return null;
+                                }
+                            });
+            long deadline =
+                    android.os.SystemClock.elapsedRealtime() + CLOUD_HEDGE_MAX_WAIT_MS;
+            boolean primaryDone = false;
+            boolean hedgeDone = false;
+            try {
+                while (!session.cancelled
+                        && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    if (!primaryDone && head.future.isDone()) {
+                        primaryDone = true;
+                        byte[] res = safeGetDone(head.future);
+                        if (res != null && res.length > 0) {
+                            hedge.cancel(true);
+                            return res;
+                        }
+                    }
+                    if (!hedgeDone && hedge.isDone()) {
+                        hedgeDone = true;
+                        byte[] res = safeGetDone(hedge);
+                        if (res != null && res.length > 0) {
+                            head.future.cancel(true);
+                            return res;
+                        }
+                    }
+                    if (primaryDone && hedgeDone) {
+                        return null;
+                    }
+                    try {
+                        Thread.sleep(40L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new java.io.InterruptedIOException(
+                                "Interrupted waiting for hedged cloud slice");
+                    }
+                }
+                head.future.cancel(true);
+                hedge.cancel(true);
+                return null;
+            } finally {
+                if (!head.future.isDone()) head.future.cancel(true);
+                if (!hedge.isDone()) hedge.cancel(true);
+            }
+        }
+    }
+
+    private static byte[] safeGetDone(Future<byte[]> f) {
+        try {
+            return f.get();
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 

@@ -105,3 +105,6 @@
 -keep class androidx.recyclerview.widget.RecyclerView$LayoutManager { *; }
 -keep class androidx.recyclerview.widget.GridLayoutManager { *; }
 -keep class androidx.recyclerview.widget.LinearLayoutManager { *; }
+
+# 6. Native Rust streaming engine JNI bridge
+-keep class com.poixtig.kino.media.KinoRustStreamEngine { *; }

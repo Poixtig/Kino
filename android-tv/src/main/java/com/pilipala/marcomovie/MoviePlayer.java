@@ -566,6 +566,7 @@ public class MoviePlayer {
     private volatile boolean disableChunkReadAhead;
     private volatile boolean inProcessProxySpeed;
     private volatile boolean isoUpstreamProxySpeed;
+    private volatile boolean rustUpstreamProxySpeed;
     private final boolean ijkMode;
 
     public interface OnVideoOutputListener {
@@ -840,9 +841,11 @@ public class MoviePlayer {
         long total =
                 isoUpstreamProxySpeed
                         ? com.poixtig.kino.media.KinoIsoEngine.totalUpstreamBytes()
-                        : (inProcessProxySpeed
-                                ? MediaDiskCache.totalUpstreamBytes()
-                                : transferredBytesTotal.get());
+                        : (rustUpstreamProxySpeed
+                                ? com.poixtig.kino.media.KinoRustStreamEngine.totalUpstreamBytes()
+                                : (inProcessProxySpeed
+                                        ? MediaDiskCache.totalUpstreamBytes()
+                                        : transferredBytesTotal.get()));
         if (lastRateTimeMs <= 0L) {
             lastRateTimeMs = now;
             lastRateBytesSample = total;
@@ -1230,6 +1233,11 @@ public class MoviePlayer {
                                             if (sumBps > 0L) {
                                                 MediaDiskCache dc = MediaDiskCache.currentInstance();
                                                 if (dc != null) dc.configureBitrate(activeKcacheUrl, sumBps);
+                                                if (activeRustStreamUrl != null) {
+                                                    com.poixtig.kino.media.KinoRustStreamEngine
+                                                            .updateBitrateByUrl(
+                                                                    activeRustStreamUrl, sumBps);
+                                                }
                                             }
                                         }
                                     }
@@ -1884,6 +1892,10 @@ public class MoviePlayer {
                     String uriStr = uri != null ? uri.toString() : null;
                     this.activeKcacheUrl =
                             uriStr != null && uriStr.contains("/kcache/") ? uriStr : null;
+                    this.activeRustStreamUrl =
+                            com.poixtig.kino.media.KinoRustStreamEngine.isRustStreamUrl(uriStr)
+                                    ? uriStr
+                                    : null;
                     try {
                         com.poixtig.kino.media.KinoIsoEngine.setPlanCacheDir(
                                 new java.io.File(this.context.getFilesDir(), "iso-plans"));
@@ -2527,14 +2539,22 @@ public class MoviePlayer {
                 }
             } catch (Throwable ignored) {
             }
+            boolean rustUpstreamProxy =
+                    com.poixtig.kino.media.KinoRustStreamEngine.isRustStreamUrl(addrStr);
             inProcessProxySpeed = inProcessProxy;
             isoUpstreamProxySpeed = isoUpstreamProxy;
+            rustUpstreamProxySpeed = rustUpstreamProxy;
             transferCounterInstalled =
                     !inProcessProxy
                             && !isoUpstreamProxy
+                            && !rustUpstreamProxy
                             && !NetworkSpeedMonitor.isLocalMediaUrl(addrStr);
             if (isoUpstreamProxy) {
                 lastRateBytesSample = com.poixtig.kino.media.KinoIsoEngine.totalUpstreamBytes();
+                lastRateTimeMs = android.os.SystemClock.elapsedRealtime();
+            } else if (rustUpstreamProxy) {
+                lastRateBytesSample =
+                        com.poixtig.kino.media.KinoRustStreamEngine.totalUpstreamBytes();
                 lastRateTimeMs = android.os.SystemClock.elapsedRealtime();
             } else if (inProcessProxy) {
                 lastRateBytesSample = MediaDiskCache.totalUpstreamBytes();
@@ -2545,11 +2565,13 @@ public class MoviePlayer {
                             ? "iso"
                             : addrStr.contains("/hls")
                                     ? "hls"
-                                    : addrStr.contains("/kcache/")
-                                            ? "kcache"
-                                            : addrStr.contains("/proxy")
-                                                    ? "proxy"
-                                                    : "direct";
+                                    : rustUpstreamProxy
+                                            ? "rstream"
+                                            : addrStr.contains("/kcache/")
+                                                    ? "kcache"
+                                                    : addrStr.contains("/proxy")
+                                                            ? "proxy"
+                                                            : "direct";
             String routeHost = "";
             try {
                 routeHost = address != null && address.getHost() != null ? address.getHost() : "";
@@ -3267,11 +3289,8 @@ public class MoviePlayer {
     static boolean isTrackSwitchMicroRebuffer(
             long nowMs, long lastAudioSwitchMs, long bufMs, boolean isIso) {
         if (lastAudioSwitchMs <= 0L) return false;
-        long dt = nowMs - lastAudioSwitchMs;
-        if (dt < 0L) return false;
-        if (dt <= 3_500L && bufMs >= 5_000L) return true;
-        // On Blu-ray ISO, switching audio triggers exo.seekTo(curPosMs), briefly flushing bufMs to 0.
-        return isIso && dt <= 1_500L;
+        return com.poixtig.kino.media.KinoPlaybackDiagFormatter.isTrackSwitchMicroRebuffer(
+                nowMs - lastAudioSwitchMs, bufMs, isIso);
     }
 
     static boolean shouldWarnIsoUnderSpeed(
@@ -3291,11 +3310,8 @@ public class MoviePlayer {
             long bufMs,
             int allocMiB,
             int targetMiB) {
-        if (ewmaBytesPerSec <= 0L || requiredBytesPerSec <= 0L) return false;
-        if (liveBytesPerSec >= (requiredBytesPerSec * 85L) / 100L) return false;
-        if (bufMs >= 15_000L) return false;
-        if (targetMiB > 0 && allocMiB * 100 >= targetMiB * 80) return false;
-        return ewmaBytesPerSec < (requiredBytesPerSec * 75L) / 100L;
+        return com.poixtig.kino.media.KinoPlaybackDiagFormatter.shouldWarnIsoUnderSpeed(
+                ewmaBytesPerSec, liveBytesPerSec, requiredBytesPerSec, bufMs, allocMiB, targetMiB);
     }
 
     private void maybePreferCompatible32BitAudio(androidx.media3.common.Tracks tracks) {
@@ -3311,11 +3327,8 @@ public class MoviePlayer {
             for (int i = 0; i < g.length; i++) {
                 if (g.isTrackSelected(i)) {
                     androidx.media3.common.Format f = g.getTrackFormat(i);
-                    String m =
-                            f.sampleMimeType == null
-                                    ? ""
-                                    : f.sampleMimeType.toLowerCase(java.util.Locale.ROOT);
-                    if (m.contains("true-hd") || m.contains("truehd") || m.contains("vnd.dts.hd")) {
+                    if (com.poixtig.kino.media.KinoAudioPolicy.isHeavyLosslessMime(
+                            f.sampleMimeType)) {
                         selectedHeavyLossless = true;
                         selectedLang = f.language;
                     }
@@ -3330,10 +3343,6 @@ public class MoviePlayer {
             if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
             for (int i = 0; i < g.length; i++) {
                 androidx.media3.common.Format f = g.getTrackFormat(i);
-                String m =
-                        f.sampleMimeType == null
-                                ? ""
-                                : f.sampleMimeType.toLowerCase(java.util.Locale.ROOT);
                 if ((f.roleFlags
                                 & (C.ROLE_FLAG_COMMENTARY
                                         | C.ROLE_FLAG_DESCRIBES_VIDEO
@@ -3345,21 +3354,17 @@ public class MoviePlayer {
                     continue;
                 }
                 boolean hasKnownSelectedLang =
-                        selectedLang != null
-                                && !selectedLang.trim().isEmpty()
-                                && !"und".equalsIgnoreCase(selectedLang.trim());
+                        com.poixtig.kino.media.KinoAudioPolicy.hasKnownLanguage(selectedLang);
                 boolean sameLang =
-                        hasKnownSelectedLang
-                                && f.language != null
-                                && selectedLang.trim().equalsIgnoreCase(f.language.trim());
+                        com.poixtig.kino.media.KinoAudioPolicy.isSameLanguage(
+                                selectedLang, f.language);
                 if (hasKnownSelectedLang && !sameLang) {
                     // Never switch away from the movie's original language onto a different-language dub.
                     continue;
                 }
-                int score = -1;
-                if (MimeTypes.AUDIO_E_AC3.equals(m) || MimeTypes.AUDIO_E_AC3_JOC.equals(m)) score = 30;
-                else if (MimeTypes.AUDIO_AC3.equals(m)) score = 20;
-                else if (MimeTypes.AUDIO_AAC.equals(m)) score = 10;
+                int score =
+                        com.poixtig.kino.media.KinoAudioPolicy.compatible32BitScore(
+                                f.sampleMimeType);
                 if (score < 0) continue;
                 if (sameLang) score += 100;
                 if (score > bestScore) {
@@ -3412,6 +3417,17 @@ public class MoviePlayer {
                                         : 0;
                         long liveRate = Math.max(0L, networkSpeedBytesPerSec());
                         MediaDiskCache.SessionDiagSnapshot snap = null;
+                        com.poixtig.kino.media.KinoRustStreamEngine.RustDiagSnapshot rustSnap = null;
+                        if (activeRustStreamUrl != null) {
+                            String rsid =
+                                    com.poixtig.kino.media.KinoRustStreamEngine.extractSid(
+                                            activeRustStreamUrl);
+                            if (rsid != null) {
+                                rustSnap =
+                                        com.poixtig.kino.media.KinoRustStreamEngine
+                                                .snapshotSessionDiag(rsid);
+                            }
+                        }
                         if (activeKcacheUrl != null) {
                             MediaDiskCache dc = MediaDiskCache.currentInstance();
                             String sid = MediaDiskCache.extractSid(activeKcacheUrl);
@@ -3419,62 +3435,29 @@ public class MoviePlayer {
                                 snap = dc.snapshotSessionDiag(sid);
                             }
                         }
-                        String line;
-                        if (snap != null) {
-                            long effectiveRate =
-                                    snap.rateBytesPerSec > 0L ? snap.rateBytesPerSec : liveRate;
-                            line =
-                                    com.poixtig.kino.media.KinoNetdiag.formatSummary(
-                                            snap.sid,
-                                            snap.provider,
-                                            snap.modeCode,
-                                            snap.bitrateKbps,
-                                            effectiveRate,
-                                            bufMs,
-                                            allocMiB,
-                                            targetMiB,
-                                            snap.host,
-                                            snap.sliceBytes,
-                                            snap.lanes,
-                                            snap.ttfbMs,
-                                            snap.retries,
-                                            snap.cacheHitPercent);
-                        } else {
-                            long isoBitrateKbps = 0L;
-                            int isoLanes = 1;
-                            String isoHost = "-";
-                            long isoTtfb = 0L;
-                            int isoSliceBytes = 0;
-                            int isoRetries = 0;
-                            if (activeIsoMountedUrl != null) {
-                                com.poixtig.kino.media.KinoIsoEngine.IsoRuntimeSnapshot isoSnap =
-                                        com.poixtig.kino.media.KinoIsoEngine.getRuntimeSnapshot(
-                                                activeIsoMountedUrl);
-                                if (isoSnap != null) {
-                                    isoBitrateKbps = isoSnap.getAvgBitrateBps() / 1000L;
-                                    isoLanes = Math.max(1, isoSnap.getActiveThreads());
-                                    isoHost = isoSnap.getUpstreamHost();
-                                    isoTtfb = isoSnap.getLastTtfbMs();
-                                    isoSliceBytes = isoSnap.getLastSliceBytes();
-                                    isoRetries = isoSnap.getTotalRetries();
-                                }
-                            }
-                            line =
-                                    com.poixtig.kino.media.KinoNetdiag.formatSummary(
-                                            "-",
-                                            activeIsoMountedUrl != null ? "iso" : "direct",
-                                            "S",
-                                            isoBitrateKbps,
-                                            liveRate,
-                                            bufMs,
-                                            allocMiB,
-                                            targetMiB,
-                                            isoHost,
-                                            isoSliceBytes,
-                                            isoLanes,
-                                            isoTtfb,
-                                            isoRetries,
-                                            0);
+                        com.poixtig.kino.media.KinoPlaybackDiagFormatter.NetdiagResult ndRes =
+                                com.poixtig.kino.media.KinoPlaybackDiagFormatter
+                                        .formatUnifiedNetdiag(
+                                                rustSnap,
+                                                snap != null ? snap.sid : null,
+                                                snap != null ? snap.provider : null,
+                                                snap != null ? snap.modeCode : null,
+                                                snap != null ? snap.bitrateKbps : 0L,
+                                                snap != null ? snap.rateBytesPerSec : 0L,
+                                                snap != null ? snap.host : null,
+                                                snap != null ? snap.sliceBytes : 0,
+                                                snap != null ? snap.lanes : 0,
+                                                snap != null ? snap.ttfbMs : 0L,
+                                                snap != null ? snap.retries : 0,
+                                                snap != null ? snap.cacheHitPercent : 0,
+                                                activeIsoMountedUrl,
+                                                liveRate,
+                                                bufMs,
+                                                allocMiB,
+                                                targetMiB);
+                        String line = ndRes.getLine();
+                        long isoBitrateKbps = ndRes.getIsoBitrateKbps();
+                        if (rustSnap == null && snap == null) {
                             if (activeIsoMountedUrl != null && isoBitrateKbps > 0L) {
                                 long requiredBytesPerSec = (isoBitrateKbps * 1000L) / 8L;
                                 long ewmaBytesPerSec =
@@ -3566,6 +3549,10 @@ public class MoviePlayer {
         if (lowRam) return;
         long fallbackBitrateBps = (totalBytes * 8_000L) / durationMs;
         cache.configureBitrate(activeKcacheUrl, fallbackBitrateBps);
+        if (activeRustStreamUrl != null) {
+            com.poixtig.kino.media.KinoRustStreamEngine.updateBitrateByUrl(
+                    activeRustStreamUrl, fallbackBitrateBps);
+        }
         com.poixtig.kino.media.NetdiskAheadPrefetcher pf =
                 new com.poixtig.kino.media.NetdiskAheadPrefetcher(cache, sid, totalBytes, durationMs);
         pf.onPlayhead(Math.max(0L, exo.getCurrentPosition()));
@@ -4519,6 +4506,12 @@ public class MoviePlayer {
                         preparation++;
                         RequestScope current = probeScope;
                         if (current != null) current.cancel();
+                        final String rustUrlToAbort = activeRustStreamUrl;
+                        activeRustStreamUrl = null;
+                        if (rustUrlToAbort != null && !rustUrlToAbort.isEmpty()) {
+                            com.poixtig.kino.media.KinoRustStreamEngine.cancelSessionByUrl(
+                                    rustUrlToAbort);
+                        }
                         final String kcacheUrlToAbort = activeKcacheUrl;
                         activeKcacheUrl = null;
                         if (kcacheUrlToAbort != null && !kcacheUrlToAbort.isEmpty()) {

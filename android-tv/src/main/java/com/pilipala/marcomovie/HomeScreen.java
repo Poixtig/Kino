@@ -746,9 +746,7 @@ final class HomeScreen {
     }
 
     static boolean needsLibraryRefresh(Snapshot cached, boolean tv) {
-        return System.currentTimeMillis() - cached.time >= (tv ? 1800000L : 300000L)
-                || ((cached.filterSchema == null || cached.filterSchema.trim().length() <= 2)
-                        && !cached.categories.isEmpty());
+        return KinoHomeSnapshotStore.needsLibraryRefresh(cached, tv);
     }
 
     private void offerSourceLibrary() {
@@ -1121,67 +1119,7 @@ final class HomeScreen {
 
     /** Compare every displayed or actionable value, including later cards and category metadata. */
     static boolean sameSnapshotContent(Snapshot old, Snapshot fresh) {
-        if (old == fresh) return true;
-        if (old == null
-                || fresh == null
-                || old.pages != fresh.pages
-                || !Objects.equals(old.skip, fresh.skip)
-                || !Objects.equals(old.filterSchema, fresh.filterSchema)
-                || old.recommendationsPending != fresh.recommendationsPending
-                || old.categories.size() != fresh.categories.size()
-                || old.videos.size() != fresh.videos.size()) return false;
-        for (int i = 0; i < old.categories.size(); i++) {
-            Cms.Category left = old.categories.get(i), right = fresh.categories.get(i);
-            if (!Objects.equals(left.id, right.id) || !Objects.equals(left.name, right.name))
-                return false;
-        }
-        for (int i = 0; i < old.videos.size(); i++) {
-            Cms.Video left = old.videos.get(i), right = fresh.videos.get(i);
-            if (!Arrays.asList(
-                                    left.id,
-                                    left.title,
-                                    left.poster,
-                                    left.remarks,
-                                    left.year,
-                                    left.area,
-                                    left.genre,
-                                    left.actor,
-                                    left.director,
-                                    left.description,
-                                    left.action,
-                                    left.tag,
-                                    left.doubanScore)
-                            .equals(
-                                    Arrays.asList(
-                                            right.id,
-                                            right.title,
-                                            right.poster,
-                                            right.remarks,
-                                            right.year,
-                                            right.area,
-                                            right.genre,
-                                            right.actor,
-                                            right.director,
-                                            right.description,
-                                            right.action,
-                                            right.tag,
-                                            right.doubanScore))
-                    || left.lines.size() != right.lines.size()) return false;
-            for (int l = 0; l < left.lines.size(); l++) {
-                Cms.Line a = left.lines.get(l), b = right.lines.get(l);
-                if (!Objects.equals(a.name, b.name) || a.episodes.size() != b.episodes.size())
-                    return false;
-                for (int e = 0; e < a.episodes.size(); e++) {
-                    Cms.Episode x = a.episodes.get(e), y = b.episodes.get(e);
-                    if (!Objects.equals(x.name, y.name)
-                            || !Objects.equals(x.url, y.url)
-                            || !x.headers.equals(y.headers)
-                            || !String.valueOf(x.media).equals(String.valueOf(y.media)))
-                        return false;
-                }
-            }
-        }
-        return true;
+        return KinoHomeSnapshotStore.sameSnapshotContent(old, fresh);
     }
 
     Map<String, Object> appearance() {
@@ -1360,7 +1298,7 @@ final class HomeScreen {
         for (List<View> row : rows) drawn += row.size();
         boolean appended = drawn < windowEnd();
         if (appended) {
-            if (alreadyAttached && rows.size() >= 2 && retainedRoot != null) {
+            if ((alreadyAttached || deferReturnRebuilds) && rows.size() >= 2 && retainedRoot != null) {
                 final int resumeDrawn = drawn;
                 final int resumeEpoch = gridEpoch;
                 retainedRoot.postOnAnimation(
@@ -1630,131 +1568,15 @@ final class HomeScreen {
     }
 
     private static java.io.File snapshotCacheFile(MainActivity a, String siteKey) {
-        try {
-            java.io.File dir = new java.io.File(a.getCacheDir(), "home_snap_v1");
-            if (!dir.exists()) dir.mkdirs();
-            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-            byte[] digest =
-                    md.digest(
-                            (siteKey == null ? "" : siteKey)
-                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(32);
-            for (int i = 0; i < 16 && i < digest.length; i++) {
-                hex.append(String.format(java.util.Locale.US, "%02x", digest[i] & 0xff));
-            }
-            return new java.io.File(dir, hex + ".json");
-        } catch (Throwable ignored) {
-            return null;
-        }
+        return KinoHomeSnapshotStore.snapshotCacheFile(a, siteKey);
     }
 
     private static void writeDiskSnapshot(MainActivity a, String siteKey, Snapshot snap) {
-        if (a == null || snap == null || (snap.videos.isEmpty() && snap.categories.isEmpty()))
-            return;
-        java.io.File file = snapshotCacheFile(a, siteKey);
-        if (file == null) return;
-        try {
-            JSONObject root = new JSONObject();
-            root.put("skip", snap.skip == null ? "" : snap.skip);
-            root.put("pages", snap.pages);
-            root.put("filterSchema", snap.filterSchema == null ? "{}" : snap.filterSchema);
-            org.json.JSONArray cats = new org.json.JSONArray();
-            for (Cms.Category c : snap.categories) {
-                JSONObject cj = new JSONObject();
-                cj.put("id", c.id);
-                cj.put("name", c.name);
-                cats.put(cj);
-            }
-            root.put("categories", cats);
-            org.json.JSONArray vids = new org.json.JSONArray();
-            int limit = Math.min(40, snap.videos.size());
-            for (int i = 0; i < limit; i++) {
-                Cms.Video v = snap.videos.get(i);
-                JSONObject vj = new JSONObject();
-                vj.put("id", v.id == null ? "" : v.id);
-                vj.put("title", v.title == null ? "" : v.title);
-                vj.put("poster", v.poster == null ? "" : v.poster);
-                vj.put("remarks", v.remarks == null ? "" : v.remarks);
-                vj.put("year", v.year == null ? "" : v.year);
-                vj.put("area", v.area == null ? "" : v.area);
-                vj.put("genre", v.genre == null ? "" : v.genre);
-                vj.put("actor", v.actor == null ? "" : v.actor);
-                vj.put("director", v.director == null ? "" : v.director);
-                vj.put("description", v.description == null ? "" : v.description);
-                vj.put("tag", v.tag == null ? "" : v.tag);
-                vj.put("action", v.action == null ? "" : v.action);
-                vj.put("doubanScore", v.doubanScore == null ? "" : v.doubanScore);
-                vj.put("doubanId", v.doubanId == null ? "" : v.doubanId);
-                vids.put(vj);
-            }
-            root.put("videos", vids);
-            byte[] bytes = root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
-                out.write(bytes);
-            }
-        } catch (Throwable ignored) {
-        }
+        KinoHomeSnapshotStore.writeDiskSnapshot(a, siteKey, snap);
     }
 
     private static Snapshot readDiskSnapshot(MainActivity a, String siteKey) {
-        java.io.File file = snapshotCacheFile(a, siteKey);
-        if (file == null || !file.exists() || file.length() <= 0 || file.length() > 512 * 1024)
-            return null;
-        // Expire disk snapshot after 3 days
-        if (System.currentTimeMillis() - file.lastModified() > 3L * 24 * 3600 * 1000) return null;
-        try (java.io.InputStream in = new java.io.FileInputStream(file)) {
-            JSONObject root = new JSONObject(Cms.read(in, 512 * 1024));
-            String skip = root.optString("skip", "");
-            int pages = Math.max(1, root.optInt("pages", 1));
-            List<Cms.Category> categories = new ArrayList<>();
-            org.json.JSONArray cats = root.optJSONArray("categories");
-            if (cats != null) {
-                for (int i = 0; i < cats.length(); i++) {
-                    JSONObject cj = cats.optJSONObject(i);
-                    if (cj != null) {
-                        String id = cj.optString("id", "");
-                        String name = cj.optString("name", "");
-                        if (!id.isEmpty() && !name.isEmpty()) {
-                            categories.add(new Cms.Category(id, name));
-                        }
-                    }
-                }
-            }
-            List<Cms.Video> videos = new ArrayList<>();
-            org.json.JSONArray vids = root.optJSONArray("videos");
-            if (vids != null) {
-                for (int i = 0; i < vids.length(); i++) {
-                    JSONObject vj = vids.optJSONObject(i);
-                    if (vj != null) {
-                        Cms.Video v = new Cms.Video();
-                        v.id = vj.optString("id", "");
-                        v.title = vj.optString("title", "");
-                        v.poster = vj.optString("poster", "");
-                        v.remarks = vj.optString("remarks", "");
-                        v.year = vj.optString("year", "");
-                        v.area = vj.optString("area", "");
-                        v.genre = vj.optString("genre", vj.optString("tag", ""));
-                        v.actor = vj.optString("actor", "");
-                        v.director = vj.optString("director", "");
-                        v.description = vj.optString("description", "");
-                        v.tag = vj.optString("tag", "");
-                        v.action = vj.optString("action", "");
-                        v.doubanScore = vj.optString("doubanScore", "");
-                        v.doubanId = vj.optString("doubanId", "");
-                        if (!v.id.isEmpty() && !v.title.isEmpty()) {
-                            videos.add(v);
-                        }
-                    }
-                }
-            }
-            if (videos.isEmpty()) return null;
-            Snapshot snap = new Snapshot(videos, categories, skip, pages);
-            snap.time = file.lastModified();
-            snap.filterSchema = root.optString("filterSchema", "{}");
-            return snap;
-        } catch (Throwable ignored) {
-            return null;
-        }
+        return KinoHomeSnapshotStore.readDiskSnapshot(a, siteKey);
     }
 
     void openCuratedCard(Cms.Video item) {

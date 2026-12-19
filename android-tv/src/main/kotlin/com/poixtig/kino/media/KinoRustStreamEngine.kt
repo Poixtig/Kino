@@ -1,0 +1,237 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
+package com.poixtig.kino.media
+
+import android.os.Build
+import org.json.JSONObject
+import java.security.SecureRandom
+import java.util.UUID
+
+/**
+ * Dual-engine fault-tolerant bridge to the native Rust streaming data plane (`libkino_stream_core.so`).
+ *
+ * Safety invariants:
+ * - Lazy `System.loadLibrary` wrapped in `try/catch (Throwable)`; missing or incompatible `.so`
+ *   silently disables the Rust path and falls back to Java `MediaDiskCache`.
+ * - Every native JNI entry point in Rust is guarded by `catch_unwind`, so panics never abort the JVM.
+ * - Per-boot random `_rs_token` authenticates every loopback request on `127.0.0.1:<ephemeralPort>`.
+ */
+object KinoRustStreamEngine {
+
+    private const val LIB_NAME = "kino_stream_core"
+    private const val PATH_PREFIX = "/rstream/"
+    private const val TOKEN_PARAM = "_rs_token"
+
+    data class RustDiagSnapshot(
+        val sid: String,
+        val provider: String,
+        val modeCode: String,
+        val bitrateKbps: Long,
+        val rateBytesPerSec: Long,
+        val host: String,
+        val sliceBytes: Int,
+        val lanes: Int,
+        val ttfbMs: Long,
+        val retries: Int,
+        val cacheHitPercent: Int,
+    )
+
+    @Volatile private var loadAttempted = false
+    @Volatile private var nativeLoaded = false
+    @Volatile private var serverPort = -1
+    @Volatile private var bootToken: String = ""
+    @Volatile private var circuitBroken = false
+
+    @JvmStatic
+    private external fun nativeStartEngine(authToken: String, is32Bit: Boolean): Int
+
+    @JvmStatic
+    private external fun nativeRegisterSession(
+        sid: String,
+        url: String,
+        headersJson: String,
+        fallbackUrl: String,
+        fallbackHeadersJson: String,
+        bitrateBps: Long,
+        is32Bit: Boolean,
+    ): Boolean
+
+    @JvmStatic
+    private external fun nativeCancelSession(sid: String)
+
+    @JvmStatic
+    private external fun nativeUpdateBitrate(sid: String, bitrateBps: Long)
+
+    @JvmStatic
+    private external fun nativeTotalUpstreamBytes(): Long
+
+    @JvmStatic
+    private external fun nativeSnapshotSessionJson(sid: String): String?
+
+    private fun is32BitProcess(): Boolean {
+        return try {
+            !android.os.Process.is64Bit()
+        } catch (_: Throwable) {
+            val abis64 = Build.SUPPORTED_64_BIT_ABIS
+            if (abis64 != null) abis64.isEmpty() else true
+        }
+    }
+
+    private fun generateBootToken(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        val sb = StringBuilder(32)
+        for (b in bytes) {
+            sb.append(String.format("%02x", b.toInt() and 0xFF))
+        }
+        return sb.toString()
+    }
+
+    @Synchronized
+    private fun ensureStarted(): Boolean {
+        if (circuitBroken) return false
+        if (serverPort > 0 && nativeLoaded) return true
+        if (!loadAttempted) {
+            loadAttempted = true
+            nativeLoaded = try {
+                System.loadLibrary(LIB_NAME)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        if (!nativeLoaded) return false
+        if (bootToken.isEmpty()) {
+            bootToken = generateBootToken()
+        }
+        return try {
+            val port = nativeStartEngine(bootToken, is32BitProcess())
+            if (port in 1..65535) {
+                serverPort = port
+                true
+            } else {
+                circuitBroken = true
+                false
+            }
+        } catch (_: Throwable) {
+            circuitBroken = true
+            false
+        }
+    }
+
+    @JvmStatic
+    fun isAvailable(): Boolean = ensureStarted()
+
+    @JvmStatic
+    fun isRustStreamUrl(url: String?): Boolean {
+        return url != null && url.contains(PATH_PREFIX) && url.contains("127.0.0.1")
+    }
+
+    @JvmStatic
+    fun extractSid(url: String?): String? {
+        if (url == null) return null
+        val idx = url.indexOf(PATH_PREFIX)
+        if (idx < 0) return null
+        val start = idx + PATH_PREFIX.length
+        val qIdx = url.indexOf('?', start)
+        val sid = if (qIdx > start) url.substring(start, qIdx) else url.substring(start)
+        return sid.takeIf { it.isNotEmpty() && !it.contains('/') }
+    }
+
+    private fun headersToJson(headers: Map<String, String>?): String {
+        if (headers == null || headers.isEmpty()) return "{}"
+        val obj = JSONObject()
+        for ((k, v) in headers) {
+            if (k.isNotEmpty()) {
+                runCatching { obj.put(k, v) }
+            }
+        }
+        return obj.toString()
+    }
+
+    /**
+     * Registers a netdisk/direct URL with the Rust engine and returns the authenticated loopback URL,
+     * or `null` if unavailable/failed (caller must fall back to Java `MediaDiskCache`).
+     */
+    @JvmStatic
+    fun register(
+        url: String,
+        headers: Map<String, String>?,
+        fallbackUrl: String?,
+        fallbackHeaders: Map<String, String>?,
+        bitrateBps: Long = 0L,
+    ): String? {
+        if (!ensureStarted()) return null
+        val sid = UUID.randomUUID().toString().replace("-", "").substring(0, 16)
+        return try {
+            val ok = nativeRegisterSession(
+                sid,
+                url,
+                headersToJson(headers),
+                fallbackUrl ?: "",
+                headersToJson(fallbackHeaders),
+                bitrateBps.coerceAtLeast(0L),
+                is32BitProcess(),
+            )
+            if (ok && serverPort > 0) {
+                "http://127.0.0.1:$serverPort$PATH_PREFIX$sid?$TOKEN_PARAM=$bootToken"
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun cancelSessionByUrl(url: String?) {
+        val sid = extractSid(url) ?: return
+        if (!nativeLoaded || serverPort <= 0) return
+        runCatching { nativeCancelSession(sid) }
+    }
+
+    @JvmStatic
+    fun updateBitrateByUrl(url: String?, bitrateBps: Long) {
+        val sid = extractSid(url) ?: return
+        if (!nativeLoaded || serverPort <= 0 || bitrateBps <= 0L) return
+        runCatching { nativeUpdateBitrate(sid, bitrateBps) }
+    }
+
+    @JvmStatic
+    fun totalUpstreamBytes(): Long {
+        if (!nativeLoaded || serverPort <= 0) return 0L
+        return try {
+            nativeTotalUpstreamBytes().coerceAtLeast(0L)
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    @JvmStatic
+    fun snapshotSessionDiag(sid: String?): RustDiagSnapshot? {
+        if (sid.isNullOrEmpty() || !nativeLoaded || serverPort <= 0) return null
+        val raw = try {
+            nativeSnapshotSessionJson(sid)
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        return try {
+            val j = JSONObject(raw)
+            RustDiagSnapshot(
+                sid = j.optString("sid", sid),
+                provider = j.optString("provider", "rust-http"),
+                modeCode = j.optString("mode_code", "B"),
+                bitrateKbps = j.optLong("bitrate_kbps", 0L),
+                rateBytesPerSec = j.optLong("rate_bytes_per_sec", 0L),
+                host = j.optString("host", ""),
+                sliceBytes = j.optInt("slice_bytes", 1024 * 1024),
+                lanes = j.optInt("lanes", 8),
+                ttfbMs = j.optLong("ttfb_ms", 0L),
+                retries = j.optInt("retries", 0),
+                cacheHitPercent = j.optInt("cache_hit_percent", 0),
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+}

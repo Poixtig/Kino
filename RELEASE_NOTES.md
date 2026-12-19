@@ -1,12 +1,15 @@
-# Kino v0.1.67 (Build 176)
+## Kino v0.1.68 (Build 177)
 
-## 网盘播放与缓存稳定性修复
-- **修复夸克直链误回退代理导致持续缓冲**：隔离 `MediaDiskCache.serveCold()` 上游探测与下游流式写出，直链成功返回 HTTP 206/200 后即锁定直链（`directVerified`），避免 ExoPlayer 正常关闭/Seek 连接时被误判为直链故障并永久退回慢速本地代理；同时补齐热缓存（已有 `meta.json`）场景下直链首次失败时的代理兜底。
-- **修复缓冲期间网速显示 `0 KB/s` 与速率衰减**：`readQuarkRange()` 补齐 `recordUpstreamBytes(n)` 字节统计，`snapshotSessionDiag()` 主动刷新 `rateEstimator` 采样，避免切换读取路径后缓冲速度归零及诊断速率单调衰减。
-- **网盘并发爬坡与即时释放**：`streamCloudParallelMiss()` 引入会话级阶梯并发爬坡（2 → 6 → 满载 8/12 路）并即时同步码率解析后的传输模式，既降低首片 TTFB 又避免 16 MiB 窗口锯齿降速；并行分片与预取连接绑定会话并在退出播放时立即取消。
-- **避免后台预取与主路撞车**：`NetdiskAheadPrefetcher` 起始偏移延后 8 MiB 避开主路活跃窗口，`prefetchRange()` 代理回退时跳过并限制单次预取上限为 4 块（8 MiB）。
+### 高码率流媒体传输优化
+- **消除 16 MiB 批次排空卡顿**：`MediaDiskCache` 网盘滑动窗口由 16 MiB 扩展至 128 MiB 连续流水线，不再每下载 16 MiB 停顿等待批次排空，显著缓解 4K Remux 周期性缓冲问题。
+- **队头慢切片对冲与独立线程池**：为 `MediaDiskCache` 与 `KinoIsoEngine` 新增队头慢切片对冲请求（1200ms 触发，独立 `CLOUD_HEDGE_POOL` 防止池饥饿），快速绕过单条慢速 CDN 连接导致的起播/中途卡顿。
+- **大体积高码率 2 MiB 动态分片与 32 位并发调优**：针对 `>= 16 GiB` 或 `>= 50 Mbps` 影片自动切换 2 MiB 大分片与零拷贝对齐块直通路径；32 位电视端自动收紧并发车道与缓存池上限，并将落盘队列改为非阻塞许可，消除 eMMC 写入反压阻塞。
 
-## 音轨与诊断日志优化
-- **修复 32 位机智能选轨覆盖兼容音轨**：在 `SMART` 模式下保留 32 位设备已自动切换的兼容音轨，避免起播后 56ms 被二次切回无损音轨引发 3 秒级首帧卡顿。
-- **优化原盘网速告警与切轨统计**：`isoUnderSpeed` 结合实时网速判定，实时速度达标时不再因冷启动 EWMA 偏低误报；ISO 切音轨触发的短暂 Seek 缓冲不再计入网络卡顿。
-- **清理冗余与过期诊断日志**：每次播放开始清空上次 ISO 的 `lastPmtSummary`，非 ISO 影片不再输出残留 PMT；多分段 ISO 的 `RateTier` 日志按档位去重并调整为 `INFO` 级别。
+### 实验性 Rust 流式引擎双轨架构
+- **新增原生 Rust 数据面（`libkino_stream_core.so`）**：基于 `tokio + hyper + reqwest(rustls)` 与零 GC 环形块缓存构建独立流式代理，支持 16KB 页对齐双架构（`armeabi-v7a` / `arm64-v8a`）、全 JNI 入口 `catch_unwind` 防崩溃保护、进程位数精准感知与随机令牌鉴权。
+- **设置页可控开关与自动无感回退**：TV 设置页新增「Rust 流式引擎（实验性）」开关（默认关闭）；开启后自动接管网盘流并支持实时网速/Netdiag 诊断与退出即取消，加载或运行异常时自动回退至 Java `MediaDiskCache`。
+
+### 音轨自救、详情页与首页流畅度提升
+- **32 位电视 DTS 核心音轨自救**：抽离 `KinoAudioPolicy`，为 32 位电视在 `[DTS-HD MA, DTS]` 片源下补充标准 DTS 核心兜底评分，降低无损音轨软解 CPU 抢占。
+- **详情页增量差分与焦点防失焦**：抽离 `KinoDetailUiPolicy`，对 Hero 元数据与 6 平台评分栏做差分更新并去重双线预取，修复剧集翻页后遥控器向下落入已脱离卡片的焦点死胡同。
+- **首页原子快照与返回平滑优化**：抽离 `KinoHomeSnapshotStore`，改为临时文件原子替换防止断电写坏缓存 JSON、零分配字段对比，并延后从播放器退回首页时的待补齐卡片渲染。

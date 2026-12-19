@@ -17,7 +17,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Sandboxed `/file/*` and `/local-content/*` loopback endpoints extracted from [LocalProxy].
+ * Sandboxed `/file/` and `/local-content/` loopback endpoints extracted from [LocalProxy].
  *
  * Properly handles RFC 9110 suffix byte ranges (`bytes=-N`) for MP4 `moov` / MKV `Cues` seeking
  * on SAF `content://` streams and returns `416 Range Not Satisfiable` for out-of-bounds ranges.

@@ -17,7 +17,7 @@ import java.util.Set;
  * strongly-referenced {@link Cms.Video} objects across all active {@link TvSearchPages} and {@link
  * GlobalSearchScreen.SourceResult} entries never exceed the TV memory cap.
  */
-final class TvSearchBudget {
+public final class TvSearchBudget {
     static final int LOW_RAM_TV_GLOBAL_CAP = 900;
     static final int STANDARD_TV_GLOBAL_CAP = 2000;
     static final int NON_TV_GLOBAL_CAP = 2400;

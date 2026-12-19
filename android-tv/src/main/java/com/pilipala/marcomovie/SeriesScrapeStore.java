@@ -15,7 +15,7 @@ import org.json.JSONObject;
  * SharedPreferences file so {@link Prefs#KEYS} stays untouched). Applies across ALL sources:
  * subscription CMS/plugins, cloud drives, AList, Emby, and local USB hard drives.
  */
-final class SeriesScrapeStore {
+public final class SeriesScrapeStore {
     private static final String PREF_FILE = "series_scrape_overrides";
     private static final String PREF_KEY = "records_v1";
     private static final int MAX_ENTRIES = 300;

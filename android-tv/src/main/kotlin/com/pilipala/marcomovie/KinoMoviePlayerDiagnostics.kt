@@ -183,7 +183,7 @@ internal object KinoMoviePlayerDiagnostics {
         outputStateName: String?,
         lastTlsError: Boolean,
         failedDecoderName: String?,
-        failedDecoderCode: Int,
+        failedDecoderCode: String?,
         hasVideoTrack: Boolean?,
         firstFrameMs: Long,
     ): JSONObject {
@@ -195,7 +195,7 @@ internal object KinoMoviePlayerDiagnostics {
                 .put("tls_error", lastTlsError)
         if (!failedDecoderName.isNullOrEmpty()) {
             info.put("video_init_failed_decoder", failedDecoderName)
-                .put("video_init_failure_code", failedDecoderCode)
+                .put("video_init_failure_code", failedDecoderCode ?: "")
         }
         if (hasVideoTrack != null) {
             info.put("has_video_track", hasVideoTrack)

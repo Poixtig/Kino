@@ -443,15 +443,7 @@ public final class MediaDiskCache {
     }
 
     public static String extractSid(String kcacheUrl) {
-        if (kcacheUrl == null) return null;
-        int idx = kcacheUrl.indexOf("/kcache/");
-        if (idx < 0) return null;
-        String sid = kcacheUrl.substring(idx + "/kcache/".length());
-        int q = sid.indexOf('?');
-        if (q >= 0) sid = sid.substring(0, q);
-        int slash = sid.indexOf('/');
-        if (slash >= 0) sid = sid.substring(0, slash);
-        return sid.isEmpty() ? null : sid;
+        return KinoMediaDiskCacheSupport.extractSid(kcacheUrl);
     }
 
     void cancelSessionByUrl(String kcacheUrl) {
@@ -485,46 +477,8 @@ public final class MediaDiskCache {
 
     public SessionDiagSnapshot snapshotSessionDiag(String sid) {
         if (sid == null) return null;
-        Session s = getSession(sid);
-        if (s == null) return null;
-        com.poixtig.kino.media.KinoTransportMode.TransportMode mode =
-                s.modeController != null
-                        ? s.modeController.currentMode()
-                        : com.poixtig.kino.media.KinoTransportMode.TransportMode.STEADY;
-        long nowMs = android.os.SystemClock.elapsedRealtime();
-        s.rateEstimator.sample(nowMs, totalUpstreamBytes());
-        long rateBps = s.rateEstimator.bytesPerSec(nowMs);
-        int hits = s.cacheHits.get();
-        int misses = s.cacheMisses.get();
-        int totalOps = hits + misses;
-        int hitPct = totalOps > 0 ? (int) ((hits * 100L) / totalOps) : 0;
-        String host = MediaUpstreamClient.lastGlobalHost;
-        if (host == null || host.isEmpty()) {
-            try {
-                host = java.net.URI.create(s.url).getHost();
-            } catch (Throwable ignored) {
-                host = "";
-            }
-        }
-        boolean abi32 = is32BitProcess();
-        int effSlice =
-                com.poixtig.kino.media.KinoTransportMode.resolveEffectiveSliceBytes(
-                        mode, s.knownContentLength, s.bitrateBps);
-        int effLanes =
-                com.poixtig.kino.media.KinoTransportMode.resolveEffectiveLanes(
-                        mode, s.knownContentLength, s.bitrateBps, abi32);
-        return new SessionDiagSnapshot(
-                s.id,
-                s.providerName(),
-                mode.getCode(),
-                s.bitrateBps > 0L ? (s.bitrateBps / 1000L) : 0L,
-                rateBps,
-                host == null ? "" : host,
-                effSlice,
-                effLanes,
-                MediaUpstreamClient.lastGlobalTtfbMs,
-                s.retryCount.get(),
-                hitPct);
+        return KinoMediaDiskCacheSupport.snapshotSessionDiag(
+                getSession(sid), totalUpstreamBytes(), is32BitProcess());
     }
 
     public com.poixtig.kino.media.KinoTransportMode.TransportMode currentTransportMode(String sid) {
@@ -557,55 +511,8 @@ public final class MediaDiskCache {
         File entryDir = new File(rootDir, session.cacheKey);
         Meta meta = loadMeta(entryDir);
         if (meta == null || meta.contentLength <= 0L || !meta.rangeSupported) return;
-        long total = meta.contentLength;
-        long startBlock = Math.max(0L, fromByte / (long) BLOCK_SIZE);
-        long endBlock = Math.min((total - 1L) / (long) BLOCK_SIZE, toByteInclusive / (long) BLOCK_SIZE);
-        int step = Math.max(256 * 1024, Math.min(BLOCK_SIZE, sliceBytes));
-        int fetchedBlocks = 0;
-        for (long b = startBlock; b <= endBlock && fetchedBlocks < 4; b++) {
-            if (session.cancelled || Thread.currentThread().isInterrupted()) return;
-            if (hasCachedBlock(entryDir, b)) continue;
-            long blockStart = b * (long) BLOCK_SIZE;
-            int blockLen = (int) Math.min((long) BLOCK_SIZE, total - blockStart);
-            if (blockLen <= 0) break;
-            byte[] blockData = new byte[blockLen];
-            int filled = 0;
-            while (filled < blockLen) {
-                if (session.cancelled || Thread.currentThread().isInterrupted()) return;
-                int want = Math.min(step, blockLen - filled);
-                long reqStart = blockStart + filled;
-                long reqEnd = reqStart + want - 1L;
-                try (UpstreamCall up =
-                        openUpstreamCallWithClient(
-                                getCloudParallelClient(),
-                                session.url,
-                                session.headers,
-                                "bytes=" + reqStart + "-" + reqEnd)) {
-                    up.bindSession(session);
-                    int code = up.response.code();
-                    if (code == 429 || code == 503) {
-                        throw new RateLimitedException("Prefetch HTTP " + code);
-                    }
-                    if (code != 206 || up.response.body() == null) {
-                        return;
-                    }
-                    InputStream in = up.response.body().byteStream();
-                    int got = 0;
-                    while (got < want) {
-                        if (session.cancelled || Thread.currentThread().isInterrupted()) return;
-                        int n = in.read(blockData, filled + got, want - got);
-                        if (n <= 0) return;
-                        recordUpstreamBytes(n);
-                        got += n;
-                    }
-                    filled += got;
-                }
-            }
-            if (filled == blockLen) {
-                enqueueBlockWrite(entryDir, b, blockData);
-                fetchedBlocks++;
-            }
-        }
+        KinoMediaDiskCacheSupport.prefetchRange(
+                this, session, entryDir, meta, fromByte, toByteInclusive, sliceBytes);
     }
 
     static boolean handleRoute(
@@ -719,11 +626,16 @@ public final class MediaDiskCache {
         if (initial != null) {
             // The metadata and the first bytes belong to the same validated 206 response.
             // Feed the player as bytes arrive; the normal block writer keeps completed blocks.
+            ResponseBody initialBody = initial.response.body();
+            if (initialBody == null) {
+                initial.close();
+                throw new IOException("Empty initial media body");
+            }
             pos =
                     pumpUpstreamAndCacheBlocks(
                             entryDir,
                             meta,
-                            initial.response.body().byteStream(),
+                            initialBody.byteStream(),
                             0,
                             start,
                             end,
@@ -805,7 +717,7 @@ public final class MediaDiskCache {
         return entryDir.getName() + ":" + blockIndex;
     }
 
-    private boolean hasCachedBlock(File entryDir, long blockIndex) {
+    boolean hasCachedBlock(File entryDir, long blockIndex) {
         if (pendingBlocks.containsKey(pendingBlockKey(entryDir, blockIndex))) {
             return true;
         }
@@ -831,7 +743,7 @@ public final class MediaDiskCache {
         return null;
     }
 
-    private void enqueueBlockWrite(final File entryDir, final long blockIndex, final byte[] data) {
+    void enqueueBlockWrite(final File entryDir, final long blockIndex, final byte[] data) {
         if (maxBytes <= 0 || data == null || data.length == 0) return;
         final String key = pendingBlockKey(entryDir, blockIndex);
         if (pendingBlocks.containsKey(key)) {
@@ -1152,15 +1064,20 @@ public final class MediaDiskCache {
                     final int sliceLen =
                             (int) Math.min((long) targetSlice, windowEnd - sliceStart + 1L);
                     nextLaunch += sliceLen;
-                    Future<byte[]> fut =
-                            CLOUD_POOL.submit(
-                                    () ->
-                                            readCloudSliceWithRetry(
-                                                    session,
-                                                    meta.contentLength,
-                                                    sliceStart,
-                                                    sliceLen));
-                    inflight.addLast(new InflightSlice(sliceStart, sliceLen, fut));
+                    try {
+                        Future<byte[]> fut =
+                                CLOUD_POOL.submit(
+                                        () ->
+                                                readCloudSliceWithRetry(
+                                                        session,
+                                                        meta.contentLength,
+                                                        sliceStart,
+                                                        sliceLen));
+                        inflight.addLast(new InflightSlice(sliceStart, sliceLen, fut));
+                    } catch (java.util.concurrent.RejectedExecutionException rejected) {
+                        nextLaunch -= sliceLen;
+                        break;
+                    }
                 }
                 InflightSlice head = inflight.pollFirst();
                 if (head == null) break;
@@ -1207,7 +1124,16 @@ public final class MediaDiskCache {
                             long fbAlignEnd = fallbackEnd;
                             if (fbCode == 206) {
                                 long[] fbCr = LocalProxy.parseContentRange(up.response.header("Content-Range"));
-                                if (fbCr != null && fbCr[0] == pos && fbCr[1] >= pos) {
+                                if (fbCr != null) {
+                                    if (fbCr[0] != pos || fbCr[1] < pos) {
+                                        throw new IOException(
+                                                "Cloud fallback Content-Range mismatch at "
+                                                        + pos
+                                                        + ": got "
+                                                        + fbCr[0]
+                                                        + "-"
+                                                        + fbCr[1]);
+                                    }
                                     fbAlignEnd = Math.min(fallbackEnd, fbCr[1]);
                                 }
                             } else if (pos > 0L) {
@@ -1287,16 +1213,23 @@ public final class MediaDiskCache {
                 head.future.cancel(true);
                 throw new java.io.InterruptedIOException("kcache session cancelled");
             }
-            Future<byte[]> hedge =
-                    CLOUD_HEDGE_POOL.submit(
-                            () -> {
-                                try {
-                                    byte[] d = readCloudSlice(session, total, head.start, head.len);
-                                    return (d != null && d.length == head.len) ? d : null;
-                                } catch (IOException ignored) {
-                                    return null;
-                                }
-                            });
+            Future<byte[]> hedge = null;
+            try {
+                hedge =
+                        CLOUD_HEDGE_POOL.submit(
+                                () -> {
+                                    if (session.cancelled) return null;
+                                    try {
+                                        byte[] d =
+                                                readCloudSlice(
+                                                        session, total, head.start, head.len);
+                                        return (d != null && d.length == head.len) ? d : null;
+                                    } catch (IOException ignored) {
+                                        return null;
+                                    }
+                                });
+            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            }
             long deadline =
                     android.os.SystemClock.elapsedRealtime() + CLOUD_HEDGE_MAX_WAIT_MS;
             boolean primaryDone = false;
@@ -1308,13 +1241,13 @@ public final class MediaDiskCache {
                         primaryDone = true;
                         byte[] res = safeGetDone(head.future);
                         if (res != null && res.length > 0) {
-                            hedge.cancel(true);
+                            if (hedge != null) hedge.cancel(true);
                             return res;
                         }
                     }
-                    if (!hedgeDone && hedge.isDone()) {
+                    if (!hedgeDone && (hedge == null || hedge.isDone())) {
                         hedgeDone = true;
-                        byte[] res = safeGetDone(hedge);
+                        byte[] res = hedge != null ? safeGetDone(hedge) : null;
                         if (res != null && res.length > 0) {
                             head.future.cancel(true);
                             return res;
@@ -1332,11 +1265,11 @@ public final class MediaDiskCache {
                     }
                 }
                 head.future.cancel(true);
-                hedge.cancel(true);
+                if (hedge != null) hedge.cancel(true);
                 return null;
             } finally {
                 if (!head.future.isDone()) head.future.cancel(true);
-                if (!hedge.isDone()) hedge.cancel(true);
+                if (hedge != null && !hedge.isDone()) hedge.cancel(true);
             }
         }
     }
@@ -1439,7 +1372,7 @@ public final class MediaDiskCache {
             byte[] bytes = new byte[count];
             InputStream in = response.body().byteStream();
             int read = 0;
-            while (read < count && !Thread.currentThread().isInterrupted()) {
+            while (read < count && !session.cancelled && !Thread.currentThread().isInterrupted()) {
                 int n = in.read(bytes, read, count - read);
                 if (n <= 0) return null;
                 recordUpstreamBytes(n);
@@ -1722,71 +1655,7 @@ public final class MediaDiskCache {
     private boolean passthroughStream(
             Session session, String method, String rangeHeader, OutputStream out)
             throws IOException {
-        UpstreamCall up = openUpstreamCall(session, rangeHeader);
-        try {
-            int code = up.response.code();
-            if (code == 416 && rangeHeader != null) {
-                up.close();
-                up = openUpstreamCall(session, null);
-                code = up.response.code();
-            }
-            if (code >= 400) {
-                LocalProxy.simple(out, code, "Upstream HTTP " + code);
-                return false;
-            }
-            String ct = up.response.header("Content-Type");
-            long len = parseOkHttpContentLength(up.response);
-            String cr = up.response.header("Content-Range");
-            StringBuilder head =
-                    new StringBuilder("HTTP/1.1 ")
-                            .append(code)
-                            .append(code == 206 ? " Partial Content" : " OK")
-                            .append("\r\nConnection: close\r\nContent-Type: ")
-                            .append(
-                                    ct != null && LocalProxy.safe(ct)
-                                            ? ct
-                                            : "application/octet-stream")
-                            .append("\r\n");
-            if (cr != null && LocalProxy.safe(cr)) {
-                head.append("Content-Range: ").append(cr).append("\r\n");
-            }
-            if (len >= 0) {
-                head.append("Content-Length: ").append(len).append("\r\n\r\n");
-            } else {
-                head.append("Transfer-Encoding: chunked\r\n\r\n");
-            }
-            out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
-            ResponseBody body = up.response.body();
-            if (!"HEAD".equals(method) && body != null) {
-                byte[] buf = new byte[STREAM_CHUNK_SIZE];
-                int n;
-                InputStream in = body.byteStream();
-                if (len >= 0) {
-                    long rem = len;
-                    while (rem > 0
-                            && (n = in.read(buf, 0, (int) Math.min(buf.length, rem))) != -1) {
-                        if (n > 0) {
-                            out.write(buf, 0, n);
-                            rem -= n;
-                        }
-                    }
-                } else {
-                    while ((n = in.read(buf)) != -1) {
-                        if (n == 0) continue;
-                        out.write(
-                                (Integer.toHexString(n) + "\r\n")
-                                        .getBytes(StandardCharsets.US_ASCII));
-                        out.write(buf, 0, n);
-                        out.write(new byte[] {13, 10});
-                    }
-                    out.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
-                }
-            }
-            out.flush();
-            return false;
-        } finally {
-            up.close();
-        }
+        return KinoMediaDiskCacheSupport.passthroughStream(session, method, rangeHeader, out);
     }
 
     static final class UpstreamCall implements java.io.Closeable {
@@ -1857,7 +1726,13 @@ public final class MediaDiskCache {
         return MediaUpstreamClient.openUpstreamCallWithClient(client, url, headers, rangeHeader);
     }
 
-    private static long parseOkHttpContentLength(Response resp) {
+    static UpstreamCall openCloudParallelSlice(Session session, String rangeHeader)
+            throws IOException {
+        return openUpstreamCallWithClient(
+                getCloudParallelClient(), session.url, session.headers, rangeHeader);
+    }
+
+    static long parseOkHttpContentLength(Response resp) {
         return MediaUpstreamClient.parseOkHttpContentLength(resp);
     }
 

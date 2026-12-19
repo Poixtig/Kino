@@ -373,23 +373,23 @@ public final class TvV17DetailScreen {
     private final View scrollCueArrow;
     private android.animation.ObjectAnimator scrollCueBobAnim;
 
-    private final LinearLayout workbenchHost;
+    final LinearLayout workbenchHost;
     private final LinearLayout tier1Section;
     private final TextView tier1StatusView;
     private final HorizontalScrollView tier1Scroll;
     private final LinearLayout tier1Row;
     private final Button warehousePill;
 
-    private final LinearLayout tier2Section;
-    private final TextView tier2CountView;
-    private final Button preferredLineBtn;
-    private final HorizontalScrollView tier2Scroll;
-    private final LinearLayout tier2Row;
+    final LinearLayout tier2Section;
+    final TextView tier2CountView;
+    final Button preferredLineBtn;
+    final HorizontalScrollView tier2Scroll;
+    final LinearLayout tier2Row;
 
     private final LinearLayout tier3Section;
-    private final TextView tier3CountView;
-    private final HorizontalScrollView tier3ControlScroll;
-    private final LinearLayout tier3ControlStrip;
+    final TextView tier3CountView;
+    final HorizontalScrollView tier3ControlScroll;
+    final LinearLayout tier3ControlStrip;
     private final LinearLayout tier3Cells;
 
     private final LinearLayout castSection;
@@ -415,13 +415,13 @@ public final class TvV17DetailScreen {
     Cms.Video video;
     private Runnable seasonsAction;
     private Runnable scrapeAction;
-    private Runnable allSourceSearchAction;
-    private boolean pendingRetryBusy;
+    Runnable allSourceSearchAction;
+    boolean pendingRetryBusy;
     private boolean heroRetriesSource;
     private Runnable switchSourceAction;
     private Runnable warehouseSwitchAction;
     private SourceSelectListener sourceSelectListener;
-    private Runnable onLineStateChanged;
+    Runnable onLineStateChanged;
     ImmersivePoster.SubjectDetails officialDetails;
     int detectedSeasonCount;
     double resolvedDouban = 0.0;
@@ -434,17 +434,17 @@ public final class TvV17DetailScreen {
 
     private final List<TvDetailHost.SourceCandidate> sourceCandidates = new ArrayList<>();
     private final List<Button> tier1Buttons = new ArrayList<>();
-    private final List<Button> tier2Buttons = new ArrayList<>();
-    private final List<Button> tier3ControlButtons = new ArrayList<>();
+    final List<Button> tier2Buttons = new ArrayList<>();
+    final List<Button> tier3ControlButtons = new ArrayList<>();
     private final List<List<View>> tier3GridRows = new ArrayList<>();
     private View lastFocusedEpisodeCard;
     int activeInlineLineIdx = 0;
     int activeInlinePage = 0;
-    private long lastTier2HorizontalDpadTime = 0L;
+    long lastTier2HorizontalDpadTime = 0L;
     private int lastFocusedPrimaryId = View.NO_ID;
     private int lastFocusedTier1Id = View.NO_ID;
-    private int lastFocusedTier2Id = View.NO_ID;
-    private boolean suppressBackScrollOnFocus = false;
+    int lastFocusedTier2Id = View.NO_ID;
+    boolean suppressBackScrollOnFocus = false;
     private boolean autoPlayDetailTriggered = false;
     private boolean artworkEnabled = true;
     private Runnable syncFoldLayoutAction;
@@ -1763,261 +1763,32 @@ public final class TvV17DetailScreen {
             Cms.Episode focused,
             Cms.Site nextSite,
             Cms.Video next) {
-        if (previousSite == null
-                || nextSite == null
-                || previous == null
-                || next == null
-                || oldLine == null
-                || focused == null) return null;
-        if (previousSite != nextSite
-                && (previousSite.key == null
-                        || previousSite.key.isEmpty()
-                        || !previousSite.key.equals(nextSite.key))) return null;
-        if (previous != next
-                && (previous.id == null || previous.id.isEmpty() || !previous.id.equals(next.id)))
-            return null;
-        for (Cms.Line line : next.lines) {
-            if (line == null || !Objects.equals(line.name, oldLine.name)) continue;
-            String prefix = "episode:" + (line.name == null ? "" : line.name) + ":";
-            int labelMatches = 0, labelIndex = -1;
-            for (int i = 0; i < line.episodes.size(); i++) {
-                Cms.Episode episode = line.episodes.get(i);
-                if (episode == focused) return prefix + i;
-                if (episode == null || !Objects.equals(focused.name, episode.name)) continue;
-                if (focused.url != null
-                        && !focused.url.isEmpty()
-                        && focused.url.equals(episode.url)) return prefix + i;
-                labelMatches++;
-                labelIndex = i;
-            }
-            if (labelMatches != 1 || focused.name == null || focused.name.isEmpty()) return null;
-            for (Cms.Episode old : oldLine.episodes) {
-                if (old != null && old != focused && focused.name.equals(old.name)) return null;
-            }
-            return prefix + labelIndex;
-        }
-        return null;
+        return KinoDetailWorkbenchLinesHelper.refreshedEpisodeTag(
+                previousSite, previous, oldLine, focused, nextSite, next);
     }
 
     private void updateTier2LineSelectionInPlace() {
-        for (int i = 0; i < tier2Buttons.size(); i++) {
-            Button btn = tier2Buttons.get(i);
-            boolean sel = i == activeInlineLineIdx;
-            btn.setSelected(sel);
-            CharSequence curText = btn.getText();
-            if (curText != null) {
-                String txt = curText.toString();
-                if (sel && !txt.startsWith("● ")) {
-                    btn.setText("● " + txt);
-                } else if (!sel && txt.startsWith("● ")) {
-                    btn.setText(txt.substring(2));
-                }
-            }
-            DetailScreen.styleAppleShelfPill(host, btn, btn.hasFocus(), sel);
-            if (sel) lastFocusedTier2Id = btn.getId();
-        }
+        KinoDetailWorkbenchLinesHelper.updateTier2LineSelectionInPlace(this);
     }
 
     private void renderTier2Lines() {
-        tier2Row.removeAllViews();
-        tier2Buttons.clear();
-        if (video == null || video.lines == null || video.lines.isEmpty()) {
-            tier2Section.setVisibility(View.GONE);
-            return;
-        }
-        tier2Section.setVisibility(View.VISIBLE);
-        tier2CountView.setText("共 " + video.lines.size() + " 条");
-        preferredLineBtn.setVisibility(video.lines.size() > 1 ? View.VISIBLE : View.GONE);
-
-        lastFocusedTier2Id = View.NO_ID;
-        for (int n = 0; n < video.lines.size(); n++) {
-            final int index = n;
-            final Cms.Line line = video.lines.get(n);
-            if (line == null) continue;
-            final boolean selected = n == activeInlineLineIdx;
-            String cleanName = TvSeriesScraper.cleanLineDisplayName(line.name);
-            if (cleanName.isEmpty()) cleanName = "线路 " + (n + 1);
-            List<MediaBadges.Badge> lineBadges =
-                    MediaBadgeView.extractForLineOnly(host, line, null);
-            String spec =
-                    MediaBadges.formatDotJoined(lineBadges, MediaBadgeView.LINE_PICKER_MAX_BADGES);
-            int epCount = line.episodes == null ? 0 : line.episodes.size();
-            StringBuilder label = new StringBuilder();
-            if (selected) label.append("● ");
-            label.append(cleanName);
-            if (!spec.isEmpty()) label.append(" · ").append(spec);
-            if (epCount > 0) label.append(" · ").append(epCount).append("集");
-
-            final Button choice =
-                    host.button(
-                            label.toString(),
-                            "detail-line:" + n,
-                            () -> selectInlineLine(index, 0, false, "detail-line:" + index));
-            choice.setId(View.generateViewId());
-            choice.setSelected(selected);
-            choice.setSingleLine(true);
-            choice.setEllipsize(TextUtils.TruncateAt.END);
-            choice.setMinWidth(0);
-            choice.setMinimumWidth(0);
-            choice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            choice.setMinHeight(aDp(38));
-            choice.setMinimumHeight(aDp(38));
-            DetailScreen.styleAppleShelfPill(host, choice, false, selected);
-            choice.setOnKeyListener(
-                    (v, keyCode, event) -> {
-                        FocusMotion.key(host, v, keyCode, event);
-                        if (event.getAction() == KeyEvent.ACTION_DOWN
-                                && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                                        || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                            lastTier2HorizontalDpadTime = SystemClock.uptimeMillis();
-                        }
-                        return false;
-                    });
-            choice.setOnFocusChangeListener(
-                    (v, focus) -> {
-                        if (focus) {
-                            lastFocusedTier2Id = choice.getId();
-                            ensureHorizontalReveal(tier2Scroll, choice);
-                        }
-                        DetailScreen.styleAppleShelfPill(host, choice, focus, choice.isSelected());
-                        if (focus
-                                && host.isTvDevice()
-                                && index != activeInlineLineIdx
-                                && SystemClock.uptimeMillis() - lastTier2HorizontalDpadTime
-                                        < 350L) {
-                            choice.postDelayed(
-                                    () -> {
-                                        if (choice.hasFocus()
-                                                && UiCompat.isAttached(choice)
-                                                && index != activeInlineLineIdx) {
-                                            selectInlineLine(
-                                                    index, 0, true, "detail-line:" + index);
-                                        }
-                                    },
-                                    180);
-                        }
-                    });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, aDp(38));
-            if (!tier2Buttons.isEmpty()) lp.leftMargin = aDp(10);
-            tier2Row.addView(choice, lp);
-            tier2Buttons.add(choice);
-            if (selected) lastFocusedTier2Id = choice.getId();
-        }
+        KinoDetailWorkbenchLinesHelper.renderTier2Lines(this);
     }
 
     private void selectInlineLine(int lineIndex, int page, boolean keepLineFocus, String focusTag) {
-        if (video == null || video.lines == null || video.lines.isEmpty()) return;
-        activeInlineLineIdx = Math.max(0, Math.min(lineIndex, video.lines.size() - 1));
-        activeInlinePage = Math.max(0, page);
-        Cms.Line line = video.lines.get(activeInlineLineIdx);
-        String safeLineName = line != null && line.name != null ? line.name : "";
-        int epCount = line != null && line.episodes != null ? line.episodes.size() : 0;
-        if (host.current != null) {
-            host.current.selection.select(
-                    safeLineName, EpisodeSelection.boundPage(activeInlinePage, epCount), epCount);
-        }
-        // Update line caption/badges ONLY — never overwrite detail-play resume listener!
-        if (currentBookmark == null
-                && line != null
-                && line.episodes != null
-                && !line.episodes.isEmpty()) {
-            String cap = formatEpisodeFileCaption(line, line.episodes.get(0));
-            episodeFileView.setText(cap);
-            episodeFileView.setVisibility(cap.isEmpty() ? View.GONE : View.VISIBLE);
-        }
-        boolean prevSuppress = suppressBackScrollOnFocus;
-        suppressBackScrollOnFocus = true;
-        try {
-            rebuildNameplateBadges();
-            boolean updatedInPlace =
-                    keepLineFocus
-                            && video != null
-                            && video.lines != null
-                            && tier2Buttons.size() == video.lines.size();
-            if (updatedInPlace) {
-                updateTier2LineSelectionInPlace();
-            } else {
-                renderTier2Lines();
-            }
-            renderTier3Episodes(keepLineFocus ? ("detail-line:" + activeInlineLineIdx) : focusTag);
-            wireWorkbenchFocusLinks();
-            if (keepLineFocus) {
-                if (!updatedInPlace) {
-                    View next = tier2Row.findViewWithTag("detail-line:" + activeInlineLineIdx);
-                    if (next != null) next.requestFocus();
-                }
-            } else if (focusTag != null) {
-                View next = workbenchHost.findViewWithTag(focusTag);
-                if (next != null) next.requestFocus();
-            }
-        } finally {
-            suppressBackScrollOnFocus = prevSuppress;
-        }
-        if (onLineStateChanged != null) {
-            onLineStateChanged.run();
-        }
+        KinoDetailWorkbenchLinesHelper.selectInlineLine(this, lineIndex, page, keepLineFocus, focusTag);
     }
 
     private void renderPendingLinkActions() {
-        tier3CountView.setText("该线路待补链");
-        addPendingLinkAction("重试本源", "episode-pending-retry", this::retryPendingSource);
-        addPendingLinkAction(
-                "找其它片源",
-                "episode-pending-find",
-                () -> {
-                    if (allSourceSearchAction != null) allSourceSearchAction.run();
-                });
-    }
-
-    private void addPendingLinkAction(String text, String tag, Runnable onClick) {
-        Button button = DetailScreen.makeCompactShelfAction(host, text, tag, false, onClick);
-        button.setId(View.generateViewId());
-        button.setOnFocusChangeListener(
-                (v, focus) -> {
-                    if (focus) ensureHorizontalReveal(tier3ControlScroll, button);
-                    DetailScreen.styleAppleShelfPill(host, button, focus, false);
-                });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, aDp(34));
-        if (!tier3ControlButtons.isEmpty()) params.leftMargin = aDp(8);
-        tier3ControlStrip.addView(button, params);
-        tier3ControlButtons.add(button);
+        KinoDetailWorkbenchLinesHelper.renderPendingLinkActions(this);
     }
 
     private void retryPendingSource() {
-        if (pendingRetryBusy
-                || site == null
-                || video == null
-                || video.id == null
-                || video.id.trim().isEmpty()) return;
-        final Cms.Site requestedSite = site;
-        final Cms.Video requestedVideo = video;
-        pendingRetryBusy = true;
-        setSourceLoading("正在重新读取本源…");
-        SourceController.loadDetail(
-                host,
-                requestedSite,
-                requestedVideo.id,
-                next -> {
-                    pendingRetryBusy = false;
-                    if (site != requestedSite
-                            || video != requestedVideo
-                            || !UiCompat.isAttached(view)) return;
-                    if (next == null) {
-                        setSourceFailure("本源没有返回剧集，可以重试或查找其它片源");
-                        return;
-                    }
-                    host.open(
-                            new MainActivity.Screen(
-                                    () -> host.detail(requestedSite, requestedVideo, next)),
-                            false);
-                },
-                error -> {
-                    pendingRetryBusy = false;
-                    if (site == requestedSite
-                            && video == requestedVideo
-                            && UiCompat.isAttached(view)) setSourceFailure("本源暂时无法刷新，可以重试或查找其它片源");
-                },
-                true);
+        KinoDetailWorkbenchLinesHelper.retryPendingSource(this);
+    }
+
+    void invokeWireWorkbenchFocusLinks() {
+        wireWorkbenchFocusLinks();
     }
 
     void renderTier3Episodes(String focusTag) {
@@ -2328,7 +2099,7 @@ public final class TvV17DetailScreen {
         }
     }
 
-    private void ensureHorizontalReveal(HorizontalScrollView hsv, View target) {
+    void ensureHorizontalReveal(HorizontalScrollView hsv, View target) {
         if (hsv == null || target == null) return;
         hsv.post(
                 () -> {
@@ -2463,14 +2234,7 @@ public final class TvV17DetailScreen {
     }
 
     private static void wireHorizontalRow(List<Button> row, int upId, int downId) {
-        for (int i = 0; i < row.size(); i++) {
-            Button b = row.get(i);
-            if (b == null) continue;
-            b.setNextFocusLeftId(i == 0 ? b.getId() : row.get(i - 1).getId());
-            b.setNextFocusRightId(i == row.size() - 1 ? b.getId() : row.get(i + 1).getId());
-            b.setNextFocusUpId(upId != View.NO_ID ? upId : b.getId());
-            b.setNextFocusDownId(downId != View.NO_ID ? downId : b.getId());
-        }
+        KinoDetailWorkbenchLinesHelper.wireHorizontalRow(row, upId, downId);
     }
 
     private void styleWarehousePill(boolean focused) {

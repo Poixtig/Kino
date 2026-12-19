@@ -1328,49 +1328,7 @@ final class TvTmdbArtworkClient {
      * Used only for longer titles (len >= 5) so short near-homographs stay strictly blocked.
      */
     static int cjkBigramSimilarity(String a, String b) {
-        if (a == null || b == null) return 0;
-        int la = a.length();
-        int lb = b.length();
-        if (la < 2 || lb < 2) return 0;
-        java.util.HashMap<String, Integer> counts = new java.util.HashMap<>();
-        int totalA = la - 1;
-        for (int i = 0; i < totalA; i++) {
-            String bg = a.substring(i, i + 2);
-            Integer prev = counts.get(bg);
-            counts.put(bg, prev == null ? 1 : (prev + 1));
-        }
-        int totalB = lb - 1;
-        int overlap = 0;
-        for (int i = 0; i < totalB; i++) {
-            String bg = b.substring(i, i + 2);
-            Integer prev = counts.get(bg);
-            if (prev != null && prev > 0) {
-                overlap++;
-                counts.put(bg, prev - 1);
-            }
-        }
-        int bigramDice = (int) Math.round((200.0 * overlap) / (totalA + totalB));
-        if (la >= 6 && lb >= 6 && la <= 64 && lb <= 64) {
-            int[] dp = new int[lb + 1];
-            for (int i = 1; i <= la; i++) {
-                int prevDiag = 0;
-                char ca = a.charAt(i - 1);
-                for (int j = 1; j <= lb; j++) {
-                    int temp = dp[j];
-                    if (ca == b.charAt(j - 1)) {
-                        dp[j] = prevDiag + 1;
-                    } else if (dp[j - 1] > dp[j]) {
-                        dp[j] = dp[j - 1];
-                    }
-                    prevDiag = temp;
-                }
-            }
-            int lcsRatio = (int) Math.round((200.0 * dp[lb]) / (la + lb));
-            if (lcsRatio >= 68 && lcsRatio > bigramDice) {
-                return lcsRatio;
-            }
-        }
-        return bigramDice;
+        return KinoTmdbSearchScorer.cjkBigramSimilarity(a, b);
     }
 
     private static FetchOutcome executeInFlight(
@@ -1712,42 +1670,7 @@ final class TvTmdbArtworkClient {
     }
 
     private static int scoreAreaAndLanguageMatch(String areaCode, JSONObject item) {
-        if (areaCode == null || areaCode.isEmpty() || item == null) return 0;
-        String origLang = safeIso(item.optString("original_language", ""));
-        JSONArray countries = item.optJSONArray("origin_country");
-        boolean hasCountryList = countries != null && countries.length() > 0;
-        boolean countryHit = false;
-        boolean greaterChinaWant = "CN".equals(areaCode) || "HK".equals(areaCode) || "TW".equals(areaCode);
-        boolean greaterChinaHit = false;
-        if (hasCountryList) {
-            for (int c = 0; c < countries.length(); c++) {
-                String cc = countries.optString(c, "").trim().toUpperCase(Locale.ROOT);
-                if (cc.equals(areaCode)) {
-                    countryHit = true;
-                    break;
-                }
-                if (greaterChinaWant && ("CN".equals(cc) || "HK".equals(cc) || "TW".equals(cc))) {
-                    greaterChinaHit = true;
-                }
-            }
-        }
-        if (countryHit) return 40;
-        if (greaterChinaHit) return 35;
-        boolean langMatch = false;
-        if ("JP".equals(areaCode) && "ja".equals(origLang)) langMatch = true;
-        else if ("KR".equals(areaCode) && "ko".equals(origLang)) langMatch = true;
-        else if (greaterChinaWant && ("zh".equals(origLang) || "cn".equals(origLang))) langMatch = true;
-        else if (("US".equals(areaCode) || "GB".equals(areaCode) || "CA".equals(areaCode) || "AU".equals(areaCode)) && "en".equals(origLang)) langMatch = true;
-        else if ("FR".equals(areaCode) && "fr".equals(origLang)) langMatch = true;
-        else if ("DE".equals(areaCode) && "de".equals(origLang)) langMatch = true;
-        else if ("TH".equals(areaCode) && "th".equals(origLang)) langMatch = true;
-        else if ("IN".equals(areaCode) && ("hi".equals(origLang) || "ta".equals(origLang) || "te".equals(origLang))) langMatch = true;
-        else if ("ES".equals(areaCode) && "es".equals(origLang)) langMatch = true;
-        else if ("IT".equals(areaCode) && "it".equals(origLang)) langMatch = true;
-        else if ("RU".equals(areaCode) && "ru".equals(origLang)) langMatch = true;
-        if (langMatch) return 35;
-        if (hasCountryList || !origLang.isEmpty()) return -35;
-        return 0;
+        return KinoTmdbSearchScorer.scoreAreaAndLanguageMatch(areaCode, item);
     }
 
     static String[] parseTmdbSearchBest(
@@ -1817,270 +1740,16 @@ final class TvTmdbArtworkClient {
             boolean longRunningHint,
             int animationPreference,
             int targetSeason) {
-        if (json == null || !json.trim().startsWith("{")) return null;
-        try {
-            JSONObject root = new JSONObject(json);
-            JSONArray results = root.optJSONArray("results");
-            if (results == null || results.length() == 0) return null;
-            String normTarget = ImmersivePoster.normalizeForStrictCompare(targetTitle);
-            String normAlt =
-                    ImmersivePoster.normalizeForStrictCompare(
-                            ImmersivePoster.extractSequelPrefixBeforeSubtitle(targetTitle));
-            String strippedBase = stripSeasonQualifier(targetTitle);
-            String normBase = ImmersivePoster.normalizeForStrictCompare(strippedBase);
-            boolean targetIsSequel = hasSequelOrSeasonQualifier(targetTitle) || targetSeason >= 2;
-            int wantYear = parseYearInt(targetYear);
-
-            String bestType = "";
-            String bestId = "";
-            String localizedTitle = "";
-            String backdropLanguage = "";
-            int bestScore = Integer.MIN_VALUE;
-
-            for (int i = 0; i < Math.min(12, results.length()); i++) {
-                JSONObject item = results.optJSONObject(i);
-                if (item == null) continue;
-                String mediaType = item.optString("media_type", "").trim();
-                if (!"tv".equals(mediaType) && !"movie".equals(mediaType)) {
-                    if (item.has("first_air_date") || item.has("name")) mediaType = "tv";
-                    else if (item.has("release_date") || item.has("title")) mediaType = "movie";
-                    else continue;
-                }
-                long idNum = item.optLong("id", 0L);
-                if (idNum <= 0L) continue;
-                // Hard-enforce explicit media type: a multi-episode TV series must NEVER match a
-                // standalone movie (e.g. "石纪元 新纪元" 24-ep anime must never match movie
-                // "疯狂原始人2：新纪元"), and an explicit movie must NEVER match a TV series.
-                if (explicitKind == KIND_TV && !"tv".equals(mediaType)) continue;
-                if (explicitKind == KIND_MOVIE && !"movie".equals(mediaType)) continue;
-
-                String name =
-                        "tv".equals(mediaType)
-                                ? item.optString("name", "")
-                                : item.optString("title", "");
-                String origName =
-                        "tv".equals(mediaType)
-                                ? item.optString("original_name", "")
-                                : item.optString("original_title", "");
-                String normName = ImmersivePoster.normalizeForStrictCompare(name);
-                String normOrig = ImmersivePoster.normalizeForStrictCompare(origName);
-                String normNameBase =
-                        ImmersivePoster.normalizeForStrictCompare(stripSeasonQualifier(name));
-                String normOrigBase =
-                        ImmersivePoster.normalizeForStrictCompare(stripSeasonQualifier(origName));
-                // Extract main title head before subtitle separator (space / colon / dash) so two
-                // completely unrelated works that happen to share a trailing subtitle (e.g.
-                // "石纪元 新纪元" vs "疯狂原始人2：新纪元") cannot match on the subtitle alone.
-                String targetHead = extractMainTitleHead(targetTitle);
-                String nameHead = extractMainTitleHead(name);
-                boolean distinctMainHeads =
-                        targetHead.length() >= 2
-                                && nameHead.length() >= 2
-                                && !targetHead.equals(nameHead)
-                                && !targetHead.contains(nameHead)
-                                && !nameHead.contains(targetHead)
-                                && cjkBigramSimilarity(targetHead, nameHead) < 40;
-
-                int score = 0;
-                boolean matchedViaBaseTitle = false;
-                if (!normTarget.isEmpty()
-                        && (normTarget.equals(normName) || normTarget.equals(normOrig))) {
-                    score += 120;
-                } else if (!normAlt.isEmpty()
-                        && (normAlt.equals(normName) || normAlt.equals(normOrig))) {
-                    score += 95;
-                } else if (targetHead.length() >= 2
-                        && !targetHead.equals(normTarget)
-                        && (targetHead.equals(normName)
-                                || targetHead.equals(normOrig)
-                                || targetHead.equals(normNameBase))) {
-                    // Exact match on main-title head before arc/subtitle separator
-                    // (e.g. "石纪元 新纪元" -> head "石纪元" == TMDB "石纪元",
-                    // "死神 千年血战篇" -> head "死神" == TMDB "死神").
-                    score += 95;
-                    matchedViaBaseTitle = true;
-                } else if (!normBase.isEmpty()
-                        && !normBase.equals(normTarget)
-                        && (normBase.equals(normName)
-                                || normBase.equals(normOrig)
-                                || normBase.equals(normNameBase)
-                                || normBase.equals(normOrigBase))) {
-                    score += 95;
-                    matchedViaBaseTitle = true;
-                } else if (!normTarget.isEmpty()
-                        && ((normNameBase.length() >= 2 && normTarget.equals(normNameBase))
-                                || (normOrigBase.length() >= 2
-                                        && normTarget.equals(normOrigBase)))) {
-                    score += 90;
-                    matchedViaBaseTitle = true;
-                } else if (!normTarget.isEmpty()
-                        && !normName.isEmpty()
-                        && (normName.contains(normTarget) || normTarget.contains(normName))) {
-                    // Reject loose partial substring matches on short 1-3 char titles (e.g. "宝珠"
-                    // must never match "大宝珠传" or "我的宝珠").
-                    // Allow >= 65% length overlap OR clean prefix match on >= 4-char titles
-                    // (e.g. long-titled Japanese anime like "无职转生" -> "无职转生：到了异世界就拿出真本事").
-                    int minLen = Math.min(normTarget.length(), normName.length());
-                    int maxLen = Math.max(normTarget.length(), normName.length());
-                    boolean cleanPrefix =
-                            minLen >= 4
-                                    && (normName.startsWith(normTarget)
-                                            || normTarget.startsWith(normName));
-                    if (minLen < 4 || (minLen * 100 < maxLen * 65 && !cleanPrefix)) {
-                        continue;
-                    }
-                    score += cleanPrefix && minLen * 100 < maxLen * 65 ? 65 : 50;
-                    if (!normBase.isEmpty()
-                            && !normBase.equals(normTarget)
-                            && normBase.equals(normName)) {
-                        matchedViaBaseTitle = true;
-                    }
-                } else if (!distinctMainHeads
-                        && normTarget.length() >= 5
-                        && normName.length() >= 5
-                        && Math.max(
-                                        cjkBigramSimilarity(normTarget, normName),
-                                        !normBase.isEmpty() && normNameBase.length() >= 5
-                                                ? cjkBigramSimilarity(normBase, normNameBase)
-                                                : 0)
-                                >= 62) {
-                    // Long-titled anime/shows with minor Chinese translation variance
-                    // (e.g. "关于我转生变成史莱姆这档事" vs "关于我转生后成为史莱姆的那件事").
-                    // Strictly requires length >= 5 so short near-homographs stay blocked.
-                    int sim =
-                            Math.max(
-                                    cjkBigramSimilarity(normTarget, normName),
-                                    !normBase.isEmpty() && normNameBase.length() >= 5
-                                            ? cjkBigramSimilarity(normBase, normNameBase)
-                                            : 0);
-                    score += (sim >= 75 ? 85 : 70);
-                    matchedViaBaseTitle = !normBase.equals(normTarget);
-                } else if (i == 0
-                        && !distinctMainHeads
-                        && !item.optString("backdrop_path", "").trim().isEmpty()) {
-                    // TMDB's search index matched our alias query via its internal
-                    // alternative_titles/translations table (e.g. "海贼王" -> "航海王",
-                    // "电锯人" -> "链锯人", or Chinese query -> untranslated English/Japanese name).
-                    String candDate =
-                            "tv".equals(mediaType)
-                                    ? item.optString("first_air_date", "")
-                                    : item.optString("release_date", "");
-                    int candYear =
-                            candDate.length() >= 4 ? parseYearInt(candDate.substring(0, 4)) : 0;
-                    int voteCount = item.optInt("vote_count", 0);
-                    boolean typeAligned =
-                            (explicitKind == KIND_MOVIE && "movie".equals(mediaType))
-                                    || (explicitKind == KIND_TV && "tv".equals(mediaType))
-                                    || (explicitKind == KIND_UNKNOWN
-                                            && ((likelyTvSeries && "tv".equals(mediaType))
-                                                    || (!likelyTvSeries && "movie".equals(mediaType))));
-                    boolean areaOk = scoreAreaAndLanguageMatch(areaCode, item) >= 0;
-                    boolean longRunYearOk =
-                            "tv".equals(mediaType)
-                                    && (longRunningHint || targetIsSequel)
-                                    && wantYear > 0
-                                    && candYear > 0
-                                    && wantYear >= candYear;
-                    boolean yearVerified =
-                            (wantYear > 0 && candYear > 0 && Math.abs(wantYear - candYear) <= 1)
-                                    || longRunYearOk
-                                    || (wantYear == 0 && (results.length() == 1 || voteCount >= 40));
-                    boolean nonCjkHit =
-                            results.length() <= 3
-                                    && containsCjk(targetTitle)
-                                    && !containsCjk(name)
-                                    && !containsCjk(origName);
-                    boolean wellKnownCjkAlias =
-                            typeAligned && areaOk && voteCount >= 40;
-                    if (!yearVerified || (!nonCjkHit && !wellKnownCjkAlias)) {
-                        continue;
-                    }
-                    score += 65;
-                } else {
-                    continue;
-                }
-
-                String date =
-                        "tv".equals(mediaType)
-                                ? item.optString("first_air_date", "")
-                                : item.optString("release_date", "");
-                int itemYear = date.length() >= 4 ? parseYearInt(date.substring(0, 4)) : 0;
-                if (wantYear > 0 && itemYear > 0) {
-                    int diff = Math.abs(wantYear - itemYear);
-                    if ("tv".equals(mediaType) && targetIsSequel && itemYear > wantYear) {
-                        // A later season (e.g. Golden Kamuy S4 2022/2023) cannot belong to a TV
-                        // series whose Season 1 premiered AFTER it (e.g. 2024 live-action series).
-                        score -= (itemYear - wantYear) >= 2 ? 95 : 55;
-                    } else if (diff == 0) {
-                        score += 45;
-                    } else if (diff == 1) {
-                        score += 20;
-                    } else if ("tv".equals(mediaType)
-                            && longRunningHint
-                            && wantYear > itemYear) {
-                        // Long-running series / multi-hundred-episode collection (e.g. One Piece
-                        // 1999 -> 2026, Fanren 2020 -> 2026): exempt from old-premiere penalty.
-                        score += 20;
-                    } else if ("tv".equals(mediaType)
-                            && (targetIsSequel || matchedViaBaseTitle)
-                            && wantYear > itemYear
-                            && (wantYear - itemYear) <= 12) {
-                        // Valid parent TV series premiere date for a later season (e.g. 2018 -> S4
-                        // 2022/2023)
-                        score += 25;
-                    } else if (itemYear > wantYear + 2) {
-                        // Future remake/reboot cannot be the parent series of an earlier release
-                        score -= 110;
-                    } else if (diff >= 3) {
-                        score -= 60;
-                    }
-                }
-                if (explicitKind == KIND_MOVIE) {
-                    score += "movie".equals(mediaType) ? 45 : -55;
-                } else if (explicitKind == KIND_TV) {
-                    score += "tv".equals(mediaType) ? 45 : -55;
-                } else {
-                    if (likelyTvSeries && "tv".equals(mediaType)) score += 18;
-                    else if (!likelyTvSeries && "movie".equals(mediaType)) score += 18;
-                }
-                if (animationPreference != ANIM_UNKNOWN) {
-                    JSONArray genreIds = item.optJSONArray("genre_ids");
-                    if (genreIds != null && genreIds.length() > 0) {
-                        boolean hasAnimationGenre = false;
-                        for (int g = 0; g < genreIds.length(); g++) {
-                            if (genreIds.optInt(g, -1) == 16) {
-                                hasAnimationGenre = true;
-                                break;
-                            }
-                        }
-                        if (animationPreference == ANIM_PREFER) {
-                            score += hasAnimationGenre ? 60 : -70;
-                        } else if (animationPreference == ANIM_AVOID) {
-                            score += hasAnimationGenre ? -40 : 15;
-                        }
-                    }
-                }
-                score += scoreAreaAndLanguageMatch(areaCode, item);
-                if (!item.optString("backdrop_path", "").trim().isEmpty()) score += 10;
-
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestType = mediaType;
-                    bestId = String.valueOf(idNum);
-                    localizedTitle = name;
-                    String originalLanguage = safeIso(item.optString("original_language", ""));
-                    backdropLanguage =
-                            originalLanguage.matches("[a-z]{2,3}")
-                                            && !originalLanguage.matches("zh|en|cn")
-                                    ? originalLanguage
-                                    : "";
-                }
-            }
-            if (bestScore < 45 || bestId.isEmpty()) return null;
-            return new String[] {bestType, bestId, localizedTitle, backdropLanguage};
-        } catch (Exception ignored) {
-            return null;
-        }
+        return KinoTmdbSearchScorer.parseTmdbSearchBest(
+                json,
+                targetTitle,
+                targetYear,
+                likelyTvSeries,
+                areaCode,
+                explicitKind,
+                longRunningHint,
+                animationPreference,
+                targetSeason);
     }
 
     static ArtworkResult parseTmdbDetailsJson(
@@ -2439,13 +2108,13 @@ final class TvTmdbArtworkClient {
         return LOGO_DEFAULT;
     }
 
-    private static String safeIso(String raw) {
+    static String safeIso(String raw) {
         if (raw == null) return "";
         String s = raw.trim().toLowerCase(Locale.ROOT);
         return ("null".equals(s) || "und".equals(s) || "xx".equals(s)) ? "" : s;
     }
 
-    private static int parseYearInt(String raw) {
+    static int parseYearInt(String raw) {
         if (raw == null || raw.isEmpty()) return 0;
         try {
             return Integer.parseInt(raw.trim());

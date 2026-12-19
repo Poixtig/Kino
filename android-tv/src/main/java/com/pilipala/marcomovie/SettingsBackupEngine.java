@@ -1025,9 +1025,9 @@ final class SettingsBackupEngine {
                 });
     }
 
-    private static final java.util.concurrent.Executor BACKUP_RESTORE_EXECUTOR =
+    static final java.util.concurrent.Executor BACKUP_RESTORE_EXECUTOR =
             com.poixtig.kino.core.KinoLanServerRuntime.openSession("kino-backup-restore", 1, 16);
-    private static final java.util.concurrent.atomic.AtomicBoolean BACKUP_RESTORE_IN_FLIGHT =
+    static final java.util.concurrent.atomic.AtomicBoolean BACKUP_RESTORE_IN_FLIGHT =
             new java.util.concurrent.atomic.AtomicBoolean(false);
 
     /** Package-private test hook invoked strictly during Stage 3 (post-commit UI refresh). */
@@ -1120,79 +1120,8 @@ final class SettingsBackupEngine {
             final String entrySource,
             final String failureNotice,
             final BackupRestoreObserver observer) {
-        if (a == null || plan == null) return false;
-        if (!BACKUP_RESTORE_IN_FLIGHT.compareAndSet(false, true)) {
-            plan.cleanupTempFiles();
-            if (a.ui != null) {
-                a.ui.post(() -> a.toast("正在后台还原备份，请稍候…"));
-            }
-            return false;
-        }
-        final int oldScale = a.prefs != null ? a.prefs.getInt(Prefs.UI_SCALE_PERCENT, 100) : 100;
-        if (a.ui != null) {
-            a.toast("正在后台还原备份，请稍候…");
-        }
-        BACKUP_RESTORE_EXECUTOR.execute(
-                () -> {
-                    final String commitThread = Thread.currentThread().getName();
-                    final long commitStartNs = System.nanoTime();
-                    BackupRestoreCommitResult commitRes = null;
-                    Throwable commitErr = null;
-                    try {
-                        commitRes = commitBackupRestoreOnWorker(a, plan);
-                    } catch (Throwable err) {
-                        commitErr = err;
-                        AppLog.w(
-                                "Settings",
-                                "async backup restore (" + entrySource + ") failed",
-                                err);
-                    } finally {
-                        plan.cleanupTempFiles();
-                    }
-                    final long commitMs =
-                            Math.max(0L, (System.nanoTime() - commitStartNs) / 1_000_000L);
-                    final BackupRestoreCommitResult finalRes = commitRes;
-                    final Throwable finalErr = commitErr;
-                    Runnable publishOnUi =
-                            () -> {
-                                final String uiThread = Thread.currentThread().getName();
-                                final long uiStartNs = System.nanoTime();
-                                Throwable uiErr = null;
-                                try {
-                                    if (finalErr != null) {
-                                        if (a.ui != null && !a.isFinishing() && !a.isDestroyed()) {
-                                            a.notice(failureNotice);
-                                        }
-                                    } else if (finalRes != null) {
-                                        uiErr = publishBackupRestoreUi(a, finalRes, oldScale);
-                                    }
-                                } finally {
-                                    BACKUP_RESTORE_IN_FLIGHT.set(false);
-                                }
-                                final long uiMs =
-                                        Math.max(0L, (System.nanoTime() - uiStartNs) / 1_000_000L);
-                                BackupRestoreMetrics metrics =
-                                        new BackupRestoreMetrics(
-                                                entrySource,
-                                                preflightMs,
-                                                commitMs,
-                                                commitThread,
-                                                uiMs,
-                                                uiThread,
-                                                finalRes != null && finalRes.committed,
-                                                finalErr == null ? "" : finalErr.toString(),
-                                                uiErr == null ? "" : uiErr.toString());
-                                if (observer != null) observer.onComplete(metrics);
-                                BackupRestoreObserver hook = lastRestoreObserverForTest;
-                                if (hook != null) hook.onComplete(metrics);
-                            };
-                    if (a.ui != null) {
-                        a.ui.post(publishOnUi);
-                    } else {
-                        publishOnUi.run();
-                    }
-                });
-        return true;
+        return KinoBackupRestoreCoordinator.startAsyncBackupRestore(
+                a, plan, preflightMs, entrySource, failureNotice, observer);
     }
 
     static void restoreFromLocalSafeCopy(final MainActivity a) {
@@ -2724,68 +2653,7 @@ final class SettingsBackupEngine {
      */
     static Throwable publishBackupRestoreUi(
             MainActivity a, BackupRestoreCommitResult result, int oldScale) {
-        if (a == null || result == null || !result.committed) return null;
-        try {
-            if (result.useMulti) {
-                if (result.built != null) {
-                    a.config = result.built.config;
-                    a.configOrigin = result.built.effectiveOrigin;
-                }
-            } else if (result.legacyConfig != null) {
-                a.config = result.legacyConfig;
-                a.configOrigin = result.origin;
-            }
-            a.invalidateWatchHistoryCache();
-            CatalogScreen.invalidateTvHistoryHost(a);
-            if (a.prefs != null) {
-                try {
-                    a.reduced = a.prefs.getBoolean(Prefs.REDUCED, false);
-                } catch (Throwable ignored) {
-                }
-            }
-
-            Runnable testHook = restoreUiRefreshHookForTest;
-            if (testHook != null) {
-                testHook.run();
-            }
-
-            if (result.settings != null
-                    && result.settings.has(Prefs.WATCH_HISTORY)
-                    && !result.settings.isNull(Prefs.WATCH_HISTORY)
-                    && WatchHistory.validateBackupJson(result.settings.opt(Prefs.WATCH_HISTORY))
-                            == null
-                    && a.ui != null
-                    && !a.isFinishing()
-                    && !a.isDestroyed()) {
-                a.notice("备份中的观看历史格式错误，未能恢复观看历史。");
-            }
-
-            if (a.ui != null && !a.isFinishing() && !a.isDestroyed()) {
-                if (result.useMulti) {
-                    a.applyMultiSourceEffectiveBuild(result.built, false, 0, 0, "备份已还原");
-                } else {
-                    a.closeEngines();
-                    a.refresh();
-                    a.toast("备份已还原");
-                }
-                if (oldScale >= 0
-                        && a.prefs != null
-                        && oldScale != a.prefs.getInt(Prefs.UI_SCALE_PERCENT, 100)) {
-                    a.recreate();
-                }
-            }
-            return null;
-        } catch (Throwable uiErr) {
-            result.uiRefreshError = uiErr;
-            AppLog.w("Settings", "post-commit backup UI refresh failed", uiErr);
-            if (a.ui != null && !a.isFinishing() && !a.isDestroyed()) {
-                try {
-                    a.notice("备份数据已成功还原，但界面刷新遇到异常，重新进入或重启后即可生效。");
-                } catch (Throwable ignored) {
-                }
-            }
-            return uiErr;
-        }
+        return KinoBackupRestoreCoordinator.publishBackupRestoreUi(a, result, oldScale);
     }
 
     /**

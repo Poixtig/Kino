@@ -300,11 +300,11 @@ public class MoviePlayer {
     }
 
     final Handler main = new Handler(Looper.getMainLooper());
-    private final Context context;
+    final Context context;
     ExoPlayer exo;
     TvExoLoadControl loadControl;
-    private DecoderRenderersFactory activeRenderers;
-    private DvProfile5GlToneMapSurface dvToneMapSurface;
+    DecoderRenderersFactory activeRenderers;
+    DvProfile5GlToneMapSurface dvToneMapSurface;
     private TvAudioEffectProcessor audioEffects;
     Uri uri;
     Map<String, String> headers = Collections.emptyMap();
@@ -321,7 +321,7 @@ public class MoviePlayer {
     long lastLivelockNudgeMs;
     volatile boolean forceHevcFallbackForDv;
     boolean httpExpiryRetryAttempted;
-    private boolean loggedMediaTracks;
+    boolean loggedMediaTracks;
     long lastRebufferStartMs;
 
     boolean isBuffering() {
@@ -334,7 +334,7 @@ public class MoviePlayer {
     long lastRateTimeMs;
     volatile long lastMeasuredBytesPerSec = -1L;
     volatile boolean readySent;
-    private boolean unsupportedVideo, hdrVideo, unsupportedDvProfile5;
+    boolean unsupportedVideo, hdrVideo, unsupportedDvProfile5;
     volatile boolean released;
     int preparation;
     volatile RequestScope probeScope;
@@ -417,7 +417,7 @@ public class MoviePlayer {
     volatile boolean lastTlsError;
     volatile Surface currentSurface;
     private volatile boolean firstFrameRenderedOnCurrentSurface;
-    private volatile Boolean hasVideoTrack;
+    volatile Boolean hasVideoTrack;
     volatile OnVideoOutputListener videoOutputListener;
     org.json.JSONObject options = new org.json.JSONObject();
     DefaultMediaSourceFactory mediaSourceFactory;
@@ -921,111 +921,8 @@ public class MoviePlayer {
 
                                 @Override
                                 public void onTracksChanged(androidx.media3.common.Tracks tracks) {
-                                    if (!loggedMediaTracks && tracks != null && !tracks.getGroups().isEmpty()) {
-                                        loggedMediaTracks = true;
-                                        if (tracksReadyMs < 0L && prepareStarted > 0L) {
-                                            tracksReadyMs =
-                                                    Math.max(
-                                                            0L,
-                                                            android.os.SystemClock.elapsedRealtime()
-                                                                    - prepareStarted);
-                                            if (firstByteMs < 0L) firstByteMs = tracksReadyMs;
-                                        }
-                                        logMediaTrackSummary(tracks);
-                                        maybePreferCompatible32BitAudio(tracks);
-                                        if (activeKcacheUrl != null) {
-                                            long sumBps = 0L;
-                                            for (androidx.media3.common.Tracks.Group tg : tracks.getGroups()) {
-                                                int tt = tg.getType();
-                                                if (tt != C.TRACK_TYPE_VIDEO && tt != C.TRACK_TYPE_AUDIO) continue;
-                                                for (int ti = 0; ti < tg.length; ti++) {
-                                                    if (tg.isTrackSelected(ti)) {
-                                                        int br = tg.getTrackFormat(ti).bitrate;
-                                                        if (br > 0) sumBps += br;
-                                                    }
-                                                }
-                                            }
-                                            if (sumBps > 0L) {
-                                                MediaDiskCache dc = MediaDiskCache.currentInstance();
-                                                if (dc != null) dc.configureBitrate(activeKcacheUrl, sumBps);
-                                                if (activeRustStreamUrl != null) {
-                                                    com.poixtig.kino.media.KinoRustStreamEngine
-                                                            .updateBitrateByUrl(
-                                                                    activeRustStreamUrl, sumBps);
-                                                }
-                                            }
-                                        }
-                                    }
-                                    boolean video = false,
-                                            supported = false,
-                                            hasText = false,
-                                            hasAudio = false;
-                                    boolean detectedHdr = false, detectedDvP5 = false;
-                                    for (androidx.media3.common.Tracks.Group group :
-                                            tracks.getGroups())
-                                        if (group.getType() == C.TRACK_TYPE_TEXT
-                                                && group.length > 0) {
-                                            hasText = true;
-                                        } else if (group.getType() == C.TRACK_TYPE_AUDIO
-                                                && group.length > 0) {
-                                            hasAudio = true;
-                                        } else if (group.getType() == C.TRACK_TYPE_VIDEO) {
-                                            video = true;
-                                            supported |=
-                                                    group.isSupported(true) || group.isSelected();
-                                            for (int i = 0; i < group.length; i++) {
-                                                androidx.media3.common.Format f =
-                                                        group.getTrackFormat(i);
-                                                if (DecoderRenderersFactory.isDolbyVisionProfile5(
-                                                        f)) {
-                                                    detectedDvP5 = true;
-                                                }
-                                                if (group.isTrackSelected(i)
-                                                        && (androidx.media3.common.ColorInfo
-                                                                        .isTransferHdr(f.colorInfo)
-                                                                || MimeTypes.VIDEO_DOLBY_VISION
-                                                                        .equals(
-                                                                                f.sampleMimeType))) {
-                                                    detectedHdr = true;
-                                                }
-                                            }
-                                        }
-                                    if (!tracks.getGroups().isEmpty()) {
-                                        hasVideoTrack = Boolean.valueOf(video);
-                                        notifyVideoTrackPresence(video);
-                                    }
-                                    if (hasText && textTracksChangedListener != null) {
-                                        textTracksChangedListener.onTextTracksChanged();
-                                    }
-                                    if (hasAudio && audioTracksChangedListener != null) {
-                                        audioTracksChangedListener.onAudioTracksChanged();
-                                    }
-                                    if (detectedDvP5
-                                            && activeRenderers != null
-                                            && activeRenderers.dvProfile5GlFallbackActive
-                                            && currentSurface != null
-                                            && dvToneMapSurface == null) {
-                                        exo.setVideoSurface(resolveOutputSurface(currentSurface));
-                                    }
-                                    if (hdrVideo != detectedHdr) {
-                                        hdrVideo = detectedHdr;
-                                        if (hdrChangedListener != null) {
-                                            hdrChangedListener.onHdrChanged(hdrVideo);
-                                        }
-                                    }
-                                    if (video && !supported && !unsupportedVideo) {
-                                        unsupportedVideo = true;
-                                        unsupportedDvProfile5 = detectedDvP5;
-                                        lastError = "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED";
-                                        lastErrorTrack = C.TRACK_TYPE_VIDEO;
-                                        exo.pause();
-                                        if (errorListener != null)
-                                            errorListener.onError(
-                                                    MoviePlayer.this,
-                                                    PlaybackException
-                                                            .ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-                                                    0);
-                                    }
+                                    KinoMovieTracksAndPrefetchHelper.onTracksChanged(
+                                            MoviePlayer.this, tracks);
                                 }
 
                                 @Override
@@ -1124,7 +1021,7 @@ public class MoviePlayer {
                 });
     }
 
-    private Surface resolveOutputSurface(Surface displaySurface) {
+    Surface resolveOutputSurface(Surface displaySurface) {
         if (displaySurface == null || !displaySurface.isValid()) {
             releaseDvToneMapSurface();
             return displaySurface;
@@ -2248,7 +2145,7 @@ public class MoviePlayer {
                 ewmaBytesPerSec, liveBytesPerSec, requiredBytesPerSec, bufMs, allocMiB, targetMiB);
     }
 
-    private void maybePreferCompatible32BitAudio(androidx.media3.common.Tracks tracks) {
+    void maybePreferCompatible32BitAudio(androidx.media3.common.Tracks tracks) {
         if (autoSwitched32BitAudio || released || exo == null) {
             return;
         }
@@ -2410,51 +2307,7 @@ public class MoviePlayer {
     }
 
     private void maybeStartAheadPrefetcher() {
-        if (released || exo == null || options.optBoolean("live", false)) {
-            return;
-        }
-        if (activeRustStreamUrl != null) {
-            long rTotal =
-                    com.poixtig.kino.media.KinoRustStreamEngine.sessionContentLengthByUrl(
-                            activeRustStreamUrl);
-            long rDurMs = exo.getDuration();
-            if (rTotal > 0L && rDurMs > 0L && rDurMs != C.TIME_UNSET) {
-                long rFallbackBps = (rTotal * 8_000L) / rDurMs;
-                com.poixtig.kino.media.KinoRustStreamEngine.updateBitrateByUrl(
-                        activeRustStreamUrl, rFallbackBps);
-            }
-        }
-        if (activeKcacheUrl == null) {
-            return;
-        }
-        if (aheadPrefetcher != null) return;
-        MediaDiskCache cache = MediaDiskCache.currentInstance();
-        if (cache == null) return;
-        String sid = MediaDiskCache.extractSid(activeKcacheUrl);
-        if (sid == null) return;
-        long totalBytes = cache.sessionContentLength(sid);
-        long durationMs = exo.getDuration();
-        if (totalBytes <= 0L || durationMs <= 0L || durationMs == C.TIME_UNSET) return;
-        boolean lowRam = false;
-        try {
-            android.app.ActivityManager am =
-                    (android.app.ActivityManager)
-                            this.context.getSystemService(Context.ACTIVITY_SERVICE);
-            if (am != null) lowRam = am.isLowRamDevice();
-        } catch (Throwable ignored) {
-        }
-        if (lowRam) return;
-        long fallbackBitrateBps = (totalBytes * 8_000L) / durationMs;
-        cache.configureBitrate(activeKcacheUrl, fallbackBitrateBps);
-        if (activeRustStreamUrl != null) {
-            com.poixtig.kino.media.KinoRustStreamEngine.updateBitrateByUrl(
-                    activeRustStreamUrl, fallbackBitrateBps);
-        }
-        com.poixtig.kino.media.NetdiskAheadPrefetcher pf =
-                new com.poixtig.kino.media.NetdiskAheadPrefetcher(cache, sid, totalBytes, durationMs);
-        pf.onPlayhead(Math.max(0L, exo.getCurrentPosition()));
-        pf.start();
-        aheadPrefetcher = pf;
+        KinoMovieTracksAndPrefetchHelper.maybeStartAheadPrefetcher(this);
     }
 
     static final class ChapterMark {
@@ -2739,7 +2592,7 @@ public class MoviePlayer {
         KinoMovieTrackAndReleaseController.selectTrack(this, type, index);
     }
 
-    private void logMediaTrackSummary(androidx.media3.common.Tracks tracks) {
+    void logMediaTrackSummary(androidx.media3.common.Tracks tracks) {
         KinoMovieTrackFormatter.logMediaTrackSummary(tracks);
     }
 

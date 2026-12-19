@@ -1563,72 +1563,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
     Button makeTvActionPill(
             String label, final String tag, final boolean primary, final Runnable action) {
-        final Button b = new Button(a);
-        b.setText(label);
-        b.setTag(tag);
-        b.setContentDescription(label);
-        b.setAllCaps(false);
-        b.setGravity(Gravity.CENTER);
-        b.setIncludeFontPadding(false);
-        b.setStateListAnimator(null);
-        b.setOutlineProvider(null);
-        b.setSingleLine(true);
-        b.setMinWidth(a.dp(92));
-        b.setMinimumWidth(a.dp(92));
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setTextSize(14);
-        b.setTypeface(null, Typeface.BOLD);
-        b.setPadding(a.dp(16), 0, a.dp(16), 0);
-        final GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(a.dp(10));
-        bg.setColor(primary ? BG_FILTER_SELECTED : BG_FILTER);
-        b.setBackground(bg);
-        b.setTextColor(TEXT_PRIMARY);
-        UiCompat.setDefaultFocusHighlightEnabled(b, false);
-        b.setFocusable(true);
-        b.setFocusableInTouchMode(true);
-        b.setClickable(true);
-        b.setOnClickListener(
-                v -> {
-                    if (current()) action.run();
-                });
-        final int restFill = primary ? BG_FILTER_SELECTED : BG_FILTER;
-        final FocusMotion.SpringHandle pillSpring =
-                FocusMotion.bindCustomSpring(
-                        a,
-                        b,
-                        1.04f,
-                        p -> {
-                            bg.setColor(FocusMotion.lerpColor(restFill, TvV17Theme.FOCUS, p));
-                            b.setTextColor(FocusMotion.lerpColor(TEXT_PRIMARY, TEXT_ON_LIGHT, p));
-                        });
-        b.setOnFocusChangeListener((v, focused) -> pillSpring.setFocused(focused));
-        b.setOnKeyListener(
-                (v, keyCode, event) -> {
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                            && event.getAction() == KeyEvent.ACTION_DOWN) {
-                        if (b == retryAllBtn || b == retrySource || b == moreResults) {
-                            return restoreLeftFocus();
-                        }
-                    }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP
-                            && event.getAction() == KeyEvent.ACTION_DOWN) {
-                        if (b == moreResults
-                                && tvResultRecycler != null
-                                && tvResultRecycler.getVisibility() == View.VISIBLE
-                                && tvResultAdapter != null
-                                && tvResultAdapter.getItemCount() > 0) {
-                            focusCardAt(tvResultAdapter.getItemCount() - 1);
-                            return true;
-                        }
-                        if (b == retryAllBtn || b == retrySource) {
-                            return focusActiveFilterPill();
-                        }
-                    }
-                    return false;
-                });
-        return b;
+        return KinoSearchControlsAndImeHelper.makeTvActionPill(this, label, tag, primary, action);
     }
 
     private void addTvCommandButton(
@@ -1639,78 +1574,8 @@ public final class GlobalSearchScreen implements AutoCloseable {
             int fixedW,
             int heightPx,
             final Runnable action) {
-        final Button b = new Button(a);
-        b.setText(label);
-        b.setTag(tag);
-        b.setContentDescription(label);
-        b.setAllCaps(false);
-        b.setGravity(Gravity.CENTER);
-        b.setIncludeFontPadding(false);
-        b.setStateListAnimator(null);
-        b.setOutlineProvider(null);
-        b.setSingleLine(true);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setTextSize(14f);
-        b.setTypeface(null, accent ? Typeface.BOLD : Typeface.NORMAL);
-        b.setPadding(a.dp(2), 0, a.dp(2), 0);
-        if (android.os.Build.VERSION.SDK_INT >= 23) {
-            b.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
-            b.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
-        }
-        final GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(a.dp(8));
-        bg.setColor(accent ? BG_FILTER_SELECTED : BG_KEY);
-        b.setBackground(bg);
-        b.setTextColor(TEXT_PRIMARY);
-        UiCompat.setDefaultFocusHighlightEnabled(b, false);
-        b.setFocusable(true);
-        b.setFocusableInTouchMode(true);
-        b.setClickable(true);
-        b.setOnClickListener(
-                v -> {
-                    if (!current()) return;
-                    if ("search-clear".equals(tag)) imeDraft.clear();
-                    if (imeDraft.composing()) {
-                        a.toast("输入法文字尚未确认，请双击输入框继续或取消");
-                        return;
-                    }
-                    action.run();
-                });
-        final int restFill = accent ? BG_FILTER_SELECTED : BG_KEY;
-        final FocusMotion.SpringHandle cmdSpring =
-                FocusMotion.bindCustomSpring(
-                        a,
-                        b,
-                        1.042f,
-                        p -> {
-                            bg.setColor(FocusMotion.lerpColor(restFill, TvV17Theme.FOCUS, p));
-                            b.setTextColor(FocusMotion.lerpColor(TEXT_PRIMARY, TEXT_ON_LIGHT, p));
-                        });
-        b.setOnFocusChangeListener(
-                (v, focus) -> {
-                    if (focus) lastLeftFocusTag = tag;
-                    cmdSpring.setFocused(focus);
-                });
-        b.setOnKeyListener(
-                (v, keyCode, event) -> {
-                    if (accent
-                            && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                            && event.getAction() == KeyEvent.ACTION_DOWN) {
-                        return focusRightFromLeft();
-                    }
-                    return physicalKey(keyCode, event);
-                });
-        int halfGapPx =
-                tvLeftMetrics != null ? Math.max(1, a.dp(tvLeftMetrics.cmdGapHDp / 2f)) : a.dp(3);
-        LinearLayout.LayoutParams lp =
-                fixedW > 0
-                        ? new LinearLayout.LayoutParams(fixedW, heightPx)
-                        : new LinearLayout.LayoutParams(0, heightPx, 1f);
-        lp.setMargins(halfGapPx, 0, halfGapPx, 0);
-        row.addView(b, lp);
+        KinoSearchControlsAndImeHelper.addTvCommandButton(
+                this, row, label, tag, accent, fixedW, heightPx, action);
     }
 
     static boolean shouldAutoCollapseLeftPanelOnSubmit(
@@ -2151,65 +2016,11 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     void openSystemIme() {
-        if (!current() || input == null || keyboard == null) return;
-        imeActive = true;
-        imeDraft.open(keyboard);
-        syncingInput = true;
-        String currentText = imeDraft.text == null ? "" : imeDraft.text;
-        android.text.Editable existingText = input.getText();
-        if (!currentText.equals(existingText == null ? "" : existingText.toString())) {
-            input.setText(currentText);
-        }
-        int actualLen = input.getText() == null ? 0 : input.getText().length();
-        try {
-            input.setSelection(safeSelectionIndex(imeDraft.selection, actualLen));
-        } catch (Exception ignored) {
-        }
-        if (imeDraft.composing() && imeDraft.start >= 0 && imeDraft.end <= actualLen) {
-            try {
-                android.view.inputmethod.InputConnection connection =
-                        input.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
-                if (connection != null) {
-                    connection.setComposingRegion(imeDraft.start, imeDraft.end);
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        syncingInput = false;
-        input.setShowSoftInputOnFocus(true);
-        input.setCursorVisible(true);
-        input.requestFocus();
-        try {
-            a.getWindow()
-                    .setSoftInputMode(
-                            WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-                                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
-        } catch (Exception ignored) {
-        }
-        android.view.inputmethod.InputMethodManager imm =
-                (android.view.inputmethod.InputMethodManager)
-                        a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
-        if (imm != null) {
-            if (!imm.showSoftInput(
-                    input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)) {
-                imm.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_FORCED);
-            }
-        }
-        if (composition != null) composition.setText("已调出电视输入法 · 可直接输入中文或拼音");
-        syncTvPinyinBarVisibility();
+        KinoSearchControlsAndImeHelper.openSystemIme(this);
     }
 
     void suspendForIme() {
-        cancelSuggestions();
-        if (pendingSearch != null) {
-            a.ui.removeCallbacks(pendingSearch);
-            pendingSearch = null;
-        }
-        searchSerial++;
-        cancelWork();
-        edited = "";
-        status.setText("输入法正在组词，确认后搜索");
-        resultBody.setVisibility(View.INVISIBLE);
+        KinoSearchControlsAndImeHelper.suspendForIme(this);
     }
 
     void readImeDraft() {
@@ -2330,7 +2141,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         updateAfterImeInput(resetCandidates);
     }
 
-    private void syncTvPinyinBarVisibility() {
+    void syncTvPinyinBarVisibility() {
         KinoSearchKeyboardController.syncTvPinyinBarVisibility(this);
     }
 
@@ -2703,7 +2514,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         return KinoSearchResultsController.focusSelectedResultsInternal(this);
     }
 
-    private void focusCardAt(final int position) {
+    void focusCardAt(final int position) {
         KinoSearchResultsController.focusCardAt(this, position);
     }
 

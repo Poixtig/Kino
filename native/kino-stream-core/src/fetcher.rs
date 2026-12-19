@@ -215,6 +215,18 @@ async fn fetch_slice_once(
         if code != 206 && !(code == 200 && cur_start == 0) {
             return None;
         }
+        if code == 206 {
+            let valid_cr = resp
+                .headers()
+                .get(CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(parse_content_range)
+                .map(|(cr_start, cr_end, _)| cr_start == cur_start && cr_end >= cur_start)
+                .unwrap_or(false);
+            if !valid_cr {
+                return None;
+            }
+        }
         let before = buf.len();
         let mut stream = resp.bytes_stream();
         loop {
@@ -248,10 +260,16 @@ async fn fetch_slice_once(
         }
     }
     if buf.is_empty() {
-        None
-    } else {
-        Some(Bytes::from(buf))
+        return None;
     }
+    if buf.len() < len {
+        let total = session.content_length.load(Ordering::Relaxed);
+        let reached_eof = total > 0 && start.saturating_add(buf.len() as u64) >= (total as u64);
+        if !reached_eof {
+            return None;
+        }
+    }
+    Some(Bytes::from(buf))
 }
 
 async fn fetch_slice_with_retry(
@@ -270,7 +288,10 @@ async fn fetch_slice_with_retry(
             fetch_slice_once(client.clone(), session.clone(), global_bytes.clone(), start, len)
                 .await
         {
-            if data.len() == len {
+            let total = session.content_length.load(Ordering::Relaxed);
+            let eof_tail =
+                total > 0 && start.saturating_add(data.len() as u64) >= (total as u64);
+            if data.len() == len || eof_tail {
                 return Some(data);
             }
         }
@@ -332,7 +353,7 @@ pub fn spawn_sliding_stream(
         // Serve cold 64 KiB probe immediately if aligned at offset 0.
         if pos == 0 {
             if let Some(first) = initial_probe {
-                let take = (end_pos - pos + 1).min(first.len() as u64) as usize;
+                let take = end_pos.saturating_sub(pos).saturating_add(1).min(first.len() as u64) as usize;
                 if take > 0 {
                     if tx.send(Ok(first.slice(0..take))).await.is_err() {
                         return;
@@ -373,7 +394,7 @@ pub fn spawn_sliding_stream(
                     if off_in_block < cached.len() {
                         session.cache_hits.fetch_add(1, Ordering::Relaxed);
                         let avail = cached.len() - off_in_block;
-                        let take = (avail as u64).min(end_pos - pos + 1) as usize;
+                        let take = (avail as u64).min(end_pos.saturating_sub(pos).saturating_add(1)) as usize;
                         let _ = permit.send(Ok(cached.slice(off_in_block..off_in_block + take)));
                         pos += take as u64;
                         next_launch = pos;
@@ -387,10 +408,10 @@ pub fn spawn_sliding_stream(
 
             while inflight.len() < target_lanes && next_launch <= end_pos {
                 let slice_start = next_launch;
-                let rem = end_pos - slice_start + 1;
-                // Align to BLOCK_SIZE boundary when possible so ring cache stores clean 2 MiB blocks.
+                let rem = end_pos.saturating_sub(slice_start).saturating_add(1);
+                // Align to BLOCK_SIZE boundary for both 1 MiB and 2 MiB slices so ring cache hits on 64-bit streams.
                 let dist_to_align = BLOCK_SIZE - (slice_start % BLOCK_SIZE);
-                let ideal = if target_slice == BLOCK_SIZE && dist_to_align < BLOCK_SIZE {
+                let ideal = if target_slice >= BLOCK_SIZE && dist_to_align < BLOCK_SIZE {
                     dist_to_align
                 } else {
                     target_slice
@@ -438,12 +459,30 @@ pub fn spawn_sliding_stream(
             };
             match data {
                 Some(bytes) if !bytes.is_empty() => {
-                    if pos % BLOCK_SIZE == 0 && (bytes.len() as u64 == BLOCK_SIZE || pos + bytes.len() as u64 > end_pos) {
-                        cache.put(&session.sid, pos / BLOCK_SIZE, bytes.clone());
+                    let chunk_len = bytes.len() as u64;
+                    let expected_len = head.len as u64;
+                    let is_eof_tail = pos.saturating_add(chunk_len) > end_pos;
+                    if chunk_len < expected_len && !is_eof_tail {
+                        let _ = permit.send(Err(format!(
+                            "rust short slice at offset {pos}: got {chunk_len}, expected {expected_len}"
+                        )));
+                        break;
+                    }
+                    if pos % BLOCK_SIZE == 0 {
+                        let mut off = 0usize;
+                        let mut blk = pos / BLOCK_SIZE;
+                        while off < bytes.len() {
+                            let rem = bytes.len() - off;
+                            let step = rem.min(BLOCK_SIZE as usize);
+                            if step == BLOCK_SIZE as usize || (is_eof_tail && off + step == bytes.len()) {
+                                cache.put(&session.sid, blk, bytes.slice(off..off + step));
+                            }
+                            off += step;
+                            blk += 1;
+                        }
                     }
                     session.delivered_slices.fetch_add(1, Ordering::Relaxed);
                     session.rate_window.record(session.upstream_bytes.load(Ordering::Relaxed));
-                    let chunk_len = bytes.len() as u64;
                     let _ = permit.send(Ok(bytes));
                     pos += chunk_len;
                 }

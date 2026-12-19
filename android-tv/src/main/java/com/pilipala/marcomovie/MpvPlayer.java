@@ -363,100 +363,14 @@ public final class MpvPlayer extends MoviePlayer {
             String videoGamma,
             String hwdecCurrent,
             boolean anime4kActive) {
-        List<String> out = new ArrayList<>(4);
-        int longEdge = Math.max(width, height);
-        String tier =
-                longEdge >= 3800
-                        ? "4K"
-                        : longEdge >= 2500
-                                ? "2K"
-                                : longEdge >= 1900
-                                        ? "1080P"
-                                        : longEdge >= 1200
-                                                ? "720P"
-                                                : (width > 0 && height > 0 ? height + "P" : "");
-        if (!tier.isEmpty()) out.add(tier);
-
-        String vc = videoCodec == null ? "" : videoCodec.trim().toLowerCase(Locale.ROOT);
-        String g = videoGamma == null ? "" : videoGamma.trim().toLowerCase(Locale.ROOT);
-        if (vc.contains("dolby")
-                || vc.contains("dovi")
-                || vc.contains("dvhe")
-                || vc.contains("dvh1")) {
-            out.add("DOLBY VISION");
-        } else if (g.contains("hlg") || g.contains("arib-std-b67")) {
-            out.add("HLG HDR");
-        } else if (g.contains("pq") || g.contains("smpte2084") || g.contains("st2084")) {
-            out.add("HDR10");
-        } else if (vc.contains("hevc") || vc.contains("h.265") || vc.contains("h265")) {
-            out.add("HEVC");
-        } else if (vc.contains("h.264") || vc.contains("h264") || vc.contains("avc")) {
-            out.add("H.264");
-        } else if (vc.contains("av1") || vc.contains("av01")) {
-            out.add("AV1");
-        } else if (vc.contains("vp9")) {
-            out.add("VP9");
-        } else if (vc.contains("mpeg4") || vc.contains("mp4v")) {
-            out.add("MPEG4");
-        }
-
-        String ac = audioCodec == null ? "" : audioCodec.trim().toLowerCase(Locale.ROOT);
-        if (ac.contains("eac3") || ac.contains("ec-3")) out.add("DD+");
-        else if (ac.contains("ac3") || ac.contains("ac-3")) out.add("DOLBY AUDIO");
-        else if (ac.contains("truehd")) out.add("TRUEHD");
-        else if (ac.contains("dts-hd") || ac.contains("dtshd")) out.add("DTS-HD");
-        else if (ac.contains("dts")) out.add("DTS");
-        else if (ac.contains("flac")) out.add("FLAC");
-        else if (ac.contains("opus")) out.add("OPUS");
-        else if (ac.contains("aac") || ac.contains("mp4a")) out.add("AAC");
-        else if (ac.contains("mp3")) out.add("MP3");
-
-        String hw = hwdecCurrent == null ? "" : hwdecCurrent.trim().toLowerCase(Locale.ROOT);
-        if (anime4kActive) {
-            out.add("MPV Anime4K");
-        } else if ("no".equals(hw)) {
-            out.add("MPV 软解");
-        } else {
-            out.add("MPV 播放");
-        }
-        return out;
+        return KinoMpvTrackAndBadgeSupport.buildMediaBadges(
+                width, height, videoCodec, audioCodec, videoGamma, hwdecCurrent, anime4kActive);
     }
 
     private final Context context;
 
     private static String hdmiPassthroughFormats(AudioManager audio) {
-        if (audio == null) return "";
-        java.util.Set<String> supported = new java.util.LinkedHashSet<>();
-        for (android.media.AudioDeviceInfo out :
-                audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-            int type = out.getType();
-            if (type != android.media.AudioDeviceInfo.TYPE_HDMI
-                    && type != android.media.AudioDeviceInfo.TYPE_HDMI_ARC
-                    && type != android.media.AudioDeviceInfo.TYPE_HDMI_EARC) continue;
-            for (int encoding : out.getEncodings()) {
-                switch (encoding) {
-                    case android.media.AudioFormat.ENCODING_AC3:
-                        supported.add("ac3");
-                        break;
-                    case android.media.AudioFormat.ENCODING_E_AC3:
-                    case android.media.AudioFormat.ENCODING_E_AC3_JOC:
-                        supported.add("eac3");
-                        break;
-                    case android.media.AudioFormat.ENCODING_DTS:
-                        supported.add("dts");
-                        break;
-                    case android.media.AudioFormat.ENCODING_DTS_HD:
-                        supported.add("dts-hd");
-                        break;
-                    case android.media.AudioFormat.ENCODING_DOLBY_TRUEHD:
-                        supported.add("truehd");
-                        break;
-                    default:
-                        break;
-                }
-            }
-        }
-        return android.text.TextUtils.join(",", supported);
+        return KinoMpvTrackAndBadgeSupport.hdmiPassthroughFormats(audio);
     }
 
     private final SharedPreferences prefs;
@@ -1411,7 +1325,7 @@ public final class MpvPlayer extends MoviePlayer {
                     final Uri sourceUri = mediaUri;
                     final Map<String, String> sourceHeaders = new LinkedHashMap<>(headers);
                     final boolean isLive = options.optBoolean("live", false);
-                    final String epName = options.optString("episodeName", "");
+                    final String epName = options.optString("episodeName", options.optString("_episodeName", ""));
                     final String fileName = options.optString("fileName", "");
                     final String declared = options.optString("mimeType", "");
                     if (!isLive
@@ -2038,130 +1952,53 @@ public final class MpvPlayer extends MoviePlayer {
 
         int prefMode = 0;
         try {
-            prefMode = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-                    .getInt(Prefs.AUDIO_TRACK_PREFERENCE, 0);
+            prefMode =
+                    context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+                            .getInt(Prefs.AUDIO_TRACK_PREFERENCE, 0);
         } catch (Throwable ignored) {
         }
 
-        // 1. Smart Audio Selection: re-evaluates if new audio tracks appear (unless user manually picked one)
-        if (!userOverrodeAudio && audioTracks.size() > 1
+        if (!userOverrodeAudio
+                && audioTracks.size() > 1
                 && (autoAudioGen != generation || audioTracks.size() != autoAudioCount)) {
             autoAudioGen = generation;
             autoAudioCount = audioTracks.size();
-            List<com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta> isoAudio =
-                    com.poixtig.kino.media.KinoIsoEngine.getAudioMetadata(activeIsoMountedUrl);
-            int currentAid = -1;
-            int bestAid = -1;
-            int bestScore = Integer.MIN_VALUE;
-            for (int i = 0; i < audioTracks.size(); i++) {
-                JSONObject tr = audioTracks.get(i);
-                int id = tr.optInt("id", -1);
-                if (id <= 0) continue;
-                if (tr.optBoolean("selected", false)) currentAid = id;
-                String title = tr.optString("title", "").toLowerCase(Locale.ROOT);
-                String lang = tr.optString("lang", "").toLowerCase(Locale.ROOT);
-                String codec = tr.optString("codec", "").toLowerCase(Locale.ROOT);
-                boolean visualImpaired = tr.optBoolean("visual-impaired", false);
-                int ch = tr.optInt("demux-channel-count", 0);
-                int demuxId = tr.optInt("demux-id", -1);
-                com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta = null;
-                for (com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta m : isoAudio) {
-                    if (demuxId > 0 && m.pid == demuxId) { meta = m; break; }
-                }
-                if (meta == null && i < isoAudio.size()) meta = isoAudio.get(i);
-                if (lang.isEmpty() && meta != null) lang = meta.languageCode.toLowerCase(Locale.ROOT);
-                String role = meta != null ? meta.role.toLowerCase(Locale.ROOT) : "";
-
-                int score = 0;
-                boolean isAdOrComm =
-                        visualImpaired
-                                || title.contains("comment")
-                                || title.contains("descript")
-                                || title.contains("visual")
-                                || title.contains("narrat")
-                                || title.contains("视障")
-                                || title.contains("口述")
-                                || title.contains("解说")
-                                || title.contains("评论")
-                                || !role.isEmpty();
-                if (isAdOrComm) score -= 800;
-                if (ch >= 6) score += 60;
-                else if (ch >= 2) score += 20;
-                if (codec.contains("truehd") || codec.contains("dts") || codec.contains("flac") || codec.contains("pcm")) {
-                    score += 45;
-                } else if (codec.contains("eac3") || codec.contains("ac3")) {
-                    score += 20;
-                }
-                boolean isChinese = lang.startsWith("zh") || lang.startsWith("chi") || lang.startsWith("zho")
-                        || lang.startsWith("cmn") || title.contains("国语") || title.contains("中文") || title.contains("mandarin");
-                if (prefMode == 1 && isChinese) score += 120;
-                if (prefMode == 2 && i == 0 && !isAdOrComm) score += 80;
-                score -= i * 2;
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestAid = id;
-                }
-            }
-            if (bestAid > 0 && bestAid != currentAid) {
+            int bestAid =
+                    KinoMpvTrackAndBadgeSupport.selectPreferredAudioTrackId(
+                            audioTracks, activeIsoMountedUrl, prefMode);
+            if (bestAid > 0) {
                 final String aidStr = String.valueOf(bestAid);
-                LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL, () -> {
-                    if (!released && initialized) {
-                        mpv.setPropertyString("aid", aidStr);
-                    }
-                });
+                LIFECYCLE.enqueueCommand(
+                        lifecycleGen,
+                        MPV_DESTROY_POOL,
+                        () -> {
+                            MPVLib engine = mpv;
+                            if (!released && initialized && engine != null) {
+                                engine.setPropertyString("aid", aidStr);
+                            }
+                        });
             }
         }
 
-        // 2. Smart Subtitle Selection: re-evaluates when late-arriving PGS/TS subtitle PIDs appear
-        if (!userOverrodeSub && !subTracks.isEmpty()
+        if (!userOverrodeSub
+                && !subTracks.isEmpty()
                 && (autoSubGen != generation || subTracks.size() != autoSubCount)) {
             autoSubGen = generation;
             autoSubCount = subTracks.size();
-            boolean anySelected = false;
-            boolean selectedIsCn = false;
-            List<com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta> isoSub =
-                    com.poixtig.kino.media.KinoIsoEngine.getSubtitleMetadata(activeIsoMountedUrl);
-            int bestSid = -1;
-            int bestScore = Integer.MIN_VALUE;
-            for (int i = 0; i < subTracks.size(); i++) {
-                JSONObject tr = subTracks.get(i);
-                int id = tr.optInt("id", -1);
-                if (id <= 0) continue;
-                String title = tr.optString("title", "").toLowerCase(Locale.ROOT);
-                String lang = tr.optString("lang", "").toLowerCase(Locale.ROOT);
-                int demuxId = tr.optInt("demux-id", -1);
-                com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta = null;
-                for (com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta m : isoSub) {
-                    if (demuxId > 0 && m.pid == demuxId) { meta = m; break; }
-                }
-                if (meta == null && i < isoSub.size()) meta = isoSub.get(i);
-                if (lang.isEmpty() && meta != null) lang = meta.languageCode.toLowerCase(Locale.ROOT);
-
-                boolean isCn = lang.startsWith("zh") || lang.startsWith("chi") || lang.startsWith("zho")
-                        || lang.contains("chs") || lang.contains("cht")
-                        || title.contains("中") || title.contains("简") || title.contains("繁")
-                        || title.contains("chs") || title.contains("cht");
-                if (tr.optBoolean("selected", false)) {
-                    anySelected = true;
-                    if (isCn) selectedIsCn = true;
-                }
-                int score = isCn ? 200 : 10;
-                if (title.contains("简") || title.contains("chs") || lang.contains("hans")) score += 30;
-                if (title.contains("双语")) score += 20;
-                if (tr.optBoolean("forced", false)) score -= 40;
-                if (tr.optBoolean("hearing-impaired", false)) score -= 20;
-                if (score > bestScore && (isCn || !anySelected)) {
-                    bestScore = score;
-                    bestSid = id;
-                }
-            }
-            if (bestSid > 0 && (!anySelected || !selectedIsCn)) {
+            int bestSid =
+                    KinoMpvTrackAndBadgeSupport.selectPreferredSubtitleTrackId(
+                            subTracks, activeIsoMountedUrl);
+            if (bestSid > 0) {
                 final String sidStr = String.valueOf(bestSid);
-                LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL, () -> {
-                    if (!released && initialized) {
-                        mpv.setPropertyString("sid", sidStr);
-                    }
-                });
+                LIFECYCLE.enqueueCommand(
+                        lifecycleGen,
+                        MPV_DESTROY_POOL,
+                        () -> {
+                            MPVLib engine = mpv;
+                            if (!released && initialized && engine != null) {
+                                engine.setPropertyString("sid", sidStr);
+                            }
+                        });
             }
         }
     }
@@ -2182,132 +2019,9 @@ public final class MpvPlayer extends MoviePlayer {
     @Override
     public List<String> trackLabels(int type) {
         return onMain(
-                () -> {
-                    List<String> labels = new ArrayList<>();
-                    List<JSONObject> tracks = mpvTracks(type);
-                    List<com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta> isoMeta =
-                            type == C.TRACK_TYPE_AUDIO
-                                    ? com.poixtig.kino.media.KinoIsoEngine.getAudioMetadata(activeIsoMountedUrl)
-                                    : type == C.TRACK_TYPE_TEXT
-                                            ? com.poixtig.kino.media.KinoIsoEngine.getSubtitleMetadata(activeIsoMountedUrl)
-                                            : Collections.emptyList();
-                    for (int i = 0; i < tracks.size(); i++) {
-                        JSONObject t = tracks.get(i);
-                        boolean selected = t.optBoolean("selected", false);
-                        String title = t.optString("title", "").trim();
-                        String langRaw = t.optString("lang", "").trim();
-                        String codecRaw = t.optString("codec", "").trim();
-                        String decoderDesc = t.optString("codec-desc", "").trim();
-                        int demuxId = t.optInt("demux-id", -1);
-                        com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta meta = null;
-                        if (!isoMeta.isEmpty()) {
-                            for (com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta m : isoMeta) {
-                                if (demuxId > 0 && m.pid == demuxId) {
-                                    meta = m;
-                                    break;
-                                }
-                            }
-                            if (meta == null && i < isoMeta.size()) {
-                                meta = isoMeta.get(i);
-                            }
-                        }
-                        String label;
-                        if (type == C.TRACK_TYPE_VIDEO) {
-                            int w = t.optInt("demux-w", 0);
-                            int h = t.optInt("demux-h", 0);
-                            label = w > 0 && h > 0 ? (w + "×" + h) : ("视频轨 " + (i + 1));
-                            if (!codecRaw.isEmpty()) label += " · " + codecRaw.toUpperCase(Locale.ROOT);
-                        } else if (type == C.TRACK_TYPE_AUDIO) {
-                            String langName = MoviePlayer.readableLanguage(langRaw);
-                            if (langName.isEmpty() && meta != null) {
-                                langName = MoviePlayer.readableLanguage(meta.languageCode);
-                            }
-                            if (!title.isEmpty() && !langName.isEmpty() && !title.contains(langName)) {
-                                label = langName + " · " + title;
-                            } else if (!title.isEmpty()) {
-                                label = title;
-                            } else if (!langName.isEmpty()) {
-                                label = langName;
-                            } else {
-                                label = "音轨 " + (i + 1);
-                            }
-                            boolean isVisualImpaired = t.optBoolean("visual-impaired", false)
-                                    || title.toLowerCase(Locale.ROOT).contains("descript")
-                                    || title.contains("视障")
-                                    || title.contains("口述");
-                            boolean isCommentary =
-                                    title.toLowerCase(Locale.ROOT).contains("comment")
-                                            || title.contains("评论")
-                                            || (meta != null && !meta.role.isEmpty());
-                            if (isVisualImpaired && !label.contains("口述") && !label.contains("视障")) {
-                                label += " (口述影像)";
-                            } else if (isCommentary && !label.contains("评论")) {
-                                label += " (评论轨)";
-                            }
-                            String prettyCodec =
-                                    meta != null && !meta.codecName.isEmpty()
-                                            ? meta.codecName
-                                            : MoviePlayer.detailedAudioCodec(codecRaw, decoderDesc);
-                            if (prettyCodec.isEmpty() && !codecRaw.isEmpty()) {
-                                prettyCodec = codecRaw.toUpperCase(Locale.ROOT);
-                            }
-                            if ((title.toLowerCase(Locale.ROOT).contains("atmos")
-                                            || decoderDesc.toLowerCase(Locale.ROOT).contains("atmos"))
-                                    && !prettyCodec.contains("Atmos")) {
-                                prettyCodec += " Atmos";
-                            }
-                            if (!prettyCodec.isEmpty() && !label.contains(prettyCodec)) {
-                                label += " · " + prettyCodec;
-                            }
-                            int ch = t.optInt("demux-channel-count", 0);
-                            String chStr =
-                                    ch > 0
-                                            ? MoviePlayer.formatChannelLayout(ch)
-                                            : (meta != null ? meta.channelLayout : "");
-                            if (!chStr.isEmpty() && !label.contains(chStr)) {
-                                label += " · " + chStr;
-                            }
-                        } else {
-                            String langName = MoviePlayer.readableLanguage(langRaw);
-                            if (langName.isEmpty() && meta != null) {
-                                langName = MoviePlayer.readableLanguage(meta.languageCode);
-                            }
-                            if (!title.isEmpty() && !langName.isEmpty() && !title.contains(langName)) {
-                                label = langName + " · " + title;
-                            } else if (!title.isEmpty()) {
-                                label = title;
-                            } else if (!langName.isEmpty()) {
-                                label = langName;
-                            } else {
-                                label = "字幕 " + (i + 1);
-                            }
-                            if (t.optBoolean("forced", false) && !label.contains("强制")) {
-                                label += " (强制)";
-                            }
-                            if (t.optBoolean("hearing-impaired", false) && !label.contains("听障")) {
-                                label += " (听障)";
-                            }
-                            String subFmt =
-                                    codecRaw.toLowerCase(Locale.ROOT).contains("pgs")
-                                            ? "PGS 图形字幕"
-                                            : codecRaw.toLowerCase(Locale.ROOT).contains("ass")
-                                                    ? "ASS 特效字幕"
-                                                    : codecRaw.toLowerCase(Locale.ROOT).contains("dvd")
-                                                            ? "DVD 图形字幕"
-                                                            : (meta != null && !meta.codecName.isEmpty()
-                                                                    ? meta.codecName
-                                                                    : codecRaw.toUpperCase(Locale.ROOT));
-                            if (!subFmt.isEmpty() && !label.contains(subFmt)) {
-                                label += " · " + subFmt;
-                            }
-                        }
-                        labels.add((selected ? "✓ " : "") + label);
-                    }
-                    if (type == C.TRACK_TYPE_TEXT && labels.size() > 1) {
-                        MoviePlayer.disambiguateDuplicateTrackLabels(labels);
-                    }
-                    return labels;
-                });
+                () ->
+                        KinoMpvTrackAndBadgeSupport.formatTrackLabels(
+                                type, mpvTracks(type), activeIsoMountedUrl));
     }
 
     @Override

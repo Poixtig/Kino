@@ -107,6 +107,28 @@ object KinoPrepareWatchdog {
                 val allocMiB = host.allocatedMiB()
                 val speedKBps = host.networkSpeedKBps()
                 val pmt = BluRayTsPayloadReaderFactory.getLastPmtSummary()
+                if (pmt.isEmpty() && allocMiB == 0 && speedKBps >= 2048L) {
+                    val msg =
+                        "ISO Pre-PMT Fail-Fast: 6s zero-alloc with high-speed stream (${speedKBps}KB/s), aborting ExoPlayer for fallback/MPV"
+                    AppLog.w("MoviePlayer", msg, null)
+                    host.abortIsoExoAndFail(
+                        isoUrl,
+                        msg,
+                        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+                    )
+                }
+            },
+            6_000L
+        )
+
+        main.postDelayed(
+            {
+                if (!host.isStillPreparing(diagTicket) || !host.isActiveIsoUrl(isoUrl)) {
+                    return@postDelayed
+                }
+                val allocMiB = host.allocatedMiB()
+                val speedKBps = host.networkSpeedKBps()
+                val pmt = BluRayTsPayloadReaderFactory.getLastPmtSummary()
                 if (pmt.isEmpty() && allocMiB == 0 && speedKBps >= 128L) {
                     val msg =
                         "ISO Pre-PMT Fail-Fast: 10s zero-alloc with active stream (${speedKBps}KB/s), aborting ExoPlayer for fallback/MPV"

@@ -324,6 +324,7 @@ def check_v123_catpaw_and_uc_tv() -> None:
 def check_v164_scraper_and_ssot() -> None:
     scraper = read(JAVA_SRC / "TvSeriesScraper.java")
     tmdb = read(JAVA_SRC / "TvTmdbArtworkClient.java")
+    tmdb_scorer_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoTmdbSearchScorer.kt")
     poster = read(JAVA_SRC / "ImmersivePoster.java")
     detail = read(JAVA_SRC / "TvV17DetailScreen.java")
 
@@ -339,7 +340,10 @@ def check_v164_scraper_and_ssot() -> None:
     check(
         "v0.1.55 TvTmdbArtworkClient wires direct ID fast-path, IMDb /find, bilingual altTitle, and season>=2 year alignment",
         "resolveArtworkByImdbId(" in tmdb
-        and "boolean targetIsSequel = hasSequelOrSeasonQualifier(targetTitle) || targetSeason >= 2;" in tmdb
+        and (
+            "boolean targetIsSequel = hasSequelOrSeasonQualifier(targetTitle) || targetSeason >= 2;" in tmdb
+            or "TvTmdbArtworkClient.hasSequelOrSeasonQualifier(targetTitle) || targetSeason >= 2" in tmdb_scorer_kt
+        )
         and "parsedRaw.altTitle" in tmdb,
         "Missing v0.1.55 TMDB recognition wiring in TvTmdbArtworkClient.java",
     )
@@ -547,7 +551,7 @@ def check_v166_full_audit_hardening() -> None:
     check(
         "v0.1.57 PlayerChrome.close(), bounded INTRO_LEARN_CANDIDATES, LruCache history text, dead scrape cleanup",
         "void close()" in chrome
-        and "a.playerChrome.close();" in pctrl
+        and ("a.playerChrome.close();" in pctrl or "a.playerChrome?.close()" in read(KT_SRC / "com/pilipala/marcomovie/KinoPlaybackEntryAndTeardown.kt"))
         and "MAX_INTRO_LEARN_CANDIDATES" in controls
         and "LruCache<String, PreparedHistoryText>" in hist
         and "private static List<MediaCandidate> searchDouban(" not in scrape
@@ -992,13 +996,14 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoRangeReader.kt")
 
     # 1. serveCold isolates upstream probe from serveWithMeta and clears fallbackUrl on 206/200
+    cache_support = read(KT_SRC / "com/pilipala/marcomovie/KinoMediaDiskCacheSupport.kt")
     check(
         "v0.1.67 kcache: serveCold isolates downstream serveWithMeta from fallback catch and credits readQuarkRange bytes",
         "UpstreamCall handoffUp = null;" in cache
         and "if (handoffUp != null)" in cache
-        and "s.rateEstimator.sample(nowMs, totalUpstreamBytes());" in cache
+        and ("s.rateEstimator.sample(nowMs, totalUpstreamBytes());" in cache or "s.rateEstimator.sample(nowMs, totalUpstreamBytes)" in cache_support)
         and "!session.fallbackToProxy" in cache
-        and "fetchedBlocks < 4" in cache,
+        and ("fetchedBlocks < 4" in cache or "fetchedBlocks < 4" in cache_support),
     )
     # Verify recordUpstreamBytes(n) is inside readQuarkRange
     rqr_idx = cache.find("private static byte[] readQuarkRange(")
@@ -1062,7 +1067,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         "v0.1.68 log-driven fixes: ISO 10s Pre-PMT fail-fast, 30s ISO/Rust read timeout, Rust reserve_owned backpressure, speed & bitrate telemetry",
         ("ISO Pre-PMT Fail-Fast: 10s zero-alloc" in mp_fix or "ISO Pre-PMT Fail-Fast: 10s zero-alloc" in prep_wd_fix)
         and ("&& !rustUpstreamProxySpeed)" in mp_fix or "!player.rustUpstreamProxySpeed" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieBufferingAndDecoderMonitor.kt"))
-        and "sessionContentLengthByUrl(" in mp_fix
+        and ("sessionContentLengthByUrl(" in mp_fix or "sessionContentLengthByUrl(" in read(KT_SRC / "com/pilipala/marcomovie/KinoMovieTracksAndPrefetchHelper.kt"))
         and "sessionContentLengthByUrl(" in rust_bridge
         and "tx.clone().reserve_owned()" in rust_fetcher
         and ".read_timeout(Duration::from_secs(30))" in rust_fetcher

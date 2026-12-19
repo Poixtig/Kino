@@ -333,6 +333,7 @@ public final class SourcePicker {
         final long multiSourceRev;
         final String selectedKey;
         final String preferredRaw;
+        final boolean cleanNames;
         final int supportedCount;
         final boolean multiGroupAllView;
         final boolean anyLongSiteName;
@@ -342,18 +343,24 @@ public final class SourcePicker {
         final java.util.Map<String, java.util.List<SiteRow>> rowsByGroup;
 
         PickerSnapshot(
-                MainActivity a, Cms.Config cfg, long rev, String selectedKey, String preferredRaw) {
+                MainActivity a,
+                Cms.Config cfg,
+                long rev,
+                String selectedKey,
+                String preferredRaw,
+                boolean cleanNames) {
             this.configHash = System.identityHashCode(cfg);
-            this.siteCount = cfg == null ? 0 : cfg.sites.size();
+            this.siteCount = (cfg == null || cfg.sites == null) ? 0 : cfg.sites.size();
             this.multiSourceRev = rev;
             this.selectedKey = selectedKey == null ? "" : selectedKey;
             this.preferredRaw = preferredRaw == null ? "" : preferredRaw;
+            this.cleanNames = cleanNames;
             java.util.List<String> groups = new java.util.ArrayList<>();
             java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
             java.util.Map<String, java.util.List<SiteRow>> byGrp = new java.util.LinkedHashMap<>();
             groups.add("全部");
             counts.put("全部", this.siteCount);
-            if (cfg != null) {
+            if (cfg != null && cfg.sites != null) {
                 for (Cms.Site s : cfg.sites) {
                     if (s == null) continue;
                     String g = siteGroup(s);
@@ -371,9 +378,9 @@ public final class SourcePicker {
             java.util.List<SiteRow> all = new java.util.ArrayList<>(this.siteCount);
             int sup = 0;
             boolean hasLong = false;
-            java.util.Set<String> preferredSet = parsePreferredSet(this.preferredRaw);
-            boolean cleanNames = SourceDisplayName.isEnabled(a);
-            if (cfg != null) {
+            java.util.Set<String> preferredSet =
+                    KinoSourcePickerSnapshotCache.parsePreferredSet(this.preferredRaw);
+            if (cfg != null && cfg.sites != null) {
                 for (Cms.Site s : cfg.sites) {
                     if (s == null) continue;
                     String g = siteGroup(s);
@@ -404,10 +411,11 @@ public final class SourcePicker {
             this.rowsByGroup = java.util.Collections.unmodifiableMap(byGrp);
         }
 
-        boolean matches(Cms.Config cfg, long rev, String sel, String pref) {
+        boolean matches(Cms.Config cfg, long rev, String sel, String pref, boolean clean) {
             return System.identityHashCode(cfg) == configHash
-                    && (cfg == null ? 0 : cfg.sites.size()) == siteCount
+                    && ((cfg == null || cfg.sites == null) ? 0 : cfg.sites.size()) == siteCount
                     && rev == multiSourceRev
+                    && clean == cleanNames
                     && (sel == null ? "" : sel).equals(selectedKey)
                     && (pref == null ? "" : pref).equals(preferredRaw);
         }
@@ -418,86 +426,16 @@ public final class SourcePicker {
         }
     }
 
-    private static volatile PickerSnapshot cachedPickerSnapshot;
-
     static void invalidatePickerCache() {
-        cachedPickerSnapshot = null;
+        KinoSourcePickerSnapshotCache.invalidatePickerCache();
     }
 
-    /**
-     * Precomputes the immutable PickerSnapshot off the UI thread so first open avoids scanning all
-     * sites.
-     */
     static void warmSnapshotAsync(final MainActivity a) {
-        if (a == null || a.config == null || !a.isTvDevice() || a.worker == null) return;
-        final Cms.Config cfg = a.config;
-        final long rev = a.multiSourceRevision();
-        final String sel = a.prefs != null ? a.prefs.getString(Prefs.SELECTED_SITE, "") : "";
-        final String pref = a.prefs != null ? a.prefs.getString(Prefs.PREFERRED_SITE, "") : "";
-        PickerSnapshot existing = cachedPickerSnapshot;
-        if (existing != null && existing.matches(cfg, rev, sel, pref)) return;
-        a.worker.execute(
-                () -> {
-                    try {
-                        if (a.isFinishing() || a.config != cfg) return;
-                        PickerSnapshot snap = new PickerSnapshot(a, cfg, rev, sel, pref);
-                        if (a.config == cfg) {
-                            cachedPickerSnapshot = snap;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                });
+        KinoSourcePickerSnapshotCache.warmSnapshotAsync(a);
     }
 
-    /**
-     * Pre-warms snapshot + lightweight PickerShell + pooled SiteViewHolders once Home settles so
-     * the user's very first "换源" open on real TV avoids cold view-tree inflation (211ms ->
-     * ~30-45ms).
-     */
     static void prewarmForHomeIdle(final MainActivity a) {
-        if (a == null || !a.isTvDevice() || a.config == null) return;
-        final int homeGen = a.generation;
-        a.ui.postDelayed(
-                () -> {
-                    if (a.isFinishing()
-                            || a.isDestroyed()
-                            || a.generation != homeGen
-                            || a.config == null
-                            || a.player != null
-                            || a.sourceDialog != null
-                            || a.current == null
-                            || !a.current.home) {
-                        return;
-                    }
-                    warmSnapshotAsync(a);
-                    try {
-                        PickerShell shell = ensureCachedShellForActivity(a);
-                        if (shell != null) {
-                            shell.schedulePoolPrewarm(8);
-                            a.ui.postDelayed(
-                                    () -> {
-                                        if (a.isFinishing()
-                                                || a.isDestroyed()
-                                                || a.generation != homeGen
-                                                || a.config == null
-                                                || a.player != null
-                                                || a.sourceDialog != null
-                                                || a.current == null
-                                                || !a.current.home
-                                                || cachedPickerShell != shell) {
-                                            return;
-                                        }
-                                        try {
-                                            shell.prebindForIdle(a);
-                                        } catch (Throwable ignored) {
-                                        }
-                                    },
-                                    180L);
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                },
-                4500L);
+        KinoSourcePickerSnapshotCache.prewarmForHomeIdle(a);
     }
 
     private static void applyFastTextProps(TextView tv) {
@@ -525,27 +463,8 @@ public final class SourcePicker {
         }
     }
 
-    private static java.util.Set<String> parsePreferredSet(String raw) {
-        java.util.Set<String> out = new java.util.HashSet<>();
-        if (raw == null || raw.trim().isEmpty()) return out;
-        for (String line : raw.split("\n")) {
-            String t = line.trim();
-            if (!t.isEmpty()) out.add(t);
-        }
-        return out;
-    }
-
     private static PickerSnapshot obtainSnapshot(MainActivity a) {
-        long rev = a.multiSourceRevision();
-        String sel = a.prefs != null ? a.prefs.getString(Prefs.SELECTED_SITE, "") : "";
-        String pref = a.prefs != null ? a.prefs.getString(Prefs.PREFERRED_SITE, "") : "";
-        PickerSnapshot snap = cachedPickerSnapshot;
-        if (snap != null && snap.matches(a.config, rev, sel, pref)) {
-            return snap;
-        }
-        snap = new PickerSnapshot(a, a.config, rev, sel, pref);
-        cachedPickerSnapshot = snap;
-        return snap;
+        return KinoSourcePickerSnapshotCache.obtainSnapshot(a);
     }
 
     static GradientDrawable makeCardDrawable(
@@ -2276,7 +2195,7 @@ public final class SourcePicker {
                                         : ViewGroup.FOCUS_AFTER_DESCENDANTS);
                         refreshTabStyles.run();
                         if (lines) {
-                            if (snap == null || snap != cachedPickerSnapshot) {
+                            if (snap == null || snap != KinoSourcePickerSnapshotCache.peekCachedSnapshot()) {
                                 bindLinesTab.run();
                             }
                             int targetIdx =
@@ -2621,7 +2540,7 @@ public final class SourcePicker {
          */
         void prebindForIdle(MainActivity host) {
             if (host == null || host.config == null || dialog.isShowing()) return;
-            PickerSnapshot warm = cachedPickerSnapshot;
+            PickerSnapshot warm = KinoSourcePickerSnapshotCache.peekCachedSnapshot();
             if (warm == null) return;
             activeProfile = null;
             activeGroup = "全部";

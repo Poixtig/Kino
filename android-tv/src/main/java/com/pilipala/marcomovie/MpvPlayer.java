@@ -1447,7 +1447,7 @@ public final class MpvPlayer extends MoviePlayer {
                                                 "MpvPlayer",
                                                 "32-bit ISO loopback mount failed; refusing raw ISO load in libmpv to prevent OOM",
                                                 null);
-                                        onMain(
+                                        main.post(
                                                 () -> {
                                                     if (!released && errorListener != null) {
                                                         errorListener.onError(

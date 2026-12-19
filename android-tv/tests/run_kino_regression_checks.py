@@ -139,10 +139,13 @@ def check_removed_engine_interception() -> None:
         and "GuardEngine.open(" in sc,
         "SourceController must route CatPawEngine, DrpyEngine, and GuardEngine",
     )
+    ui_layout_kt = read(KT_SRC / "com/pilipala/marcomovie/KinoUiLayoutPolicy.kt")
     check(
         "GlobalSearchScreen retains unsupportedRuntimeReason guard hook",
-        "!SourceController.unsupportedRuntimeReason(site).isEmpty()" in gs,
-        "Missing unsupportedRuntimeReason hook in GlobalSearchScreen.java",
+        ("!SourceController.unsupportedRuntimeReason(site).isEmpty()" in gs
+         or ("SourceController.unsupportedRuntimeReason(site)" in ui_layout_kt
+             and "KinoUiLayoutPolicy.filterSitesByGroup(" in gs)),
+        "Missing unsupportedRuntimeReason hook in GlobalSearchScreen/KinoUiLayoutPolicy",
     )
 
 
@@ -725,15 +728,16 @@ def check_v171_iso_lpcm_and_stutter_fix() -> None:
         "BluRayLpcmElementaryStreamReader missing 20-bit, odd-channel, or PES flush fix",
     )
     mcf = (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMediaCodecFormatter.kt").read_text(encoding="utf-8")
+    prep_wd = (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPrepareWatchdog.kt").read_text(encoding="utf-8")
     check(
         "v0.1.62 MoviePlayer caps backBufferMs to 2000ms and logs PrepareDiag/Rebuffer diagnostics",
         "48 * 1024 * 1024," in mcf
         and "128 * 1024 * 1024," in mcf
         and "2000," in mcf
-        and '"PrepareDiag"' in mp
+        and ('"PrepareDiag"' in mp or '"PrepareDiag"' in prep_wd)
         and "loadPaused=" in mp
         and "dropped=" in mp,
-        "MoviePlayer/KinoMediaCodecFormatter missing 2000ms backBufferMs cap or PrepareDiag/Rebuffer diagnostic fields",
+        "MoviePlayer/KinoMediaCodecFormatter/KinoPrepareWatchdog missing 2000ms backBufferMs cap or PrepareDiag/Rebuffer diagnostic fields",
     )
     check(
         "v0.1.62 NetdiskRangeReadAhead matches *.pds.quark.cn and provides bitrate-aware resolveTierForMedia",
@@ -991,9 +995,10 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "static void clearLastPmtSummary()" in pmt
         and 'val tierSig = "$tierLabel|$maxLanes|$windowMiB$threadSuffix"' in iso,
     )
+    exo_buf_kt = (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoExoBufferFactory.kt").read_text(encoding="utf-8")
     check(
         "Phase 3A MoviePlayer split: KinoAudioPolicy (32-bit DTS-core rescue) & KinoPlaybackDiagFormatter unified Netdiag",
-        "KinoAudioPolicy.compatible32BitScore(" in mp
+        ("KinoAudioPolicy.compatible32BitScore(" in mp or "KinoAudioPolicy.compatible32BitScore(" in exo_buf_kt)
         and '"audio/vnd.dts" -> 5' in audio_pol
         and ".formatUnifiedNetdiag(" in mp
         and "KinoPlaybackDiagFormatter.shouldWarnIsoUnderSpeed(" in mp,
@@ -1024,9 +1029,10 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     rust_bridge = read(KT_SRC / "com/poixtig/kino/media/KinoRustStreamEngine.kt")
     mp_fix = read(JAVA_SRC / "MoviePlayer.java")
     iso_fix = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
+    prep_wd_fix = read(KT_SRC / "com/pilipala/marcomovie/KinoPrepareWatchdog.kt")
     check(
         "v0.1.68 log-driven fixes: ISO 10s Pre-PMT fail-fast, 30s ISO/Rust read timeout, Rust reserve_owned backpressure, speed & bitrate telemetry",
-        "ISO Pre-PMT Fail-Fast: 10s zero-alloc" in mp_fix
+        ("ISO Pre-PMT Fail-Fast: 10s zero-alloc" in mp_fix or "ISO Pre-PMT Fail-Fast: 10s zero-alloc" in prep_wd_fix)
         and "&& !rustUpstreamProxySpeed)" in mp_fix
         and "sessionContentLengthByUrl(" in mp_fix
         and "sessionContentLengthByUrl(" in rust_bridge

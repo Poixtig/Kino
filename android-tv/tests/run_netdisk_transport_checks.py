@@ -371,9 +371,10 @@ def run_transport_contract_tests() -> None:
         and "Cloud slice fallback HTTP" in mdc
         and "Post-seek recovery #" in mp,
     )
+    exo_buf_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoExoBufferFactory.kt")
     check(
         "v0.1.54 default audio preserves original non-commentary & subtitle prioritizes Simplified Chinese bilingual",
-        "if (hasKnownSelectedLang && !sameLang)" in mp
+        ("if (hasKnownSelectedLang && !sameLang)" in mp or "if (hasKnownSelectedLang && !sameLang)" in exo_buf_kt)
         and 'if ("zh-hans-bi".equals(bucket)) score = 135;' in sub_src
         and "int clean = findFirstCleanAudio(trackLabels);" in sub_src
         and "智能原声（优先影片原声，避开解说音轨）" in settings,

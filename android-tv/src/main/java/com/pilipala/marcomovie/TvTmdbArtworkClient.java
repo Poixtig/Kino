@@ -50,7 +50,7 @@ final class TvTmdbArtworkClient {
     static final String KEY_API_PROXY = "tmdb_api_proxy";
     static final String KEY_IMAGE_PROXY = "tmdb_image_proxy";
 
-    private static final String DEFAULT_API_BASE = "https://api.themoviedb.org";
+    static final String DEFAULT_API_BASE = "https://api.themoviedb.org";
     static final String DEFAULT_IMAGE_BASE = "https://image.tmdb.org";
     private static final long CACHE_TTL_MS = 30L * 60L * 1000L;
     private static final long NEGATIVE_TTL_MS = 5L * 60L * 1000L;
@@ -2622,7 +2622,7 @@ final class TvTmdbArtworkClient {
         return response.isSuccessJson() ? new JSONObject(response.body) : null;
     }
 
-    private static String httpGetApiJson(
+    static String httpGetApiJson(
             String urlStr, String bearerToken, int connectMs, int readMs) {
         ApiJsonResponse res = httpGetApiJsonDetailed(urlStr, bearerToken, connectMs, readMs);
         return res.isSuccessJson() ? res.body : null;
@@ -2850,162 +2850,10 @@ final class TvTmdbArtworkClient {
     }
 
     static void showSettingsDialog(final MainActivity a, final Runnable onSaved) {
-        if (a == null || a.isFinishing()) return;
-        LinearLayout body = a.vertical();
-        body.setClipChildren(false);
-        body.setClipToPadding(false);
-        body.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4));
-
-        TextView desc =
-                a.text(
-                        "配置个人 TMDB v3 API Key（或 v4 Token）后，首页与详情页将优先拉取官方高清横版剧照与透明艺术字（ClearLogo）。内置 DoH 防 DNS 污染，反代域名可选留空。",
-                        13.5f,
-                        0xffcbd5e1);
-        desc.setLineSpacing(a.dp(3), 1.05f);
-        body.addView(desc);
-        a.gap(body, 12);
-
-        TextView keyLabel = a.text("TMDB API Key / Bearer Token", 13f, MainActivity.WHITE);
-        keyLabel.setTypeface(null, Typeface.BOLD);
-        body.addView(keyLabel);
-        a.gap(body, 6);
-
-        final EditText keyInput = buildField(a, getApiKey(a), "留空则停用 TMDB（使用豆瓣/B站免 Key 竞速）", true);
-        body.addView(
-                TvQrInputHelper.wrap(a, keyInput, "TMDB API Key", false, true, false, null),
-                new LinearLayout.LayoutParams(-1, -2));
-        a.gap(body, 12);
-
-        TextView apiProxyLabel = a.text("可选：TMDB API 反代域名", 13f, MainActivity.WHITE);
-        apiProxyLabel.setTypeface(null, Typeface.BOLD);
-        body.addView(apiProxyLabel);
-        a.gap(body, 6);
-
-        final EditText apiProxyInput = buildField(a, getApiProxy(a), "留空直连官方接口（内置 DoH 解析）", false);
-        body.addView(
-                TvQrInputHelper.wrap(a, apiProxyInput, "TMDB API 反代域名"),
-                new LinearLayout.LayoutParams(-1, -2));
-        a.gap(body, 12);
-
-        TextView imgProxyLabel = a.text("可选：TMDB 图片反代域名", 13f, MainActivity.WHITE);
-        imgProxyLabel.setTypeface(null, Typeface.BOLD);
-        body.addView(imgProxyLabel);
-        a.gap(body, 6);
-
-        final EditText imgProxyInput =
-                buildField(a, getImageProxy(a), "留空直连官方图床（内置 DoH 解析）", false);
-        body.addView(
-                TvQrInputHelper.wrap(a, imgProxyInput, "TMDB 图片反代域名"),
-                new LinearLayout.LayoutParams(-1, -2));
-        a.gap(body, 10);
-
-        final TextView testStatus = a.text("", 12.5f, 0xff93c5fd);
-        testStatus.setVisibility(View.GONE);
-        body.addView(testStatus);
-
-        final Button testBtn =
-                a.button(
-                        "测试连接与 DoH 解析",
-                        "tmdb-test-conn",
-                        () -> {
-                            String k = keyInput.getText().toString().trim();
-                            String ap = normalizeProxyBase(apiProxyInput.getText().toString());
-                            if (k.isEmpty()) {
-                                testStatus.setText("请先输入 TMDB API Key 再测试");
-                                testStatus.setTextColor(0xfffca5a5);
-                                testStatus.setVisibility(View.VISIBLE);
-                                return;
-                            }
-                            testStatus.setText("正在通过 DoH / 网络测试 TMDB 连通性…");
-                            testStatus.setTextColor(0xff93c5fd);
-                            testStatus.setVisibility(View.VISIBLE);
-                            final int gen = a.generation;
-                            String base = ap.isEmpty() ? DEFAULT_API_BASE : ap;
-                            boolean bearer = isBearerToken(k);
-                            String probeUrl =
-                                    base
-                                            + "/3/configuration"
-                                            + (bearer ? "" : "?api_key=" + safeUrlEncode(k));
-                            a.worker.execute(
-                                    () -> {
-                                        String res =
-                                                httpGetApiJson(
-                                                        probeUrl, bearer ? k : "", 2800, 3200);
-                                        final boolean ok =
-                                                res != null
-                                                        && res.contains("\"images\"")
-                                                        && res.contains("secure_base_url");
-                                        a.ui.post(
-                                                () -> {
-                                                    if (a.isFinishing() || gen != a.generation)
-                                                        return;
-                                                    testStatus.setText(
-                                                            ok
-                                                                    ? "✓ 连接成功！TMDB 配置接口响应正常"
-                                                                    : "✕ 连接失败或 Key 无效，请检查 Key 或配置反代域名");
-                                                    testStatus.setTextColor(
-                                                            ok ? 0xff86efac : 0xfffca5a5);
-                                                    testStatus.setVisibility(View.VISIBLE);
-                                                });
-                                    });
-                        });
-        LinearLayout.LayoutParams testLp = new LinearLayout.LayoutParams(-2, a.dp(40));
-        testLp.topMargin = a.dp(4);
-        body.addView(testBtn, testLp);
-
-        new AppDialog.Builder(a)
-                .setTitle("TMDB 高清剧照与官方艺术字")
-                .setWide(true)
-                .setView(body)
-                .setPositiveButton(
-                        "保存",
-                        (d, w) -> {
-                            saveConfig(
-                                    a,
-                                    keyInput.getText().toString(),
-                                    apiProxyInput.getText().toString(),
-                                    imgProxyInput.getText().toString());
-                            a.toast(
-                                    hasValidApiKey(a)
-                                            ? "已保存 TMDB 高清剧照与 ClearLogo 配置"
-                                            : "已保存（当前未启用 TMDB Key）");
-                            if (onSaved != null) onSaved.run();
-                        })
-                .setNeutralButton(
-                        "清空配置",
-                        (d, w) -> {
-                            saveConfig(a, "", "", "");
-                            a.toast("已清空 TMDB 配置");
-                            if (onSaved != null) onSaved.run();
-                        })
-                .setNegativeButton("取消", null)
-                .show();
+        KinoTmdbSettingsDialog.showSettingsDialog(a, onSaved);
     }
 
-    private static EditText buildField(
-            MainActivity a, String value, String hint, boolean password) {
-        EditText et = new EditText(a);
-        et.setSingleLine(true);
-        et.setTextColor(MainActivity.WHITE);
-        et.setHintTextColor(0x88ffffff);
-        et.setTextSize(14f);
-        et.setHint(hint);
-        if (password) {
-            et.setInputType(
-                    InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        } else {
-            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        }
-        et.setPadding(a.dp(12), a.dp(9), a.dp(12), a.dp(9));
-        et.setBackground(a.bg(0x28ffffff, 10));
-        if (value != null && !value.isEmpty()) {
-            et.setText(value);
-            et.setSelection(value.length());
-        }
-        return et;
-    }
-
-    private static String safeUrlEncode(String s) {
+    static String safeUrlEncode(String s) {
         try {
             return URLEncoder.encode(s, "UTF-8");
         } catch (Exception ignored) {

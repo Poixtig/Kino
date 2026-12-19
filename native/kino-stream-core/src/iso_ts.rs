@@ -3,12 +3,14 @@
 //
 // Native 64-bit-safe Blu-ray ISO/M2TS data-plane primitives:
 // - Multi-extent virtual-to-physical ISO range mapping (strict u64 offsets for 32-bit ABI safety)
-// - BDAV 192-byte -> MPEG-TS 188-byte packet stripping with 90 kHz PCR/PTS/DTS rebasing
-// - Zero-copy PAT/PMT & video elementary stream codec pre-scanner
+// - BDAV 192-byte -> MPEG-TS 188-byte packet stripping with UHD DV EL (PID 0x1015) nullification
+//   and 90 kHz PCR/PTS/DTS rebasing
+// - Zero-copy PAT/PMT, AACS/scrambling & video elementary stream codec pre-scanner
 
 pub const M2TS_PACKET_SIZE: usize = 192;
 pub const TS_PACKET_SIZE: usize = 188;
 const TS_SYNC_BYTE: u8 = 0x47;
+const TS_DV_EL_PID: u16 = 0x1015;
 const PCR_MASK_33BIT: u64 = 0x1_FFFF_FFFF;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,11 +34,14 @@ pub struct TsCodecScanResult {
     pub codec_summary: String,
     pub prefer_mpv: bool,
     pub pmt_pid: i32,
+    pub aacs_packets: u32,
+    pub scrambled_packets: u32,
 }
 
 /// Maps a requested virtual byte range `[virtual_offset, virtual_offset + remaining)` on the
 /// output stream to physical ISO byte slices. When `bdav192` is true, `virtual_offset` is in
 /// 188-byte TS coordinates while `extents` store 192-byte BDAV raw coordinates.
+#[allow(dead_code)]
 pub fn map_virtual_range_to_iso_slices(
     extents: &[IsoExtent],
     virtual_offset: u64,
@@ -86,24 +91,68 @@ pub fn map_virtual_range_to_iso_slices(
     ops
 }
 
-/// Strips 4-byte BDAV arrival timestamps from full 192-byte M2TS packets into 188-byte TS packets,
-/// optionally rebasing 90 kHz PCR/PTS/DTS timestamps for seamless-branching discs.
+/// Scans `buf` up to `max_scan_bytes` for 3 consecutive 192-byte BDAV packets whose TS sync byte
+/// (`0x47`) appears at `off + 4`, `off + 4 + 192`, and `off + 4 + 384`.
+/// Returns the byte offset (`>= 0`) on match or `-1` if no sync run is found.
+pub fn find_bdav_192_sync_offset(buf: &[u8], max_scan_bytes: usize) -> i32 {
+    let min_needed = M2TS_PACKET_SIZE * 2 + 5;
+    if buf.len() < min_needed {
+        return -1;
+    }
+    let limit = max_scan_bytes.min(buf.len() - min_needed);
+    for off in 0..=limit {
+        if buf[off + 4] == TS_SYNC_BYTE
+            && buf[off + 4 + M2TS_PACKET_SIZE] == TS_SYNC_BYTE
+            && buf[off + 4 + M2TS_PACKET_SIZE * 2] == TS_SYNC_BYTE
+        {
+            return off as i32;
+        }
+    }
+    -1
+}
+
+/// Strips 4-byte BDAV arrival timestamps from full 192-byte M2TS packets in `raw` directly into
+/// pre-allocated `out`, nullifying UHD Blu-ray Dolby Vision Enhancement Layer packets (PID 0x1015)
+/// to MPEG-TS Null Packets (PID 0x1FFF) and optionally rebasing 90 kHz PCR/PTS/DTS timestamps.
+/// Returns the number of full 192-byte packets processed.
+pub fn strip_bdav_192_to_188_into(raw: &[u8], out: &mut [u8], shift_90k: i64) -> usize {
+    let full_pkts = (raw.len() / M2TS_PACKET_SIZE).min(out.len() / TS_PACKET_SIZE);
+    if full_pkts == 0 {
+        return 0;
+    }
+    for i in 0..full_pkts {
+        let src_off = i * M2TS_PACKET_SIZE + 4;
+        let dst_off = i * TS_PACKET_SIZE;
+        let dst_pkt = &mut out[dst_off..dst_off + TS_PACKET_SIZE];
+        dst_pkt.copy_from_slice(&raw[src_off..src_off + TS_PACKET_SIZE]);
+        if dst_pkt[0] == TS_SYNC_BYTE {
+            let pid = (((dst_pkt[1] & 0x1F) as u16) << 8) | (dst_pkt[2] as u16);
+            if pid == TS_DV_EL_PID {
+                // Strip UHD Blu-ray Dolby Vision Enhancement Layer (PID 0x1015)
+                // to MPEG-TS Null Packet (PID 0x1FFF) to prevent black-screen
+                // track confusion and reduce ExoPlayer buffer pressure.
+                dst_pkt[1] = 0x1F;
+                dst_pkt[2] = 0xFF;
+                dst_pkt[3] = 0x10;
+            } else if shift_90k != 0 {
+                shift_ts_packet(dst_pkt, shift_90k);
+            }
+        }
+    }
+    full_pkts
+}
+
+/// Appends stripped 188-byte TS packets into `out`.
 /// Returns the number of full 192-byte packets consumed.
+#[allow(dead_code)]
 pub fn strip_bdav_192_to_188(raw: &[u8], out: &mut Vec<u8>, shift_90k: i64) -> usize {
     let full_pkts = raw.len() / M2TS_PACKET_SIZE;
     if full_pkts == 0 {
         return 0;
     }
-    out.reserve(full_pkts * TS_PACKET_SIZE);
-    for i in 0..full_pkts {
-        let src_off = i * M2TS_PACKET_SIZE + 4;
-        let dst_off = out.len();
-        out.extend_from_slice(&raw[src_off..src_off + TS_PACKET_SIZE]);
-        if shift_90k != 0 && out[dst_off] == TS_SYNC_BYTE {
-            shift_ts_packet(&mut out[dst_off..dst_off + TS_PACKET_SIZE], shift_90k);
-        }
-    }
-    full_pkts
+    let start = out.len();
+    out.resize(start + full_pkts * TS_PACKET_SIZE, 0);
+    strip_bdav_192_to_188_into(raw, &mut out[start..], shift_90k)
 }
 
 /// Rebases 33-bit 90 kHz PCR, PTS, and DTS fields inside a single 188-byte TS packet.
@@ -188,7 +237,9 @@ fn shift_pes_timestamp(pkt: &mut [u8], p: usize, shift_90k: i64) {
     pkt[p + 4] = (b4 & 0x01) | (((s & 0x7F) as u8) << 1);
 }
 
-/// Scans an initial M2TS/TS buffer for PAT (PID 0x0000) -> PMT -> video elementary stream type.
+/// Scans an initial M2TS/TS buffer for PAT (PID 0x0000) -> PMT -> video elementary stream type,
+/// while simultaneously counting BDAV AACS `copy_permission_indicator != 0` and TS
+/// `transport_scrambling_control != 0` packets for zero-extra-request encryption diagnostics.
 /// Sets `prefer_mpv = true` strictly on confirmed ExoPlayer-incompatible video codecs (VC-1 / MVC-only).
 pub fn scan_ts_pat_pmt_and_codec(
     buf: &[u8],
@@ -206,16 +257,28 @@ pub fn scan_ts_pat_pmt_and_codec(
             codec_summary: "NO_PMT".to_string(),
             prefer_mpv: false,
             pmt_pid: -1,
+            aacs_packets: 0,
+            scrambled_packets: 0,
         };
     }
 
     let mut pmt_pids: Vec<u16> = Vec::new();
+    let mut aacs_packets: u32 = 0;
+    let mut scrambled_packets: u32 = 0;
     let mut pos = sync_offset;
     while pos + stride <= buf.len() {
         let pkt = pos + ts_lead;
         if buf[pkt] == TS_SYNC_BYTE {
             let pusi = (buf[pkt + 1] & 0x40) != 0;
             let pid = (((buf[pkt + 1] & 0x1F) as u16) << 8) | (buf[pkt + 2] as u16);
+            if pid != 0x1FFF {
+                if is_bdav192 && ((buf[pos] >> 6) & 0x03) != 0 {
+                    aacs_packets = aacs_packets.saturating_add(1);
+                }
+                if ((buf[pkt + 3] >> 6) & 0x03) != 0 {
+                    scrambled_packets = scrambled_packets.saturating_add(1);
+                }
+            }
             if pid == 0x0000 && pusi {
                 let afc = (buf[pkt + 3] >> 4) & 0x03;
                 if (afc & 0x01) != 0 {
@@ -312,26 +375,40 @@ pub fn scan_ts_pat_pmt_and_codec(
         pos += stride;
     }
 
+    let enc_suffix = if aacs_packets >= 4 {
+        "/AACS"
+    } else if scrambled_packets >= 4 {
+        "/ENC"
+    } else {
+        ""
+    };
+
     if found_pmt < 0 {
         return TsCodecScanResult {
-            codec_summary: "NO_PMT".to_string(),
+            codec_summary: format!("NO_PMT{}", enc_suffix),
             prefer_mpv: false,
             pmt_pid: -1,
+            aacs_packets,
+            scrambled_packets,
         };
     }
     if codecs.is_empty() {
         return TsCodecScanResult {
-            codec_summary: "NO_VIDEO".to_string(),
+            codec_summary: format!("NO_VIDEO{}", enc_suffix),
             prefer_mpv: false,
             pmt_pid: found_pmt,
+            aacs_packets,
+            scrambled_packets,
         };
     }
     let has_exo = codecs.contains(&"H264") || codecs.contains(&"HEVC") || codecs.contains(&"MPEG2");
     let prefer_mpv = !has_exo && (codecs.contains(&"VC1") || codecs.contains(&"MVC"));
     TsCodecScanResult {
-        codec_summary: codecs.join("+"),
+        codec_summary: format!("{}{}", codecs.join("+"), enc_suffix),
         prefer_mpv,
         pmt_pid: found_pmt,
+        aacs_packets,
+        scrambled_packets,
     }
 }
 
@@ -368,19 +445,53 @@ mod tests {
     }
 
     #[test]
-    fn strips_bdav_192_to_188_cleanly() {
+    fn strips_bdav_192_to_188_and_nullifies_dv_el_pid() {
         let mut raw = vec![0u8; M2TS_PACKET_SIZE * 2];
+        // Packet 0: normal PID 0x1011
         raw[4] = TS_SYNC_BYTE;
         raw[5] = 0x10;
+        raw[6] = 0x11;
+        // Packet 1: Dolby Vision Enhancement Layer PID 0x1015
         raw[M2TS_PACKET_SIZE + 4] = TS_SYNC_BYTE;
-        raw[M2TS_PACKET_SIZE + 5] = 0x11;
-        let mut out = Vec::new();
-        let count = strip_bdav_192_to_188(&raw, &mut out, 0);
+        raw[M2TS_PACKET_SIZE + 5] = 0x10;
+        raw[M2TS_PACKET_SIZE + 6] = 0x15;
+        let mut out = vec![0u8; TS_PACKET_SIZE * 2];
+        let count = strip_bdav_192_to_188_into(&raw, &mut out, 0);
         assert_eq!(count, 2);
-        assert_eq!(out.len(), TS_PACKET_SIZE * 2);
         assert_eq!(out[0], TS_SYNC_BYTE);
         assert_eq!(out[1], 0x10);
+        assert_eq!(out[2], 0x11);
+        // Packet 1 nullified to PID 0x1FFF
         assert_eq!(out[TS_PACKET_SIZE], TS_SYNC_BYTE);
-        assert_eq!(out[TS_PACKET_SIZE + 1], 0x11);
+        assert_eq!(out[TS_PACKET_SIZE + 1], 0x1F);
+        assert_eq!(out[TS_PACKET_SIZE + 2], 0xFF);
+        assert_eq!(out[TS_PACKET_SIZE + 3], 0x10);
+    }
+
+    #[test]
+    fn finds_shifted_bdav_192_sync_offset() {
+        let mut buf = vec![0u8; M2TS_PACKET_SIZE * 4];
+        let shift = 17;
+        buf[shift + 4] = TS_SYNC_BYTE;
+        buf[shift + 4 + M2TS_PACKET_SIZE] = TS_SYNC_BYTE;
+        buf[shift + 4 + M2TS_PACKET_SIZE * 2] = TS_SYNC_BYTE;
+        assert_eq!(find_bdav_192_sync_offset(&buf, 64), shift as i32);
+        assert_eq!(find_bdav_192_sync_offset(&buf, 10), -1);
+    }
+
+    #[test]
+    fn detects_aacs_copy_permission_indicator() {
+        let mut buf = vec![0u8; M2TS_PACKET_SIZE * 6];
+        for i in 0..6 {
+            let pos = i * M2TS_PACKET_SIZE;
+            buf[pos] = 0x40; // copy_permission_indicator = 1 (AACS)
+            buf[pos + 4] = TS_SYNC_BYTE;
+            buf[pos + 5] = 0x10;
+            buf[pos + 6] = 0x11;
+        }
+        let scan = scan_ts_pat_pmt_and_codec(&buf, true, 0);
+        assert_eq!(scan.aacs_packets, 6);
+        assert_eq!(scan.codec_summary, "NO_PMT/AACS");
+        assert!(!scan.prefer_mpv);
     }
 }

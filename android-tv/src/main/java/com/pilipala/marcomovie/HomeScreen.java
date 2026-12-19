@@ -75,7 +75,7 @@ public final class HomeScreen {
     Runnable pendingHeroPrewarm;
     Runnable pendingColdMovieShelf;
     View crossShelfTarget;
-    private int shelfKeySequence;
+    int shelfKeySequence;
     int tvContentLeftPadPx, tvContentRightPadPx, tvHeroHiddenTopPadDp;
     boolean fullBleedTvHero;
     static final String CURATED_HISTORY_SHELF_TITLE = "未完待续";
@@ -1587,7 +1587,7 @@ public final class HomeScreen {
         curatedRenderer.renderCuratedSection(catalog);
     }
 
-    private void completeColdMovieShelf() {
+    void completeColdMovieShelf() {
         curatedRenderer.completeColdMovieShelf();
     }
 
@@ -1619,11 +1619,11 @@ public final class HomeScreen {
         curatedRenderer.syncBackdropScrollState(scrollY);
     }
 
-    private void maybeFollowCardAmbient(ImageView art) {
+    void maybeFollowCardAmbient(ImageView art) {
         curatedRenderer.maybeFollowCardAmbient(art);
     }
 
-    private void cancelHeroPreview() {
+    void cancelHeroPreview() {
         curatedRenderer.cancelHeroPreview();
     }
 
@@ -1631,7 +1631,7 @@ public final class HomeScreen {
         curatedRenderer.scheduleHeroPreview(item, eyebrowLabel);
     }
 
-    private void scheduleHeroPreview(
+    void scheduleHeroPreview(
             final View anchorView,
             final Cms.Video item,
             final String eyebrowLabel,
@@ -1867,19 +1867,59 @@ public final class HomeScreen {
         return true;
     }
 
+    boolean isFocusAboveLibrary() {
+        if (!active() || a.root == null) return false;
+        View focus = a.getCurrentFocus();
+        if (focus == null) return false;
+        if (a.homeDock != null && a.homeDock.topMode && a.homeDock.contains(focus)) return true;
+        String tag = focus.getTag() == null ? "" : String.valueOf(focus.getTag());
+        return tag.startsWith("home-curated-")
+                || tag.startsWith("home-history")
+                || tag.startsWith("home-shelf-")
+                || "home-curated-hero-play".equals(tag);
+    }
+
+    boolean jumpToLibraryFromAbove() {
+        if (!active() || a.root == null || a.scroll == null) return false;
+        if (sourceLibraryHost == null || sourceLibraryHost.getVisibility() != View.VISIBLE) {
+            return false;
+        }
+        if (!isFocusAboveLibrary()) return false;
+        View target = selectedTab();
+        if (target == null || !target.isShown() || !target.isFocusable()) target = source;
+        if (target == null || !target.isShown() || !target.isFocusable()) target = libraryAction;
+        if (target == null || !target.isShown() || !target.isFocusable()) return false;
+        if (!target.requestFocus()) return false;
+        if (a.current != null && target.getTag() != null) {
+            a.current.focus = String.valueOf(target.getTag());
+        }
+        int hostTop = 0;
+        View cursor = sourceLibraryHost;
+        while (cursor != null && cursor != a.scroll) {
+            hostTop += cursor.getTop();
+            android.view.ViewParent p = cursor.getParent();
+            cursor = p instanceof View ? (View) p : null;
+        }
+        int topInset =
+                (a.homeDock != null && !a.homeDock.tvLeft && a.homeDock.topMode)
+                        ? a.homeDock.topSafeInsetPx()
+                        : a.dp(16);
+        int scrollTarget = Math.max(0, hostTop - topInset);
+        a.smoothHomeScroll(scrollTarget);
+        return true;
+    }
+
     boolean returnHomeToLibraryTop() {
         if (!active() || a.root == null || a.scroll == null) return false;
+        if (isFocusAboveLibrary()) return false;
         boolean scrolled = a.scroll.getScrollY() > 0;
         View focus = a.getCurrentFocus();
         String tag = focus == null ? "" : String.valueOf(focus.getTag());
-        boolean inContent =
+        boolean inLibraryContent =
                 tag.startsWith("home-video:")
-                        || tag.startsWith("home-curated-")
-                        || tag.startsWith("home-history")
-                        || tag.startsWith("home-shelf-")
                         || "home-load-more".equals(tag)
                         || "home-earlier".equals(tag);
-        if (!scrolled && !inContent) return false;
+        if (!scrolled && !inLibraryContent) return false;
         a.smoothHomeScroll(0);
         View target = selectedTab();
         if (target == null || !target.isShown()) target = libraryAction;
@@ -2280,633 +2320,74 @@ public final class HomeScreen {
     }
 
     void loadCategory(boolean first) {
-        if (busy || snapshot == null) return;
-        final Cms.Site reqSite = site;
-        if (reqSite == null) return;
-        String category = state.category.isEmpty() ? snapshot.skip : state.category;
-        if (category.isEmpty()) return;
-        busy = true;
-        state.categoryFailed = false;
-        int token = ++request;
-        int page = first ? 1 : state.page + 1;
-        List<VideoFilters.Definition> definitions = filterDefinitions();
-        Map<String, String> selections = new LinkedHashMap<>(state.selectedFilters);
-        final VideoFilters.SubCategoryMatch subMatch =
-                VideoFilters.resolveMatchingSubCategory(
-                        snapshot.categories, category, definitions, selections);
-        final String effectiveCategory = subMatch != null ? subMatch.categoryId : category;
-        final String satisfiedDim = subMatch != null ? subMatch.satisfiedDimension : null;
-        Map<String, String> remoteFilters =
-                VideoFilters.remoteValues(definitions, selections, reqSite.supported());
-        if (satisfiedDim != null && !reqSite.supported()) {
-            remoteFilters.remove(satisfiedDim);
-        } else if (satisfiedDim != null) {
-            remoteFilters.remove(satisfiedDim);
-        }
-        final Cms.Listing unfilteredBaseline = first ? state.categoryCache.get(category) : null;
-        status.setVisibility(first ? View.VISIBLE : View.GONE);
-        status.setText(selections.isEmpty() ? "正在读取分类…" : "正在按筛选条件加载…");
-        if (!first && more.hasFocus() && !rows.isEmpty()) {
-            List<View> lastRow = rows.get(rows.size() - 1);
-            if (!lastRow.isEmpty()) {
-                lastRow.get(0).requestFocus();
-            }
-        }
-        if (first || !more.hasFocus()) {
-            more.setVisibility(View.GONE);
-        }
-        DetailRequest timing = new DetailRequest("MovieCategoryTiming");
-        a.submitPage(
-                () -> {
-                    try {
-                        timing.dispatched = android.os.SystemClock.elapsedRealtime();
-                        SourceEngine engine = a.engine(reqSite);
-                        timing.engineReady = android.os.SystemClock.elapsedRealtime();
-                        long[] phases = new long[2];
-                        String raw =
-                                SourceGate.measured(
-                                        phases,
-                                        () ->
-                                                engine.category(
-                                                        effectiveCategory, page, remoteFilters));
-                        timing.returned = android.os.SystemClock.elapsedRealtime();
-                        timing.gateWaitNanos = phases[0];
-                        timing.delegateNanos = phases[1];
-                        RequestScope.checkCurrent();
-                        Cms.Listing list = Cms.listing(raw);
-                        clean(list.videos);
-                        int received = list.videos.size();
-                        boolean remoteIgnored =
-                                !selections.isEmpty()
-                                        && !remoteFilters.isEmpty()
-                                        && ((first
-                                                        && subMatch == null
-                                                        && unfilteredBaseline != null
-                                                        && VideoFilters.isIdenticalListing(
-                                                                unfilteredBaseline.videos,
-                                                                list.videos))
-                                                || !VideoFilters.looksSourceHonored(
-                                                        list.videos, definitions, selections));
-                        List<Cms.Video> matching =
-                                new ArrayList<>(
-                                        remoteIgnored
-                                                ? VideoFilters.applyAll(
-                                                        list.videos,
-                                                        definitions,
-                                                        selections,
-                                                        satisfiedDim)
-                                                : VideoFilters.applyExcluding(
-                                                        list.videos,
-                                                        definitions,
-                                                        selections,
-                                                        satisfiedDim));
-                        int resolvedPage = page;
-                        int resolvedPageCount =
-                                received == 0 ? page : Math.max(page, list.pageCount);
-                        boolean localScan =
-                                !selections.isEmpty()
-                                        && (remoteIgnored
-                                                || VideoFilters.hasLocalExcluding(
-                                                        definitions, selections, satisfiedDim));
-                        boolean sawMetadata = VideoFilters.hasAnyFilterableMetadata(list.videos);
-                        int scanned = 1;
-                        int targetMin = Math.max(COLUMNS, Math.min(12, COLUMNS * 2));
-                        while (localScan
-                                && matching.size() < targetMin
-                                && received > 0
-                                && resolvedPage < resolvedPageCount
-                                && scanned < 6) {
-                            int nextPage = resolvedPage + 1;
-                            String extraRaw =
-                                    engine.category(effectiveCategory, nextPage, remoteFilters);
-                            RequestScope.checkCurrent();
-                            Cms.Listing extra = Cms.listing(extraRaw);
-                            clean(extra.videos);
-                            if (extra.videos.isEmpty()) {
-                                resolvedPageCount = resolvedPage;
-                                break;
-                            }
-                            if (!sawMetadata) {
-                                sawMetadata = VideoFilters.hasAnyFilterableMetadata(extra.videos);
-                            }
-                            resolvedPage = nextPage;
-                            resolvedPageCount = Math.max(resolvedPage, extra.pageCount);
-                            matching.addAll(
-                                    remoteIgnored
-                                            ? VideoFilters.applyAll(
-                                                    extra.videos,
-                                                    definitions,
-                                                    selections,
-                                                    satisfiedDim)
-                                            : VideoFilters.applyExcluding(
-                                                    extra.videos,
-                                                    definitions,
-                                                    selections,
-                                                    satisfiedDim));
-                            scanned++;
-                        }
-                        final int finalPage = resolvedPage;
-                        final int finalPageCount = resolvedPageCount;
-                        final boolean finalLocalFallback = localScan;
-                        final String filterNote;
-                        if (selections.isEmpty()) {
-                            filterNote = "";
-                        } else if (subMatch != null && !localScan) {
-                            filterNote = "已切换至「" + subMatch.categoryName + "」子分类筛选";
-                        } else if (remoteIgnored && !sawMetadata && matching.isEmpty()) {
-                            filterNote = "当前线路未响应筛选且列表缺少年代/地区信息，建议切换分类或全局搜索";
-                        } else if (remoteIgnored) {
-                            filterNote = "片源未响应服务端筛选，已按影片资料本地筛选（已扫描至第 " + finalPage + " 页）";
-                        } else if (localScan && !sawMetadata && matching.isEmpty()) {
-                            filterNote = "当前线路列表未返回类型/地区/年份字段，建议切换分类或使用全局搜索";
-                        } else if (localScan) {
-                            filterNote =
-                                    (subMatch != null
-                                                    ? "已按「" + subMatch.categoryName + "」与影片资料筛选"
-                                                    : "已按影片资料本地筛选")
-                                            + "（已扫描至第 "
-                                            + finalPage
-                                            + " 页）";
-                        } else {
-                            filterNote = "已按片源筛选条件加载";
-                        }
-                        timing.parsed = android.os.SystemClock.elapsedRealtime();
-                        a.ui.post(
-                                () -> {
-                                    if (!active() || token != request || reqSite != site) return;
-                                    busy = false;
-                                    int previous = state.videos.size();
-                                    boolean focusMore = more.hasFocus();
-                                    Set<String> ids = new HashSet<>();
-                                    for (Cms.Video v : state.videos) ids.add(v.id);
-                                    int added = 0;
-                                    for (Cms.Video v : matching)
-                                        if (ids.add(v.id)) {
-                                            state.videos.add(v);
-                                            added++;
-                                        }
-                                    state.windowStart = 0;
-                                    int focusIndex = previous;
-                                    boolean changedWindow = false;
-                                    int changedPageCount =
-                                            (!first && added == 0 && selections.isEmpty())
-                                                    ? finalPage
-                                                    : finalPageCount;
-                                    state.page = finalPage;
-                                    state.pages = changedPageCount;
-                                    state.activeFilterNote = filterNote;
-                                    state.activeFilterLocalFallback = finalLocalFallback;
-                                    state.ready = true;
-                                    if (first && selections.isEmpty() && !state.videos.isEmpty()) {
-                                        Cms.Listing cached = new Cms.Listing();
-                                        cached.videos.addAll(state.videos);
-                                        cached.pageCount = state.pages;
-                                        state.categoryCache.put(category, cached);
-                                    }
-                                    // Keep focus on the button until the first new card exists,
-                                    // so focus never falls back to the category tabs at the top.
-                                    pendingFocus =
-                                            !first && focusMore ? "home-video:" + focusIndex : null;
-                                    drawGrid(!first && !changedWindow);
-                                    content.postOnAnimation(timing::ready);
-                                    if (pendingSwitchAnchor != null
-                                            && pendingSwitchAnchor.canApplyFocus(
-                                                    ticket,
-                                                    sourceSwitchSerial,
-                                                    site == null ? "" : site.key,
-                                                    hasModalDialogOpen())) {
-                                        alignSwitchAnchorIfActive(true);
-                                    } else if (first
-                                            && a.current != null
-                                            && a.current.focus != null
-                                            && a.current.focus.startsWith("home-video:")) {
-                                        restoreFocus();
-                                    }
-                                });
-                    } catch (Throwable e) {
-                        String errMsg = e.getMessage();
-                        boolean cancelled =
-                                token != request
-                                        || reqSite != site
-                                        || e instanceof InterruptedException
-                                        || (e instanceof java.io.InterruptedIOException
-                                                && errMsg != null
-                                                && errMsg.toLowerCase(java.util.Locale.US)
-                                                        .contains("cancel"));
-                        if (!cancelled) {
-                            AppLog.w("HomeScreen", "loadCategory failed for " + reqSite.key, e);
-                        }
-                        a.ui.post(
-                                () -> {
-                                    if (!active() || token != request || reqSite != site) return;
-                                    busy = false;
-                                    state.categoryFailed = true;
-                                    status.setVisibility(View.VISIBLE);
-                                    status.setText(a.message(e));
-                                    more.setText("重新加载");
-                                    more.setVisibility(View.VISIBLE);
-                                    wireNavigation();
-                                    if (pendingSwitchAnchor != null
-                                            && pendingSwitchAnchor.canApplyFocus(
-                                                    ticket,
-                                                    sourceSwitchSerial,
-                                                    site == null ? "" : site.key,
-                                                    hasModalDialogOpen())) {
-                                        alignSwitchAnchorIfActive(true);
-                                    }
-                                });
-                    }
-                });
+        KinoHomeCategoryLoader.loadCategory(this, first);
     }
 
     static void clean(List<Cms.Video> videos) {
-        Set<String> ids = new HashSet<>();
-        Iterator<Cms.Video> it = videos.iterator();
-        while (it.hasNext()) {
-            Cms.Video v = it.next();
-            if (v == null || v.id == null || v.id.trim().isEmpty() || !ids.add(v.id)) {
-                it.remove();
-            }
-        }
+        KinoHomeGridRenderer.clean(videos);
     }
 
     void cancelGrid() {
-        gridEpoch++;
-        if (pendingGrid != null) {
-            a.ui.removeCallbacks(pendingGrid);
-            content.removeCallbacks(pendingGrid);
-        }
-        pendingGrid = null;
+        KinoHomeGridRenderer.cancelGrid(this);
     }
 
     void clearGrid() {
-        for (int i = 0; i < content.getChildCount(); i++) {
-            android.view.ViewGroup row = (android.view.ViewGroup) content.getChildAt(i);
-            for (int j = 0; j < row.getChildCount(); j++)
-                if (row.getChildAt(j) instanceof android.view.ViewGroup) {
-                    android.view.ViewGroup card = (android.view.ViewGroup) row.getChildAt(j);
-                    if (card.getChildCount() > 0) card.getChildAt(0).setTag(null);
-                }
-        }
-        content.removeAllViews();
-        rows.clear();
-        lastPosterTrimRow = -1;
+        KinoHomeGridRenderer.clearGrid(this);
     }
 
     int windowSize() {
-        int cap = a != null && a.isTvDevice() ? 120 : MAX_RETAINED_CARDS;
-        return Math.max(COLUMNS, (cap / COLUMNS) * COLUMNS);
+        return KinoHomeGridRenderer.windowSize(this);
     }
 
     int windowEnd() {
-        return state.videos.size();
+        return KinoHomeGridRenderer.windowEnd(this);
     }
 
     void showWindow(int start) {
-        if (busy || start < 0 || start >= state.videos.size()) return;
-        state.windowStart = start;
-        pendingFocus = "home-video:" + start;
-        if (a.current != null) a.current.focus = pendingFocus;
-        drawGrid(false);
-        a.smoothHomeScroll(0);
+        KinoHomeGridRenderer.showWindow(this, start);
     }
 
     void drawGrid(boolean append) {
-        cancelGrid();
-        int existing = state.windowStart;
-        for (List<View> row : rows) existing += row.size();
-        if (!append) {
-            clearGrid();
-            existing = state.windowStart;
-        }
-        updateEarlier();
-        if (existing < windowEnd()) a.learnTitles(state.videos.subList(existing, windowEnd()));
-        boolean hasFilters = !state.selectedFilters.isEmpty();
-        if (!hasFilters) {
-            status.setText("这个分类暂无内容，可切换其他分类或使用全局搜索。");
-            status.setVisibility(state.videos.isEmpty() ? View.VISIBLE : View.GONE);
-        } else if (state.videos.isEmpty()) {
-            String note = state.activeFilterNote == null ? "" : state.activeFilterNote.trim();
-            status.setText(
-                    note.isEmpty()
-                            ? "当前已读取的影片没有匹配结果，可继续加载下一页或调整筛选条件。"
-                            : note + " · 暂无匹配影片，可点击下方继续筛选或调整条件。");
-            status.setVisibility(View.VISIBLE);
-        } else {
-            String note = state.activeFilterNote == null ? "" : state.activeFilterNote.trim();
-            status.setText(
-                    note.isEmpty()
-                            ? "已筛选出 " + state.videos.size() + " 部影片"
-                            : note + " · 已匹配 " + state.videos.size() + " 部影片");
-            status.setVisibility(View.VISIBLE);
-        }
-        // Hiding the focused button would hand focus to the first tab and jump to the top.
-        if (pendingFocus == null || !more.hasFocus()) more.setVisibility(View.GONE);
-        appendCards(existing, gridEpoch, !append);
+        KinoHomeGridRenderer.drawGrid(this, append);
     }
 
     /** Moves focus to the card awaited after "加载更多", once it is laid out. */
     void resolvePendingFocus(boolean finished) {
-        if (pendingFocus == null) return;
-        View target = a.root.findViewWithTag(pendingFocus);
-        if (target == null && finished && !rows.isEmpty()) {
-            List<View> last = rows.get(rows.size() - 1);
-            target = last.isEmpty() ? null : last.get(0);
-        }
-        if (target == null) return;
-        pendingFocus = null;
-        final View card = target;
-        if (card.isLaidOut()) card.requestFocus();
-        else
-            card.addOnLayoutChangeListener(
-                    new View.OnLayoutChangeListener() {
-                        public void onLayoutChange(
-                                View v,
-                                int l,
-                                int t,
-                                int r,
-                                int b,
-                                int ol,
-                                int ot,
-                                int or,
-                                int ob) {
-                            v.removeOnLayoutChangeListener(this);
-                            if (active() && v.isAttachedToWindow()) v.requestFocus();
-                            if (pendingGrid == null) updateMore();
-                        }
-                    });
+        KinoHomeGridRenderer.resolvePendingFocus(this, finished);
     }
 
     void updateEarlier() {
-        if (earlier != null && !earlier.hasFocus()) earlier.setVisibility(View.GONE);
+        KinoHomeGridRenderer.updateEarlier(this);
     }
 
     /** Keeps "加载更多" hidden during normal browsing (only shown as retry on failure). */
     void updateMore() {
-        updateEarlier();
-        if (state != null
-                && (state.categoryFailed
-                        || (!state.ready && "重新加载".equals(String.valueOf(more.getText()))))) {
-            if (!"重新加载".equals(String.valueOf(more.getText()))) more.setText("重新加载");
-            if (more.getVisibility() != View.VISIBLE) more.setVisibility(View.VISIBLE);
-            return;
-        }
-        if (!more.hasFocus() && more.getVisibility() != View.GONE) {
-            more.setVisibility(View.GONE);
-        }
+        KinoHomeGridRenderer.updateMore(this);
     }
 
     /** Shows an explicit "继续筛选下一页" action when active filtering has more server pages. */
     void updateFilterContinueButton() {
-        if (state == null || more == null || state.categoryFailed) return;
-        if (state.ready
-                && !state.selectedFilters.isEmpty()
-                && state.page < state.pages
-                && state.videos.size() < Math.max(COLUMNS, Math.min(12, COLUMNS * 2))) {
-            more.setText("继续筛选下一页");
-            more.setVisibility(View.VISIBLE);
-        }
+        KinoHomeGridRenderer.updateFilterContinueButton(this);
     }
 
     boolean renderedWindowComplete() {
-        int rendered = 0;
-        for (List<View> row : rows) rendered += row.size();
-        return rendered >= windowEnd() - state.windowStart;
+        return KinoHomeGridRenderer.renderedWindowComplete(this);
     }
 
     void maybeAutoLoadMore() {
-        if (!active()
-                || busy
-                || state == null
-                || !state.ready
-                || state.categoryFailed
-                || snapshot == null
-                || !renderedWindowComplete()) return;
-        if (state.page < state.pages) {
-            loadCategory(false);
-        }
+        KinoHomeGridRenderer.maybeAutoLoadMore(this);
     }
 
-    private static ImageView findCardPoster(View card) {
-        if (!(card instanceof android.view.ViewGroup)) return null;
-        android.view.ViewGroup vg = (android.view.ViewGroup) card;
-        if (vg.getChildCount() == 0) return null;
-        View first = vg.getChildAt(0);
-        if (first instanceof ImageView) return (ImageView) first;
-        if (first instanceof android.view.ViewGroup) {
-            android.view.ViewGroup wrap = (android.view.ViewGroup) first;
-            for (int i = 0; i < wrap.getChildCount(); i++) {
-                View child = wrap.getChildAt(i);
-                if (child instanceof ImageView) return (ImageView) child;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Keeps infinite downward scrolling memory-safe on 32-bit TV devices (<=192 MB heap):
-     * restores nearby cleared posters and releases far off-screen bitmap references while
-     * preserving every card view and scroll position without page jumping.
-     */
     void trimAndRestoreGridPosters(int centerRow) {
-        if (rows.size() <= 24 || centerRow == lastPosterTrimRow) return;
-        lastPosterTrimRow = centerRow;
-        int restoreMin = Math.max(0, centerRow - 6);
-        int restoreMax = Math.min(rows.size() - 1, centerRow + 6);
-        int keepMin = Math.max(0, centerRow - 12);
-        int keepMax = Math.min(rows.size() - 1, centerRow + 12);
-        for (int r = 0; r < rows.size(); r++) {
-            boolean inRestore = r >= restoreMin && r <= restoreMax;
-            boolean outOfKeep = r < keepMin || r > keepMax;
-            if (!inRestore && !outOfKeep) continue;
-            List<View> row = rows.get(r);
-            for (int c = 0; c < row.size(); c++) {
-                ImageView art = findCardPoster(row.get(c));
-                if (art == null) continue;
-                if (outOfKeep) {
-                    if (art.getDrawable() != null) {
-                        art.setImageDrawable(null);
-                    }
-                } else if (art.getDrawable() == null && art.getTag() instanceof String) {
-                    a.poster((String) art.getTag(), art);
-                }
-            }
-        }
+        KinoHomeGridRenderer.trimAndRestoreGridPosters(this, centerRow);
     }
 
     void appendCards(int start, int epoch, boolean restore) {
-        pendingGrid = null;
-        if (!active() || epoch != gridEpoch) return;
-        int end = start;
-        boolean tvOffscreenInitial = start == 0 && (a.scroll == null || a.scroll.getScrollY() == 0);
-        int batchCount =
-                tvOffscreenInitial
-                        ? Math.min(COLUMNS, 3)
-                        : (start == 0 ? Math.max(COLUMNS * 2, 10) : Math.max(COLUMNS, 5));
-        long budgetNs = tvOffscreenInitial ? 4000000L : (start == 0 ? 12000000L : 5000000L);
-        long batchStarted = System.nanoTime();
-        for (int index = start; index < windowEnd() && index < start + batchCount; index++) {
-            int column = index % COLUMNS;
-            LinearLayout row;
-            List<View> focusRow;
-            if (column == 0) {
-                row = a.row();
-                row.setGravity(Gravity.TOP);
-                row.setClipChildren(false);
-                row.setClipToPadding(false);
-                row.setPadding(0, a.dp(6), 0, a.dp(22));
-                content.addView(row);
-                focusRow = new ArrayList<>();
-                rows.add(focusRow);
-                for (int c = 0; c < COLUMNS; c++) {
-                    LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -2, 1);
-                    cell.rightMargin = a.dp(c == COLUMNS - 1 ? 0 : (a.isTvDevice() ? 18 : 14));
-                    row.addView(new View(a), cell);
-                }
-            } else {
-                row = (LinearLayout) content.getChildAt(content.getChildCount() - 1);
-                focusRow = rows.get(rows.size() - 1);
-            }
-            android.view.ViewGroup.LayoutParams size = row.getChildAt(column).getLayoutParams();
-            row.removeViewAt(column);
-            View card = card(state.videos.get(index), index);
-            row.addView(card, column, size);
-            focusRow.add(card);
-            end = index + 1;
-            if (System.nanoTime() - batchStarted >= budgetNs) break;
-        }
-        if (end < windowEnd()) {
-            wireGridRowsFrom(Math.max(0, (start - state.windowStart) / COLUMNS - 1));
-            resolvePendingFocus(false);
-            final int next = end;
-            pendingGrid = () -> appendCards(next, epoch, restore);
-            Runnable nextBatch = pendingGrid;
-            content.postOnAnimation(
-                    () -> {
-                        if (active() && epoch == gridEpoch) a.ui.post(nextBatch);
-                    });
-        } else {
-            int firstAffectedRow = Math.max(0, (start - state.windowStart) / COLUMNS - 1);
-            wireNavigation(firstAffectedRow);
-            resolvePendingFocus(true);
-            updateMore();
-            updateFilterContinueButton();
-            wireGridRowsFrom(firstAffectedRow);
-            if (restore
-                    && a.current != null
-                    && a.current.focus != null
-                    && a.current.focus.startsWith("home-video:")) restoreFocus();
-        }
+        KinoHomeGridRenderer.appendCards(this, start, epoch, restore);
     }
 
     View card(Cms.Video video, int index) {
-        LinearLayout card = a.vertical();
-        int cardWPx = a.dp(posterWidth);
-        int cardHPx = a.dp(posterWidth * 1.5f);
-        if (a.isTvDevice()) TvV17PosterCard.padHomePoster(a, card, cardWPx, cardHPx);
-        else card.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4));
-        card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setClipChildren(false);
-        card.setClipToPadding(false);
-        ImageView art = new AmbientPoster();
-        if (a.isTvDevice()) TvV17PosterCard.artwork(a, art);
-        else {
-            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            art.setBackground(a.bg(0xff25252d, 10));
-            art.setClipToOutline(true);
-        }
-        boolean showDoubanBadge = !SourceController.isConfigOrNetdiskActionCard(site, video);
-        FrameLayout artWrap =
-                TvV17PosterCard.wrapArtworkWithDoubanBadge(a, art, video, showDoubanBadge);
-        android.view.ViewGroup.LayoutParams artLp = art.getLayoutParams();
-        if (artLp != null) {
-            artLp.width = cardWPx;
-            artLp.height = cardHPx;
-            art.setLayoutParams(artLp);
-        }
-        card.addView(artWrap, new LinearLayout.LayoutParams(cardWPx, cardHPx));
-        a.poster(video.poster, art);
-        String displayTitle =
-                a.isTvDevice() ? TvTitleNormalizer.cleanDisplayTitle(video.title) : video.title;
-        TextView title = a.text(displayTitle, a.isTvDevice() ? 15 : 13, 0xffc8d0dc);
-        single(title);
-        title.setPadding(a.dp(2), a.dp(7), a.dp(2), 0);
-        card.addView(title, new LinearLayout.LayoutParams(-1, a.dp(a.isTvDevice() ? 31 : 27)));
-        focusable(card, "home-video:" + index);
-        if (a.isTvDevice()) {
-            TvV17PosterCard.focus(a, card, title, false);
-        } else outline(card, false, 13, Color.TRANSPARENT);
-        card.setContentDescription(video.title);
-        card.setOnClickListener(
-                v ->
-                        TvEpisodeFirstPaint.fromClick(
-                                () -> {
-                                    ImmersivePoster.primePendingDetailArtwork(a, video);
-                                    a.openListing(site, video);
-                                }));
-        final Runnable[] pendingCardPrefetch = new Runnable[1];
-        card.setOnFocusChangeListener(
-                (v, f) -> {
-                    if (pendingCardPrefetch[0] != null) {
-                        v.removeCallbacks(pendingCardPrefetch[0]);
-                        pendingCardPrefetch[0] = null;
-                    }
-                    if (a.isTvDevice()) TvV17PosterCard.focus(a, card, title, f);
-                    else {
-                        outline(card, f, 13, Color.TRANSPARENT);
-                        title.setTextColor(f ? Color.WHITE : 0xffc8c8d0);
-                    }
-                    if (f) {
-                        if (!FocusMotion.isRapidKeyRepeatActive()) {
-                            maybeFollowCardAmbient(art);
-                        }
-                        collapseFiltersForBrowsing();
-                        boolean isFirstLibRow = !rows.isEmpty() && rows.get(0).contains(v);
-                        if (fullBleedTvHero
-                                && heroBackdropStageHeightPx > 0
-                                && isFirstLibRow
-                                && !SourceController.isConfigOrNetdiskActionCard(site, video)) {
-                            String libEyebrow =
-                                    (site != null
-                                                    && site.name != null
-                                                    && !site.name.trim().isEmpty())
-                                            ? ("片库 · " + SourceDisplayName.format(a, site.name))
-                                            : "片库";
-                            scheduleHeroPreview(v, video, libEyebrow, true);
-                        }
-                        int localRow = (index - state.windowStart) / Math.max(1, COLUMNS);
-                        if (localRow >= Math.max(1, rows.size() - 3)) {
-                            maybeAutoLoadMore();
-                        }
-                        trimAndRestoreGridPosters(localRow);
-                        if (!(a.scroll instanceof TvScrollView)) {
-                            v.requestRectangleOnScreen(
-                                    new Rect(0, -a.dp(8), v.getWidth(), v.getHeight() + a.dp(10)),
-                                    false);
-                        }
-                        if (!a.reduced) {
-                            Runnable task =
-                                    () -> {
-                                        pendingCardPrefetch[0] = null;
-                                        if (v.hasFocus()
-                                                && active()
-                                                && !navigationBusy
-                                                && !FocusMotion.isRapidKeyRepeatActive()) {
-                                            SourceController.prefetchDetail(a, site, video);
-                                        }
-                                    };
-                            pendingCardPrefetch[0] = task;
-                            v.postDelayed(task, a.isTvDevice() ? 420 : 260);
-                        }
-                    } else if (heroPreviewAnchorView == v) {
-                        cancelHeroPreview();
-                    }
-                });
-        if (index == 0
-                && ambient != null
-                && (ambient.wanted == null || !ambient.wanted.isAttachedToWindow()))
-            maybeFollowCardAmbient(art);
-        return card;
+        return KinoHomeGridRenderer.card(this, video, index);
     }
 
     void outline(View view, boolean focused, int radius, int color) {
@@ -2979,7 +2460,7 @@ public final class HomeScreen {
         KinoHomeFocusNavigator.wireGridRowsFrom(this, firstRow);
     }
 
-    private List<List<View>> activeCuratedShelfRows() {
+    List<List<View>> activeCuratedShelfRows() {
         return KinoHomeFocusNavigator.activeCuratedShelfRows(this);
     }
 
@@ -3007,15 +2488,6 @@ public final class HomeScreen {
         CuratedShelfViewport(MainActivity activity) {
             super(activity);
         }
-    }
-
-    private static CuratedShelfViewport shelfViewport(View card) {
-        android.view.ViewParent parent = card.getParent();
-        while (parent instanceof View) {
-            if (parent instanceof CuratedShelfViewport) return (CuratedShelfViewport) parent;
-            parent = parent.getParent();
-        }
-        return null; // The short history strip is fixed beside the drama shelf.
     }
 
     // Pure horizontal geometry. The destination row can be vertically below the screen;
@@ -3054,115 +2526,8 @@ public final class HomeScreen {
         }
     }
 
-    private void considerShelf(
-            List<View> cards,
-            ShelfColumn<View> column,
-            int viewportLeft,
-            int viewportRight,
-            int[] xy) {
-        if (cards.isEmpty()) return;
-        CuratedShelfViewport viewport = shelfViewport(cards.get(0));
-        if (viewport != null) {
-            viewport.getLocationOnScreen(xy);
-            viewportLeft = Math.max(viewportLeft, xy[0]);
-            viewportRight = Math.min(viewportRight, xy[0] + viewport.getWidth());
-        }
-        for (View card : cards) {
-            if (card.getWidth() == 0 || !card.isShown() || !card.isEnabled() || !card.isFocusable())
-                continue;
-            card.getLocationOnScreen(xy);
-            column.consider(card, xy[0], xy[0] + card.getWidth(), viewportLeft, viewportRight);
-        }
-    }
-
     boolean moveBetweenShelves(View focus, int key) {
-        if (key != android.view.KeyEvent.KEYCODE_DPAD_DOWN
-                && key != android.view.KeyEvent.KEYCODE_DPAD_UP) return false;
-        final int sequence = ++shelfKeySequence;
-        boolean down = key == android.view.KeyEvent.KEYCODE_DPAD_DOWN;
-        if (down && (curatedHistoryCards.contains(focus) || curatedDramaCards.contains(focus))) {
-            completeColdMovieShelf();
-        }
-        List<List<View>> shelfRows = activeCuratedShelfRows();
-        int currentIdx = -1;
-        for (int i = 0; i < shelfRows.size(); i++) {
-            if (shelfRows.get(i).contains(focus)) {
-                currentIdx = i;
-                break;
-            }
-        }
-        if (currentIdx < 0) return false;
-        int targetIdx = down ? (currentIdx + 1) : (currentIdx - 1);
-        if (targetIdx < 0 || targetIdx >= shelfRows.size()) return false;
-
-        final List<View> targetRow = shelfRows.get(targetIdx);
-        if (targetRow.isEmpty()) return false;
-        final boolean targetIsSplitFirstRow =
-                targetIdx == 0 && !curatedHistoryCards.isEmpty() && !curatedDramaCards.isEmpty();
-        View first = targetRow.get(0);
-        if (first.getWidth() == 0) {
-            // A fast DOWN can create the deferred movie shelf before its first layout.
-            // Wait for real positions, and discard the move after a new key, rebuild or departure.
-            android.view.ViewTreeObserver tree = first.getViewTreeObserver();
-            tree.addOnPreDrawListener(
-                    new android.view.ViewTreeObserver.OnPreDrawListener() {
-                        @Override
-                        public boolean onPreDraw() {
-                            android.view.ViewTreeObserver currentTree = first.getViewTreeObserver();
-                            if (tree.isAlive()) tree.removeOnPreDrawListener(this);
-                            else if (currentTree.isAlive())
-                                currentTree.removeOnPreDrawListener(this);
-                            if (sequence == shelfKeySequence
-                                    && active()
-                                    && a.current != null
-                                    && a.current.retainedHome == HomeScreen.this
-                                    && focus.hasFocus()
-                                    && first.isAttachedToWindow()) {
-                                focusAdjacentShelfRow(focus, targetRow, targetIsSplitFirstRow);
-                            }
-                            return true;
-                        }
-                    });
-        } else focusAdjacentShelfRow(focus, targetRow, targetIsSplitFirstRow);
-        return true;
-    }
-
-    private void focusAdjacentShelfRow(
-            View focus, List<View> targetRow, boolean targetIsSplitFirstRow) {
-        int[] xy = new int[2];
-        a.scroll.getLocationOnScreen(xy);
-        int left = xy[0], right = left + a.scroll.getWidth();
-        int sourceLeft = left, sourceRight = right;
-        CuratedShelfViewport from = shelfViewport(focus);
-        if (from != null) {
-            from.getLocationOnScreen(xy);
-            sourceLeft = Math.max(left, xy[0]);
-            sourceRight = Math.min(right, xy[0] + from.getWidth());
-        }
-        focus.getLocationOnScreen(xy);
-        ShelfColumn<View> column =
-                new ShelfColumn<>(xy[0], xy[0] + focus.getWidth(), sourceLeft, sourceRight);
-        if (targetIsSplitFirstRow) {
-            considerShelf(curatedHistoryCards, column, left, right, xy);
-            considerShelf(curatedDramaCards, column, left, right, xy);
-        } else {
-            considerShelf(targetRow, column, left, right, xy);
-        }
-        View target = column.target;
-        if (target == null) return;
-        if (from != null && from.holdPosition != null) from.holdPosition.run();
-        CuratedShelfViewport to = shelfViewport(target);
-        if (to != null && to.holdPosition != null) to.holdPosition.run();
-        crossShelfTarget = target;
-        try {
-            if (target.requestFocus() && !(a.scroll instanceof TvScrollView)) {
-                target.requestRectangleOnScreen(
-                        new Rect(0, -a.dp(12), target.getWidth(), target.getHeight() + a.dp(12)),
-                        false);
-            }
-        } finally {
-            crossShelfTarget = null;
-        }
+        return KinoHomeShelfNavigator.moveBetweenShelves(this, focus, key);
     }
 
     static boolean navigationKey(MainActivity a, android.view.KeyEvent event) {

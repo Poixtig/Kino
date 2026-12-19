@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use futures_util::StreamExt;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_RANGE, CONTENT_TYPE, RANGE, USER_AGENT};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT_ENCODING, CONTENT_RANGE, CONTENT_TYPE, RANGE, USER_AGENT};
 use reqwest::Client;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -32,7 +32,7 @@ fn build_headers(src: &std::collections::HashMap<String, String>, range: Option<
     let mut map = HeaderMap::new();
     let mut has_ua = false;
     for (k, v) in src {
-        if k.eq_ignore_ascii_case("range") || k.eq_ignore_ascii_case("host") {
+        if k.eq_ignore_ascii_case("range") || k.eq_ignore_ascii_case("host") || k.eq_ignore_ascii_case("accept-encoding") {
             continue;
         }
         if k.eq_ignore_ascii_case("user-agent") {
@@ -45,6 +45,7 @@ fn build_headers(src: &std::collections::HashMap<String, String>, range: Option<
     if !has_ua {
         map.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
     }
+    map.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
     if let Some(r) = range {
         if let Ok(val) = HeaderValue::from_str(r) {
             map.insert(RANGE, val);
@@ -54,7 +55,12 @@ fn build_headers(src: &std::collections::HashMap<String, String>, range: Option<
 }
 
 pub fn parse_content_range(header: &str) -> Option<(u64, u64, u64)> {
-    let stripped = header.trim().strip_prefix("bytes ")?;
+    let trimmed = header.trim();
+    let prefix = trimmed.get(..6)?;
+    if !prefix.eq_ignore_ascii_case("bytes ") {
+        return None;
+    }
+    let stripped = trimmed.get(6..)?;
     let (span, total_str) = stripped.split_once('/')?;
     let total: u64 = total_str.trim().parse().ok()?;
     let (start_str, end_str) = span.split_once('-')?;

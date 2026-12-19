@@ -368,12 +368,12 @@ public final class MainActivity extends Activity {
     int startupDramaCards;
     long startupCacheWaitMs, startupBuildMs;
     HomeScreen.StartupCache startupHomeCache;
-    private Runnable pendingStartupHome;
+    Runnable pendingStartupHome;
     private Thread startupSourceThread;
-    private boolean startupResumed;
-    private static boolean codecWarmupSubmitted;
+    boolean startupResumed;
+    static boolean codecWarmupSubmitted;
     volatile boolean codecWarmupAllowed;
-    private int attachedScalePercent;
+    int attachedScalePercent;
     HomeAmbient homeAmbient;
     HomeDock homeDock;
     FrameLayout root;
@@ -403,7 +403,7 @@ public final class MainActivity extends Activity {
     }
 
     static final int REQ_STORAGE_PERMISSION = 1409;
-    private Runnable pendingStorageAction;
+    Runnable pendingStorageAction;
 
     static boolean isManageAllFilesAction(String action) {
         return KinoUiLayoutPolicy.isManageAllFilesAction(action);
@@ -413,129 +413,36 @@ public final class MainActivity extends Activity {
         return KinoUiLayoutPolicy.storagePermissionFallbackActions(sdkInt);
     }
 
+    int superCheckSelfPermission(String permission) {
+        return super.checkSelfPermission(permission);
+    }
+
+    void superStartActivity(Intent intent, Bundle options) {
+        super.startActivity(intent, options);
+    }
+
     boolean hasFullStoragePermission() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            try {
-                if (android.os.Environment.isExternalStorageManager()) return true;
-            } catch (Throwable ignored) {
-            }
-            return false;
-        }
-        if (Build.VERSION.SDK_INT >= 23) {
-            return super.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            == android.content.pm.PackageManager.PERMISSION_GRANTED
-                    && super.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-                            == android.content.pm.PackageManager.PERMISSION_GRANTED;
-        }
-        return true;
+        return KinoMainStoragePermissions.hasFullStoragePermission(this);
     }
 
     boolean hasLegacyStorageWritePermission() {
-        if (hasFullStoragePermission()) return true;
-        if (Build.VERSION.SDK_INT >= 23
-                && super.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            return false;
-        }
-        try {
-            File tvDir = new File(android.os.Environment.getExternalStorageDirectory(), "TV");
-            if (!tvDir.exists()) tvDir.mkdirs();
-            if (!tvDir.isDirectory() || !tvDir.canWrite()) return false;
-            File probe = new File(tvDir, ".mm_perm_probe");
-            if (probe.createNewFile() || probe.exists()) {
-                probe.delete();
-                return true;
-            }
-        } catch (Throwable ignored) {
-        }
-        return false;
+        return KinoMainStoragePermissions.hasLegacyStorageWritePermission(this);
     }
 
     String storagePermissionStatusText() {
-        if (hasFullStoragePermission()) return "已授权（扫码 Cookie 可正常保存）";
-        if (hasLegacyStorageWritePermission()) return "已授权文件读写（部分扩展可能仍需「管理所有文件」）";
-        return Build.VERSION.SDK_INT >= 30
-                ? "未开启「管理所有文件」权限，扫码 Cookie 可能无法保存"
-                : "未开启存储权限，扫码 Cookie 可能无法保存";
+        return KinoMainStoragePermissions.storagePermissionStatusText(this);
     }
 
     void requestRuntimeStoragePermission(Runnable onAfter) {
-        pendingStorageAction = onAfter;
-        if (super.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        == android.content.pm.PackageManager.PERMISSION_GRANTED
-                && super.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-                        == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            CspEngine.prepareHostStorage(getApplication());
-            Runnable next = pendingStorageAction;
-            pendingStorageAction = null;
-            if (next != null) next.run();
-            return;
-        }
-        try {
-            requestPermissions(
-                    new String[] {
-                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
-                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE
-                    },
-                    REQ_STORAGE_PERMISSION);
-        } catch (Throwable t) {
-            AppLog.w("StoragePerm", "requestPermissions failed", t);
-            pendingStorageAction = null;
-            openTvStoragePermissionSettings();
-        }
+        KinoMainStoragePermissions.requestRuntimeStoragePermission(this, onAfter);
     }
 
     boolean openTvStoragePermissionSettings() {
-        android.net.Uri pkgUri = android.net.Uri.parse("package:" + getPackageName());
-        for (String action : storagePermissionFallbackActions(Build.VERSION.SDK_INT)) {
-            Intent intent =
-                    "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION".equals(action)
-                            ? new Intent(action)
-                            : new Intent(action, pkgUri);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                if (intent.resolveActivity(getPackageManager()) == null) continue;
-                super.startActivity(intent, null);
-                if (android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS.equals(action)) {
-                    toast("请在「权限 → 文件和媒体 / 存储」中选择「始终允许」，完成后按返回键");
-                } else {
-                    toast("请开启 Kino 的「允许管理所有文件」开关，完成后按返回键");
-                }
-                return true;
-            } catch (Throwable ignored) {
-            }
-        }
-        toast("当前电视系统未开放文件管理设置页，正在申请应用存储权限…");
-        requestRuntimeStoragePermission(null);
-        return false;
+        return KinoMainStoragePermissions.openTvStoragePermissionSettings(this);
     }
 
     void ensureStoragePermissionForNetdisk(final Runnable proceed) {
-        if (proceed == null) return;
-        if (hasFullStoragePermission()) {
-            CspEngine.prepareHostStorage(getApplication());
-            proceed.run();
-            return;
-        }
-        if (Build.VERSION.SDK_INT < 30) {
-            requestRuntimeStoragePermission(proceed);
-            return;
-        }
-        if (hasLegacyStorageWritePermission()) {
-            CspEngine.prepareHostStorage(getApplication());
-            proceed.run();
-            return;
-        }
-        new AppDialog.Builder(this)
-                .setTitle("需要存储权限以保存扫码 Cookie")
-                .setMessage(
-                        "网盘扫码登录获得的 Cookie 需要写入本机存储目录（/sdcard/TV），未授权时电视端会提示无法保存。\n\n"
-                                + "• Android 11 及以上电视：点击「开启文件权限」并在系统页中允许「管理所有文件」或「权限 → 文件和媒体 → 始终允许」\n"
-                                + "• 若电视精简了系统设置页，可点击「快速申请读写」尝试系统授权弹窗")
-                .setPositiveButton("开启文件权限", (d, w) -> openTvStoragePermissionSettings())
-                .setNeutralButton("快速申请读写", (d, w) -> requestRuntimeStoragePermission(proceed))
-                .setNegativeButton("仍要继续", (d, w) -> proceed.run())
-                .show();
+        KinoMainStoragePermissions.ensureStoragePermissionForNetdisk(this, proceed);
     }
 
     @Override
@@ -570,66 +477,14 @@ public final class MainActivity extends Activity {
     }
 
     void showLanProxyConfigQr(final String rawUrl, final String title) {
-        if (rawUrl == null || rawUrl.trim().isEmpty()) return;
-        worker.execute(
-                () -> {
-                    try {
-                        ensureProxy(config);
-                    } catch (Throwable ignored) {
-                    }
-                    final String lanUrl =
-                            TvLanConfigBridge.armAndRewriteUrl(
-                                    getApplication(),
-                                    config,
-                                    CspEngine::proxy,
-                                    ProxyAddress.port,
-                                    rawUrl);
-                    ui.post(
-                            () -> {
-                                if (isFinishing()) return;
-                                if (lanUrl != null && !lanUrl.isEmpty()) {
-                                    TvQrInputHelper.showLanConfigQrDialog(this, title, lanUrl);
-                                } else {
-                                    toast("未检测到局域网 IP，请确认电视已连接 Wi-Fi 或有线网络");
-                                }
-                            });
-                });
+        KinoMainStoragePermissions.showLanProxyConfigQr(this, rawUrl, title);
     }
 
     @Override
     public void onRequestPermissionsResult(
             int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == LocalConfigBrowser.REQUEST_READ) {
-            boolean granted =
-                    grantResults != null
-                            && grantResults.length > 0
-                            && grantResults[0]
-                                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
-            LocalConfigBrowser.resumeAfterPermission(this, granted);
-            return;
-        }
-        if (requestCode == REQ_STORAGE_PERMISSION) {
-            boolean granted = false;
-            if (grantResults != null && grantResults.length > 0) {
-                granted = true;
-                for (int r : grantResults) {
-                    if (r != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                        granted = false;
-                        break;
-                    }
-                }
-            }
-            if (granted) {
-                CspEngine.prepareHostStorage(getApplication());
-                toast("存储权限已开启，现在可正常保存扫码 Cookie");
-            } else {
-                toast("未获得存储权限，可在系统「应用详情 → 权限 → 存储」中手动开启");
-            }
-            Runnable next = pendingStorageAction;
-            pendingStorageAction = null;
-            if (next != null) ui.post(next);
-        }
+        KinoMainStoragePermissions.handlePermissionsResult(this, requestCode, grantResults);
     }
 
     @Override
@@ -742,191 +597,20 @@ public final class MainActivity extends Activity {
         return ListingRoute.isPluginBackgroundCrash(thread, error, mainThread);
     }
 
-    private static volatile boolean crashGuardInstalled;
-
     static void installPluginCrashGuard() {
-        ProxyAddress.ensureLoopbackDirectProxySelector();
-        if (crashGuardInstalled) return;
-        crashGuardInstalled = true;
-        final Thread.UncaughtExceptionHandler previous =
-                Thread.getDefaultUncaughtExceptionHandler();
-        final Thread main = android.os.Looper.getMainLooper().getThread();
-        Thread.setDefaultUncaughtExceptionHandler(
-                (thread, error) -> {
-                    boolean pluginTrace =
-                            ListingRoute.hasPluginFrame(error) || hasDexClassLoaderFrame(error);
-                    boolean bgPlugin =
-                            isPluginBackgroundCrash(thread, error, main)
-                                    || (thread != null
-                                            && thread != main
-                                            && (pluginTrace
-                                                    || thread.getContextClassLoader()
-                                                            instanceof
-                                                            dalvik.system.DexClassLoader));
-                    if (bgPlugin) {
-                        AppLog.w(
-                                "PluginGuard",
-                                "extension thread failed: " + thread.getName(),
-                                error);
-                        MainActivity activity = activeActivity;
-                        if (activity != null)
-                            activity.ui.post(
-                                    () -> {
-                                        if (!activity.isFinishing())
-                                            activity.toast("来源扩展出错，已拦截，应用继续运行");
-                                    });
-                        return;
-                    }
-                    if (thread == main && pluginTrace) {
-                        AppLog.w("PluginGuard", "extension main-thread callback failed", error);
-                        MainActivity activity = activeActivity;
-                        if (activity != null && activity.prefs != null) {
-                            activity.prefs.edit().putString(Prefs.LOADING_SITE, "").apply();
-                            activity.ui.post(
-                                    () -> {
-                                        if (!activity.isFinishing()) activity.toast("扩展操作未能完成，请重试");
-                                    });
-                        }
-                        while (true) {
-                            try {
-                                android.os.Looper.loop();
-                                return;
-                            } catch (Throwable nextError) {
-                                if (!ListingRoute.hasPluginFrame(nextError)
-                                        && !hasDexClassLoaderFrame(nextError)) {
-                                    CrashReportStore.recordUncaughtCrash(
-                                            activeActivity, thread, nextError);
-                                    if (previous != null)
-                                        previous.uncaughtException(thread, nextError);
-                                    return;
-                                }
-                                AppLog.w(
-                                        "PluginGuard",
-                                        "extension main-thread follow-up error",
-                                        nextError);
-                            }
-                        }
-                    }
-                    AppLog.w(
-                            "FatalCrash",
-                            "uncaught on " + (thread == null ? "?" : thread.getName()),
-                            error);
-                    MainActivity activity = activeActivity;
-                    CrashReportStore.recordUncaughtCrash(activity, thread, error);
-                    if (activity != null && activity.prefs != null) {
-                        String currentSite = activity.prefs.getString(Prefs.SELECTED_SITE, "");
-                        if (currentSite != null && !currentSite.isEmpty()) {
-                            activity.prefs
-                                    .edit()
-                                    .putString(Prefs.LOADING_SITE, currentSite)
-                                    .commit();
-                        }
-                    }
-                    if (previous != null) previous.uncaughtException(thread, error);
-                });
+        KinoMainStartupAndCrashGuard.installPluginCrashGuard();
     }
 
     static boolean hasDexClassLoaderFrame(Throwable error) {
-        if (error == null) return false;
-        LinkedHashSet<ClassLoader> loaders = new LinkedHashSet<>(CspEngine.LOADERS.values());
-        synchronized (CspEngine.ALL_PLUGIN_LOADERS) {
-            loaders.addAll(CspEngine.ALL_PLUGIN_LOADERS);
-        }
-        if (loaders.isEmpty()) return false;
-        int depth = 0;
-        for (Throwable t = error; t != null && depth < 12; t = t.getCause(), depth++) {
-            for (StackTraceElement e : t.getStackTrace()) {
-                String cls = e.getClassName();
-                if (cls == null
-                        || cls.startsWith("android.")
-                        || cls.startsWith("java.")
-                        || cls.startsWith("javax.")
-                        || cls.startsWith("dalvik.")
-                        || cls.startsWith("com.android.")
-                        || cls.startsWith("com.pilipala.")) continue;
-                for (ClassLoader loader : loaders) {
-                    try {
-                        Class<?> loaded = Class.forName(cls, false, loader);
-                        ClassLoader loadedCl = loaded.getClassLoader();
-                        if (loadedCl == loader
-                                || (loadedCl instanceof dalvik.system.BaseDexClassLoader
-                                        && loadedCl != MainActivity.class.getClassLoader())) {
-                            return true;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                }
-            }
-            if (t.getCause() == t) break;
-        }
-        return false;
+        return KinoMainStartupAndCrashGuard.hasDexClassLoaderFrame(error);
     }
 
-    /**
-     * Returns true when a TV listing card represents a metadata-only / cross-search entry (such as
-     * {@code msearch:} from Douban/catalog spiders) that should open directly into {@link
-     * TvDetailHost#openCurated} rather than jumping into {@link GlobalSearchScreen}.
-     */
     static boolean shouldOpenAsTvCuratedDetail(boolean tvMode, Cms.Site site, Cms.Video v) {
-        if (!tvMode || v == null) return false;
-        String id = v.id == null ? "" : v.id.trim();
-        String action = v.action == null ? "" : v.action.trim();
-        if (id.startsWith("msearch:")
-                || "msearch".equalsIgnoreCase(id)
-                || action.startsWith("msearch:")) {
-            return true;
-        }
-        if (site != null
-                && !"folder".equalsIgnoreCase(v.tag)
-                && !SourceController.isConfigOrNetdiskActionCard(site, v)) {
-            String api = site.api == null ? "" : site.api.toLowerCase(Locale.ROOT);
-            if (!site.searchable
-                    && (api.contains("douban")
-                            || api.contains("rexxar")
-                            || api.contains("tmdblist"))) {
-                return true;
-            }
-        }
-        return false;
+        return KinoMainStartupAndCrashGuard.shouldOpenAsTvCuratedDetail(tvMode, site, v);
     }
 
-    /**
-     * Copies card metadata into a clean curated item so {@link TvDetailHost#openCurated} resolves
-     * HD posters & sources.
-     */
     static Cms.Video toCuratedDetailVideo(Cms.Video v) {
-        Cms.Video out = new Cms.Video();
-        if (v == null) return out;
-        String cleanTitle = Cms.searchTitle(v);
-        out.title =
-                (cleanTitle != null && !cleanTitle.trim().isEmpty())
-                        ? cleanTitle.trim()
-                        : (v.title == null ? "" : v.title.trim());
-        out.poster = v.poster == null ? "" : v.poster;
-        out.year = v.year == null ? "" : v.year;
-        out.area = v.area == null ? "" : v.area;
-        out.genre = v.genre == null ? "" : v.genre;
-        out.actor = v.actor == null ? "" : v.actor;
-        out.director = v.director == null ? "" : v.director;
-        out.description = v.description == null ? "" : v.description;
-        out.tag = v.tag == null ? "" : v.tag;
-        out.remarks = v.remarks == null ? "" : v.remarks;
-        out.doubanScore = v.doubanScore == null ? "" : v.doubanScore;
-        String dId = v.doubanId == null ? "" : v.doubanId.trim();
-        if (dId.isEmpty() && v.id != null) {
-            String rawId = v.id.trim();
-            if (rawId.startsWith("msearch:")) {
-                String rest = rawId.substring("msearch:".length()).trim();
-                int split = rest.indexOf("###");
-                if (split >= 0) rest = rest.substring(0, split).trim();
-                if (rest.matches("\\d{6,10}")) dId = rest;
-            } else if (rawId.matches("\\d{6,10}")) {
-                dId = rawId;
-            }
-        }
-        out.doubanId = dId;
-        out.id = dId;
-        return out;
+        return KinoMainStartupAndCrashGuard.toCuratedDetailVideo(v);
     }
 
     /** Opens a list card without leaving an invisible redirect page in the back stack. */
@@ -1260,143 +944,10 @@ public final class MainActivity extends Activity {
     }
 
     private void loadStartupSources(int priorBootCrashes) {
-        long start = SystemClock.elapsedRealtime();
-        if (!privateMode) {
-            ConfigLibrary.recoverInterruptedRestoreIfNeeded(
-                    getFilesDir(),
-                    newPrefs -> SettingsScreen.applyRestorablePrefsSnapshot(prefs, newPrefs, true),
-                    txId ->
-                            txId != null
-                                    && txId.equals(
-                                            prefs.getString(
-                                                    ConfigLibrary.RESTORE_TX_APPLIED_ID_PREF, "")));
-        }
-        final boolean priorLoadingCrash = !prefs.getString(Prefs.LOADING_SITE, "").isEmpty();
-        if (priorBootCrashes >= 1 || priorLoadingCrash) {
-            purgeVolatileCrashCaches(getCacheDir());
-        }
-        // The public recommendation and history caches are independent of subscription parsing.
-        // Start after transaction recovery, so restored preferences take precedence.
-        final String cachedSite = prefs.getString(Prefs.SELECTED_SITE, "");
-        Future<HomeScreen.StartupCache> homeCache = null;
-        if (!privateMode && !cachedSite.isEmpty()) {
-            homeCache =
-                    worker.submit(
-                            () -> {
-                                prewarmWatchHistoryCacheAsync();
-                                return HomeScreen.readStartupCache(this, cachedSite);
-                            });
-        }
-        String configOrigin = prefs.getString("origin", "");
-        Cms.Config config = null;
-        boolean restoreDefault = false;
-        try {
-            boolean loadedFromMultiSource = false;
-            if (!privateMode && multiSourceStore != null) {
-                ConfigLibrary lib = new ConfigLibrary(configStore.directory);
-                TvMultiSourceStore.State msState = multiSourceStore.readState();
-                if (msState.initialized) {
-                    loadedFromMultiSource = true;
-                    TvMultiSourceStore.EffectiveBuild built =
-                            multiSourceStore.buildEffectiveConfig(
-                                    lib,
-                                    prefs.getString(Prefs.PREFERRED_SITE, ""),
-                                    (cfg, site) -> SourceController.available(this, cfg, site),
-                                    msState);
-                    if (built.totalSubscriptionCount == 0) {
-                        config = null;
-                        configOrigin = "";
-                        prefs.edit().putString(Prefs.SELECTED_SITE, "").apply();
-                    } else if (built.enabledSubscriptionCount == 0) {
-                        config = built.config;
-                        configOrigin = "";
-                        prefs.edit().putString(Prefs.SELECTED_SITE, "").apply();
-                    } else if (built.config != null && !built.config.sites.isEmpty()) {
-                        config = built.config;
-                        configOrigin = built.effectiveOrigin;
-                        SourcePicker.applyEdits(this, config, configOrigin);
-                        if (!built.resolvedCurrentSiteKey.isEmpty()
-                                && priorBootCrashes == 0
-                                && !priorLoadingCrash) {
-                            prefs.edit()
-                                    .putString(Prefs.SELECTED_SITE, built.resolvedCurrentSiteKey)
-                                    .apply();
-                        }
-                    } else {
-                        // Enabled subscription(s) exist but zero VOD sites remain enabled (e.g.
-                        // last VOD line disabled or pure-live subscription). Keep runtime config
-                        // (including valid lives) and NEVER fall back to stale config.json.
-                        config = built.config;
-                        configOrigin = built.effectiveOrigin;
-                        prefs.edit().putString(Prefs.SELECTED_SITE, "").apply();
-                    }
-                }
-            }
-            if (!loadedFromMultiSource) {
-                File f = new File(getFilesDir(), "config.json");
-                String storedRaw = "";
-                if (f.exists()) {
-                    try (InputStream i = new FileInputStream(f)) {
-                        storedRaw = Cms.read(i, Cms.MAX_JSON);
-                    }
-                }
-                if (!storedRaw.isEmpty()) {
-                    config = Cms.parseConfig(storedRaw, configOrigin);
-                    SourcePicker.applyEdits(this, config, configOrigin);
-                    if (priorBootCrashes == 0 && !priorLoadingCrash) {
-                        restoreDefault = true;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            AppLog.w("MainActivity", "load saved config failed", e);
-            config = null;
-        }
-        final Cms.Config loaded = config;
-        final String origin = configOrigin;
-        final boolean applyDefault = restoreDefault;
-        final long readElapsed = SystemClock.elapsedRealtime() - start;
-        HomeScreen.StartupCache prepared = null;
-        long waitStart = SystemClock.elapsedRealtime();
-        if (homeCache != null && loaded != null && !loaded.sites.isEmpty()) {
-            try {
-                prepared = homeCache.get();
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return;
-            } catch (ExecutionException | CancellationException unavailable) {
-                // The normal home still reads local data if preloading failed.
-            }
-        }
-        final HomeScreen.StartupCache localCache = prepared;
-        final long waited = SystemClock.elapsedRealtime() - waitStart;
-        ui.post(
-                () -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    startupSourceStartMs = start - startupCreatedAt;
-                    startupReadMs = readElapsed;
-                    startupCacheWaitMs = waited;
-                    startupHomeCache = localCache;
-                    pendingStartupHome =
-                            () -> {
-                                // A restore interrupted while committing preferences may replay a
-                                // different UI scale.
-                                if (!privateMode
-                                        && prefs.getInt(Prefs.UI_SCALE_PERCENT, 100)
-                                                != attachedScalePercent) {
-                                    recreate();
-                                    return;
-                                }
-                                this.config = loaded;
-                                this.configOrigin = origin;
-                                if (applyDefault) SourcePreferences.restoreDefault(this);
-                                finishStartup(priorBootCrashes);
-                            };
-                    openStartupHomeIfResumed();
-                });
+        KinoMainSourceBootstrap.loadStartupSources(this, priorBootCrashes);
     }
 
-    private void openStartupHomeIfResumed() {
+    void openStartupHomeIfResumed() {
         if (!startupResumed || pendingStartupHome == null || isFinishing() || isDestroyed()) return;
         Runnable ready = pendingStartupHome;
         pendingStartupHome = null;
@@ -1407,39 +958,7 @@ public final class MainActivity extends Activity {
     }
 
     private void offerProcessDeathResumeIfNeeded() {
-        String key = pendingRestoreHistoryKey;
-        String title = pendingRestoreTitle;
-        String ep = pendingRestoreEpisode;
-        pendingRestoreHistoryKey = "";
-        pendingRestoreTitle = "";
-        pendingRestoreEpisode = "";
-        if (key == null
-                || key.isEmpty()
-                || isFinishing()
-                || isDestroyed()
-                || current == null
-                || !current.home
-                || isOwnModalDialogShowing()) {
-            return;
-        }
-        WatchHistory.Entry matched = null;
-        for (WatchHistory.Entry entry : watchHistory()) {
-            if (entry != null && key.equals(entry.key())) {
-                matched = entry;
-                break;
-            }
-        }
-        if (matched == null) return;
-        final WatchHistory.Entry target = matched;
-        String displayTitle = (title != null && !title.isEmpty()) ? title : target.title;
-        String displayEp = (ep != null && !ep.isEmpty()) ? ep : target.episode;
-        String epPart = (displayEp != null && !displayEp.isEmpty()) ? (" · " + displayEp) : "";
-        new AppDialog.Builder(this)
-                .setTitle("恢复上次播放")
-                .setMessage("系统刚才回收了后台进程，是否继续观看《" + displayTitle + "》" + epPart + "？")
-                .setPositiveButton("继续播放", (d, w) -> resumeHistory(target))
-                .setNegativeButton("留在首页", null)
-                .show();
+        KinoMainStartupAndCrashGuard.offerProcessDeathResumeIfNeeded(this);
     }
 
     static void resizeStartupArtworkPool(ThreadPoolExecutor pool, int cap) {
@@ -1448,7 +967,7 @@ public final class MainActivity extends Activity {
         if (cap < pool.getMaximumPoolSize()) pool.setMaximumPoolSize(cap);
     }
 
-    private void finishStartup(int priorBootCrashes) {
+    void finishStartup(int priorBootCrashes) {
         if (!prefs.getBoolean("tv_top_nav_default_v1", false)) {
             SharedPreferences.Editor migration = prefs.edit();
             if (!prefs.contains(Prefs.TV_NAVIGATION_MODE)) {
@@ -1559,67 +1078,7 @@ public final class MainActivity extends Activity {
     }
 
     private void prewarmSearchSourcesOnStartup() {
-        final Cms.Config snap = config;
-        if (snap == null || snap.sites == null || snap.sites.isEmpty()) return;
-        GlobalSearchScreen.prewarmDictionaryAsync(this);
-        prewarmPlayerRuntimeAsync();
-        final List<Cms.Site> candidates = new ArrayList<>();
-        final String selectedKey = prefs.getString(Prefs.SELECTED_SITE, "");
-        for (Cms.Site s : snap.sites) {
-            if (s == null || !s.searchable || !available(s)) continue;
-            if (!shouldPrewarmSiteOnStartup(s)) continue;
-            if (selectedKey != null && selectedKey.equals(s.key)) continue;
-            candidates.add(s);
-        }
-        if (candidates.isEmpty()) return;
-        final List<Cms.Site> ordered =
-                isTvDevice()
-                        ? tvSourceCheck.included(snap, candidates, TvSourceCheck.skipped(prefs))
-                        : candidates;
-        if (ordered.isEmpty()) return;
-        final int maxPrewarm =
-                Runtime.getRuntime().maxMemory() <= 200L * 1024L * 1024L ? 6 : 12;
-        Thread prewarmer =
-                new Thread(
-                        () -> {
-                            int warmed = 0;
-                            for (Cms.Site s : ordered) {
-                                if (warmed >= maxPrewarm || isFinishing() || isDestroyed()) break;
-                                if (config != snap) break;
-                                try {
-                                    engine(s);
-                                    warmed++;
-                                } catch (Throwable ignored) {
-                                }
-                            }
-                            if (warmed > 0) {
-                                AppLog.i(
-                                        "StartupPrewarm",
-                                        "应用启动后台预热片源引擎完成 count=" + warmed);
-                            }
-                        },
-                        "kino-source-prewarm");
-        prewarmer.setPriority(Thread.MIN_PRIORITY);
-        prewarmer.setDaemon(true);
-        prewarmer.start();
-    }
-
-    private void prewarmPlayerRuntimeAsync() {
-        if (prefs != null && !prefs.getBoolean(Prefs.PLAYER_PREWARM, true)) return;
-        Thread t = new Thread(() -> {
-            try {
-                MpvPlayer.isAvailable();
-            } catch (Throwable ignored) {}
-            try {
-                new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos();
-            } catch (Throwable ignored) {}
-            try {
-                ProxyAddress.ensureLoopbackDirectProxySelector();
-            } catch (Throwable ignored) {}
-        }, "kino-player-prewarm");
-        t.setPriority(Thread.MIN_PRIORITY);
-        t.setDaemon(true);
-        t.start();
+        KinoMainStartupAndCrashGuard.prewarmSearchSourcesOnStartup(this);
     }
 
     static boolean startupHomeReady(
@@ -1719,64 +1178,7 @@ public final class MainActivity extends Activity {
     }
 
     private void schedulePlaybackCodecWarmup(View decor) {
-        if (codecWarmupSubmitted) return;
-        codecWarmupAllowed = true;
-        // The pre-draw observer has found the real home content. Leave the entire next second
-        // to rendering and remote input, then only dispatch from an idle main queue.
-        decor.postDelayed(
-                () ->
-                        Looper.myQueue()
-                                .addIdleHandler(
-                                        () -> {
-                                            if (codecWarmupSubmitted
-                                                    || !codecWarmupAllowed
-                                                    || !startupResumed
-                                                    || !hasWindowFocus()
-                                                    || isOwnModalDialogShowing()
-                                                    || current == null
-                                                    || !current.home
-                                                    || playbackLoading != null
-                                                    || isRecentlyInteracting(1000L)) return false;
-                                            int engine = prefs.getInt(Prefs.PLAYER_ENGINE, 0);
-                                            if ((engine != 0 && engine != 2)
-                                                    || (engine == 0
-                                                            && prefs.getBoolean(
-                                                                    Prefs.TUNNELED_PLAYBACK,
-                                                                    false))) return false;
-                                            codecWarmupSubmitted = true;
-                                            worker.execute(this::warmPlaybackCodecs);
-                                            return false;
-                                        }),
-                1000L);
-    }
-
-    private void warmPlaybackCodecs() {
-        try {
-            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            if (!codecWarmupAllowed
-                    || am == null
-                    || am.isLowRamDevice()
-                    || am.getMemoryClass() <= 128) return;
-            ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
-            am.getMemoryInfo(memory);
-            Runtime heap = Runtime.getRuntime();
-            if (memory.lowMemory
-                    || memory.availMem <= memory.threshold
-                    || heap.maxMemory() - (heap.totalMemory() - heap.freeMemory())
-                            < 32L * 1024 * 1024) return;
-            // Media3 serializes codec queries. Do not put a second query in front of playback
-            // if a user navigates, presses a key or backgrounds the app during the first query.
-            for (String mime : new String[] {"video/avc", "audio/mp4a-latm"}) {
-                if (!codecWarmupAllowed || isRecentlyInteracting(1000L)) return;
-                androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(
-                        mime, false, false);
-                TvPlatformCodecList.onPlatformListUsed();
-            }
-        } catch (androidx.media3.exoplayer.mediacodec.MediaCodecUtil.DecoderQueryException
-                | RuntimeException
-                | LinkageError ignored) {
-            // The playback renderer will perform its usual decoder selection on demand.
-        }
+        KinoMainStartupAndCrashGuard.schedulePlaybackCodecWarmup(this, decor);
     }
 
     @Override
@@ -2692,72 +2094,23 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private long firstBackUp, lastBackUp = -1;
-    private int quickBackCount;
-    private final Runnable pendingExitConfirmation =
+    long firstBackUp, lastBackUp = -1;
+    int quickBackCount;
+    final Runnable pendingExitConfirmation =
             () -> {
                 if (!isFinishing() && hasWindowFocus()) showExitConfirmation();
             };
 
     boolean handleQuickExit(KeyEvent event) {
-        if (event == null || !isTvDevice()) return false;
-        if (event.getKeyCode() != KeyEvent.KEYCODE_BACK) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                quickBackCount = 0;
-                ui.removeCallbacks(pendingExitConfirmation);
-            }
-            return false;
-        }
-        if (event.getAction() != KeyEvent.ACTION_UP || event.isCanceled()) return false;
-        long now = event.getEventTime();
-        if (now == lastBackUp) return false;
-        if (quickBackCount == 0 || now - lastBackUp > 420 || now - firstBackUp > 800) {
-            firstBackUp = now;
-            quickBackCount = 0;
-        }
-        lastBackUp = now;
-        if (++quickBackCount < 3) return false;
-        quickBackCount = 0;
-        ui.removeCallbacks(pendingExitConfirmation);
-        if (player != null) savePlaybackHistory(true);
-        releasePlayer();
-        exitApp();
-        return true;
+        return KinoMainToastAndExitController.handleQuickExit(this, event);
     }
 
     void confirmExitApp() {
-        if (quickBackCount > 0 && android.os.SystemClock.uptimeMillis() - lastBackUp < 420) {
-            ui.removeCallbacks(pendingExitConfirmation);
-            ui.postDelayed(pendingExitConfirmation, 425);
-            return;
-        }
-        showExitConfirmation();
+        KinoMainToastAndExitController.confirmExitApp(this);
     }
 
     private void showExitConfirmation() {
-        if (appDialog != null && appDialog.isShowing()) return;
-        AppDialog dialog =
-                new AppDialog.Builder(this)
-                        .setTitle("退出应用")
-                        .setMessage("确定要退出 Kino 吗？")
-                        .setPositiveButton(
-                                "确认退出",
-                                (d, w) -> {
-                                    releasePlayer();
-                                    exitApp();
-                                })
-                        .setDefaultFocusButton(android.content.DialogInterface.BUTTON_POSITIVE)
-                        .show();
-        Button exitBtn = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE);
-        if (exitBtn != null) {
-            if (exitBtn.getId() == View.NO_ID) exitBtn.setId(View.generateViewId());
-            exitBtn.setNextFocusLeftId(exitBtn.getId());
-            exitBtn.setNextFocusRightId(exitBtn.getId());
-            exitBtn.setNextFocusUpId(exitBtn.getId());
-            exitBtn.setNextFocusDownId(exitBtn.getId());
-            exitBtn.requestFocus();
-            exitBtn.post(exitBtn::requestFocus);
-        }
+        KinoMainToastAndExitController.showExitConfirmation(this);
     }
 
     volatile boolean allowSystemFinish;
@@ -2845,101 +2198,7 @@ public final class MainActivity extends Activity {
     }
 
     void toast(String message) {
-        final FrameLayout parent = root;
-        if (parent == null) return;
-        View previous = parent.findViewWithTag("app-toast");
-        if (previous != null && previous.getParent() == parent) {
-            previous.animate().cancel();
-            parent.removeView(previous);
-        }
-        TextView tip = text(message, 14.5f, WHITE);
-        tip.setTypeface(
-                android.graphics.Typeface.create(
-                        "sans-serif-medium", android.graphics.Typeface.NORMAL));
-        tip.setGravity(Gravity.CENTER);
-        tip.setMaxLines(3);
-        tip.setLineSpacing(dp(2.5f), 1f);
-        tip.setPadding(dp(24), dp(12), dp(24), dp(12));
-        GradientDrawable pillBg = bg(0xeb141922, 999);
-        pillBg.setStroke(Math.max(1, dp(1)), 0x3bffffff);
-        tip.setBackground(pillBg);
-        UiCompat.setElevation(tip, dp(20));
-        tip.setTag("app-toast");
-        FrameLayout.LayoutParams size =
-                new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        int containerW = parent.getWidth() > 0 ? parent.getWidth() : windowWidth();
-        int containerH = parent.getHeight() > 0 ? parent.getHeight() : windowHeight();
-        int dockW = 0;
-        int dockH = 0;
-        int dockGravity = 0;
-        int dockBottomMargin = 0;
-        int dockRightMargin = 0;
-        View dock = parent.findViewWithTag("home-dock");
-        if (dock != null
-                && dock.getVisibility() == View.VISIBLE
-                && dock.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-            FrameLayout.LayoutParams rail = (FrameLayout.LayoutParams) dock.getLayoutParams();
-            dockW = Math.max(dock.getWidth(), rail.width > 0 ? rail.width : 0);
-            dockH = Math.max(dock.getHeight(), rail.height > 0 ? rail.height : 0);
-            dockGravity = rail.gravity;
-            dockBottomMargin = rail.bottomMargin;
-            dockRightMargin = rail.rightMargin;
-            UiCompat.setElevation(tip, Math.max(dp(20), dock.getElevation() + dp(4)));
-        }
-        int[] layout =
-                computeToastLayout(
-                        containerW,
-                        dockW,
-                        dockH,
-                        dockGravity,
-                        dockBottomMargin,
-                        dockRightMargin,
-                        dp(10),
-                        dp(28),
-                        dp(40),
-                        dp(260),
-                        dp(560));
-        size.bottomMargin = layout[0];
-        size.rightMargin = layout[1];
-        android.graphics.Rect visible = new android.graphics.Rect();
-        parent.getWindowVisibleDisplayFrame(visible);
-        if (parent.getHeight() > 0 && visible.bottom > 0) {
-            int[] xy = new int[2];
-            parent.getLocationOnScreen(xy);
-            int keyboardInset = xy[1] + containerH - visible.bottom;
-            if (keyboardInset > dp(48) && keyboardInset < containerH) {
-                size.bottomMargin = Math.max(size.bottomMargin, keyboardInset + dp(12));
-            }
-        }
-        tip.setMaxWidth(layout[2]);
-        parent.addView(tip, size);
-        if (!reduced) {
-            tip.setAlpha(0f);
-            tip.setTranslationY(dp(12));
-            tip.setScaleX(0.94f);
-            tip.setScaleY(0.94f);
-            tip.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(240L)
-                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.15f))
-                    .start();
-            ui.postDelayed(
-                    () -> {
-                        if (tip.getParent() != parent || !tip.isAttachedToWindow()) return;
-                        tip.animate()
-                                .alpha(0f)
-                                .translationY(dp(6))
-                                .setDuration(180L)
-                                .withEndAction(() -> parent.removeView(tip))
-                                .start();
-                    },
-                    2420);
-        } else {
-            ui.postDelayed(() -> parent.removeView(tip), 2600);
-        }
+        KinoMainToastAndExitController.toast(this, message);
     }
 
     void cancelPageRequests() {
@@ -3065,18 +2324,7 @@ public final class MainActivity extends Activity {
             "本产品仅为播放工具，不内置、不提供、不托管任何影视资源或配置地址。请自行合法获取内容与配置，并确保拥有相应使用权。";
 
     void home() {
-        if (current != null) current.home = true;
-        PlaybackControls.resetTvSessionSpeed();
-        Cms.Site selected = null;
-        String selectedKey = prefs.getString(Prefs.SELECTED_SITE, "");
-        if (config != null)
-            for (Cms.Site s : config.sites)
-                if (s.key.equals(selectedKey) && available(s)) selected = s;
-        if (selected != null) {
-            contentHome(selected);
-            return;
-        }
-        chooseSources();
+        KinoMainSourceBootstrap.home(this);
     }
 
     void contentHome(Cms.Site site) {
@@ -3120,61 +2368,8 @@ public final class MainActivity extends Activity {
             int anchorRelTopPx,
             int fallbackScrollY,
             String statusToast) {
-        if (built == null || isFinishing()) return;
-        if (multiSourceStore != null
-                && (built.stale || built.revision != multiSourceStore.currentRevision())) {
-            return;
-        }
-        String prevSelected = prefs != null ? prefs.getString(Prefs.SELECTED_SITE, "") : "";
-        boolean playingNow = player != null || (current != null && current.player);
-        closeEngines();
-        GlobalSearchScreen.invalidateContext(this);
-        config = built.config;
-        configOrigin = built.effectiveOrigin;
-        if (config != null) {
-            SourcePicker.applyEdits(this, config, configOrigin);
-        }
-        String nextSiteKey = built.resolvedCurrentSiteKey;
-        if (prefs != null) {
-            prefs.edit()
-                    .putString(Prefs.SELECTED_SITE, nextSiteKey)
-                    .putString(Prefs.ORIGIN, configOrigin)
-                    .apply();
-        }
-        if (statusToast != null && !statusToast.isEmpty()) {
-            toast(statusToast);
-        }
-        if (playingNow) {
-            // Active playback session is allowed to finish uninterrupted.
-            return;
-        }
-        if (current != null && current.home) {
-            if (built.enabledSubscriptionCount == 0 || nextSiteKey.isEmpty()) {
-                open(new Screen(this::home), false);
-                return;
-            }
-            Cms.Site nextSite = null;
-            if (config != null) {
-                for (Cms.Site s : config.sites) {
-                    if (s != null && nextSiteKey.equals(s.key) && available(s)) {
-                        nextSite = s;
-                        break;
-                    }
-                }
-            }
-            if (nextSite != null && current.retainedHome != null) {
-                boolean sameSiteStuck =
-                        nextSiteKey.equals(prevSelected)
-                                && (current.retainedHome.snapshot == null
-                                        || current.retainedHome.snapshot.videos.isEmpty());
-                if (!nextSiteKey.equals(prevSelected) || !keepCatalogAnchor || sameSiteStuck) {
-                    current.retainedHome.switchSiteInPlace(
-                            nextSite, anchorRelTopPx, fallbackScrollY);
-                }
-            } else if (nextSite != null && current.retainedHome == null) {
-                open(new Screen(this::home), false);
-            }
-        }
+        KinoMainSourceBootstrap.applyMultiSourceEffectiveBuild(
+                this, built, keepCatalogAnchor, anchorRelTopPx, fallbackScrollY, statusToast);
     }
 
     void importDialog() {

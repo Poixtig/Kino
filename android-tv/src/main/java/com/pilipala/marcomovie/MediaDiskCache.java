@@ -69,6 +69,10 @@ public final class MediaDiskCache {
 
     private static boolean is32BitProcess() {
         try {
+            return !android.os.Process.is64Bit();
+        } catch (Throwable ignored) {
+        }
+        try {
             String[] abis64 = android.os.Build.SUPPORTED_64_BIT_ABIS;
             if (abis64 != null) return abis64.length == 0;
         } catch (Throwable ignored) {
@@ -82,8 +86,6 @@ public final class MediaDiskCache {
     private static final long CLOUD_MIN_SPAN_BYTES = 1024L * 1024L;
     private static final int MAX_PENDING_BLOCKS = 8;
     private static final int MAX_SESSIONS = 64;
-    private static final int MAX_REDIRECT_CACHE = 64;
-    private static final long REDIRECT_CACHE_TTL_MS = 180_000L;
     private static final int NETDISK_PARALLEL_LANES = 6;
     private static volatile OkHttpClient sharedCloudParallelClient;
     private static final AtomicInteger CLOUD_THREAD_SEQ = new AtomicInteger(1);
@@ -161,20 +163,8 @@ public final class MediaDiskCache {
     static void recordUpstreamBytes(int bytes) {
         if (bytes > 0) UPSTREAM_BYTES_TRANSFERRED.addAndGet(bytes);
     }
-    private static final String QUARK_DEFAULT_UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                    + "quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 "
-                    + "Safari/537.36 Channel/pckk_other_ch";
-    private static final String BAIDU_DEFAULT_UA = "netdisk;P2SP;3.0.10.22";
-    private static final String CHROME_DEFAULT_UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                    + "Chrome/124.0.0.0 Safari/537.36";
-    private static final ConcurrentHashMap<String, CachedRedirect> REDIRECT_CACHE =
-            new ConcurrentHashMap<>();
     private static volatile MediaDiskCache shared;
     private static volatile int transportModePref = 0;
-    private static volatile long lastGlobalTtfbMs = 0L;
-    private static volatile String lastGlobalHost = "";
 
     static {
         com.poixtig.kino.core.NetdiskResolveCache.setOnResignListener(
@@ -182,7 +172,7 @@ public final class MediaDiskCache {
     }
 
     public static void clearRedirectCache() {
-        REDIRECT_CACHE.clear();
+        MediaUpstreamClient.clearRedirectCache();
     }
 
     public static void setTransportModePref(int prefMode) {
@@ -228,17 +218,6 @@ public final class MediaDiskCache {
         }
     }
 
-    private static final class CachedRedirect {
-        final String targetUrl;
-        final boolean crossOrigin;
-        final long expiresAtMs;
-
-        CachedRedirect(String targetUrl, boolean crossOrigin, long expiresAtMs) {
-            this.targetUrl = targetUrl;
-            this.crossOrigin = crossOrigin;
-            this.expiresAtMs = expiresAtMs;
-        }
-    }
 
     static final class Session {
         final String id;
@@ -368,7 +347,7 @@ public final class MediaDiskCache {
                 if (legacyDir.exists()) {
                     Thread cleanup =
                             new Thread(
-                                    () -> deleteRecursive(legacyDir),
+                                    () -> MediaCacheDiskStore.deleteRecursive(legacyDir),
                                     "kino-legacy-cache-clean");
                     cleanup.setDaemon(true);
                     cleanup.start();
@@ -385,31 +364,7 @@ public final class MediaDiskCache {
     }
 
     static String cacheKeyFor(String url) {
-        if (url == null) return sha256("");
-        try {
-            URI u = new URI(url);
-            String host = u.getHost();
-            String path = u.getPath();
-            if (host != null && path != null && path.length() > 12) {
-                String lower = host.toLowerCase(Locale.ROOT);
-                String family;
-                if (lower.equals("quark.cn") || lower.endsWith(".quark.cn")) {
-                    family = "quark";
-                } else if (lower.equals("uc.cn") || lower.endsWith(".uc.cn")) {
-                    family = "uc";
-                } else if (lower.equals("baidupcs.com")
-                        || lower.endsWith(".baidupcs.com")
-                        || lower.equals("pcs.baidu.com")
-                        || lower.endsWith(".baidu.com")) {
-                    family = "baidu";
-                } else {
-                    family = lower;
-                }
-                return sha256(family + "|" + path);
-            }
-        } catch (Exception ignored) {
-        }
-        return sha256(url);
+        return MediaCacheDiskStore.cacheKeyFor(url);
     }
 
     long cachedContentLength(String url) {
@@ -449,25 +404,7 @@ public final class MediaDiskCache {
     }
 
     public static boolean isCacheableDirectUrl(String url, String declaredMime) {
-        if (url == null || !Cms.isHttp(url)) return false;
-        if (HlsStreamProxy.looksLikeHls(url, declaredMime)) return false;
-        if (declaredMime != null && declaredMime.toLowerCase(Locale.ROOT).contains("dash")) {
-            return false;
-        }
-        try {
-            URI u = new URI(url);
-            if (ProxyAddress.isLoopbackHost(u.getHost())) return false;
-        } catch (Exception ignored) {
-            return false;
-        }
-        String lower = url.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
-        if (lower.contains("/proxy/play") || lower.contains("/proxy/")) {
-            return false;
-        }
-        if (lower.endsWith(".mpd") || lower.endsWith(".m3u8") || lower.endsWith(".m3u")) {
-            return false;
-        }
-        return true;
+        return MediaCacheDiskStore.isCacheableDirectUrl(url, declaredMime);
     }
 
     public String register(String url, Map<String, String> headers) {
@@ -561,7 +498,7 @@ public final class MediaDiskCache {
         int misses = s.cacheMisses.get();
         int totalOps = hits + misses;
         int hitPct = totalOps > 0 ? (int) ((hits * 100L) / totalOps) : 0;
-        String host = lastGlobalHost;
+        String host = MediaUpstreamClient.lastGlobalHost;
         if (host == null || host.isEmpty()) {
             try {
                 host = java.net.URI.create(s.url).getHost();
@@ -585,7 +522,7 @@ public final class MediaDiskCache {
                 host == null ? "" : host,
                 effSlice,
                 effLanes,
-                lastGlobalTtfbMs,
+                MediaUpstreamClient.lastGlobalTtfbMs,
                 s.retryCount.get(),
                 hitPct);
     }
@@ -1894,37 +1831,7 @@ public final class MediaDiskCache {
     }
 
     private static boolean sameHostIgnoreCase(String urlA, String urlB) {
-        if (urlA == null || urlB == null) return false;
-        try {
-            String hostA = new URI(urlA).getHost();
-            String hostB = new URI(urlB).getHost();
-            return hostA != null && hostB != null && hostA.equalsIgnoreCase(hostB);
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    private static String defaultUserAgentForUrl(String url, Map<String, String> headers) {
-        boolean isQuark = Session.matchHost(url, "quark.cn");
-        boolean isUc = Session.matchHost(url, "uc.cn");
-        boolean isBaidu =
-                Session.matchHost(url, "baidupcs.com") || Session.matchHost(url, "pcs.baidu.com");
-        if (!isQuark && !isUc && !isBaidu && headers != null) {
-            for (Map.Entry<String, String> e : headers.entrySet()) {
-                if ("Referer".equalsIgnoreCase(e.getKey())
-                        || "Origin".equalsIgnoreCase(e.getKey())) {
-                    isQuark |= Session.matchHost(e.getValue(), "quark.cn");
-                    isUc |= Session.matchHost(e.getValue(), "uc.cn");
-                    isBaidu |=
-                            Session.matchHost(e.getValue(), "baidupcs.com")
-                                    || Session.matchHost(e.getValue(), "pcs.baidu.com");
-                }
-            }
-        }
-        if (isBaidu) return BAIDU_DEFAULT_UA;
-        if (isQuark) return QUARK_DEFAULT_UA;
-        if (isUc) return TvUcTvOpenApi.TV_UA;
-        return CHROME_DEFAULT_UA;
+        return MediaCacheDiskStore.sameHostIgnoreCase(urlA, urlB);
     }
 
     static UpstreamCall openUpstreamCall(
@@ -1933,394 +1840,69 @@ public final class MediaDiskCache {
             throw new java.io.InterruptedIOException("kcache session cancelled");
         }
         UpstreamCall up =
-                openUpstreamCallWithClient(
+                MediaUpstreamClient.openUpstreamCallWithClient(
                         MoviePlayer.mediaHttpClient(), session.url, session.headers, rangeHeader);
         return up.bindSession(session);
     }
 
     static UpstreamCall openUpstreamCall(
             String url, Map<String, String> headers, String rangeHeader) throws IOException {
-        return openUpstreamCallWithClient(MoviePlayer.mediaHttpClient(), url, headers, rangeHeader);
+        return MediaUpstreamClient.openUpstreamCallWithClient(
+                MoviePlayer.mediaHttpClient(), url, headers, rangeHeader);
     }
 
     private static UpstreamCall openUpstreamCallWithClient(
             OkHttpClient client, String url, Map<String, String> headers, String rangeHeader)
             throws IOException {
-        if (!Cms.isHttp(url)) {
-            throw new IOException("不支持的媒体地址");
-        }
-        RequestScope.checkCurrent();
-        long nowMs = System.currentTimeMillis();
-        CachedRedirect cached = REDIRECT_CACHE.get(url);
-        boolean usedCachedRedirect = false;
-        String effectiveUrl = url;
-        boolean stripCookie = false;
-        if (cached != null) {
-            if (cached.expiresAtMs > nowMs) {
-                effectiveUrl = cached.targetUrl;
-                stripCookie = cached.crossOrigin;
-                usedCachedRedirect = true;
-            } else {
-                REDIRECT_CACHE.remove(url, cached);
-            }
-        }
-        UpstreamCall result =
-                executeUpstreamRequest(
-                        client, url, effectiveUrl, headers, rangeHeader, stripCookie);
-        int code = result.response.code();
-        if (usedCachedRedirect && (code == 401 || code == 403 || code == 404 || code == 410)) {
-            REDIRECT_CACHE.remove(url);
-            result.close();
-            result = executeUpstreamRequest(client, url, url, headers, rangeHeader, false);
-            code = result.response.code();
-        }
-        if (code == 200 || code == 206) {
-            String finalUrl = result.response.request().url().toString();
-            if (finalUrl != null && !finalUrl.equals(url) && Cms.isHttp(finalUrl)) {
-                if (REDIRECT_CACHE.size() >= MAX_REDIRECT_CACHE) {
-                    for (Map.Entry<String, CachedRedirect> e : REDIRECT_CACHE.entrySet()) {
-                        if (nowMs >= e.getValue().expiresAtMs) {
-                            REDIRECT_CACHE.remove(e.getKey(), e.getValue());
-                        }
-                    }
-                    while (REDIRECT_CACHE.size() >= MAX_REDIRECT_CACHE) {
-                        String oldestKey = null;
-                        long oldestExp = Long.MAX_VALUE;
-                        for (Map.Entry<String, CachedRedirect> e : REDIRECT_CACHE.entrySet()) {
-                            if (e.getValue().expiresAtMs < oldestExp) {
-                                oldestExp = e.getValue().expiresAtMs;
-                                oldestKey = e.getKey();
-                            }
-                        }
-                        if (oldestKey == null) break;
-                        REDIRECT_CACHE.remove(oldestKey);
-                    }
-                }
-                boolean crossOrigin = !sameHostIgnoreCase(url, finalUrl);
-                long ttlMs =
-                        Math.min(
-                                REDIRECT_CACHE_TTL_MS,
-                                com.poixtig.kino.core.NetdiskResolveCache.computeUrlTtlMs(
-                                        finalUrl, nowMs));
-                REDIRECT_CACHE.put(
-                        url, new CachedRedirect(finalUrl, crossOrigin, nowMs + ttlMs));
-            }
-        }
-        return result;
-    }
-
-    private static UpstreamCall executeUpstreamRequest(
-            OkHttpClient client,
-            String originUrl,
-            String targetUrl,
-            Map<String, String> headers,
-            String rangeHeader,
-            boolean stripCrossOriginCookie)
-            throws IOException {
-        Request.Builder rb = new Request.Builder().url(targetUrl);
-        boolean hasUa = false;
-        boolean hasReferer = false;
-        if (headers != null) {
-            for (Map.Entry<String, String> entry : headers.entrySet()) {
-                String k = entry.getKey();
-                String v = entry.getValue();
-                if (k == null
-                        || v == null
-                        || k.equalsIgnoreCase("Host")
-                        || k.equalsIgnoreCase("Range")
-                        || k.equalsIgnoreCase("Accept-Encoding")) {
-                    continue;
-                }
-                if (stripCrossOriginCookie && k.equalsIgnoreCase("Cookie")) {
-                    continue;
-                }
-                if (k.equalsIgnoreCase("User-Agent")) hasUa = true;
-                if (k.equalsIgnoreCase("Referer")) hasReferer = true;
-                rb.header(k, v);
-            }
-        }
-        if (!hasUa) {
-            rb.header("User-Agent", defaultUserAgentForUrl(originUrl, headers));
-        }
-        if (!hasReferer && Session.matchHost(originUrl, "quark.cn")) {
-            rb.header("Referer", "https://pan.quark.cn/");
-        } else if (!hasReferer && Session.matchHost(originUrl, "uc.cn")) {
-            rb.header("Referer", "https://drive.uc.cn/");
-        }
-        rb.header("Accept-Encoding", "identity");
-        if (rangeHeader != null && !rangeHeader.isEmpty()) {
-            rb.header("Range", rangeHeader);
-        }
-        Call call = client.newCall(rb.build());
-        Runnable cancelHook = call::cancel;
-        RequestScope.onCancel(cancelHook);
-        long t0 = System.nanoTime();
-        try {
-            Response resp = call.execute();
-            long ttfbMs = (System.nanoTime() - t0) / 1_000_000L;
-            lastGlobalTtfbMs = ttfbMs;
-            try {
-                String h = resp.request().url().host();
-                if (h != null && !h.isEmpty()) lastGlobalHost = h;
-            } catch (Throwable ignored) {
-            }
-            int code = resp.code();
-            if (code >= 400 || ttfbMs >= 600L || rangeHeader == null || rangeHeader.startsWith("bytes=0-")) {
-                String host = "";
-                try {
-                    host = resp.request().url().host();
-                } catch (Throwable ignored) {
-                }
-                AppLog.i(
-                        "UpstreamHttp",
-                        "HTTP "
-                                + code
-                                + " host="
-                                + host
-                                + " ttfb="
-                                + ttfbMs
-                                + "ms range="
-                                + (rangeHeader == null ? "full" : rangeHeader));
-            }
-            return new UpstreamCall(call, resp, cancelHook);
-        } catch (IOException err) {
-            long failMs = (System.nanoTime() - t0) / 1_000_000L;
-            String host = "";
-            try {
-                host = new URI(targetUrl).getHost();
-            } catch (Throwable ignored) {
-            }
-            AppLog.w(
-                    "UpstreamHttp",
-                    "FAIL host=" + (host == null ? "" : host) + " after=" + failMs + "ms",
-                    err);
-            RequestScope.offCancel(cancelHook);
-            throw err;
-        }
+        return MediaUpstreamClient.openUpstreamCallWithClient(client, url, headers, rangeHeader);
     }
 
     private static long parseOkHttpContentLength(Response resp) {
-        String header = resp.header("Content-Length");
-        if (header != null) {
-            try {
-                return Long.parseLong(header.trim());
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        ResponseBody body = resp.body();
-        return body != null ? body.contentLength() : -1L;
+        return MediaUpstreamClient.parseOkHttpContentLength(resp);
     }
 
     static long[] parseRangeHeader(String rangeHeader, long total) {
-        if (rangeHeader == null || total <= 0) return null;
-        String s = rangeHeader.trim();
-        if (!s.regionMatches(true, 0, "bytes=", 0, 6)) return null;
-        String spec = s.substring(6).trim();
-        int comma = spec.indexOf(',');
-        if (comma >= 0) spec = spec.substring(0, comma).trim();
-        int dash = spec.indexOf('-');
-        if (dash < 0) return null;
-        String startPart = spec.substring(0, dash).trim();
-        String endPart = spec.substring(dash + 1).trim();
-        try {
-            long start;
-            long end;
-            if (startPart.isEmpty()) {
-                long suffix = Long.parseLong(endPart);
-                if (suffix <= 0) return null;
-                start = Math.max(0L, total - suffix);
-                end = total - 1L;
-            } else {
-                start = Long.parseLong(startPart);
-                end =
-                        endPart.isEmpty()
-                                ? total - 1L
-                                : Math.min(total - 1L, Long.parseLong(endPart));
-            }
-            if (start < 0 || start >= total || end < start) return null;
-            return new long[] {start, end};
-        } catch (NumberFormatException invalid) {
-            return null;
-        }
+        return MediaCacheDiskStore.parseRangeHeader(rangeHeader, total);
     }
 
     public synchronized void trimIfNeeded() {
-        if (rootDir == null || !rootDir.isDirectory()) return;
-        File[] children = rootDir.listFiles();
-        if (children == null || children.length == 0) return;
-        long total = 0L;
-        List<File> dirs = new ArrayList<>();
-        for (File child : children) {
-            if (child.isDirectory()) {
-                dirs.add(child);
-                total += directoryBytes(child);
-            }
-        }
-        if (total <= maxBytes) return;
-        Collections.sort(
-                dirs,
-                new Comparator<File>() {
-                    @Override
-                    public int compare(File a, File b) {
-                        return Long.compare(entryLastUsed(a), entryLastUsed(b));
-                    }
-                });
-        for (File dir : dirs) {
-            if (total <= maxBytes) break;
-            long size = directoryBytes(dir);
-            deleteRecursive(dir);
-            total -= size;
-        }
+        MediaCacheDiskStore.trimIfNeeded(rootDir, maxBytes);
     }
 
     public synchronized void clear() {
-        if (rootDir == null || !rootDir.isDirectory()) return;
-        File[] children = rootDir.listFiles();
-        if (children == null) return;
-        for (File child : children) {
-            deleteRecursive(child);
-        }
+        MediaCacheDiskStore.clear(rootDir);
     }
 
     long totalCachedBytes() {
-        return directoryBytes(rootDir);
-    }
-
-    private static long entryLastUsed(File dir) {
-        File meta = new File(dir, "meta.json");
-        return meta.isFile() ? meta.lastModified() : dir.lastModified();
-    }
-
-    private static long directoryBytes(File file) {
-        if (file == null || !file.exists()) return 0L;
-        if (file.isFile()) return file.length();
-        File[] list = file.listFiles();
-        if (list == null) return 0L;
-        long sum = 0L;
-        for (File item : list) sum += directoryBytes(item);
-        return sum;
-    }
-
-    private static void deleteRecursive(File file) {
-        if (file == null || !file.exists()) return;
-        if (file.isDirectory()) {
-            File[] list = file.listFiles();
-            if (list != null) {
-                for (File item : list) deleteRecursive(item);
-            }
-        }
-        file.delete();
+        return MediaCacheDiskStore.directoryBytes(rootDir);
     }
 
     private static Meta loadMeta(File entryDir) {
-        File file = new File(entryDir, "meta.json");
-        if (!file.isFile()) return null;
-        try {
-            JSONObject obj = new JSONObject(new String(readFile(file), StandardCharsets.UTF_8));
-            Meta meta = new Meta();
-            meta.contentLength = obj.optLong("contentLength", -1L);
-            meta.contentType = obj.optString("contentType", "application/octet-stream");
-            meta.rangeSupported = obj.optBoolean("rangeSupported", true);
-            meta.cappedRanges = obj.optBoolean("cappedRanges", false);
-            return meta;
-        } catch (Exception ignored) {
-            return null;
-        }
+        return MediaCacheDiskStore.loadMeta(entryDir);
     }
 
     private static void saveMeta(File entryDir, Meta meta) {
-        try {
-            JSONObject obj =
-                    new JSONObject()
-                            .put("contentLength", meta.contentLength)
-                            .put("contentType", meta.contentType)
-                            .put("rangeSupported", meta.rangeSupported)
-                            .put("cappedRanges", meta.cappedRanges);
-            writeAtomically(
-                    new File(entryDir, "meta.json"),
-                    obj.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
-        }
+        MediaCacheDiskStore.saveMeta(entryDir, meta);
     }
 
     private static void touchMeta(File entryDir) {
-        File meta = new File(entryDir, "meta.json");
-        if (meta.isFile()) {
-            meta.setLastModified(System.currentTimeMillis());
-        }
+        MediaCacheDiskStore.touchMeta(entryDir);
     }
 
     private static byte[] readExactUpTo(InputStream in, int maxBytes) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(maxBytes, 65536));
-        byte[] buf = new byte[16384];
-        int remaining = maxBytes;
-        while (remaining > 0) {
-            int n = in.read(buf, 0, Math.min(buf.length, remaining));
-            if (n < 0) break;
-            if (n > 0) {
-                out.write(buf, 0, n);
-                remaining -= n;
-            }
-        }
-        return out.toByteArray();
+        return MediaCacheDiskStore.readExactUpTo(in, maxBytes);
     }
 
     private static byte[] readSliceFromFull(InputStream in, long skip, int length)
             throws IOException {
-        byte[] discard = new byte[16384];
-        long rem = skip;
-        while (rem > 0) {
-            int n = in.read(discard, 0, (int) Math.min(discard.length, rem));
-            if (n < 0) return new byte[0];
-            rem -= n;
-        }
-        return readExactUpTo(in, length);
+        return MediaCacheDiskStore.readSliceFromFull(in, skip, length);
     }
 
     private static byte[] readFile(File file) throws IOException {
-        byte[] data = new byte[(int) file.length()];
-        int offset = 0;
-        try (FileInputStream in = new FileInputStream(file)) {
-            while (offset < data.length) {
-                int n = in.read(data, offset, data.length - offset);
-                if (n < 0) break;
-                offset += n;
-            }
-        }
-        if (offset == data.length) return data;
-        byte[] trimmed = new byte[offset];
-        System.arraycopy(data, 0, trimmed, 0, offset);
-        return trimmed;
+        return MediaCacheDiskStore.readFile(file);
     }
 
     private static void writeAtomically(File target, byte[] data) throws IOException {
-        File tmp =
-                new File(
-                        target.getParentFile(),
-                        target.getName() + "." + Thread.currentThread().getId() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(data);
-        }
-        if (!tmp.renameTo(target)) {
-            try (FileOutputStream out = new FileOutputStream(target)) {
-                out.write(data);
-            } finally {
-                tmp.delete();
-            }
-        }
-    }
-
-    private static String sha256(String input) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(digest.length * 2);
-            for (byte b : digest) {
-                sb.append(String.format(Locale.ROOT, "%02x", b & 0xFF));
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            return Integer.toHexString(input.hashCode());
-        }
+        MediaCacheDiskStore.writeAtomically(target, data);
     }
 }

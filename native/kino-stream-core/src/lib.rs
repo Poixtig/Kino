@@ -2,7 +2,6 @@ mod fetcher;
 mod ring_cache;
 mod session;
 mod server;
-#[allow(dead_code)]
 mod iso_ts;
 
 use std::collections::HashMap;
@@ -11,8 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use dashmap::DashMap;
-use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use jni::objects::{JByteArray, JClass, JString};
+use jni::sys::{jboolean, jbyte, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use tokio::runtime::Runtime;
 
@@ -230,6 +229,132 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSn
             return std::ptr::null_mut();
         };
         env.new_string(json)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+// ---------------------------------------------------------------------------
+// Native ISO/M2TS hot-path JNI exports (com.poixtig.kino.media.KinoIsoNativeBridge)
+// ---------------------------------------------------------------------------
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStripBdav192To188(
+    env: JNIEnv,
+    _class: JClass,
+    raw_buf: JByteArray,
+    raw_len: jint,
+    out_buf: JByteArray,
+    shift_90k: jlong,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if raw_buf.is_null() || out_buf.is_null() || raw_len < (iso_ts::M2TS_PACKET_SIZE as jint) {
+            return 0;
+        }
+        let Ok(raw_arr_len) = env.get_array_length(&raw_buf) else {
+            return -1;
+        };
+        let Ok(out_arr_len) = env.get_array_length(&out_buf) else {
+            return -1;
+        };
+        if raw_arr_len <= 0 || out_arr_len <= 0 {
+            return 0;
+        }
+        let clamped_raw = (raw_len as usize).min(raw_arr_len as usize);
+        let max_pkts = (clamped_raw / iso_ts::M2TS_PACKET_SIZE)
+            .min((out_arr_len as usize) / iso_ts::TS_PACKET_SIZE);
+        if max_pkts == 0 {
+            return 0;
+        }
+        let read_bytes = max_pkts * iso_ts::M2TS_PACKET_SIZE;
+        let mut raw_i8: Vec<jbyte> = vec![0; read_bytes];
+        if env.get_byte_array_region(&raw_buf, 0, &mut raw_i8).is_err() {
+            return -1;
+        }
+        let raw_u8: Vec<u8> = raw_i8.into_iter().map(|b| b as u8).collect();
+        let mut out_u8: Vec<u8> = vec![0u8; max_pkts * iso_ts::TS_PACKET_SIZE];
+        let done = iso_ts::strip_bdav_192_to_188_into(&raw_u8, &mut out_u8, shift_90k as i64);
+        let out_i8: Vec<jbyte> = out_u8[..done * iso_ts::TS_PACKET_SIZE]
+            .iter()
+            .map(|&b| b as jbyte)
+            .collect();
+        if env.set_byte_array_region(&out_buf, 0, &out_i8).is_err() {
+            return -1;
+        }
+        done as jint
+    }));
+    result.unwrap_or(-1)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFindBdav192SyncOffset(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+    len: jint,
+    max_scan_bytes: jint,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if buf.is_null() || len <= 0 || max_scan_bytes < 0 {
+            return -1;
+        }
+        let Ok(arr_len) = env.get_array_length(&buf) else {
+            return -2;
+        };
+        if arr_len <= 0 {
+            return -1;
+        }
+        let clamped_len = (len as usize).min(arr_len as usize);
+        let mut tmp_i8: Vec<jbyte> = vec![0; clamped_len];
+        if env.get_byte_array_region(&buf, 0, &mut tmp_i8).is_err() {
+            return -2;
+        }
+        let bytes_u8: Vec<u8> = tmp_i8.into_iter().map(|b| b as u8).collect();
+        iso_ts::find_bdav_192_sync_offset(&bytes_u8, max_scan_bytes as usize) as jint
+    }));
+    result.unwrap_or(-2)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeScanTsPatPmtAndCodec(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+    len: jint,
+    is_bdav192: jboolean,
+    sync_offset: jint,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if buf.is_null() || len <= 0 || sync_offset < 0 {
+            return std::ptr::null_mut();
+        }
+        let Ok(arr_len) = env.get_array_length(&buf) else {
+            return std::ptr::null_mut();
+        };
+        if arr_len <= 0 {
+            return std::ptr::null_mut();
+        }
+        let clamped_len = (len as usize).min(arr_len as usize);
+        let mut tmp_i8: Vec<jbyte> = vec![0; clamped_len];
+        if env.get_byte_array_region(&buf, 0, &mut tmp_i8).is_err() {
+            return std::ptr::null_mut();
+        }
+        let bytes_u8: Vec<u8> = tmp_i8.into_iter().map(|b| b as u8).collect();
+        let scan = iso_ts::scan_ts_pat_pmt_and_codec(
+            &bytes_u8,
+            is_bdav192 == JNI_TRUE,
+            sync_offset as usize,
+        );
+        let wire = format!(
+            "{}|{}|{}|{}|{}",
+            scan.codec_summary,
+            if scan.prefer_mpv { 1 } else { 0 },
+            scan.pmt_pid,
+            scan.aacs_packets,
+            scan.scrambled_packets
+        );
+        env.new_string(wire)
             .map(|s| s.into_raw())
             .unwrap_or(std::ptr::null_mut())
     }));

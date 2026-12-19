@@ -698,316 +698,9 @@ final class TvMultiSourceStore {
         }
     }
 
-    private static String canonicalJsonValue(Object value) {
-        if (value == null || value == JSONObject.NULL) return "null";
-        if (value instanceof JSONObject) {
-            JSONObject obj = (JSONObject) value;
-            java.util.TreeSet<String> keys = new java.util.TreeSet<>();
-            java.util.Iterator<String> it = obj.keys();
-            while (it.hasNext()) keys.add(it.next());
-            StringBuilder sb = new StringBuilder("{");
-            boolean first = true;
-            for (String k : keys) {
-                if (!first) sb.append(',');
-                first = false;
-                sb.append(JSONObject.quote(k)).append(':').append(canonicalJsonValue(obj.opt(k)));
-            }
-            sb.append('}');
-            return sb.toString();
-        }
-        if (value instanceof JSONArray) {
-            JSONArray arr = (JSONArray) value;
-            StringBuilder sb = new StringBuilder("[");
-            for (int i = 0; i < arr.length(); i++) {
-                if (i > 0) sb.append(',');
-                sb.append(canonicalJsonValue(arr.opt(i)));
-            }
-            sb.append(']');
-            return sb.toString();
-        }
-        if (value instanceof String) {
-            return JSONObject.quote((String) value);
-        }
-        return String.valueOf(value);
-    }
-
-    private static Object resolveRelativeJsonExtFields(JSONObject obj, String origin) {
-        if (origin == null || origin.trim().isEmpty()) return obj;
-        try {
-            JSONObject copy = new JSONObject(obj.toString());
-            for (String field : new String[] {"json", "url", "rule"}) {
-                String val = Cms.optSafeString(copy, field, null);
-                if (val != null) val = val.trim();
-                if (val != null && (val.startsWith("./") || val.startsWith("../"))) {
-                    copy.put(field, Cms.resolve(origin, val));
-                }
-            }
-            return copy;
-        } catch (Throwable ignored) {
-            return obj;
-        }
-    }
-
-    /**
-     * Produces an engine-accurate canonical signature for {@code site.ext}, strictly matching
-     * {@link Cms#parseConfig} (resolving only untrimmed explicit {@code ./} and {@code ../}
-     * relative paths against {@code origin}, never trimming before prefix checks) and {@link
-     * HttpT4Engine} (fetching remote HTTP URLs vs. sending trimmed inline extensions via GET when
-     * {@code length <= 1000} and POST when {@code length > 1000}).
-     */
-    private static String canonicalExtSignature(
-            Object ext, String origin, int type, boolean alreadyParsedByCms) {
-        if (ext == null || ext == JSONObject.NULL) {
-            return "";
-        }
-        Object effectiveExt = ext;
-        if (!alreadyParsedByCms) {
-            if (ext instanceof String) {
-                String rawStr = (String) ext;
-                if ("null".equalsIgnoreCase(rawStr.trim())) {
-                    return "";
-                }
-                if (origin != null
-                        && !origin.isEmpty()
-                        && (rawStr.startsWith("./") || rawStr.startsWith("../"))) {
-                    try {
-                        String resolved = Cms.resolve(origin, rawStr);
-                        if (resolved != null && !resolved.isEmpty()) {
-                            effectiveExt = resolved;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                }
-            } else if (ext instanceof JSONObject) {
-                effectiveExt = resolveRelativeJsonExtFields((JSONObject) ext, origin);
-            }
-        }
-        String rawValue = effectiveExt.toString();
-        if (Cms.isHttp(rawValue)) {
-            return "remote:" + rawValue.trim();
-        }
-        String trimmed = rawValue.trim();
-        if (trimmed.isEmpty() || "null".equalsIgnoreCase(trimmed)) {
-            return "";
-        }
-        String transport = (type == 4) ? (trimmed.length() > 1000 ? "post:" : "get:") : "";
-        if (effectiveExt instanceof JSONObject || effectiveExt instanceof JSONArray) {
-            return transport + "json:" + canonicalJsonValue(effectiveExt);
-        }
-        if (trimmed.startsWith("{")) {
-            try {
-                return transport + "json:" + canonicalJsonValue(new JSONObject(trimmed));
-            } catch (Throwable ignored) {
-            }
-        } else if (trimmed.startsWith("[")) {
-            try {
-                return transport + "json:" + canonicalJsonValue(new JSONArray(trimmed));
-            } catch (Throwable ignored) {
-            }
-        }
-        return transport + "literal:" + trimmed;
-    }
-
-    private static String canonicalHeadersSignature(Cms.Site parsed, JSONObject rawObj, int type) {
-        java.util.TreeMap<String, String> normalized = new java.util.TreeMap<>();
-        if (parsed != null && parsed.headers != null && !parsed.headers.isEmpty()) {
-            for (Map.Entry<String, String> e : parsed.headers.entrySet()) {
-                if (e.getKey() == null || e.getValue() == null) continue;
-                String k = e.getKey().trim().toLowerCase(Locale.ROOT);
-                String v = e.getValue().trim();
-                if (!k.isEmpty() && !v.isEmpty()) {
-                    normalized.put(k, v);
-                }
-            }
-        } else {
-            normalized.put("user-agent", Cms.USER_AGENT);
-            if (rawObj != null) {
-                for (String field : new String[] {"header", "headers"}) {
-                    Object hObj = rawObj.isNull(field) ? null : rawObj.opt(field);
-                    if (hObj instanceof JSONObject) {
-                        JSONObject jo = (JSONObject) hObj;
-                        Iterator<String> it = jo.keys();
-                        while (it.hasNext()) {
-                            String k = it.next();
-                            String v = Cms.optSafeString(jo, k, "").trim();
-                            if (v.isEmpty() || v.contains("\r") || v.contains("\n")) continue;
-                            String lk = k.trim().toLowerCase(Locale.ROOT);
-                            if (lk.equals("user-agent")
-                                    || lk.equals("referer")
-                                    || (type == 4
-                                            && k.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
-                                            && !lk.equals("content-length")
-                                            && !lk.equals("transfer-encoding")
-                                            && !lk.equals("connection"))) {
-                                normalized.put(lk, v);
-                            }
-                        }
-                    }
-                }
-                String ua = Cms.optSafeString(rawObj, "ua", "").trim();
-                if (!ua.isEmpty() && !ua.contains("\r") && !ua.contains("\n")) {
-                    normalized.put("user-agent", ua);
-                }
-            }
-        }
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> e : normalized.entrySet()) {
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(e.getKey()).append('=').append(e.getValue());
-        }
-        return sb.toString();
-    }
-
-    private static final class SiteRouteSignature {
-        final String rawKey;
-        final int type;
-        final String rawApi;
-        final String resolvedApi;
-        final String extSig;
-        final String canonicalHeaders;
-        final String effectiveJar;
-        final boolean searchable;
-
-        SiteRouteSignature(
-                String rawKey,
-                int type,
-                String rawApi,
-                String resolvedApi,
-                String extSig,
-                String canonicalHeaders,
-                String effectiveJar,
-                boolean searchable) {
-            this.rawKey = rawKey == null ? "" : rawKey;
-            this.type = type;
-            this.rawApi = rawApi == null ? "" : rawApi;
-            this.resolvedApi = resolvedApi == null ? "" : resolvedApi;
-            this.extSig = extSig == null ? "" : extSig;
-            this.canonicalHeaders = canonicalHeaders == null ? "" : canonicalHeaders;
-            this.effectiveJar = effectiveJar == null ? "" : effectiveJar;
-            this.searchable = searchable;
-        }
-
-        boolean matches(SiteRouteSignature cand) {
-            if (cand == null) return false;
-            if (!rawKey.equals(cand.rawKey)) return false;
-            if (type != cand.type) return false;
-            if (searchable != cand.searchable) return false;
-            boolean hasExpectedApi = !rawApi.isEmpty() || !resolvedApi.isEmpty();
-            if (hasExpectedApi) {
-                boolean apiHit =
-                        (!rawApi.isEmpty()
-                                        && (rawApi.equals(cand.rawApi)
-                                                || rawApi.equals(cand.resolvedApi)))
-                                || (!resolvedApi.isEmpty()
-                                        && (resolvedApi.equals(cand.rawApi)
-                                                || resolvedApi.equals(cand.resolvedApi)));
-                if (!apiHit) return false;
-            }
-            if (!extSig.equals(cand.extSig)) return false;
-            if (!canonicalHeaders.equals(cand.canonicalHeaders)) return false;
-            if (type == 3
-                    && (!effectiveJar.isEmpty() || !cand.effectiveJar.isEmpty())
-                    && !effectiveJar.equals(cand.effectiveJar)) {
-                return false;
-            }
-            return true;
-        }
-    }
-
-    private static List<SiteRouteSignature> extractSiteRoutes(
+    private static List<KinoMultiSourceRouteSignature.SiteRouteSignature> extractSiteRoutes(
             String subId, String rawJson, String origin) {
-        List<SiteRouteSignature> out = new ArrayList<>();
-        Map<String, Cms.Site> parsedByKey = new LinkedHashMap<>();
-        String configSpider = "";
-        try {
-            Cms.Config parsed = Cms.parseConfig(rawJson, origin);
-            configSpider = parsed.spider == null ? "" : parsed.spider.trim();
-            for (Cms.Site s : parsed.sites) {
-                if (s == null || s.key == null || s.key.isEmpty()) continue;
-                String rk = stripOwnStableSuffix(subId, s.key).trim();
-                if (!rk.isEmpty()
-                        && !"live-only-placeholder".equals(rk)
-                        && !"csp_LivePlaceholder".equals(s.api)) {
-                    parsedByKey.put(rk, s);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        Set<String> emittedKeys = new HashSet<>();
-        try {
-            JSONObject root = parseRootOrEmpty(rawJson);
-            if (configSpider.isEmpty()) {
-                configSpider = Cms.optSafeString(root, "spider", "").trim();
-            }
-            JSONArray sites = root.optJSONArray("sites");
-            if (sites != null) {
-                for (int i = 0; i < sites.length(); i++) {
-                    JSONObject o = sites.optJSONObject(i);
-                    if (o == null) continue;
-                    String rk = stripOwnStableSuffix(subId, o.optString("key", "")).trim();
-                    String rawApi = Cms.optSafeString(o, "api", "").trim();
-                    if (rk.isEmpty()
-                            || "live-only-placeholder".equals(rk)
-                            || "csp_LivePlaceholder".equals(rawApi)) {
-                        continue;
-                    }
-                    Cms.Site parsed = parsedByKey.get(rk);
-                    int type = parsed != null ? parsed.type : o.optInt("type", 0);
-                    String resolvedApi =
-                            parsed != null && parsed.api != null && !parsed.api.trim().isEmpty()
-                                    ? parsed.api.trim()
-                                    : rawApi;
-                    Object extObj = parsed != null ? parsed.ext : o.opt("ext");
-                    String extSig = canonicalExtSignature(extObj, origin, type, parsed != null);
-                    String headersSig = canonicalHeadersSignature(parsed, o, type);
-                    String effJar = "";
-                    if (type == 3) {
-                        String siteJar =
-                                parsed != null && parsed.jar != null
-                                        ? parsed.jar.trim()
-                                        : Cms.optSafeString(o, "jar", "").trim();
-                        if (!siteJar.isEmpty()) {
-                            effJar = siteJar;
-                        } else if (parsed != null && CspEngine.eligible(parsed)) {
-                            effJar = configSpider;
-                        }
-                    }
-                    boolean searchable =
-                            parsed != null
-                                    ? parsed.searchable
-                                    : (com.pilipala.source.Json.integer(o, "searchable", 1) != 0);
-                    out.add(
-                            new SiteRouteSignature(
-                                    rk,
-                                    type,
-                                    rawApi,
-                                    resolvedApi,
-                                    extSig,
-                                    headersSig,
-                                    effJar,
-                                    searchable));
-                    emittedKeys.add(rk);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        for (Map.Entry<String, Cms.Site> e : parsedByKey.entrySet()) {
-            String rk = e.getKey();
-            if (emittedKeys.contains(rk)) continue;
-            Cms.Site s = e.getValue();
-            String api = s.api == null ? "" : s.api.trim();
-            String extSig = canonicalExtSignature(s.ext, origin, s.type, true);
-            String headersSig = canonicalHeadersSignature(s, null, s.type);
-            String effJar = "";
-            if (s.type == 3) {
-                String siteJar = s.jar == null ? "" : s.jar.trim();
-                effJar = !siteJar.isEmpty() ? siteJar : (CspEngine.eligible(s) ? configSpider : "");
-            }
-            out.add(
-                    new SiteRouteSignature(
-                            rk, s.type, api, api, extSig, headersSig, effJar, s.searchable));
-        }
-        return out;
+        return KinoMultiSourceRouteSignature.extractSiteRoutes(subId, rawJson, origin);
     }
 
     /**
@@ -1041,7 +734,7 @@ final class TvMultiSourceStore {
             // Extract surviving raw keys AND engine-effective route signatures (type, api,
             // canonical ext, effective jar) from the damaged runtime snapshot so recovery never
             // resurrects a withdrawn catalog/endpoint or overwrites a still-working line.
-            List<SiteRouteSignature> damagedSurvivors =
+            List<KinoMultiSourceRouteSignature.SiteRouteSignature> damagedSurvivors =
                     extractSiteRoutes(rec.id, curRaw, rec.origin);
 
             final class CleanSnapshotCandidate {
@@ -1085,11 +778,11 @@ final class TvMultiSourceStore {
                     if (!ConfigLibrary.hash(candidate).equals(expectedDigest)) continue;
                     if (rawJsonHasDerivedRuntimeSiteKeys(candidate)) continue;
                     Cms.Config parsed = Cms.parseConfig(candidate, rec.origin);
-                    List<SiteRouteSignature> candRoutes =
+                    List<KinoMultiSourceRouteSignature.SiteRouteSignature> candRoutes =
                             extractSiteRoutes(rec.id, candidate, rec.origin);
-                    Map<String, List<SiteRouteSignature>> candByKey = new HashMap<>();
-                    for (SiteRouteSignature sig : candRoutes) {
-                        List<SiteRouteSignature> list = candByKey.get(sig.rawKey);
+                    Map<String, List<KinoMultiSourceRouteSignature.SiteRouteSignature>> candByKey = new HashMap<>();
+                    for (KinoMultiSourceRouteSignature.SiteRouteSignature sig : candRoutes) {
+                        List<KinoMultiSourceRouteSignature.SiteRouteSignature> list = candByKey.get(sig.rawKey);
                         if (list == null) {
                             list = new ArrayList<>(2);
                             candByKey.put(sig.rawKey, list);
@@ -1097,14 +790,14 @@ final class TvMultiSourceStore {
                         list.add(sig);
                     }
                     boolean routesMatch = true;
-                    for (SiteRouteSignature surv : damagedSurvivors) {
-                        List<SiteRouteSignature> matchedKey = candByKey.get(surv.rawKey);
+                    for (KinoMultiSourceRouteSignature.SiteRouteSignature surv : damagedSurvivors) {
+                        List<KinoMultiSourceRouteSignature.SiteRouteSignature> matchedKey = candByKey.get(surv.rawKey);
                         if (matchedKey == null || matchedKey.isEmpty()) {
                             routesMatch = false;
                             break;
                         }
                         boolean routeHit = false;
-                        for (SiteRouteSignature candSig : matchedKey) {
+                        for (KinoMultiSourceRouteSignature.SiteRouteSignature candSig : matchedKey) {
                             if (surv.matches(candSig)) {
                                 routeHit = true;
                                 break;
@@ -1515,7 +1208,7 @@ final class TvMultiSourceStore {
         return r;
     }
 
-    private static ConfigLibrary.Entry findLibraryEntry(
+    static ConfigLibrary.Entry findLibraryEntry(
             List<ConfigLibrary.Entry> entries, SubscriptionRecord rec) {
         if (entries == null || rec == null) return null;
         for (ConfigLibrary.Entry e : entries) {
@@ -2860,171 +2553,11 @@ final class TvMultiSourceStore {
     }
 
     List<WarehouseOption> listSwitchableWarehouses(ConfigLibrary library, Cms.Config activeConfig) {
-        List<WarehouseOption> out = new ArrayList<>();
-        State st = readState();
-        if (st.initialized && !st.subscriptions.isEmpty()) {
-            List<ConfigLibrary.Entry> libEntries = Collections.emptyList();
-            if (library != null) {
-                try {
-                    libEntries = library.entries();
-                } catch (Throwable ignored) {
-                }
-            }
-            String activeSubId = st.currentSubscriptionId;
-            if (activeSubId == null || activeSubId.isEmpty()) {
-                for (SubscriptionRecord r : st.subscriptions) {
-                    if (r.enabled) {
-                        activeSubId = r.id;
-                        break;
-                    }
-                }
-            }
-            for (SubscriptionRecord rec : st.subscriptions) {
-                if (rec == null) continue;
-                boolean isCurrentSub = rec.enabled && rec.id.equals(activeSubId);
-                ConfigLibrary.Entry entry = findLibraryEntry(libEntries, rec);
-                JSONObject rawRoot = new JSONObject();
-                if (entry != null && library != null) {
-                    try {
-                        rawRoot = parseRootOrEmpty(library.raw(entry));
-                    } catch (Throwable ignored) {
-                    }
-                }
-                String leafOrigin =
-                        rawRoot.optString(com.pilipala.source.Warehouse.ORIGIN, "").trim();
-                String warehouseRoot =
-                        rawRoot.optString(com.pilipala.source.Warehouse.ROOT, rec.origin).trim();
-                JSONArray depots = rawRoot.optJSONArray(com.pilipala.source.Warehouse.DEPOTS);
-                out.add(
-                        new WarehouseOption(
-                                WarehouseOption.KIND_SUBSCRIPTION,
-                                rec.id,
-                                rec.name,
-                                warehouseRoot,
-                                "",
-                                rec.origin,
-                                isCurrentSub,
-                                rec.enabled,
-                                rec.totalSiteCount));
-                if (depots != null && depots.length() > 0) {
-                    for (int i = 0; i < depots.length(); i++) {
-                        JSONObject dep = depots.optJSONObject(i);
-                        if (dep == null) continue;
-                        String dUrl = dep.optString("url", "").trim();
-                        if (dUrl.isEmpty()) continue;
-                        String dName = dep.optString("name", "").trim();
-                        if (dName.isEmpty()) dName = "子仓库 " + (i + 1);
-                        boolean isCurrentDepot = rec.enabled && dUrl.equals(leafOrigin);
-                        out.add(
-                                new WarehouseOption(
-                                        WarehouseOption.KIND_DEPOT,
-                                        rec.id,
-                                        rec.name,
-                                        warehouseRoot,
-                                        dName,
-                                        dUrl,
-                                        isCurrentDepot,
-                                        rec.enabled,
-                                        rec.totalSiteCount));
-                    }
-                }
-            }
-            return out;
-        }
-        if (activeConfig != null
-                && activeConfig.depots != null
-                && activeConfig.depots.length() > 0) {
-            String curOrigin = activeConfig.origin == null ? "" : activeConfig.origin.trim();
-            for (int i = 0; i < activeConfig.depots.length(); i++) {
-                JSONObject dep = activeConfig.depots.optJSONObject(i);
-                if (dep == null) continue;
-                String dUrl = dep.optString("url", "").trim();
-                if (dUrl.isEmpty()) continue;
-                String dName = dep.optString("name", "").trim();
-                if (dName.isEmpty()) dName = "子仓库 " + (i + 1);
-                String subId = dep.optString("_subId", "").trim();
-                String root = dep.optString("_warehouseRoot", activeConfig.warehouse).trim();
-                out.add(
-                        new WarehouseOption(
-                                WarehouseOption.KIND_DEPOT,
-                                subId,
-                                "",
-                                root,
-                                dName,
-                                dUrl,
-                                dUrl.equals(curOrigin),
-                                true,
-                                activeConfig.sites == null ? 0 : activeConfig.sites.size()));
-            }
-        }
-        return out;
+        return KinoMultiSourceWarehouseResolver.listSwitchableWarehouses(this, library, activeConfig);
     }
 
     String resolveActiveWarehouseLabel(ConfigLibrary library, Cms.Config activeConfig) {
-        State st = readState();
-        if (st.initialized && !st.subscriptions.isEmpty()) {
-            SubscriptionRecord active = st.findById(st.currentSubscriptionId);
-            if (active == null || !active.enabled) {
-                for (SubscriptionRecord r : st.subscriptions) {
-                    if (r.enabled) {
-                        active = r;
-                        break;
-                    }
-                }
-            }
-            if (active != null) {
-                if (library != null) {
-                    try {
-                        ConfigLibrary.Entry entry = findLibraryEntry(library.entries(), active);
-                        if (entry != null) {
-                            JSONObject rawRoot = parseRootOrEmpty(library.raw(entry));
-                            String leafOrigin =
-                                    rawRoot.optString(com.pilipala.source.Warehouse.ORIGIN, "")
-                                            .trim();
-                            JSONArray depots =
-                                    rawRoot.optJSONArray(com.pilipala.source.Warehouse.DEPOTS);
-                            if (depots != null && !leafOrigin.isEmpty()) {
-                                for (int i = 0; i < depots.length(); i++) {
-                                    JSONObject dep = depots.optJSONObject(i);
-                                    if (dep == null) continue;
-                                    if (leafOrigin.equals(dep.optString("url", "").trim())) {
-                                        String dName = dep.optString("name", "").trim();
-                                        if (!dName.isEmpty()) {
-                                            return active.name.isEmpty()
-                                                            || active.name.equals(dName)
-                                                    ? dName
-                                                    : (active.name + " · " + dName);
-                                        }
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                }
-                if (active.name != null && !active.name.trim().isEmpty()) {
-                    return active.name.trim();
-                }
-            }
-        }
-        if (activeConfig != null) {
-            if (activeConfig.depots != null && activeConfig.origin != null) {
-                String curOrigin = activeConfig.origin.trim();
-                for (int i = 0; i < activeConfig.depots.length(); i++) {
-                    JSONObject dep = activeConfig.depots.optJSONObject(i);
-                    if (dep != null && curOrigin.equals(dep.optString("url", "").trim())) {
-                        String dName = dep.optString("name", "").trim();
-                        if (!dName.isEmpty()) return dName;
-                    }
-                }
-            }
-            String derived =
-                    SubscriptionManager.deriveGroupName(
-                            "", activeConfig.origin, activeConfig, 1, null);
-            if (derived != null && !derived.trim().isEmpty()) return derived.trim();
-        }
-        return "默认片库";
+        return KinoMultiSourceWarehouseResolver.resolveActiveWarehouseLabel(this, library, activeConfig);
     }
 
     EffectiveBuild activateSubscriptionAndBuild(
@@ -3033,38 +2566,8 @@ final class TvMultiSourceStore {
             String preferredSiteKey,
             SiteAvailability availability)
             throws Exception {
-        setSubscriptionEnabled(subscriptionId, true);
-        State st = readState();
-        SubscriptionRecord rec = st.findById(subscriptionId);
-        if (rec != null) {
-            List<Cms.Site> sites = listSitesInSubscription(library, rec);
-            Cms.Config subCfg = null;
-            if (availability != null && library != null) {
-                try {
-                    ConfigLibrary.Entry entry = findLibraryEntry(library.entries(), rec);
-                    if (entry != null) {
-                        subCfg = Cms.parseConfig(library.raw(entry), rec.origin);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            Cms.Site pick = null;
-            for (Cms.Site s : sites) {
-                if (s != null
-                        && s.key != null
-                        && !rec.disabledSiteKeys.contains(s.key)
-                        && (availability == null || availability.isAvailable(subCfg, s))) {
-                    pick = s;
-                    break;
-                }
-            }
-            if (pick != null) {
-                setCurrentSite(stableSiteKey(rec.id, pick.key), rec.id, pick.key);
-            } else {
-                setCurrentSite("", rec.id, "");
-            }
-        }
-        return buildEffectiveConfig(library, preferredSiteKey, availability);
+        return KinoMultiSourceWarehouseResolver.activateSubscriptionAndBuild(
+                this, library, subscriptionId, preferredSiteKey, availability);
     }
 
     private static boolean hasAvailableSiteForSub(
@@ -3095,35 +2598,15 @@ final class TvMultiSourceStore {
             SiteAvailability availability,
             long updatedAt)
             throws Exception {
-        SubscriptionRecord rec =
-                switchSubscriptionDepot(library, subId, warehouseRoot, selectedLeaf, updatedAt);
-        if (rec != null && availability != null && library != null) {
-            List<Cms.Site> sites = listSitesInSubscription(library, rec);
-            Cms.Config subCfg = null;
-            try {
-                ConfigLibrary.Entry entry = findLibraryEntry(library.entries(), rec);
-                if (entry != null) {
-                    subCfg = Cms.parseConfig(library.raw(entry), rec.origin);
-                }
-            } catch (Throwable ignored) {
-            }
-            Cms.Site pick = null;
-            for (Cms.Site s : sites) {
-                if (s != null
-                        && s.key != null
-                        && !rec.disabledSiteKeys.contains(s.key)
-                        && availability.isAvailable(subCfg, s)) {
-                    pick = s;
-                    break;
-                }
-            }
-            if (pick != null) {
-                setCurrentSite(stableSiteKey(rec.id, pick.key), rec.id, pick.key);
-            } else {
-                setCurrentSite("", rec.id, "");
-            }
-        }
-        return buildEffectiveConfig(library, preferredSiteKey, availability);
+        return KinoMultiSourceWarehouseResolver.switchDepotAndBuild(
+                this,
+                library,
+                subId,
+                warehouseRoot,
+                selectedLeaf,
+                preferredSiteKey,
+                availability,
+                updatedAt);
     }
 
     private static String findSubIdForStableKey(State st, String stableKey) {
@@ -3155,7 +2638,7 @@ final class TvMultiSourceStore {
         return (derived == null || derived.trim().isEmpty()) ? fallback : derived.trim();
     }
 
-    private static JSONObject parseRootOrEmpty(String raw) {
+    static JSONObject parseRootOrEmpty(String raw) {
         if (raw == null || raw.trim().isEmpty()) return new JSONObject();
         try {
             String clean = Cms.withoutComments(raw).trim();

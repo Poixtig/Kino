@@ -68,7 +68,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     final TvSearchPageSlot pageRequests = new TvSearchPageSlot();
     String pageFailureSource = "", pageFailureReason = "";
     final List<Cms.Site> searchSites = new ArrayList<>();
-    private int excludedBySourceCheck;
+    int excludedBySourceCheck;
     final Map<String, Integer> sourceScroll = new HashMap<>(), sourceLimits = new HashMap<>();
     final Map<String, Integer> sourceScrollPos = new HashMap<>(),
             sourceScrollOffset = new HashMap<>();
@@ -185,7 +185,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     int tvCardPosterWidthPx;
     int tvCardPosterHeightPx;
 
-    private static Snapshot cache;
+    static Snapshot cache;
 
     private static final class Snapshot {
         final TvSearchContext context;
@@ -1783,11 +1783,11 @@ public final class GlobalSearchScreen implements AutoCloseable {
         KinoSearchPaneController.collapseLeftPanel(this);
     }
 
-    private void expandLeftPanel(boolean restoreFocus) {
+    void expandLeftPanel(boolean restoreFocus) {
         KinoSearchPaneController.expandLeftPanel(this, restoreFocus);
     }
 
-    private void focusRightPaneForSearch() {
+    void focusRightPaneForSearch() {
         KinoSearchPaneController.focusRightPaneForSearch(this);
     }
 
@@ -1855,7 +1855,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
     }
 
-    private void learnSearchTitlesDeferred(List<Cms.Video> videos) {
+    void learnSearchTitlesDeferred(List<Cms.Video> videos) {
         if (videos == null || videos.isEmpty()) return;
         a.learnTitles(videos);
         deferPendingPhoneticLearn();
@@ -1897,7 +1897,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         savedRecyclerOffset = 0;
     }
 
-    private void cacheResults() {
+    void cacheResults() {
         if (contextMatches() && !a.privateMode && !submitted.isEmpty() && !results.isEmpty()) {
             cache = new Snapshot(this);
             cacheDirty = false;
@@ -1905,7 +1905,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
     }
 
-    private void maybeCacheResults(boolean force) {
+    void maybeCacheResults(boolean force) {
         if (!contextMatches() || a.privateMode || submitted.isEmpty() || results.isEmpty()) return;
         long now = android.os.SystemClock.elapsedRealtime();
         if (force
@@ -2030,7 +2030,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
     }
 
-    private void recount() {
+    void recount() {
         finished = results.size();
         failed = timedOut = busy = matched = 0;
         for (SourceResult result : results.values()) {
@@ -2387,7 +2387,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
 
     String predictedTitle = "", predictedFor = "";
 
-    private String effectiveSearchTerm() {
+    String effectiveSearchTerm() {
         if (keyboard == null) return "";
         if (keyboard.composition().isEmpty()) return keyboard.query().trim();
         if (!predictedTitle.isEmpty() && keyboard.query().trim().equals(predictedFor))
@@ -2493,96 +2493,16 @@ public final class GlobalSearchScreen implements AutoCloseable {
                 : "没有可搜索来源，请先导入配置并启用来源扩展。";
     }
 
-    private List<Cms.Site> collectAvailableSearchSites() {
-        List<Cms.Site> sources = new ArrayList<>();
-        if (a.config != null) {
-            for (Cms.Site site : SourcePreferences.prioritized(a, a.config.sites)) {
-                if (TvSourceCheck.eligible(a, site)) {
-                    sources.add(site);
-                }
-            }
-        }
-        final String selected = a.prefs.getString(Prefs.SELECTED_SITE, "");
-        Collections.sort(
-                sources,
-                (x, y) ->
-                        Boolean.compare(
-                                !(SourcePreferences.isPreferred(a, x) || x.key.equals(selected)),
-                                !(SourcePreferences.isPreferred(a, y) || y.key.equals(selected))));
-        return sources;
+    List<Cms.Site> collectAvailableSearchSites() {
+        return KinoSearchGroupAndHistory.collectAvailableSearchSites(a);
     }
 
-    private void refreshGroupScopeButton(List<Cms.Site> allAvailable) {
-        if (groupScopeBtn == null) return;
-        List<String> groups = collectSearchableGroups(allAvailable);
-        if (!activeSearchGroup.isEmpty() && !groups.contains(activeSearchGroup)) {
-            activeSearchGroup = "";
-        }
-        if (groups.size() < 2) {
-            activeSearchGroup = "";
-            groupScopeBtn.setVisibility(View.GONE);
-            return;
-        }
-        groupScopeBtn.setVisibility(View.VISIBLE);
-        groupScopeBtn.setText(
-                activeSearchGroup.isEmpty() ? "全部分组 ▾" : ("分组：" + activeSearchGroup + " ▾"));
-        if (groupScopeSpring != null) {
-            groupScopeSpring.refresh();
-        } else if (!groupScopeBtn.hasFocus()
-                && groupScopeBtn.getBackground() instanceof GradientDrawable) {
-            GradientDrawable gbg = (GradientDrawable) groupScopeBtn.getBackground();
-            boolean filteredGroup = !activeSearchGroup.isEmpty();
-            gbg.setColor(filteredGroup ? BG_FILTER_SELECTED : BG_FILTER);
-            gbg.setStroke(
-                    filteredGroup ? Math.max(1, a.dp(1)) : 0,
-                    filteredGroup ? BORDER_FILTER_SELECTED : Color.TRANSPARENT);
-        }
+    void refreshGroupScopeButton(List<Cms.Site> allAvailable) {
+        KinoSearchGroupAndHistory.refreshGroupScopeButton(this, allAvailable);
     }
 
     private void chooseSearchGroup() {
-        if (!current()) return;
-        final List<Cms.Site> allAvailable = collectAvailableSearchSites();
-        final List<String> groups = collectSearchableGroups(allAvailable);
-        if (groups.size() < 2) {
-            a.toast("当前只有一个片源分组");
-            return;
-        }
-        String[] labels = new String[groups.size() + 1];
-        List<Cms.Site> included =
-                a.tvSourceCheck.included(a.config, allAvailable, TvSourceCheck.skipped(a.prefs));
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        for (Cms.Site site : included) {
-            String group = SourcePicker.siteGroup(site);
-            Integer n = counts.get(group);
-            counts.put(group, n == null ? 1 : n + 1);
-        }
-        labels[0] =
-                (activeSearchGroup.isEmpty() ? "● " : "") + "全部分组（" + included.size() + " 个参与搜索）";
-        for (int i = 0; i < groups.size(); i++) {
-            String g = groups.get(i);
-            Integer count = counts.get(g);
-            labels[i + 1] =
-                    (g.equals(activeSearchGroup) ? "● " : "")
-                            + g
-                            + "（"
-                            + (count == null ? 0 : count)
-                            + "）";
-        }
-        new AppDialog.Builder(a)
-                .setTitle("选择搜索分组")
-                .setItems(
-                        labels,
-                        (d, which) -> {
-                            String nextGroup = which <= 0 ? "" : groups.get(which - 1);
-                            if (nextGroup.equals(activeSearchGroup)) return;
-                            activeSearchGroup = nextGroup;
-                            refreshGroupScopeButton(allAvailable);
-                            if (!submitted.isEmpty()) {
-                                submitInternal(false, "", false);
-                            }
-                        })
-                .setNegativeButton("取消", null)
-                .show();
+        KinoSearchGroupAndHistory.chooseSearchGroup(this);
     }
 
     void submit(boolean remember) {
@@ -2590,377 +2510,12 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     void submitInternal(boolean remember, String preserveFilter, boolean focusFirstOnResult) {
-        if (!current() || keyboard == null) return;
-        final long revision = a.multiSourceRevision();
-        if (imeDraft.composing()) {
-            a.toast("请先在输入法确认组词");
-            return;
-        }
-        if (pendingSearch != null) {
-            a.ui.removeCallbacks(pendingSearch);
-            pendingSearch = null;
-        }
-        final String rawQuery = effectiveSearchTerm();
-        if (TvSearchMatcher.isBlankQuery(rawQuery)) {
-            submitted = "";
-            pendingPaginationFocus = false;
-            updateResultHeader();
-            if (status != null) status.setText("请先输入片名；空关键词不会发起网络搜索。");
-            showHistory();
-            if (tvLeftCollapsed) expandLeftPanel(true);
-            return;
-        }
-        final String query = rawQuery.trim();
-        if (remember
-                && coordinator != null
-                && query.equals(submitted)
-                && revision == searchMultiSourceRev
-                && resultConfig == a.config
-                && resultPrivateMode == a.privateMode
-                && pageContext != null
-                && pageContext.matches(a.config, a.privateMode, a.engineEpoch)) {
-            saveHistory(query);
-            focusNewResults = true;
-            focusRightPaneForSearch();
-            scheduleRender(true);
-            return;
-        }
-        searchMultiSourceRev = revision;
-        cache = null;
-        cancelWork();
-        restoringResults = false;
-        pendingPaginationFocus = false;
-        resumeSyncNeeded = false;
-        resumeResultsSyncNeeded = false;
-        boolean autoCollapseLeft =
-                shouldAutoCollapseLeftPanelOnSubmit(
-                        a.isTvDevice(), remember, focusFirstOnResult, true);
-        focusNewResults = focusFirstOnResult || autoCollapseLeft;
-        submitted = query;
-        PluginDialogStyler.watch(a);
-        resultConfig = a.config;
-        resultPrivateMode = a.privateMode;
-        resultTime = System.currentTimeMillis();
-        if (remember) saveHistory(query);
-        if (coordinator != null) coordinator.close();
-        results.clear();
-        clearCards();
-        displayed.clear();
-        displayedItems.clear();
-        deferredRerankPending = false;
-        finished = failed = timedOut = busy = matched = 0;
-        filterButtons.clear();
-        filterBgs.clear();
-        filterNames.clear();
-        renderedFilterLabels.clear();
-        renderedFilterStates.clear();
-        globalBudgetCapped = false;
-        cacheDirty = false;
-        lastCacheSnapshotMs = 0L;
-        searchStartedMs = android.os.SystemClock.elapsedRealtime();
-        totalRenderUiMs = 0L;
-        maxRenderUiMs = 0L;
-        peakRetainedVideos = 0;
-        peakInFlightImages = 0;
-        searchSourceArrivals = 0;
-        sourceCount = 0;
-        lastAllCountKey = "";
-        lastAllCountValue = 0;
-        if (sourceFilters != null) sourceFilters.removeAllViews();
-        shownLimit = a.isTvDevice() ? TV_INITIAL_SHOWN_LIMIT : Integer.MAX_VALUE;
-        searchSites.clear();
-        sourceScroll.clear();
-        sourceFocus.clear();
-        sourceLimits.clear();
-        sourceScrollPos.clear();
-        sourceScrollOffset.clear();
-
-        final int serial = ++searchSerial;
-        List<Cms.Site> allAvailable = collectAvailableSearchSites();
-        refreshGroupScopeButton(allAvailable);
-        List<Cms.Site> groupSites = filterSitesByGroup(allAvailable, activeSearchGroup);
-        List<Cms.Site> sources =
-                a.isTvDevice()
-                        ? a.tvSourceCheck.included(
-                                a.config, groupSites, TvSourceCheck.skipped(a.prefs))
-                        : groupSites;
-        excludedBySourceCheck = groupSites.size() - sources.size();
-        final int total = sources.size();
-        sourceCount = total;
-        searchSites.addAll(sources);
-
-        activeFilter = "";
-        if (preserveFilter != null && !preserveFilter.isEmpty()) {
-            for (Cms.Site s : sources) {
-                if (preserveFilter.equals(s.key)) {
-                    activeFilter = preserveFilter;
-                    break;
-                }
-            }
-        }
-
-        if (tvRecentScroll != null) tvRecentScroll.setVisibility(View.GONE);
-        if (tvRecentContainer != null) tvRecentContainer.setVisibility(View.GONE);
-        if (tvResultAdapter != null) tvResultAdapter.clearAll();
-        if (tvResultRecycler != null) tvResultRecycler.setVisibility(View.GONE);
-        if (filterScrollView != null) {
-            filterScrollView.setVisibility(total > 0 ? View.VISIBLE : View.GONE);
-        }
-    
-        updateResultHeader();
-        renderFilters();
-        if (total == 0) {
-            if (status != null) status.setText(noSearchSourcesMessage());
-            renderResults();
-            return;
-        }
-        if (status != null) {
-            status.setText(
-                    activeSearchGroup.isEmpty()
-                            ? ("正在搜索全部 " + total + " 个来源…")
-                            : ("正在搜索" + "「" + activeSearchGroup + "」分组 " + total + " 个来源…"));
-        }
-        renderResults();
-        if (autoCollapseLeft) {
-            focusRightPaneForSearch();
-        }
-        userMovedRightPaneFocus = false;
-
-        startSources(sources, query, serial);
+        KinoSearchSubmitAndCoordinator.submitInternal(
+                this, remember, preserveFilter, focusFirstOnResult);
     }
 
     void startSources(List<Cms.Site> sources, String query, int serial) {
-        final TvSearchContext context = pageContext;
-        if (!current()
-                || serial != searchSerial
-                || context == null
-                || !context.matches(a.config, a.privateMode, a.engineEpoch)) return;
-        final TvSearchBudget.BatchHandoff batches = new TvSearchBudget.BatchHandoff();
-        if (activeBatchHandoff != null) activeBatchHandoff.close();
-        activeBatchHandoff = batches;
-        final int total = sourceCount;
-        final boolean lowRam = isLowRamTv();
-        final boolean tvDevice = a.isTvDevice();
-        final int globalCap = TvSearchBudget.globalCap(tvDevice, lowRam);
-        final int initialPerSource = TvSearchBudget.initialPerSourceCap(total, tvDevice, lowRam);
-        int effectiveThreads =
-                computeEffectiveSearchThreads(
-                        a.prefs.getInt(Prefs.SEARCH_THREADS, tvDevice && !lowRam ? 8 : 6),
-                        tvDevice,
-                        lowRam);
-        SearchCoordinator.onLowMemoryHook =
-                () -> {
-                    trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);
-                    ImmersivePoster.trimMemory(
-                            android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);
-                };
-        SearchCoordinator.configureMaxPoolThreads(tvDevice ? (lowRam ? 12 : 16) : 16);
-        SearchCoordinator.configureThreads(effectiveThreads);
-        long rawSearchTimeoutMs =
-                Prefs.clampSearchTimeoutSeconds(a.prefs.getInt(Prefs.SEARCH_TIMEOUT, 20)) * 1000L;
-        long effectiveSearchTimeoutMs =
-                total >= 40
-                        ? Math.min(5500L, rawSearchTimeoutMs)
-                        : (sources.size() > 3
-                                ? Math.min(6500L, rawSearchTimeoutMs)
-                                : rawSearchTimeoutMs);
-        long effectiveSessionMs =
-                SearchCoordinator.computeSessionTimeoutMs(
-                        sources.size(), effectiveSearchTimeoutMs, effectiveThreads);
-        final java.util.concurrent.ConcurrentHashMap<String, Long> latency =
-                new java.util.concurrent.ConcurrentHashMap<>();
-        String preferredSearchSite =
-                activeFilter.isEmpty() ? a.prefs.getString(Prefs.SELECTED_SITE, "") : activeFilter;
-        final List<Cms.Site> baseDispatchOrder =
-                tvDevice
-                        ? a.tvSourceCheck.prioritizeSearch(
-                                a.config,
-                                a.privateMode,
-                                a.engineEpoch,
-                                sources,
-                                preferredSearchSite,
-                                android.os.SystemClock.elapsedRealtime())
-                        : sources;
-        final List<Cms.Site> dispatchOrder =
-                com.poixtig.kino.core.KinoSearchAggregator.prioritizeHealthyFirst(
-                        baseDispatchOrder, site -> site == null ? null : site.key);
-        final SearchCoordinator[] sessionOwner = new SearchCoordinator[1];
-        sessionOwner[0] =
-                new SearchCoordinator(
-                        (site, keyword) -> {
-                            long started = android.os.SystemClock.elapsedRealtime();
-                            try {
-                                return firstPage(context, site, query, batches, initialPerSource);
-                            } finally {
-                                latency.put(
-                                        site.key,
-                                        1L + android.os.SystemClock.elapsedRealtime() - started);
-                            }
-                        },
-                        (site, videos, outcome) ->
-                                a.ui.post(
-                                        () -> {
-                                            boolean valid =
-                                                    current()
-                                                            && serial == searchSerial
-                                                            && context.matches(
-                                                                    a.config,
-                                                                    a.privateMode,
-                                                                    a.engineEpoch)
-                                                            && resultConfig == a.config
-                                                            && resultPrivateMode == a.privateMode
-                                                            && a.isSiteEnabledInMultiSource(
-                                                                    site.key);
-                                            boolean accept =
-                                                    valid
-                                                            && (outcome
-                                                                            == SearchCoordinator
-                                                                                    .Outcome.RESULT
-                                                                    || outcome
-                                                                            == SearchCoordinator
-                                                                                    .Outcome.EMPTY);
-                                            TvSearchPages pages = batches.take(site.key, accept);
-                                            if (!valid) {
-                                                batches.close();
-                                                if (activeBatchHandoff == batches) {
-                                                    activeBatchHandoff = null;
-                                                }
-                                                return;
-                                            }
-                                            if (tvDevice) {
-                                                Long ms = latency.remove(site.key);
-                                                long elapsedMs = ms == null ? 0L : ms.longValue();
-                                                a.tvSourceCheck.recordSearchTiming(
-                                                        site,
-                                                        outcome,
-                                                        elapsedMs,
-                                                        android.os.SystemClock.elapsedRealtime());
-                                                boolean healthyOutcome =
-                                                        outcome == SearchCoordinator.Outcome.RESULT
-                                                                || outcome
-                                                                        == SearchCoordinator.Outcome
-                                                                                .EMPTY;
-                                                com.poixtig.kino.core.KinoSearchAggregator
-                                                        .recordSiteOutcome(
-                                                                site.key,
-                                                                elapsedMs,
-                                                                healthyOutcome,
-                                                                outcome.name());
-                                            }
-                                            boolean firstRelevantBatch =
-                                                    tvDevice
-                                                            && (activeFilter.isEmpty()
-                                                                    ? matched == 0
-                                                                    : activeFilter.equals(
-                                                                            site.key));
-                                            List<Cms.Video> retained =
-                                                    pages != null ? pages.videos : videos;
-                                            learnSearchTitlesDeferred(retained);
-                                            SearchCoordinator.Outcome effectiveOutcome = outcome;
-                                            if (outcome == SearchCoordinator.Outcome.RESULT
-                                                    && (retained == null || retained.isEmpty())) {
-                                                effectiveOutcome = SearchCoordinator.Outcome.EMPTY;
-                                            }
-                                            SourceResult source =
-                                                    new SourceResult(
-                                                            site,
-                                                            retained == null
-                                                                    ? Collections.emptyList()
-                                                                    : retained,
-                                                            effectiveOutcome,
-                                                            pages);
-                                            results.put(site.key, source);
-                                            boolean evicted =
-                                                    TvSearchBudget.enforceGlobalResultsCapByItems(
-                                                            results,
-                                                            activeFilter,
-                                                            site.key,
-                                                            protectedBudgetItems(),
-                                                            globalCap);
-                                            SourceResult storedSource = results.get(site.key);
-                                            if (evicted
-                                                    || (storedSource != null
-                                                            && storedSource.pages != null
-                                                            && storedSource.pages.hasMore())) {
-                                                globalBudgetCapped = true;
-                                            }
-                                            if (evicted) pruneEvictedCards();
-                                            finished++;
-                                            searchSourceArrivals++;
-                                            if (effectiveOutcome == SearchCoordinator.Outcome.RESULT
-                                                    && !source.videos.isEmpty()) {
-                                                matched++;
-                                            }
-                                            if (effectiveOutcome
-                                                    == SearchCoordinator.Outcome.FAILED) failed++;
-                                            if (effectiveOutcome
-                                                    == SearchCoordinator.Outcome.TIMEOUT)
-                                                timedOut++;
-                                            if (effectiveOutcome == SearchCoordinator.Outcome.BUSY)
-                                                busy++;
-                                            int retainedNow = retainedVideoCount();
-                                            if (retainedNow > peakRetainedVideos) {
-                                                peakRetainedVideos = retainedNow;
-                                            }
-                                            int imgInFlight = ImageLoader.inFlightCount();
-                                            if (imgInFlight > peakInFlightImages) {
-                                                peakInFlightImages = imgInFlight;
-                                            }
-                                            cacheDirty = true;
-                                            if (finished >= total || evicted) {
-                                                maybeCacheResults(true);
-                                                updateStatus(total);
-                                            }
-                                            scheduleRender(
-                                                    firstRelevantBatch && !source.videos.isEmpty());
-                                            if (finished >= total) {
-                                                batches.close();
-                                                if (activeBatchHandoff == batches) {
-                                                    activeBatchHandoff = null;
-                                                }
-                                                if (coordinator == sessionOwner[0]) {
-                                                    coordinator.close();
-                                                    coordinator = null;
-                                                }
-                                                if (!a.privateMode) {
-                                                    long elapsed =
-                                                            Math.max(
-                                                                    0L,
-                                                                    android.os.SystemClock
-                                                                                    .elapsedRealtime()
-                                                                            - searchStartedMs);
-                                                    AppLog.i(
-                                                            "SearchDiag",
-                                                            "done serial="
-                                                                    + serial
-                                                                    + " sources="
-                                                                    + total
-                                                                    + " matched="
-                                                                    + matched
-                                                                    + " failed="
-                                                                    + failed
-                                                                    + " timeout="
-                                                                    + timedOut
-                                                                    + " busy="
-                                                                    + busy
-                                                                    + " retained="
-                                                                    + peakRetainedVideos
-                                                                    + " capped="
-                                                                    + globalBudgetCapped
-                                                                    + " uiMaxMs="
-                                                                    + maxRenderUiMs
-                                                                    + " imgPeak="
-                                                                    + peakInFlightImages
-                                                                    + " elapsedMs="
-                                                                    + elapsed);
-                                                }
-                                            }
-                                        }),
-                        effectiveSearchTimeoutMs,
-                        effectiveSessionMs,
-                        tvDevice ? TvSearchPages.MAX_RESULTS : 24);
-        coordinator = sessionOwner[0];
-        coordinator.start(dispatchOrder, query);
+        KinoSearchSubmitAndCoordinator.startSources(this, sources, query, serial);
     }
 
     List<Cms.Video> searchSource(Cms.Site site, String query) throws Exception {
@@ -3018,26 +2573,14 @@ public final class GlobalSearchScreen implements AutoCloseable {
             int availableCount,
             int shownLimit,
             int globalCap) {
-        if (results == null || results.isEmpty()) return null;
-        if (isAllTabBudgetExhausted(
+        return KinoSearchLifecycleAndBudget.selectNextPageSource(
+                results,
                 activeFilter,
                 displayedCount,
                 retainedCount,
                 availableCount,
                 shownLimit,
-                globalCap)) {
-            return null;
-        }
-        String filter = activeFilter == null ? "" : activeFilter;
-        for (SourceResult result : results.values()) {
-            if (result != null
-                    && (filter.isEmpty() || filter.equals(result.site.key))
-                    && result.pages != null
-                    && result.pages.hasMore()) {
-                return result;
-            }
-        }
-        return null;
+                globalCap);
     }
 
     SourceResult nextPageSource() {
@@ -3067,552 +2610,74 @@ public final class GlobalSearchScreen implements AutoCloseable {
                 globalCap);
     }
 
-    private List<TvSearchBudget.ProtectedItem> protectedBudgetItems() {
-        List<TvSearchBudget.ProtectedItem> items = new ArrayList<>(displayedItems.size() + 2);
-        items.addAll(displayedItems);
-        String wallFocused = focusedTag(tvResultRecycler);
-        addFocusedProtectedItem(items, wallFocused);
-        String savedFocused = sourceFocus.get(activeFilter);
-        if (savedFocused != null && !savedFocused.equals(wallFocused)) {
-            addFocusedProtectedItem(items, savedFocused);
-        }
-        return items;
+    List<TvSearchBudget.ProtectedItem> protectedBudgetItems() {
+        return KinoSearchLifecycleAndBudget.protectedBudgetItems(this);
     }
 
-    private void addFocusedProtectedItem(List<TvSearchBudget.ProtectedItem> out, String cardTag) {
-        if (cardTag == null || !cardTag.startsWith("global-result:")) return;
-        String rawKey = cardTag.substring("global-result:".length());
-        if (rawKey.isEmpty()) return;
-        if (tvResultAdapter != null) {
-            int idx = tvResultAdapter.indexOfTag(cardTag);
-            if (idx >= 0 && idx < tvResultAdapter.items.size()) {
-                TvSearchMatcher.Hit hit = tvResultAdapter.items.get(idx);
-                if (hit != null && hit.site != null && hit.video != null) {
-                    out.add(new TvSearchBudget.ProtectedItem(hit.site.key, hit.video.id));
-                    return;
-                }
-            }
-        }
-        TvSearchMatcher.HitId parsed = TvSearchMatcher.HitId.parseKey(rawKey);
-        if (parsed != null) {
-            SourceResult sr = results.get(parsed.siteKey);
-            if (sr != null && sr.videos != null) {
-                for (Cms.Video v : sr.videos) {
-                    if (v != null && parsed.vodId.equals(v.id)) {
-                        out.add(new TvSearchBudget.ProtectedItem(parsed.siteKey, parsed.vodId));
-                        return;
-                    }
-                }
-            }
-            if (rawKey.indexOf('%') >= 0) {
-                return;
-            }
-        }
-        for (Map.Entry<String, SourceResult> entry : results.entrySet()) {
-            String siteKey = entry.getKey();
-            SourceResult sr = entry.getValue();
-            if (siteKey == null
-                    || siteKey.isEmpty()
-                    || sr == null
-                    || sr.videos == null
-                    || rawKey.length() <= siteKey.length() + 1
-                    || !rawKey.startsWith(siteKey)
-                    || rawKey.charAt(siteKey.length()) != ':') {
-                continue;
-            }
-            String candidateVodId = rawKey.substring(siteKey.length() + 1);
-            for (Cms.Video v : sr.videos) {
-                if (v != null && candidateVodId.equals(v.id)) {
-                    out.add(new TvSearchBudget.ProtectedItem(siteKey, candidateVodId));
-                    return;
-                }
-            }
-        }
+    String currentPaginationAnchorKey() {
+        return KinoSearchLifecycleAndBudget.currentPaginationAnchorKey(this);
     }
 
-    private String currentPaginationAnchorKey() {
-        String focused = focusedTag(tvResultRecycler);
-        if (focused != null && focused.startsWith("global-result:")) {
-            return focused.substring("global-result:".length());
-        }
-        String saved = sourceFocus.get(activeFilter);
-        if (saved != null && saved.startsWith("global-result:")) {
-            return saved.substring("global-result:".length());
-        }
-        String last = "";
-        for (String key : displayed) last = key;
-        return last;
-    }
-
-    /**
-     * Resolves the post-pagination focus target: prefers the first newly-revealed card at or after
-     * {@code targetIndex} (e.g. card #25 after expanding from 24), else the first newly-added card
-     * anywhere in {@code visible}, else retains {@code anchorKey} without ever jumping back to 0.
-     */
     static int resolvePaginationFocusIndex(
             List<TvSearchMatcher.Hit> visible,
             Set<String> prevKeys,
             int targetIndex,
             String anchorKey) {
-        if (visible == null || visible.isEmpty()) return -1;
-        Set<String> before = prevKeys == null ? Collections.emptySet() : prevKeys;
-        int start = Math.max(0, Math.min(targetIndex, visible.size()));
-        for (int i = start; i < visible.size(); i++) {
-            if (!before.contains(visible.get(i).stableKey())) {
-                return i;
-            }
-        }
-        for (int i = 0; i < start; i++) {
-            if (!before.contains(visible.get(i).stableKey())) {
-                return i;
-            }
-        }
-        if (anchorKey != null && !anchorKey.isEmpty()) {
-            for (int i = 0; i < visible.size(); i++) {
-                if (anchorKey.equals(visible.get(i).stableKey())) {
-                    return i;
-                }
-            }
-        }
-        return Math.max(0, Math.min(visible.size() - 1, start > 0 ? start - 1 : 0));
+        return KinoSearchLifecycleAndBudget.resolvePaginationFocusIndex(
+                visible, prevKeys, targetIndex, anchorKey);
     }
 
     void triggerMoreResults() {
-        if (!current()) return;
-        int available = collectCurrentRankedHits().size();
-        if (available <= shownLimit) loadNextPage();
-        else {
-            int prevShown = Math.min(available, shownLimit);
-            pendingPaginationPrevKeys = new LinkedHashSet<>(displayed);
-            pendingPaginationAnchorKey = currentPaginationAnchorKey();
-            pendingPaginationTargetIndex = prevShown;
-            pendingPaginationFocus = true;
-            shownLimit = shownLimit > Integer.MAX_VALUE - 24 ? Integer.MAX_VALUE : shownLimit + 24;
-            sourceLimits.put(activeFilter, shownLimit);
-            renderResults();
-        }
+        KinoSearchPaginationController.triggerMoreResults(this);
     }
 
-    /**
-     * Returns whether a late pagination completion may update the active view's visible limit,
-     * scroll position, and focus target. Only allowed when the user is still on the exact same
-     * filter tab and filter-selection epoch from which pagination was triggered; stale callbacks
-     * from a prior source still update their source cache without hijacking "全部" or another tab.
-     */
     static boolean shouldApplyPaginationViewUpdate(
             String requestedFilter,
             String currentFilter,
             int requestedFilterSerial,
             int currentFilterSerial) {
-        String req = requestedFilter == null ? "" : requestedFilter;
-        String cur = currentFilter == null ? "" : currentFilter;
-        return req.equals(cur) && requestedFilterSerial == currentFilterSerial;
+        return KinoSearchPaginationController.shouldApplyPaginationViewUpdate(
+                requestedFilter, currentFilter, requestedFilterSerial, currentFilterSerial);
     }
 
     void loadNextPage() {
-        if (!current() || pageRequests.get() != null) return;
-        final SourceResult source = nextPageSource();
-        if (source == null) return;
-        final int prevVisibleCount = displayed.size();
-        final Set<String> prevVisibleKeys = new LinkedHashSet<>(displayed);
-        final String prevAnchorKey = currentPaginationAnchorKey();
-        final String requestedFilter = activeFilter;
-        final int requestedFilterSerial = filterSwitchSerial;
-        final int serial = searchSerial;
-        final TvSearchContext context = pageContext;
-        final boolean lowRam = isLowRamTv();
-        final boolean tvDevice = a.isTvDevice();
-        final int stepCap = TvSearchBudget.pageStepCap(tvDevice, lowRam);
-        final int globalCap = TvSearchBudget.globalCap(tvDevice, lowRam);
-        final java.util.concurrent.atomic.AtomicReference<TvSearchPages> completed =
-                new java.util.concurrent.atomic.AtomicReference<>();
-        pageFailureSource = pageFailureReason = "";
-        final SearchCoordinator[] owner = new SearchCoordinator[1];
-        owner[0] =
-                new SearchCoordinator(
-                        (site, query) -> {
-                            TvSearchPages next =
-                                    source.pages.nextVideos(
-                                            TvSearchMatcher.SOURCE_VIDEOS,
-                                            (term, page) ->
-                                                    fetchSearchPage(context, site, term, page),
-                                            stepCap,
-                                            globalCap);
-                            completed.set(next);
-                            return next.videos;
-                        },
-                        (site, videos, outcome) ->
-                                a.ui.post(
-                                        () -> {
-                                            TvSearchPages next = completed.getAndSet(null);
-                                            if (!pageRequests.finish(owner[0])) return;
-                                            if (!current()
-                                                    || serial != searchSerial
-                                                    || context == null
-                                                    || !context.matches(
-                                                            a.config, a.privateMode, a.engineEpoch)
-                                                    || resultConfig != a.config
-                                                    || resultPrivateMode != a.privateMode) return;
-                                            if (results.get(site.key) != source) {
-                                                renderResults();
-                                                return;
-                                            }
-                                            if (next != null
-                                                    && (outcome == SearchCoordinator.Outcome.RESULT
-                                                            || outcome
-                                                                    == SearchCoordinator.Outcome
-                                                                            .EMPTY)) {
-                                                SearchCoordinator.Outcome effectiveOutcome =
-                                                        next.videos.isEmpty()
-                                                                ? SearchCoordinator.Outcome.EMPTY
-                                                                : SearchCoordinator.Outcome.RESULT;
-                                                results.put(
-                                                        site.key,
-                                                        new SourceResult(
-                                                                site,
-                                                                next.videos,
-                                                                effectiveOutcome,
-                                                                next));
-                                                boolean evicted =
-                                                        TvSearchBudget
-                                                                .enforceGlobalResultsCapByItems(
-                                                                        results,
-                                                                        activeFilter,
-                                                                        site.key,
-                                                                        protectedBudgetItems(),
-                                                                        globalCap);
-                                                SourceResult storedNext = results.get(site.key);
-                                                if (evicted
-                                                        || (storedNext != null
-                                                                && storedNext.pages != null
-                                                                && storedNext.pages.hasMore())) {
-                                                    globalBudgetCapped = true;
-                                                }
-                                                if (evicted) pruneEvictedCards();
-                                                int retainedNow = retainedVideoCount();
-                                                if (retainedNow > peakRetainedVideos) {
-                                                    peakRetainedVideos = retainedNow;
-                                                }
-                                                if (shouldApplyPaginationViewUpdate(
-                                                        requestedFilter,
-                                                        activeFilter,
-                                                        requestedFilterSerial,
-                                                        filterSwitchSerial)) {
-                                                    shownLimit =
-                                                            Math.min(
-                                                                            Integer.MAX_VALUE - 24,
-                                                                            shownLimit)
-                                                                    + 24;
-                                                    sourceLimits.put(activeFilter, shownLimit);
-                                                    pendingPaginationPrevKeys = prevVisibleKeys;
-                                                    pendingPaginationAnchorKey = prevAnchorKey;
-                                                    pendingPaginationTargetIndex = prevVisibleCount;
-                                                    pendingPaginationFocus = true;
-                                                }
-                                                recount();
-                                                cacheResults();
-                                            } else {
-                                                pageFailureSource = site.key;
-                                                pageFailureReason =
-                                                        outcome == SearchCoordinator.Outcome.TIMEOUT
-                                                                ? "下一页超时"
-                                                                : outcome
-                                                                                == SearchCoordinator
-                                                                                        .Outcome
-                                                                                        .VERIFICATION_REQUIRED
-                                                                        ? "下一页需网站验证码"
-                                                                        : outcome
-                                                                                        == SearchCoordinator
-                                                                                                .Outcome
-                                                                                                .BUSY
-                                                                                ? "下一页未完成"
-                                                                                : "下一页请求失败";
-                                            }
-                                            updateStatus(sourceCount);
-                                            scheduleRender();
-                                        }),
-                        Prefs.clampSearchTimeoutSeconds(a.prefs.getInt(Prefs.SEARCH_TIMEOUT, 20))
-                                * 1000L,
-                        40000L,
-                        TvSearchPages.MAX_RESULTS);
-        pageRequests.bind(owner[0]);
-        owner[0].start(Collections.singletonList(source.site), submitted);
-        renderResults();
+        KinoSearchPaginationController.loadNextPage(this);
     }
 
     void retrySelected() {
-        SourceResult selected = results.get(activeFilter);
-        if (!current() || selected == null || retryCoordinator != null) return;
-        pageRequests.cancel();
-        pageFailureSource = pageFailureReason = "";
-        final TvSearchContext context = pageContext;
-        final TvSearchBudget.BatchHandoff batches = new TvSearchBudget.BatchHandoff();
-        if (activeRetryHandoff != null) activeRetryHandoff.close();
-        activeRetryHandoff = batches;
-        final String query = submitted;
-        final int serial = searchSerial;
-        final boolean lowRam = isLowRamTv();
-        final boolean tvDevice = a.isTvDevice();
-        final int stepCap = TvSearchBudget.pageStepCap(tvDevice, lowRam);
-        final int globalCap = TvSearchBudget.globalCap(tvDevice, lowRam);
-        if (retrySource != null) retrySource.setEnabled(false);
-        if (emptyResult != null) emptyResult.setText("正在重新搜索此源…");
-        if (tvSearchBeam != null) tvSearchBeam.setSearching(true);
-        final SearchCoordinator[] retryOwner = new SearchCoordinator[1];
-        retryOwner[0] =
-                new SearchCoordinator(
-                        (site, ignored) -> firstPage(context, site, query, batches, stepCap),
-                        (site, videos, outcome) ->
-                                a.ui.post(
-                                        () -> {
-                                            boolean ownsRetry = retryCoordinator == retryOwner[0];
-                                            if (ownsRetry) {
-                                                retryCoordinator.close();
-                                                retryCoordinator = null;
-                                            }
-                                            boolean valid =
-                                                    ownsRetry
-                                                            && current()
-                                                            && serial == searchSerial
-                                                            && context != null
-                                                            && context.matches(
-                                                                    a.config,
-                                                                    a.privateMode,
-                                                                    a.engineEpoch)
-                                                            && resultConfig == a.config
-                                                            && resultPrivateMode == a.privateMode
-                                                            && a.isSiteEnabledInMultiSource(
-                                                                    site.key);
-                                            boolean accept =
-                                                    valid
-                                                            && (outcome
-                                                                            == SearchCoordinator
-                                                                                    .Outcome.RESULT
-                                                                    || outcome
-                                                                            == SearchCoordinator
-                                                                                    .Outcome.EMPTY);
-                                            TvSearchPages pages = batches.take(site.key, accept);
-                                            batches.close();
-                                            if (activeRetryHandoff == batches) {
-                                                activeRetryHandoff = null;
-                                            }
-                                            if (!valid) return;
-                                            List<Cms.Video> retained =
-                                                    pages != null ? pages.videos : videos;
-                                            learnSearchTitlesDeferred(retained);
-                                            SearchCoordinator.Outcome effectiveOutcome =
-                                                    outcome == SearchCoordinator.Outcome.RESULT
-                                                                    && (retained == null
-                                                                            || retained.isEmpty())
-                                                            ? SearchCoordinator.Outcome.EMPTY
-                                                            : outcome;
-                                            results.put(
-                                                    site.key,
-                                                    new SourceResult(
-                                                            site,
-                                                            retained == null
-                                                                    ? Collections.emptyList()
-                                                                    : retained,
-                                                            effectiveOutcome,
-                                                            pages));
-                                            boolean evicted =
-                                                    TvSearchBudget.enforceGlobalResultsCapByItems(
-                                                            results,
-                                                            activeFilter,
-                                                            site.key,
-                                                            protectedBudgetItems(),
-                                                            globalCap);
-                                            SourceResult storedRetry = results.get(site.key);
-                                            if (evicted
-                                                    || (storedRetry != null
-                                                            && storedRetry.pages != null
-                                                            && storedRetry.pages.hasMore())) {
-                                                globalBudgetCapped = true;
-                                            }
-                                            if (evicted) pruneEvictedCards();
-                                            int retainedNow = retainedVideoCount();
-                                            if (retainedNow > peakRetainedVideos) {
-                                                peakRetainedVideos = retainedNow;
-                                            }
-                                            recount();
-                                            cacheResults();
-                                            updateStatus(sourceCount);
-                                            scheduleRender();
-                                        }),
-                        Prefs.clampSearchTimeoutSeconds(a.prefs.getInt(Prefs.SEARCH_TIMEOUT, 20))
-                                * 1000L,
-                        40000L,
-                        tvDevice ? TvSearchPages.MAX_RESULTS : 24);
-        retryCoordinator = retryOwner[0];
-        retryCoordinator.start(Collections.singletonList(selected.site), submitted);
+        KinoSearchPaginationController.retrySelected(this);
     }
 
     boolean allSourcesFailed() {
-        if (sourceCount <= 0 || finished < sourceCount) return false;
-        int healthy = 0;
-        for (SourceResult r : results.values()) {
-            if (r != null
-                    && (r.outcome == SearchCoordinator.Outcome.RESULT
-                            || r.outcome == SearchCoordinator.Outcome.EMPTY)) {
-                healthy++;
-            }
-        }
-        return healthy == 0 && !results.isEmpty();
+        return KinoSearchLifecycleAndBudget.allSourcesFailed(this);
     }
 
     void updateResultHeader() {
-        if (tvHeaderTitle == null || tvHeaderMeta == null) return;
-        String modeTag = exactMatchMode ? "精确搜索" : "模糊搜索";
-        if (submitted.isEmpty()) {
-            tvHeaderTitle.setText("探索与搜索");
-            tvHeaderMeta.setText("全源 · " + modeTag);
-            return;
-        }
-        tvHeaderTitle.setText("“" + submitted + "” 的结果");
-        int count = collectCurrentRankedHits().size();
-        String countPrefix = activeFilter.isEmpty() ? "聚合最优 " : "";
-        String suffix =
-                finished < sourceCount
-                        ? (count > 0
-                                ? countPrefix + count + " 项 · 已响应 " + finished + "/" + sourceCount + " 源"
-                                : "正在搜索 " + finished + "/" + sourceCount + " 源…")
-                        : (countPrefix + count + " 项");
-        tvHeaderMeta.setText(modeTag + " · " + suffix);
+        KinoSearchLifecycleAndBudget.updateResultHeader(this);
     }
 
     void updateStatus(int total) {
-        updateResultHeader();
-        String text =
-                "搜索"
-                        + " · "
-                        + (finished == total ? "已完成" : "搜索中")
-                        + " "
-                        + finished
-                        + "/"
-                        + total
-                        + " 来源 · "
-                        + matched
-                        + " 个命中";
-        if (timedOut > 0) text += " · " + timedOut + " 超时";
-        if (failed > 0) text += " · " + failed + " 失败";
-        if (busy > 0) text += " · " + busy + " 未完成";
-        int verification = 0;
-        for (SourceResult result : results.values())
-            if (result.outcome == SearchCoordinator.Outcome.VERIFICATION_REQUIRED) verification++;
-        if (verification > 0) text += " · " + verification + " 需验证";
-        if (status != null) {
-            CharSequence prev = status.getText();
-            if (prev == null || !text.equals(prev.toString())) {
-                status.setText(text);
-            }
-        }
+        KinoSearchLifecycleAndBudget.updateStatus(this, total);
     }
 
     void cancelWork() {
-        if (tvSearchBeam != null) tvSearchBeam.setSearching(false);
-        pageRequests.cancel();
-        pageFailureSource = pageFailureReason = "";
-        if (activeBatchHandoff != null) {
-            activeBatchHandoff.close();
-            activeBatchHandoff = null;
-        }
-        if (activeRetryHandoff != null) {
-            activeRetryHandoff.close();
-            activeRetryHandoff = null;
-        }
-        if (retryCoordinator != null) {
-            retryCoordinator.close();
-            retryCoordinator = null;
-        }
-        if (coordinator != null) {
-            coordinator.close();
-            coordinator = null;
-        }
-        if (pendingRender != null) {
-            a.ui.removeCallbacks(pendingRender);
-            pendingRender = null;
-        }
+        KinoSearchLifecycleAndBudget.cancelWork(this);
     }
 
     void clearCards() {
-        for (LinearLayout card : posterCards.values()) {
-            TvV17PosterCard.unbindCard(card);
-            card.setOnClickListener(null);
-            card.setOnKeyListener(null);
-            card.setOnFocusChangeListener(null);
-        }
-        posterCards.clear();
-        if (tvResultRecycler != null) {
-            for (int i = 0; i < tvResultRecycler.getChildCount(); i++) {
-                View child = tvResultRecycler.getChildAt(i);
-                if (child instanceof ViewGroup && ((ViewGroup) child).getChildCount() > 0) {
-                    View art = ((ViewGroup) child).getChildAt(0);
-                    if (art instanceof KinoTvSearchPosterArtView) {
-                        ((KinoTvSearchPosterArtView) art).clearPoster();
-                    }
-                }
-                TvV17PosterCard.unbindCard(child);
-            }
-        }
-        if (searchArtworkScope != 0) {
-            ImageLoader.cancelScope(a, searchArtworkScope);
-        }
-        searchArtworkScope = ImageLoader.newScope();
+        KinoSearchLifecycleAndBudget.clearCards(this);
     }
 
     void pruneEvictedCards() {
-        if (posterCards.isEmpty()) return;
-        Set<String> liveKeys = new HashSet<>();
-        for (SourceResult r : results.values()) {
-            if (r == null || r.videos == null) continue;
-            for (int i = 0; i < r.videos.size(); i++) {
-                Cms.Video v = r.videos.get(i);
-                if (v != null && r.site != null) {
-                    liveKeys.add(TvSearchMatcher.stableKey(r.site.key, v.id));
-                }
-            }
-        }
-        boolean displayedEvicted = false;
-        Iterator<Map.Entry<String, LinearLayout>> it = posterCards.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<String, LinearLayout> entry = it.next();
-            if (!liveKeys.contains(entry.getKey())) {
-                LinearLayout card = entry.getValue();
-                TvV17PosterCard.unbindCard(card);
-                card.setOnClickListener(null);
-                card.setOnKeyListener(null);
-                card.setOnFocusChangeListener(null);
-                it.remove();
-                if (displayed.contains(entry.getKey())) displayedEvicted = true;
-            }
-        }
-        if (displayedEvicted && resultGrid != null) {
-            resetGrid();
-        }
+        KinoSearchLifecycleAndBudget.pruneEvictedCards(this);
     }
 
     void scheduleRender() {
         scheduleRender(false);
     }
 
-    private void scheduleRender(boolean immediate) {
-        if (pendingRender != null) {
-            if (!immediate) return;
-            a.ui.removeCallbacks(pendingRender);
-        }
-        final int serial = searchSerial;
-        pendingRender =
-                () -> {
-                    pendingRender = null;
-                    if (!current() || serial != searchSerial) return;
-                    if (sourceCount > 0) updateStatus(sourceCount);
-                    renderFilters();
-                    renderResults();
-                };
-        long coalesceMs =
-                (a.isTvDevice() && (isLowRamTv() || searchSites.size() >= 24)) ? 180L : 90L;
-        if (immediate) a.ui.post(pendingRender);
-        else a.ui.postDelayed(pendingRender, coalesceMs);
+    void scheduleRender(boolean immediate) {
+        KinoSearchLifecycleAndBudget.scheduleRender(this, immediate);
     }
 
     int visibleSourceLimit = 25;
@@ -3642,7 +2707,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         KinoSearchResultsController.focusCardAt(this, position);
     }
 
-    private List<TvSearchMatcher.Hit> collectCurrentRankedHits() {
+    List<TvSearchMatcher.Hit> collectCurrentRankedHits() {
         return KinoSearchResultsController.collectCurrentRankedHits(this);
     }
 
@@ -3719,28 +2784,11 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     List<String> history() {
-        List<String> out = new ArrayList<>();
-        if (!current() || a.privateMode) return out;
-        try {
-            JSONArray list = new JSONArray(a.prefs.getString(Prefs.GLOBAL_SEARCH_HISTORY, "[]"));
-            for (int i = 0; i < Math.min(8, list.length()); i++) {
-                String text = list.optString(i);
-                if (!text.isEmpty()) out.add(text);
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
+        return KinoSearchGroupAndHistory.loadHistory(a, current());
     }
 
     void saveHistory(String query) {
-        if (!current() || a.privateMode || TvSearchMatcher.isBlankQuery(query)) return;
-        query = query.trim();
-        List<String> previous = history();
-        previous.remove(query);
-        previous.add(0, query);
-        JSONArray list = new JSONArray();
-        for (int i = 0; i < Math.min(8, previous.size()); i++) list.put(previous.get(i));
-        a.prefs.edit().putString(Prefs.GLOBAL_SEARCH_HISTORY, list.toString()).apply();
+        KinoSearchGroupAndHistory.saveHistory(a, current(), query);
     }
 
     private View buildTvSearchGlyph() {
@@ -3756,56 +2804,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     private View buildTvQrIconButton() {
-        final float[] qrFocusProgress = {0f};
-        final View iconBtn =
-                new KinoTvQrGlyphView(
-                        a,
-                        () ->
-                                FocusMotion.lerpColor(
-                                        0xffe6edf7, TEXT_ON_LIGHT, qrFocusProgress[0]));
-        iconBtn.setTag("search-qr-button");
-        iconBtn.setContentDescription("手机扫码输入");
-        iconBtn.setFocusable(true);
-        iconBtn.setFocusableInTouchMode(true);
-        iconBtn.setClickable(true);
-        UiCompat.setDefaultFocusHighlightEnabled(iconBtn, false);
-        final GradientDrawable qrBg = new GradientDrawable();
-        qrBg.setColor(BG_KEY);
-        qrBg.setCornerRadius(a.dp(8));
-        iconBtn.setBackground(qrBg);
-        iconBtn.setOnClickListener(
-                v -> {
-                    try {
-                        String address = ensureQrServer(false);
-                        TvQrInputHelper.showSearchBubble(a, v, address);
-                    } catch (Exception error) {
-                        a.toast("未检测到局域网连接，请确认电视已连接 Wi-Fi 或有线网络");
-                    }
-                });
-        final FocusMotion.SpringHandle qrSpring =
-                FocusMotion.bindCustomSpring(
-                        a,
-                        iconBtn,
-                        1.05f,
-                        p -> {
-                            qrFocusProgress[0] = p;
-                            qrBg.setColor(FocusMotion.lerpColor(BG_KEY, TvV17Theme.FOCUS, p));
-                            iconBtn.invalidate();
-                        });
-        iconBtn.setOnFocusChangeListener(
-                (v, focused) -> {
-                    if (focused) lastLeftFocusTag = "search-qr-button";
-                    qrSpring.setFocused(focused);
-                });
-        iconBtn.setOnKeyListener(
-                (v, keyCode, event) -> {
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                            && event.getAction() == KeyEvent.ACTION_DOWN) {
-                        return focusRightFromLeft();
-                    }
-                    return false;
-                });
-        return iconBtn;
+        return KinoSearchGroupAndHistory.buildTvQrIconButton(this);
     }
 
     /**

@@ -2914,7 +2914,7 @@ final class SettingsBackupEngine {
                 });
     }
 
-    private static final String[] RESTORE_DATA_KEYS = {
+    static final String[] RESTORE_DATA_KEYS = {
         Prefs.SELECTED_SITE,
         Prefs.TV_PLAYER_TOOLBAR_ORDER,
         Prefs.LIVE_UDPXY_URL,
@@ -2927,114 +2927,11 @@ final class SettingsBackupEngine {
     };
 
     private static boolean hasAnyRestorablePrefKey(org.json.JSONObject settings) {
-        if (settings == null) return false;
-        for (String key : KEYS) {
-            if (settings.has(key) && !settings.isNull(key)) return true;
-        }
-        for (String dataKey : RESTORE_DATA_KEYS) {
-            if (settings.has(dataKey) && !settings.isNull(dataKey)) return true;
-        }
-        return settings.has(Prefs.WATCH_HISTORY) && !settings.isNull(Prefs.WATCH_HISTORY);
+        return KinoBackupPrefsRestorer.hasAnyRestorablePrefKey(settings);
     }
 
-    /**
-     * Extracts ONLY the compact restorable preferences (including validated {@code WATCH_HISTORY})
-     * for durable WAL replay without copying multi-megabyte {@code saved_subscriptions}.
-     */
     static org.json.JSONObject buildRestorablePrefsJson(org.json.JSONObject settings) {
-        if (settings == null || !hasAnyRestorablePrefKey(settings)) return null;
-        org.json.JSONObject out = new org.json.JSONObject();
-        try {
-            for (String key : KEYS) {
-                if (settings.has(key) && !settings.isNull(key)) {
-                    Object clean = Prefs.sanitizeSetting(key, settings.opt(key));
-                    if (clean != null) out.put(key, clean);
-                }
-            }
-            for (String dataKey : RESTORE_DATA_KEYS) {
-                if (settings.has(dataKey) && !settings.isNull(dataKey)) {
-                    String cleanData = Prefs.sanitizeUserData(dataKey, settings.opt(dataKey));
-                    if (cleanData != null) out.put(dataKey, cleanData);
-                }
-            }
-            if (settings.has(Prefs.WATCH_HISTORY) && !settings.isNull(Prefs.WATCH_HISTORY)) {
-                String validatedHistory =
-                        WatchHistory.validateBackupJson(settings.opt(Prefs.WATCH_HISTORY));
-                if (validatedHistory != null) {
-                    out.put(Prefs.WATCH_HISTORY, validatedHistory);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return out.length() > 0 ? out : null;
-    }
-
-    /**
-     * Atomically applies all restorable settings, user data keys, and validated watch history into
-     * a single {@link android.content.SharedPreferences.Editor} batch. Uses synchronous {@code
-     * commit()} on real Android worker threads so disk persistence completes before WAL
-     * finalization, and bumps {@link WatchHistory#bumpRestoreEpoch()} so any stale pre-restore
-     * playback writes queued behind a busy storage executor cannot overwrite the restored history.
-     */
-    private static final class PrefChangeExpectation {
-        final String key;
-        final Object expectedValue;
-
-        PrefChangeExpectation(String key, Object expectedValue) {
-            this.key = key;
-            this.expectedValue = expectedValue;
-        }
-    }
-
-    private static boolean prefCurrentlyMatches(
-            android.content.SharedPreferences prefs, String key, Object expectedValue) {
-        try {
-            if (expectedValue instanceof Boolean) {
-                boolean nv = (Boolean) expectedValue;
-                return prefs.getBoolean(key, !nv) == nv;
-            }
-            if (expectedValue instanceof Integer) {
-                int nv = (Integer) expectedValue;
-                int sentinel = nv == Integer.MIN_VALUE ? 0 : Integer.MIN_VALUE;
-                return prefs.getInt(key, sentinel) == nv;
-            }
-            if (expectedValue instanceof Float) {
-                float nv = (Float) expectedValue;
-                float sentinel = nv == -999999f ? -888888f : -999999f;
-                return Float.compare(prefs.getFloat(key, sentinel), nv) == 0;
-            }
-            if (expectedValue instanceof String) {
-                String nv = (String) expectedValue;
-                String sentinel = nv.isEmpty() ? "\u0000__marco_absent__" : "";
-                return nv.equals(prefs.getString(key, sentinel));
-            }
-        } catch (Throwable ignored) {
-        }
-        return false;
-    }
-
-    private static void recordPrefChangeIfDifferent(
-            java.util.List<PrefChangeExpectation> changed,
-            android.content.SharedPreferences prefs,
-            String key,
-            Object newValue) {
-        if (changed == null || prefs == null || key == null || newValue == null) return;
-        if (!prefCurrentlyMatches(prefs, key, newValue)) {
-            changed.add(new PrefChangeExpectation(key, newValue));
-        }
-    }
-
-    private static boolean anyPrefChangeVisible(
-            android.content.SharedPreferences prefs,
-            java.util.List<PrefChangeExpectation> changed) {
-        if (prefs == null || changed == null || changed.isEmpty()) return false;
-        for (int i = 0; i < changed.size(); i++) {
-            PrefChangeExpectation item = changed.get(i);
-            if (prefCurrentlyMatches(prefs, item.key, item.expectedValue)) {
-                return true;
-            }
-        }
-        return false;
+        return KinoBackupPrefsRestorer.buildRestorablePrefsJson(settings);
     }
 
     static void applyRestorablePrefsSnapshot(
@@ -3042,7 +2939,7 @@ final class SettingsBackupEngine {
             org.json.JSONObject settings,
             boolean syncCommit)
             throws IOException {
-        applyRestorablePrefsSnapshot(prefs, settings, syncCommit, null);
+        KinoBackupPrefsRestorer.applyRestorablePrefsSnapshot(prefs, settings, syncCommit, null);
     }
 
     static void applyRestorablePrefsSnapshot(
@@ -3051,105 +2948,17 @@ final class SettingsBackupEngine {
             boolean syncCommit,
             ConfigLibrary.RestoreTransaction tx)
             throws IOException {
-        if (settings == null || prefs == null) return;
-        android.content.SharedPreferences.Editor edit;
-        try {
-            edit = prefs.edit();
-        } catch (NullPointerException npe) {
-            if (!hasAnyRestorablePrefKey(settings)) return;
-            throw npe;
-        }
-        if (edit == null) return;
-        java.util.List<PrefChangeExpectation> changed =
-                tx != null ? new java.util.ArrayList<PrefChangeExpectation>() : null;
-        for (String key : KEYS) {
-            Object clean = Prefs.sanitizeSetting(key, settings.opt(key));
-            if (clean instanceof Boolean) {
-                edit.putBoolean(key, (Boolean) clean);
-                recordPrefChangeIfDifferent(changed, prefs, key, clean);
-            } else if (clean instanceof Float) {
-                edit.putFloat(key, (Float) clean);
-                recordPrefChangeIfDifferent(changed, prefs, key, clean);
-            } else if (clean instanceof Integer) {
-                edit.putInt(key, (Integer) clean);
-                recordPrefChangeIfDifferent(changed, prefs, key, clean);
-            }
-        }
-        for (String dataKey : RESTORE_DATA_KEYS) {
-            if (settings.has(dataKey)) {
-                String cleanData = Prefs.sanitizeUserData(dataKey, settings.opt(dataKey));
-                if (cleanData != null) {
-                    edit.putString(dataKey, cleanData);
-                    recordPrefChangeIfDifferent(changed, prefs, dataKey, cleanData);
-                }
-            }
-        }
-        String validatedHistory = null;
-        if (settings.has(Prefs.WATCH_HISTORY) && !settings.isNull(Prefs.WATCH_HISTORY)) {
-            validatedHistory = WatchHistory.validateBackupJson(settings.opt(Prefs.WATCH_HISTORY));
-            if (validatedHistory == null) {
-                AppLog.w(
-                        "WatchHistory",
-                        "Rejected malformed watch_history during backup restore",
-                        null);
-            }
-        }
-        synchronized (WatchHistory.PERSISTENCE_LOCK) {
-            if (validatedHistory != null || settings.has(Prefs.FAVORITES)) {
-                WatchHistory.bumpRestoreEpoch();
-            }
-            if (validatedHistory != null) {
-                WatchHistory.setCorrupted(false);
-                edit.putString(Prefs.WATCH_HISTORY, validatedHistory);
-                edit.putBoolean(WatchHistory.CORRUPTED_PREF, false);
-                recordPrefChangeIfDifferent(changed, prefs, Prefs.WATCH_HISTORY, validatedHistory);
-            }
-            String commitTxId =
-                    (tx != null && tx.txId != null && !tx.txId.isEmpty())
-                            ? tx.txId
-                            : settings.optString(ConfigLibrary.RESTORE_TX_META_KEY, "");
-            if (commitTxId != null && !commitTxId.isEmpty()) {
-                edit.putString(ConfigLibrary.RESTORE_TX_APPLIED_ID_PREF, commitTxId);
-            }
-            if (tx != null && changed != null && !changed.isEmpty()) {
-                final java.util.List<PrefChangeExpectation> snapshot =
-                        new java.util.ArrayList<>(changed);
-                tx.setPrefsVisibilityProbe(() -> anyPrefChangeVisible(prefs, snapshot));
-            }
-            boolean persisted = false;
-            try {
-                if (syncCommit) {
-                    if (!edit.commit()) {
-                        throw new IOException("写入偏好与观看历史失败，已回滚原数据");
-                    }
-                } else {
-                    edit.apply();
-                }
-                persisted = true;
-            } finally {
-                if (!persisted && tx != null) {
-                    tx.setPrefsVisibilityProbe(null);
-                    tx.setPrefsVisible(false);
-                }
-            }
-        }
+        KinoBackupPrefsRestorer.applyRestorablePrefsSnapshot(prefs, settings, syncCommit, tx);
     }
 
-    /**
-     * Thread-safe preference + watch-history persistence invoked inside Stage 2 while the file WAL
-     * is still armed. Any exception thrown by {@code SharedPreferences.Editor} propagates to
-     * trigger full WAL rollback so file targets and preferences never diverge.
-     */
     static void restoreSettingsPreferencesOnly(MainActivity a, org.json.JSONObject settings)
             throws IOException {
-        restoreSettingsPreferencesOnly(a, settings, null);
+        KinoBackupPrefsRestorer.restoreSettingsPreferencesOnly(a, settings, null);
     }
 
     static void restoreSettingsPreferencesOnly(
             MainActivity a, org.json.JSONObject settings, ConfigLibrary.RestoreTransaction tx)
             throws IOException {
-        if (settings == null || a == null || a.prefs == null) return;
-        applyRestorablePrefsSnapshot(a.prefs, settings, a.ui != null, tx);
+        KinoBackupPrefsRestorer.restoreSettingsPreferencesOnly(a, settings, tx);
     }
-
 }

@@ -224,70 +224,35 @@ public final class ImmersivePoster extends FrameLayout {
         };
     }
 
-    private static final LruCache<String, Bitmap> WIDE_MEM_CACHE =
+    static final LruCache<String, Bitmap> WIDE_MEM_CACHE =
             newByteBoundedBitmapCache(WIDE_MEM_CACHE_MAX_BYTES);
-    private static final LruCache<String, Bitmap> PORTRAIT_HD_MEM_CACHE =
+    static final LruCache<String, Bitmap> PORTRAIT_HD_MEM_CACHE =
             newByteBoundedBitmapCache(PORTRAIT_HD_MEM_CACHE_MAX_BYTES);
-    private static final LruCache<String, ArtworkBundle> ARTWORK_BUNDLE_CACHE = new LruCache<>(128);
-    private static final java.util.concurrent.ConcurrentHashMap<String, ArtworkBundle>
+    static final LruCache<String, ArtworkBundle> ARTWORK_BUNDLE_CACHE = new LruCache<>(128);
+    static final java.util.concurrent.ConcurrentHashMap<String, ArtworkBundle>
             ARTWORK_BUNDLE_PERSIST_MAP = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final String ARTWORK_BUNDLE_FILE = "tv_artwork_bundle_v1.json";
-    private static final long ARTWORK_BUNDLE_TTL_MS = 7L * 24L * 3600L * 1000L;
+    static final String ARTWORK_BUNDLE_FILE = "tv_artwork_bundle_v1.json";
+    static final long ARTWORK_BUNDLE_TTL_MS = 7L * 24L * 3600L * 1000L;
     static final long ARTWORK_BUNDLE_FALLBACK_TTL_MS = 6L * 3600L * 1000L;
-    private static volatile File bundlePersistDir;
-    private static final java.util.concurrent.atomic.AtomicBoolean bundlePersistScheduled =
+    static volatile File bundlePersistDir;
+    static final java.util.concurrent.atomic.AtomicBoolean bundlePersistScheduled =
             new java.util.concurrent.atomic.AtomicBoolean(false);
-    private static final java.util.concurrent.ConcurrentHashMap<String, Boolean> WIDE_DISK_INDEX =
+    static final java.util.concurrent.ConcurrentHashMap<String, Boolean> WIDE_DISK_INDEX =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static volatile boolean wideDiskIndexReady = false;
     private static final java.util.concurrent.atomic.AtomicBoolean wideDiskIndexScheduled =
             new java.util.concurrent.atomic.AtomicBoolean(false);
     static final SingleFlight<ResolvedWideResult> ARTWORK_RACE_FLIGHT = new SingleFlight<>();
-    private static volatile boolean lowRamBudget = false;
-    private static volatile boolean lowRamDecodeBudget = false;
+    static volatile boolean lowRamBudget = false;
+    static volatile boolean lowRamDecodeBudget = false;
 
-    private static void putArtworkBundle(
+    static void putArtworkBundle(
             String key, ArtworkBundle bundle, android.content.Context ctx, boolean persist) {
-        if (key == null || key.isEmpty() || bundle == null) return;
-        ARTWORK_BUNDLE_CACHE.put(key, bundle);
-        if (ARTWORK_BUNDLE_PERSIST_MAP.size() > 140) {
-            long nowMs = System.currentTimeMillis();
-            for (java.util.Map.Entry<String, ArtworkBundle> e :
-                    ARTWORK_BUNDLE_PERSIST_MAP.entrySet()) {
-                ArtworkBundle b = e.getValue();
-                if (b == null || nowMs - b.resolvedAtMs > ARTWORK_BUNDLE_TTL_MS) {
-                    ARTWORK_BUNDLE_PERSIST_MAP.remove(e.getKey(), b);
-                }
-            }
-            while (ARTWORK_BUNDLE_PERSIST_MAP.size() > 128) {
-                String oldestKey = null;
-                long oldestTs = Long.MAX_VALUE;
-                for (java.util.Map.Entry<String, ArtworkBundle> e :
-                        ARTWORK_BUNDLE_PERSIST_MAP.entrySet()) {
-                    ArtworkBundle b = e.getValue();
-                    long ts = b == null ? 0L : b.resolvedAtMs;
-                    if (ts < oldestTs) {
-                        oldestTs = ts;
-                        oldestKey = e.getKey();
-                    }
-                }
-                if (oldestKey == null) break;
-                ARTWORK_BUNDLE_PERSIST_MAP.remove(oldestKey);
-            }
-        }
-        ARTWORK_BUNDLE_PERSIST_MAP.put(key, bundle);
-        if (persist) {
-            schedulePersistBundles(ctx);
-        }
+        KinoImmersiveArtworkCacheStore.putArtworkBundle(key, bundle, ctx, persist);
     }
 
-    private static void deletePersistedBundleFile(File dir) {
-        if (dir == null) return;
-        try {
-            File f = new File(dir, ARTWORK_BUNDLE_FILE);
-            if (f.isFile()) f.delete();
-        } catch (Throwable ignored) {
-        }
+    static void deletePersistedBundleFile(File dir) {
+        KinoImmersiveArtworkCacheStore.deletePersistedBundleFile(dir);
     }
 
     static String encodeArtworkBundlesJson(java.util.Map<String, ArtworkBundle> snapshot) {
@@ -299,142 +264,29 @@ public final class ImmersivePoster extends FrameLayout {
                 raw, nowMs, ARTWORK_BUNDLE_TTL_MS, ARTWORK_BUNDLE_FALLBACK_TTL_MS);
     }
 
-    private static void loadPersistedBundles(File cacheDir) {
-        if (cacheDir == null) return;
-        bundlePersistDir = cacheDir;
-        try {
-            File f = new File(cacheDir, ARTWORK_BUNDLE_FILE);
-            if (!f.isFile() || f.length() <= 2L || f.length() > 512 * 1024L) return;
-            byte[] data = readFileBytes(f);
-            if (data == null || data.length == 0) return;
-            java.util.Map<String, ArtworkBundle> loaded =
-                    parseArtworkBundlesJson(
-                            new String(data, StandardCharsets.UTF_8), System.currentTimeMillis());
-            for (java.util.Map.Entry<String, ArtworkBundle> e : loaded.entrySet()) {
-                if (ARTWORK_BUNDLE_CACHE.get(e.getKey()) == null) {
-                    putArtworkBundle(e.getKey(), e.getValue(), null, false);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
+    static void loadPersistedBundles(File cacheDir) {
+        KinoImmersiveArtworkCacheStore.loadPersistedBundles(cacheDir);
     }
 
-    private static void schedulePersistBundles(android.content.Context ctx) {
-        File dir = bundlePersistDir;
-        if (dir == null && ctx != null) {
-            try {
-                dir = ctx.getCacheDir();
-                bundlePersistDir = dir;
-            } catch (Throwable ignored) {
-            }
-        }
-        if (dir == null) return;
-        if (!bundlePersistScheduled.compareAndSet(false, true)) return;
-        final File targetDir = dir;
-        PREWARM_POOL.execute(
-                () -> {
-                    try {
-                        Thread.sleep(350L);
-                    } catch (InterruptedException ignored) {
-                        Thread.currentThread().interrupt();
-                    } finally {
-                        bundlePersistScheduled.set(false);
-                    }
-                    try {
-                        java.util.Map<String, ArtworkBundle> snap =
-                                new java.util.LinkedHashMap<>(ARTWORK_BUNDLE_PERSIST_MAP);
-                        String json = encodeArtworkBundlesJson(snap);
-                        writeFileBytesAtomically(
-                                new File(targetDir, ARTWORK_BUNDLE_FILE),
-                                json.getBytes(StandardCharsets.UTF_8));
-                    } catch (Throwable ignored) {
-                    }
-                });
+    static void schedulePersistBundles(android.content.Context ctx) {
+        KinoImmersiveArtworkCacheStore.schedulePersistBundles(ctx);
     }
 
     static void clearBundleCache() {
-        ARTWORK_BUNDLE_CACHE.evictAll();
-        ARTWORK_BUNDLE_PERSIST_MAP.clear();
-        deletePersistedBundleFile(bundlePersistDir);
-        TvClearLogoResolver.clearCache();
+        KinoImmersiveArtworkCacheStore.clearBundleCache();
     }
 
     static void clearArtworkCaches() {
-        WIDE_MEM_CACHE.evictAll();
-        ARTWORK_BUNDLE_CACHE.evictAll();
-        ARTWORK_BUNDLE_PERSIST_MAP.clear();
-        deletePersistedBundleFile(bundlePersistDir);
-        TvClearLogoResolver.clearCache();
+        KinoImmersiveArtworkCacheStore.clearArtworkCaches();
     }
 
     static void mergeResolvedLogoIntoBundle(String cleanTitle, String cleanYear, String logoUrl) {
-        if (cleanTitle == null
-                || cleanTitle.trim().isEmpty()
-                || logoUrl == null
-                || logoUrl.trim().isEmpty()) {
-            return;
-        }
-        String key = wideCacheKey(cleanTitle.trim(), extractFourDigitYear(cleanYear));
-        String trimmedLogo = logoUrl.trim();
-        ArtworkBundle existing = ARTWORK_BUNDLE_CACHE.get(key);
-        if (existing != null) {
-            if (!trimmedLogo.equals(existing.logoUrl)) {
-                putArtworkBundle(
-                        key,
-                        new ArtworkBundle(
-                                existing.backdropUrl,
-                                trimmedLogo,
-                                existing.leftColor,
-                                existing.rightColor,
-                                System.currentTimeMillis()),
-                        null,
-                        true);
-            }
-        } else {
-            int def = MobileDetailScreen.defaultAmbientForTitle(cleanTitle);
-            putArtworkBundle(
-                    key,
-                    new ArtworkBundle("", trimmedLogo, def, def, System.currentTimeMillis()),
-                    null,
-                    true);
-        }
+        KinoImmersiveArtworkCacheStore.mergeResolvedLogoIntoBundle(cleanTitle, cleanYear, logoUrl);
     }
 
     static void evictWideArtworkCache(
             android.content.Context context, String title, String year, String matchedTitle) {
-        ARTWORK_BUNDLE_CACHE.evictAll();
-        ARTWORK_BUNDLE_PERSIST_MAP.clear();
-        WIDE_MEM_CACHE.evictAll();
-        TvClearLogoResolver.evictClearLogoCache(context, title, year, matchedTitle);
-        if (context == null) return;
-        File cacheDir = null;
-        try {
-            cacheDir = context.getCacheDir();
-        } catch (Throwable ignored) {
-        }
-        if (cacheDir == null) return;
-        deletePersistedBundleFile(cacheDir);
-        String cleanYear = extractFourDigitYear(year);
-        String[] titles = {title, matchedTitle};
-        for (String raw : titles) {
-            String clean = normalizeTitleForBackdrop(raw);
-            if (clean.isEmpty()) continue;
-            String[] keys =
-                    cleanYear.isEmpty()
-                            ? new String[] {wideCacheKey(clean, "")}
-                            : new String[] {
-                                wideCacheKey(clean, cleanYear), wideCacheKey(clean, "")
-                            };
-            for (String key : keys) {
-                String fileName = wideDiskFileName(key);
-                WIDE_DISK_INDEX.remove(fileName);
-                try {
-                    File diskFile = new File(cacheDir, fileName);
-                    if (diskFile.isFile()) diskFile.delete();
-                } catch (Throwable ignored) {
-                }
-            }
-        }
+        KinoImmersiveArtworkCacheStore.evictWideArtworkCache(context, title, year, matchedTitle);
     }
 
     static boolean isLowRamArtworkBudget(int memoryClassMb) {
@@ -457,43 +309,20 @@ public final class ImmersivePoster extends FrameLayout {
     }
 
     static void applyMemoryBudget(int memoryClassMb) {
-        lowRamDecodeBudget = isLowRamArtworkBudget(memoryClassMb);
-        if (memoryClassMb <= 0 || memoryClassMb > 192) return;
-        lowRamBudget = true;
-        if (android.os.Build.VERSION.SDK_INT >= 21) {
-            try {
-                if (memoryClassMb <= 128) {
-                    WIDE_MEM_CACHE.resize(3 * 1024 * 1024);
-                    PORTRAIT_HD_MEM_CACHE.resize(2 * 1024 * 1024);
-                } else {
-                    WIDE_MEM_CACHE.resize(5 * 1024 * 1024);
-                    PORTRAIT_HD_MEM_CACHE.resize(4 * 1024 * 1024);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
+        KinoImmersiveArtworkCacheStore.applyMemoryBudget(memoryClassMb);
     }
 
     static void trimMemory(int level) {
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
-                || level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE) {
-            WIDE_MEM_CACHE.evictAll();
-            PORTRAIT_HD_MEM_CACHE.evictAll();
-        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            WIDE_MEM_CACHE.trimToSize(WIDE_MEM_CACHE_MAX_BYTES / 2);
-            PORTRAIT_HD_MEM_CACHE.trimToSize(PORTRAIT_HD_MEM_CACHE_MAX_BYTES / 2);
-        }
-        TvClearLogoResolver.trimMemory(level);
+        KinoImmersiveArtworkCacheStore.trimMemory(level);
     }
 
-    private static final Pattern YEAR_PATTERN = Pattern.compile("((?:19|20)\\d{2})");
 
-    private static final java.util.concurrent.ExecutorService HERO_POOL =
+    static final java.util.concurrent.ExecutorService HERO_POOL =
             com.poixtig.kino.core.KinoArtworkRuntime.heroPool();
-    private static volatile java.util.concurrent.Future<?> activeHeroFuture;
-    private static final java.util.concurrent.ExecutorService HD_POOL =
+    static volatile java.util.concurrent.Future<?> activeHeroFuture;
+    static final java.util.concurrent.ExecutorService HD_POOL =
             com.poixtig.kino.core.KinoArtworkRuntime.hdBackdropPool();
-    private static final java.util.concurrent.ExecutorService PREWARM_POOL =
+    static final java.util.concurrent.ExecutorService PREWARM_POOL =
             com.poixtig.kino.core.KinoArtworkRuntime.heroPrewarmPool();
     private static final java.util.concurrent.ExecutorService RACE_POOL =
             com.poixtig.kino.core.KinoArtworkRuntime.raceProbePool();
@@ -931,19 +760,7 @@ public final class ImmersivePoster extends FrameLayout {
     }
 
     static String extractFourDigitYear(String raw) {
-        if (raw == null) return "";
-        Matcher m = YEAR_PATTERN.matcher(raw);
-        return m.find() ? m.group(1) : "";
-    }
-
-    private static String extractMediaFormatQualifier(String text) {
-        if (text == null || text.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        if (text.contains("动态漫")) sb.append("#dongtaiman");
-        else if (text.contains("短漫") || text.contains("漫剧")) sb.append("#manju");
-        else if (text.contains("漫画")) sb.append("#manhua");
-        if (text.contains("真人")) sb.append("#liveaction");
-        return sb.toString();
+        return KinoImmersiveTitleParser.extractFourDigitYear(raw);
     }
 
     static String normalizeTitleForBackdrop(String rawTitle) {
@@ -951,32 +768,11 @@ public final class ImmersivePoster extends FrameLayout {
     }
 
     static String extractSequelPrefixBeforeSubtitle(String s) {
-        if (s == null) return "";
-        String noHtml = s.replaceAll("<[^>]*>", "").trim();
-        String formatTag = extractMediaFormatQualifier(noHtml);
-        String normalized = SearchVariants.normalizeUnicodeRoman(noHtml);
-        Matcher m =
-                Pattern.compile(
-                                "^([\\u4e00-\\u9fa5A-Za-z]{2,14}\\s*(?:[2-9]|VIII|VII|III|IX|IV|VI|II|V|第\\s*[二三四五六七八九2-9]\\s*[季部]))\\s*(?:[：:·\\-—]\\s*|\\s+)[\\u4e00-\\u9fa5A-Za-z0-9]{2,}.*$")
-                        .matcher(normalized);
-        if (m.matches()) {
-            return m.group(1).trim() + formatTag;
-        }
-        return s;
+        return KinoImmersiveTitleParser.extractSequelPrefixBeforeSubtitle(s);
     }
 
     static String normalizeForStrictCompare(String s) {
-        if (s == null) return "";
-        String noHtml = s.replaceAll("<[^>]*>", "");
-        String formatTag = extractMediaFormatQualifier(noHtml);
-        String base =
-                noHtml.replaceAll(
-                                "【(?![^】]*(?:第\\s*[一二三四五六七八九十2-9]+\\s*[季部]|(?i)season\\s*\\d))[^】]*】|\\[(?![^\\]]*(?:第\\s*[一二三四五六七八九十2-9]+\\s*[季部]|(?i)season\\s*\\d))[^\\]]*\\]|\\((?![^)]*(?:第\\s*[一二三四五六七八九十2-9]+\\s*[季部]|(?i)season\\s*\\d))[^)]*\\)|（(?![^）]*(?:第\\s*[一二三四五六七八九十2-9]+\\s*[季部]|(?i)season\\s*\\d))[^）]*）",
-                                " ")
-                        .replaceAll("(?:动态漫|短漫|漫剧|漫画|真人版|真人剧)", "")
-                        .replaceAll("(?<=[\\u4e00-\\u9fa5A-Za-z])\\s*(?:19|20)\\d{2}\\s*$", "");
-        String normalized = SearchVariants.canonicalSearchKey(TvSeriesScraper.toSimplifiedCjk(base));
-        return (normalized + formatTag).trim();
+        return KinoImmersiveTitleParser.normalizeForStrictCompare(s);
     }
 
     interface HeroColorsCallback {
@@ -992,57 +788,22 @@ public final class ImmersivePoster extends FrameLayout {
     }
 
     static float computeHighKeyFactorFromLuma(double avgLuma) {
-        if (Double.isNaN(avgLuma) || avgLuma <= 0.56d) return 0f;
-        if (avgLuma >= 0.84d) return 1f;
-        return (float) ((avgLuma - 0.56d) / (0.84d - 0.56d));
+        return KinoImmersiveTitleParser.computeHighKeyFactorFromLuma(avgLuma);
     }
 
-
     static String extractDirectDoubanId(Cms.Video item) {
-        if (item == null) return "";
-        if (item.doubanId != null) {
-            String d = item.doubanId.trim();
-            if (d.matches("^\\d{5,12}$")) return d;
-        }
-        if (item.id != null) {
-            String id = item.id.trim();
-            if (id.startsWith("curated:douban:")) {
-                String tail = id.substring("curated:douban:".length()).trim();
-                if (tail.matches("^\\d{5,12}$")) return tail;
-            } else if (id.startsWith("curated:")) {
-                String tail = id.substring("curated:".length()).trim();
-                if (tail.matches("^\\d{5,12}$")) return tail;
-            }
-        }
-        return "";
+        return KinoImmersiveTitleParser.extractDirectDoubanId(item);
     }
 
     static String[] extractEmbyArtworkUrls(String posterUrl) {
-        if (posterUrl == null || posterUrl.trim().isEmpty()) return null;
-        String trimmed = posterUrl.trim();
-        int hashIdx = trimmed.indexOf('#');
-        String fragment = hashIdx >= 0 ? trimmed.substring(hashIdx) : "";
-        if (!fragment.startsWith("#mm-emby=")) return null;
-        String basePart = hashIdx >= 0 ? trimmed.substring(0, hashIdx) : trimmed;
-        int qIdx = basePart.indexOf('?');
-        String pathPart = qIdx >= 0 ? basePart.substring(0, qIdx) : basePart;
-        Matcher m =
-                Pattern.compile(
-                                "^(https?://.+?/Items/[a-zA-Z0-9_-]+/Images/)Primary$",
-                                Pattern.CASE_INSENSITIVE)
-                        .matcher(pathPart);
-        if (!m.matches()) return null;
-        String prefix = m.group(1);
-        return new String[] {
-            prefix + "Backdrop?maxWidth=1920" + fragment, prefix + "Logo?maxWidth=800" + fragment
-        };
+        return KinoImmersiveTitleParser.extractEmbyArtworkUrls(posterUrl);
     }
 
-    private static String wideCacheKey(String cleanTitle, String cleanYear) {
+    static String wideCacheKey(String cleanTitle, String cleanYear) {
         return (cleanTitle + "#" + cleanYear).toLowerCase(Locale.ROOT);
     }
 
-    private static String wideDiskFileName(String cacheKey) {
+    static String wideDiskFileName(String cacheKey) {
         return "tv_wide_v7_" + Integer.toHexString(cacheKey.hashCode()) + ".img";
     }
 
@@ -1091,162 +852,19 @@ public final class ImmersivePoster extends FrameLayout {
     }
 
     static boolean likelySeries(Cms.Video item) {
-        if (item == null) return false;
-        String tag = item.tag == null ? "" : item.tag;
-        if (tag.contains("电影")) return false;
-        // Film genres such as 剧情 and 喜剧 also contain 剧.
-        String category =
-                tag.replace("剧情", "")
-                        .replace("喜剧", "")
-                        .replace("悲剧", "")
-                        .replace("歌剧", "")
-                        .replace("戏剧", "")
-                        .replace("舞剧", "");
-        if (category.contains("剧")
-                || tag.contains("动漫")
-                || tag.contains("番")
-                || tag.contains("综艺")
-                || tag.contains("连续")) return true;
-        if (item.remarks != null
-                && (item.remarks.contains("集")
-                        || item.remarks.contains("期")
-                        || item.remarks.contains("季"))) {
-            return true;
-        }
-        if (item.lines != null) {
-            for (Cms.Line line : item.lines) {
-                if (line != null && line.episodes != null && line.episodes.size() > 1) return true;
-            }
-        }
-        return false;
+        return KinoImmersiveTitleParser.likelySeries(item);
     }
 
-    private static final Pattern FILENAME_SIZE_PREFIX =
-            Pattern.compile("^\\s*(?:\\[[^\\]]{1,24}\\]|【[^】]{1,24}】)\\s*");
-    private static final Pattern FILENAME_MEDIA_CUTOFF =
-            Pattern.compile(
-                    "(?i)(?:[\\.\\s_\\-\\(]+(?:(?:19|20)\\d{2}|S\\d{1,2}(?:E\\d{1,3})?|EP?\\d{1,3}|2160p|1080p|720p|4K|WEB-?DL|WEBRip|BluRay|BDRip|HDTV|DVDRip|HDR\\d*|DoVi|DV|Atmos|DDP?\\d(?:\\.\\d)?|H\\.?26[45]|x26[45]|HEVC|AVC|REMUX|NF|AMZN|DSNP|ATVP|AAC|FLAC|DTS)\\b).*");
-    private static final Pattern FILENAME_EXT_TAIL =
-            Pattern.compile("(?i)\\.(?:mp4|mkv|avi|mov|ts|m2ts|flv|webm|m3u8|rmvb|wmv|iso)$");
-    private static final Pattern ENGLISH_TOKEN_RUN =
-            Pattern.compile("[A-Za-z][A-Za-z0-9'&:\\-]{0,32}");
-
-    /**
-     * Extracts a clean Latin/English movie or series title from release filenames inside episode
-     * names (e.g. {@code "[2.77GB]Jack.Lou.A.Gangster.Love.Story.2026.1080p中英字幕.mp4"} -> {@code
-     * "Jack Lou A Gangster Love Story"}) so TMDB lookup succeeds even when the Chinese translation
-     * is missing or differs on TMDB.
-     */
     static String extractEnglishTitleFromVideo(Cms.Video v) {
-        if (v == null || v.lines == null || v.lines.isEmpty()) return "";
-        for (int i = 0; i < Math.min(3, v.lines.size()); i++) {
-            Cms.Line line = v.lines.get(i);
-            if (line == null || line.episodes == null || line.episodes.isEmpty()) continue;
-            Cms.Episode ep = line.episodes.get(0);
-            if (ep == null) continue;
-            String candidate = extractEnglishTitleFromFilename(ep.name);
-            if (!candidate.isEmpty()) return candidate;
-        }
-        return "";
+        return KinoImmersiveTitleParser.extractEnglishTitleFromVideo(v);
     }
 
     static String extractEnglishTitleFromFilename(String rawName) {
-        if (rawName == null || rawName.trim().isEmpty()) return "";
-        String s = rawName.trim();
-        if (s.regionMatches(true, 0, "http://", 0, 7)
-                || s.regionMatches(true, 0, "https://", 0, 8)) {
-            return "";
-        }
-        // Strip leading size/tag brackets like [2.77GB] or 【4K】
-        for (int i = 0; i < 3; i++) {
-            String next = FILENAME_SIZE_PREFIX.matcher(s).replaceFirst("").trim();
-            if (next.equals(s)) break;
-            s = next;
-        }
-        s = FILENAME_EXT_TAIL.matcher(s).replaceFirst("");
-        s = FILENAME_MEDIA_CUTOFF.matcher(s).replaceFirst("");
-        // Drop CJK suffixes/prefixes (e.g. "杰克与露.Jack.Lou..." -> keep Latin portion)
-        StringBuilder latinOnly = new StringBuilder();
-        boolean sawLatin = false;
-        for (int i = 0; i < s.length(); i++) {
-            char ch = s.charAt(i);
-            if ((ch >= 'A' && ch <= 'Z')
-                    || (ch >= 'a' && ch <= 'z')
-                    || (ch >= '0' && ch <= '9')
-                    || ch == '\''
-                    || ch == '&'
-                    || ch == '-'
-                    || ch == ':') {
-                latinOnly.append(ch);
-                if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) sawLatin = true;
-            } else if (ch == '.' || ch == '_' || ch == ' ') {
-                latinOnly.append(' ');
-            } else if (sawLatin && (ch >= '\u4e00' && ch <= '\u9fff')) {
-                break;
-            } else {
-                latinOnly.append(' ');
-            }
-        }
-        String cleaned = latinOnly.toString().replaceAll("\\s{2,}", " ").trim();
-        if (cleaned.length() < 4 || cleaned.length() > 72) return "";
-        int letters = 0;
-        for (int i = 0; i < cleaned.length(); i++) {
-            char ch = cleaned.charAt(i);
-            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) letters++;
-        }
-        if (letters < 4) return "";
-        String low = cleaned.toLowerCase(Locale.ROOT);
-        if (low.equals("hd")
-                || low.equals("uhd")
-                || low.equals("4k")
-                || low.equals("1080p")
-                || low.equals("2160p")
-                || low.equals("720p")
-                || low.equals("web")
-                || low.equals("web dl")
-                || low.equals("web-dl")
-                || low.equals("bluray")
-                || low.equals("bdrip")
-                || low.equals("remux")
-                || low.matches("^(?:ep?|s\\d+e?)\\d+$")) {
-            return "";
-        }
-        if (!ENGLISH_TOKEN_RUN.matcher(cleaned).find()) return "";
-        return cleaned;
+        return KinoImmersiveTitleParser.extractEnglishTitleFromFilename(rawName);
     }
 
     static java.util.List<String> collectArtworkAltTitles(Cms.Video v, SubjectDetails details) {
-        java.util.Set<String> out = new java.util.LinkedHashSet<>();
-        if (details != null
-                && details.originalTitle != null
-                && !details.originalTitle.trim().isEmpty()) {
-            out.add(details.originalTitle.trim());
-        }
-        String fromFile = extractEnglishTitleFromVideo(v);
-        if (!fromFile.isEmpty()) {
-            out.add(fromFile);
-        }
-        if (v != null && v.title != null) {
-            String cleanTitle = normalizeTitleForBackdrop(v.title);
-            String cleanYear = extractFourDigitYear(v.year);
-            if (!cleanTitle.isEmpty()) {
-                String normTarget = normalizeForStrictCompare(cleanTitle);
-                java.util.List<ImmersiveMetadataScraper.DoubanCandidate> cached =
-                        ImmersiveMetadataScraper.DOUBAN_SUBJECT_CACHE.get(normTarget + "#" + cleanYear);
-                if (cached == null && !cleanYear.isEmpty()) {
-                    cached = ImmersiveMetadataScraper.DOUBAN_SUBJECT_CACHE.get(normTarget + "#");
-                }
-                if (cached != null) {
-                    for (ImmersiveMetadataScraper.DoubanCandidate c : cached) {
-                        if (c != null && !c.subTitle.isEmpty()) {
-                            out.add(c.subTitle);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        return out.isEmpty() ? java.util.Collections.emptyList() : new java.util.ArrayList<>(out);
+        return KinoImmersiveTitleParser.collectArtworkAltTitles(v, details);
     }
 
     static boolean hasWideBackdropInCache(Cms.Video item) {
@@ -1387,33 +1005,7 @@ public final class ImmersivePoster extends FrameLayout {
 
     static void prewarmArtworkAndLogo(
             MainActivity a, Cms.Video item, int viewWidthPx, int viewHeightPx) {
-        if (a == null || item == null || item.title == null || item.title.trim().isEmpty()) return;
-        String cleanTitle = normalizeTitleForBackdrop(item.title);
-        String cleanYear = extractFourDigitYear(item.year);
-        boolean likelyTvSeries = !"电影".equals(item.tag);
-        if (hasWideBackdropInCache(item)) {
-            ArtworkBundle b = peekResolvedArtwork(a, item);
-            if (b != null && !b.logoUrl.isEmpty()) {
-                ImageLoader.loadTransparentArtworkBitmap(
-                        a,
-                        b.logoUrl,
-                        a.dp(480),
-                        a.dp(96),
-                        a.generation,
-                        0,
-                        null,
-                        bmp -> TvClearLogoResolver.rememberCachedLogoBitmap(b.logoUrl, bmp));
-            } else if (!cleanTitle.isEmpty()) {
-                TvClearLogoResolver.prewarmClearLogoAsync(
-                        a, "", item, cleanTitle, cleanYear, likelyTvSeries);
-            }
-            return;
-        }
-        if (!cleanTitle.isEmpty()) {
-            TvClearLogoResolver.prewarmClearLogoAsync(
-                    a, "", item, cleanTitle, cleanYear, likelyTvSeries);
-        }
-        loadOfficialLandscapeInto(a, item, null, null, viewWidthPx, viewHeightPx, null);
+        KinoImmersiveLandscapeLoader.prewarmArtworkAndLogo(a, item, viewWidthPx, viewHeightPx);
     }
 
     private static void launchAsyncClearLogoBackfill(
@@ -1429,7 +1021,7 @@ public final class ImmersivePoster extends FrameLayout {
             final HeroArtworkCallback heroCallback,
             final LogoListener directLogoListener,
             final ImmersivePoster detailOwner) {
-        launchAsyncClearLogoBackfill(
+        KinoImmersiveLandscapeLoader.launchAsyncClearLogoBackfill(
                 a,
                 item,
                 siteKey,
@@ -1459,45 +1051,20 @@ public final class ImmersivePoster extends FrameLayout {
             final LogoListener directLogoListener,
             final ImmersivePoster detailOwner,
             final java.util.List<String> altTitles) {
-        if (a == null || cleanTitle == null || cleanTitle.isEmpty()) return;
-        if (item != null && item.poster != null && item.poster.contains("fixture.test")) return;
-        if (heroCallback == null && directLogoListener == null) {
-            TvClearLogoResolver.prewarmClearLogoAsync(
-                    a, siteKey, item, cleanTitle, cleanYear, likelyTvSeries, altTitles);
-            return;
-        }
-        TvClearLogoResolver.LOGO_POOL.execute(
-                () -> {
-                    if (generation != a.generation || a.isFinishing()) return;
-                    if (requestSeq != null && token != requestSeq[0]) return;
-                    if (detailOwner != null && token != detailOwner.hdRevision) return;
-                    String logoUri =
-                            TvClearLogoResolver.resolveClearLogoSync(
-                                    a,
-                                    siteKey,
-                                    item,
-                                    cleanTitle,
-                                    cleanYear,
-                                    likelyTvSeries,
-                                    altTitles);
-                    if (logoUri == null || logoUri.isEmpty()) return;
-                    if (TvClearLogoResolver.isCurrentSelection(cleanTitle, cleanYear, logoUri)) {
-                        mergeResolvedLogoIntoBundle(cleanTitle, cleanYear, logoUri);
-                    }
-                    final String readyLogo = logoUri;
-                    a.ui.post(
-                            () -> {
-                                if (generation != a.generation || a.isFinishing()) return;
-                                if (requestSeq != null && token != requestSeq[0]) return;
-                                if (detailOwner != null && token != detailOwner.hdRevision) return;
-                                if (heroCallback != null) {
-                                    heroCallback.onHeroLogo(readyLogo);
-                                }
-                                if (directLogoListener != null) {
-                                    directLogoListener.onLogoResolved(readyLogo);
-                                }
-                            });
-                });
+        KinoImmersiveLandscapeLoader.launchAsyncClearLogoBackfill(
+                a,
+                item,
+                siteKey,
+                cleanTitle,
+                cleanYear,
+                likelyTvSeries,
+                generation,
+                requestSeq,
+                token,
+                heroCallback,
+                directLogoListener,
+                detailOwner,
+                altTitles);
     }
 
     static void loadOfficialLandscapeInto(
@@ -1508,16 +1075,8 @@ public final class ImmersivePoster extends FrameLayout {
             int viewWidthPx,
             int viewHeightPx,
             HeroColorsCallback colorsCallback) {
-        int preAssigned = requestSeq != null ? ++requestSeq[0] : 0;
-        loadOfficialLandscapeInto(
-                a,
-                item,
-                target,
-                requestSeq,
-                preAssigned,
-                viewWidthPx,
-                viewHeightPx,
-                colorsCallback);
+        KinoImmersiveLandscapeLoader.loadOfficialLandscapeInto(
+                a, item, target, requestSeq, viewWidthPx, viewHeightPx, colorsCallback);
     }
 
     static void loadOfficialLandscapeInto(
@@ -1529,253 +1088,15 @@ public final class ImmersivePoster extends FrameLayout {
             int viewWidthPx,
             int viewHeightPx,
             HeroColorsCallback colorsCallback) {
-        if (a == null || item == null) return;
-        final int token = preAssignedToken;
-        final String cleanTitle = normalizeTitleForBackdrop(item.title);
-        if (cleanTitle.isEmpty()) return;
-        if (item.poster != null && item.poster.contains("fixture.test")) return;
-        prewarmDiskIndexAsync(a);
-
-        final String cleanYear = extractFourDigitYear(item.year);
-        final String cacheKey = wideCacheKey(cleanTitle, cleanYear);
-        final HeroArtworkCallback artCb =
-                colorsCallback instanceof HeroArtworkCallback
-                        ? (HeroArtworkCallback) colorsCallback
-                        : null;
-
-        final int generation = a.generation;
-        final boolean likelyTvSeries = !"电影".equals(item.tag);
-
-        Bitmap memWide = WIDE_MEM_CACHE.get(cacheKey);
-        if ((memWide == null || memWide.isRecycled()) && !cleanYear.isEmpty()) {
-            memWide = WIDE_MEM_CACHE.get(wideCacheKey(cleanTitle, ""));
-        }
-        ArtworkBundle memBundle = peekResolvedArtwork(a, item);
-        if (target != null && memWide != null && !memWide.isRecycled()) {
-            if (activeHeroFuture != null) {
-                activeHeroFuture.cancel(false);
-                activeHeroFuture = null;
-            }
-            target.setTag(null);
-            target.setImageBitmap(memWide);
-            improveCuratedHeroAfterDisplay(
-                    a,
-                    item,
-                    target,
-                    requestSeq,
-                    token,
-                    generation,
-                    viewWidthPx,
-                    viewHeightPx,
-                    memWide,
-                    cacheKey,
-                    colorsCallback);
-            if (colorsCallback != null) {
-                int c0 =
-                        memBundle != null && memBundle.leftColor != 0
-                                ? memBundle.leftColor
-                                : HomeAmbient.sample(memWide, 0);
-                int c1 =
-                        memBundle != null && memBundle.rightColor != 0
-                                ? memBundle.rightColor
-                                : HomeAmbient.harmonizeSecondary(
-                                        c0, HomeAmbient.sample(memWide, 1));
-                colorsCallback.onHeroColors(c0, c1);
-            }
-            String memLogo = memBundle != null ? memBundle.logoUrl : "";
-            if (memLogo.isEmpty()) {
-                memLogo = TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear);
-            }
-            if (!memLogo.isEmpty()) {
-                if (artCb != null) artCb.onHeroLogo(memLogo);
-            } else {
-                // Never lock out empty logoUrl on WIDE_MEM_CACHE hit: backfill independently
-                launchAsyncClearLogoBackfill(
-                        a,
-                        item,
-                        "",
-                        cleanTitle,
-                        cleanYear,
-                        likelyTvSeries,
-                        generation,
-                        requestSeq,
-                        token,
-                        artCb,
-                        null,
-                        null);
-            }
-            return;
-        }
-
-        final boolean interactiveHero = target != null && requestSeq != null;
-        if (interactiveHero && activeHeroFuture != null) {
-            activeHeroFuture.cancel(false);
-        }
-        // Fast-path: deliver disk/RAM cached ClearLogo immediately before backdrop network race!
-        final String preCachedLogo =
-                artCb != null
-                        ? (memBundle != null && !memBundle.logoUrl.isEmpty()
-                                ? memBundle.logoUrl
-                                : TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear))
-                        : "";
-        if (!preCachedLogo.isEmpty() && artCb != null) {
-            artCb.onHeroLogo(preCachedLogo);
-        } else if (artCb != null && !TvTmdbArtworkClient.hasValidApiKey(a)) {
-            // Without TMDB key, start ClearLogo search in parallel instead of waiting for backdrop
-            // race!
-            launchAsyncClearLogoBackfill(
-                    a,
-                    item,
-                    "",
-                    cleanTitle,
-                    cleanYear,
-                    likelyTvSeries,
-                    generation,
-                    requestSeq,
-                    token,
-                    artCb,
-                    null,
-                    null);
-        }
-        final LogoListener earlyHeroLogoCb =
-                artCb == null
-                        ? null
-                        : earlyUrl -> {
-                            if (earlyUrl == null || earlyUrl.isEmpty()) return;
-                            a.ui.post(
-                                    () -> {
-                                        if (generation == a.generation
-                                                && !a.isFinishing()
-                                                && (requestSeq == null || token == requestSeq[0])) {
-                                            artCb.onHeroLogo(earlyUrl);
-                                        }
-                                    });
-                        };
-        Runnable task =
-                () -> {
-                    if (generation != a.generation
-                            || a.isFinishing()
-                            || Thread.currentThread().isInterrupted()) return;
-                    if (requestSeq != null && token != requestSeq[0]) return;
-                    try {
-                        ResolvedWideResult res =
-                                resolveWideBitmapAndBundle(
-                                        a,
-                                        item,
-                                        "",
-                                        cleanTitle,
-                                        cleanYear,
-                                        likelyTvSeries,
-                                        earlyHeroLogoCb);
-                        if (res == null || res.wide == null || res.wide.isRecycled()) {
-                            if (artCb != null && res != null && !res.logoUrl.isEmpty()) {
-                                final String logoOnly = res.logoUrl;
-                                a.ui.post(
-                                        () -> {
-                                            if (generation == a.generation
-                                                    && !a.isFinishing()
-                                                    && (requestSeq == null
-                                                            || token == requestSeq[0])) {
-                                                artCb.onHeroLogo(logoOnly);
-                                            }
-                                        });
-                            } else if (target != null && artCb != null) {
-                                launchAsyncClearLogoBackfill(
-                                        a,
-                                        item,
-                                        "",
-                                        cleanTitle,
-                                        cleanYear,
-                                        likelyTvSeries,
-                                        generation,
-                                        requestSeq,
-                                        token,
-                                        artCb,
-                                        null,
-                                        null);
-                            }
-                            return;
-                        }
-                        if (target == null) {
-                            if (!res.logoUrl.isEmpty()) {
-                                ImageLoader.loadTransparentArtworkBitmap(
-                                        a,
-                                        res.logoUrl,
-                                        a.dp(480),
-                                        a.dp(96),
-                                        generation,
-                                        0,
-                                        null,
-                                        bmp ->
-                                                TvClearLogoResolver.rememberCachedLogoBitmap(
-                                                        res.logoUrl, bmp));
-                            } else {
-                                TvClearLogoResolver.prewarmClearLogoAsync(
-                                        a, "", item, cleanTitle, cleanYear, likelyTvSeries);
-                            }
-                            return;
-                        }
-                        if (generation != a.generation
-                                || a.isFinishing()
-                                || Thread.currentThread().isInterrupted()) return;
-                        if (requestSeq != null && token != requestSeq[0]) return;
-                        final Bitmap wideBmp = res.wide;
-                        final int c0 = res.leftColor;
-                        final int c1 = res.rightColor;
-                        final String resolvedLogo = res.logoUrl;
-                        a.ui.post(
-                                () -> {
-                                    if (generation != a.generation
-                                            || a.isFinishing()
-                                            || (requestSeq != null && token != requestSeq[0])) {
-                                        return;
-                                    }
-                                    target.setTag(null);
-                                    target.setImageBitmap(wideBmp);
-                                    improveCuratedHeroAfterDisplay(
-                                            a,
-                                            item,
-                                            target,
-                                            requestSeq,
-                                            token,
-                                            generation,
-                                            viewWidthPx,
-                                            viewHeightPx,
-                                            wideBmp,
-                                            cacheKey,
-                                            colorsCallback);
-                                    if (colorsCallback != null) {
-                                        colorsCallback.onHeroColors(c0, c1);
-                                    }
-                                    if (artCb != null && !resolvedLogo.isEmpty()) {
-                                        artCb.onHeroLogo(resolvedLogo);
-                                    }
-                                });
-                        if (resolvedLogo.isEmpty() && artCb != null) {
-                            launchAsyncClearLogoBackfill(
-                                    a,
-                                    item,
-                                    "",
-                                    cleanTitle,
-                                    cleanYear,
-                                    likelyTvSeries,
-                                    generation,
-                                    requestSeq,
-                                    token,
-                                    artCb,
-                                    null,
-                                    null);
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                };
-        if (interactiveHero) {
-            activeHeroFuture = HERO_POOL.submit(task);
-        } else if (target == null) {
-            PREWARM_POOL.execute(task);
-        } else {
-            HD_POOL.execute(task);
-        }
+        KinoImmersiveLandscapeLoader.loadOfficialLandscapeInto(
+                a,
+                item,
+                target,
+                requestSeq,
+                preAssignedToken,
+                viewWidthPx,
+                viewHeightPx,
+                colorsCallback);
     }
 
     static final class ResolvedWideResult {
@@ -1876,7 +1197,7 @@ public final class ImmersivePoster extends FrameLayout {
         return null;
     }
 
-    private static ResolvedWideResult resolveWideBitmapAndBundle(
+    static ResolvedWideResult resolveWideBitmapAndBundle(
             MainActivity a,
             Cms.Video item,
             String cleanTitle,
@@ -1885,7 +1206,7 @@ public final class ImmersivePoster extends FrameLayout {
         return resolveWideBitmapAndBundle(a, item, "", cleanTitle, cleanYear, likelyTvSeries, null);
     }
 
-    private static ResolvedWideResult resolveWideBitmapAndBundle(
+    static ResolvedWideResult resolveWideBitmapAndBundle(
             MainActivity a,
             Cms.Video item,
             String siteKey,
@@ -1896,7 +1217,7 @@ public final class ImmersivePoster extends FrameLayout {
                 a, item, siteKey, cleanTitle, cleanYear, likelyTvSeries, null);
     }
 
-    private static ResolvedWideResult resolveWideBitmapAndBundle(
+    static ResolvedWideResult resolveWideBitmapAndBundle(
             MainActivity a,
             Cms.Video item,
             String siteKey,
@@ -1908,7 +1229,7 @@ public final class ImmersivePoster extends FrameLayout {
                 a, item, siteKey, cleanTitle, cleanYear, likelyTvSeries, earlyLogoListener, null);
     }
 
-    private static ResolvedWideResult resolveWideBitmapAndBundle(
+    static ResolvedWideResult resolveWideBitmapAndBundle(
             MainActivity a,
             Cms.Video item,
             String siteKey,
@@ -3042,72 +2363,26 @@ public final class ImmersivePoster extends FrameLayout {
     }
 
     static Bitmap decodeWideBytes(byte[] bytes) {
-        if (bytes == null || bytes.length < 8192 || bytes.length > MAX_DISK_IMAGE_BYTES) {
-            return null;
-        }
-        try {
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
-            if (bounds.outWidth < 800
-                    || bounds.outHeight < 450
-                    || ((float) bounds.outWidth / bounds.outHeight) < 1.45f) {
-                return null;
-            }
-            BitmapFactory.Options opts = new BitmapFactory.Options();
-            boolean low = lowRamDecodeBudget;
-            int desiredW = wideDecodeWidth(bounds.outWidth, bounds.outHeight, low);
-            int sample = 1;
-            long maxIntermediate = low ? 1920L * 1080 : 2560L * 1440;
-            while (bounds.outWidth / (2 * sample) >= desiredW
-                    || (long) (bounds.outWidth / sample) * (bounds.outHeight / sample)
-                            > maxIntermediate) {
-                sample *= 2;
-            }
-            opts.inSampleSize = sample;
-            int sampledW = 1 + (bounds.outWidth - 1) / sample;
-            if (sampledW > desiredW) {
-                // Apply the residual scale during decode instead of dropping a whole mip level.
-                opts.inScaled = true;
-                opts.inDensity = sampledW;
-                opts.inTargetDensity = desiredW;
-            }
-            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
-            if (decoded != null) decoded.setDensity(Bitmap.DENSITY_NONE);
-            return decoded;
-        } catch (Throwable ignored) {
-            return null;
-        }
+        return KinoImmersiveImageCodec.decodeWideBytes(bytes);
     }
 
     static int wideDecodeWidth(int w, int h, boolean low) {
-        long maxPixels = low ? 768L * 1024 : 1920L * 1080 * 5 / 4;
-        double scale = Math.min(1.0, Math.sqrt(maxPixels / ((double) w * h)));
-        return Math.max(1, Math.min(low ? 1152 : 1920, (int) (w * scale)));
+        return KinoImmersiveImageCodec.wideDecodeWidth(w, h, low);
     }
 
-    // The source photo may be sharp yet lose a quarter of the scene in a full-width hero.
     static double heroFitScore(int w, int h, int frameW, int frameH) {
-        if (w <= 0 || h <= 0 || frameW <= 0 || frameH <= 0) return 0;
-        double fit = Math.min(w / (double) frameW, h / (double) frameH);
-        double fill = Math.max(w / (double) frameW, h / (double) frameH);
-        return (fit / fill) * Math.min(1.0, fit);
+        return KinoImmersiveImageCodec.heroFitScore(w, h, frameW, frameH);
     }
-
-    private static final LruCache<String, Long> HERO_PHOTO_REVIEW_MS = new LruCache<>(64);
-    // Serial latest-wins hero photo quality review delegated to KinoArtworkRuntime.
 
     static boolean recentlyReviewedHeroPhoto(String subjectId, long now) {
-        Long finishedAt = HERO_PHOTO_REVIEW_MS.get(subjectId);
-        return finishedAt != null && now - finishedAt < 5 * 60_000L;
+        return KinoImmersiveImageCodec.recentlyReviewedHeroPhoto(subjectId, now);
     }
 
     static void finishHeroPhotoReview(String subjectId, long now, boolean stillCurrent) {
-        if (stillCurrent) HERO_PHOTO_REVIEW_MS.put(subjectId, now);
+        KinoImmersiveImageCodec.finishHeroPhotoReview(subjectId, now, stillCurrent);
     }
 
-    private static void improveCuratedHeroAfterDisplay(
+    static void improveCuratedHeroAfterDisplay(
             MainActivity a,
             Cms.Video item,
             ImageView target,
@@ -3119,168 +2394,16 @@ public final class ImmersivePoster extends FrameLayout {
             Bitmap displayed,
             String cacheKey,
             HeroColorsCallback colors) {
-        if (seq == null
-                || frameW <= 0
-                || frameH <= 0
-                || a.privateMode
-                || item.id == null
-                || !item.id.startsWith("curated:")) return;
-        int targetW = Math.min(frameW, lowRamDecodeBudget ? 1152 : 1920);
-        int targetH = Math.max(1, Math.round((float) frameH * targetW / frameW));
-        double originalFit =
-                heroFitScore(displayed.getWidth(), displayed.getHeight(), targetW, targetH);
-        if (originalFit >= 0.86) return;
-        String subjectId = extractDirectDoubanId(item);
-        if (subjectId.isEmpty()) return;
-        // Let rapid DPAD repeats settle before spending bandwidth on a second photo.
-        a.ui.postDelayed(
-                () -> {
-                    if (seq[0] != token
-                            || generation != a.generation
-                            || a.privateMode
-                            || !target.isShown()
-                            || !target.isAttachedToWindow()) return;
-                    if (recentlyReviewedHeroPhoto(
-                            subjectId, android.os.SystemClock.elapsedRealtime())) return;
-                    // One reader may still be in a blocking HTTP call. Keep only the latest waiting
-                    // card.
-                    com.poixtig.kino.core.KinoArtworkRuntime.submitLatestHeroPhotoReview(
-                            () -> {
-                                if (seq[0] != token || generation != a.generation || a.privateMode)
-                                    return;
-                                if (recentlyReviewedHeroPhoto(
-                                        subjectId, android.os.SystemClock.elapsedRealtime()))
-                                    return;
-                                // A configured key can still yield the listing's 3:2 fallback;
-                                // compare the displayed bitmap.
-                                SeriesScrapeStore.OverrideRecord override =
-                                        SeriesScrapeStore.load(
-                                                a, "", item.id, item.title, item.year);
-                                if (override != null && !override.backdropUrl.isEmpty()) return;
-                                String referer =
-                                        "https://m.douban.com/movie/subject/" + subjectId + "/";
-                                String url =
-                                        "https://m.douban.com/rexxar/api/v2/"
-                                                + ("电影".equals(item.tag) ? "movie/" : "tv/")
-                                                + subjectId
-                                                + "/photos?type=W&count=30";
-                                java.util.List<String> ranked =
-                                        extractBestDoubanLandscapeUrls(
-                                                ImmersiveMetadataScraper.httpGetText(url, referer, true, 1600), "W");
-                                for (int i = 0; i < Math.min(2, ranked.size()); i++) {
-                                    if (seq[0] != token
-                                            || generation != a.generation
-                                            || a.privateMode) return;
-                                    String candidate = ranked.get(i);
-                                    if (candidate.equals(
-                                            TvCuratedHome.normalizeDoubanImageUrl(
-                                                    item.backdrop, true))) continue;
-                                    byte[] bytes = ImmersiveMetadataScraper.downloadImageBytes(a, candidate, 1800);
-                                    Bitmap wide = decodeWideBytes(bytes);
-                                    if (wide == null) continue;
-                                    if (heroFitScore(
-                                                    wide.getWidth(),
-                                                    wide.getHeight(),
-                                                    targetW,
-                                                    targetH)
-                                            < originalFit + 0.07) {
-                                        wide.recycle();
-                                        continue;
-                                    }
-                                    if (seq[0] != token
-                                            || generation != a.generation
-                                            || a.privateMode) return;
-                                    override =
-                                            SeriesScrapeStore.load(
-                                                    a, "", item.id, item.title, item.year);
-                                    if (override != null && !override.backdropUrl.isEmpty()) return;
-                                    int c0 = HomeAmbient.sample(wide, 0);
-                                    int c1 =
-                                            HomeAmbient.harmonizeSecondary(
-                                                    c0, HomeAmbient.sample(wide, 1));
-                                    String fileName = wideDiskFileName(cacheKey);
-                                    writeFileBytesAtomically(
-                                            new File(a.getCacheDir(), fileName), bytes);
-                                    WIDE_DISK_INDEX.put(fileName, true);
-                                    WIDE_MEM_CACHE.put(cacheKey, wide);
-                                    ArtworkBundle old = ARTWORK_BUNDLE_CACHE.get(cacheKey);
-                                    ARTWORK_BUNDLE_CACHE.put(
-                                            cacheKey,
-                                            new ArtworkBundle(
-                                                    candidate,
-                                                    old == null ? "" : old.logoUrl,
-                                                    c0,
-                                                    c1,
-                                                    System.currentTimeMillis()));
-                                    a.ui.post(
-                                            () -> {
-                                                if (seq[0] != token
-                                                        || generation != a.generation
-                                                        || a.privateMode
-                                                        || !target.isShown()
-                                                        || !target.isAttachedToWindow()) return;
-                                                target.setImageBitmap(wide);
-                                                if (colors != null) colors.onHeroColors(c0, c1);
-                                            });
-                                    break;
-                                }
-                                finishHeroPhotoReview(
-                                        subjectId,
-                                        android.os.SystemClock.elapsedRealtime(),
-                                        seq[0] == token
-                                                && generation == a.generation
-                                                && !a.privateMode);
-                            });
-                },
-                500L);
+        KinoImmersiveImageCodec.improveCuratedHeroAfterDisplay(
+                a, item, target, seq, token, generation, frameW, frameH, displayed, cacheKey, colors);
     }
 
-    private static byte[] readFileBytes(File f) {
-        if (f == null || !f.isFile()) return null;
-        long len = f.length();
-        if (len <= 0 || len > MAX_DISK_IMAGE_BYTES) {
-            if (len > MAX_DISK_IMAGE_BYTES) {
-                try {
-                    f.delete();
-                } catch (Throwable ignored) {
-                }
-            }
-            return null;
-        }
-        try (FileInputStream in = new FileInputStream(f);
-                ByteArrayOutputStream out = new ByteArrayOutputStream((int) len)) {
-            byte[] buf = new byte[8192];
-            int n;
-            int total = 0;
-            while ((n = in.read(buf)) != -1) {
-                total += n;
-                if (total > MAX_DISK_IMAGE_BYTES) return null;
-                out.write(buf, 0, n);
-            }
-            return out.toByteArray();
-        } catch (Throwable e) {
-            return null;
-        }
+    static byte[] readFileBytes(File f) {
+        return KinoImmersiveImageCodec.readFileBytes(f);
     }
 
-    private static void writeFileBytesAtomically(File target, byte[] data) {
-        if (target == null
-                || data == null
-                || data.length == 0
-                || data.length > MAX_DISK_IMAGE_BYTES) {
-            return;
-        }
-        File tmp = new File(target.getParentFile(), target.getName() + ".tmp");
-        try (FileOutputStream fos = new FileOutputStream(tmp)) {
-            fos.write(data);
-            fos.flush();
-        } catch (Throwable ignored) {
-            tmp.delete();
-            return;
-        }
-        if (!tmp.renameTo(target)) {
-            tmp.delete();
-        }
+    static void writeFileBytesAtomically(File target, byte[] data) {
+        KinoImmersiveImageCodec.writeFileBytesAtomically(target, data);
     }
 
     static void resolveHdPortraitPoster(
@@ -3291,7 +2414,7 @@ public final class ImmersivePoster extends FrameLayout {
             final String rawDirector,
             final String rawPosterUrl,
             final MainActivity.Done<Bitmap> onResolved) {
-        resolveHdPortraitPoster(
+        KinoImmersiveImageCodec.resolveHdPortraitPoster(
                 a, rawTitle, rawYear, rawActor, rawDirector, rawPosterUrl, true, onResolved);
     }
 
@@ -3304,129 +2427,16 @@ public final class ImmersivePoster extends FrameLayout {
             final String rawPosterUrl,
             final boolean allowThirdPartyLookup,
             final MainActivity.Done<Bitmap> onResolved) {
-        if (a == null || onResolved == null) return;
-        if (rawPosterUrl != null && rawPosterUrl.contains("fixture.test")) return;
-        final String cleanTitle = normalizeTitleForBackdrop(rawTitle);
-        if ("选集响应样本".equals(cleanTitle) || "独立调度".equals(cleanTitle)) return;
-        final String cleanYear = extractFourDigitYear(rawYear);
-        final boolean hasSourcePoster = Cms.isHttp(rawPosterUrl);
-        final String upgradedDirect =
-                !hasSourcePoster ? "" : ImageLoader.upgradePosterUrl(rawPosterUrl, true);
-        final boolean hasDirectUpgrade =
-                hasSourcePoster
-                        && !upgradedDirect.isEmpty()
-                        && !upgradedDirect.equals(rawPosterUrl);
-        if (!allowThirdPartyLookup && !hasDirectUpgrade) {
-            return;
-        }
-        if (cleanTitle.isEmpty() && !hasDirectUpgrade) return;
-
-        final String cacheKey =
-                "portrait_v4|"
-                        + normalizeForStrictCompare(cleanTitle)
-                        + "|"
-                        + cleanYear
-                        + "|"
-                        + (allowThirdPartyLookup ? "hd:" + upgradedDirect : upgradedDirect);
-        Bitmap mem = PORTRAIT_HD_MEM_CACHE.get(cacheKey);
-        if (mem != null && !mem.isRecycled()) {
-            try {
-                onResolved.accept(mem);
-            } catch (Exception ignored) {
-            }
-            return;
-        }
-
-        final int generation = a.generation;
-        HD_POOL.execute(
-                () -> {
-                    if (generation != a.generation || a.isFinishing()) return;
-                    try {
-                        File diskFile =
-                                new File(
-                                        a.getCacheDir(),
-                                        "mob_hd_poster_v4_"
-                                                + Integer.toHexString(cacheKey.hashCode())
-                                                + ".img");
-                        if (diskFile.exists() && diskFile.length() > 12288) {
-                            Bitmap diskBmp = decodePortraitHdBytes(readFileBytes(diskFile));
-                            if (diskBmp != null) {
-                                PORTRAIT_HD_MEM_CACHE.put(cacheKey, diskBmp);
-                                a.ui.post(
-                                        () -> {
-                                            if (generation == a.generation && !a.isFinishing()) {
-                                                try {
-                                                    onResolved.accept(diskBmp);
-                                                } catch (Exception ignored) {
-                                                }
-                                            }
-                                        });
-                                return;
-                            }
-                            diskFile.delete();
-                        }
-
-                        Set<String> candidates = new LinkedHashSet<>();
-                        if (hasDirectUpgrade) {
-                            candidates.add(upgradedDirect);
-                        }
-                        if (allowThirdPartyLookup && !cleanTitle.isEmpty()) {
-                            ImmersiveMetadataScraper.collectVerifiedDoubanPosters(
-                                    cleanTitle, cleanYear, rawActor, rawDirector, candidates);
-                            ImmersiveMetadataScraper.collectVerifiedBilibiliVerticalCovers(
-                                    cleanTitle, cleanYear, candidates);
-                        }
-
-                        for (String candidate : candidates) {
-                            if (generation != a.generation || a.isFinishing()) return;
-                            byte[] data = ImmersiveMetadataScraper.downloadImageBytes(a, candidate, 5500);
-                            if (data == null || data.length < 12288) continue;
-                            Bitmap hdBmp = decodePortraitHdBytes(data);
-                            if (hdBmp != null) {
-                                writeFileBytesAtomically(diskFile, data);
-                                PORTRAIT_HD_MEM_CACHE.put(cacheKey, hdBmp);
-                                a.ui.post(
-                                        () -> {
-                                            if (generation == a.generation && !a.isFinishing()) {
-                                                try {
-                                                    onResolved.accept(hdBmp);
-                                                } catch (Exception ignored) {
-                                                }
-                                            }
-                                        });
-                                return;
-                            }
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                });
+        KinoImmersiveImageCodec.resolveHdPortraitPoster(
+                a,
+                rawTitle,
+                rawYear,
+                rawActor,
+                rawDirector,
+                rawPosterUrl,
+                allowThirdPartyLookup,
+                onResolved);
     }
-
-    private static Bitmap decodePortraitHdBytes(byte[] bytes) {
-        if (bytes == null || bytes.length < 12288 || bytes.length > MAX_DISK_IMAGE_BYTES) {
-            return null;
-        }
-        try {
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
-            if (bounds.outWidth < 460 || bounds.outHeight < 620) {
-                return null;
-            }
-            BitmapFactory.Options opts = new BitmapFactory.Options();
-            int sample = 1;
-            while ((bounds.outWidth / (sample * 2)) >= 720
-                    && (bounds.outHeight / (sample * 2)) >= 1080) {
-                sample *= 2;
-            }
-            opts.inSampleSize = sample;
-            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
 
     // --- Metadata, ratings, subject details & artwork scraper delegates (ImmersiveMetadataScraper) ---
 
@@ -3595,9 +2605,9 @@ public final class ImmersivePoster extends FrameLayout {
         private int cachedShaderH = -1;
         private int cachedShaderBg = 0;
         private boolean cachedShaderLeftAligned = false;
-        private LinearGradient cachedLeftVignette;
-        private LinearGradient cachedTopScrim;
-        private LinearGradient cachedBottomLock;
+        LinearGradient cachedLeftVignette;
+        LinearGradient cachedTopScrim;
+        LinearGradient cachedBottomLock;
 
         Backdrop() {
             super(a);
@@ -3606,7 +2616,7 @@ public final class ImmersivePoster extends FrameLayout {
             maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         }
 
-        private void ensureCachedShaders(int w, int h, float winH, int bg) {
+        void ensureCachedShaders(int w, int h, float winH, int bg) {
             if (cachedShaderW == w
                     && cachedShaderH == h
                     && cachedShaderBg == bg
@@ -3677,272 +2687,11 @@ public final class ImmersivePoster extends FrameLayout {
             }
         }
 
-        private final RectF nonImmersiveDst = new RectF();
+        final RectF nonImmersiveDst = new RectF();
 
         @Override
         protected void onDraw(Canvas c) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-
-            int bg = immersiveMode ? ambientColor : MainActivity.DARK;
-            c.drawColor(bg);
-
-            if (!immersiveMode) {
-                if (bitmap == null) return;
-                paint.setAlpha(135);
-                nonImmersiveDst.set(-w * .05f, -h * .15f, w * 1.05f, h * 1.15f);
-                c.drawBitmap(bitmap, null, nonImmersiveDst, paint);
-                paint.setAlpha(255);
-                return;
-            }
-
-            float winH = leftAlignedHero ? h * 0.88f : h * 0.80f;
-            Bitmap horizontalHero = null;
-            if (wideBitmap != null && !wideBitmap.isRecycled()) {
-                horizontalHero = wideBitmap;
-            } else if (rawBitmap != null
-                    && !rawBitmap.isRecycled()
-                    && rawBitmap.getWidth() >= rawBitmap.getHeight() * 1.45f) {
-                horizontalHero = rawBitmap;
-            }
-
-            // Always reset shader scrim paint alpha to opaque 255 before drawing directional
-            // vignettes and gradients so scroll veil never leaks low alpha across redraws.
-            veilPaint.setShader(null);
-            veilPaint.setColor(0xffffffff);
-            veilPaint.setAlpha(255);
-
-            if (horizontalHero != null) {
-                drawHorizontalHero(c, w, h, winH, horizontalHero, bg);
-            } else {
-                drawDominantAmbientPlaceholder(c, w, h, winH, bg);
-            }
-
-            int r = Color.red(bg);
-            int g = Color.green(bg);
-            int b = Color.blue(bg);
-            ensureCachedShaders(w, h, winH, bg);
-
-            // Apple TV+ cinema directional left vignette for left-aligned hero typography
-            if (leftAlignedHero && cachedLeftVignette != null) {
-                veilPaint.setAlpha(255);
-                veilPaint.setShader(cachedLeftVignette);
-                c.drawRect(0, 0, w * 0.75f, h, veilPaint);
-                veilPaint.setShader(null);
-            }
-
-            // Top floating navigation bar subtle legibility scrim
-            veilPaint.setAlpha(255);
-            veilPaint.setShader(cachedTopScrim);
-            c.drawRect(0, 0, w, h * 0.16f, veilPaint);
-            veilPaint.setShader(null);
-
-            // Bottom lock-in gradient into ambientColor so the episode shelf sits on a pure surface
-            float fadeStart = leftAlignedHero ? winH * 0.42f : winH * 0.46f;
-            veilPaint.setAlpha(255);
-            veilPaint.setShader(cachedBottomLock);
-            c.drawRect(0, fadeStart, w, winH + 2f, veilPaint);
-            veilPaint.setShader(null);
-
-            // Scroll-driven ambient veil when user scrolls down into the episode grid (uses
-            // dedicated scrollVeilPaint so veilPaint's shader alpha is NEVER mutated).
-            if (scrollProgress > 0.005f) {
-                int veilAlpha = Math.min(240, Math.round(scrollProgress * 240f));
-                scrollVeilPaint.setColor(Color.argb(veilAlpha, r, g, b));
-                c.drawRect(0, 0, w, winH, scrollVeilPaint);
-            }
-        }
-
-        private void drawHorizontalHero(Canvas c, int w, int h, float winH, Bitmap hero, int bg) {
-            int bw = hero.getWidth();
-            int bh = hero.getHeight();
-            if (bw <= 0 || bh <= 0) return;
-
-            // Proportional widescreen framing: never stretches aspect ratio (scaleX == scaleY)
-            float scale = Math.max((float) w / bw, winH / bh);
-            float dw = bw * scale;
-            float dh = bh * scale;
-            float dx = (w - dw) * 0.5f;
-            float dy = (winH - dh) * 0.22f;
-            dstRect.set(dx, dy, dx + dw, dy + dh);
-
-            if (useLightweightBackdropDraw(
-                    android.os.Build.VERSION.SDK_INT, a.reduced, lowRamBudget || a.isTvDevice())) {
-                int clip = c.save();
-                c.clipRect(0, 0, w, winH);
-                paint.setAlpha(255);
-                c.drawBitmap(hero, null, dstRect, paint);
-                Bitmap blurred =
-                        wideBlurredBitmap != null && !wideBlurredBitmap.isRecycled()
-                                ? wideBlurredBitmap
-                                : bitmap;
-                if (blurred != null && !blurred.isRecycled() && scrollProgress > 0.01f) {
-                    int scrollBlurAlpha = Math.min(220, Math.round(scrollProgress * 220f));
-                    paint.setAlpha(scrollBlurAlpha);
-                    c.drawBitmap(blurred, null, dstRect, paint);
-                    paint.setAlpha(255);
-                }
-                c.restoreToCount(clip);
-                return;
-            }
-
-            int layer = c.saveLayer(0, 0, w, winH, null);
-
-            paint.setAlpha(255);
-            c.drawBitmap(hero, null, dstRect, paint);
-
-            Bitmap blurred =
-                    wideBlurredBitmap != null && !wideBlurredBitmap.isRecycled()
-                            ? wideBlurredBitmap
-                            : bitmap;
-            if (blurred != null && !blurred.isRecycled()) {
-                // Lower overlap frosted-glass blur (50%..100% of winH), matching MobileDetailScreen
-                float blurTop = winH * 0.50f;
-                int blurLayer = c.saveLayer(0, blurTop, w, winH, null);
-                paint.setAlpha(255);
-                c.drawBitmap(blurred, null, dstRect, paint);
-                maskPaint.setShader(
-                        new LinearGradient(
-                                0,
-                                blurTop,
-                                0,
-                                winH,
-                                new int[] {0x00ffffff, 0x90ffffff, 0xedffffff, 0xffffffff},
-                                new float[] {0f, 0.35f, 0.72f, 1f},
-                                Shader.TileMode.CLAMP));
-                c.drawRect(0, blurTop, w, winH, maskPaint);
-                maskPaint.setShader(null);
-                c.restoreToCount(blurLayer);
-
-                if (scrollProgress > 0.01f) {
-                    int scrollBlurAlpha = Math.min(230, Math.round(scrollProgress * 230f));
-                    paint.setAlpha(scrollBlurAlpha);
-                    c.drawBitmap(blurred, null, dstRect, paint);
-                    paint.setAlpha(255);
-                }
-            }
-
-            // Feather bottom edge of hero window into ambient background
-            maskPaint.setShader(
-                    new LinearGradient(
-                            0,
-                            0,
-                            0,
-                            winH,
-                            new int[] {0xffffffff, 0xffffffff, 0xd8ffffff, 0x58ffffff, 0x00ffffff},
-                            new float[] {0f, 0.58f, 0.76f, 0.91f, 1f},
-                            Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, w, winH, maskPaint);
-            maskPaint.setShader(null);
-            c.restoreToCount(layer);
-        }
-
-        private void drawDominantAmbientPlaceholder(Canvas c, int w, int h, float winH, int bg) {
-            int r = Color.red(bg);
-            int g = Color.green(bg);
-            int b = Color.blue(bg);
-            int highlight =
-                    Color.argb(
-                            110,
-                            Math.min(255, r + 38),
-                            Math.min(255, g + 44),
-                            Math.min(255, b + 58));
-            int mid =
-                    Color.argb(
-                            72,
-                            Math.min(255, r + 18),
-                            Math.min(255, g + 22),
-                            Math.min(255, b + 32));
-            veilPaint.setShader(
-                    new RadialGradient(
-                            w * 0.72f,
-                            winH * 0.28f,
-                            Math.max(w, h) * 0.75f,
-                            new int[] {highlight, mid, Color.argb(0, r, g, b)},
-                            new float[] {0f, 0.45f, 1f},
-                            Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, w, winH, veilPaint);
-            veilPaint.setShader(null);
-
-            // When only a vertical/square poster is available (either while 16:9 HD backdrop is
-            // still resolving or for titles with zero 16:9 artwork), compose a non-stretched
-            // right-framed cinema showcase with smooth ambient edge feathering (never a blank
-            // void).
-            Bitmap portrait = rawBitmap != null && !rawBitmap.isRecycled() ? rawBitmap : null;
-            if (portrait != null && portrait.getWidth() > 0 && portrait.getHeight() > 0) {
-                int bw = portrait.getWidth();
-                int bh = portrait.getHeight();
-                float maxZoneW = leftAlignedHero ? w * 0.48f : w * 0.46f;
-                float maxZoneH = winH * 0.96f;
-                float scale = Math.min(maxZoneW / bw, maxZoneH / bh);
-                float dw = bw * scale;
-                float dh = bh * scale;
-                float rightEdge = leftAlignedHero ? (w * 0.965f) : (w * 0.5f + dw * 0.5f);
-                float dx = Math.max(leftAlignedHero ? w * 0.48f : 0f, rightEdge - dw);
-                float dy = Math.max(0f, (winH - dh) * 0.28f);
-                dstRect.set(dx, dy, dx + dw, dy + dh);
-
-                int clip = c.save();
-                c.clipRect(0, 0, w, winH);
-                paint.setAlpha(232);
-                c.drawBitmap(portrait, null, dstRect, paint);
-                paint.setAlpha(255);
-
-                // Softly feather the left edge of the portrait into the cinema stage
-                float featherL = Math.max(dw * 0.34f, w * 0.08f);
-                veilPaint.setAlpha(255);
-                veilPaint.setShader(
-                        new LinearGradient(
-                                dx - 2f,
-                                0,
-                                dx + featherL,
-                                0,
-                                new int[] {
-                                    Color.argb(255, r, g, b),
-                                    Color.argb(176, r, g, b),
-                                    Color.argb(0, r, g, b)
-                                },
-                                new float[] {0f, 0.42f, 1f},
-                                Shader.TileMode.CLAMP));
-                c.drawRect(dx - 2f, dy - 2f, dx + featherL, dy + dh + 2f, veilPaint);
-
-                // Softly feather the right edge into the viewport margin
-                float featherR = Math.max(dw * 0.16f, w * 0.03f);
-                veilPaint.setShader(
-                        new LinearGradient(
-                                dx + dw - featherR,
-                                0,
-                                dx + dw + 2f,
-                                0,
-                                new int[] {
-                                    Color.argb(0, r, g, b),
-                                    Color.argb(150, r, g, b),
-                                    Color.argb(255, r, g, b)
-                                },
-                                new float[] {0f, 0.55f, 1f},
-                                Shader.TileMode.CLAMP));
-                c.drawRect(dx + dw - featherR, dy - 2f, dx + dw + 2f, dy + dh + 2f, veilPaint);
-
-                // Softly feather the bottom edge of the portrait into ambientColor
-                float featherB = Math.max(dh * 0.32f, winH * 0.16f);
-                veilPaint.setShader(
-                        new LinearGradient(
-                                0,
-                                dy + dh - featherB,
-                                0,
-                                dy + dh + 2f,
-                                new int[] {
-                                    Color.argb(0, r, g, b),
-                                    Color.argb(170, r, g, b),
-                                    Color.argb(255, r, g, b)
-                                },
-                                new float[] {0f, 0.52f, 1f},
-                                Shader.TileMode.CLAMP));
-                c.drawRect(dx - 2f, dy + dh - featherB, dx + dw + 2f, dy + dh + 2f, veilPaint);
-                veilPaint.setShader(null);
-                c.restoreToCount(clip);
-            }
+            KinoImmersiveBackdropRenderer.drawBackdrop(ImmersivePoster.this, this, c);
         }
     }
 }

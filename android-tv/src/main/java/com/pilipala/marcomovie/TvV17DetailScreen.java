@@ -359,13 +359,13 @@ final class TvV17DetailScreen {
     final LinearLayout content;
     final WorkbenchState workbenchState = new WorkbenchState();
 
-    private final MainActivity host;
+    final MainActivity host;
     private final int heroWidthPx;
     private final FrameLayout titleSlot;
     private final TextView fallbackTitleView;
     private final View breathingRoom;
-    private final MediaBadgeView.BadgeFlowLayout nameplateRow;
-    private final MediaBadgeView.BadgeFlowLayout ratingsRow;
+    final MediaBadgeView.BadgeFlowLayout nameplateRow;
+    final MediaBadgeView.BadgeFlowLayout ratingsRow;
     private final TextView synopsisView;
     private final Button synopsisMoreBtn;
     private final LinearLayout buttonsRow;
@@ -400,19 +400,19 @@ final class TvV17DetailScreen {
     private View artisticTitleView;
     private String headerTitleText = "";
     private String headerSubtitleText = "";
-    private String headerYearText = "";
-    private String resolvedSeasonYear = "";
-    private volatile TvTmdbArtworkClient.ArtworkResult resolvedTmdbArtwork;
-    private volatile String cloudSkipBadgeSource = "";
-    private final java.util.concurrent.ConcurrentHashMap<Integer, String> autoTmdbEpisodeTitles =
+    String headerYearText = "";
+    String resolvedSeasonYear = "";
+    volatile TvTmdbArtworkClient.ArtworkResult resolvedTmdbArtwork;
+    volatile String cloudSkipBadgeSource = "";
+    final java.util.concurrent.ConcurrentHashMap<Integer, String> autoTmdbEpisodeTitles =
             new java.util.concurrent.ConcurrentHashMap<>();
-    private final java.util.Set<String> fetchedTmdbSeasonKeys =
+    final java.util.Set<String> fetchedTmdbSeasonKeys =
             java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
-    private String headerLogoUrl = "";
+    String headerLogoUrl = "";
     private String lastOverrideBackdrop = "";
 
-    private Cms.Site site;
-    private Cms.Video video;
+    Cms.Site site;
+    Cms.Video video;
     private Runnable seasonsAction;
     private Runnable scrapeAction;
     private Runnable allSourceSearchAction;
@@ -422,15 +422,15 @@ final class TvV17DetailScreen {
     private Runnable warehouseSwitchAction;
     private SourceSelectListener sourceSelectListener;
     private Runnable onLineStateChanged;
-    private ImmersivePoster.SubjectDetails officialDetails;
-    private int detectedSeasonCount;
-    private double resolvedDouban = 0.0;
-    private int resolvedRt = -1;
-    private double resolvedImdb = 0.0;
-    private double resolvedTmdb = 0.0;
-    private int resolvedPopcorn = -1;
-    private int resolvedMetacritic = -1;
-    private WatchHistory.Entry currentBookmark;
+    ImmersivePoster.SubjectDetails officialDetails;
+    int detectedSeasonCount;
+    double resolvedDouban = 0.0;
+    int resolvedRt = -1;
+    double resolvedImdb = 0.0;
+    double resolvedTmdb = 0.0;
+    int resolvedPopcorn = -1;
+    int resolvedMetacritic = -1;
+    WatchHistory.Entry currentBookmark;
 
     private final List<TvDetailHost.SourceCandidate> sourceCandidates = new ArrayList<>();
     private final List<Button> tier1Buttons = new ArrayList<>();
@@ -438,8 +438,8 @@ final class TvV17DetailScreen {
     private final List<Button> tier3ControlButtons = new ArrayList<>();
     private final List<List<View>> tier3GridRows = new ArrayList<>();
     private View lastFocusedEpisodeCard;
-    private int activeInlineLineIdx = 0;
-    private int activeInlinePage = 0;
+    int activeInlineLineIdx = 0;
+    int activeInlinePage = 0;
     private long lastTier2HorizontalDpadTime = 0L;
     private int lastFocusedPrimaryId = View.NO_ID;
     private int lastFocusedTier1Id = View.NO_ID;
@@ -1511,302 +1511,18 @@ final class TvV17DetailScreen {
     private void fetchMdbListRatings(
             final SeriesScrapeStore.OverrideRecord explicitOv,
             final ImmersivePoster.SubjectDetails anchorDetails) {
-        if (host == null || video == null || video.title == null || video.title.trim().isEmpty()) {
-            return;
-        }
-        final boolean hasMdbKey = TvMdbListClient.hasApiKey(host);
-        final boolean hasTmdbKey = TvTmdbArtworkClient.hasValidApiKey(host);
-        if (!hasMdbKey && !hasTmdbKey) return;
-        final int mdbTicket = host.generation;
-        final String mdbTitle = video.title;
-        final String mdbYear = video.year;
-        final String siteK = site == null ? "" : site.key;
-        final String vidId = video.id == null ? "" : video.id;
-        final boolean mdbIsTv = ImmersivePoster.likelySeries(video);
-        final Cms.Video videoSnap = video;
-        final int targetSeason = TvSeriesScraper.inferVideoSeasonNumber(videoSnap);
-        final TvMdbListClient.AnchorMeta anchor =
-                anchorDetails != null
-                        ? new TvMdbListClient.AnchorMeta(
-                                anchorDetails.originalTitle,
-                                anchorDetails.year,
-                                anchorDetails.countries,
-                                anchorDetails.genres,
-                                anchorDetails.episodesCount)
-                        : (videoSnap != null
-                                        && ((videoSnap.area != null && !videoSnap.area.trim().isEmpty())
-                                                || (videoSnap.genre != null
-                                                        && !videoSnap.genre.trim().isEmpty()))
-                                ? new TvMdbListClient.AnchorMeta(
-                                        "",
-                                        mdbYear,
-                                        videoSnap.area,
-                                        videoSnap.genre,
-                                        0)
-                                : null);
-        host.worker.execute(
-                () -> {
-                    SeriesScrapeStore.OverrideRecord ov =
-                            explicitOv != null
-                                    ? explicitOv
-                                    : SeriesScrapeStore.load(host, siteK, vidId, mdbTitle, mdbYear);
-                    SeriesScrapeStore.OverrideRecord effectiveOv = ov;
-                    boolean hasExplicitTmdb =
-                            effectiveOv != null
-                                    && "tmdb".equalsIgnoreCase(effectiveOv.metadataSource)
-                                    && effectiveOv.subjectId != null
-                                    && effectiveOv.subjectId.trim().matches("\\d+");
-                    String seasonYearSnap = "";
-                    double seasonTmdbScoreSnap = 0.0;
-                    if (effectiveOv != null && effectiveOv.year != null
-                            && effectiveOv.year.trim().matches("\\d{4}")) {
-                        seasonYearSnap = effectiveOv.year.trim();
-                    }
-                    if (hasTmdbKey) {
-                        String cleanT = ImmersivePoster.normalizeTitleForBackdrop(mdbTitle);
-                        String cleanY = ImmersivePoster.extractFourDigitYear(mdbYear);
-                        java.util.List<String> alts =
-                                (anchor != null && !anchor.originalTitle.isEmpty())
-                                        ? java.util.Collections.singletonList(anchor.originalTitle)
-                                        : null;
-                        TvTmdbArtworkClient.ArtworkResult art =
-                                TvTmdbArtworkClient.resolveArtwork(
-                                        host, videoSnap, cleanT, cleanY, mdbIsTv, alts);
-                        if (art != null) {
-                            resolvedTmdbArtwork = art;
-                            if ((targetSeason > 0 || art.seasonNumber > 0) && !art.seasonYear.isEmpty()) {
-                                seasonYearSnap = art.seasonYear;
-                            }
-                            if ((targetSeason > 0 || art.seasonNumber > 0) && art.seasonVoteAverage >= 1.0) {
-                                seasonTmdbScoreSnap = art.seasonVoteAverage;
-                            }
-                            if (!hasExplicitTmdb && art.tmdbId != null && art.tmdbId.trim().matches("\\d+")) {
-                                SeriesScrapeStore.OverrideRecord locked = new SeriesScrapeStore.OverrideRecord();
-                                locked.metadataSource = "tmdb";
-                                locked.subjectId = art.tmdbId.trim();
-                                locked.matchedTitle =
-                                        (effectiveOv != null && !effectiveOv.matchedTitle.isEmpty())
-                                                ? effectiveOv.matchedTitle
-                                                : mdbTitle;
-                                locked.year = !seasonYearSnap.isEmpty() ? seasonYearSnap : cleanY;
-                                effectiveOv = locked;
-                            }
-                        }
-                    }
-                    final TvMdbListClient.RatingsResult mdb =
-                            hasMdbKey
-                                    ? TvMdbListClient.fetchRatings(
-                                            host,
-                                            mdbTitle,
-                                            !seasonYearSnap.isEmpty() ? seasonYearSnap : mdbYear,
-                                            mdbIsTv,
-                                            effectiveOv,
-                                            anchor)
-                                    : null;
-                    final String finalSeasonYear = seasonYearSnap;
-                    final double finalSeasonTmdb = seasonTmdbScoreSnap;
-                    boolean hasSeasonUpdates = !finalSeasonYear.isEmpty() || finalSeasonTmdb >= 1.0;
-                    boolean hasArtworkSync = resolvedTmdbArtwork != null;
-                    if ((mdb == null || !mdb.hasAnyScore()) && !hasSeasonUpdates && !hasArtworkSync) return;
-                    host.ui.post(
-                            () -> {
-                                if (host.isFinishing() || host.generation != mdbTicket) return;
-                                if (!finalSeasonYear.isEmpty() && !finalSeasonYear.equals(resolvedSeasonYear)) {
-                                    resolvedSeasonYear = finalSeasonYear;
-                                    if (video != null) video.year = finalSeasonYear;
-                                    headerYearText = finalSeasonYear;
-                                    applyHeaderTitleToCustomView();
-                                }
-                                if (mdb != null) {
-                                    if (mdb.imdb >= 1.0) resolvedImdb = mdb.imdb;
-                                    if (mdb.tmdb >= 1.0 && finalSeasonTmdb < 1.0) resolvedTmdb = mdb.tmdb;
-                                    if (mdb.rtTomato >= 1 && mdb.rtTomato <= 100) resolvedRt = mdb.rtTomato;
-                                    if (mdb.rtPopcorn >= 1 && mdb.rtPopcorn <= 100) resolvedPopcorn = mdb.rtPopcorn;
-                                    if (mdb.metacritic >= 1 && mdb.metacritic <= 100) resolvedMetacritic = mdb.metacritic;
-                                }
-                                if (finalSeasonTmdb >= 1.0) {
-                                    resolvedTmdb = finalSeasonTmdb;
-                                }
-                                TvTmdbArtworkClient.ArtworkResult syncedArt = resolvedTmdbArtwork;
-                                if (syncedArt != null) {
-                                    if (syncedArt.hasLogo()
-                                            && (headerLogoUrl.isEmpty()
-                                                    || !headerLogoUrl.equals(syncedArt.logoUrl))) {
-                                        setTitleLogoUrl(syncedArt.logoUrl);
-                                    }
-                                    if (cover != null
-                                            && cover.getVisibility() == View.VISIBLE
-                                            && syncedArt.tmdbId != null
-                                            && !syncedArt.tmdbId.trim().isEmpty()
-                                            && (syncedArt.hasBackdrop()
-                                                    || !syncedArt.seasonPosterUrl.isEmpty())) {
-                                        cover.syncAuthoritativeTmdbArtwork(
-                                                syncedArt.tmdbId,
-                                                syncedArt.backdropUrl,
-                                                syncedArt.seasonPosterUrl,
-                                                syncedArt.logoUrl);
-                                    }
-                                }
-                                rebuildNameplateBadges();
-                                prefetchVisibleTmdbEpisodeTitles();
-                                probeCloudSkipSupportBadge();
-                            });
-                });
+        KinoDetailMetadataEnricher.fetchMdbListRatings(this, explicitOv, anchorDetails);
     }
 
-    private void probeCloudSkipSupportBadge() {
-        final TvTmdbArtworkClient.ArtworkResult art = resolvedTmdbArtwork;
-        if (host == null
-                || video == null
-                || art == null
-                || !"tv".equals(art.mediaType)
-                || !TvCommunitySkipClient.isEnabled(host)) {
-            return;
-        }
-        final int ticket = host.generation;
-        final Cms.Video videoSnap = video;
-        final String siteK = site != null && site.key != null ? site.key : "";
-        final String titleSnap = videoSnap.title == null ? "" : videoSnap.title;
-        final String yearSnap = !resolvedSeasonYear.isEmpty()
-                ? resolvedSeasonYear
-                : (videoSnap.year == null ? "" : videoSnap.year);
-        final int seasonSnap = art.seasonNumber > 0
-                ? art.seasonNumber
-                : Math.max(1, TvSeriesScraper.inferVideoSeasonNumber(videoSnap));
-        host.worker.execute(
-                () -> {
-                    TvCommunitySkipClient.SkipWindow win =
-                            TvCommunitySkipClient.peekOrProbeSeriesSupport(
-                                    host, siteK, videoSnap, titleSnap, yearSnap, seasonSnap, 1);
-                    if (win == null || !win.valid()) return;
-                    final String src = win.source == null ? "" : win.source;
-                    host.ui.post(
-                            () -> {
-                                if (host.isFinishing() || host.generation != ticket) return;
-                                if (!src.equals(cloudSkipBadgeSource)) {
-                                    cloudSkipBadgeSource = src;
-                                    rebuildNameplateBadges();
-                                }
-                            });
-                });
+    void probeCloudSkipSupportBadge() {
+        KinoDetailMetadataEnricher.probeCloudSkipSupportBadge(this);
     }
 
     private void prefetchVisibleTmdbEpisodeTitles() {
-        final TvTmdbArtworkClient.ArtworkResult art = resolvedTmdbArtwork;
-        if (host == null
-                || video == null
-                || art == null
-                || art.tmdbId == null
-                || !art.tmdbId.trim().matches("\\d+")
-                || !"tv".equals(art.mediaType)
-                || video.lines == null
-                || video.lines.isEmpty()) {
-            return;
-        }
-        int lineIdx = Math.max(0, Math.min(activeInlineLineIdx, video.lines.size() - 1));
-        final Cms.Line line = video.lines.get(lineIdx);
-        if (line == null || line.episodes == null || line.episodes.size() <= 1) return;
-        final String siteKey = site != null && site.key != null ? site.key : "";
-        final String videoId = video.id != null ? video.id : "";
-        final String rawTitle = video.title != null ? video.title : "";
-        SeriesScrapeStore.OverrideRecord stored =
-                SeriesScrapeStore.load(host, siteKey, videoId, rawTitle, video.year);
-        if (stored != null && !stored.officialEpisodeTitles.isEmpty()) return;
-
-        final int totalEps = line.episodes.size();
-        final int inferredS = TvSeriesScraper.inferVideoSeasonNumber(video);
-        final int targetSeason = inferredS > 0 ? inferredS : art.seasonNumber;
-        final int safePage = EpisodeSelection.boundPage(activeInlinePage, totalEps);
-        final int epPageSize = EpisodeSelection.pageSizeFor(totalEps);
-        final int pageStartEp = safePage * epPageSize + 1;
-        final int pageEndEp = Math.min(totalEps, pageStartEp + epPageSize - 1);
-        final TvTmdbArtworkClient.MergedSeasonPlan mergedPlan =
-                targetSeason >= 2
-                        ? TvTmdbArtworkClient.resolveMergedSeasonSplit(
-                                art.seasonSpans, targetSeason, totalEps, video.year)
-                        : null;
-        final boolean crossSeasonMode =
-                targetSeason <= 0
-                        && art.seasonSpans != null
-                        && art.seasonSpans.size() >= 2
-                        && totalEps > art.seasonSpans.get(0).episodeCount;
-
-        final java.util.LinkedHashSet<Integer> neededSeasons = new java.util.LinkedHashSet<>();
-        if (mergedPlan != null) {
-            neededSeasons.add(mergedPlan.tmdbSeason);
-        } else if (crossSeasonMode) {
-            for (int ep = pageStartEp; ep <= pageEndEp; ep++) {
-                int[] mapped = TvTmdbArtworkClient.mapAbsoluteEpisodeToSeason(art.seasonSpans, ep);
-                neededSeasons.add(mapped[0]);
-            }
-        } else {
-            neededSeasons.add(targetSeason > 0 ? targetSeason : 1);
-        }
-
-        final java.util.List<Integer> toFetch = new java.util.ArrayList<>();
-        for (Integer sNum : neededSeasons) {
-            if (sNum == null || sNum <= 0) continue;
-            String k = art.tmdbId + "#s" + sNum;
-            if (fetchedTmdbSeasonKeys.add(k)) {
-                toFetch.add(sNum);
-            }
-        }
-        if (toFetch.isEmpty()) return;
-        final int ticket = host.generation;
-        final String tmdbId = art.tmdbId.trim();
-        host.worker.execute(
-                () -> {
-                    boolean addedAny = false;
-                    for (Integer sNum : toFetch) {
-                        java.util.Map<Integer, String> titles =
-                                TvTmdbArtworkClient.fetchTmdbSeasonEpisodeTitlesCached(
-                                        host, tmdbId, sNum);
-                        if (titles == null || titles.isEmpty()) continue;
-                        if (mergedPlan != null) {
-                            for (java.util.Map.Entry<Integer, String> e : titles.entrySet()) {
-                                int srcEp = e.getKey() - mergedPlan.episodeOffset;
-                                if (srcEp >= 1 && srcEp <= totalEps) {
-                                    autoTmdbEpisodeTitles.put(srcEp, e.getValue());
-                                    addedAny = true;
-                                }
-                            }
-                        } else if (crossSeasonMode) {
-                            int seasonBaseOffset = 0;
-                            for (TvTmdbArtworkClient.SeasonSpan sp : art.seasonSpans) {
-                                if (sp.seasonNumber == sNum) break;
-                                if (sp.seasonNumber > 0) seasonBaseOffset += sp.episodeCount;
-                            }
-                            for (java.util.Map.Entry<Integer, String> e : titles.entrySet()) {
-                                int epNum = e.getKey();
-                                // Support both per-season numbering (1..61) and absolute numbering
-                                int absEp =
-                                        (seasonBaseOffset > 0 && epNum <= seasonBaseOffset)
-                                                ? (seasonBaseOffset + epNum)
-                                                : epNum;
-                                if (absEp >= 1 && absEp <= totalEps) {
-                                    autoTmdbEpisodeTitles.put(absEp, e.getValue());
-                                    addedAny = true;
-                                }
-                            }
-                        } else {
-                            for (java.util.Map.Entry<Integer, String> e : titles.entrySet()) {
-                                if (e.getKey() >= 1) {
-                                    autoTmdbEpisodeTitles.put(e.getKey(), e.getValue());
-                                    addedAny = true;
-                                }
-                            }
-                        }
-                    }
-                    if (!addedAny) return;
-                    host.ui.post(
-                            () -> {
-                                if (host.isFinishing() || host.generation != ticket) return;
-                                renderTier3Episodes(null);
-                            });
-                });
+        KinoDetailMetadataEnricher.prefetchVisibleTmdbEpisodeTitles(this);
     }
 
-    private void applyHeaderTitleToCustomView() {
+    void applyHeaderTitleToCustomView() {
         if (artisticTitleView == null) return;
         if (artisticTitleView instanceof TvArtisticTitleView) {
             ((TvArtisticTitleView) artisticTitleView)
@@ -2304,7 +2020,7 @@ final class TvV17DetailScreen {
                 true);
     }
 
-    private void renderTier3Episodes(String focusTag) {
+    void renderTier3Episodes(String focusTag) {
         lastFocusedEpisodeCard = null;
         tier3ControlStrip.removeAllViews();
         tier3ControlButtons.clear();
@@ -3041,7 +2757,7 @@ final class TvV17DetailScreen {
         rebuildNameplateBadges();
     }
 
-    private TextView buildNameplatePill(
+    TextView buildNameplatePill(
             String text, int textColor, int fillColor, int strokeColor) {
         TextView pill = host.text(text, 12.5f, textColor);
         pill.setSingleLine(true);
@@ -3052,187 +2768,12 @@ final class TvV17DetailScreen {
         return pill;
     }
 
-    private String lastNameplateSig = "";
-    private String lastRatingsSig = "";
-    private String lastPrefetchedDualKey = "";
+    String lastNameplateSig = "";
+    String lastRatingsSig = "";
+    String lastPrefetchedDualKey = "";
 
-    private void rebuildNameplateBadges() {
-        if (video == null) {
-            lastNameplateSig = "";
-            lastRatingsSig = "";
-            lastPrefetchedDualKey = "";
-            nameplateRow.removeAllViews();
-            ratingsRow.removeAllViews();
-            nameplateRow.setVisibility(View.GONE);
-            ratingsRow.setVisibility(View.GONE);
-            return;
-        }
-
-        // Row 1a: Clean typographic metadata line (year · region · runtime · genre, no noisy pill boxes)
-        List<String> factTokens =
-                ImmersivePoster.buildOfficialFactBadges(
-                        video, officialDetails, detectedSeasonCount);
-        String factLine =
-                com.poixtig.kino.ui.KinoDetailUiPolicy.formatFactLine(
-                        factTokens, resolvedSeasonYear);
-
-        WatchHistory.Entry bookmark = currentBookmark;
-        if (bookmark == null && site != null && video.id != null) {
-            for (WatchHistory.Entry entry : host.watchHistory()) {
-                if (site.key.equals(entry.site) && video.id.equals(entry.id)) {
-                    bookmark = entry;
-                    break;
-                }
-            }
-        }
-        Cms.Line activeLine = null;
-        Cms.Episode activeEpisode = null;
-        if (video.lines != null && !video.lines.isEmpty()) {
-            int lineIdx = Math.max(0, Math.min(activeInlineLineIdx, video.lines.size() - 1));
-            activeLine = video.lines.get(lineIdx);
-            if (activeLine.episodes != null && !activeLine.episodes.isEmpty()) {
-                activeEpisode = activeLine.episodes.get(0);
-                if (bookmark != null
-                        && Objects.equals(activeLine.name, bookmark.line)
-                        && bookmark.episode != null) {
-                    for (Cms.Episode ep : activeLine.episodes) {
-                        if (bookmark.episode.equals(ep.name)) {
-                            activeEpisode = ep;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        if (activeLine != null && activeEpisode != null) {
-            String dualKey =
-                    (site != null ? site.key : "")
-                            + "|"
-                            + (video.id != null ? video.id : "")
-                            + "|"
-                            + (activeLine.name != null ? activeLine.name : "")
-                            + "|"
-                            + (activeEpisode.name != null ? activeEpisode.name : "")
-                            + "|"
-                            + (activeEpisode.url != null ? activeEpisode.url : "");
-            if (!dualKey.equals(lastPrefetchedDualKey)) {
-                lastPrefetchedDualKey = dualKey;
-                PlaybackController.prefetchDetailDualLines(
-                        host, site, video, activeLine, activeEpisode);
-            }
-        }
-
-        // Row 1b: Obsidian monochrome media spec badges (up to 4, fallback to frosted pill)
-        List<MediaBadges.Badge> specs =
-                MediaBadgeView.extractForHero(host, video.remarks, activeLine, activeEpisode);
-        StringBuilder npSig = new StringBuilder(factLine);
-        if (specs != null) {
-            int maxSpecs = Math.min(4, specs.size());
-            for (int i = 0; i < maxSpecs; i++) {
-                MediaBadges.Badge sp = specs.get(i);
-                npSig.append('|').append(sp.id != null ? sp.id : sp.label);
-            }
-        }
-        npSig.append('|').append(cloudSkipBadgeSource != null ? cloudSkipBadgeSource : "");
-        String nextNpSig = npSig.toString();
-        if (!nextNpSig.equals(lastNameplateSig)) {
-            lastNameplateSig = nextNpSig;
-            nameplateRow.removeAllViews();
-            if (!factLine.isEmpty()) {
-                TextView metaText = host.text(factLine, 14f, 0xf2f5f7fa);
-                metaText.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                metaText.setSingleLine(true);
-                metaText.setIncludeFontPadding(false);
-                if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText, host.dp(5), 0, host.dp(1), 0x99000000);
-                metaText.setPadding(0, host.dp(2), host.dp(6), host.dp(2));
-                nameplateRow.addView(metaText, new ViewGroup.LayoutParams(-2, -2));
-            }
-            if (specs != null) {
-                int maxSpecs = Math.min(4, specs.size());
-                int badgeH = host.dp(22);
-                for (int i = 0; i < maxSpecs; i++) {
-                    MediaBadges.Badge sp = specs.get(i);
-                    View badgeView = KinoObsidianBadges.createBadgeView(host, sp.id, badgeH);
-                    if (badgeView == null) {
-                        badgeView = KinoObsidianBadges.createBadgeView(host, sp.label, badgeH);
-                    }
-                    if (badgeView == null) {
-                        badgeView = MediaBadgeView.createPill(host, sp, false, true);
-                    }
-                    nameplateRow.addView(
-                            badgeView,
-                            new ViewGroup.LayoutParams(
-                                    -2,
-                                    badgeView instanceof android.widget.ImageView ? badgeH : -2));
-                }
-            }
-            if (cloudSkipBadgeSource != null && !cloudSkipBadgeSource.isEmpty()) {
-                TextView skipPill =
-                        buildNameplatePill("云端跳过", 0xfff2f5f7, 0x26ffffff, 0x52ffffff);
-                nameplateRow.addView(skipPill, new ViewGroup.LayoutParams(-2, -2));
-            }
-            nameplateRow.setVisibility(nameplateRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-        }
-
-        // Row 2: Authentic native brand vector rating icons + crisp bold white score text
-        double db = resolvedDouban;
-        if (db < 2.0) {
-            db = Cms.parseValidDoubanScore(video.doubanScore);
-        }
-        String nextRatingsSig =
-                com.poixtig.kino.ui.KinoDetailUiPolicy.buildRatingsSignature(
-                        resolvedImdb,
-                        resolvedTmdb,
-                        db,
-                        resolvedRt,
-                        resolvedPopcorn,
-                        resolvedMetacritic);
-        if (!nextRatingsSig.equals(lastRatingsSig)) {
-            lastRatingsSig = nextRatingsSig;
-            ratingsRow.removeAllViews();
-            if (resolvedImdb >= 1.0 && resolvedImdb <= 10.0) {
-                ratingsRow.addView(
-                        buildNativeRatingItem(
-                                RATING_IMDB,
-                                String.format(Locale.US, "%.1f", resolvedImdb),
-                                "detail-imdb-rating"),
-                        new ViewGroup.LayoutParams(-2, -2));
-            }
-            if (resolvedTmdb >= 1.0 && resolvedTmdb <= 10.0) {
-                ratingsRow.addView(
-                        buildNativeRatingItem(
-                                RATING_TMDB,
-                                String.format(Locale.US, "%.1f", resolvedTmdb),
-                                "detail-tmdb-rating"),
-                        new ViewGroup.LayoutParams(-2, -2));
-            }
-            if (db >= 2.0 && db <= 9.9) {
-                ratingsRow.addView(
-                        buildNativeRatingItem(
-                                RATING_DOUBAN,
-                                String.format(Locale.US, "%.1f", db),
-                                "detail-douban-rating"),
-                        new ViewGroup.LayoutParams(-2, -2));
-            }
-            if (resolvedRt >= 1 && resolvedRt <= 100) {
-                ratingsRow.addView(
-                        buildNativeRatingItem(RATING_RT, resolvedRt + "%", "detail-rt-rating"),
-                        new ViewGroup.LayoutParams(-2, -2));
-            }
-            if (resolvedPopcorn >= 1 && resolvedPopcorn <= 100) {
-                ratingsRow.addView(
-                        buildNativeRatingItem(
-                                RATING_POPCORN, resolvedPopcorn + "%", "detail-popcorn-rating"),
-                        new ViewGroup.LayoutParams(-2, -2));
-            }
-            if (resolvedMetacritic >= 1 && resolvedMetacritic <= 100) {
-                ratingsRow.addView(
-                        buildNativeRatingItem(
-                                RATING_MC, String.valueOf(resolvedMetacritic), "detail-mc-rating"),
-                        new ViewGroup.LayoutParams(-2, -2));
-            }
-            ratingsRow.setVisibility(ratingsRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-        }
+    void rebuildNameplateBadges() {
+        KinoDetailNameplateRenderer.rebuildNameplateBadges(this);
     }
 
     static final int RATING_IMDB = 1;
@@ -3242,7 +2783,7 @@ final class TvV17DetailScreen {
     static final int RATING_POPCORN = 5;
     static final int RATING_MC = 6;
 
-    private LinearLayout buildNativeRatingItem(int brand, String scoreText, String tag) {
+    LinearLayout buildNativeRatingItem(int brand, String scoreText, String tag) {
         return createRatingItem(host, brand, scoreText, tag);
     }
 

@@ -655,7 +655,7 @@ final class TvDetailHost {
         return aliasMatch;
     }
 
-    private static boolean isGenericPlaceholderVodId(String id) {
+    static boolean isGenericPlaceholderVodId(String id) {
         if (id == null) return true;
         String trimmed = id.trim();
         return trimmed.isEmpty() || "0".equals(trimmed) || "1".equals(trimmed);
@@ -2540,98 +2540,19 @@ final class TvDetailHost {
             final WatchHistory.Entry[] activeBookmark,
             final MainActivity.Done<Cms.Video> bindInPlace,
             final Runnable onRecoverFailed) {
-        if (a == null
-                || site == null
-                || fallbackBm == null
-                || fallbackBm.title == null
-                || fallbackBm.title.trim().isEmpty()) {
-            if (onRecoverFailed != null) onRecoverFailed.run();
-            return;
-        }
-        ui.setSourceLoading("正在从「" + SourceDisplayName.format(a, site.name) + "」恢复剧集与上次进度…");
-        a.details.execute(
-                () -> {
-                    Cms.Video recovered = null;
-                    try {
-                        String cleanKw = HistoryResumeMatcher.cleanSearchTitle(fallbackBm.title);
-                        List<Cms.Video> cands =
-                                TvNativeCheckClient.fetchPage(a, context, site, cleanKw, 1).videos;
-                        Cms.Video bestCand = null;
-                        int bestScore = 54;
-                        if (cands != null) {
-                            for (Cms.Video cand : cands) {
-                                if (cand == null) continue;
-                                int sc = HistoryResumeMatcher.scoreTitleMatch(fallbackBm, cand);
-                                if (fallbackBm.id != null && fallbackBm.id.equals(cand.id)) {
-                                    sc += 20;
-                                }
-                                if (sc > bestScore) {
-                                    bestScore = sc;
-                                    bestCand = cand;
-                                }
-                            }
-                        }
-                        if (bestCand != null) {
-                            if (Cms.hasReadyLines(bestCand)) {
-                                recovered = bestCand;
-                            } else {
-                                Cms.Listing det =
-                                        Cms.listing(
-                                                SourceController.engine(a, site, context)
-                                                        .detail(bestCand.id));
-                                if (det != null && !det.videos.isEmpty()) {
-                                    recovered = det.videos.get(0);
-                                }
-                            }
-                            if (recovered != null) {
-                                mergeListingFallback(recovered, bestCand);
-                                mergeListingFallback(recovered, listingFallback);
-                                if (isGenericPlaceholderVodId(recovered.id)
-                                        && !isGenericPlaceholderVodId(bestCand.id)) {
-                                    recovered.id = bestCand.id;
-                                }
-                            }
-                        }
-                    } catch (Throwable ignored) {
-                        recovered = null;
-                    }
-                    final Cms.Video finalVideo = recovered;
-                    final boolean playable = Cms.hasReadyLines(finalVideo);
-                    a.ui.post(
-                            () -> {
-                                if (!valid.get()
-                                        || activeSourceRequestSerial[0] != expectedRequestSerial) {
-                                    return;
-                                }
-                                if (playable) {
-                                    WatchHistory.Entry rebound =
-                                            WatchHistory.cloneEntry(fallbackBm);
-                                    if (rebound != null) {
-                                        if (!isGenericPlaceholderVodId(finalVideo.id)) {
-                                            rebound.id = finalVideo.id;
-                                        }
-                                        if (!a.privateMode
-                                                && !isGenericPlaceholderVodId(rebound.id)
-                                                && !Objects.equals(
-                                                        fallbackBm.key(), rebound.key())) {
-                                            a.pendingHistoryMigration =
-                                                    new WatchHistory.PendingMigration(
-                                                            fallbackBm.key(), site.key, rebound.id);
-                                        }
-                                        a.historyFallbackBookmark = rebound;
-                                        activeBookmark[0] = rebound;
-                                    }
-                                    try {
-                                        bindInPlace.accept(finalVideo);
-                                    } catch (Throwable e) {
-                                        AppLog.w("TvDetailHost", "bindInPlace recovered failed", e);
-                                        if (onRecoverFailed != null) onRecoverFailed.run();
-                                    }
-                                } else if (onRecoverFailed != null) {
-                                    onRecoverFailed.run();
-                                }
-                            });
-                });
+        KinoDetailSourceSelectionAndRecovery.tryRecoverSameSiteHistoryDetail(
+                a,
+                site,
+                fallbackBm,
+                context,
+                valid,
+                activeSourceRequestSerial,
+                expectedRequestSerial,
+                listingFallback,
+                ui,
+                activeBookmark,
+                bindInPlace,
+                onRecoverFailed);
     }
 
     static void openCurated(MainActivity a, Cms.Video curated) {
@@ -2665,58 +2586,10 @@ final class TvDetailHost {
                 pushHistory);
     }
 
-    private static boolean isHeavyRuntimeSite(Cms.Site site) {
-        return site != null && JsEngine.eligible(site);
-    }
-
-    private static boolean isLightweightSite(Cms.Site site) {
-        if (site == null) return false;
-        String api = site.api == null ? "" : site.api;
-        return site.supported()
-                || HttpT4Engine.eligible(site)
-                || api.startsWith(com.pilipala.emby.EmbyLibrary.PREFIX)
-                || api.startsWith(AlistEngine.PREFIX);
-    }
-
-    /**
-     * Bounds automatic curated-home background matching so low-RAM Android TVs never fan out into
-     * 16 simultaneous Node/WebView/CSP plugin runtimes on a single poster click.
-     */
     static List<Cms.Site> selectCuratedSearchSources(
             List<Cms.Site> prioritizedSources, String selectedSiteKey, int maxCount) {
-        List<Cms.Site> out = new ArrayList<>();
-        if (prioritizedSources == null || prioritizedSources.isEmpty() || maxCount <= 0) return out;
-        List<Cms.Site> selectedTier = new ArrayList<>();
-        List<Cms.Site> lightTier = new ArrayList<>();
-        List<Cms.Site> standardTier = new ArrayList<>();
-        List<Cms.Site> heavyFallbackTier = new ArrayList<>();
-        for (Cms.Site site : prioritizedSources) {
-            if (site == null || site.key == null) continue;
-            if (SearchCoordinator.isSiteWedged(site.key)) continue;
-            boolean isSelected = selectedSiteKey != null && selectedSiteKey.equals(site.key);
-            if (isSelected) {
-                selectedTier.add(site);
-            } else if (isLightweightSite(site)) {
-                lightTier.add(site);
-            } else if (isHeavyRuntimeSite(site)) {
-                heavyFallbackTier.add(site);
-            } else {
-                standardTier.add(site);
-            }
-        }
-        for (Cms.Site s : selectedTier) {
-            if (out.size() < maxCount) out.add(s);
-        }
-        for (Cms.Site s : lightTier) {
-            if (out.size() < maxCount) out.add(s);
-        }
-        for (Cms.Site s : standardTier) {
-            if (out.size() < maxCount) out.add(s);
-        }
-        if (out.isEmpty() && !heavyFallbackTier.isEmpty()) {
-            out.add(heavyFallbackTier.get(0));
-        }
-        return out;
+        return KinoDetailSourceSelectionAndRecovery.selectCuratedSearchSources(
+                prioritizedSources, selectedSiteKey, maxCount);
     }
 
     static List<Cms.Site> selectPreSearchSources(
@@ -2724,87 +2597,28 @@ final class TvDetailHost {
             String primarySiteKey,
             String excludeSiteKey,
             int maxCount) {
-        List<Cms.Site> out = new ArrayList<>();
-        if (prioritizedSources == null || prioritizedSources.isEmpty() || maxCount <= 0) return out;
-        List<Cms.Site> primaryTier = new ArrayList<>();
-        List<Cms.Site> lightTier = new ArrayList<>();
-        List<Cms.Site> standardTier = new ArrayList<>();
-        List<Cms.Site> heavyTier = new ArrayList<>();
-        Set<String> seenKeys = new HashSet<>();
-        for (Cms.Site site : prioritizedSources) {
-            if (site == null || site.key == null || site.key.trim().isEmpty()) continue;
-            if (excludeSiteKey != null && excludeSiteKey.equals(site.key)) continue;
-            if (SearchCoordinator.isSiteWedged(site.key)) continue;
-            if (!seenKeys.add(site.key)) continue;
-            if (primarySiteKey != null && primarySiteKey.equals(site.key)) {
-                primaryTier.add(site);
-            } else if (isLightweightSite(site)) {
-                lightTier.add(site);
-            } else if (isHeavyRuntimeSite(site)) {
-                heavyTier.add(site);
-            } else {
-                standardTier.add(site);
-            }
-        }
-        for (Cms.Site s : primaryTier) if (out.size() < maxCount) out.add(s);
-        for (Cms.Site s : lightTier) if (out.size() < maxCount) out.add(s);
-        for (Cms.Site s : standardTier) if (out.size() < maxCount) out.add(s);
-        for (Cms.Site s : heavyTier) if (out.size() < maxCount) out.add(s);
-        return out;
+        return KinoDetailSourceSelectionAndRecovery.selectPreSearchSources(
+                prioritizedSources, primarySiteKey, excludeSiteKey, maxCount);
     }
 
     static List<Cms.Site> collectUserSearchableSites(MainActivity a) {
-        List<Cms.Site> sources = new ArrayList<>();
-        if (a == null || a.config == null || a.config.sites == null) return sources;
-        for (Cms.Site site : SourcePreferences.prioritized(a, a.config.sites)) {
-            if (site == null || !site.searchable || !a.available(site)) continue;
-            if (SourceController.isConfigOrNetdiskSite(site)) continue;
-            sources.add(site);
-        }
-        final String selected = a.prefs.getString(Prefs.SELECTED_SITE, "");
-        Collections.sort(
-                sources,
-                (x, y) ->
-                        Boolean.compare(
-                                !(SourcePreferences.isPreferred(a, x)
-                                        || Objects.equals(x.key, selected)),
-                                !(SourcePreferences.isPreferred(a, y)
-                                        || Objects.equals(y.key, selected))));
-        return sources;
+        return KinoDetailSourceSelectionAndRecovery.collectUserSearchableSites(a);
     }
 
     static List<Cms.Site> cardSearchSites(
             MainActivity a, List<Cms.Site> sites, String preferredKey) {
-        List<Cms.Site> eligible = new ArrayList<>();
-        for (Cms.Site site : sites) {
-            if (TvSourceCheck.eligible(a, site)) eligible.add(site);
-        }
-        if (!a.isTvDevice()) return eligible;
-        return a.tvSourceCheck.prioritizeSearch(
-                a.config, a.privateMode, a.engineEpoch,
-                a.tvSourceCheck.included(a.config, eligible, TvSourceCheck.skipped(a.prefs)),
-                preferredKey, android.os.SystemClock.elapsedRealtime());
+        return KinoDetailSourceSelectionAndRecovery.cardSearchSites(a, sites, preferredKey);
     }
 
     static long cardSearchRequestMs(MainActivity a, int siteCount) {
-        long configured =
-                Prefs.clampSearchTimeoutSeconds(a.prefs.getInt(Prefs.SEARCH_TIMEOUT, 20)) * 1000L;
-        return Math.min(configured, siteCount >= 40 ? 5_500L : 6_500L);
+        return KinoDetailSourceSelectionAndRecovery.cardSearchRequestMs(a, siteCount);
     }
 
     static List<Cms.Video> searchCardMatches(
             MainActivity a, TvSearchContext context, Cms.Site site, Cms.Video target, String query)
             throws Exception {
-        List<Cms.Video> matches = rankedSiteMatches(
-                site, target, TvNativeCheckClient.fetchPage(a, context, site, query, 1).videos);
-        if (!matches.isEmpty()) return matches;
-        String fallback = HistoryResumeMatcher.cleanSearchTitle(query);
-        if (fallback.equals(query)) fallback = TvSeriesScraper.cleanWorkTitle(query);
-        if (!fallback.isEmpty() && !fallback.equals(query)) {
-            return rankedSiteMatches(
-                    site, target, TvNativeCheckClient.fetchPage(a, context, site, fallback, 1).videos);
-        }
-        return matches;
+        return KinoDetailSourceSelectionAndRecovery.searchCardMatches(
+                a, context, site, target, query);
     }
 
     private static void showCurated(

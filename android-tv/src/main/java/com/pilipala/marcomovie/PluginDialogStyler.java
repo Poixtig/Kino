@@ -75,9 +75,9 @@ final class PluginDialogStyler {
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final Set<View> STYLED_BUTTON_ROWS =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
-    private static final Set<View> STYLED_LIST_VIEWS =
+    static final Set<View> STYLED_LIST_VIEWS =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
-    private static final Set<View> STYLED_LIST_ITEMS =
+    static final Set<View> STYLED_LIST_ITEMS =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
     private static final Set<View> AUTO_FORWARDED_DECORS =
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
@@ -1629,7 +1629,7 @@ final class PluginDialogStyler {
         return false;
     }
 
-    private static void normalizeRelativeOverflowRow(
+    static void normalizeRelativeOverflowRow(
             MainActivity a, RelativeLayout row, int maxInnerW) {
         row.setMinimumWidth(0);
         row.setClipChildren(true);
@@ -1736,7 +1736,7 @@ final class PluginDialogStyler {
         }
     }
 
-    private static void clampOversizedBounds(
+    static void clampOversizedBounds(
             MainActivity a, View v, int maxInnerW, int winH, boolean inHorizontalRow) {
         if (Math.abs(v.getTranslationX()) > a.dp(4)) {
             v.setTranslationX(0f);
@@ -1787,7 +1787,7 @@ final class PluginDialogStyler {
                 || "buttonPanel".equals(resName);
     }
 
-    private static boolean isSpiderDriveRow(LinearLayout row) {
+    static boolean isSpiderDriveRow(LinearLayout row) {
         if (row.getOrientation() != LinearLayout.HORIZONTAL) return false;
         int count = row.getChildCount();
         if (count < 2 || count > 4) return false;
@@ -1853,7 +1853,7 @@ final class PluginDialogStyler {
                 maxFixedBadgePx);
     }
 
-    private static void normalizeHorizontalOverflowRow(
+    static void normalizeHorizontalOverflowRow(
             MainActivity a, LinearLayout row, int maxInnerW) {
         row.setMinimumWidth(0);
         row.setWeightSum(-1f);
@@ -2163,11 +2163,11 @@ final class PluginDialogStyler {
         }
     }
 
-    private static boolean isCancelLabel(String text) {
+    static boolean isCancelLabel(String text) {
         return text.contains("取消") || text.contains("关闭") || text.contains("返回");
     }
 
-    private static void styleSpiderDriveRow(MainActivity a, LinearLayout row) {
+    static void styleSpiderDriveRow(MainActivity a, LinearLayout row) {
         TextView accountBtn = null;
         TextView statusBtn = null;
         for (int i = 0; i < row.getChildCount(); i++) {
@@ -2531,198 +2531,15 @@ final class PluginDialogStyler {
     }
 
     static void styleCompoundToggle(MainActivity a, View v) {
-        if (a == null || v == null) return;
-        if (v instanceof CompoundButton) {
-            CompoundButton cb = (CompoundButton) v;
-            String label = textOf(cb);
-            boolean hasLabel = !label.isEmpty() && !isGenericToggleLabel(label);
-            cb.setButtonDrawable(new ColorDrawable(Color.TRANSPARENT));
-            if (cb instanceof Switch) {
-                Switch sw = (Switch) cb;
-                GradientDrawable empty = new GradientDrawable();
-                empty.setColor(Color.TRANSPARENT);
-                empty.setSize(0, 0);
-                sw.setThumbDrawable(empty);
-                sw.setTrackDrawable(empty);
-                sw.setShowText(false);
-            }
-            if (!hasLabel) {
-                int pillW = a.dp(76);
-                int pillH = a.dp(32);
-                cb.setTextColor(Color.TRANSPARENT);
-                cb.setMinWidth(pillW);
-                cb.setMinimumWidth(pillW);
-                cb.setMinHeight(pillH);
-                cb.setMinimumHeight(pillH);
-                cb.setPadding(0, 0, 0, 0);
-                ViewGroup.LayoutParams lp = cb.getLayoutParams();
-                if (lp != null) {
-                    lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                    lp.height = pillH;
-                    if (lp instanceof LinearLayout.LayoutParams) {
-                        ((LinearLayout.LayoutParams) lp).weight = 0f;
-                        ((LinearLayout.LayoutParams) lp).gravity = Gravity.CENTER_VERTICAL;
-                    }
-                    cb.setLayoutParams(lp);
-                }
-            } else {
-                cb.setTextColor(0xfff5f5f7);
-                cb.setTextSize(13.5f);
-                cb.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                cb.setPadding(a.dp(14), a.dp(8), a.dp(92), a.dp(8));
-                cb.setMinHeight(a.dp(42));
-                cb.setMinimumHeight(a.dp(42));
-            }
-            if (!(cb.getBackground() instanceof TvToggleCapsuleDrawable)) {
-                cb.setBackground(new TvToggleCapsuleDrawable(a, cb, hasLabel));
-            }
-            UiCompat.setDefaultFocusHighlightEnabled(cb, false);
-            cb.setStateListAnimator(null);
-            cb.setElevation(0f);
-            cb.setFocusable(true);
-            cb.setFocusableInTouchMode(false);
-            return;
-        }
-        if (v instanceof CheckedTextView) {
-            CheckedTextView ctv = (CheckedTextView) v;
-            ctv.setCheckMarkDrawable(new ColorDrawable(Color.TRANSPARENT));
-            ctv.setTextColor(0xfff5f5f7);
-            ctv.setTextSize(13.5f);
-            ctv.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            ctv.setPadding(a.dp(14), a.dp(8), a.dp(92), a.dp(8));
-            ctv.setMinHeight(a.dp(42));
-            ctv.setMinimumHeight(a.dp(42));
-            if (!(ctv.getBackground() instanceof TvToggleCapsuleDrawable)) {
-                ctv.setBackground(new TvToggleCapsuleDrawable(a, ctv, true));
-            }
-            UiCompat.setDefaultFocusHighlightEnabled(ctv, false);
-            ctv.setFocusable(true);
-            ctv.setFocusableInTouchMode(false);
-            return;
-        }
-        if (isPluginToggleClassName(v.getClass().getName())) {
-            boolean hasLabel = false;
-            if (v instanceof TextView) {
-                TextView tv = (TextView) v;
-                String label = textOf(tv);
-                hasLabel = !label.isEmpty() && !isGenericToggleLabel(label);
-                if (!hasLabel) {
-                    int pillW = a.dp(76);
-                    int pillH = a.dp(32);
-                    tv.setTextColor(Color.TRANSPARENT);
-                    tv.setMinWidth(pillW);
-                    tv.setMinimumWidth(pillW);
-                    tv.setMinHeight(pillH);
-                    tv.setMinimumHeight(pillH);
-                    tv.setPadding(0, 0, 0, 0);
-                    ViewGroup.LayoutParams lp = tv.getLayoutParams();
-                    if (lp != null) {
-                        lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                        lp.height = pillH;
-                        if (lp instanceof LinearLayout.LayoutParams) {
-                            ((LinearLayout.LayoutParams) lp).weight = 0f;
-                            ((LinearLayout.LayoutParams) lp).gravity = Gravity.CENTER_VERTICAL;
-                        }
-                        tv.setLayoutParams(lp);
-                    }
-                } else {
-                    tv.setTextColor(0xfff5f5f7);
-                    tv.setTextSize(13.5f);
-                    tv.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                    tv.setPadding(a.dp(14), a.dp(8), a.dp(92), a.dp(8));
-                    tv.setMinHeight(a.dp(42));
-                    tv.setMinimumHeight(a.dp(42));
-                }
-            }
-            if (!(v.getBackground() instanceof TvToggleCapsuleDrawable)) {
-                v.setBackground(new TvToggleCapsuleDrawable(a, v, hasLabel));
-            }
-            UiCompat.setDefaultFocusHighlightEnabled(v, false);
-            v.setStateListAnimator(null);
-            v.setElevation(0f);
-            v.setFocusable(true);
-            v.setFocusableInTouchMode(false);
-        }
+        KinoPluginToggleAndOvalStyler.styleCompoundToggle(a, v);
     }
 
     static boolean isOvalDrawable(Drawable d) {
-        if (d == null) return false;
-        if (d instanceof ShapeDrawable) {
-            return ((ShapeDrawable) d).getShape() instanceof OvalShape;
-        }
-        if (d instanceof GradientDrawable) {
-            GradientDrawable gd = (GradientDrawable) d;
-            if (Build.VERSION.SDK_INT >= 24) {
-                try {
-                    return gd.getShape() == GradientDrawable.OVAL;
-                } catch (Throwable ignored) {
-                }
-            }
-            try {
-                Field stateField = GradientDrawable.class.getDeclaredField("mGradientState");
-                stateField.setAccessible(true);
-                Object gs = stateField.get(gd);
-                if (gs != null) {
-                    Field shapeField = gs.getClass().getDeclaredField("mShape");
-                    shapeField.setAccessible(true);
-                    Object shape = shapeField.get(gs);
-                    if (shape instanceof Integer) {
-                        return ((Integer) shape) == GradientDrawable.OVAL;
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return false;
+        return KinoPluginToggleAndOvalStyler.isOvalDrawable(d);
     }
 
     static void suppressDecorativeOvalIfNeeded(MainActivity a, View v) {
-        if (a == null || v == null) return;
-        if (v instanceof Button
-                || v instanceof CompoundButton
-                || v instanceof EditText
-                || v instanceof ViewGroup) {
-            return;
-        }
-        if (v instanceof ImageView && ((ImageView) v).getDrawable() != null) {
-            return;
-        }
-        if (v instanceof TextView && !textOf((TextView) v).isEmpty()) return;
-        if (v.isClickable() || v.hasOnClickListeners() || v.isFocusable()) return;
-        if (!isOvalDrawable(v.getBackground())) return;
-
-        ViewGroup.LayoutParams lp = v.getLayoutParams();
-        int w = lp != null && lp.width > 0 ? lp.width : v.getWidth();
-        int h = lp != null && lp.height > 0 ? lp.height : v.getHeight();
-        boolean largeOval = w >= a.dp(20) || h >= a.dp(20);
-        boolean offsetOval =
-                Math.abs(v.getTranslationX()) > 0.5f || Math.abs(v.getTranslationY()) > 0.5f;
-        boolean negMargin = false;
-        boolean bottomRightGravity = false;
-        if (lp instanceof ViewGroup.MarginLayoutParams) {
-            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-            negMargin =
-                    mlp.leftMargin < 0
-                            || mlp.rightMargin < 0
-                            || mlp.topMargin < 0
-                            || mlp.bottomMargin < 0;
-        }
-        if (lp instanceof FrameLayout.LayoutParams) {
-            int g = ((FrameLayout.LayoutParams) lp).gravity;
-            boolean bottom = (g & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.BOTTOM;
-            boolean right =
-                    (g & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT
-                            || (g & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.END;
-            bottomRightGravity = bottom && right;
-        }
-        if (largeOval || offsetOval || negMargin || bottomRightGravity) {
-            v.setVisibility(View.GONE);
-            if (lp != null) {
-                lp.width = 0;
-                lp.height = 0;
-                v.setLayoutParams(lp);
-            }
-        }
+        KinoPluginToggleAndOvalStyler.suppressDecorativeOvalIfNeeded(a, v);
     }
 
     private static final class StyledSpiderButtonBg extends GradientDrawable {
@@ -2749,7 +2566,7 @@ final class PluginDialogStyler {
         }
     }
 
-    private static Drawable buildStatefulPill(
+    static Drawable buildStatefulPill(
             MainActivity a,
             String stateKey,
             int radiusPx,
@@ -2857,7 +2674,7 @@ final class PluginDialogStyler {
         btn.setBackground(bg);
     }
 
-    private static void applyIosActionCapsuleStyle(
+    static void applyIosActionCapsuleStyle(
             MainActivity a, TextView btn, boolean highlightPrimary) {
         String label = textOf(btn);
         String stateKey = (highlightPrimary ? "pri:" : "sec:") + label;
@@ -2931,7 +2748,7 @@ final class PluginDialogStyler {
         btn.setBackground(bg);
     }
 
-    private static void styleGenericPluginButton(
+    static void styleGenericPluginButton(
             MainActivity a, Button btn, boolean inHScroll, boolean inHorizontalRow) {
         if (isPluginToggleWidget(btn)) {
             styleCompoundToggle(a, btn);
@@ -2967,100 +2784,7 @@ final class PluginDialogStyler {
     }
 
     private static void styleAlertButtonBar(MainActivity a, ViewGroup cardRoot) {
-        int[] ids = {android.R.id.button3, android.R.id.button2, android.R.id.button1};
-        List<Button> visibleBtns = new ArrayList<>();
-        ViewGroup bar = null;
-        for (int id : ids) {
-            View found = cardRoot.findViewById(id);
-            if (!(found instanceof Button) || found.getVisibility() != View.VISIBLE) continue;
-            Button b = (Button) found;
-            visibleBtns.add(b);
-            if (bar == null && b.getParent() instanceof ViewGroup) {
-                bar = (ViewGroup) b.getParent();
-            }
-        }
-        if (visibleBtns.isEmpty()) return;
-        if (bar != null) {
-            bar.setPadding(0, a.dp(8), 0, 0);
-            bar.setBackgroundColor(Color.TRANSPARENT);
-            bar.setMinimumWidth(0);
-            ViewGroup.LayoutParams plp = bar.getLayoutParams();
-            if (plp != null && plp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
-                plp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                bar.setLayoutParams(plp);
-            }
-            if (bar instanceof LinearLayout) {
-                ((LinearLayout) bar).setWeightSum(-1f);
-            }
-            boolean multi = visibleBtns.size() >= 2;
-            for (int i = 0; i < bar.getChildCount(); i++) {
-                View sibling = bar.getChildAt(i);
-                if (!(sibling instanceof Button)
-                        && sibling.getLayoutParams() instanceof LinearLayout.LayoutParams) {
-                    LinearLayout.LayoutParams slp =
-                            (LinearLayout.LayoutParams) sibling.getLayoutParams();
-                    slp.width = 0;
-                    slp.weight = multi ? 0f : 1f;
-                    sibling.setLayoutParams(slp);
-                    if (multi) sibling.setVisibility(View.GONE);
-                }
-            }
-        }
-        boolean multi = visibleBtns.size() >= 2;
-        boolean verticalBar =
-                bar instanceof LinearLayout
-                        && ((LinearLayout) bar).getOrientation() == LinearLayout.VERTICAL;
-        int gap = a.dp(8);
-        for (int i = 0; i < visibleBtns.size(); i++) {
-            Button b = visibleBtns.get(i);
-            int id = b.getId();
-            boolean primary = (id == android.R.id.button1);
-            Drawable pill =
-                    buildStatefulPill(
-                            a,
-                            "alert:" + id,
-                            a.dp(999),
-                            primary ? 0xff0a84ff : 0x8c3a3a42,
-                            primary ? 0 : 0x26ffffff,
-                            0.8f,
-                            primary ? 0xff309cff : 0xcc505664,
-                            0xffffffff);
-            b.setAllCaps(false);
-            b.setIncludeFontPadding(false);
-            b.setSingleLine(true);
-            b.setEllipsize(TextUtils.TruncateAt.END);
-            b.setTypeface(null, Typeface.BOLD);
-            b.setTextSize(13f);
-            b.setTextColor(primary ? Color.WHITE : 0xe6f5f5f7);
-            b.setMinHeight(a.dp(38));
-            b.setMinimumHeight(a.dp(38));
-            b.setMinWidth(0);
-            b.setMinimumWidth(0);
-            b.setPadding(a.dp(multi ? 10 : 18), a.dp(6), a.dp(multi ? 10 : 18), a.dp(6));
-            UiCompat.setDefaultFocusHighlightEnabled(b, false);
-            b.setStateListAnimator(null);
-            b.setElevation(0f);
-            b.setBackground(pill);
-            ViewGroup.LayoutParams lp = b.getLayoutParams();
-            if (lp instanceof LinearLayout.LayoutParams) {
-                LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) lp;
-                if (verticalBar) {
-                    blp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                    blp.weight = 0f;
-                    applyHorizontalMargins(blp, 0, i == 0 ? a.dp(2) : gap, 0, 0);
-                } else if (multi) {
-                    blp.width = 0;
-                    blp.weight = 1f;
-                    applyHorizontalMargins(blp, i == 0 ? 0 : gap, a.dp(2), 0, 0);
-                } else {
-                    applyHorizontalMargins(blp, a.dp(8), a.dp(2), 0, 0);
-                }
-                b.setLayoutParams(blp);
-            } else if (lp instanceof ViewGroup.MarginLayoutParams) {
-                applyHorizontalMargins((ViewGroup.MarginLayoutParams) lp, a.dp(8), a.dp(2), 0, 0);
-                b.setLayoutParams(lp);
-            }
-        }
+        KinoPluginDialogWidgetStyler.styleAlertButtonBar(a, cardRoot);
     }
 
     private static void stylePluginTextView(
@@ -3069,183 +2793,28 @@ final class PluginDialogStyler {
             String resName,
             boolean inHScroll,
             boolean inHorizontalRow) {
-        if (shouldExpandToMatchParent(inHScroll, inHorizontalRow)) {
-            ViewGroup.LayoutParams lp = tv.getLayoutParams();
-            if (lp != null && lp.width > 0) {
-                lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                tv.setLayoutParams(lp);
-            }
-        }
-        boolean isAlertTitle = "alertTitle".equals(resName) || tv.getId() == android.R.id.title;
-        if (isAlertTitle) {
-            tv.setTextSize(15f);
-            tv.setTypeface(null, Typeface.BOLD);
-            tv.setTextColor(0xfff5f5f7);
-            tv.setSingleLine(false);
-            tv.setMaxLines(2);
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            tv.setLineSpacing(a.dp(2), 1f);
-            tv.setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(10));
-            return;
-        }
-        int curColor = tv.getCurrentTextColor();
-        if (Color.alpha(curColor) > 80
-                && Color.red(curColor) < 95
-                && Color.green(curColor) < 95
-                && Color.blue(curColor) < 95) {
-            tv.setTextColor(0xe6f5f5f7);
-        } else if (tv.getId() == android.R.id.message) {
-            tv.setTextColor(0xd9ebebf5);
-            tv.setTextSize(13.5f);
-            tv.setLineSpacing(a.dp(3), 1f);
-        }
-        if (a.isTvDevice() && !inHScroll && (tv.hasOnClickListeners() || tv.isClickable())) {
-            String label = textOf(tv);
-            tv.setFocusable(true);
-            tv.setFocusableInTouchMode(false);
-            tv.setClickable(true);
-            tv.setMinHeight(a.dp(38));
-            tv.setMinimumHeight(a.dp(38));
-            tv.setPadding(a.dp(14), a.dp(6), a.dp(14), a.dp(6));
-            if (!inHorizontalRow
-                    && (isCancelLabel(label) || "确定".equals(label) || "完成".equals(label))) {
-                ViewGroup.LayoutParams lp = tv.getLayoutParams();
-                if (lp != null) {
-                    lp.width = a.dp(180);
-                    if (lp instanceof LinearLayout.LayoutParams) {
-                        ((LinearLayout.LayoutParams) lp).gravity = Gravity.CENTER_HORIZONTAL;
-                    }
-                    tv.setLayoutParams(lp);
-                }
-            }
-            applyIosActionCapsuleStyle(a, tv, "确定".equals(label));
-        }
+        KinoPluginDialogWidgetStyler.stylePluginTextView(a, tv, resName, inHScroll, inHorizontalRow);
     }
 
     private static void styleEditText(
             MainActivity a, EditText input, boolean inHScroll, boolean inHorizontalRow) {
-        if (shouldExpandToMatchParent(inHScroll, inHorizontalRow)) {
-            ViewGroup.LayoutParams lp = input.getLayoutParams();
-            if (lp != null && lp.width > 0) {
-                lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                input.setLayoutParams(lp);
-            }
-        }
-        GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.RECTANGLE);
-        gd.setCornerRadius(a.dp(14));
-        gd.setColor(0x992c2c34);
-        gd.setStroke(Math.max(1, a.dp(0.8f)), 0x36ffffff);
-        input.setBackground(gd);
-        input.setTextColor(Color.WHITE);
-        input.setHintTextColor(0x73ebebf5);
-        input.setTextSize(14f);
-        input.setPadding(a.dp(14), a.dp(11), a.dp(14), a.dp(11));
-        if (a.isTvDevice() && !inHScroll) {
-            TvQrInputHelper.attachToExistingPluginEditText(a, input);
-        }
+        KinoPluginDialogWidgetStyler.styleEditText(a, input, inHScroll, inHorizontalRow);
     }
 
     private static void styleQrOrIconImageView(
             MainActivity a, ImageView iv, String resName, int winH) {
-        if ("icon".equals(resName) || iv.getId() == android.R.id.icon) {
-            if (iv.getDrawable() == null) iv.setVisibility(View.GONE);
-            return;
-        }
-        ViewGroup.LayoutParams lp = iv.getLayoutParams();
-        int w = lp != null && lp.width > 0 ? lp.width : iv.getMeasuredWidth();
-        int h = lp != null && lp.height > 0 ? lp.height : iv.getMeasuredHeight();
-        Drawable d = iv.getDrawable();
-        int iw = d != null ? d.getIntrinsicWidth() : 0;
-        int ih = d != null ? d.getIntrinsicHeight() : 0;
-        boolean likelyQr = isLikelyQrDimensions(w, h, iw, ih, a.dp(100));
-        if (likelyQr) {
-            boolean tv = a.isTvDevice();
-            int maxQr = resolveMaxQrSizePx(winH, a.dp(tv ? 132 : 148), a.dp(tv ? 168 : 196), tv);
-            if (lp != null) {
-                lp.width = maxQr;
-                lp.height = maxQr;
-                if (lp instanceof LinearLayout.LayoutParams) {
-                    ((LinearLayout.LayoutParams) lp).gravity = Gravity.CENTER_HORIZONTAL;
-                    ((LinearLayout.LayoutParams) lp).topMargin = a.dp(tv ? 6 : 10);
-                    ((LinearLayout.LayoutParams) lp).bottomMargin = a.dp(tv ? 6 : 10);
-                } else if (lp instanceof FrameLayout.LayoutParams) {
-                    ((FrameLayout.LayoutParams) lp).gravity = Gravity.CENTER_HORIZONTAL;
-                }
-                iv.setLayoutParams(lp);
-            }
-            GradientDrawable qrPad = new GradientDrawable();
-            qrPad.setShape(GradientDrawable.RECTANGLE);
-            qrPad.setCornerRadius(a.dp(16));
-            qrPad.setColor(Color.WHITE);
-            iv.setBackground(qrPad);
-            iv.setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8));
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        }
+        KinoPluginDialogWidgetStyler.styleQrOrIconImageView(a, iv, resName, winH);
     }
 
     private static void styleListView(final MainActivity a, ListView lv, int maxInnerW) {
-        if (STYLED_LIST_VIEWS.add(lv)) {
-            lv.setBackgroundColor(Color.TRANSPARENT);
-            lv.setCacheColorHint(Color.TRANSPARENT);
-            lv.setDivider(new ColorDrawable(0x18ffffff));
-            lv.setDividerHeight(1);
-            lv.setSelector(new ColorDrawable(0x1cffffff));
-        }
-        int rowMaxW = lv.getWidth() > a.dp(120) ? lv.getWidth() : maxInnerW;
-        for (int i = 0; i < lv.getChildCount(); i++) {
-            styleListItem(a, lv.getChildAt(i), rowMaxW);
-        }
+        KinoPluginDialogWidgetStyler.styleListView(a, lv, maxInnerW);
     }
 
     private static void styleListItem(MainActivity a, View child, int maxInnerW) {
-        if (child == null) return;
-        boolean inHorizontalRow =
-                (child.getParent() instanceof LinearLayout
-                                && ((LinearLayout) child.getParent()).getOrientation()
-                                        == LinearLayout.HORIZONTAL)
-                        || child.getParent() instanceof RelativeLayout;
-        suppressDecorativeOvalIfNeeded(a, child);
-        if (child.getVisibility() == View.GONE) return;
-        clampOversizedBounds(a, child, maxInnerW, a.windowHeight(), inHorizontalRow);
-        if (child instanceof LinearLayout && isSpiderDriveRow((LinearLayout) child)) {
-            styleSpiderDriveRow(a, (LinearLayout) child);
-            return;
-        }
-        if (child instanceof LinearLayout
-                && ((LinearLayout) child).getOrientation() == LinearLayout.HORIZONTAL
-                && ((LinearLayout) child).getChildCount() >= 1) {
-            normalizeHorizontalOverflowRow(a, (LinearLayout) child, maxInnerW);
-        }
-        if (child instanceof RelativeLayout && ((RelativeLayout) child).getChildCount() >= 2) {
-            normalizeRelativeOverflowRow(a, (RelativeLayout) child, maxInnerW);
-        }
-        if (isPluginToggleWidget(child)) {
-            styleCompoundToggle(a, child);
-            return;
-        }
-        if (child instanceof Button) {
-            styleGenericPluginButton(a, (Button) child, false, inHorizontalRow);
-            ((Button) child).setMaxWidth(maxInnerW);
-            return;
-        }
-        if (child instanceof TextView) {
-            if (!STYLED_LIST_ITEMS.add(child)) return;
-            TextView tv = (TextView) child;
-            tv.setTextColor(0xfff5f5f7);
-            tv.setTextSize(14.5f);
-            tv.setMinHeight(a.dp(46));
-            tv.setGravity(Gravity.CENTER_VERTICAL);
-            tv.setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10));
-        } else if (child instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) child;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                styleListItem(a, vg.getChildAt(i), maxInnerW);
-            }
-        }
+        KinoPluginDialogWidgetStyler.styleListItem(a, child, maxInnerW);
     }
 
-    private static String textOf(TextView tv) {
+    static String textOf(TextView tv) {
         return tv == null || tv.getText() == null ? "" : tv.getText().toString().trim();
     }
 

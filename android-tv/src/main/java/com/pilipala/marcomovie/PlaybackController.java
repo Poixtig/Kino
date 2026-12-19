@@ -33,7 +33,7 @@ final class PlaybackController {
             com.poixtig.kino.media.KinoPlaybackSession.resolveExecutor();
 
     static final ExecutorService STORAGE_EXECUTOR = WatchHistory.STORAGE_EXECUTOR;
-    private static final long DISK_SAVE_INTERVAL_MS = 15000L;
+    static final long DISK_SAVE_INTERVAL_MS = 15000L;
 
     private PlaybackController() {}
 
@@ -265,7 +265,7 @@ final class PlaybackController {
         PlaybackResolver.resolvePlayer(a, s, v, line, ep);
     }
 
-    private static void resolvePlayer(
+    static void resolvePlayer(
             MainActivity a,
             Cms.Site s,
             Cms.Video v,
@@ -462,84 +462,28 @@ final class PlaybackController {
         changeEpisode(a, site, video, line, episode, position, false);
     }
 
-    static void changeEpisode(MainActivity a, Cms.Site site, Cms.Video video, Cms.Line line,
-            Cms.Episode episode, int position, boolean automatic) {
-        boolean quiet = automatic && a.isTvDevice() && !a.miniMode && a.current != null && a.current.player;
-        if (a.playerChrome != null && quiet) {
-            a.playerChrome.quietStartup = true;
-            showControls(a, false);
-        }
-        if (episode != null && episode.media != null && episode != a.activeEpisode) {
-            episode.media.remove("_eofReconnectCount");
-            episode.media.remove("_ioReconnectCount");
-            episode.media.remove("_hwRetry");
-        }
-        a.changingMiniEpisode = a.miniMode;
-        a.resumeAt = position;
-        if (a.miniMode) {
-            showEpisodeDetails(a, site, video);
-        } else {
-            rememberEpisodeOnBackStack(a, line, episode);
-            if (a.current != null && a.current.player) {
-                prepareInPlaceSwitch(a, line, episode);
-            }
-        }
-        resolvePlayer(a, site, video, line, episode, quiet);
+    static void changeEpisode(
+            MainActivity a,
+            Cms.Site site,
+            Cms.Video video,
+            Cms.Line line,
+            Cms.Episode episode,
+            int position,
+            boolean automatic) {
+        KinoPlaybackSessionLifecycle.changeEpisode(
+                a, site, video, line, episode, position, automatic);
     }
 
     static void rememberEpisodeOnBackStack(MainActivity a, Cms.Line line, Cms.Episode episode) {
-        if (a.back.isEmpty() || line == null || episode == null) return;
-        MainActivity.Screen prev = a.back.peek();
-        if (prev == null || prev.home || prev.retainedSearch != null) return;
-        int epIdx = line.episodes.indexOf(episode);
-        if (epIdx >= 0) {
-            boolean desc = a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false);
-            int page = EpisodeSelection.pageFor(epIdx, line.episodes.size(), desc);
-            prev.selection.select(line.name, page, line.episodes.size());
-            prev.focus = "episode:" + line.name + ":" + epIdx;
-            prev.episodeFocus = epIdx;
-            prev.episodeFocusLine = line.name;
-        }
+        KinoPlaybackSessionLifecycle.rememberEpisodeOnBackStack(a, line, episode);
     }
 
     static void prepareInPlaceSwitch(MainActivity a, Cms.Line line, Cms.Episode episode) {
-        a.playbackSessionId++;
-        a.playbackOutputState = null;
-        if (a.playbackControls != null) {
-            a.playbackControls.onSwitchingAway();
-        }
-        DanmuOwnership.GLOBAL.invalidateForSwitch();
-        a.activeDanmuContext = null;
-        finishSeek(a, false);
-        savePlaybackHistory(a, true);
-        stopWeb(a);
-        stopMagnet(a);
-        if (a.player != null) {
-            try {
-                a.player.release();
-            } catch (Exception error) {
-                AppLog.w("PlaybackController", "player.release failed", error);
-            }
-            a.player = null;
-        }
-        a.prepared = false;
-        a.playing = false;
-        if (a.playerChrome != null) {
-            a.playerChrome.switchEpisode(episode, line);
-        }
+        KinoPlaybackSessionLifecycle.prepareInPlaceSwitch(a, line, episode);
     }
 
     static void showEpisodeDetails(MainActivity a, Cms.Site site, Cms.Video video) {
-        releasePlayer(a);
-        if (a.current != null && a.current.player)
-            a.current =
-                    a.back.isEmpty()
-                            ? new MainActivity.Screen(() -> a.detail(site, video))
-                            : a.back.pop();
-        if (a.current != null) {
-            a.detail(site, video, video);
-            a.restore(a.current);
-        }
+        KinoPlaybackSessionLifecycle.showEpisodeDetails(a, site, video);
     }
 
     static void leavePlayback(MainActivity a) {
@@ -584,25 +528,37 @@ final class PlaybackController {
             a.miniDetails.remove();
             a.miniDetails = null;
         }
-        UiCompat.setClipToOutline(a.playbackLayer, false);
-        a.playbackLayer.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
-        a.playbackControls.subtitle.setVisibility(View.VISIBLE);
-        a.playbackControls.danmaku.setVisibility(View.VISIBLE);
+        if (a.playbackLayer != null) {
+            UiCompat.setClipToOutline(a.playbackLayer, false);
+            a.playbackLayer.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        }
+        if (a.playbackControls != null) {
+            if (a.playbackControls.subtitle != null) {
+                a.playbackControls.subtitle.setVisibility(View.VISIBLE);
+            }
+            if (a.playbackControls.danmaku != null) {
+                a.playbackControls.danmaku.setVisibility(View.VISIBLE);
+            }
+        }
         if (a.playerChrome != null) {
             if (a.playerChrome.startSpecBanner != null) {
                 a.playerChrome.startSpecBanner.setMiniModeSuppressed(false);
             }
             a.playerChrome.syncClockViews();
         }
-        a.playbackLayer.post(
-                () -> {
-                    if (a.playbackControls != null) {
-                        a.playbackControls.resize(
-                                a.playbackControls.videoWidth, a.playbackControls.videoHeight);
-                        showControls(a, true);
-                        a.playbackControls.timeline.requestFocus();
-                    }
-                });
+        if (a.playbackLayer != null) {
+            a.playbackLayer.post(
+                    () -> {
+                        if (a.playbackControls != null) {
+                            a.playbackControls.resize(
+                                    a.playbackControls.videoWidth, a.playbackControls.videoHeight);
+                            showControls(a, true);
+                            if (a.playbackControls.timeline != null) {
+                                a.playbackControls.timeline.requestFocus();
+                            }
+                        }
+                    });
+        }
     }
 
     static boolean useAutomaticDecoderFallback(int decoderPreference, boolean fallbackRequested) {
@@ -631,45 +587,18 @@ final class PlaybackController {
     }
 
     static void suspendStoppedPlayback(MainActivity a) {
-        PlaybackControls controls = a.playbackControls;
-        if (a.isFinishing()
-                || a.current == null
-                || !a.current.player
-                || controls == null
-                || a.isCast()) return;
-        int position = a.isLive() ? 0 : safeCurrentPosition(a.player);
-        if (position <= 0 && !a.isLive()) {
-            position = a.resumeAt;
-            if (position == 0 && a.playingBookmark != null) position = a.playingBookmark.position;
-        }
-        boolean wasMini = a.miniMode;
-        a.stoppedTvPlayback = new StoppedPlayback(a, controls, position, wasMini);
-        // Invalidate pending init/retry callbacks before surrendering the scarce hardware codec,
-        // including mini-mode preview so TV SoC/TV hardware decoders are never leaked in background.
-        releasePlayer(a, true);
+        KinoPlaybackSessionLifecycle.suspendStoppedPlayback(a);
     }
 
     static void restoreStoppedPlayback(MainActivity a) {
-        StoppedPlayback saved = a.stoppedTvPlayback;
-        if (saved == null) return;
-        a.stoppedTvPlayback = null;
-        if (a.current != saved.screen || a.isFinishing() || a.player != null) return;
-        // Honor a timer that expired while another app owned the screen.
-        boolean timerExpired =
-                PlaybackControls.SESSION_SLEEP_TIMER.tick(SystemClock.elapsedRealtime());
-        PlaybackControls.markSleepTimerInPlaceSwitch();
-        a.resumeAt = saved.position;
-        playerPage(a, saved.site, saved.video, saved.episode, saved.playOnReturn && !timerExpired);
-        if (saved.wasMiniMode) {
-            minimizePlayback(a);
-        }
+        KinoPlaybackSessionLifecycle.restoreStoppedPlayback(a);
     }
 
     static void playerPage(MainActivity a, Cms.Site s, Cms.Video v, Cms.Episode ep) {
         playerPage(a, s, v, ep, true);
     }
 
-    private static void playerPage(
+    static void playerPage(
             MainActivity a, Cms.Site s, Cms.Video v, Cms.Episode ep, boolean playWhenPrepared) {
         playerPage(a, s, v, ep, playWhenPrepared, false);
     }
@@ -2081,7 +2010,9 @@ final class PlaybackController {
                                                                 }
                                                                 if (mp instanceof MpvPlayer
                                                                         && !ep.media.optBoolean(
-                                                                                "_mpvFallback")) {
+                                                                                "_mpvFallback")
+                                                                        && !ep.media.optBoolean(
+                                                                                "_exoToMpvFallback")) {
                                                                     try {
                                                                         ep.media.put(
                                                                                 "_mpvFallback",
@@ -2107,29 +2038,23 @@ final class PlaybackController {
                                                                             });
                                                                     return true;
                                                                 }
-                                                                boolean is64BitForIsoFallback =
-                                                                        android.os.Build.VERSION.SDK_INT >= 23
-                                                                                && android.os.Process.is64Bit();
+                                                                boolean isIsoSourceForFallback =
+                                                                        ep.media.optBoolean("_detectedIso")
+                                                                                || BlurayIsoProxy.isIsoSource(
+                                                                                        Uri.parse(ep.url == null ? "" : ep.url),
+                                                                                        ep.name,
+                                                                                        ep.media.optString("fileName", ""),
+                                                                                        MediaOptions.mime(ep.media));
                                                                 boolean isoExoFallbackEligible =
-                                                                        is64BitForIsoFallback
+                                                                        isIsoSourceForFallback
                                                                                 && !(mp instanceof MpvPlayer)
                                                                                 && !(mp instanceof SystemPlayer)
                                                                                 && MpvPlayer.isAvailable()
                                                                                 && !ep.media.optBoolean("_exoToMpvFallback")
                                                                                 && !ep.media.optBoolean("_mpvFallback")
                                                                                 && (PlaybackFailure.isContainerOrDecoderFatal(what)
-                                                                                        || (BlurayIsoProxy.isIsoSource(
-                                                                                                        Uri.parse(ep.url == null ? "" : ep.url),
-                                                                                                        ep.name,
-                                                                                                        ep.media.optString("fileName", ""),
-                                                                                                        MediaOptions.mime(ep.media))
-                                                                                                && what == androidx.media3.common.PlaybackException.ERROR_CODE_UNSPECIFIED));
-                                                                if (isoExoFallbackEligible
-                                                                        && BlurayIsoProxy.isIsoSource(
-                                                                                Uri.parse(ep.url == null ? "" : ep.url),
-                                                                                ep.name,
-                                                                                ep.media.optString("fileName", ""),
-                                                                                MediaOptions.mime(ep.media))) {
+                                                                                        || what == androidx.media3.common.PlaybackException.ERROR_CODE_UNSPECIFIED);
+                                                                if (isoExoFallbackEligible) {
                                                                     try {
                                                                         KinoPlaybackEngineRouter.markExoToMpvFallback(ep.media);
                                                                     } catch (Exception ignored) {
@@ -2683,70 +2608,19 @@ final class PlaybackController {
     }
 
     static void setPlayerLocked(MainActivity a, boolean locked) {
-        if (a == null || a.isTvDevice() || a.playerLocked == locked) return;
-        if (locked) {
-            finishSeek(a, false);
-            if (a.playbackControls != null) {
-                a.playbackControls.sliderSeeking = false;
-                a.playbackControls.touchSeeking = false;
-                if (a.playbackControls.activeDialog != null) {
-                    a.playbackControls.activeDialog.dismiss();
-                    a.playbackControls.activeDialog = null;
-                    a.playbackControls.dialogOpen = false;
-                }
-            }
-            showControls(a, false);
-            a.playerLocked = true;
-            if (android.os.Build.VERSION.SDK_INT >= 18) {
-                a.setRequestedOrientation(
-                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
-            }
-            setUnlockButtonVisible(a, true, true);
-        } else {
-            a.playerLocked = false;
-            a.setRequestedOrientation(
-                    a.isPortrait()
-                            ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            setUnlockButtonVisible(a, false, false);
-            showControls(a, true);
-        }
+        KinoPlaybackHudController.setPlayerLocked(a, locked);
     }
 
     static void setUnlockButtonVisible(MainActivity a, boolean visible, boolean autoHide) {
-        if (a == null) return;
-        if (a.hideLockButton != null) {
-            a.ui.removeCallbacks(a.hideLockButton);
-        }
-        if (a.playerChrome != null && a.playerChrome.unlockPill != null) {
-            View pill = a.playerChrome.unlockPill;
-            pill.animate().cancel();
-            pill.setAlpha(1f);
-            pill.setVisibility(visible && a.playerLocked ? View.VISIBLE : View.GONE);
-        }
-        if (visible && autoHide && a.playerLocked) {
-            a.hideLockButton =
-                    () -> {
-                        if (a.playerLocked) {
-                            setUnlockButtonVisible(a, false, false);
-                        }
-                    };
-            a.ui.postDelayed(a.hideLockButton, 3500L);
-        }
+        KinoPlaybackHudController.setUnlockButtonVisible(a, visible, autoHide);
     }
 
     static void toggleUnlockButton(MainActivity a) {
-        if (a == null || !a.playerLocked) return;
-        boolean currentlyVisible =
-                a.playerChrome != null
-                        && a.playerChrome.unlockPill != null
-                        && a.playerChrome.unlockPill.getVisibility() == View.VISIBLE;
-        setUnlockButtonVisible(a, !currentlyVisible, !currentlyVisible);
+        KinoPlaybackHudController.toggleUnlockButton(a);
     }
 
     static void revealLockedHint(MainActivity a) {
-        if (a == null || !a.playerLocked) return;
-        setUnlockButtonVisible(a, true, true);
+        KinoPlaybackHudController.revealLockedHint(a);
     }
 
     static void showControls(MainActivity a, boolean visible) {
@@ -2754,105 +2628,20 @@ final class PlaybackController {
     }
 
     static void showControls(MainActivity a, boolean visible, boolean progressOnly) {
-        if (!visible) finishSeek(a, false);
-        if (visible && !progressOnly) {
-            a.seekGestureSerial++;
-            if (a.playerChrome != null) a.playerChrome.hideLightSeekCapsuleNow();
-        }
-        if (visible && a.playerChrome != null) a.playerChrome.cancelEpisodeHoldSwitch();
-        if (a.miniMode && visible) return;
-        if (a.playerLocked && visible) {
-            setUnlockButtonVisible(a, true, true);
-            return;
-        }
-        boolean changed = a.controlsVisible != visible;
-        a.controlsVisible = visible;
-        if (visible && a.playClock != null && a.player != null && a.prepared) {
-            try {
-                int rawPos = a.player.getCurrentPosition();
-                int displayPos =
-                        a.playbackControls != null
-                                ? a.playbackControls.displayPosition(rawPos)
-                                : rawPos;
-                int dur = a.player.getDuration();
-                if (dur <= 0 && a.playingBookmark != null && a.playingBookmark.duration > 0) {
-                    dur = a.playingBookmark.duration;
-                }
-                String clockText =
-                        formatTime(displayPos)
-                                + " / "
-                                + (dur > 0 ? formatTime(dur) : (a.isLive() ? "直播" : "--:--"));
-                if (!clockText.contentEquals(a.playClock.getText())) {
-                    a.playClock.setText(clockText);
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        if (a.playerChrome != null) {
-            a.playerChrome.setProgressOnlyMode(visible && progressOnly);
-        }
-        if (a.playbackControls != null) a.playbackControls.visible(visible);
-        if (a.playerChrome != null) a.playerChrome.update();
-        if (a.playerOverlay != null) {
-            a.playerOverlay.animate().cancel();
-            if (visible) {
-                a.playerOverlay.setAlpha(1f);
-                a.playerOverlay.setTranslationY(0f);
-                a.playerOverlay.setVisibility(View.VISIBLE);
-                if (changed && !a.reduced && !a.isTvDevice()) {
-                    a.playerOverlay.setAlpha(0f);
-                    a.playerOverlay.animate().alpha(1f).setDuration(150).start();
-                }
-            } else {
-                if (a.reduced || a.isTvDevice()) {
-                    a.playerOverlay.setAlpha(0f);
-                    a.playerOverlay.setVisibility(View.GONE);
-                } else {
-                    long hideDur = 140;
-                    UiCompat.startWithEndAction(
-                            a.playerOverlay.animate().alpha(0f).setDuration(hideDur),
-                            a.playerOverlay,
-                            hideDur,
-                            () -> {
-                                if (!a.controlsVisible && a.playerOverlay != null)
-                                    a.playerOverlay.setVisibility(View.GONE);
-                            });
-                }
-                a.root.requestFocus();
-            }
-        }
-        if (visible) {
-            if (a.playerChrome != null && a.playerChrome.terminalError) {
-                a.playerChrome.focusPrimaryErrorAction();
-            } else if (changed && a.playbackControls != null) {
-                a.playbackControls.timeline.requestFocus();
-            }
-            scheduleHide(a);
-        } else if (a.hideControls != null) a.ui.removeCallbacks(a.hideControls);
+        KinoPlaybackHudController.showControls(a, visible, progressOnly);
     }
 
     static void scheduleHide(MainActivity a) {
-        if (a.hideControls != null) a.ui.removeCallbacks(a.hideControls);
-        a.hideControls =
-                () -> {
-                    if (a.prepared
-                            && a.playing
-                            && (a.playbackOutputState == null
-                                    || !a.playbackOutputState.reportedStalled)
-                            && (a.playerChrome == null || !a.playerChrome.terminalError)
-                            && (a.playbackControls == null || !a.playbackControls.dialogOpen))
-                        showControls(a, false);
-                };
-        a.ui.postDelayed(a.hideControls, 5000);
+        KinoPlaybackHudController.scheduleHide(a);
     }
 
     static final String STALLED_NO_PICTURE_MESSAGE = "检测到视频流未正常出画，请切换播放器内核或输出方式后重试";
 
-    private static void safeReleasePlayer(MoviePlayer mp) {
+    static void safeReleasePlayer(MoviePlayer mp) {
         KinoPlaybackHelper.safeReleasePlayer(mp);
     }
 
-    private static int safeCurrentPosition(MoviePlayer mp) {
+    static int safeCurrentPosition(MoviePlayer mp) {
         return KinoPlaybackHelper.safeCurrentPosition(mp);
     }
 
@@ -2860,7 +2649,7 @@ final class PlaybackController {
         return KinoPlaybackHelper.safeIsPlaying(mp);
     }
 
-    private static boolean isMpvVoConfigured(MoviePlayer mp, Surface currentSurface) {
+    static boolean isMpvVoConfigured(MoviePlayer mp, Surface currentSurface) {
         if (!(mp instanceof MpvPlayer)) return false;
         MpvPlayer mpv = (MpvPlayer) mp;
         return currentSurface != null
@@ -2879,12 +2668,8 @@ final class PlaybackController {
             boolean foreground,
             boolean mpvVoConfigured,
             boolean prepared) {
-        outputState.onForegroundChanged(foreground, nowMs);
-        PlaybackOutputState.WatchdogAction action =
-                outputState.evaluateWatchdog(nowMs, mpvVoConfigured);
-        PlaybackOutputState.UiOverlayMode mode = outputState.resolveOverlayMode(mpvVoConfigured);
-        overlayState.applyOutputOverlayMode(mode, STALLED_NO_PICTURE_MESSAGE, prepared);
-        return action;
+        return KinoPlaybackClockController.stepClockOutputOverlay(
+                outputState, overlayState, nowMs, foreground, mpvVoConfigured, prepared);
     }
 
     private static void syncChromeLoadingForOutputState(
@@ -2892,14 +2677,8 @@ final class PlaybackController {
             MoviePlayer ready,
             PlaybackOutputState outputState,
             Surface currentSurface) {
-        if (a == null || a.playerChrome == null || outputState == null || !a.prepared) return;
-        boolean mpvVoOk = isMpvVoConfigured(ready, currentSurface);
-        PlaybackOutputState.UiOverlayMode mode = outputState.resolveOverlayMode(mpvVoOk);
-        a.playerChrome.applyOutputOverlayMode(mode, STALLED_NO_PICTURE_MESSAGE);
-        if (mode == PlaybackOutputState.UiOverlayMode.RECOVERY_STALLED_ERROR
-                && !a.controlsVisible) {
-            showControls(a, true);
-        }
+        KinoPlaybackClockController.syncChromeLoadingForOutputState(
+                a, ready, outputState, currentSurface);
     }
 
     private static void maybeRecordLiveSuccess(
@@ -2911,26 +2690,8 @@ final class PlaybackController {
             int w,
             int h,
             boolean[] recordedFlag) {
-        if (recordedFlag == null || recordedFlag[0]) return;
-        if (a == null || s == null || ep == null || mp == null || outputState == null) return;
-        if (!"live".equals(s.key) || a.prefs == null) return;
-        if (!outputState.shouldRecordLiveSuccess()) return;
-        if (outputState.videoTrack == PlaybackOutputState.VideoTrackPresence.PRESENT
-                && (w <= 0 || h <= 0)) {
-            w = mp.getVideoWidth();
-            h = mp.getVideoHeight();
-            if (w <= 0 || h <= 0) return;
-        }
-        recordedFlag[0] = true;
-        String updated =
-                LiveQualityPolicy.recordStreamSuccess(
-                        a.prefs.getString(Prefs.LIVE_STREAM_METRICS, ""),
-                        ep.url,
-                        Math.max(0, w),
-                        Math.max(0, h),
-                        (int) Math.max(-1L, mp.getFirstFrameMs()),
-                        System.currentTimeMillis());
-        a.prefs.edit().putString(Prefs.LIVE_STREAM_METRICS, updated).apply();
+        KinoPlaybackClockController.maybeRecordLiveSuccess(
+                a, s, ep, mp, outputState, w, h, recordedFlag);
     }
 
     private static void handleRecoverablePlaybackException(
@@ -2943,93 +2704,8 @@ final class PlaybackController {
             Cms.Episode ep,
             String phase,
             Exception error) {
-        AppLog.w("PlaybackController", "recoverable playback exception at " + phase, error);
-        if (a == null
-                || ticket != a.generation
-                || sessionId != a.playbackSessionId
-                || a.isFinishing()) {
-            safeReleasePlayer(failedPlayer);
-            return;
-        }
-        if (a.player != null && failedPlayer != null && a.player != failedPlayer) {
-            safeReleasePlayer(failedPlayer);
-            return;
-        }
-        int savedPos = safeCurrentPosition(failedPlayer);
-        if (savedPos > 0) a.resumeAt = savedPos;
-        if (a.player == failedPlayer) {
-            a.player = null;
-        }
-        safeReleasePlayer(failedPlayer);
-        a.prepared = false;
-        a.playing = false;
-        updatePlaybackScreenOn(a, false);
-        if (failedPlayer instanceof MpvPlayer && !ep.media.optBoolean("_mpvFallback")) {
-            try {
-                ep.media.put("_mpvFallback", true);
-            } catch (Exception ignored) {
-            }
-            if (a.playStatus != null) a.playStatus.setText("MPV 启动异常，正在切换 Media3 内核…");
-            a.ui.post(
-                    () -> {
-                        if (ticket == a.generation
-                                && sessionId == a.playbackSessionId
-                                && !a.isFinishing()) {
-                            playerPage(a, s, v, ep);
-                        }
-                    });
-            return;
-        }
-        if (!(failedPlayer instanceof MpvPlayer)
-                && !(failedPlayer instanceof SystemPlayer)
-                && MpvPlayer.isAvailable()
-                && !ep.media.optBoolean("_exoToMpvFallback")
-                && !ep.media.optBoolean("_mpvFallback")
-                && BlurayIsoProxy.isIsoSource(
-                        Uri.parse(ep.url == null ? "" : ep.url),
-                        ep.name,
-                        ep.media.optString("fileName", ""),
-                        MediaOptions.mime(ep.media))) {
-            try {
-                KinoPlaybackEngineRouter.markExoToMpvFallback(ep.media);
-            } catch (Exception ignored) {
-            }
-            if (a.playStatus != null) a.playStatus.setText("Media3 播放异常，正在自动切换 MPV 内核…");
-            a.ui.post(
-                    () -> {
-                        if (ticket == a.generation
-                                && sessionId == a.playbackSessionId
-                                && !a.isFinishing()) {
-                            playerPage(a, s, v, ep);
-                        }
-                    });
-            return;
-        }
-        if (failedPlayer instanceof SystemPlayer && !ep.media.optBoolean("_systemErrorFallback")) {
-            try {
-                ep.media.put("_systemErrorFallback", true);
-                ep.media.remove("_systemFallback");
-            } catch (Exception ignored) {
-            }
-            if (a.playStatus != null) a.playStatus.setText("系统播放器异常，正在切换 Media3 内核…");
-            a.ui.post(
-                    () -> {
-                        if (ticket == a.generation
-                                && sessionId == a.playbackSessionId
-                                && !a.isFinishing()) {
-                            playerPage(a, s, v, ep);
-                        }
-                    });
-            return;
-        }
-        clearPendingHistoryMigration(a);
-        String failMsg = "播放器启动异常，请重试或切换内核";
-        if (a.playerChrome != null) {
-            a.playerChrome.setTerminalError(failMsg);
-        } else if (a.playStatus != null) {
-            a.playStatus.setText(failMsg);
-        }
-        showControls(a, true);
+        KinoPlaybackClockController.handleRecoverablePlaybackException(
+                a, ticket, sessionId, failedPlayer, s, v, ep, phase, error);
     }
 
     static void clock(
@@ -3041,293 +2717,29 @@ final class PlaybackController {
             Cms.Site s,
             Cms.Video v,
             Cms.Episode ep) {
-        if (ticket != a.generation
-                || sessionId != a.playbackSessionId
-                || a.player == null
-                || !a.prepared) return;
-        updateInMemoryBookmark(a);
-        savePlaybackHistory(a, false);
-        PlaybackOutputState outputState = a.playbackOutputState;
-        if (outputState != null && outputState.sessionId == sessionId) {
-            long nowMs = SystemClock.elapsedRealtime();
-            Surface curSurface =
-                    activeSurface != null && activeSurface.length > 0 ? activeSurface[0] : null;
-            boolean mpvVoOk = isMpvVoConfigured(a.player, curSurface);
-            outputState.onForegroundChanged(a.foreground, nowMs);
-            PlaybackOutputState.WatchdogAction action =
-                    outputState.evaluateWatchdog(nowMs, mpvVoOk);
-            if (action == PlaybackOutputState.WatchdogAction.REBIND_SURFACE) {
-                a.blackScreenRecoveryCount++;
-                com.poixtig.kino.media.KinoStallRecoveryPolicy.recordRecoveryAttempt(
-                        sessionId, "rebind_surface");
-                AppLog.w(
-                        "PlaybackDiag",
-                        "black_screen_rebind session="
-                                + sessionId
-                                + " attempt="
-                                + outputState.recoveryAttempts);
-                if (curSurface != null && curSurface.isValid()) {
-                    try {
-                        if (a.player instanceof MpvPlayer) {
-                            outputState.onMpvVoConfigured(
-                                    System.identityHashCode(curSurface), false, nowMs);
-                        }
-                        a.player.setSurface(null);
-                        a.player.setSurface(curSurface);
-                        if (surface != null && surface.getWidth() > 0 && surface.getHeight() > 0) {
-                            a.player.setSurfaceSize(surface.getWidth(), surface.getHeight());
-                        }
-                    } catch (Exception rebindErr) {
-                        handleRecoverablePlaybackException(
-                                a,
-                                ticket,
-                                sessionId,
-                                a.player,
-                                s,
-                                v,
-                                ep,
-                                "watchdog.rebind",
-                                rebindErr);
-                        return;
-                    }
-                }
-            } else if (action == PlaybackOutputState.WatchdogAction.FALLBACK_ONCE) {
-                a.blackScreenRecoveryCount++;
-                com.poixtig.kino.media.KinoStallRecoveryPolicy.recordRecoveryAttempt(
-                        sessionId, "fallback_once");
-                boolean canFallback = false;
-                try {
-                    if (a.player instanceof MpvPlayer && !ep.media.optBoolean("_mpvFallback")) {
-                        ep.media.put("_mpvFallback", true);
-                        canFallback = true;
-                    } else if (!(a.player instanceof MpvPlayer)
-                            && !(a.player instanceof SystemPlayer)
-                            && MpvPlayer.isAvailable()
-                            && !ep.media.optBoolean("_exoToMpvFallback")
-                            && !ep.media.optBoolean("_mpvFallback")
-                            && (outputState.isoSource || ep.media.optBoolean("_videoOutputFallback"))) {
-                        KinoPlaybackEngineRouter.markExoToMpvFallback(ep.media);
-                        canFallback = true;
-                    } else if (surface != null
-                            && surface.usesSurfaceView()
-                            && !ep.media.optBoolean("_videoOutputFallback")) {
-                        ep.media.put("_videoOutputFallback", true);
-                        canFallback = true;
-                    } else if (a.player instanceof SystemPlayer
-                            && !ep.media.optBoolean("_systemErrorFallback")) {
-                        ep.media.put("_systemErrorFallback", true);
-                        ep.media.remove("_systemFallback");
-                        canFallback = true;
-                    }
-                    ep.media.put("_blackScreenRecoveryCount", a.blackScreenRecoveryCount);
-                } catch (Exception ignored) {
-                }
-                if (canFallback) {
-                    int pos = safeCurrentPosition(a.player);
-                    if (pos > 0) a.resumeAt = pos;
-                    AppLog.w(
-                            "PlaybackDiag",
-                            "black_screen_fallback session="
-                                    + sessionId
-                                    + " count="
-                                    + a.blackScreenRecoveryCount);
-                    a.toast("检测到视频未出画，正在切换兼容输出续播…");
-                    if (a.playStatus != null) a.playStatus.setText("正在切换兼容输出续播…");
-                    a.ui.post(
-                            () -> {
-                                if (ticket == a.generation
-                                        && sessionId == a.playbackSessionId
-                                        && !a.isFinishing()) {
-                                    playerPage(a, s, v, ep);
-                                }
-                            });
-                    return;
-                }
-                outputState.markReportedStalled();
-                action = PlaybackOutputState.WatchdogAction.REPORT_STALLED;
-            }
-            syncChromeLoadingForOutputState(a, a.player, outputState, curSurface);
-            if (action == PlaybackOutputState.WatchdogAction.REPORT_STALLED) {
-                AppLog.w(
-                        "PlaybackDiag",
-                        "black_screen_stalled session="
-                                + sessionId
-                                + " state="
-                                + outputState.diagnosticStateName());
-                showControls(a, true);
-            }
-        }
-        try {
-            if (a.embyReporter != null)
-                a.embyReporter.update(a.player.getCurrentPosition(), !a.player.isPlaying());
-            if (a.seekGesture.active) previewSeek(a);
-            else if (a.playbackControls == null || !a.playbackControls.isUserSeeking()) {
-                int rawPos = a.player.getCurrentPosition();
-                int displayPos =
-                        a.playbackControls != null
-                                ? a.playbackControls.displayPosition(rawPos)
-                                : rawPos;
-                int dur = a.player.getDuration();
-                if (dur <= 0 && a.playingBookmark != null && a.playingBookmark.duration > 0) {
-                    dur = a.playingBookmark.duration;
-                }
-                if (a.playerChrome != null) {
-                    a.playerChrome.updatePlaybackHud(displayPos, dur, a.isLive());
-                }
-                if (a.controlsVisible && a.playClock != null) {
-                    String clockText =
-                            formatTime(displayPos)
-                                    + " / "
-                                    + (dur > 0 ? formatTime(dur) : (a.isLive() ? "直播" : "--:--"));
-                    if (!clockText.contentEquals(a.playClock.getText())) {
-                        a.playClock.setText(clockText);
-                    }
-                }
-                if (a.playbackControls != null) a.playbackControls.tick();
-            }
-            if (a.playerChrome != null) a.playerChrome.update();
-        } catch (Exception ignored) {
-        }
-        com.poixtig.kino.media.KinoPlaybackSession.scheduleOnMain(
-                sessionId,
-                1000L,
-                () -> clock(a, ticket, sessionId, surface, activeSurface, s, v, ep));
+        KinoPlaybackClockController.clock(a, ticket, sessionId, surface, activeSurface, s, v, ep);
     }
 
     static void togglePlayback(MainActivity a) {
-        if (a.player == null || !a.prepared) return;
-        if (a.embyReporter == null
-                && a.playbackControls != null
-                && a.playbackControls.site != null
-                && a.playbackControls.site.api != null
-                && a.playbackControls.site.api.startsWith(com.pilipala.emby.EmbyLibrary.PREFIX)) {
-            a.resumeAt = -1;
-            resolvePlayer(
-                    a,
-                    a.playbackControls.site,
-                    a.playbackControls.video,
-                    a.activeLine,
-                    a.activeEpisode);
-            return;
-        }
-        try {
-            if (a.player.isPlaying()) {
-                observePendingHistoryMigration(a);
-                a.player.pause();
-                a.playing = false;
-                if (a.playbackOutputState != null) {
-                    a.playbackOutputState.onPlayStateChanged(
-                            false, false, SystemClock.elapsedRealtime());
-                }
-                savePlaybackHistory(a, true);
-                a.playStatus.setText(a.isTvDevice() ? "已暂停 · 按确认继续" : "已暂停 · 双击继续");
-            } else {
-                if (a.player.getDuration() > 0
-                        && a.player.getCurrentPosition() >= a.player.getDuration() - 300) {
-                    if (a.playbackControls != null) {
-                        a.playbackControls.recordUserSeek(0);
-                    } else {
-                        notifyPendingHistoryMigrationSeek(a, 0);
-                    }
-                    a.player.seekTo(0);
-                }
-                a.player.start();
-                a.playing = true;
-                observePendingHistoryMigration(a);
-                if (a.playbackOutputState != null) {
-                    a.playbackOutputState.onPlayStateChanged(
-                            true, true, SystemClock.elapsedRealtime());
-                }
-                a.playStatus.setText(
-                        a.isTvDevice()
-                                ? "正在播放 · 确认暂停 · 上下键显示工具条"
-                                : "正在播放 · 双击暂停 · 左右滑快进 · 上下滑调亮度音量");
-            }
-            if (a.playerChrome != null) a.playerChrome.update();
-            if (a.embyReporter != null)
-                a.embyReporter.update(a.player.getCurrentPosition(), !a.playing);
-        } catch (Exception error) {
-            AppLog.w("PlaybackController", "togglePlayback failed", error);
-        }
+        KinoPlaybackSeekController.togglePlayback(a);
     }
 
-    /**
-     * Pure-JVM policy: in Modern TV Floating Card style with controls collapsed, left/right seek
-     * uses ONLY the light directional time capsule without popping the full dock/timeline or moving
-     * focus.
-     */
     static boolean shouldUseLightSeekCapsule(
             boolean tvDevice, boolean modernTv, boolean controlsVisible, boolean progressOnlyMode) {
-        return tvDevice && modernTv && (!controlsVisible || progressOnlyMode);
+        return KinoPlaybackSeekController.shouldUseLightSeekCapsule(
+                tvDevice, modernTv, controlsVisible, progressOnlyMode);
     }
 
     static boolean isDedicatedSeekKey(int keyCode) {
-        return keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
-                || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND;
+        return KinoPlaybackSeekController.isDedicatedSeekKey(keyCode);
     }
 
     static void beginSeek(MainActivity a, int direction) {
-        if (a.player == null || !a.prepared || a.player.getDuration() <= 0 || a.isLive()) return;
-        boolean startingNew = !a.seekGesture.active;
-        int position = a.seekGesture.active ? a.seekGesture.target : a.player.getCurrentPosition();
-        if (startingNew) {
-            a.seekStatus = a.playStatus != null ? a.playStatus.getText().toString() : "";
-            a.seekLightCapsuleMode =
-                    shouldUseLightSeekCapsule(
-                            a.isTvDevice(),
-                            a.playerChrome != null && a.playerChrome.modernTv,
-                            a.controlsVisible,
-                            a.playerChrome != null && a.playerChrome.progressOnlyMode);
-        } else if (a.playbackControls != null) {
-            a.playbackControls.cancelSeekPreview();
-        }
-        a.seekGestureSerial++;
-        if (a.playerChrome != null) {
-            a.playerChrome.cancelLightSeekCapsuleHide();
-        }
-        a.seekGesture.begin(
-                direction, position, a.player.getDuration(), SystemClock.uptimeMillis());
-        if (!a.seekLightCapsuleMode) {
-            showControls(a, true, a.isTvDevice() && !a.controlsVisible);
-            if (a.playbackControls != null) {
-                a.playbackControls.timeline.requestFocus();
-            }
-        }
-        previewSeek(a);
-        a.ui.removeCallbacks(a.seekPulse);
-        a.ui.postDelayed(a.seekPulse, 100);
+        KinoPlaybackSeekController.beginSeek(a, direction);
     }
 
     static void previewSeek(MainActivity a) {
-        if (!a.seekGesture.active) return;
-        if (a.playbackControls != null) a.playbackControls.updateRemoteSeekPreview(a.seekGesture);
-        if (a.seekLightCapsuleMode) {
-            if (a.playerChrome != null) {
-                a.playerChrome.showLightSeekCapsule(
-                        a.seekGesture.direction,
-                        a.seekGesture.target,
-                        a.seekGestureSerial,
-                        a.generation);
-            }
-            return;
-        }
-        if (a.playbackControls == null) return;
-        a.playbackControls.timeline.setProgress(a.seekGesture.target);
-        a.playClock.setText(
-                formatTime(a.seekGesture.target) + " / " + formatTime(a.seekGesture.duration));
-        long now = SystemClock.uptimeMillis();
-        int seekSpeed = a.seekGesture.speed(now);
-        boolean accel = a.seekGesture.accelerated(now);
-        String msg =
-                (a.seekGesture.direction > 0 ? "快进" : "快退")
-                        + (seekSpeed > 0
-                                ? (accel ? " · 加速 " : " · ") + seekSpeed + " 秒/秒"
-                                : " · 15 秒")
-                        + " · 松开跳转";
-        if (a.playStatus != null) a.playStatus.setText(msg);
-        if (a.playerChrome != null && a.playerChrome.seekHint != null) {
-            a.playerChrome.seekHint.setText(msg);
-        }
+        KinoPlaybackSeekController.previewSeek(a);
     }
 
     static void finishSeek(MainActivity a, boolean commit) {
@@ -3362,7 +2774,9 @@ final class PlaybackController {
             if (a.player != null && a.prepared && a.playbackControls != null) {
                 int position = commit ? target : a.player.getCurrentPosition();
                 int dur = a.player.getDuration();
-                a.playbackControls.timeline.setProgress(position);
+                if (a.playbackControls.timeline != null) {
+                    a.playbackControls.timeline.setProgress(position);
+                }
                 if (a.playClock != null) {
                     a.playClock.setText(formatTime(position) + " / " + formatTime(dur));
                 }
@@ -3388,8 +2802,12 @@ final class PlaybackController {
         if (a.player != null && a.prepared && a.playbackControls != null) {
             int position = commit ? target : a.player.getCurrentPosition();
             int dur = a.player.getDuration();
-            a.playbackControls.timeline.setProgress(position);
-            a.playClock.setText(formatTime(position) + " / " + formatTime(dur));
+            if (a.playbackControls.timeline != null) {
+                a.playbackControls.timeline.setProgress(position);
+            }
+            if (a.playClock != null) {
+                a.playClock.setText(formatTime(position) + " / " + formatTime(dur));
+            }
             if (a.playerChrome != null) {
                 a.playerChrome.updatePlaybackHud(
                         a.playbackControls.displayPosition(position), dur, a.isLive());
@@ -3400,50 +2818,7 @@ final class PlaybackController {
 
     static boolean tryAdvanceQualityOrLiveStream(
             MainActivity a, int ticket, Cms.Site s, Cms.Video v, Cms.Episode ep) {
-        if ("live".equals(s.key) && a.prefs != null && ep.url != null && !ep.url.isEmpty()) {
-            String failedMetrics =
-                    LiveQualityPolicy.recordStreamFailure(
-                            a.prefs.getString(Prefs.LIVE_STREAM_METRICS, ""),
-                            ep.url,
-                            System.currentTimeMillis());
-            a.prefs.edit().putString(Prefs.LIVE_STREAM_METRICS, failedMetrics).apply();
-        }
-        JSONArray qualities = ep.media.optJSONArray("qualities");
-        int qIdx = ep.media.optInt("_qualityIdx", 0);
-        if (qualities == null || qIdx + 1 >= qualities.length()) return false;
-        JSONObject nextQ = qualities.optJSONObject(qIdx + 1);
-        String nextUrl = nextQ != null ? nextQ.optString("url", "") : "";
-        if (nextUrl.isEmpty()) return false;
-        try {
-            ep.media.put("_qualityIdx", qIdx + 1);
-            ep.media.remove("_softwareFallback");
-            KinoPlaybackEngineRouter.clearFallbackFlags(ep.media);
-        } catch (Exception ignored) {
-        }
-        applyCandidateHeaders(s, ep, nextQ);
-        if (LiveQualityPolicy.isEmbyLiveUrl(nextUrl)) {
-            a.ui.post(
-                    () -> {
-                        if (ticket == a.generation) {
-                            LiveController.playEmbyLiveAsync(a, s, v, ep, nextUrl);
-                        }
-                    });
-            return true;
-        }
-        ep.url = LocalProxy.rewrite(nextUrl);
-        String qName = nextQ.optString("name", "备用线路");
-        if (a.playStatus != null) {
-            a.playStatus.setText("正在切换至 " + qName + "…");
-        }
-        if (a.playerChrome != null) {
-            a.playerChrome.resetLoadingSpeedSession();
-            a.playerChrome.setLoadingStatus("正在切换至 " + qName + "…", null);
-        }
-        a.ui.post(
-                () -> {
-                    if (ticket == a.generation) playerPage(a, s, v, ep);
-                });
-        return true;
+        return KinoPlaybackSessionLifecycle.tryAdvanceQualityOrLiveStream(a, ticket, s, v, ep);
     }
 
     static void applyCandidateHeaders(Cms.Site s, Cms.Episode ep, JSONObject qObj) {
@@ -3467,72 +2842,22 @@ final class PlaybackController {
     }
 
     static void savePlaybackHistoryOnPrepared(MainActivity a) {
-        if (a == null) return;
-        if (a.privateMode) {
-            a.pendingHistoryMigration = null;
-            return;
-        }
-        if (a.player == null || !a.prepared || a.playingBookmark == null) return;
-        WatchHistory.PendingMigration pending = a.pendingHistoryMigration;
-        if (pending != null) {
-            if (pending.matchesSavedBookmark(a.playingBookmark)) {
-                tryCommitPendingHistoryMigration(a, false);
-                return;
-            }
-            a.pendingHistoryMigration = null;
-        }
-        if (a.deferPlayingBookmarkUntilMigrationCommit) return;
-        updateInMemoryBookmark(a);
-        a.lastBookmarkSave = a.playingBookmark.updated;
-        final WatchHistory.Entry snapshot = cloneBookmark(a.playingBookmark);
-        if (a.prefs == null || snapshot == null) return;
-        WatchHistory.enqueueUpsert(a.historyPersistence(), snapshot);
-        CloudSyncDialog.scheduleAutoPush(a, false);
+        KinoPlaybackSessionLifecycle.savePlaybackHistoryOnPrepared(a);
     }
 
     static void savePlaybackHistory(MainActivity a, boolean force) {
-        if (a.privateMode) {
-            a.pendingHistoryMigration = null;
-            return;
-        }
-        if (a.player == null || !a.prepared || a.playingBookmark == null) return;
-        WatchHistory.PendingMigration pending = a.pendingHistoryMigration;
-        if (pending != null) {
-            if (pending.matchesSavedBookmark(a.playingBookmark)) {
-                tryCommitPendingHistoryMigration(a, false);
-                return;
-            }
-            a.pendingHistoryMigration = null;
-        }
-        if (a.deferPlayingBookmarkUntilMigrationCommit) return;
-        updateInMemoryBookmark(a);
-        if (a.playingBookmark.position < 1000 && a.playingBookmark.position == 0) return;
-        long now = System.currentTimeMillis();
-        if (!force && now - a.lastBookmarkSave < DISK_SAVE_INTERVAL_MS) return;
-        a.lastBookmarkSave = now;
-        final WatchHistory.Entry snapshot = cloneBookmark(a.playingBookmark);
-        if (a.prefs != null && snapshot != null) {
-            WatchHistory.enqueueUpsert(a.historyPersistence(), snapshot);
-        }
-        CloudSyncDialog.scheduleAutoPush(a, force);
+        KinoPlaybackSessionLifecycle.savePlaybackHistory(a, force);
     }
 
     static void stopEmbySession(MainActivity a) {
-        if (a.embyReporter == null) return;
-        int position = 0;
-        try {
-            if (a.player != null && a.prepared) position = a.player.getCurrentPosition();
-        } catch (Exception ignored) {
-        }
-        a.embyReporter.stop(position);
-        a.embyReporter = null;
+        KinoPlaybackSessionLifecycle.stopEmbySession(a);
     }
 
     static void releasePlayer(MainActivity a) {
         releasePlayer(a, false);
     }
 
-    private static void updatePlaybackScreenOn(MainActivity a, boolean wantsPlayback) {
+    static void updatePlaybackScreenOn(MainActivity a, boolean wantsPlayback) {
         if (a.playbackLayer != null) {
             a.playbackLayer.setKeepScreenOn(
                     wantsPlayback || !a.prefs.getBoolean(Prefs.TV_PAUSE_SCREENSAVER, true));
@@ -3590,202 +2915,15 @@ final class PlaybackController {
      */
     static boolean shouldShowHudOnPauseToggle(
             boolean tvDevice, boolean controlsAlreadyVisible, boolean nowPlaying) {
-        if (!tvDevice) return true;
-        return false;
+        return KinoPlaybackKeyDispatcher.shouldShowHudOnPauseToggle(
+                tvDevice, controlsAlreadyVisible, nowPlaying);
+    }
+
+    static void finishSeekFromRemoteKey(MainActivity a, KeyEvent event) {
+        finishSeek(a, !event.isCanceled(), true);
     }
 
     static boolean dispatchPlaybackKey(MainActivity a, KeyEvent event) {
-        if (a.current == null
-                || !a.current.player
-                || a.miniMode
-                || (a.playbackControls != null && a.playbackControls.dialogOpen)) return false;
-        if (a.playbackControls != null && a.playbackControls.isFirstPlayGuideShowing()) {
-            return a.playbackControls.handleFirstPlayGuideKey(event);
-        }
-        int key = event.getKeyCode();
-        EpisodeHoldSwitchOverlay holdOverlay =
-                a.playerChrome != null ? a.playerChrome.episodeHoldOverlay : null;
-        if (holdOverlay != null) {
-            if (holdOverlay.isTracking() && !holdOverlay.isTrackingKey(key)) {
-                holdOverlay.cancel();
-            }
-            if (EpisodeHoldSwitchOverlay.isEpisodeHoldKey(key)) {
-                int action = event.getAction();
-                boolean eligibleHold = !a.isLive()
-                                && !a.isCast()
-                                && a.prepared
-                                && a.markerHost == null
-                                && !a.seekGesture.active
-                                && (!a.controlsVisible
-                                        || (a.playerChrome != null
-                                                && a.playerChrome.progressOnlyMode))
-                                && (a.playbackControls == null
-                                        || !a.playbackControls.isSkipCountdownActive());
-                if (action == KeyEvent.ACTION_DOWN) {
-                    if (event.getRepeatCount() == 0 && eligibleHold) {
-                        int dir = EpisodeHoldSwitchOverlay.Controller.directionForKeyCode(key);
-                        boolean hasTarget =
-                                a.playbackControls != null
-                                        && a.playbackControls.hasAdjacentEpisode(dir);
-                        String targetName =
-                                a.playbackControls != null
-                                        ? a.playbackControls.peekAdjacentEpisodeName(dir)
-                                        : "";
-                        if (holdOverlay.beginHold(
-                                key, event.getDownTime(), hasTarget, targetName)) {
-                            return true;
-                        }
-                    } else if (holdOverlay.isTrackingKey(key)) {
-                        holdOverlay.onKeyRepeat(key);
-                        return true;
-                    }
-                } else if (action == KeyEvent.ACTION_UP && holdOverlay.isTrackingKey(key)) {
-                    int upResult = holdOverlay.handleKeyUp(key, event.isCanceled());
-                    if (upResult == EpisodeHoldSwitchOverlay.Controller.UP_SHORT_PRESS) {
-                        showControls(a, true, false);
-                        if (a.playbackControls != null) a.playbackControls.focusPrimaryAction();
-                    }
-                    return true;
-                }
-            }
-        }
-        View focus = a.getCurrentFocus();
-        if (a.playerChrome != null && a.playerChrome.isErrorCardFocused(focus)) {
-            return false;
-        }
-        // DPAD_UP / DPAD_DOWN open the standard bottom control bar cleanly.
-        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-        boolean up = event.getAction() == KeyEvent.ACTION_UP;
-        if (key == KeyEvent.KEYCODE_BACK) {
-            if (down) {
-                if (a.seekGesture.active) {
-                    finishSeek(a, false);
-                    a.suppressBackUpAfterSeekCancel = true;
-                    return true;
-                }
-                if (a.suppressBackUpAfterSeekCancel) {
-                    if (event.getRepeatCount() > 0) {
-                        return true;
-                    }
-                    a.suppressBackUpAfterSeekCancel = false;
-                }
-            } else if (up && a.suppressBackUpAfterSeekCancel) {
-                a.suppressBackUpAfterSeekCancel = false;
-                return true;
-            }
-        }
-        boolean dedicatedSeek = isDedicatedSeekKey(key);
-        boolean horizontal =
-                key == KeyEvent.KEYCODE_DPAD_LEFT
-                        || key == KeyEvent.KEYCODE_DPAD_RIGHT
-                        || dedicatedSeek;
-        if (a.seekGesture.active && !horizontal && down)
-            finishSeek(a, key != KeyEvent.KEYCODE_BACK);
-        boolean confirm = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER;
-        if (confirm
-                && (!a.controlsVisible
-                        || focus == a.root
-                        || a.playbackControls != null && focus == a.playbackControls.timeline)) {
-            if (down && event.getRepeatCount() == 0) {
-                if (a.playbackControls != null
-                        && a.playbackControls.tryUndoAutoIntroSkipOnOk()) {
-                    return true;
-                }
-                if (!a.prepared
-                        && a.playerChrome != null
-                        && a.playerChrome.terminalError
-                        && a.playbackControls != null) {
-                    a.playbackControls.reload(false);
-                    return true;
-                }
-                boolean wasVisible = a.controlsVisible;
-                togglePlayback(a);
-                if (shouldShowHudOnPauseToggle(a.isTvDevice(), wasVisible, a.playing)) {
-                    showControls(a, true);
-                } else {
-                    if (wasVisible && !a.playing) {
-                        showControls(a, false);
-                    } else if (a.playerChrome != null) {
-                        a.playerChrome.update();
-                    }
-                }
-            }
-            return true;
-        }
-        if (key == KeyEvent.KEYCODE_MENU && !a.isLive() && a.playbackControls != null) {
-            if (down && event.getRepeatCount() == 0) {
-                a.playbackControls.openEpisodesMenu();
-            }
-            return true;
-        }
-        if ((!a.controlsVisible || (a.playerChrome != null && a.playerChrome.progressOnlyMode))
-                && (key == KeyEvent.KEYCODE_DPAD_UP
-                        || key == KeyEvent.KEYCODE_DPAD_DOWN
-                        || key == KeyEvent.KEYCODE_MENU)) {
-            if (down) {
-                showControls(a, true, false);
-                if (a.playbackControls != null) a.playbackControls.focusPrimaryAction();
-            }
-            return true;
-        }
-        if (a.controlsVisible && key == KeyEvent.KEYCODE_MENU) {
-            if (down && event.getRepeatCount() == 0) {
-                if (a.playbackControls != null && focus == a.playbackControls.timeline) {
-                    a.playbackControls.focusPrimaryAction();
-                } else {
-                    showControls(a, false);
-                }
-            }
-            return true;
-        }
-        if (horizontal
-                && !a.isLive()
-                && (a.seekGesture.active
-                        || dedicatedSeek
-                        || !a.controlsVisible
-                        || focus == a.root
-                        || a.playbackControls != null && focus == a.playbackControls.timeline)) {
-            int direction =
-                    (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_MEDIA_REWIND)
-                            ? -1
-                            : 1;
-            if (down) {
-                if ((!a.seekGesture.active && event.getRepeatCount() == 0)
-                        || (a.seekGesture.active
-                                && a.seekGesture.direction != direction
-                                && event.getRepeatCount() == 0)) {
-                    a.activeSeekKeyCode = key;
-                    beginSeek(a, direction);
-                }
-            } else if (up
-                    && a.seekGesture.active
-                    && a.seekGesture.direction == direction
-                    && (a.activeSeekKeyCode == 0 || a.activeSeekKeyCode == key)) {
-                finishSeek(a, !event.isCanceled(), true);
-            }
-            return true;
-        }
-        if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-                || key == KeyEvent.KEYCODE_MEDIA_PLAY
-                || key == KeyEvent.KEYCODE_MEDIA_PAUSE) {
-            if (down && event.getRepeatCount() == 0) {
-                boolean wasVisible = a.controlsVisible;
-                if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-                        || (key == KeyEvent.KEYCODE_MEDIA_PLAY && !a.playing)
-                        || (key == KeyEvent.KEYCODE_MEDIA_PAUSE && a.playing)) togglePlayback(a);
-                if (shouldShowHudOnPauseToggle(a.isTvDevice(), wasVisible, a.playing)) {
-                    showControls(a, true);
-                } else {
-                    if (wasVisible && !a.playing) {
-                        showControls(a, false);
-                    } else if (a.playerChrome != null) {
-                        a.playerChrome.update();
-                    }
-                }
-            }
-            return true;
-        }
-        if (a.controlsVisible && down) scheduleHide(a);
-        return false;
+        return KinoPlaybackKeyDispatcher.dispatchPlaybackKey(a, event);
     }
 }

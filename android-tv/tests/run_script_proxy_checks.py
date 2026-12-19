@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix='script-proxy-check-') as temporary:
         shim_files.append(file)
     sources = [src / name for name in ('Cms.java','RequestScope.java','SourceEngine.java','JsEngine.java','QuickJsDeadline.java',
                                       'LocalSourcePackage.java','LiveQualityPolicy.java','LiveCatalog.java','ProxyAddress.java',
-                                      'HlsStreamProxy.java','MediaDiskCache.java','LocalProxy.java')]
+                                      'HlsStreamProxy.java','MediaCacheDiskStore.java','MediaUpstreamClient.java','MediaDiskCache.java','LocalProxyHttpSupport.java','LocalProxy.java')]
     subprocess.run([jdk / 'javac','-encoding','UTF-8','-source','8','-target','8','-Xlint:-options','-cp',classpath,'-d',classes,
                     *shim_files,root / 'shared/java/com/pilipala/source/Json.java',root / 'shared/java/com/pilipala/source/Warehouse.java',*sources,
                     root / 'android-tv/tests/ScriptProxyChecks.java'],check=True)

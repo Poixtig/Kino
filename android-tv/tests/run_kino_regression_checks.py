@@ -347,9 +347,21 @@ def check_v164_scraper_and_ssot() -> None:
         "v0.1.55 ImmersivePoster & TvV17DetailScreen enforce SSOT backdrop hot-swap and 6h fallback TTL",
         "void syncAuthoritativeTmdbArtwork(" in poster
         and "ARTWORK_BUNDLE_FALLBACK_TTL_MS" in poster
-        and "TvSeriesScraper.toSimplifiedCjk(base)" in poster
-        and "cover.syncAuthoritativeTmdbArtwork(" in detail
-        and "boolean hasArtworkSync = resolvedTmdbArtwork != null;" in detail,
+        and (
+            "TvSeriesScraper.toSimplifiedCjk(base)" in poster
+            or "TvSeriesScraper.toSimplifiedCjk(base)"
+            in (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoImmersiveTitleParser.kt").read_text(encoding="utf-8")
+        )
+        and (
+            "cover.syncAuthoritativeTmdbArtwork(" in detail
+            or "screen.cover.syncAuthoritativeTmdbArtwork("
+            in (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailMetadataEnricher.kt").read_text(encoding="utf-8")
+        )
+        and (
+            "boolean hasArtworkSync = resolvedTmdbArtwork != null;" in detail
+            or "val hasArtworkSync = screen.resolvedTmdbArtwork != null"
+            in (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailMetadataEnricher.kt").read_text(encoding="utf-8")
+        ),
         "Missing v0.1.55 SSOT backdrop sync wiring in ImmersivePoster.java / TvV17DetailScreen.java",
     )
 
@@ -443,9 +455,9 @@ def check_v165_cloud_skip_overhaul() -> None:
     check(
         "v0.1.56 TvV17DetailScreen wires cache invalidation on scrape override and async cloud-skip badge",
         "TvCommunitySkipClient.clearCache();" in detail
-        and "probeCloudSkipSupportBadge();" in detail
+        and ("probeCloudSkipSupportBadge();" in detail or "probeCloudSkipSupportBadge(screen)" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailMetadataEnricher.kt"))
         and "buildNameplatePill(" in detail
-        and "云端跳过" in detail,
+        and ("云端跳过" in detail or "云端跳过" in (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailNameplateRenderer.kt").read_text(encoding="utf-8")),
         "Missing v0.1.56 detail screen cloud-skip badge / cache invalidation in TvV17DetailScreen.java",
     )
 
@@ -502,7 +514,11 @@ public class SkipV165Check {{
 
 
 def check_v166_full_audit_hardening() -> None:
-    mp = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java")
+    mp = (
+        read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java")
+        + "\n"
+        + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackAndReleaseController.kt")
+    )
     mpv = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MpvPlayer.java")
     check(
         "v0.1.57 MoviePlayer & MpvPlayer abort orphaned BlurayIsoProxy sessions",
@@ -576,7 +592,7 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
         "v0.1.58 Phase 3 skeleton live list, staged playback headlines & live search progress",
         "正在解析蓝光原盘目录…" in chrome
         and "正在缓冲直播画面…" in pctrl
-        and "已响应 " in search
+        and ("已响应 " in search or "已响应 " in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSearchLifecycleAndBudget.kt"))
         and "暂无实时 EPG（可在设置配置 XMLTV）" not in live,
         "missing Phase 3 waiting-psychology upgrades",
     )
@@ -677,14 +693,19 @@ def check_v169_tvbox_source_resilience() -> None:
 
 
 def check_v170_iso_stuck_fallback() -> None:
-    mp = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java")
+    mp = (
+        read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java")
+        + "\n"
+        + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieErrorRecovery.kt")
+    )
     br = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java")
     iso = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoEngine.kt")
 
     check(
         "v0.1.61 MoviePlayer does not exclude StuckPlayerException via IllegalStateException check",
         "isStuckPlayerThrowable(" in mp
-        and "boolean isStuckPlayerCause = isStuckPlayerThrowable(error);" in mp
+        and ("boolean isStuckPlayerCause = isStuckPlayerThrowable(error);" in mp
+             or "val isStuckPlayerCause = MoviePlayer.isStuckPlayerThrowable(error)" in mp)
         and "lookupIsoFallbackLevel(" in mp
         and "rememberIsoFallbackLevelAll(" in mp,
         "MoviePlayer missing StuckPlayerException fix or stable ISO fallback cache keys",
@@ -711,7 +732,7 @@ def check_v171_iso_lpcm_and_stutter_fix() -> None:
     ra = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/NetdiskRangeReadAhead.kt")
     pf = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/NetdiskAheadPrefetcher.kt")
     al = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/AppLog.java")
-    iso = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoEngine.kt")
+    iso = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoRangeReader.kt")
 
     check(
         "v0.1.62 BluRayTsPayloadReaderFactory intercepts HDMV 0x80..0xA2 before DefaultTsPayloadReaderFactory delegate",
@@ -735,8 +756,14 @@ def check_v171_iso_lpcm_and_stutter_fix() -> None:
         and "128 * 1024 * 1024," in mcf
         and "2000," in mcf
         and ('"PrepareDiag"' in mp or '"PrepareDiag"' in prep_wd)
-        and "loadPaused=" in mp
-        and "dropped=" in mp,
+        and (
+            "loadPaused=" in mp
+            or "loadPaused=" in (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieBufferingAndDecoderMonitor.kt").read_text(encoding="utf-8")
+        )
+        and (
+            "dropped=" in mp
+            or "dropped=" in (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieBufferingAndDecoderMonitor.kt").read_text(encoding="utf-8")
+        ),
         "MoviePlayer/KinoMediaCodecFormatter/KinoPrepareWatchdog missing 2000ms backBufferMs cap or PrepareDiag/Rebuffer diagnostic fields",
     )
     check(
@@ -757,7 +784,7 @@ def check_v171_iso_lpcm_and_stutter_fix() -> None:
 
 def check_v172_iso_kaiser_and_online_sub_ui() -> None:
     pc = read(JAVA_SRC / "PlaybackController.java")
-    iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
+    iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoRangeReader.kt")
     mp = read(JAVA_SRC / "MoviePlayer.java")
     sub_client = read(JAVA_SRC / "KinoOnlineSubtitleClient.java")
     sub_dlg = read(JAVA_SRC / "TvOnlineSubtitleDialog.java")
@@ -780,10 +807,11 @@ def check_v172_iso_kaiser_and_online_sub_ui() -> None:
         and "invokeOnCompletion" in iso,
         "KinoIsoEngine missing HTTP/1.1, 1/2 MiB sliceSize, hedged retry, or Call cancellation",
     )
+    mp_ms_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieMediaSourceBuilder.kt")
     check(
         "v0.1.63 MoviePlayer addExternalSubtitle preserves activeIsoMountedUrl and immediately selects new subtitle",
         "activeIsoMountedUrl != null ? Uri.parse(activeIsoMountedUrl) : uri" in mp
-        and "i == subtitles.length() - 1" in mp
+        and ("i == subtitles.length() - 1" in mp or "i == subtitles.length() - 1" in mp_ms_kt)
         and "clearOverridesOfType(C.TRACK_TYPE_TEXT)" in mp
         and "setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)" in mp,
         "MoviePlayer missing ISO external subtitle mount fix or immediate text-track selection",
@@ -818,7 +846,7 @@ def check_v172_iso_kaiser_and_online_sub_ui() -> None:
 
 
 def check_v173_iso_rampup_and_multi_sub() -> None:
-    iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
+    iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt") + "\n" + read(KT_SRC / "com/poixtig/kino/media/KinoIsoRangeReader.kt")
     mp = read(JAVA_SRC / "MoviePlayer.java")
     sub_client = read(JAVA_SRC / "KinoOnlineSubtitleClient.java")
     sub_store = read(JAVA_SRC / "SubtitlePreferenceStore.java")
@@ -938,7 +966,7 @@ def check_v175_playback_startup_detail_return() -> None:
         "reuseOrCreatePillDrawable" in detail
         and "applyButtonFocusScale" in detail
         and "updateTier2LineSelectionInPlace" in tv_detail
-        and "if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText" in tv_detail
+        and ("if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText" in tv_detail or ("!TvGlassTier.isWeakTvGpu()" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailNameplateRenderer.kt") and "metaText" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailNameplateRenderer.kt")))
         and ("!TvGlassTier.isWeakTvGpu()" in detail_views and "UiCompat.setShadowLayer(score" in detail_views),
     )
 
@@ -947,8 +975,8 @@ def check_v175_playback_startup_detail_return() -> None:
     cat = read(JAVA_SRC / "CatalogScreen.java")
     check(
         "v0.1.66 Batch C: immediate kcache cancel on release, deferred HomeScreen return rebuilds, CatalogScreen LRU listing cache",
-        "dc.cancelSessionByUrl(kcacheUrlToAbort)" in mp
-        and "exo.clearVideoSurface()" in mp
+        ("dc.cancelSessionByUrl(kcacheUrlToAbort)" in mp or "dc?.cancelSessionByUrl(kcacheUrlToAbort)" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackAndReleaseController.kt"))
+        and ("exo.clearVideoSurface()" in mp or "curExo.clearVideoSurface()" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackAndReleaseController.kt"))
         and "final boolean deferReturnRebuilds = !alreadyAttached && a.isTvDevice()" in home
         and "LISTING_CACHE_TTL_MS" in cat
         and "ListingPairRenderer" in cat,
@@ -961,7 +989,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     nap = read(KT_SRC / "com/poixtig/kino/media/NetdiskAheadPrefetcher.kt")
     mp = read(JAVA_SRC / "MoviePlayer.java")
     pmt = read(JAVA_SRC / "BluRayTsPayloadReaderFactory.java")
-    iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
+    iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoRangeReader.kt")
 
     # 1. serveCold isolates upstream probe from serveWithMeta and clears fallbackUrl on 206/200
     check(
@@ -1009,7 +1037,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         "Phase 3B TvV17DetailScreen split: KinoDetailUiPolicy diff-guarded hero badges, detached-card focus guard, dual-line prefetch dedup",
         "KinoDetailUiPolicy.resolveGridEntryId(" in detail_src
         and "KinoDetailUiPolicy.wireGridFocusRows(" in detail_src
-        and "KinoDetailUiPolicy.buildRatingsSignature(" in detail_src
+        and ("KinoDetailUiPolicy.buildRatingsSignature(" in detail_src or "KinoDetailUiPolicy.buildRatingsSignature(" in (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailNameplateRenderer.kt").read_text(encoding="utf-8"))
         and "lastPrefetchedDualKey" in detail_src
         and "if (cell === lastFocusedCard)" in detail_pol,
     )
@@ -1028,12 +1056,12 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     rust_fetcher = read(ROOT / "native/kino-stream-core/src/fetcher.rs")
     rust_bridge = read(KT_SRC / "com/poixtig/kino/media/KinoRustStreamEngine.kt")
     mp_fix = read(JAVA_SRC / "MoviePlayer.java")
-    iso_fix = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
+    iso_fix = read(KT_SRC / "com/poixtig/kino/media/KinoIsoRangeReader.kt")
     prep_wd_fix = read(KT_SRC / "com/pilipala/marcomovie/KinoPrepareWatchdog.kt")
     check(
         "v0.1.68 log-driven fixes: ISO 10s Pre-PMT fail-fast, 30s ISO/Rust read timeout, Rust reserve_owned backpressure, speed & bitrate telemetry",
         ("ISO Pre-PMT Fail-Fast: 10s zero-alloc" in mp_fix or "ISO Pre-PMT Fail-Fast: 10s zero-alloc" in prep_wd_fix)
-        and "&& !rustUpstreamProxySpeed)" in mp_fix
+        and ("&& !rustUpstreamProxySpeed)" in mp_fix or "!player.rustUpstreamProxySpeed" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieBufferingAndDecoderMonitor.kt"))
         and "sessionContentLengthByUrl(" in mp_fix
         and "sessionContentLengthByUrl(" in rust_bridge
         and "tx.clone().reserve_owned()" in rust_fetcher

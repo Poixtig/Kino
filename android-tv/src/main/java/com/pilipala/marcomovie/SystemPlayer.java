@@ -1090,11 +1090,11 @@ public final class SystemPlayer extends MoviePlayer {
                 });
     }
 
-    private void check() {
+    void check() {
         if (released) throw new IllegalStateException("Player released");
     }
 
-    private <T> T onMain(Callable<T> work) {
+    <T> T onMain(Callable<T> work) {
         if (Looper.myLooper() == Looper.getMainLooper())
             try {
                 return work.call();

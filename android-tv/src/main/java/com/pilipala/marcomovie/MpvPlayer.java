@@ -2433,7 +2433,7 @@ public final class MpvPlayer extends MoviePlayer {
         if (released || !initialized) throw new IllegalStateException("MPV player released");
     }
 
-    private <T> T onMain(Callable<T> work) {
+    <T> T onMain(Callable<T> work) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             try {
                 return work.call();

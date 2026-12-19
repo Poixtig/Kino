@@ -308,7 +308,8 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStr
         let read_bytes = max_pkts * iso_ts::M2TS_PACKET_SIZE;
         let out_bytes = max_pkts * iso_ts::TS_PACKET_SIZE;
         ISO_JNI_SCRATCH.with(|cell| {
-            let mut s = cell.borrow_mut();
+            let mut guard = cell.borrow_mut();
+            let s = &mut *guard;
             s.raw_i8.resize(read_bytes, 0);
             if env.get_byte_array_region(&raw_buf, 0, &mut s.raw_i8).is_err() {
                 return -1;
@@ -319,7 +320,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStr
             let done = {
                 let IsoJniScratch {
                     raw_u8, out_u8, ..
-                } = &mut *s;
+                } = s;
                 iso_ts::strip_bdav_192_to_188_into(raw_u8, out_u8, shift_90k as i64)
             };
             let written = done * iso_ts::TS_PACKET_SIZE;
@@ -357,7 +358,8 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFin
         }
         let clamped_len = (len as usize).min(arr_len as usize);
         ISO_JNI_SCRATCH.with(|cell| {
-            let mut s = cell.borrow_mut();
+            let mut guard = cell.borrow_mut();
+            let s = &mut *guard;
             s.raw_i8.resize(clamped_len, 0);
             if env.get_byte_array_region(&buf, 0, &mut s.raw_i8).is_err() {
                 return -2;
@@ -393,7 +395,8 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeSca
         }
         let clamped_len = (len as usize).min(arr_len as usize);
         ISO_JNI_SCRATCH.with(|cell| {
-            let mut s = cell.borrow_mut();
+            let mut guard = cell.borrow_mut();
+            let s = &mut *guard;
             s.raw_i8.resize(clamped_len, 0);
             if env.get_byte_array_region(&buf, 0, &mut s.raw_i8).is_err() {
                 return std::ptr::null_mut();

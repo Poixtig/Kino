@@ -85,6 +85,10 @@ final class BluRayTsPayloadReaderFactory implements TsPayloadReader.Factory {
         return lastPmtSummary;
     }
 
+    static void clearLastPmtSummary() {
+        lastPmtSummary = "";
+    }
+
     private void recordPmtMapping(int streamType, String mapped) {
         if (!bluRayIsoMode) return;
         if (pmtTypesLog.length() < 320) {

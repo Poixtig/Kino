@@ -2565,10 +2565,16 @@ object KinoIsoEngine {
                         } else {
                             ""
                         }
-                    logWarn(
-                        "RateTier",
-                        "iso tier=$tierLabel size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)}$totalSuffix lanes=$maxLanes window=${windowMiB}MiB$threadSuffix"
-                    )
+                    val tierSig = "$tierLabel|$maxLanes|$windowMiB$threadSuffix"
+                    if (tierSig != lastLoggedIsoTier) {
+                        lastLoggedIsoTier = tierSig
+                        runCatching {
+                            android.util.Log.i(
+                                "RateTier",
+                                "iso tier=$tierLabel size=${NetdiskRangeReadAhead.formatBytesGiB(totalLength)}$totalSuffix lanes=$maxLanes window=${windowMiB}MiB$threadSuffix"
+                            )
+                        }
+                    }
                 }
             }
             private val laneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

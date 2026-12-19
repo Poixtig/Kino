@@ -1,15 +1,19 @@
-## Kino v0.1.68 (Build 177)
+## Kino v0.1.69 (Build 178)
 
-### 高码率流媒体传输优化
-- **消除 16 MiB 批次排空卡顿**：`MediaDiskCache` 网盘滑动窗口由 16 MiB 扩展至 128 MiB 连续流水线，不再每下载 16 MiB 停顿等待批次排空，显著缓解 4K Remux 周期性缓冲问题。
-- **队头慢切片对冲与独立线程池**：为 `MediaDiskCache` 与 `KinoIsoEngine` 新增队头慢切片对冲请求（1200ms 触发，独立 `CLOUD_HEDGE_POOL` 防止池饥饿），快速绕过单条慢速 CDN 连接导致的起播/中途卡顿。
-- **大体积高码率 2 MiB 动态分片与 32 位并发调优**：针对 `>= 16 GiB` 或 `>= 50 Mbps` 影片自动切换 2 MiB 大分片与零拷贝对齐块直通路径；32 位电视端自动收紧并发车道与缓存池上限，并将落盘队列改为非阻塞许可，消除 eMMC 写入反压阻塞。
+### 播放流畅度与蓝光 ISO 核心优化
+- **32 位高码率蓝光 ISO 防卡顿**：32 位设备高码率 ISO 改用 `1 MiB × 12 并发`（在途内存由 16 MiB 降至 12 MiB，同时突破夸克单连接限速）；按分片大小动态放宽投机重发阈值（`1 MiB -> 2.5s`、`2 MiB -> 4.0s`），消除低单路速率下的无效重复拉流，并收紧 32 位空闲缓冲池上限。
+- **无 `EP_map` 原盘拖进度条提速**：直连模式非 0 偏移请求改用 256 KiB 懒升级单流探测，避免 ExoPlayer 二分定位关键帧时每次都拉起多路并行预取，大幅降低拖动等待时间。
+- **区分拖动进度条与真实卡顿**：通过 `DISCONTINUITY_REASON_SEEK` 识别用户拖动进度条引发的缓冲，不再误计入 `Rebuffer` 次数或误触发 `AdaptiveRebuffer` 拉长缓冲垫；切集/切源时完整复位全部重缓冲与 Seek 遥测状态机。
+- **蓝光 ISO Pre-PMT 快速降级**：新增 10 秒（活跃流 ≥128 KB/s）与 20 秒二次兜底 Pre-PMT 快速失败看门狗，主动中止旧 ISO 会话并切换至兼容内核，避免 180 秒黑屏超时。
 
-### 实验性 Rust 流式引擎双轨架构
-- **新增原生 Rust 数据面（`libkino_stream_core.so`）**：基于 `tokio + hyper + reqwest(rustls)` 与零 GC 环形块缓存构建独立流式代理，支持 16KB 页对齐双架构（`armeabi-v7a` / `arm64-v8a`）、全 JNI 入口 `catch_unwind` 防崩溃保护、进程位数精准感知与随机令牌鉴权。
-- **设置页可控开关与自动无感回退**：TV 设置页新增「Rust 流式引擎（实验性）」开关（默认关闭）；开启后自动接管网盘流并支持实时网速/Netdiag 诊断与退出即取消，加载或运行异常时自动回退至 Java `MediaDiskCache`。
+### Rust 流引擎与传输稳定性修复
+- **修复 32 位 `armeabi-v7a` 4 GiB 整数截断**：修正 `fetcher.rs` 中先强转 32 位 `usize` 再取最小值的截断隐患，杜绝 4 GiB 以上电影在边界处的零进度死循环或首包跳过。
+- **背压限流与毫秒级取消传播**：新增 `reserve_owned()` 背压控制，避免满缓冲 `loadPaused=true` 期间提前刷空上游连接触发 EOF；首包 `.send()` 接入 `cancel_rx`，切集/拖动时立即释放上游连接；开启 `tcp_nodelay` 与 30s `tcp_keepalive`，读取超时统一提升至 30 秒，分片重试升级为 4 次指数退避并覆盖 `401/403/404/410` 直链失效刷新。
+- **防 Native Panic 与遥测完善**：移除 `reqwest` 客户端初始化与 HTTP 响应构建中的 `.unwrap()` / `.expect()`，校验 `total_len == 0` 与 `Content-Type`；修复 `speed=0KB/s` 与 `bitrate=0Kbps` 统计缺失并在 5 秒诊断周期自动补推。
 
-### 音轨自救、详情页与首页流畅度提升
-- **32 位电视 DTS 核心音轨自救**：抽离 `KinoAudioPolicy`，为 32 位电视在 `[DTS-HD MA, DTS]` 片源下补充标准 DTS 核心兜底评分，降低无损音轨软解 CPU 抢占。
-- **详情页增量差分与焦点防失焦**：抽离 `KinoDetailUiPolicy`，对 Hero 元数据与 6 平台评分栏做差分更新并去重双线预取，修复剧集翻页后遥控器向下落入已脱离卡片的焦点死胡同。
-- **首页原子快照与返回平滑优化**：抽离 `KinoHomeSnapshotStore`，改为临时文件原子替换防止断电写坏缓存 JSON、零分配字段对比，并延后从播放器退回首页时的待补齐卡片渲染。
+### 深度模块化拆分与安全加固（Phase 4A–4D）
+- **核心类解耦（共拆出 7 个独立 Kotlin 模块，精简 2,214 行 Java 代码）**：
+  - `MoviePlayer` / `PlaybackController` → `KinoBluRaySeekSupport`、`KinoMediaCodecFormatter`、`KinoPlaybackHelper`（修复 ISO LRU 非原子竞态与候选请求头空指针）；
+  - `TvV17DetailScreen` → `KinoDetailCustomViews`（零分配评分渐变绘制、常量化字体、空安全演员列表）；
+  - `HomeScreen` → `KinoHomeFocusNavigator`（去重焦点连线、消除 `!!` 强解包与空行越界风险）；
+  - `Cms` → `KinoConfigUnwrapper`、`KinoCmsVideoParser`（Base64 解码 16 MiB 上限防 OOM、去回溯扫描防 ReDoS、XML 正则缓存限容 64）。

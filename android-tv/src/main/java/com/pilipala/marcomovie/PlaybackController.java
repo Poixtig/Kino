@@ -42,45 +42,11 @@ final class PlaybackController {
     }
 
     static void updateInMemoryBookmark(MainActivity a) {
-        if (a.player == null || !a.prepared || a.playingBookmark == null) return;
-        try {
-            int rawPos = a.player.getCurrentPosition();
-            int position =
-                    a.playbackControls != null
-                            ? a.playbackControls.displayPosition(rawPos)
-                            : rawPos;
-            if (a.playbackControls != null
-                    && a.playbackControls.pendingResumeMs > 0
-                    && position < 2000) {
-                position = a.playbackControls.pendingResumeMs;
-            }
-            if (position < 1000 && a.playingBookmark.position >= 1000) {
-                position = a.playingBookmark.position;
-            }
-            a.playingBookmark.position = Math.max(0, position);
-            int dur = a.player.getDuration();
-            if (dur > 0) {
-                a.playingBookmark.duration = dur;
-            }
-            a.playingBookmark.updated = System.currentTimeMillis();
-        } catch (Exception ignored) {
-        }
+        KinoPlaybackHelper.updateInMemoryBookmark(a);
     }
 
     static String formatTime(int ms) {
-        int sec = Math.max(0, ms / 1000);
-        int h = sec / 3600;
-        int m = (sec / 60) % 60;
-        int s = sec % 60;
-        StringBuilder sb = new StringBuilder(8);
-        if (h > 0) {
-            sb.append(h).append(':');
-        }
-        if (m < 10) sb.append('0');
-        sb.append(m).append(':');
-        if (s < 10) sb.append('0');
-        sb.append(s);
-        return sb.toString();
+        return KinoPlaybackHelper.formatTime(ms);
     }
 
     static void stopMagnet(MainActivity a) {
@@ -172,42 +138,21 @@ final class PlaybackController {
     }
 
     static void clearPendingHistoryMigration(MainActivity a) {
-        if (a != null) {
-            a.pendingHistoryMigration = null;
-        }
+        KinoPlaybackHelper.clearPendingHistoryMigration(a);
     }
 
     static void clearMismatchedHistoryMigration(MainActivity a, Cms.Site site, Cms.Video video) {
-        if (a == null || a.pendingHistoryMigration == null) return;
-        String siteKey = site == null ? null : site.key;
-        String videoId = video == null ? null : video.id;
-        if (!a.pendingHistoryMigration.matchesTarget(siteKey, videoId)) {
-            a.pendingHistoryMigration = null;
-        }
+        KinoPlaybackHelper.clearMismatchedHistoryMigration(a, site, video);
     }
 
     static boolean matchesHistoryFallbackBookmark(
             WatchHistory.Entry bm, Cms.Site failedSite, Cms.Video video) {
-        return matchesHistoryFallbackBookmark(null, bm, failedSite, video);
+        return KinoPlaybackHelper.matchesHistoryFallbackBookmark(null, bm, failedSite, video);
     }
 
     static boolean matchesHistoryFallbackBookmark(
             MainActivity a, WatchHistory.Entry bm, Cms.Site failedSite, Cms.Video video) {
-        if (bm == null || bm.title == null || bm.title.trim().isEmpty()) return false;
-        if (failedSite == null
-                || failedSite.key == null
-                || failedSite.key.isEmpty()
-                || "live".equals(failedSite.key)) {
-            return false;
-        }
-        if (video == null || video.id == null || video.id.isEmpty()) {
-            return false;
-        }
-        boolean siteMatch =
-                a != null
-                        ? TvMultiSourceStore.siteMatchesHistoryKey(a, failedSite, bm.site)
-                        : TvMultiSourceStore.siteMatchesHistoryKey(failedSite, bm.site);
-        return siteMatch && video.id.equals(bm.id);
+        return KinoPlaybackHelper.matchesHistoryFallbackBookmark(a, bm, failedSite, video);
     }
 
     static boolean tryHistoryCrossSourceFailover(
@@ -216,66 +161,13 @@ final class PlaybackController {
             Cms.Video video,
             int currentPositionMs,
             String reason) {
-        if (a == null
-                || failedSite == null
-                || "live".equals(failedSite.key)
-                || a.historyFallbackInFlight) {
-            return false;
-        }
-        WatchHistory.Entry bm = a.historyFallbackBookmark;
-        if (bm == null) {
-            return false;
-        }
-        if (!matchesHistoryFallbackBookmark(a, bm, failedSite, video)) {
-            a.historyFallbackBookmark = null;
-            return false;
-        }
-        if (!CatalogScreen.hasAlternativeHistorySources(a, failedSite.key)) {
-            return false;
-        }
-        WatchHistory.Entry updated = WatchHistory.cloneEntry(bm);
-        if (currentPositionMs > updated.position) {
-            updated.position = currentPositionMs;
-        }
-        a.historyFallbackBookmark = null;
-        CatalogScreen.resumeHistoryFromAlternativeSources(
-                a, updated, failedSite.key, reason, false);
-        return true;
+        return KinoPlaybackHelper.tryHistoryCrossSourceFailover(
+                a, failedSite, video, currentPositionMs, reason);
     }
 
     static WatchHistory.Entry lookupSavedBookmark(
             MainActivity a, Cms.Site s, Cms.Video v, Cms.Line line, Cms.Episode ep) {
-        if (a == null
-                || s == null
-                || s.key == null
-                || "live".equals(s.key)
-                || v == null
-                || v.id == null
-                || ep == null) {
-            return null;
-        }
-        int epIdx = line != null ? line.episodes.indexOf(ep) : -1;
-        WatchHistory.Entry aliasCandidate = null;
-        for (WatchHistory.Entry entry : a.watchHistory()) {
-            if (entry == null || !v.id.equals(entry.id)) continue;
-            boolean exactSite = s.key.equals(entry.site);
-            boolean aliasSite =
-                    !exactSite && TvMultiSourceStore.siteMatchesHistoryKey(a, s, entry.site);
-            if (!exactSite && !aliasSite) continue;
-            boolean sameName = ep.name != null && ep.name.equals(entry.episode);
-            boolean sameIndex =
-                    line != null
-                            && line.name != null
-                            && line.name.equals(entry.line)
-                            && epIdx >= 0
-                            && epIdx == entry.index;
-            if (sameName || sameIndex) {
-                if (exactSite) return entry;
-                if (aliasCandidate == null) aliasCandidate = entry;
-            }
-            if (exactSite) break;
-        }
-        return aliasCandidate;
+        return KinoPlaybackHelper.lookupSavedBookmark(a, s, v, line, ep);
     }
 
     static Cms.Site findPushSite(MainActivity a) {
@@ -2991,29 +2883,15 @@ final class PlaybackController {
     static final String STALLED_NO_PICTURE_MESSAGE = "检测到视频流未正常出画，请切换播放器内核或输出方式后重试";
 
     private static void safeReleasePlayer(MoviePlayer mp) {
-        if (mp == null) return;
-        try {
-            mp.release();
-        } catch (Exception ignored) {
-        }
+        KinoPlaybackHelper.safeReleasePlayer(mp);
     }
 
     private static int safeCurrentPosition(MoviePlayer mp) {
-        if (mp == null) return 0;
-        try {
-            return Math.max(0, mp.getCurrentPosition());
-        } catch (Exception ignored) {
-            return 0;
-        }
+        return KinoPlaybackHelper.safeCurrentPosition(mp);
     }
 
     private static boolean safeIsPlaying(MoviePlayer mp) {
-        if (mp == null) return false;
-        try {
-            return mp.isPlaying();
-        } catch (Exception ignored) {
-            return false;
-        }
+        return KinoPlaybackHelper.safeIsPlaying(mp);
     }
 
     private static boolean isMpvVoConfigured(MoviePlayer mp, Surface currentSurface) {
@@ -3608,148 +3486,23 @@ final class PlaybackController {
     }
 
     static void applyCandidateHeaders(Cms.Site s, Cms.Episode ep, JSONObject qObj) {
-        if (ep == null || qObj == null) return;
-        ep.headers.clear();
-        if (s != null && !"live".equals(s.key)) {
-            ep.headers.putAll(s.headers);
-            if (ep.media != null) {
-                Object topHeader = ep.media.opt("header");
-                if (topHeader instanceof String) {
-                    try {
-                        topHeader = new JSONObject((String) topHeader);
-                    } catch (Throwable ignored) {
-                    }
-                }
-                if (topHeader instanceof JSONObject) {
-                    JSONObject topObj = (JSONObject) topHeader;
-                    java.util.Iterator<String> topKeys = topObj.keys();
-                    while (topKeys.hasNext()) {
-                        String tk = topKeys.next();
-                        String tv = topObj.optString(tk, "");
-                        if (!tv.isEmpty()) ep.headers.put(tk, tv);
-                    }
-                }
-                for (String uaKey : new String[] {"User-Agent", "UA", "ua"}) {
-                    String uaVal = ep.media.optString(uaKey, "");
-                    if (!uaVal.isEmpty()) ep.headers.put("User-Agent", uaVal);
-                }
-                for (String refKey : new String[] {"Referer", "referer"}) {
-                    String refVal = ep.media.optString(refKey, "");
-                    if (!refVal.isEmpty()) ep.headers.put("Referer", refVal);
-                }
-            }
-        }
-        JSONObject hs = qObj.optJSONObject("headers");
-        if (hs != null) {
-            java.util.Iterator<String> keys = hs.keys();
-            while (keys.hasNext()) {
-                String k = keys.next();
-                String val = hs.optString(k, "");
-                if (!val.isEmpty()) ep.headers.put(k, val);
-            }
-        }
-        if (s != null && "live".equals(s.key)) {
-            s.headers.clear();
-            s.headers.putAll(ep.headers);
-            if (!LiveQualityPolicy.isEmbyLiveUrl(qObj.optString("url", ""))) {
-                ep.media.remove("embySession");
-                s.api = qObj.optString("url", "");
-            }
-        }
-        String mime = qObj.optString("mimeType", "").trim();
-        JSONObject drm = qObj.optJSONObject("drm");
-        try {
-            if (!mime.isEmpty()) ep.media.put("mimeType", mime);
-            else ep.media.remove("mimeType");
-            if (drm != null) ep.media.put("drm", new JSONObject(drm.toString()));
-            else ep.media.remove("drm");
-        } catch (Exception ignored) {
-        }
+        KinoPlaybackHelper.applyCandidateHeaders(s, ep, qObj);
     }
 
     static void notifyPendingHistoryMigrationSeek(MainActivity a, int targetPosMs) {
-        if (a == null || a.pendingHistoryMigration == null) return;
-        if (a.playingBookmark != null
-                && !a.pendingHistoryMigration.matchesSavedBookmark(a.playingBookmark)) {
-            return;
-        }
-        a.pendingHistoryMigration.resetProgressBaselineForSeek(
-                targetPosMs, safeCurrentPosition(a.player));
+        KinoPlaybackHelper.notifyPendingHistoryMigrationSeek(a, targetPosMs);
     }
 
     static float safePlaybackSpeed(MoviePlayer player) {
-        if (player == null) return 1.0f;
-        try {
-            float speed = player.getSpeed();
-            return (Float.isNaN(speed) || Float.isInfinite(speed) || speed <= 0f) ? 1.0f : speed;
-        } catch (Exception ignored) {
-            return 1.0f;
-        }
+        return KinoPlaybackHelper.safePlaybackSpeed(player);
     }
 
     static boolean observePendingHistoryMigration(MainActivity a) {
-        if (a == null
-                || a.privateMode
-                || a.player == null
-                || !a.prepared
-                || a.playingBookmark == null
-                || a.pendingHistoryMigration == null
-                || !a.pendingHistoryMigration.matchesSavedBookmark(a.playingBookmark)) {
-            return false;
-        }
-        a.pendingHistoryMigration.syncPlayerSeekGeneration(
-                a.player.seekGeneration(),
-                a.player.lastSeekTargetMs(),
-                a.player.lastSeekPrePosMs());
-        int seekTargetMs =
-                Math.max(
-                        Math.max(0, a.playingBookmark.position),
-                        a.playbackControls != null
-                                ? Math.max(0, a.playbackControls.pendingResumeMs)
-                                : 0);
-        return a.pendingHistoryMigration.observePlaybackProgress(
-                a.foreground,
-                a.playing,
-                safeIsPlaying(a.player),
-                safeCurrentPosition(a.player),
-                seekTargetMs,
-                a.player.supportsSeekConfirmation(),
-                a.player.isSeekInFlight(),
-                safePlaybackSpeed(a.player),
-                SystemClock.elapsedRealtime());
+        return KinoPlaybackHelper.observePendingHistoryMigration(a);
     }
 
     static boolean tryCommitPendingHistoryMigration(MainActivity a, boolean completedInForeground) {
-        if (a == null) return false;
-        WatchHistory.PendingMigration pending = a.pendingHistoryMigration;
-        if (pending == null) return false;
-        if (a.privateMode) {
-            a.pendingHistoryMigration = null;
-            return false;
-        }
-        if (a.player == null || !a.prepared || a.playingBookmark == null) return false;
-        if (!pending.matchesSavedBookmark(a.playingBookmark)) {
-            a.pendingHistoryMigration = null;
-            return false;
-        }
-        if (completedInForeground) {
-            pending.markCompletedInForeground(a.foreground, a.playing);
-        }
-        observePendingHistoryMigration(a);
-        if (!pending.isProgressConfirmed()) {
-            return false;
-        }
-        updateInMemoryBookmark(a);
-        a.lastBookmarkSave = a.playingBookmark.updated;
-        final WatchHistory.Entry snapshot = cloneBookmark(a.playingBookmark);
-        if (a.prefs == null || !WatchHistory.isValidEntry(snapshot)) {
-            return false;
-        }
-        a.pendingHistoryMigration = null;
-        a.deferPlayingBookmarkUntilMigrationCommit = false;
-        WatchHistory.enqueueUpsertAndMigrate(a.historyPersistence(), snapshot, pending.oldKey);
-        CloudSyncDialog.scheduleAutoPush(a, completedInForeground);
-        return true;
+        return KinoPlaybackHelper.tryCommitPendingHistoryMigration(a, completedInForeground);
     }
 
     static void savePlaybackHistoryOnPrepared(MainActivity a) {

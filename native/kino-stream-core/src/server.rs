@@ -8,7 +8,7 @@ use dashmap::DashMap;
 use http_body_util::combinators::UnsyncBoxBody;
 use http_body_util::{BodyExt, Empty, Full, StreamBody};
 use hyper::body::Frame;
-use hyper::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
+use hyper::header::{HeaderValue, ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
@@ -149,16 +149,21 @@ async fn handle_request(
             }
         };
 
+    if total_len == 0 {
+        return Ok(text_response(StatusCode::BAD_GATEWAY, "Upstream content length is zero"));
+    }
+
     let range_header = req.headers().get(RANGE).and_then(|v| v.to_str().ok());
     let (status, start, end) = if let Some(rh) = range_header {
         match parse_client_range(Some(rh), total_len) {
             Some((s, e)) => (StatusCode::PARTIAL_CONTENT, s, e),
             None => {
-                return Ok(Response::builder()
+                let resp = Response::builder()
                     .status(StatusCode::RANGE_NOT_SATISFIABLE)
                     .header(CONTENT_RANGE, format!("bytes */{total_len}"))
                     .body(Empty::<Bytes>::new().boxed_unsync())
-                    .unwrap());
+                    .unwrap_or_else(|_| text_response(StatusCode::RANGE_NOT_SATISFIABLE, "Range Not Satisfiable"));
+                return Ok(resp);
             }
         }
     } else {
@@ -166,9 +171,11 @@ async fn handle_request(
     };
 
     let content_len = end - start + 1;
+    let safe_ct = HeaderValue::from_str(&content_type)
+        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
     let mut builder = Response::builder()
         .status(status)
-        .header(CONTENT_TYPE, content_type)
+        .header(CONTENT_TYPE, safe_ct)
         .header(ACCEPT_RANGES, "bytes")
         .header(CONTENT_LENGTH, content_len.to_string());
     if status == StatusCode::PARTIAL_CONTENT {
@@ -176,7 +183,9 @@ async fn handle_request(
     }
 
     if method == Method::HEAD {
-        return Ok(builder.body(Empty::<Bytes>::new().boxed_unsync()).unwrap());
+        return Ok(builder
+            .body(Empty::<Bytes>::new().boxed_unsync())
+            .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "HEAD response error")));
     }
 
     let rx = spawn_sliding_stream(
@@ -196,5 +205,7 @@ async fn handle_request(
         }
     });
 
-    Ok(builder.body(StreamBody::new(stream).boxed_unsync()).unwrap())
+    Ok(builder
+        .body(StreamBody::new(stream).boxed_unsync())
+        .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "Stream response error")))
 }

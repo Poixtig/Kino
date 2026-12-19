@@ -354,12 +354,14 @@ def run_transport_contract_tests() -> None:
     hls_src = read(JAVA_SRC / "HlsStreamProxy.java")
     br_src = read(JAVA_SRC / "BluRayTsPayloadReaderFactory.java")
     sub_src = read(JAVA_SRC / "SubtitlePreferenceStore.java")
+    br_seek = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoBluRaySeekSupport.kt")
     check(
         "v0.1.54 ISO zero back-buffer, pre-ready lvl 2->3 escalation cache, and audio track cap wired",
         "getBackBufferDurationUs(" in lc
         and "if (isoSource)" in lc
-        and "ISO_URL_FALLBACK_LEVELS" in mp
-        and "rememberIsoFallbackLevel(" in mp
+        and "isoUrlFallbackLevels" in br_seek
+        and "fun rememberIsoFallbackLevel(" in br_seek
+        and "KinoBluRaySeekSupport.rememberIsoFallbackLevelAll(" in mp
         and "createdAudioTracks >= maxAudio" in br_src,
     )
     check(
@@ -386,7 +388,7 @@ def run_transport_contract_tests() -> None:
         and "resolveEffectiveSliceBytes(" in tm
         and "resolveEffectiveLanes(" in tm
         and "HIGH_BITRATE_SLICE_BYTES = 2 * 1024 * 1024" in tm
-        and "val hedgeTriggerMs = if (bytesDelivered < 2L * 1024L * 1024L) 900L else 1_200L" in iso_src
+        and "val hedgeTriggerMs = when {" in iso_src and "head.second >= 2 * 1024 * 1024 -> 4_000L" in iso_src
         and "withTimeoutOrNull(10_000L)" in iso_src,
     )
     rust_kt = read(KOTLIN_MEDIA / "KinoRustStreamEngine.kt")

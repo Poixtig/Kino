@@ -302,7 +302,7 @@ def check_tv_ux_and_stability_invariants() -> None:
             "Disable extraction-time PGS bitmap transcoding for Blu-ray ISO (androidx/media#2667)",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoBluRaySeekSupport.kt",
             "class BluRayEpSeekMap",
             "CLPI EP_map O(1) SeekMap bridge for Blu-ray ISO",
         ),

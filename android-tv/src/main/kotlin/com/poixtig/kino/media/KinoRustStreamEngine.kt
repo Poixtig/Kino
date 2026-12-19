@@ -34,6 +34,7 @@ object KinoRustStreamEngine {
         val ttfbMs: Long,
         val retries: Int,
         val cacheHitPercent: Int,
+        val contentLength: Long = -1L,
     )
 
     @Volatile private var loadAttempted = false
@@ -229,9 +230,16 @@ object KinoRustStreamEngine {
                 ttfbMs = j.optLong("ttfb_ms", 0L),
                 retries = j.optInt("retries", 0),
                 cacheHitPercent = j.optInt("cache_hit_percent", 0),
+                contentLength = j.optLong("content_length", -1L),
             )
         } catch (_: Throwable) {
             null
         }
+    }
+
+    @JvmStatic
+    fun sessionContentLengthByUrl(url: String?): Long {
+        val sid = extractSid(url) ?: return -1L
+        return snapshotSessionDiag(sid)?.contentLength ?: -1L
     }
 }

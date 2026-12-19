@@ -363,10 +363,6 @@ final class TvV17DetailScreen {
         return Math.max(minInnerGap, totalFromScreenTop - scrollTop);
     }
 
-    private static final int[] AVATAR_ACCENTS = {
-        0xff2b4c6f, 0xff4b3a69, 0xff28544b, 0xff6b4431, 0xff3b4c63, 0xff5a374b
-    };
-
     final FrameLayout view;
     final ImmersivePoster cover;
     final LinearLayout seasonHost;
@@ -420,17 +416,9 @@ final class TvV17DetailScreen {
     private final LinearLayout tier3ControlStrip;
     private final LinearLayout tier3Cells;
 
-    private static final ViewOutlineProvider OVAL_OUTLINE =
-            new ViewOutlineProvider() {
-                @Override
-                public void getOutline(View v, Outline outline) {
-                    outline.setOval(0, 0, v.getWidth(), v.getHeight());
-                }
-            };
-
     private final LinearLayout castSection;
     private final RecyclerView castList;
-    private final CastStripAdapter castAdapter;
+    private final KinoCastStripAdapter castAdapter;
 
     private int topBarSafeInsetPx;
     private View artisticTitleView;
@@ -887,7 +875,7 @@ final class TvV17DetailScreen {
                         });
         allSourceSearchBtn.setId(View.generateViewId());
         allSourceSearchBtn.setCompoundDrawablesWithIntrinsicBounds(
-                createVectorSearchIcon(a, a.dp(15), 0xf2ffffff), null, null, null);
+                KinoDetailCustomViews.createVectorSearchIcon(a.dp(15), 0xf2ffffff), null, null, null);
         allSourceSearchBtn.setCompoundDrawablePadding(a.dp(6));
         allSourceSearchBtn.setSingleLine(true);
         allSourceSearchBtn.setEllipsize(TextUtils.TruncateAt.END);
@@ -1107,7 +1095,7 @@ final class TvV17DetailScreen {
         if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(cueLabel, a.dp(4), 0, a.dp(1), 0x80000000);
         scrollCueView.addView(cueLabel, new LinearLayout.LayoutParams(-2, -2));
 
-        scrollCueArrow = new ScrollCueArrowView(a);
+        scrollCueArrow = new KinoScrollCueArrowView(a);
         scrollCueArrow.setTag("detail-scroll-cue-arrow");
         LinearLayout.LayoutParams arrowLp = new LinearLayout.LayoutParams(a.dp(13), a.dp(14));
         arrowLp.leftMargin = a.dp(6);
@@ -1338,7 +1326,7 @@ final class TvV17DetailScreen {
         castList.setPadding(0, a.dp(12), 0, a.dp(6));
         castList.setLayoutManager(
                 new LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false));
-        castAdapter = new CastStripAdapter();
+        castAdapter = new KinoCastStripAdapter(a);
         castList.setAdapter(castAdapter);
         castSection.addView(castList, new LinearLayout.LayoutParams(-1, a.dp(128)));
 
@@ -3350,164 +3338,7 @@ final class TvV17DetailScreen {
 
     static LinearLayout createRatingItem(
             MainActivity host, int brand, String scoreText, String tag) {
-        LinearLayout item = host.row();
-        item.setTag(tag);
-        item.setGravity(Gravity.CENTER_VERTICAL);
-
-        View icon = new NativeRatingBrandView(host, brand);
-        int iconW;
-        int iconH = host.dp(19);
-        if (brand == RATING_IMDB) iconW = host.dp(34);
-        else if (brand == RATING_TMDB) iconW = host.dp(36);
-        else if (brand == RATING_MC) iconW = host.dp(24);
-        else iconW = host.dp(19);
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconW, iconH);
-        iconLp.rightMargin = host.dp(5);
-        item.addView(icon, iconLp);
-
-        TextView score = host.text(scoreText, 14.5f, 0xfff5f7fa);
-        score.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        score.setSingleLine(true);
-        score.setIncludeFontPadding(false);
-        if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(score, host.dp(4), 0, host.dp(1), 0x99000000);
-        item.addView(score, new LinearLayout.LayoutParams(-2, -2));
-        return item;
-    }
-
-    private static final class NativeRatingBrandView extends View {
-        private final MainActivity a;
-        private final int brand;
-        private final android.graphics.Paint p =
-                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.RectF r = new android.graphics.RectF();
-
-        NativeRatingBrandView(MainActivity a, int brand) {
-            super(a);
-            this.a = a;
-            this.brand = brand;
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas c) {
-            float w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float rad = a.dp(4);
-            r.set(0, 0, w, h);
-            p.setShader(null);
-            switch (brand) {
-                case RATING_IMDB:
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setColor(0xfff5c518);
-                    c.drawRoundRect(r, rad, rad, p);
-                    drawCenteredText(c, "IMDb", 0xff0b0d12, h * 0.62f, w, h);
-                    break;
-                case RATING_TMDB:
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setShader(
-                            new android.graphics.LinearGradient(
-                                    0, 0, w, 0, 0xff90cea1, 0xff01b4e4,
-                                    android.graphics.Shader.TileMode.CLAMP));
-                    c.drawRoundRect(r, rad, rad, p);
-                    p.setShader(null);
-                    drawCenteredText(c, "TMDB", 0xff0d253f, h * 0.56f, w, h);
-                    break;
-                case RATING_DOUBAN:
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setColor(0xff00b51d);
-                    c.drawRoundRect(r, rad, rad, p);
-                    drawCenteredText(c, "豆", 0xffffffff, h * 0.66f, w, h);
-                    break;
-                case RATING_MC:
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setColor(0xffffcc34);
-                    c.drawRoundRect(r, rad, rad, p);
-                    drawCenteredText(c, "MC", 0xffffffff, h * 0.60f, w, h);
-                    break;
-                case RATING_RT:
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setColor(0xfffa320a);
-                    c.drawOval(w * 0.08f, h * 0.22f, w * 0.92f, h * 0.96f, p);
-                    p.setColor(0xff22c55e);
-                    android.graphics.Path leaf = new android.graphics.Path();
-                    leaf.moveTo(w * 0.50f, h * 0.06f);
-                    leaf.lineTo(w * 0.66f, h * 0.26f);
-                    leaf.lineTo(w * 0.50f, h * 0.22f);
-                    leaf.lineTo(w * 0.34f, h * 0.26f);
-                    leaf.close();
-                    c.drawPath(leaf, p);
-                    break;
-                case RATING_POPCORN:
-                    p.setStyle(android.graphics.Paint.Style.FILL);
-                    p.setColor(0xfffde68a);
-                    c.drawCircle(w * 0.34f, h * 0.30f, w * 0.17f, p);
-                    c.drawCircle(w * 0.52f, h * 0.22f, w * 0.19f, p);
-                    c.drawCircle(w * 0.68f, h * 0.32f, w * 0.16f, p);
-                    p.setColor(0xffef4444);
-                    android.graphics.Path bucket = new android.graphics.Path();
-                    bucket.moveTo(w * 0.18f, h * 0.38f);
-                    bucket.lineTo(w * 0.82f, h * 0.38f);
-                    bucket.lineTo(w * 0.72f, h * 0.95f);
-                    bucket.lineTo(w * 0.28f, h * 0.95f);
-                    bucket.close();
-                    c.drawPath(bucket, p);
-                    p.setColor(0xffffffff);
-                    c.drawRect(w * 0.36f, h * 0.40f, w * 0.46f, h * 0.93f, p);
-                    c.drawRect(w * 0.54f, h * 0.40f, w * 0.64f, h * 0.93f, p);
-                    break;
-                default:
-                    break;
-            }
-        }
-
-        private void drawCenteredText(
-                android.graphics.Canvas c, String txt, int color, float sizePx, float w, float h) {
-            p.setStyle(android.graphics.Paint.Style.FILL);
-            p.setColor(color);
-            p.setTextSize(sizePx);
-            p.setTypeface(Typeface.DEFAULT_BOLD);
-            p.setTextAlign(android.graphics.Paint.Align.CENTER);
-            android.graphics.Paint.FontMetrics fm = p.getFontMetrics();
-            float cy = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;
-            c.drawText(txt, w * 0.5f, cy, p);
-        }
-    }
-
-    private static android.graphics.drawable.Drawable createVectorSearchIcon(
-            MainActivity a, int sizePx, int color) {
-        android.graphics.drawable.Drawable d =
-                new android.graphics.drawable.Drawable() {
-                    private final android.graphics.Paint p =
-                            new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                    @Override
-                    public void draw(android.graphics.Canvas canvas) {
-                        android.graphics.Rect b = getBounds();
-                        float s = Math.min(b.width(), b.height());
-                        if (s <= 0f) return;
-                        float stroke = Math.max(1.6f, s * 0.13f);
-                        p.setColor(color);
-                        p.setStyle(android.graphics.Paint.Style.STROKE);
-                        p.setStrokeWidth(stroke);
-                        p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-                        float r = s * 0.31f;
-                        float cx = b.left + s * 0.43f;
-                        float cy = b.top + s * 0.43f;
-                        canvas.drawCircle(cx, cy, r, p);
-                        float hStart = r * 0.72f;
-                        canvas.drawLine(
-                                cx + hStart,
-                                cy + hStart,
-                                b.left + s * 0.88f,
-                                b.top + s * 0.88f,
-                                p);
-                    }
-                    @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
-                    @Override public void setColorFilter(android.graphics.ColorFilter cf) { p.setColorFilter(cf); }
-                    @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-                    @Override public int getIntrinsicWidth() { return sizePx; }
-                    @Override public int getIntrinsicHeight() { return sizePx; }
-                };
-        d.setBounds(0, 0, sizePx, sizePx);
-        return d;
+        return KinoDetailCustomViews.createRatingItem(host, brand, scoreText, tag);
     }
 
     static int heroSidePaddingDp(float screenWidthDp) {
@@ -3540,129 +3371,7 @@ final class TvV17DetailScreen {
     }
 
     static int castAvatarAccent(String name) {
-        String safe = name == null ? "" : name;
-        return AVATAR_ACCENTS[(safe.hashCode() & 0x7fffffff) % AVATAR_ACCENTS.length];
-    }
-
-    private final class CastViewHolder extends RecyclerView.ViewHolder {
-        final GradientDrawable monogramBg;
-        final TextView monogram;
-        final ImageView photo;
-        final TextView nameTv;
-        final TextView roleTv;
-
-        CastViewHolder(LinearLayout card) {
-            super(card);
-            card.setGravity(Gravity.CENTER_HORIZONTAL);
-            card.setFocusable(false);
-            card.setFocusableInTouchMode(false);
-            card.setClickable(false);
-            card.setClipChildren(false);
-            card.setClipToPadding(false);
-            card.setPadding(host.dp(4), host.dp(4), host.dp(4), host.dp(4));
-
-            int avatarPx = host.dp(58);
-            FrameLayout avatarFrame = new FrameLayout(host);
-            monogramBg = new GradientDrawable();
-            monogramBg.setShape(GradientDrawable.OVAL);
-            avatarFrame.setBackground(monogramBg);
-            avatarFrame.setOutlineProvider(OVAL_OUTLINE);
-            avatarFrame.setClipToOutline(true);
-
-            monogram = host.text("?", 19, 0xf0ffffff);
-            monogram.setTypeface(null, Typeface.BOLD);
-            monogram.setGravity(Gravity.CENTER);
-            avatarFrame.addView(monogram, new FrameLayout.LayoutParams(-1, -1));
-
-            photo = new ImageView(host);
-            photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            avatarFrame.addView(photo, new FrameLayout.LayoutParams(-1, -1));
-
-            FrameLayout ringWrap = new FrameLayout(host);
-            int ringPad = host.dp(2);
-            ringWrap.setPadding(ringPad, ringPad, ringPad, ringPad);
-            GradientDrawable ring = new GradientDrawable();
-            ring.setShape(GradientDrawable.OVAL);
-            ring.setColor(0x00000000);
-            ring.setStroke(Math.max(1, host.dp(1)), 0x36ffffff);
-            ringWrap.setBackground(ring);
-            ringWrap.addView(avatarFrame, new FrameLayout.LayoutParams(avatarPx, avatarPx));
-            card.addView(
-                    ringWrap,
-                    new LinearLayout.LayoutParams(avatarPx + ringPad * 2, avatarPx + ringPad * 2));
-
-            nameTv = host.text("", 12.5f, 0xeeffffff);
-            nameTv.setSingleLine(true);
-            nameTv.setEllipsize(TextUtils.TruncateAt.END);
-            nameTv.setGravity(Gravity.CENTER);
-            nameTv.setTypeface(null, Typeface.BOLD);
-            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(-1, -2);
-            nameLp.topMargin = host.dp(8);
-            card.addView(nameTv, nameLp);
-
-            roleTv = host.text("", 11, 0x9cd4dae6);
-            roleTv.setSingleLine(true);
-            roleTv.setEllipsize(TextUtils.TruncateAt.END);
-            roleTv.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams roleLp = new LinearLayout.LayoutParams(-1, -2);
-            roleLp.topMargin = host.dp(2);
-            card.addView(roleTv, roleLp);
-        }
-    }
-
-    private final class CastStripAdapter extends RecyclerView.Adapter<CastViewHolder> {
-        private final List<ImmersivePoster.CastMember> items = new ArrayList<>();
-
-        void submit(List<ImmersivePoster.CastMember> next) {
-            items.clear();
-            if (next != null) items.addAll(next);
-            notifyDataSetChanged();
-        }
-
-        @Override
-        public CastViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
-            LinearLayout card = host.vertical();
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(host.dp(88), -2);
-            card.setLayoutParams(lp);
-            return new CastViewHolder(card);
-        }
-
-        @Override
-        public void onBindViewHolder(CastViewHolder holder, int position) {
-            ImmersivePoster.CastMember member = items.get(position);
-            String safeName = member == null || member.name == null ? "" : member.name;
-            String safeAvatar =
-                    member == null || member.avatarUrl == null ? "" : member.avatarUrl;
-            holder.itemView.setTag("detail-cast:" + position);
-            RecyclerView.LayoutParams lp =
-                    (RecyclerView.LayoutParams) holder.itemView.getLayoutParams();
-            lp.leftMargin = position > 0 ? host.dp(18) : 0;
-            holder.itemView.setLayoutParams(lp);
-
-            holder.monogramBg.setColor(castAvatarAccent(safeName));
-            holder.monogram.setText(
-                    safeName.isEmpty() ? "?" : safeName.substring(0, Math.min(1, safeName.length())));
-            holder.photo.setImageDrawable(null);
-            if (!safeAvatar.isEmpty()) {
-                holder.photo.setVisibility(View.VISIBLE);
-                host.poster(safeAvatar, holder.photo, false);
-            } else {
-                holder.photo.setVisibility(View.GONE);
-            }
-            holder.nameTv.setText(safeName);
-            if (member != null && !member.role.isEmpty()) {
-                holder.roleTv.setText(member.role);
-                holder.roleTv.setVisibility(View.VISIBLE);
-            } else {
-                holder.roleTv.setText("");
-                holder.roleTv.setVisibility(View.GONE);
-            }
-        }
-
-        @Override
-        public int getItemCount() {
-            return items.size();
-        }
+        return KinoDetailCustomViews.castAvatarAccent(name);
     }
 
     private void styleHeartFavorite(boolean focused, boolean selected) {
@@ -3758,49 +3467,4 @@ final class TvV17DetailScreen {
         }
     }
 
-    private static final class ScrollCueArrowView extends View {
-        private final android.graphics.Paint topPaint =
-                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Paint bottomPaint =
-                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Path path = new android.graphics.Path();
-
-        ScrollCueArrowView(MainActivity a) {
-            super(a);
-            float stroke = Math.max(1.5f, a.dp(1.6f));
-            topPaint.setStyle(android.graphics.Paint.Style.STROKE);
-            topPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            topPaint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-            topPaint.setStrokeWidth(stroke);
-            topPaint.setColor(0x90ffffff);
-
-            bottomPaint.setStyle(android.graphics.Paint.Style.STROKE);
-            bottomPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            bottomPaint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-            bottomPaint.setStrokeWidth(stroke);
-            bottomPaint.setColor(0xf2ffffff);
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float left = w * 0.16f;
-            float right = w * 0.84f;
-            float mid = w * 0.5f;
-
-            path.reset();
-            path.moveTo(left, h * 0.16f);
-            path.lineTo(mid, h * 0.44f);
-            path.lineTo(right, h * 0.16f);
-            canvas.drawPath(path, topPaint);
-
-            path.reset();
-            path.moveTo(left, h * 0.52f);
-            path.lineTo(mid, h * 0.82f);
-            path.lineTo(right, h * 0.52f);
-            canvas.drawPath(path, bottomPaint);
-        }
-    }
 }

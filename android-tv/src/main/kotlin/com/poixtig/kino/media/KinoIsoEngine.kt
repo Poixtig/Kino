@@ -657,15 +657,20 @@ object KinoIsoEngine {
     fun getSeekIndex(mountedUrl: String?): IsoSeekIndex? =
         extractSession(mountedUrl)?.plan?.seekIndex
 
-    @JvmStatic
-    fun abortSession(mountedUrl: String?) {
-        val session = extractSession(mountedUrl) ?: return
+    private fun terminateSession(session: IsoSession) {
         session.aborted.set(true)
         for (stream in session.activeStreams) {
             runCatching { stream.close() }
         }
         session.activeStreams.clear()
         runCatching { session.reader.abortActiveCalls() }
+        runCatching { session.reader.close() }
+    }
+
+    @JvmStatic
+    fun abortSession(mountedUrl: String?) {
+        val session = extractSession(mountedUrl) ?: return
+        terminateSession(session)
         sessions.remove(session.id, session)
         val iter = keyToSessionId.entries.iterator()
         while (iter.hasNext()) {
@@ -756,7 +761,7 @@ object KinoIsoEngine {
             }
         }
         for (id in stale) {
-            sessions.remove(id)?.let { runCatching { it.reader.close() } }
+            sessions.remove(id)?.let { terminateSession(it) }
         }
     }
 
@@ -790,7 +795,7 @@ object KinoIsoEngine {
     private fun evictOldSessions() {
         while (sessions.size >= MAX_SESSIONS) {
             val oldest = sessions.entries.minByOrNull { it.value.createdAtMs }?.key ?: break
-            sessions.remove(oldest)?.let { runCatching { it.reader.close() } }
+            sessions.remove(oldest)?.let { terminateSession(it) }
             val iter = keyToSessionId.entries.iterator()
             while (iter.hasNext()) {
                 if (iter.next().value == oldest) iter.remove()
@@ -2256,7 +2261,7 @@ object KinoIsoEngine {
             .connectionPool(okhttp3.ConnectionPool(24, 5, TimeUnit.MINUTES))
             .dns(com.poixtig.kino.core.KinoNetworkDns)
             .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
@@ -2282,7 +2287,7 @@ object KinoIsoEngine {
     private val sharedIsoLongStreamClient: OkHttpClient by lazy {
         sharedIsoHttpClient.newBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(0, TimeUnit.MILLISECONDS)
             .build()
     }
@@ -2381,7 +2386,11 @@ object KinoIsoEngine {
                 return LazyProxyDirectInputStream(offset, length, tierSizeHint)
             }
             if (length >= 2L * 1024L * 1024L) {
-                return ParallelIsoPrefetchInputStream(offset, length, tierSizeHint)
+                return if (offset > 0L) {
+                    LazyDirectParallelInputStream(offset, length, tierSizeHint)
+                } else {
+                    ParallelIsoPrefetchInputStream(offset, length, tierSizeHint)
+                }
             }
             val base = ResumableRangeInputStream(offset, length)
             return if (length >= 512L * 1024L) {
@@ -2523,6 +2532,84 @@ object KinoIsoEngine {
         }
 
         /**
+         * Absorbs short ExoPlayer {@code TsBinarySearchSeeker} PCR probes (typically 64-256 KiB)
+         * on direct cloud-drive streams (when {@code offset > 0}) over a single bounded Range
+         * request before escalating to {@link ParallelIsoPrefetchInputStream}. Eliminates wasted
+         * multi-lane prefetch bursts during binary-search seeks on EP_map-less Blu-ray ISOs.
+         */
+        private inner class LazyDirectParallelInputStream(
+            private val startOffset: Long,
+            private val totalLength: Long,
+            private val tierSizeHint: Long
+        ) : InputStream() {
+            private val probeThreshold = min(256L * 1024L, totalLength)
+            private var bytesRead = 0L
+            private var probeStream: InputStream? =
+                if (probeThreshold > 0L) {
+                    ResumableRangeInputStream(
+                        startOffset,
+                        probeThreshold,
+                        openEndedRange = false
+                    )
+                } else {
+                    null
+                }
+            private var upgradedStream: InputStream? = null
+            @Volatile private var closed = false
+            private val oneByte = ByteArray(1)
+
+            private fun ensureUpgraded(): InputStream? {
+                if (closed || aborted) return null
+                upgradedStream?.let { return it }
+                val remaining = totalLength - bytesRead
+                if (remaining <= 0L) return null
+                runCatching { probeStream?.close() }
+                probeStream = null
+                val parallel = ParallelIsoPrefetchInputStream(
+                    startOffset + bytesRead,
+                    remaining,
+                    tierSizeHint
+                )
+                upgradedStream = parallel
+                return parallel
+            }
+
+            override fun read(): Int {
+                val n = read(oneByte, 0, 1)
+                return if (n < 0) -1 else (oneByte[0].toInt() and 0xFF)
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (closed || aborted) return -1
+                if (len <= 0) return 0
+                if (bytesRead >= totalLength) return -1
+                if (upgradedStream == null && bytesRead < probeThreshold) {
+                    val ps = probeStream
+                    if (ps != null) {
+                        val n = ps.read(b, off, len)
+                        if (n > 0) {
+                            bytesRead += n.toLong()
+                            return n
+                        }
+                    }
+                    if (bytesRead >= totalLength) return -1
+                }
+                val parallel = ensureUpgraded() ?: return -1
+                val n = parallel.read(b, off, len)
+                if (n > 0) bytesRead += n.toLong()
+                return n
+            }
+
+            override fun close() {
+                closed = true
+                runCatching { probeStream?.close() }
+                runCatching { upgradedStream?.close() }
+                probeStream = null
+                upgradedStream = null
+            }
+        }
+
+        /**
          * 6-lane parallel HTTP 206 Range prefetcher (6 × 1 MiB = 6 MiB bounded read-ahead) for
          * high-bitrate 40–90 GiB (80–150 Mbps) Blu-ray ISOs. Saturates cloud-drive / NAS bandwidth
          * when single TCP streams throttle, bounds per-slice head-of-line latency with 12s call
@@ -2537,16 +2624,23 @@ object KinoIsoEngine {
         ) : InputStream() {
             private val effectiveTierBytes = max(totalLength, tierSizeHint)
             private val is32BitAbi = runCatching { android.os.Build.SUPPORTED_64_BIT_ABIS.isEmpty() }.getOrDefault(false)
+            private val laneTier = NetdiskRangeReadAhead.resolveTierForMedia(effectiveTierBytes, bitrateHintBps)
+            private val baseMaxLanes = if (maxLanesOverride > 0) min(maxLanesOverride, laneTier.lanes) else laneTier.lanes
+            // On 32-bit TVs with high-bitrate ISOs (laneTier > 8), prefer 1 MiB slices × up to 12 lanes
+            // (12 MiB in-flight, less RAM than 8 × 2 MiB = 16 MiB) so per-connection netdisk caps
+            // don't bottleneck 40-95 Mbps Blu-ray playback.
             private val sliceSize =
                 if (!isLocalMultiThreadProxy && effectiveTierBytes >= 8L * 1024L * 1024L * 1024L) {
-                    2 * 1024 * 1024
+                    if (is32BitAbi && baseMaxLanes > 8) 1024 * 1024 else 2 * 1024 * 1024
                 } else {
                     1024 * 1024
                 }
-            private val laneTier = NetdiskRangeReadAhead.resolveTierForMedia(effectiveTierBytes, bitrateHintBps)
-            private val baseMaxLanes = if (maxLanesOverride > 0) min(maxLanesOverride, laneTier.lanes) else laneTier.lanes
             private val maxLanes =
-                if (sliceSize >= 2 * 1024 * 1024 && is32BitAbi) min(baseMaxLanes, 8) else baseMaxLanes
+                when {
+                    sliceSize >= 2 * 1024 * 1024 && is32BitAbi -> min(baseMaxLanes, 8)
+                    is32BitAbi -> min(baseMaxLanes, 12)
+                    else -> baseMaxLanes
+                }
             private val proxyLaneUrl: String =
                 if (maxLanesOverride > 0 && isLocalMultiThreadProxy) proxySliceUrlForLanes(maxLanes) else url
             @Volatile private var activeLanes = maxLanes
@@ -2588,7 +2682,7 @@ object KinoIsoEngine {
             private val laneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             private val myCalls = Collections.newSetFromMap(ConcurrentHashMap<okhttp3.Call, Boolean>())
             private val pending = java.util.ArrayDeque<Triple<Long, Int, kotlinx.coroutines.Deferred<ByteArray?>>>()
-            private val bufferPool = java.util.concurrent.ArrayBlockingQueue<ByteArray>(if (sliceSize >= 2 * 1024 * 1024) min(maxLanes, 4) else maxLanes + 2)
+            private val bufferPool = java.util.concurrent.ArrayBlockingQueue<ByteArray>(if (is32BitAbi || sliceSize >= 2 * 1024 * 1024) min(maxLanes, 4) else maxLanes + 2)
             private var nextRequest = startOffset
             private var sliceIndex = 0
             private var curOffset = startOffset
@@ -2862,7 +2956,11 @@ object KinoIsoEngine {
                                 // skip speculative duplicate hedges to avoid amplifying upstream load.
                                 head.third.await()
                             } else {
-                                val hedgeTriggerMs = if (bytesDelivered < 2L * 1024L * 1024L) 900L else 1_200L
+                                val hedgeTriggerMs = when {
+                                    bytesDelivered < 2L * 1024L * 1024L -> 1_500L
+                                    head.second >= 2 * 1024 * 1024 -> 4_000L
+                                    else -> 2_500L
+                                }
                                 withTimeoutOrNull(hedgeTriggerMs) { head.third.await() }
                                     ?: run {
                                         // Speculative hedged retry when head-of-line slice stalls >0.9s/1.2s;

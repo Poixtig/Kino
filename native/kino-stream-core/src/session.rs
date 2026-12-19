@@ -267,6 +267,7 @@ impl StreamSession {
             retries: self.retries.load(Ordering::Relaxed),
             cache_hit_percent: hit_pct,
             global_upstream_bytes: global_bytes,
+            content_length: self.content_length.load(Ordering::Relaxed),
         }
     }
 }
@@ -285,6 +286,7 @@ pub struct SessionDiag {
     pub retries: u32,
     pub cache_hit_percent: u32,
     pub global_upstream_bytes: u64,
+    pub content_length: i64,
 }
 
 pub fn extract_host(url: &str) -> String {

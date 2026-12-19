@@ -117,11 +117,11 @@ internal object KinoMediaDiskCacheSupport {
                 val reqEnd = reqStart + want - 1L
                 MediaDiskCache.openCloudParallelSlice(session, "bytes=$reqStart-$reqEnd").use { up ->
                     up.bindSession(session)
-                    val code = up.response.code()
+                    val code = up.response.code
                     if (code == 429 || code == 503) {
                         throw MediaDiskCache.RateLimitedException("Prefetch HTTP $code")
                     }
-                    val body = activeUp.response.body()
+                    val body = up.response.body
                     if (code != 206 || body == null) {
                         return
                     }
@@ -161,13 +161,13 @@ internal object KinoMediaDiskCacheSupport {
         var up: MediaDiskCache.UpstreamCall? = MediaDiskCache.openUpstreamCall(session, rangeHeader)
         try {
             var activeUp = up ?: return false
-            var code = activeUp.response.code()
+            var code = activeUp.response.code
             if (code == 416 && rangeHeader != null) {
                 activeUp.close()
                 up = null
                 activeUp = MediaDiskCache.openUpstreamCall(session, null)
                 up = activeUp
-                code = activeUp.response.code()
+                code = activeUp.response.code
             }
             if (code >= 400) {
                 LocalProxy.simple(out, code, "Upstream HTTP $code")
@@ -192,7 +192,7 @@ internal object KinoMediaDiskCacheSupport {
                 head.append("Transfer-Encoding: chunked\r\n\r\n")
             }
             out.write(head.toString().toByteArray(StandardCharsets.ISO_8859_1))
-            val body = up.response.body()
+            val body = activeUp.response.body
             if ("HEAD" != method && body != null) {
                 val buf = ByteArray(STREAM_CHUNK_SIZE)
                 val input = body.byteStream()

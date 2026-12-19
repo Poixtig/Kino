@@ -67,16 +67,16 @@ object KinoDetailCustomViews {
         item.gravity = Gravity.CENTER_VERTICAL
 
         val icon = KinoDetailRatingBrandView(host, brand)
-        val iconH = host.dp(19)
+        val iconH = host.dp(19f)
         val iconW =
             when (brand) {
-                TvV17DetailScreen.RATING_IMDB -> host.dp(34)
-                TvV17DetailScreen.RATING_TMDB -> host.dp(36)
-                TvV17DetailScreen.RATING_MC -> host.dp(24)
-                else -> host.dp(19)
+                TvV17DetailScreen.RATING_IMDB -> host.dp(34f)
+                TvV17DetailScreen.RATING_TMDB -> host.dp(36f)
+                TvV17DetailScreen.RATING_MC -> host.dp(24f)
+                else -> host.dp(19f)
             }
         val iconLp = LinearLayout.LayoutParams(iconW, iconH)
-        iconLp.rightMargin = host.dp(5)
+        iconLp.rightMargin = host.dp(5f)
         item.addView(icon, iconLp)
 
         val score = host.text(scoreText, 14.5f, 0xfff5f7fa.toInt())
@@ -84,7 +84,7 @@ object KinoDetailCustomViews {
         score.isSingleLine = true
         score.includeFontPadding = false
         if (!TvGlassTier.isWeakTvGpu()) {
-            UiCompat.setShadowLayer(score, host.dp(4).toFloat(), 0f, host.dp(1).toFloat(), 0x99000000.toInt())
+            UiCompat.setShadowLayer(score, host.dp(4f).toFloat(), 0f, host.dp(1f).toFloat(), 0x99000000.toInt())
         }
         item.addView(score, LinearLayout.LayoutParams(-2, -2))
         return item
@@ -160,7 +160,7 @@ class KinoDetailRatingBrandView(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val rad = host.dp(4).toFloat()
+        val rad = host.dp(4f).toFloat()
         r.set(0f, 0f, w, h)
         p.shader = null
         when (brand) {
@@ -311,9 +311,9 @@ class KinoCastViewHolder(host: MainActivity, card: LinearLayout) : RecyclerView.
         card.isClickable = false
         card.clipChildren = false
         card.clipToPadding = false
-        card.setPadding(host.dp(4), host.dp(4), host.dp(4), host.dp(4))
+        card.setPadding(host.dp(4f), host.dp(4f), host.dp(4f), host.dp(4f))
 
-        val avatarPx = host.dp(58)
+        val avatarPx = host.dp(58f)
         val avatarFrame = FrameLayout(host)
         monogramBg.shape = GradientDrawable.OVAL
         avatarFrame.background = monogramBg
@@ -330,12 +330,12 @@ class KinoCastViewHolder(host: MainActivity, card: LinearLayout) : RecyclerView.
         avatarFrame.addView(photo, FrameLayout.LayoutParams(-1, -1))
 
         val ringWrap = FrameLayout(host)
-        val ringPad = host.dp(2)
+        val ringPad = host.dp(2f)
         ringWrap.setPadding(ringPad, ringPad, ringPad, ringPad)
         val ring = GradientDrawable()
         ring.shape = GradientDrawable.OVAL
         ring.setColor(0x00000000)
-        ring.setStroke(maxOf(1, host.dp(1)), 0x36ffffff)
+        ring.setStroke(maxOf(1, host.dp(1f)), 0x36ffffff)
         ringWrap.background = ring
         ringWrap.addView(avatarFrame, FrameLayout.LayoutParams(avatarPx, avatarPx))
         card.addView(
@@ -349,7 +349,7 @@ class KinoCastViewHolder(host: MainActivity, card: LinearLayout) : RecyclerView.
         nameTv.gravity = Gravity.CENTER
         nameTv.setTypeface(null, Typeface.BOLD)
         val nameLp = LinearLayout.LayoutParams(-1, -2)
-        nameLp.topMargin = host.dp(8)
+        nameLp.topMargin = host.dp(8f)
         card.addView(nameTv, nameLp)
 
         roleTv = host.text("", 11f, 0x9cd4dae6.toInt())
@@ -357,7 +357,7 @@ class KinoCastViewHolder(host: MainActivity, card: LinearLayout) : RecyclerView.
         roleTv.ellipsize = TextUtils.TruncateAt.END
         roleTv.gravity = Gravity.CENTER
         val roleLp = LinearLayout.LayoutParams(-1, -2)
-        roleLp.topMargin = host.dp(2)
+        roleLp.topMargin = host.dp(2f)
         card.addView(roleTv, roleLp)
     }
 }
@@ -377,7 +377,7 @@ class KinoCastStripAdapter(private val host: MainActivity) : RecyclerView.Adapte
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): KinoCastViewHolder {
         val card = host.vertical()
-        card.layoutParams = RecyclerView.LayoutParams(host.dp(88), -2)
+        card.layoutParams = RecyclerView.LayoutParams(host.dp(88f), -2)
         return KinoCastViewHolder(host, card)
     }
 
@@ -387,7 +387,7 @@ class KinoCastStripAdapter(private val host: MainActivity) : RecyclerView.Adapte
         val safeAvatar = member.avatarUrl ?: ""
         holder.itemView.tag = "detail-cast:$position"
         val lp = holder.itemView.layoutParams as RecyclerView.LayoutParams
-        lp.leftMargin = if (position > 0) host.dp(18) else 0
+        lp.leftMargin = if (position > 0) host.dp(18f) else 0
         holder.itemView.layoutParams = lp
 
         holder.monogramBg.setColor(KinoDetailCustomViews.castAvatarAccent(safeName))

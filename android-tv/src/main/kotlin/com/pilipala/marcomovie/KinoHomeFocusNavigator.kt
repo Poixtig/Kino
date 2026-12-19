@@ -501,12 +501,12 @@ object KinoHomeFocusNavigator {
             && (tag == "home-curated-hero-play"
                 || ((tag.startsWith("home-history:") || tag == "home-history-all")
                     && a.root.findViewWithTag<View>("home-curated-hero-play") == null)
-                || (target === focus && a.scroll.scrollY < a.dp(120)))
+                || (target === focus && a.scroll.scrollY < a.dp(120f)))
         ) {
             a.smoothHomeScroll(0)
         } else if (a.scroll !is TvScrollView) {
             target.requestRectangleOnScreen(
-                Rect(0, -a.dp(12), target.width, target.height + a.dp(12)),
+                Rect(0, -a.dp(12f), target.width, target.height + a.dp(12f)),
                 false,
             )
         }

@@ -3271,6 +3271,7 @@ public class MoviePlayer {
 
     private int maxKnownDurationMs = 0;
     private String activeKcacheUrl = null;
+    private String activeRustStreamUrl = null;
     private com.poixtig.kino.media.NetdiskAheadPrefetcher aheadPrefetcher = null;
 
     private boolean autoSwitched32BitAudio = false;

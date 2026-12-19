@@ -931,84 +931,50 @@ final class PlaybackController {
                                             ep.media.optBoolean("_exoToMpvFallback");
                                     // On 32-bit TVs, probe extensionless netdisk links before handing them to
                                     // libmpv so raw 70+ GiB Blu-ray ISOs never trigger a 440 MB RSS SIGABRT.
-                                    if (!isoFound
-                                            && !is64BitProc
-                                            && !ep.media.optBoolean("live")
-                                            && (engPref == 3 || exoToMpvFallback)
-                                            && ep.url != null
-                                            && !ep.url.isEmpty()) {
-                                        String uLow = ep.url.toLowerCase(java.util.Locale.ROOT);
-                                        boolean hasKnownVideoExt =
-                                                uLow.contains(".mp4")
-                                                        || uLow.contains(".mkv")
-                                                        || uLow.contains(".m3u8")
-                                                        || uLow.contains(".mpd")
-                                                        || uLow.contains(".flv")
-                                                        || uLow.contains(".ts")
-                                                        || uLow.contains(".avi")
-                                                        || uLow.contains(".mov")
-                                                        || uLow.contains(".webm");
-                                        if (!hasKnownVideoExt
-                                                && com.poixtig.kino.media.KinoIsoEngine
-                                                        .probeIsIsoMagic(
-                                                                Uri.parse(ep.url), mediaHeaders)) {
-                                            isoFound = true;
-                                            try {
-                                                ep.media.put("_detectedIso", true);
-                                            } catch (Exception ignored) {
-                                            }
-                                            AppLog.i(
-                                                    "Playback",
-                                                    "Pre-engine magic probe detected ISO; routing to 32-bit safe Media3");
+                                    if (KinoPlaybackEngineRouter.shouldProbeExtensionlessIsoOn32Bit(
+                                                    isoFound,
+                                                    is64BitProc,
+                                                    ep.media.optBoolean("live"),
+                                                    engPref,
+                                                    exoToMpvFallback,
+                                                    ep.url)
+                                            && com.poixtig.kino.media.KinoIsoEngine
+                                                    .probeIsIsoMagic(
+                                                            Uri.parse(ep.url), mediaHeaders)) {
+                                        isoFound = true;
+                                        try {
+                                            ep.media.put("_detectedIso", true);
+                                        } catch (Exception ignored) {
                                         }
+                                        AppLog.i(
+                                                "Playback",
+                                                "Pre-engine magic probe detected ISO; routing to 32-bit safe Media3");
                                     }
                                     final boolean isIsoMedia = isoFound;
-                                    boolean isoPreferMpv = isIsoMedia && is64BitProc && engPref != 1;
-                                    // Hard 32-bit guard: never send Blu-ray/DVD ISOs to libmpv on armeabi-v7a
-                                    // (libmpv demuxing 70+ GiB ISO hits ~442 MB RSS SIGABRT in PLAYER_OPENING).
-                                    boolean blockMpvFor32BitIso =
-                                            isIsoMedia
-                                                    && !is64BitProc
-                                                    && !ep.media.optBoolean("_isoMpvFallback");
-                                    boolean useMpv =
-                                            !blockMpvFor32BitIso
-                                                    && !ep.media.optBoolean("_systemFallback")
-                                                    && !useDecoderFallback
-                                                    && !ep.media.optBoolean("_mpvFallback")
-                                                    && drmScheme.isEmpty()
-                                                    && (engPref == 3 || exoToMpvFallback || isoPreferMpv)
-                                                    && MpvPlayer.isAvailable();
+                                    KinoPlaybackEngineRouter.EngineDecision engineDecision =
+                                            KinoPlaybackEngineRouter.resolveEngineDecision(
+                                                    ep.media,
+                                                    isIsoMedia,
+                                                    is64BitProc,
+                                                    engPref,
+                                                    useDecoderFallback,
+                                                    drmScheme,
+                                                    MpvPlayer.isAvailable(),
+                                                    systemContainerUnsupported);
+                                    boolean useMpv = engineDecision.getUseMpv();
+                                    boolean preferIjk = engineDecision.getPreferIjk();
                                     AppLog.i(
                                             "Playback",
                                             "Engine="
-                                                    + (useMpv
-                                                            ? (exoToMpvFallback
-                                                                    ? "MPV(Exo回退)"
-                                                                    : (isoPreferMpv
-                                                                            ? "MPV(ISO首选)"
-                                                                            : "MPV"))
-                                                            : engPref == 1
-                                                                    ? "System"
-                                                                    : engPref == 2
-                                                                            ? "Ijk/Exo"
-                                                                            : (isIsoMedia
-                                                                                    ? "Exo(ISO回退)"
-                                                                                    : "Exo"))
+                                                    + engineDecision.getLogLabel()
                                                     + " iso="
                                                     + isIsoMedia
                                                     + " live="
                                                     + ep.media.optBoolean("live")
                                                     + " abi="
                                                     + (is64BitProc ? "64" : "32"));
-                                    boolean preferIjk =
-                                            engPref == 2
-                                                    || (engPref == 0
-                                                            && ep.media.optInt("playerType", 0)
-                                                                    == 2);
-                                    if (!ep.media.optBoolean("_systemErrorFallback")
-                                            && !systemContainerUnsupported
-                                            && (ep.media.optBoolean("_systemFallback")
-                                                    || engPref == 1)) {
+                                    if (engineDecision.getEngineKind()
+                                            == KinoPlaybackEngineRouter.EngineKind.SYSTEM) {
                                         candidate = new SystemPlayer(a);
                                     } else if (useMpv) {
                                         try {
@@ -2165,7 +2131,7 @@ final class PlaybackController {
                                                                                 ep.media.optString("fileName", ""),
                                                                                 MediaOptions.mime(ep.media))) {
                                                                     try {
-                                                                        ep.media.put("_exoToMpvFallback", true);
+                                                                        KinoPlaybackEngineRouter.markExoToMpvFallback(ep.media);
                                                                     } catch (Exception ignored) {
                                                                     }
                                                                     a.resumeAt = preservedResumePos;
@@ -3025,7 +2991,7 @@ final class PlaybackController {
                         ep.media.optString("fileName", ""),
                         MediaOptions.mime(ep.media))) {
             try {
-                ep.media.put("_exoToMpvFallback", true);
+                KinoPlaybackEngineRouter.markExoToMpvFallback(ep.media);
             } catch (Exception ignored) {
             }
             if (a.playStatus != null) a.playStatus.setText("Media3 播放异常，正在自动切换 MPV 内核…");
@@ -3140,7 +3106,7 @@ final class PlaybackController {
                             && !ep.media.optBoolean("_exoToMpvFallback")
                             && !ep.media.optBoolean("_mpvFallback")
                             && (outputState.isoSource || ep.media.optBoolean("_videoOutputFallback"))) {
-                        ep.media.put("_exoToMpvFallback", true);
+                        KinoPlaybackEngineRouter.markExoToMpvFallback(ep.media);
                         canFallback = true;
                     } else if (surface != null
                             && surface.usesSurfaceView()
@@ -3451,12 +3417,7 @@ final class PlaybackController {
         try {
             ep.media.put("_qualityIdx", qIdx + 1);
             ep.media.remove("_softwareFallback");
-            ep.media.remove("_systemFallback");
-            ep.media.remove("_systemErrorFallback");
-            ep.media.remove("_mpvFallback");
-            ep.media.remove("_exoToMpvFallback");
-            ep.media.remove("_videoOutputFallback");
-            ep.media.remove("_blackScreenRecoveryCount");
+            KinoPlaybackEngineRouter.clearFallbackFlags(ep.media);
         } catch (Exception ignored) {
         }
         applyCandidateHeaders(s, ep, nextQ);

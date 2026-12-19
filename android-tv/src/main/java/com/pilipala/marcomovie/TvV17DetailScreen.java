@@ -308,59 +308,35 @@ final class TvV17DetailScreen {
     }
 
     static int[] computeDetailLogoMaxBoundsDp(int windowHeightPx, float density) {
-        float safeDensity = Math.max(1f, density);
-        float heightDp = Math.max(360f, windowHeightPx / safeDensity);
-        if (heightDp >= 510f) return new int[] {540, 118};
-        if (heightDp >= 465f) return new int[] {480, 102};
-        return new int[] {440, 88};
+        return KinoUiLayoutPolicy.computeDetailLogoMaxBoundsDp(windowHeightPx, density);
     }
 
     static int computeBreathingHeightPx(int windowHeightPx, int topInsetPx, float density) {
-        float safeDensity = Math.max(1f, density);
-        float heightDp = Math.max(360f, windowHeightPx / safeDensity);
-        int minTopClearancePx = Math.max(0, topInsetPx) + Math.round(12f * safeDensity);
-        float ratio = heightDp >= 500f ? 0.355f : 0.295f;
-        int targetTitleTopPx = Math.round(Math.max(0, windowHeightPx) * ratio);
-        int maxCapPx = Math.round((heightDp >= 500f ? 252f : 192f) * safeDensity);
-        return Math.max(minTopClearancePx, Math.min(maxCapPx, targetTitleTopPx));
+        return KinoUiLayoutPolicy.computeBreathingHeightPx(windowHeightPx, topInsetPx, density);
     }
 
     static int computeBottomAnchoredInnerBreathingPx(
             int scrollViewportH, int heroHeightPx, int minInnerGapPx, int bottomMarginPx) {
-        int safeMin = Math.max(0, minInnerGapPx);
-        if (scrollViewportH <= 0 || heroHeightPx <= 0) return safeMin;
-        int maxInner = Math.max(safeMin, Math.round(scrollViewportH * 0.56f));
-        int target = scrollViewportH - heroHeightPx - Math.max(0, bottomMarginPx);
-        return Math.max(safeMin, Math.min(maxInner, target));
+        return KinoUiLayoutPolicy.computeBottomAnchoredInnerBreathingPx(
+                scrollViewportH, heroHeightPx, minInnerGapPx, bottomMarginPx);
     }
 
     static int computeWorkbenchFoldGapPx(
             int scrollViewportH, int heroBottomPx, int minGapPx, int maxExtraGapPx) {
-        int safeMin = Math.max(0, minGapPx);
-        if (scrollViewportH <= 0 || heroBottomPx <= 0) return safeMin;
-        int needed = scrollViewportH - heroBottomPx;
-        int clampedExtra = Math.max(0, Math.min(Math.max(0, maxExtraGapPx), needed - safeMin));
-        return safeMin + clampedExtra;
+        return KinoUiLayoutPolicy.computeWorkbenchFoldGapPx(
+                scrollViewportH, heroBottomPx, minGapPx, maxExtraGapPx);
     }
 
     static float computeScrollCueAlpha(int scrollY, int fadeRangePx) {
-        if (scrollY <= 0) return 1f;
-        int range = Math.max(1, fadeRangePx);
-        float progress = Math.min(1f, scrollY / (float) range);
-        float rem = 1f - progress;
-        return rem * rem;
+        return KinoUiLayoutPolicy.computeScrollCueAlpha(scrollY, fadeRangePx);
     }
 
     static int computeScrollTopMarginPx(int topInsetPx) {
-        return Math.max(0, topInsetPx);
+        return KinoUiLayoutPolicy.computeScrollTopMarginPx(topInsetPx);
     }
 
     static int computeInnerBreathingHeightPx(int windowHeightPx, int topInsetPx, float density) {
-        float safeDensity = Math.max(1f, density);
-        int totalFromScreenTop = computeBreathingHeightPx(windowHeightPx, topInsetPx, safeDensity);
-        int scrollTop = computeScrollTopMarginPx(topInsetPx);
-        int minInnerGap = Math.round(12f * safeDensity);
-        return Math.max(minInnerGap, totalFromScreenTop - scrollTop);
+        return KinoUiLayoutPolicy.computeInnerBreathingHeightPx(windowHeightPx, topInsetPx, density);
     }
 
     final FrameLayout view;
@@ -2803,10 +2779,7 @@ final class TvV17DetailScreen {
     }
 
     static String cleanSynopsisText(String raw) {
-        if (raw == null) return "";
-        String text = raw.trim();
-        if (text.isEmpty() || TvCuratedHome.looksLikeMetadataSubtitle(text)) return "";
-        return text;
+        return KinoUiLayoutPolicy.cleanSynopsisText(raw);
     }
 
     private void updateSynopsisText(String raw) {
@@ -3039,78 +3012,15 @@ final class TvV17DetailScreen {
     }
 
     static String formatEpisodeFileCaption(Cms.Line line, Cms.Episode episode) {
-        if (episode == null) return "";
-        String lineName = line == null || line.name == null ? "" : line.name.trim();
-        String epName = episode.name == null ? "" : episode.name.trim();
-        String urlFile = extractFilenameFromUrl(episode.url);
-        String display = epName;
-        if (!urlFile.isEmpty()
-                && !urlFile.equalsIgnoreCase(epName)
-                && (epName.isEmpty()
-                        || epName.length() <= 8
-                        || "播放".equals(epName)
-                        || "正片".equals(epName)
-                        || "高清".equals(epName)
-                        || "HD".equalsIgnoreCase(epName))) {
-            display = epName.isEmpty() ? urlFile : (epName + " · " + urlFile);
-        }
-        if (display.isEmpty()) return "";
-        return lineName.isEmpty() ? display : (lineName + "  ·  " + display);
+        return KinoUiLayoutPolicy.formatEpisodeFileCaption(line, episode);
     }
 
     static String extractFilenameFromUrl(String rawUrl) {
-        if (rawUrl == null || rawUrl.trim().isEmpty()) return "";
-        String trimmed = rawUrl.trim();
-        if (!trimmed.regionMatches(true, 0, "http://", 0, 7)
-                && !trimmed.regionMatches(true, 0, "https://", 0, 8)) {
-            return "";
-        }
-        String path = extractRawHttpPath(trimmed);
-        if (path.isEmpty()) return "";
-        int slash = path.lastIndexOf('/');
-        String base = slash >= 0 ? path.substring(slash + 1) : path;
-        if (base.isEmpty()) return "";
-        String decoded = MediaBadges.percentDecodeUtf8PreservePlus(base).trim();
-        String lower = decoded.toLowerCase(Locale.ROOT);
-        if (lower.equals("index.m3u8")
-                || lower.equals("playlist.m3u8")
-                || lower.equals("master.m3u8")
-                || lower.equals("video.m3u8")
-                || lower.equals("play.m3u8")
-                || lower.equals("stream.m3u8")
-                || lower.equals("stream.ts")
-                || lower.endsWith(".php")
-                || lower.endsWith(".html")
-                || decoded.length() < 5
-                || decoded.matches("^[0-9a-fA-F]{16,}\\.[a-z0-9]{2,5}$")) {
-            return "";
-        }
-        if (lower.endsWith(".mp4")
-                || lower.endsWith(".mkv")
-                || lower.endsWith(".mov")
-                || lower.endsWith(".avi")
-                || lower.endsWith(".ts")
-                || lower.endsWith(".flv")
-                || lower.endsWith(".webm")
-                || lower.endsWith(".m3u8")) {
-            return decoded;
-        }
-        return "";
+        return KinoUiLayoutPolicy.extractFilenameFromUrl(rawUrl);
     }
 
     static String extractRawHttpPath(String url) {
-        if (url == null) return "";
-        int schemeEnd = url.indexOf("://");
-        if (schemeEnd < 0) return "";
-        int authorityStart = schemeEnd + 3;
-        int end = url.length();
-        int queryIdx = url.indexOf('?', authorityStart);
-        if (queryIdx >= 0 && queryIdx < end) end = queryIdx;
-        int hashIdx = url.indexOf('#', authorityStart);
-        if (hashIdx >= 0 && hashIdx < end) end = hashIdx;
-        int pathStart = url.indexOf('/', authorityStart);
-        if (pathStart < 0 || pathStart >= end) return "";
-        return url.substring(pathStart, end);
+        return KinoUiLayoutPolicy.extractRawHttpPath(url);
     }
 
     void updateEpisodeCaption(String caption, String buttonLabel) {

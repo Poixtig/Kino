@@ -1,0 +1,386 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Native 64-bit-safe Blu-ray ISO/M2TS data-plane primitives:
+// - Multi-extent virtual-to-physical ISO range mapping (strict u64 offsets for 32-bit ABI safety)
+// - BDAV 192-byte -> MPEG-TS 188-byte packet stripping with 90 kHz PCR/PTS/DTS rebasing
+// - Zero-copy PAT/PMT & video elementary stream codec pre-scanner
+
+pub const M2TS_PACKET_SIZE: usize = 192;
+pub const TS_PACKET_SIZE: usize = 188;
+const TS_SYNC_BYTE: u8 = 0x47;
+const PCR_MASK_33BIT: u64 = 0x1_FFFF_FFFF;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IsoExtent {
+    pub virtual_start: u64,
+    pub virtual_end: u64,
+    pub iso_offset: u64,
+    pub length: u64,
+    pub shift_90k: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IsoReadOp {
+    pub iso_offset: u64,
+    pub length: u64,
+    pub shift_90k: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TsCodecScanResult {
+    pub codec_summary: String,
+    pub prefer_mpv: bool,
+    pub pmt_pid: i32,
+}
+
+/// Maps a requested virtual byte range `[virtual_offset, virtual_offset + remaining)` on the
+/// output stream to physical ISO byte slices. When `bdav192` is true, `virtual_offset` is in
+/// 188-byte TS coordinates while `extents` store 192-byte BDAV raw coordinates.
+pub fn map_virtual_range_to_iso_slices(
+    extents: &[IsoExtent],
+    virtual_offset: u64,
+    remaining: u64,
+    bdav192: bool,
+) -> Vec<IsoReadOp> {
+    if extents.is_empty() || remaining == 0 {
+        return Vec::new();
+    }
+    let (mut cursor, mut left) = if bdav192 {
+        let start_pkt = virtual_offset / (TS_PACKET_SIZE as u64);
+        let end_byte = virtual_offset.saturating_add(remaining);
+        let end_pkt = end_byte.saturating_add((TS_PACKET_SIZE as u64) - 1) / (TS_PACKET_SIZE as u64);
+        let raw_start = start_pkt.saturating_mul(M2TS_PACKET_SIZE as u64);
+        let raw_len = end_pkt
+            .saturating_sub(start_pkt)
+            .saturating_mul(M2TS_PACKET_SIZE as u64);
+        (raw_start, raw_len)
+    } else {
+        (virtual_offset, remaining)
+    };
+
+    let mut ops = Vec::new();
+    for ext in extents {
+        if left == 0 {
+            break;
+        }
+        if cursor >= ext.virtual_end {
+            continue;
+        }
+        if cursor < ext.virtual_start {
+            break;
+        }
+        let in_ext = cursor - ext.virtual_start;
+        let avail = ext.virtual_end - cursor;
+        let take = left.min(avail);
+        if take > 0 {
+            ops.push(IsoReadOp {
+                iso_offset: ext.iso_offset.saturating_add(in_ext),
+                length: take,
+                shift_90k: ext.shift_90k,
+            });
+            cursor = cursor.saturating_add(take);
+            left = left.saturating_sub(take);
+        }
+    }
+    ops
+}
+
+/// Strips 4-byte BDAV arrival timestamps from full 192-byte M2TS packets into 188-byte TS packets,
+/// optionally rebasing 90 kHz PCR/PTS/DTS timestamps for seamless-branching discs.
+/// Returns the number of full 192-byte packets consumed.
+pub fn strip_bdav_192_to_188(raw: &[u8], out: &mut Vec<u8>, shift_90k: i64) -> usize {
+    let full_pkts = raw.len() / M2TS_PACKET_SIZE;
+    if full_pkts == 0 {
+        return 0;
+    }
+    out.reserve(full_pkts * TS_PACKET_SIZE);
+    for i in 0..full_pkts {
+        let src_off = i * M2TS_PACKET_SIZE + 4;
+        let dst_off = out.len();
+        out.extend_from_slice(&raw[src_off..src_off + TS_PACKET_SIZE]);
+        if shift_90k != 0 && out[dst_off] == TS_SYNC_BYTE {
+            shift_ts_packet(&mut out[dst_off..dst_off + TS_PACKET_SIZE], shift_90k);
+        }
+    }
+    full_pkts
+}
+
+/// Rebases 33-bit 90 kHz PCR, PTS, and DTS fields inside a single 188-byte TS packet.
+pub fn shift_ts_packet(pkt: &mut [u8], shift_90k: i64) {
+    if pkt.len() < TS_PACKET_SIZE || pkt[0] != TS_SYNC_BYTE {
+        return;
+    }
+    let pusi = (pkt[1] & 0x40) != 0;
+    let afc = (pkt[3] >> 4) & 0x03;
+    let mut payload_off: usize = 4;
+
+    if (afc & 0x02) != 0 {
+        if payload_off >= TS_PACKET_SIZE {
+            return;
+        }
+        let af_len = pkt[payload_off] as usize;
+        if af_len >= 7 && payload_off + 1 + af_len <= TS_PACKET_SIZE {
+            let af_flags = pkt[payload_off + 1];
+            if (af_flags & 0x10) != 0 {
+                let p = payload_off + 2;
+                let pcr_base = ((pkt[p] as u64) << 25)
+                    | ((pkt[p + 1] as u64) << 17)
+                    | ((pkt[p + 2] as u64) << 9)
+                    | ((pkt[p + 3] as u64) << 1)
+                    | (((pkt[p + 4] as u64) >> 7) & 0x01);
+                let shifted = pcr_base.wrapping_add(shift_90k as u64) & PCR_MASK_33BIT;
+                pkt[p] = ((shifted >> 25) & 0xFF) as u8;
+                pkt[p + 1] = ((shifted >> 17) & 0xFF) as u8;
+                pkt[p + 2] = ((shifted >> 9) & 0xFF) as u8;
+                pkt[p + 3] = ((shifted >> 1) & 0xFF) as u8;
+                pkt[p + 4] = (((shifted & 0x01) as u8) << 7) | (pkt[p + 4] & 0x7F);
+            }
+        }
+        payload_off = payload_off.saturating_add(1 + af_len);
+    }
+
+    if !pusi || (afc & 0x01) == 0 || payload_off + 14 > TS_PACKET_SIZE {
+        return;
+    }
+    if pkt[payload_off] != 0 || pkt[payload_off + 1] != 0 || pkt[payload_off + 2] != 1 {
+        return;
+    }
+    let stream_id = pkt[payload_off + 3];
+    if matches!(
+        stream_id,
+        0xBC | 0xBE | 0xBF | 0xF0 | 0xF1 | 0xF2 | 0xF8 | 0xFF
+    ) {
+        return;
+    }
+    if (pkt[payload_off + 6] & 0xC0) != 0x80 {
+        return;
+    }
+    let pts_dts_flags = (pkt[payload_off + 7] >> 6) & 0x03;
+    let pes_hdr_len = pkt[payload_off + 8] as usize;
+    if (pts_dts_flags == 2 || pts_dts_flags == 3)
+        && pes_hdr_len >= 5
+        && payload_off + 14 <= TS_PACKET_SIZE
+    {
+        shift_pes_timestamp(pkt, payload_off + 9, shift_90k);
+    }
+    if pts_dts_flags == 3 && pes_hdr_len >= 10 && payload_off + 19 <= TS_PACKET_SIZE {
+        shift_pes_timestamp(pkt, payload_off + 14, shift_90k);
+    }
+}
+
+fn shift_pes_timestamp(pkt: &mut [u8], p: usize, shift_90k: i64) {
+    let b0 = pkt[p];
+    let b1 = pkt[p + 1];
+    let b2 = pkt[p + 2];
+    let b3 = pkt[p + 3];
+    let b4 = pkt[p + 4];
+    let ts = ((((b0 >> 1) & 0x07) as u64) << 30)
+        | ((b1 as u64) << 22)
+        | ((((b2 >> 1) & 0x7F) as u64) << 15)
+        | ((b3 as u64) << 7)
+        | (((b4 >> 1) & 0x7F) as u64);
+    let s = ts.wrapping_add(shift_90k as u64) & PCR_MASK_33BIT;
+    pkt[p] = (b0 & 0xF1) | ((((s >> 30) & 0x07) as u8) << 1);
+    pkt[p + 1] = ((s >> 22) & 0xFF) as u8;
+    pkt[p + 2] = (b2 & 0x01) | ((((s >> 15) & 0x7F) as u8) << 1);
+    pkt[p + 3] = ((s >> 7) & 0xFF) as u8;
+    pkt[p + 4] = (b4 & 0x01) | (((s & 0x7F) as u8) << 1);
+}
+
+/// Scans an initial M2TS/TS buffer for PAT (PID 0x0000) -> PMT -> video elementary stream type.
+/// Sets `prefer_mpv = true` strictly on confirmed ExoPlayer-incompatible video codecs (VC-1 / MVC-only).
+pub fn scan_ts_pat_pmt_and_codec(
+    buf: &[u8],
+    is_bdav192: bool,
+    sync_offset: usize,
+) -> TsCodecScanResult {
+    let stride = if is_bdav192 {
+        M2TS_PACKET_SIZE
+    } else {
+        TS_PACKET_SIZE
+    };
+    let ts_lead = if is_bdav192 { 4 } else { 0 };
+    if buf.len() < sync_offset.saturating_add(stride) {
+        return TsCodecScanResult {
+            codec_summary: "NO_PMT".to_string(),
+            prefer_mpv: false,
+            pmt_pid: -1,
+        };
+    }
+
+    let mut pmt_pids: Vec<u16> = Vec::new();
+    let mut pos = sync_offset;
+    while pos + stride <= buf.len() {
+        let pkt = pos + ts_lead;
+        if buf[pkt] == TS_SYNC_BYTE {
+            let pusi = (buf[pkt + 1] & 0x40) != 0;
+            let pid = (((buf[pkt + 1] & 0x1F) as u16) << 8) | (buf[pkt + 2] as u16);
+            if pid == 0x0000 && pusi {
+                let afc = (buf[pkt + 3] >> 4) & 0x03;
+                if (afc & 0x01) != 0 {
+                    let mut off = pkt + 4;
+                    if (afc & 0x02) != 0 && off < pkt + TS_PACKET_SIZE {
+                        let af_len = buf[off] as usize;
+                        off = off.saturating_add(1 + af_len);
+                    }
+                    if off < pkt + TS_PACKET_SIZE {
+                        let ptr = buf[off] as usize;
+                        off = off.saturating_add(1 + ptr);
+                        if off + 8 <= pkt + TS_PACKET_SIZE && buf[off] == 0x00 {
+                            let sec_len =
+                                (((buf[off + 1] & 0x0F) as usize) << 8) | (buf[off + 2] as usize);
+                            let sec_end = (pkt + TS_PACKET_SIZE)
+                                .min(off.saturating_add(3 + sec_len).saturating_sub(4));
+                            let mut entry = off + 8;
+                            while entry + 4 <= sec_end {
+                                let prog = ((buf[entry] as u16) << 8) | (buf[entry + 1] as u16);
+                                let pmt = (((buf[entry + 2] & 0x1F) as u16) << 8)
+                                    | (buf[entry + 3] as u16);
+                                if prog != 0 && pmt != 0 && !pmt_pids.contains(&pmt) {
+                                    pmt_pids.push(pmt);
+                                }
+                                entry += 4;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pos += stride;
+    }
+    if pmt_pids.is_empty() {
+        pmt_pids.push(0x0100);
+    }
+
+    let mut codecs: Vec<&'static str> = Vec::new();
+    let mut found_pmt: i32 = -1;
+    pos = sync_offset;
+    while pos + stride <= buf.len() {
+        let pkt = pos + ts_lead;
+        if buf[pkt] == TS_SYNC_BYTE {
+            let pusi = (buf[pkt + 1] & 0x40) != 0;
+            let pid = (((buf[pkt + 1] & 0x1F) as u16) << 8) | (buf[pkt + 2] as u16);
+            if pusi && pmt_pids.contains(&pid) {
+                let afc = (buf[pkt + 3] >> 4) & 0x03;
+                if (afc & 0x01) != 0 {
+                    let mut off = pkt + 4;
+                    if (afc & 0x02) != 0 && off < pkt + TS_PACKET_SIZE {
+                        let af_len = buf[off] as usize;
+                        off = off.saturating_add(1 + af_len);
+                    }
+                    if off < pkt + TS_PACKET_SIZE {
+                        let ptr = buf[off] as usize;
+                        off = off.saturating_add(1 + ptr);
+                        if off + 12 <= pkt + TS_PACKET_SIZE && buf[off] == 0x02 {
+                            found_pmt = pid as i32;
+                            let sec_len =
+                                (((buf[off + 1] & 0x0F) as usize) << 8) | (buf[off + 2] as usize);
+                            let prog_info_len =
+                                (((buf[off + 10] & 0x0F) as usize) << 8) | (buf[off + 11] as usize);
+                            let sec_end = (pkt + TS_PACKET_SIZE)
+                                .min(off.saturating_add(3 + sec_len).saturating_sub(4));
+                            let mut es = off.saturating_add(12 + prog_info_len);
+                            while es + 5 <= sec_end {
+                                let st = buf[es];
+                                let es_info_len = (((buf[es + 3] & 0x0F) as usize) << 8)
+                                    | (buf[es + 4] as usize);
+                                let name = match st {
+                                    0x1B => Some("H264"),
+                                    0x24 => Some("HEVC"),
+                                    0xEA => Some("VC1"),
+                                    0x02 => Some("MPEG2"),
+                                    0x01 => Some("MPEG1"),
+                                    0x20 => Some("MVC"),
+                                    _ => None,
+                                };
+                                if let Some(c) = name {
+                                    if !codecs.contains(&c) {
+                                        codecs.push(c);
+                                    }
+                                }
+                                es = es.saturating_add(5 + es_info_len);
+                            }
+                            if !codecs.is_empty() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pos += stride;
+    }
+
+    if found_pmt < 0 {
+        return TsCodecScanResult {
+            codec_summary: "NO_PMT".to_string(),
+            prefer_mpv: false,
+            pmt_pid: -1,
+        };
+    }
+    if codecs.is_empty() {
+        return TsCodecScanResult {
+            codec_summary: "NO_VIDEO".to_string(),
+            prefer_mpv: false,
+            pmt_pid: found_pmt,
+        };
+    }
+    let has_exo = codecs.contains(&"H264") || codecs.contains(&"HEVC") || codecs.contains(&"MPEG2");
+    let prefer_mpv = !has_exo && (codecs.contains(&"VC1") || codecs.contains(&"MVC"));
+    TsCodecScanResult {
+        codec_summary: codecs.join("+"),
+        prefer_mpv,
+        pmt_pid: found_pmt,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_large_64bit_offsets_across_extents() {
+        let base: u64 = 50_000_000_000; // > 4 GiB (32-bit overflow guard)
+        let ext = vec![
+            IsoExtent {
+                virtual_start: 0,
+                virtual_end: 192 * 10,
+                iso_offset: base,
+                length: 192 * 10,
+                shift_90k: 0,
+            },
+            IsoExtent {
+                virtual_start: 192 * 10,
+                virtual_end: 192 * 20,
+                iso_offset: base + 1_000_000,
+                length: 192 * 10,
+                shift_90k: 90_000,
+            },
+        ];
+        let ops = map_virtual_range_to_iso_slices(&ext, 188 * 9, 188 * 2, true);
+        assert_eq!(ops.len(), 2);
+        assert_eq!(ops[0].iso_offset, base + 192 * 9);
+        assert_eq!(ops[0].length, 192);
+        assert_eq!(ops[1].iso_offset, base + 1_000_000);
+        assert_eq!(ops[1].length, 192);
+        assert_eq!(ops[1].shift_90k, 90_000);
+    }
+
+    #[test]
+    fn strips_bdav_192_to_188_cleanly() {
+        let mut raw = vec![0u8; M2TS_PACKET_SIZE * 2];
+        raw[4] = TS_SYNC_BYTE;
+        raw[5] = 0x10;
+        raw[M2TS_PACKET_SIZE + 4] = TS_SYNC_BYTE;
+        raw[M2TS_PACKET_SIZE + 5] = 0x11;
+        let mut out = Vec::new();
+        let count = strip_bdav_192_to_188(&raw, &mut out, 0);
+        assert_eq!(count, 2);
+        assert_eq!(out.len(), TS_PACKET_SIZE * 2);
+        assert_eq!(out[0], TS_SYNC_BYTE);
+        assert_eq!(out[1], 0x10);
+        assert_eq!(out[TS_PACKET_SIZE], TS_SYNC_BYTE);
+        assert_eq!(out[TS_PACKET_SIZE + 1], 0x11);
+    }
+}

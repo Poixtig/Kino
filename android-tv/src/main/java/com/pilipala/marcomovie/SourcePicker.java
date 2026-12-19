@@ -523,13 +523,7 @@ final class SourcePicker {
     }
 
     static int computePickerColumns(int innerWidthPx, float density, float fontScale, boolean tv) {
-        float safeD = Math.max(0.5f, density);
-        float safeF = Math.max(1.0f, fontScale);
-        float innerDp = innerWidthPx / safeD;
-        if (tv) {
-            return innerDp >= (560f * safeF) ? 2 : 1;
-        }
-        return (innerDp >= (360f * safeF) && safeF <= 1.25f) ? 2 : 1;
+        return KinoSourceKeyCodec.computePickerColumns(innerWidthPx, density, fontScale, tv);
     }
 
     static int tvSiteColumns(
@@ -548,21 +542,14 @@ final class SourcePicker {
 
     static int adaptiveTvSiteColumns(
             int width, int gap, int minimumCardWidth, float needed, int count) {
-        for (int columns = Math.min(4, count); columns > 2; columns--) {
-            if (columns * needed + (columns - 1) * gap <= width) return columns;
-        }
-        return width >= 2 * minimumCardWidth + gap && count > 1 ? 2 : 1;
+        return KinoSourceKeyCodec.adaptiveTvSiteColumns(
+                width, gap, minimumCardWidth, needed, count);
     }
 
     static int computeFooterColumns(
             int innerWidthPx, int maxButtonNeededPx, int gapPx, int buttonCount) {
-        int count = Math.max(1, buttonCount);
-        int need = Math.max(1, maxButtonNeededPx);
-        int gap = Math.max(0, gapPx);
-        if (count <= 1) return 1;
-        if (count * need + (count - 1) * gap <= innerWidthPx) return count;
-        if (count >= 2 && (2 * need + gap) <= innerWidthPx) return 2;
-        return 1;
+        return KinoSourceKeyCodec.computeFooterColumns(
+                innerWidthPx, maxButtonNeededPx, gapPx, buttonCount);
     }
 
     static String formatSiteSubtitle(
@@ -571,26 +558,8 @@ final class SourcePicker {
             boolean current,
             boolean preferred,
             boolean available) {
-        StringBuilder sb = new StringBuilder();
-        if (multiGroupAllView
-                && group != null
-                && !group.trim().isEmpty()
-                && !DEFAULT_GROUP.equals(group.trim())) {
-            sb.append(group.trim());
-        }
-        if (current) {
-            if (sb.length() > 0) sb.append("  ·  ");
-            sb.append("✓ 当前");
-        }
-        if (preferred) {
-            if (sb.length() > 0) sb.append("  ·  ");
-            sb.append("★ 常用");
-        }
-        if (!available) {
-            if (sb.length() > 0) sb.append("  ·  ");
-            sb.append("不可用");
-        }
-        return sb.toString();
+        return KinoSourceKeyCodec.formatSiteSubtitle(
+                group, DEFAULT_GROUP, multiGroupAllView, current, preferred, available);
     }
 
     /** Immutable precomputed snapshot of sites, groups, availability, and preferences. */

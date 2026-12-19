@@ -52,11 +52,7 @@ final class TvMultiSourceStore {
     }
 
     static boolean hasDerivedRuntimeSiteKeys(Cms.Config cfg) {
-        if (cfg == null || cfg.sites == null) return false;
-        for (Cms.Site s : cfg.sites) {
-            if (s != null && isStableScopedKey(s.key)) return true;
-        }
-        return false;
+        return KinoSourceKeyCodec.hasDerivedRuntimeSiteKeys(cfg);
     }
 
     static boolean rawJsonHasDerivedRuntimeSiteKeys(String raw) {
@@ -75,13 +71,7 @@ final class TvMultiSourceStore {
     }
 
     static String stripOwnStableSuffix(String subscriptionId, String key) {
-        String clean = key == null ? "" : key.trim();
-        if (clean.isEmpty() || subscriptionId == null || subscriptionId.isEmpty()) return clean;
-        String suffix = KEY_SEPARATOR + stableShortId(subscriptionId);
-        while (clean.endsWith(suffix) && clean.length() > suffix.length()) {
-            clean = clean.substring(0, clean.length() - suffix.length());
-        }
-        return clean;
+        return KinoSourceKeyCodec.stripOwnStableSuffix(subscriptionId, key);
     }
 
     static void attachTrustedSiteAliases(Cms.Site site, Set<String> aliases) {
@@ -469,15 +459,7 @@ final class TvMultiSourceStore {
 
     /** Deterministic 8-hex-char subscription prefix derived ONLY from permanent subscription ID. */
     static String stableShortId(String subscriptionId) {
-        String clean = subscriptionId == null ? "" : subscriptionId.trim().toLowerCase(Locale.ROOT);
-        if (clean.length() >= 8 && eightLowerHex(clean, 0)) {
-            return clean.substring(0, 8);
-        }
-        try {
-            return ConfigLibrary.hash("sub:" + clean).substring(0, 8);
-        } catch (Exception e) {
-            return String.format(Locale.ROOT, "%08x", clean.hashCode());
-        }
+        return KinoSourceKeyCodec.stableShortId(subscriptionId);
     }
 
     /**
@@ -486,36 +468,19 @@ final class TvMultiSourceStore {
      * <p>Disabling A never changes B's key, and swapping [A, B] -> [B, A] never changes either key.
      */
     static String stableSiteKey(String subscriptionId, String rawSiteKey) {
-        String raw = rawSiteKey == null ? "" : rawSiteKey.trim();
-        if (raw.isEmpty()) raw = "site";
-        String suffix = KEY_SEPARATOR + stableShortId(subscriptionId);
-        if (raw.endsWith(suffix)) return raw;
-        return raw + suffix;
+        return KinoSourceKeyCodec.stableSiteKey(subscriptionId, rawSiteKey);
     }
 
     static boolean isStableScopedKey(String key) {
-        if (key == null) return false;
-        int idx = key.lastIndexOf(KEY_SEPARATOR);
-        if (idx <= 0 || idx + KEY_SEPARATOR.length() + 8 != key.length()) return false;
-        return eightLowerHex(key, idx + KEY_SEPARATOR.length());
-    }
-
-    private static boolean eightLowerHex(String value, int start) {
-        for (int i = start; i < start + 8; i++) {
-            char c = value.charAt(i);
-            if ((c < '0' || c > '9') && (c < 'a' || c > 'f')) return false;
-        }
-        return true;
+        return KinoSourceKeyCodec.isStableScopedKey(key);
     }
 
     static String extractRawKeyFromStable(String key) {
-        if (!isStableScopedKey(key)) return key == null ? "" : key;
-        return key.substring(0, key.lastIndexOf(KEY_SEPARATOR));
+        return KinoSourceKeyCodec.extractRawKeyFromStable(key);
     }
 
     static String extractShortSubIdFromStable(String key) {
-        if (!isStableScopedKey(key)) return "";
-        return key.substring(key.lastIndexOf(KEY_SEPARATOR) + KEY_SEPARATOR.length());
+        return KinoSourceKeyCodec.extractShortSubIdFromStable(key);
     }
 
     static String newPermanentId(String origin, String raw) throws Exception {

@@ -291,61 +291,12 @@ public final class ImmersivePoster extends FrameLayout {
     }
 
     static String encodeArtworkBundlesJson(java.util.Map<String, ArtworkBundle> snapshot) {
-        if (snapshot == null || snapshot.isEmpty()) return "{}";
-        try {
-            JSONObject root = new JSONObject();
-            int written = 0;
-            for (java.util.Map.Entry<String, ArtworkBundle> e : snapshot.entrySet()) {
-                if (written >= 96) break;
-                String k = e.getKey();
-                ArtworkBundle b = e.getValue();
-                if (k == null || k.isEmpty() || b == null) continue;
-                if (b.backdropUrl.isEmpty() && b.logoUrl.isEmpty()) continue;
-                JSONObject o = new JSONObject();
-                if (!b.backdropUrl.isEmpty()) o.put("b", b.backdropUrl);
-                if (!b.logoUrl.isEmpty()) o.put("l", b.logoUrl);
-                o.put("c0", b.leftColor);
-                o.put("c1", b.rightColor);
-                o.put("t", b.resolvedAtMs);
-                if (!b.sourceTag.isEmpty()) o.put("s", b.sourceTag);
-                root.put(k, o);
-                written++;
-            }
-            return root.toString();
-        } catch (Throwable ignored) {
-            return "{}";
-        }
+        return KinoDetailMatchingPolicy.encodeArtworkBundlesJson(snapshot);
     }
 
     static java.util.Map<String, ArtworkBundle> parseArtworkBundlesJson(String raw, long nowMs) {
-        java.util.Map<String, ArtworkBundle> out = new java.util.LinkedHashMap<>();
-        if (raw == null || raw.trim().isEmpty()) return out;
-        try {
-            JSONObject root = new JSONObject(raw);
-            java.util.Iterator<String> keys = root.keys();
-            while (keys.hasNext()) {
-                String k = keys.next();
-                if (k == null || k.isEmpty()) continue;
-                JSONObject o = root.optJSONObject(k);
-                if (o == null) continue;
-                long ts = o.optLong("t", 0L);
-                String srcTag = o.optString("s", "").trim();
-                long maxTtl = srcTag.startsWith("tmdb:")
-                        ? ARTWORK_BUNDLE_TTL_MS
-                        : ARTWORK_BUNDLE_FALLBACK_TTL_MS;
-                if (ts > 0L && nowMs > ts && (nowMs - ts) > maxTtl) {
-                    continue;
-                }
-                String bd = o.optString("b", "").trim();
-                String logo = o.optString("l", "").trim();
-                if (bd.isEmpty() && logo.isEmpty()) continue;
-                int c0 = o.optInt("c0", 0);
-                int c1 = o.optInt("c1", 0);
-                out.put(k, new ArtworkBundle(bd, logo, c0, c1, ts > 0L ? ts : nowMs, srcTag));
-            }
-        } catch (Throwable ignored) {
-        }
-        return out;
+        return KinoDetailMatchingPolicy.parseArtworkBundlesJson(
+                raw, nowMs, ARTWORK_BUNDLE_TTL_MS, ARTWORK_BUNDLE_FALLBACK_TTL_MS);
     }
 
     private static void loadPersistedBundles(File cacheDir) {
@@ -487,7 +438,7 @@ public final class ImmersivePoster extends FrameLayout {
     }
 
     static boolean isLowRamArtworkBudget(int memoryClassMb) {
-        return memoryClassMb > 0 && memoryClassMb <= 128;
+        return KinoDetailMatchingPolicy.isLowRamArtworkBudget(memoryClassMb);
     }
 
     /**
@@ -497,7 +448,7 @@ public final class ImmersivePoster extends FrameLayout {
      * feathering instead.
      */
     static boolean useLightweightBackdropDraw(int sdkInt, boolean reducedMotion) {
-        return sdkInt <= 23 || reducedMotion;
+        return KinoDetailMatchingPolicy.useLightweightBackdropDraw(sdkInt, reducedMotion);
     }
 
     static boolean useLightweightBackdropDraw(

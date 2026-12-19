@@ -68,6 +68,14 @@ final class BlurayIsoProxy {
         return KinoIsoEngine.consumeLastDiagnosticMessage();
     }
 
+    static boolean prefersMpvForUrl(String mountedUrl) {
+        return KinoIsoEngine.prefersMpvForUrl(mountedUrl);
+    }
+
+    static String videoCodecSummary(String mountedUrl) {
+        return KinoIsoEngine.videoCodecSummary(mountedUrl);
+    }
+
     static void abort(String mountedUrl) {
         if (mountedUrl == null || mountedUrl.isEmpty()) return;
         try {

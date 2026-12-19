@@ -354,19 +354,7 @@ public final class Cms {
     }
 
     public static double parseValidDoubanScore(String raw) {
-        if (raw == null) return 0.0;
-        String s = raw.trim();
-        if (s.isEmpty() || "0".equals(s) || "0.0".equals(s) || "0.00".equals(s)) return 0.0;
-        java.util.regex.Matcher m =
-                java.util.regex.Pattern.compile("([1-9]\\.[0-9]|10\\.0|[2-9])").matcher(s);
-        if (!m.find()) return 0.0;
-        try {
-            double v = Double.parseDouble(m.group(1));
-            // MacCMS often fills unrated vod_score with placeholder 10.0 or 0.0; accept [2.0, 9.9]
-            if (v >= 2.0 && v <= 9.9) return v;
-        } catch (NumberFormatException ignored) {
-        }
-        return 0.0;
+        return KinoCmsUrlRules.parseValidDoubanScore(raw);
     }
 
     public static final class Line {
@@ -458,204 +446,34 @@ public final class Cms {
     }
 
     public static boolean isMedia(String value) {
-        if (isHttp(value)) return true;
-        if (value == null) return false;
-        String lower = value.trim().toLowerCase(Locale.ROOT);
-        return lower.startsWith("rtsp://")
-                || lower.startsWith("rtsps://")
-                || lower.startsWith("rtmp://")
-                || lower.startsWith("rtmps://")
-                || lower.startsWith("rtmpt://")
-                || lower.startsWith("rtmpe://")
-                || lower.startsWith("rtmfp://")
-                || lower.startsWith("mms://")
-                || lower.startsWith("mmsh://")
-                || lower.startsWith("mmst://")
-                || lower.startsWith("udp://")
-                || lower.startsWith("rtp://")
-                || lower.startsWith("srt://")
-                || lower.startsWith("rist://")
-                || lower.startsWith("webrtc://")
-                || lower.startsWith("proxy://")
-                || lower.startsWith("file://")
-                || lower.startsWith("content://");
+        return KinoCmsUrlRules.isMedia(value);
     }
 
     /** Recognize the public share viewer, without classifying downloads on the same provider. */
     public static boolean isNetdiskSharePage(String value) {
-        if (value == null) return false;
-        String address = value.trim();
-        int pipe = address.indexOf('|');
-        if (pipe >= 0) address = address.substring(0, pipe);
-        java.util.regex.Matcher header = INLINE_PLAY_HEADER.matcher(address);
-        if (header.find()) address = address.substring(0, header.start());
-        try {
-            URI uri = new URI(address.trim());
-            String scheme = uri.getScheme(), host = uri.getHost(), path = uri.getRawPath();
-            if (host == null
-                    || path == null
-                    || !("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))) {
-                return false;
-            }
-            host = host.toLowerCase(Locale.ROOT);
-            if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
-            switch (host) {
-                case "pan.baidu.com":
-                case "yun.baidu.com":
-                    if (path.equals("/share/init")
-                            || path.equals("/wap/init")
-                            || path.equals("/share/link")
-                            || path.equals("/wap/link")) {
-                        return hasShareQueryValue(uri, "surl")
-                                || hasShareQueryValue(uri, "shareid");
-                    }
-                    return SHARE_PATH.matcher(path).matches();
-                case "cloud.189.cn":
-                    return path.matches("/t/[A-Za-z0-9_-]+/?")
-                            || (path.equals("/web/share") && hasShareQueryValue(uri, "code"));
-                case "caiyun.139.com":
-                case "yun.139.com":
-                    return path.matches("/w/i/[A-Za-z0-9_-]+/?")
-                            || (path.equals("/m/i")
-                                    && uri.getRawQuery() != null
-                                    && uri.getRawQuery().matches("[A-Za-z0-9_-]+(?:&.*)?"));
-                case "alipan.com":
-                case "www.alipan.com":
-                case "aliyundrive.com":
-                case "www.aliyundrive.com":
-                    return SHARE_PATH.matcher(path).matches()
-                            || path.matches("/s/[A-Za-z0-9_-]+/folder/[A-Za-z0-9_-]+/?");
-                case "123pan.com":
-                case "www.123pan.com":
-                case "123pan.cn":
-                case "www.123pan.cn":
-                case "123684.com":
-                case "www.123684.com":
-                case "123865.com":
-                case "www.123865.com":
-                case "123912.com":
-                case "www.123912.com":
-                case "123592.com":
-                case "www.123592.com":
-                    return path.matches("/s/[A-Za-z0-9_-]+(?:\\.html)?/?");
-                case "pan.quark.cn":
-                case "drive.uc.cn":
-                case "fast.uc.cn":
-                case "pan.xunlei.com":
-                case "115.com":
-                case "115cdn.com":
-                case "anxia.com":
-                case "mypikpak.com":
-                    return SHARE_PATH.matcher(path).matches();
-                default:
-                    return false;
-            }
-        } catch (URISyntaxException invalid) {
-            return false;
-        }
-    }
-
-    private static final java.util.regex.Pattern SHARE_PATH =
-            java.util.regex.Pattern.compile("/s/[A-Za-z0-9_-]+/?");
-    private static final java.util.regex.Pattern INLINE_PLAY_HEADER =
-            java.util.regex.Pattern.compile(
-                    "@(?i:Referer|User-Agent|Cookie|Origin|Authorization)=");
-
-    private static boolean hasShareQueryValue(URI uri, String key) {
-        String query = uri.getRawQuery();
-        if (query == null) return false;
-        for (String pair : query.split("&")) {
-            if (pair.startsWith(key + "=") && pair.length() > key.length() + 1) return true;
-        }
-        return false;
+        return KinoCmsUrlRules.isNetdiskSharePage(value);
     }
 
     public static boolean isDirectStreamUrl(String value) {
-        if (value == null || value.isEmpty()) return false;
-        String lower = value.trim().toLowerCase(Locale.ROOT);
-        if (lower.startsWith("rtsp://")
-                || lower.startsWith("rtsps://")
-                || lower.startsWith("rtmp://")
-                || lower.startsWith("rtmps://")
-                || lower.startsWith("rtmpt://")
-                || lower.startsWith("rtmpe://")
-                || lower.startsWith("rtmfp://")
-                || lower.startsWith("udp://")
-                || lower.startsWith("rtp://")
-                || lower.startsWith("mms://")
-                || lower.startsWith("mmsh://")
-                || lower.startsWith("mmst://")
-                || lower.startsWith("srt://")
-                || lower.startsWith("rist://")
-                || lower.startsWith("webrtc://")
-                || lower.startsWith("proxy://")
-                || lower.startsWith("file://")
-                || lower.startsWith("content://")
-                || lower.startsWith("magnet:?")) return true;
-        if (!isHttp(value)) return false;
-        String path = value.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
-        return path.endsWith(".m3u8")
-                || path.endsWith(".iso")
-                || path.endsWith(".mp4")
-                || path.endsWith(".flv")
-                || path.endsWith(".mkv")
-                || path.endsWith(".ts")
-                || path.endsWith(".webm")
-                || path.endsWith(".mpd")
-                || path.endsWith(".mov")
-                || path.endsWith(".avi")
-                || lower.contains(".m3u8?")
-                || lower.contains(".mp4?")
-                || lower.contains(".flv?")
-                || lower.contains("/proxy?");
+        return KinoCmsUrlRules.isDirectStreamUrl(value);
     }
 
     public static boolean isHttp(String value) {
-        try {
-            URL u = new URL(value);
-            return (u.getProtocol().equals("http") || u.getProtocol().equals("https"))
-                    && !u.getHost().isEmpty();
-        } catch (Exception e) {
-            return false;
-        }
+        return KinoCmsUrlRules.isHttp(value);
     }
 
     static boolean sameOrigin(String first, String second) {
-        if (!isHttp(first) || !isHttp(second)) return false;
-        try {
-            URL a = new URL(first), b = new URL(second);
-            int ap = a.getPort() < 0 ? a.getDefaultPort() : a.getPort();
-            int bp = b.getPort() < 0 ? b.getDefaultPort() : b.getPort();
-            return a.getProtocol().equalsIgnoreCase(b.getProtocol())
-                    && a.getHost().equalsIgnoreCase(b.getHost())
-                    && ap == bp;
-        } catch (MalformedURLException invalid) {
-            return false;
-        }
+        return KinoCmsUrlRules.sameOrigin(first, second);
     }
 
     /** Source credentials belong to that origin; a play result may explicitly supply its own. */
     static Map<String, String> inheritedHeaders(
             String origin, String target, Map<String, String> input) {
-        Map<String, String> out = new LinkedHashMap<>();
-        boolean same = sameOrigin(origin, target);
-        for (Map.Entry<String, String> entry : input.entrySet()) {
-            String key = entry.getKey();
-            if (same
-                    || !(key.equalsIgnoreCase("Authorization")
-                            || key.equalsIgnoreCase("Proxy-Authorization")
-                            || key.equalsIgnoreCase("Cookie")
-                            || key.equalsIgnoreCase("Cookie2"))) out.put(key, entry.getValue());
-        }
-        return out;
+        return KinoCmsUrlRules.inheritedHeaders(origin, target, input);
     }
 
     static void mergeHeaders(Map<String, String> target, Map<String, String> overrides) {
-        for (Map.Entry<String, String> entry : overrides.entrySet()) {
-            for (Iterator<String> keys = target.keySet().iterator(); keys.hasNext(); )
-                if (keys.next().equalsIgnoreCase(entry.getKey())) keys.remove();
-            target.put(entry.getKey(), entry.getValue());
-        }
+        KinoCmsUrlRules.mergeHeaders(target, overrides);
     }
 
     public static String normalizeHttp(String value) throws Exception {

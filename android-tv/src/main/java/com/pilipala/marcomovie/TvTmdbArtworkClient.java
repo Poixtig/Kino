@@ -354,42 +354,7 @@ final class TvTmdbArtworkClient {
     }
 
     static String normalizeProxyBase(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim();
-        if (s.isEmpty()) return "";
-        String lower = s.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("http://")) {
-            s = "http://" + s.substring(7);
-        } else if (lower.startsWith("https://")) {
-            s = "https://" + s.substring(8);
-        } else if (s.contains("://")) {
-            return "";
-        } else {
-            s = "https://" + s;
-        }
-        while (s.endsWith("/")) {
-            s = s.substring(0, s.length() - 1);
-        }
-        try {
-            URL u = new URL(s);
-            if (u.getHost() == null || u.getHost().trim().isEmpty()) return "";
-            StringBuilder out =
-                    new StringBuilder()
-                            .append(u.getProtocol().toLowerCase(Locale.ROOT))
-                            .append("://")
-                            .append(u.getHost().trim());
-            if (u.getPort() > 0 && u.getPort() != u.getDefaultPort()) {
-                out.append(':').append(u.getPort());
-            }
-            String path = u.getPath();
-            if (path != null && !path.isEmpty() && !"/".equals(path)) {
-                while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
-                out.append(path);
-            }
-            return out.toString();
-        } catch (Exception ignored) {
-            return "";
-        }
+        return KinoSeriesMetadataExtractor.normalizeProxyBase(raw);
     }
 
     static void saveConfig(Context ctx, String apiKey, String apiProxy, String imageProxy) {
@@ -533,36 +498,7 @@ final class TvTmdbArtworkClient {
     }
 
     static String normalizeAreaToIso(String area, String genre) {
-        String combined = ((area == null ? "" : area) + " " + (genre == null ? "" : genre))
-                .toLowerCase(Locale.ROOT);
-        if (combined.trim().isEmpty()) return "";
-        if (combined.contains("日本") || combined.contains("日剧") || combined.contains("日漫")
-                || combined.contains("japan") || combined.matches(".*\\bjp\\b.*")) return "JP";
-        if (combined.contains("韩国") || combined.contains("韩剧") || combined.contains("韩漫")
-                || combined.contains("korea") || combined.matches(".*\\bkr\\b.*")) return "KR";
-        if (combined.contains("中国大陆") || combined.contains("内地") || combined.contains("国产")
-                || combined.contains("陆剧") || combined.contains("国漫") || combined.contains("china")
-                || combined.matches(".*\\bcn\\b.*")) return "CN";
-        if (combined.contains("香港") || combined.contains("港剧") || combined.contains("hong kong")
-                || combined.matches(".*\\bhk\\b.*")) return "HK";
-        if (combined.contains("台湾") || combined.contains("台剧") || combined.contains("taiwan")
-                || combined.matches(".*\\btw\\b.*")) return "TW";
-        if (combined.contains("美国") || combined.contains("美剧") || combined.contains("united states")
-                || combined.matches(".*\\busa?\\b.*")) return "US";
-        if (combined.contains("英国") || combined.contains("英剧") || combined.contains("united kingdom")
-                || combined.matches(".*\\b(uk|gb)\\b.*")) return "GB";
-        if (combined.contains("法国") || combined.contains("france") || combined.matches(".*\\bfr\\b.*")) return "FR";
-        if (combined.contains("德国") || combined.contains("germany") || combined.matches(".*\\bde\\b.*")) return "DE";
-        if (combined.contains("泰国") || combined.contains("泰剧") || combined.contains("thailand")
-                || combined.matches(".*\\bth\\b.*")) return "TH";
-        if (combined.contains("印度") || combined.contains("india") || combined.matches(".*\\bin\\b.*")) return "IN";
-        if (combined.contains("西班牙") || combined.contains("spain") || combined.matches(".*\\bes\\b.*")) return "ES";
-        if (combined.contains("意大利") || combined.contains("italy") || combined.matches(".*\\bit\\b.*")) return "IT";
-        if (combined.contains("俄罗斯") || combined.contains("russia") || combined.matches(".*\\bru\\b.*")) return "RU";
-        if (combined.contains("加拿大") || combined.contains("canada") || combined.matches(".*\\bca\\b.*")) return "CA";
-        if (combined.contains("澳大利亚") || combined.contains("澳洲") || combined.contains("australia")
-                || combined.matches(".*\\bau\\b.*")) return "AU";
-        return "";
+        return KinoSeriesMetadataExtractor.normalizeAreaToIso(area, genre);
     }
 
     static SourceHints extractSourceHints(Cms.Video item, boolean likelyTvSeries) {

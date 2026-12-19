@@ -2,6 +2,8 @@ mod fetcher;
 mod ring_cache;
 mod session;
 mod server;
+#[allow(dead_code)]
+mod iso_ts;
 
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};

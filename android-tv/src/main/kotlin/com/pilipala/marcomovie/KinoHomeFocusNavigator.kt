@@ -132,6 +132,7 @@ object KinoHomeFocusNavigator {
             } else {
                 home.rows[home.rows.size - 1][0].id
             }
+        home.more.nextFocusDownId = home.more.id
     }
 
     @JvmStatic
@@ -187,6 +188,7 @@ object KinoHomeFocusNavigator {
         val heroBtn = home.curatedHeroBtn
         if (heroBtn != null) {
             heroBtn.nextFocusUpId = if (topDockHomeId != View.NO_ID) topDockHomeId else heroBtn.id
+            heroBtn.setOnKeyListener(revealTopBarOnUp)
             heroBtn.nextFocusDownId =
                 if (firstAfterHeroId != View.NO_ID) firstAfterHeroId else heroBtn.id
             if (tvLeftDock && home.curatedHeroIndex <= 0) {
@@ -211,7 +213,10 @@ object KinoHomeFocusNavigator {
                 val c = shelfRow[i]
                 c.nextFocusUpId =
                     when {
-                        hasUpperShelf -> View.NO_ID
+                        hasUpperShelf -> {
+                            val upperRow = curatedShelfRows[s - 1]
+                            upperRow[minOf(i, upperRow.size - 1)].id
+                        }
                         heroBtn != null -> heroBtn.id
                         topDockActive ->
                             a.homeDock.items[minOf(i, a.homeDock.items.size - 1)].id
@@ -484,10 +489,57 @@ object KinoHomeFocusNavigator {
                 KeyEvent.KEYCODE_DPAD_LEFT -> focus.nextFocusLeftId
                 else -> focus.nextFocusRightId
             }
-        if (id == View.NO_ID) return false
+        val retainedHome = a.current?.retainedHome
+        val inCuratedOrHero =
+            retainedHome != null && (
+                focus === retainedHome.curatedHeroBtn ||
+                    retainedHome.curatedHistoryCards.contains(focus) ||
+                    retainedHome.curatedDramaCards.contains(focus) ||
+                    retainedHome.curatedMovieCards.contains(focus) ||
+                    retainedHome.curatedAnimeCards.contains(focus) ||
+                    retainedHome.curatedVarietyCards.contains(focus)
+            )
+        val inLibraryOrFooter =
+            retainedHome != null && (
+                focus === retainedHome.more ||
+                    retainedHome.rows.any { row -> row.contains(focus) }
+            )
+        if (id == View.NO_ID) {
+            if (key == KeyEvent.KEYCODE_DPAD_UP && inCuratedOrHero) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (a.homeDock != null && !a.homeDock.tvLeft && a.homeDock.tvTopLabeled) {
+                        a.homeDock.revealTopBarFromUp()
+                    } else {
+                        a.smoothHomeScroll(0)
+                    }
+                }
+                return true
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN && inLibraryOrFooter) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    retainedHome?.maybeAutoLoadMore()
+                }
+                return true
+            }
+            return false
+        }
         if (event.action != KeyEvent.ACTION_DOWN) return true
         val target = a.root.findViewById<View>(id)
-        if (target == null || !target.isShown || !target.isFocusable) return false
+        if (target == null || !target.isShown || !target.isFocusable) {
+            if (key == KeyEvent.KEYCODE_DPAD_UP && inCuratedOrHero) {
+                if (a.homeDock != null && !a.homeDock.tvLeft && a.homeDock.tvTopLabeled) {
+                    a.homeDock.revealTopBarFromUp()
+                } else {
+                    a.smoothHomeScroll(0)
+                }
+                return true
+            }
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN && inLibraryOrFooter) {
+                retainedHome?.maybeAutoLoadMore()
+                return true
+            }
+            return false
+        }
         if (key == KeyEvent.KEYCODE_DPAD_DOWN
             && target === focus
             && a.current != null

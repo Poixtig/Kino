@@ -222,7 +222,8 @@ public final class PlaybackControls {
 
     static boolean isSeekTimelineFocusable(
             boolean live, boolean timelineVisible, boolean progressContainerVisible) {
-        return !live && timelineVisible && progressContainerVisible;
+        return KinoPlaybackControlsPolicy.isSeekTimelineFocusable(
+                live, timelineVisible, progressContainerVisible);
     }
 
     private void syncSleepWarningTvFocusLinks(boolean warningVisible) {
@@ -441,42 +442,25 @@ public final class PlaybackControls {
             long pendingAtMs,
             boolean tappedIntro,
             long nowMs) {
-        if (pendingActive && pendingIntro == tappedIntro) {
-            long delta = nowMs - pendingAtMs;
-            if (delta >= 0L && delta <= SKIP_DOUBLE_CLICK_MS) {
-                return SKIP_TAP_TRIGGER_DOUBLE;
-            }
-        }
-        if (pendingActive && pendingIntro != tappedIntro) {
-            return SKIP_TAP_FLUSH_OTHER_AND_SCHEDULE;
-        }
-        return SKIP_TAP_SCHEDULE_SINGLE;
+        return KinoPlaybackControlsPolicy.decideSkipTap(
+                pendingActive, pendingIntro, pendingAtMs, tappedIntro, nowMs, SKIP_DOUBLE_CLICK_MS);
     }
 
     static int captureSkipSecondsFromPlayback(
             boolean intro, int currentPlayerPosMs, int currentPlayerDurMs) {
-        if (currentPlayerPosMs <= 0) return 0;
-        if (intro) {
-            return VideoSkipStore.clampSkipSeconds(Math.max(1, currentPlayerPosMs / 1000));
-        }
-        if (currentPlayerDurMs > currentPlayerPosMs) {
-            int remain = (currentPlayerDurMs - currentPlayerPosMs) / 1000;
-            if (remain <= 0) return 1;
-            if (remain > VideoSkipStore.MAX_SKIP_SECONDS) return -1;
-            return VideoSkipStore.clampSkipSeconds(remain);
-        }
-        return VideoSkipStore.clampSkipSeconds(Math.max(1, currentPlayerPosMs / 1000));
+        return KinoPlaybackControlsPolicy.captureSkipSecondsFromPlayback(
+                intro, currentPlayerPosMs, currentPlayerDurMs);
     }
 
     static int resolveSkipDialogWidthPx(int windowWidthPx, int maxWidthPx, int horizontalMarginPx) {
-        int safeWin = Math.max(240, windowWidthPx);
-        int bounded = safeWin - Math.max(0, horizontalMarginPx);
-        return Math.max(240, Math.min(bounded, maxWidthPx));
+        return KinoPlaybackControlsPolicy.resolveSkipDialogWidthPx(
+                windowWidthPx, maxWidthPx, horizontalMarginPx);
     }
 
     static boolean shouldRecreateMarkerHost(
             boolean hasExisting, boolean sameEpisode, boolean sameLine, boolean valid) {
-        return !hasExisting || !sameEpisode || !sameLine || !valid;
+        return KinoPlaybackControlsPolicy.shouldRecreateMarkerHost(
+                hasExisting, sameEpisode, sameLine, valid);
     }
 
     TvMarkerHost markers() {
@@ -507,7 +491,8 @@ public final class PlaybackControls {
     }
 
     static boolean shouldEnableNativeRepeatOne(int repeatMode, boolean noOutroSkip) {
-        return repeatMode == 1 && noOutroSkip && !SESSION_SLEEP_TIMER.isEndOfEpisodeMode();
+        return KinoPlaybackControlsPolicy.shouldEnableNativeRepeatOne(
+                repeatMode, noOutroSkip, SESSION_SLEEP_TIMER.isEndOfEpisodeMode());
     }
 
     boolean startsFromBeginning() {
@@ -539,15 +524,7 @@ public final class PlaybackControls {
     }
 
     static int resolveEffectiveSeasonForPlayback(Cms.Video video, Cms.Episode activeEp, String title) {
-        if (activeEp != null && activeEp.name != null) {
-            int fromEp = TvSeriesScraper.extractSeasonNumber(activeEp.name);
-            if (fromEp > 0) return fromEp;
-        }
-        int fromVideo = TvSeriesScraper.inferVideoSeasonNumber(video);
-        if (fromVideo > 0) return fromVideo;
-        MobileDetailScreen.SeasonMeta sm = MobileDetailScreen.parseSeasonMeta(title);
-        if (sm != null && sm.seasonNumber > 0) return sm.seasonNumber;
-        return 1;
+        return KinoPlaybackControlsPolicy.resolveEffectiveSeasonForPlayback(video, activeEp, title);
     }
 
     private void resolveCommunitySkipIfNeeded(final int durationMs) {
@@ -788,7 +765,8 @@ public final class PlaybackControls {
 
     static boolean shouldCloseDetachedSegmentCache(
             boolean hasTrackedCache, boolean viewHasSegmentCache) {
-        return hasTrackedCache && !viewHasSegmentCache;
+        return KinoPlaybackControlsPolicy.shouldCloseDetachedSegmentCache(
+                hasTrackedCache, viewHasSegmentCache);
     }
 
     private void reconcileDetachedSegmentedDanmuSession() {
@@ -904,16 +882,8 @@ public final class PlaybackControls {
 
     static boolean shouldHoldSeekTargetPosition(
             int actualPositionMs, int seekTargetMs, long elapsedSinceSeekMs, boolean seekInFlight) {
-        if (seekTargetMs < 0 || elapsedSinceSeekMs >= 3500L) return false;
-        if (Math.abs(actualPositionMs - seekTargetMs) <= 2500) return false;
-        if (!seekInFlight
-                && actualPositionMs > seekTargetMs
-                && elapsedSinceSeekMs > 0L
-                && (long) (actualPositionMs - seekTargetMs)
-                        <= Math.max(2500L, elapsedSinceSeekMs * 2L + 500L)) {
-            return false;
-        }
-        return true;
+        return KinoPlaybackControlsPolicy.shouldHoldSeekTargetPosition(
+                actualPositionMs, seekTargetMs, elapsedSinceSeekMs, seekInFlight);
     }
 
     int displayPosition(int actualPositionMs) {
@@ -2507,6 +2477,8 @@ public final class PlaybackControls {
                 boolean prevIntro = pendingSkipTapIntro;
                 cancelPendingSkipTap();
                 applyDirectSkipCurrentTime(prevIntro);
+            } else {
+                cancelPendingSkipTap();
             }
             pendingSkipTapActive = true;
             pendingSkipTapIntro = intro;

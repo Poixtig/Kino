@@ -107,7 +107,7 @@ final class TvSearchBudget {
                 results, protectedSiteKey, "", Collections.emptyList(), globalCap);
     }
 
-    static final class ProtectedItem {
+    public static final class ProtectedItem {
         final String siteKey;
         final String vodId;
 

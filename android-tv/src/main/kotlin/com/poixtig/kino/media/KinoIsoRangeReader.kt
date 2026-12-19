@@ -68,7 +68,7 @@ private class PendingBlock {
     }
 }
 
-private val sharedIsoHttpClient: OkHttpClient by lazy {
+internal val sharedIsoHttpClient: OkHttpClient by lazy {
     val disp = okhttp3.Dispatcher().apply {
         maxRequests = 80
         maxRequestsPerHost = 32

@@ -67,7 +67,7 @@ public final class ImmersivePoster extends FrameLayout {
         }
     }
 
-    static final class SubjectDetails {
+    public static final class SubjectDetails {
         final String year;
         final String countries;
         final int episodesCount;
@@ -177,7 +177,7 @@ public final class ImmersivePoster extends FrameLayout {
     static final int PORTRAIT_HD_MEM_CACHE_MAX_BYTES = 8 * 1024 * 1024;
     static final int MAX_DISK_IMAGE_BYTES = 8 * 1024 * 1024;
 
-    static final class ArtworkBundle {
+    public static final class ArtworkBundle {
         final String backdropUrl;
         final String logoUrl;
         final int leftColor;
@@ -775,15 +775,15 @@ public final class ImmersivePoster extends FrameLayout {
         return KinoImmersiveTitleParser.normalizeForStrictCompare(s);
     }
 
-    interface HeroColorsCallback {
+    public interface HeroColorsCallback {
         void onHeroColors(int leftColor, int rightColor);
     }
 
-    interface LogoListener {
+    public interface LogoListener {
         void onLogoResolved(String logoUrl);
     }
 
-    interface HeroArtworkCallback extends HeroColorsCallback {
+    public interface HeroArtworkCallback extends HeroColorsCallback {
         default void onHeroLogo(String logoUrl) {}
     }
 
@@ -2587,7 +2587,7 @@ public final class ImmersivePoster extends FrameLayout {
         return Math.max(0f, Math.min(1f, scrollY / Math.max(1f, collapseRange)));
     }
 
-    final class Backdrop extends View {
+    public final class Backdrop extends View {
         Bitmap bitmap;
         Bitmap rawBitmap;
         Bitmap wideBitmap;

@@ -86,8 +86,8 @@ internal object KinoSettingsAccountRouter {
             "网盘扫码与账号登录",
             "选择需要扫码或配置凭据的网盘服务",
             labels,
-            PlayerBubble.IntAction { idx ->
-                if (idx < 0 || idx >= codes.size) return@IntAction
+            SettingsScreen.AccountChoice { idx ->
+                if (idx < 0 || idx >= codes.size) return@AccountChoice
                 val code = codes[idx]
                 if ("__open_config__" == code) {
                     screen.openConfigSiteHome(targetSite)
@@ -126,8 +126,8 @@ internal object KinoSettingsAccountRouter {
             title ?: "",
             "选择需要执行的网盘配置操作",
             labels,
-            PlayerBubble.IntAction { idx ->
-                if (idx < 0 || idx > videos.size) return@IntAction
+            SettingsScreen.AccountChoice { idx ->
+                if (idx < 0 || idx > videos.size) return@AccountChoice
                 if (idx == videos.size) {
                     screen.openConfigSiteHome(targetSite)
                 } else {
@@ -236,8 +236,8 @@ internal object KinoSettingsAccountRouter {
                                 targetSite.name ?: "",
                                 "选择需要配置的网盘或功能分类",
                                 labels,
-                                PlayerBubble.IntAction { idx ->
-                                    if (idx < 0 || idx > cats.size) return@IntAction
+                                SettingsScreen.AccountChoice { idx ->
+                                    if (idx < 0 || idx > cats.size) return@AccountChoice
                                     if (idx == cats.size) {
                                         screen.openConfigSiteHome(targetSite)
                                     } else {

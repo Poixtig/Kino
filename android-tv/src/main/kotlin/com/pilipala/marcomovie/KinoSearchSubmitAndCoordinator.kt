@@ -123,7 +123,7 @@ internal object KinoSearchSubmitAndCoordinator {
         val serial = ++screen.searchSerial
         val allAvailable = screen.collectAvailableSearchSites()
         screen.refreshGroupScopeButton(allAvailable)
-        val groupSites = screen.filterSitesByGroup(allAvailable, screen.activeSearchGroup)
+        val groupSites = GlobalSearchScreen.filterSitesByGroup(allAvailable, screen.activeSearchGroup)
         val checker = a.tvSourceCheck
         val sources =
             if (isTv && checker != null) {

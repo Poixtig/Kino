@@ -43,7 +43,7 @@ import java.util.Objects;
  *   <li>Display-only cast strip and optional related multi-season shelf
  * </ul>
  */
-final class TvV17DetailScreen {
+public final class TvV17DetailScreen {
     interface Actions {
         void back();
 

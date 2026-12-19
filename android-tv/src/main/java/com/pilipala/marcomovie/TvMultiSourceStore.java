@@ -32,7 +32,7 @@ import org.json.JSONObject;
  * enabling, disabling, reordering, restarting, or refreshing subscriptions never mutates another
  * subscription's site keys or corrupts WatchHistory / Favorites targets.
  */
-final class TvMultiSourceStore {
+public final class TvMultiSourceStore {
     static final int SCHEMA_VERSION = 1;
     static final String STATE_FILENAME = "tv_multi_source_v1.json";
     static final String KEY_SEPARATOR = "::";
@@ -117,7 +117,7 @@ final class TvMultiSourceStore {
         return false;
     }
 
-    static final class SubscriptionRecord {
+    public static final class SubscriptionRecord {
         String id = "";
         String libraryEntryId = "";
         String name = "";

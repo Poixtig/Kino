@@ -220,7 +220,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
         }
     }
 
-    static final class SourceResult {
+    public static final class SourceResult {
         final Cms.Site site;
         final List<Cms.Video> videos;
         final SearchCoordinator.Outcome outcome;

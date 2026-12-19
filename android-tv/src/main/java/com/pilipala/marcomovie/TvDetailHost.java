@@ -41,7 +41,7 @@ final class TvDetailHost {
 
     static final int MAX_MATCHES_PER_SITE = 3;
 
-    static final class SourceCandidate {
+    public static final class SourceCandidate {
         final Cms.Site site;
         final Cms.Video listing;
         volatile Cms.Video resolvedDetail;

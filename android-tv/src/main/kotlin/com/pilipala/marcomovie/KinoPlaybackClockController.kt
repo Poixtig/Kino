@@ -321,7 +321,7 @@ internal object KinoPlaybackClockController {
             }
         }
         try {
-            a.embyReporter?.update(player.currentPosition, !player.isPlaying)
+            a.embyReporter?.update(player.currentPosition.toLong(), !player.isPlaying)
             val controls = a.playbackControls
             if (a.seekGesture.active) {
                 PlaybackController.previewSeek(a)

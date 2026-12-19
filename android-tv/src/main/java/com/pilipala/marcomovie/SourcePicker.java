@@ -11,7 +11,7 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 /** The source chooser stays above the current screen and never creates a second navigation page. */
-final class SourcePicker {
+public final class SourcePicker {
     static final String DEFAULT_GROUP = "默认分组";
 
 

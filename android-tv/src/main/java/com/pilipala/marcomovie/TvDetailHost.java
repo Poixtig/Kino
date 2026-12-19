@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
  * TV-only bridge to detail loading, concurrent multi-source discovery, warehouse switching,
  * favorites, and bookmark playback.
  */
-final class TvDetailHost {
+public final class TvDetailHost {
     static final int CURATED_MAX_SOURCES = 4;
     static final int CURATED_MAX_CONCURRENCY = 1;
 

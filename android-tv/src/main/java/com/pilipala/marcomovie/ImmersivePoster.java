@@ -659,6 +659,11 @@ public final class ImmersivePoster extends FrameLayout {
         KinoImmersiveBlurHelper.soften(this, bitmap);
     }
 
+    static Bitmap createSoftenedBitmap(
+            Bitmap src, int outW, int outH, int radius, int passes) {
+        return KinoImmersiveBlurHelper.createSoftenedBitmap(src, outW, outH, radius, passes);
+    }
+
     static String extractFourDigitYear(String raw) {
         return KinoImmersiveTitleParser.extractFourDigitYear(raw);
     }

@@ -766,12 +766,12 @@ def check_v172_iso_kaiser_and_online_sub_ui() -> None:
         "PlaybackController missing ISO /kaiser unwrap or MediaDiskCache bypass guard",
     )
     check(
-        "v0.1.63 KinoIsoEngine forces HTTP/1.1, uses 1 MiB slices, 2s hedged retry, and immediate OkHttp Call cancel",
+        "v0.1.63 KinoIsoEngine forces HTTP/1.1, adaptive 1/2 MiB slices, hedged retry, and immediate OkHttp Call cancel",
         "Protocol.HTTP_1_1" in iso
-        and "sliceSize = 1024 * 1024" in iso
-        and "withTimeoutOrNull(2_000L)" in iso
+        and ("sliceSize = 1024 * 1024" in iso or "2 * 1024 * 1024" in iso)
+        and ("withTimeoutOrNull(2_000L)" in iso or "withTimeoutOrNull(hedgeTriggerMs)" in iso)
         and "invokeOnCompletion" in iso,
-        "KinoIsoEngine missing HTTP/1.1, 1 MiB sliceSize, 2s hedge, or Call cancellation",
+        "KinoIsoEngine missing HTTP/1.1, 1/2 MiB sliceSize, hedged retry, or Call cancellation",
     )
     check(
         "v0.1.63 MoviePlayer addExternalSubtitle preserves activeIsoMountedUrl and immediately selects new subtitle",
@@ -977,13 +977,43 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         "posBytes + 8L * 1024L * 1024L" in nap,
     )
     # 3. MoviePlayer & BluRayTsPayloadReaderFactory & KinoIsoEngine diagnostics
+    diag_fmt = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoPlaybackDiagFormatter.kt").read_text(encoding="utf-8")
+    audio_pol = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoAudioPolicy.kt").read_text(encoding="utf-8")
     check(
         "v0.1.67 diagnostics: liveRate isoUnderSpeed guard, ISO audio switch micro-rebuffer, PMT reset, RateTier dedup",
-        "liveBytesPerSec >= (requiredBytesPerSec * 85L) / 100L" in mp
-        and "return isIso && dt <= 1_500L;" in mp
+        "liveBytesPerSec >= (requiredBytesPerSec * 85L) / 100L" in diag_fmt
+        and "return isIso && sinceTrackSwitchMs <= 1_500L" in diag_fmt
         and "BluRayTsPayloadReaderFactory.clearLastPmtSummary();" in mp
         and "static void clearLastPmtSummary()" in pmt
         and 'val tierSig = "$tierLabel|$maxLanes|$windowMiB$threadSuffix"' in iso,
+    )
+    check(
+        "Phase 3A MoviePlayer split: KinoAudioPolicy (32-bit DTS-core rescue) & KinoPlaybackDiagFormatter unified Netdiag",
+        "KinoAudioPolicy.compatible32BitScore(" in mp
+        and '"audio/vnd.dts" -> 5' in audio_pol
+        and ".formatUnifiedNetdiag(" in mp
+        and "KinoPlaybackDiagFormatter.shouldWarnIsoUnderSpeed(" in mp,
+    )
+    detail_src = (ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17DetailScreen.java").read_text(encoding="utf-8")
+    detail_pol = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/ui/KinoDetailUiPolicy.kt").read_text(encoding="utf-8")
+    check(
+        "Phase 3B TvV17DetailScreen split: KinoDetailUiPolicy diff-guarded hero badges, detached-card focus guard, dual-line prefetch dedup",
+        "KinoDetailUiPolicy.resolveGridEntryId(" in detail_src
+        and "KinoDetailUiPolicy.wireGridFocusRows(" in detail_src
+        and "KinoDetailUiPolicy.buildRatingsSignature(" in detail_src
+        and "lastPrefetchedDualKey" in detail_src
+        and "if (cell === lastFocusedCard)" in detail_pol,
+    )
+
+    home_snap = read(KT_SRC / "com/pilipala/marcomovie/KinoHomeSnapshotStore.kt")
+    home_java = read(JAVA_SRC / "HomeScreen.java")
+    check(
+        "Phase 3C HomeScreen split: KinoHomeSnapshotStore atomic write, zero-alloc diff, deferred TV return appendCards",
+        "tmp.renameTo(target)" in home_snap
+        and "fun sameSnapshotContent(" in home_snap
+        and "KinoHomeSnapshotStore.writeDiskSnapshot(" in home_java
+        and "KinoHomeSnapshotStore.sameSnapshotContent(" in home_java
+        and "if ((alreadyAttached || deferReturnRebuilds) && rows.size() >= 2 && retainedRoot != null)" in home_java,
     )
     ptc = read(JAVA_SRC / "PlaybackTrackController.java")
     check(

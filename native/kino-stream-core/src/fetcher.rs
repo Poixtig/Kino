@@ -1,0 +1,473 @@
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+use futures_util::StreamExt;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_RANGE, CONTENT_TYPE, RANGE, USER_AGENT};
+use reqwest::Client;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+
+use crate::ring_cache::RingBlockCache;
+use crate::session::{StreamSession, BLOCK_SIZE, HEDGE_MAX_WAIT_MS, HEDGE_TIMEOUT_MS};
+
+const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+pub fn build_http_client() -> Client {
+    Client::builder()
+        .pool_max_idle_per_host(16)
+        .pool_idle_timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(20))
+        .http1_only()
+        .build()
+        .expect("Failed to construct reqwest client")
+}
+
+fn build_headers(src: &std::collections::HashMap<String, String>, range: Option<&str>) -> HeaderMap {
+    let mut map = HeaderMap::new();
+    let mut has_ua = false;
+    for (k, v) in src {
+        if k.eq_ignore_ascii_case("range") || k.eq_ignore_ascii_case("host") {
+            continue;
+        }
+        if k.eq_ignore_ascii_case("user-agent") {
+            has_ua = true;
+        }
+        if let (Ok(name), Ok(val)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(v)) {
+            map.insert(name, val);
+        }
+    }
+    if !has_ua {
+        map.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
+    }
+    if let Some(r) = range {
+        if let Ok(val) = HeaderValue::from_str(r) {
+            map.insert(RANGE, val);
+        }
+    }
+    map
+}
+
+pub fn parse_content_range(header: &str) -> Option<(u64, u64, u64)> {
+    let stripped = header.trim().strip_prefix("bytes ")?;
+    let (span, total_str) = stripped.split_once('/')?;
+    let total: u64 = total_str.trim().parse().ok()?;
+    let (start_str, end_str) = span.split_once('-')?;
+    let start: u64 = start_str.trim().parse().ok()?;
+    let end: u64 = end_str.trim().parse().ok()?;
+    if start <= end && end < total {
+        Some((start, end, total))
+    } else {
+        None
+    }
+}
+
+/// Cold probe with isolated upstream error handling and automatic proxy fallback before directVerified.
+pub async fn probe_session(
+    client: &Client,
+    session: &Arc<StreamSession>,
+    global_bytes: &Arc<AtomicU64>,
+) -> Result<(u64, String, Option<Bytes>), String> {
+    let existing_len = session.content_length.load(Ordering::Relaxed);
+    if existing_len > 0 {
+        let ct = session
+            .content_type
+            .lock()
+            .map(|c| c.clone())
+            .unwrap_or_else(|_| "application/octet-stream".to_string());
+        return Ok((existing_len as u64, ct, None));
+    }
+
+    for attempt in 0..2 {
+        if session.is_cancelled() {
+            return Err("session cancelled".to_string());
+        }
+        let target = session.current_target();
+        let headers = build_headers(&target.headers, Some("bytes=0-65535"));
+        let t0 = Instant::now();
+        let resp_res = client.get(&target.url).headers(headers).send().await;
+        match resp_res {
+            Ok(resp) => {
+                let status = resp.status().as_u16();
+                session
+                    .last_ttfb_ms
+                    .store(t0.elapsed().as_millis().max(1) as u64, Ordering::Relaxed);
+                if status == 206 || status == 200 {
+                    let final_url = resp.url().as_str().to_string();
+                    let ct = resp
+                        .headers()
+                        .get(CONTENT_TYPE)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("application/octet-stream")
+                        .to_string();
+                    let total_len = if status == 206 {
+                        resp.headers()
+                            .get(CONTENT_RANGE)
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(parse_content_range)
+                            .map(|(_, _, total)| total)
+                    } else {
+                        resp.content_length()
+                    };
+                    let Some(total) = total_len.filter(|&n| n > 0) else {
+                        if attempt == 0 && session.try_switch_to_fallback() {
+                            continue;
+                        }
+                        return Err(format!("probe missing content length (HTTP {status})"));
+                    };
+                    session.mark_direct_verified(Some(&final_url));
+                    session.content_length.store(total as i64, Ordering::SeqCst);
+                    if let Ok(mut g) = session.content_type.lock() {
+                        *g = ct.clone();
+                    }
+                    // Consume small 64 KiB cold probe cleanly for reuse if requested at offset 0.
+                    let first_chunk = if status == 206 {
+                        match resp.bytes().await {
+                            Ok(b) if !b.is_empty() => {
+                                let n = b.len() as u64;
+                                session.upstream_bytes.fetch_add(n, Ordering::Relaxed);
+                                global_bytes.fetch_add(n, Ordering::Relaxed);
+                                Some(b)
+                            }
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    return Ok((total, ct, first_chunk));
+                } else if attempt == 0 && session.try_switch_to_fallback() {
+                    continue;
+                } else {
+                    return Err(format!("probe upstream HTTP {status}"));
+                }
+            }
+            Err(err) => {
+                if attempt == 0 && session.try_switch_to_fallback() {
+                    continue;
+                }
+                return Err(format!("probe upstream error: {err}"));
+            }
+        }
+    }
+    Err("probe exhausted".to_string())
+}
+
+async fn fetch_slice_once(
+    client: Client,
+    session: Arc<StreamSession>,
+    global_bytes: Arc<AtomicU64>,
+    start: u64,
+    len: usize,
+) -> Option<Bytes> {
+    if session.is_cancelled() || len == 0 {
+        return None;
+    }
+    let mut buf = Vec::with_capacity(len);
+    let mut cancel_rx = session.cancel_rx.clone();
+    let mut sub_requests = 0u8;
+    while buf.len() < len && !session.is_cancelled() && sub_requests < 8 {
+        sub_requests += 1;
+        let cur_start = start + (buf.len() as u64);
+        let end = start + (len as u64) - 1;
+        let target = session.current_target();
+        let range_val = format!("bytes={cur_start}-{end}");
+        let headers = build_headers(&target.headers, Some(&range_val));
+        let t0 = Instant::now();
+        let resp = client.get(&target.url).headers(headers).send().await.ok()?;
+        session
+            .last_ttfb_ms
+            .store(t0.elapsed().as_millis().max(1) as u64, Ordering::Relaxed);
+        let code = resp.status().as_u16();
+        if code == 429 || code == 503 {
+            session.retries.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        if code == 403 || code == 404 || code == 410 {
+            session.invalidate_resolved_url();
+            return None;
+        }
+        if code != 206 && !(code == 200 && cur_start == 0) {
+            return None;
+        }
+        let before = buf.len();
+        let mut stream = resp.bytes_stream();
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel_rx.changed() => {
+                    if *cancel_rx.borrow() {
+                        return None;
+                    }
+                }
+                chunk = stream.next() => {
+                    match chunk {
+                        Some(Ok(c)) => {
+                            let n = c.len() as u64;
+                            session.upstream_bytes.fetch_add(n, Ordering::Relaxed);
+                            global_bytes.fetch_add(n, Ordering::Relaxed);
+                            buf.extend_from_slice(&c);
+                            if buf.len() >= len {
+                                buf.truncate(len);
+                                break;
+                            }
+                        }
+                        Some(Err(_)) => return None,
+                        None => break,
+                    }
+                }
+            }
+        }
+        if buf.len() == before {
+            break;
+        }
+    }
+    if buf.is_empty() {
+        None
+    } else {
+        Some(Bytes::from(buf))
+    }
+}
+
+async fn fetch_slice_with_retry(
+    client: Client,
+    session: Arc<StreamSession>,
+    global_bytes: Arc<AtomicU64>,
+    start: u64,
+    len: usize,
+) -> Option<Bytes> {
+    for attempt in 0..2 {
+        if session.is_cancelled() {
+            return None;
+        }
+        if let Some(data) =
+            fetch_slice_once(client.clone(), session.clone(), global_bytes.clone(), start, len)
+                .await
+        {
+            if data.len() == len {
+                return Some(data);
+            }
+        }
+        if attempt == 0 {
+            session.retries.fetch_add(1, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+    None
+}
+
+struct InflightSlice {
+    start: u64,
+    len: usize,
+    handle: JoinHandle<Option<Bytes>>,
+}
+
+impl Drop for InflightSlice {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+
+struct AbortGuard<T>(JoinHandle<T>);
+
+impl<T> Drop for AbortGuard<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Continuous zero-barrier sliding-window fetcher with 1.2s head-of-line hedged request
+/// and bounded zero-GC ring cache.
+pub fn spawn_sliding_stream(
+    client: Client,
+    session: Arc<StreamSession>,
+    cache: Arc<RingBlockCache>,
+    global_bytes: Arc<AtomicU64>,
+    start_pos: u64,
+    end_pos: u64,
+    initial_probe: Option<Bytes>,
+) -> mpsc::Receiver<Result<Bytes, String>> {
+    let (tx, rx) = mpsc::channel::<Result<Bytes, String>>(4);
+    tokio::spawn(async move {
+        let mut pos = start_pos;
+
+        // Serve cold 64 KiB probe immediately if aligned at offset 0.
+        if pos == 0 {
+            if let Some(first) = initial_probe {
+                let take = ((end_pos - pos + 1) as usize).min(first.len());
+                if take > 0 {
+                    if tx.send(Ok(first.slice(0..take))).await.is_err() {
+                        return;
+                    }
+                    pos += take as u64;
+                }
+            }
+        }
+
+        let mut inflight: VecDeque<InflightSlice> = VecDeque::with_capacity(16);
+        let mut next_launch = pos;
+
+        while pos <= end_pos && !session.is_cancelled() {
+            // Fast path: check in-memory ring cache for aligned block hits.
+            let block_idx = pos / BLOCK_SIZE;
+            let off_in_block = (pos % BLOCK_SIZE) as usize;
+            if inflight.is_empty() {
+                if let Some(cached) = cache.get(&session.sid, block_idx) {
+                    if off_in_block < cached.len() {
+                        session.cache_hits.fetch_add(1, Ordering::Relaxed);
+                        let avail = cached.len() - off_in_block;
+                        let take = avail.min((end_pos - pos + 1) as usize);
+                        if tx.send(Ok(cached.slice(off_in_block..off_in_block + take))).await.is_err() {
+                            break;
+                        }
+                        pos += take as u64;
+                        next_launch = pos;
+                        continue;
+                    }
+                }
+            }
+
+            let target_lanes = session.effective_lanes();
+            let target_slice = session.effective_slice_bytes() as u64;
+
+            while inflight.len() < target_lanes && next_launch <= end_pos {
+                let slice_start = next_launch;
+                let rem = end_pos - slice_start + 1;
+                // Align to BLOCK_SIZE boundary when possible so ring cache stores clean 2 MiB blocks.
+                let dist_to_align = BLOCK_SIZE - (slice_start % BLOCK_SIZE);
+                let ideal = if target_slice == BLOCK_SIZE && dist_to_align < BLOCK_SIZE {
+                    dist_to_align
+                } else {
+                    target_slice
+                };
+                let slice_len = ideal.min(rem) as usize;
+                next_launch += slice_len as u64;
+
+                let cached_hit = if slice_start % BLOCK_SIZE == 0 {
+                    cache
+                        .get(&session.sid, slice_start / BLOCK_SIZE)
+                        .filter(|b| b.len() >= slice_len)
+                        .map(|b| b.slice(0..slice_len))
+                } else {
+                    None
+                };
+                let handle = if let Some(hit) = cached_hit {
+                    session.cache_hits.fetch_add(1, Ordering::Relaxed);
+                    tokio::spawn(async move { Some(hit) })
+                } else {
+                    let c = client.clone();
+                    let s = session.clone();
+                    let gb = global_bytes.clone();
+                    tokio::spawn(async move {
+                        fetch_slice_with_retry(c, s, gb, slice_start, slice_len).await
+                    })
+                };
+                inflight.push_back(InflightSlice {
+                    start: slice_start,
+                    len: slice_len,
+                    handle,
+                });
+            }
+
+            let Some(head) = inflight.pop_front() else {
+                break;
+            };
+            session.cache_misses.fetch_add(1, Ordering::Relaxed);
+
+            let data = tokio::select! {
+                biased;
+                _ = tx.closed() => {
+                    break;
+                }
+                res = await_with_hedge(&client, &session, &global_bytes, head) => res,
+            };
+            match data {
+                Some(bytes) if !bytes.is_empty() => {
+                    if pos % BLOCK_SIZE == 0 && (bytes.len() as u64 == BLOCK_SIZE || pos + bytes.len() as u64 > end_pos) {
+                        cache.put(&session.sid, pos / BLOCK_SIZE, bytes.clone());
+                    }
+                    session.delivered_slices.fetch_add(1, Ordering::Relaxed);
+                    session.rate_window.record(session.upstream_bytes.load(Ordering::Relaxed));
+                    let chunk_len = bytes.len() as u64;
+                    if tx.send(Ok(bytes)).await.is_err() {
+                        break;
+                    }
+                    pos += chunk_len;
+                }
+                _ => {
+                    let _ = tx
+                        .send(Err(format!("rust slice failed at offset {pos}")))
+                        .await;
+                    break;
+                }
+            }
+        }
+
+        for item in inflight {
+            item.handle.abort();
+        }
+    });
+    rx
+}
+
+async fn await_with_hedge(
+    client: &Client,
+    session: &Arc<StreamSession>,
+    global_bytes: &Arc<AtomicU64>,
+    mut head: InflightSlice,
+) -> Option<Bytes> {
+    if session.fallback_active.load(Ordering::Relaxed) {
+        return (&mut head.handle).await.ok().flatten();
+    }
+
+    match tokio::time::timeout(Duration::from_millis(HEDGE_TIMEOUT_MS), &mut head.handle).await {
+        Ok(res) => res.ok().flatten(),
+        Err(_) => {
+            if session.is_cancelled() {
+                head.handle.abort();
+                return None;
+            }
+            let mut hedge = AbortGuard(tokio::spawn(fetch_slice_once(
+                client.clone(),
+                session.clone(),
+                global_bytes.clone(),
+                head.start,
+                head.len,
+            )));
+            let race = tokio::time::timeout(Duration::from_millis(HEDGE_MAX_WAIT_MS), async {
+                tokio::select! {
+                    p = &mut head.handle => {
+                        match p.ok().flatten() {
+                            Some(b) if !b.is_empty() => {
+                                hedge.0.abort();
+                                Some(b)
+                            }
+                            _ => (&mut hedge.0).await.ok().flatten(),
+                        }
+                    }
+                    h = &mut hedge.0 => {
+                        match h.ok().flatten() {
+                            Some(b) if !b.is_empty() => {
+                                head.handle.abort();
+                                Some(b)
+                            }
+                            _ => (&mut head.handle).await.ok().flatten(),
+                        }
+                    }
+                }
+            })
+            .await;
+
+            match race {
+                Ok(Some(b)) if !b.is_empty() => Some(b),
+                _ => {
+                    head.handle.abort();
+                    hedge.0.abort();
+                    None
+                }
+            }
+        }
+    }
+}

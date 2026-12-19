@@ -1,0 +1,200 @@
+use std::convert::Infallible;
+use std::net::SocketAddr;
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
+
+use bytes::Bytes;
+use dashmap::DashMap;
+use http_body_util::combinators::UnsyncBoxBody;
+use http_body_util::{BodyExt, Empty, Full, StreamBody};
+use hyper::body::Frame;
+use hyper::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::{Method, Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
+use reqwest::Client;
+use tokio::net::TcpListener;
+
+use crate::fetcher::{probe_session, spawn_sliding_stream};
+use crate::ring_cache::RingBlockCache;
+use crate::session::StreamSession;
+
+pub struct ServerState {
+    pub auth_token: String,
+    pub client: Client,
+    pub sessions: DashMap<String, Arc<StreamSession>>,
+    pub cache: Arc<RingBlockCache>,
+    pub global_bytes: Arc<AtomicU64>,
+}
+
+pub async fn start_loopback_server(state: Arc<ServerState>) -> Result<u16, String> {
+    let addr: SocketAddr = ([127, 0, 0, 1], 0).into();
+    let listener = TcpListener::bind(addr)
+        .await
+        .map_err(|e| format!("bind 127.0.0.1:0 failed: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("local_addr failed: {e}"))?
+        .port();
+
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _peer)) = listener.accept().await else {
+                continue;
+            };
+            let _ = stream.set_nodelay(true);
+            let io = TokioIo::new(stream);
+            let st = state.clone();
+            tokio::spawn(async move {
+                let svc = service_fn(move |req| handle_request(req, st.clone()));
+                let _ = http1::Builder::new()
+                    .keep_alive(true)
+                    .serve_connection(io, svc)
+                    .await;
+            });
+        }
+    });
+
+    Ok(port)
+}
+
+fn text_response(status: StatusCode, msg: &'static str) -> Response<UnsyncBoxBody<Bytes, Infallible>> {
+    Response::builder()
+        .status(status)
+        .body(Full::new(Bytes::from_static(msg.as_bytes())).boxed_unsync())
+        .unwrap()
+}
+
+fn parse_client_range(header: Option<&str>, total: u64) -> Option<(u64, u64)> {
+    let raw = header?.trim().strip_prefix("bytes=")?;
+    let first = raw.split(',').next()?.trim();
+    let (s, e) = first.split_once('-')?;
+    if s.is_empty() {
+        let suffix: u64 = e.parse().ok()?;
+        if suffix == 0 || total == 0 {
+            return None;
+        }
+        let start = total.saturating_sub(suffix);
+        return Some((start, total - 1));
+    }
+    let start: u64 = s.parse().ok()?;
+    if start >= total {
+        return None;
+    }
+    let end = if e.is_empty() {
+        total - 1
+    } else {
+        e.parse::<u64>().ok()?.min(total - 1)
+    };
+    if start <= end {
+        Some((start, end))
+    } else {
+        None
+    }
+}
+
+fn extract_query_param<'a>(query: &'a str, key: &str) -> Option<&'a str> {
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == key {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+async fn handle_request(
+    req: Request<hyper::body::Incoming>,
+    state: Arc<ServerState>,
+) -> Result<Response<UnsyncBoxBody<Bytes, Infallible>>, Infallible> {
+    let method = req.method().clone();
+    if method != Method::GET && method != Method::HEAD {
+        return Ok(text_response(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed"));
+    }
+
+    let uri = req.uri();
+    let path = uri.path();
+    let query = uri.query().unwrap_or("");
+    let Some(token) = extract_query_param(query, "_rs_token") else {
+        return Ok(text_response(StatusCode::FORBIDDEN, "Missing token"));
+    };
+    if token != state.auth_token {
+        return Ok(text_response(StatusCode::FORBIDDEN, "Invalid token"));
+    }
+
+    let Some(sid) = path.strip_prefix("/rstream/") else {
+        return Ok(text_response(StatusCode::NOT_FOUND, "Not Found"));
+    };
+    if sid.is_empty() || sid.contains('/') {
+        return Ok(text_response(StatusCode::BAD_REQUEST, "Invalid sid"));
+    }
+
+    let Some(session_ref) = state.sessions.get(sid) else {
+        return Ok(text_response(StatusCode::NOT_FOUND, "Session not found"));
+    };
+    let session = session_ref.value().clone();
+    drop(session_ref);
+
+    if session.is_cancelled() {
+        return Ok(text_response(StatusCode::GONE, "Session cancelled"));
+    }
+
+    let (total_len, content_type, probe_chunk) =
+        match probe_session(&state.client, &session, &state.global_bytes).await {
+            Ok(v) => v,
+            Err(_) => {
+                return Ok(text_response(StatusCode::BAD_GATEWAY, "Upstream probe failed"));
+            }
+        };
+
+    let range_header = req.headers().get(RANGE).and_then(|v| v.to_str().ok());
+    let (status, start, end) = if let Some(rh) = range_header {
+        match parse_client_range(Some(rh), total_len) {
+            Some((s, e)) => (StatusCode::PARTIAL_CONTENT, s, e),
+            None => {
+                return Ok(Response::builder()
+                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header(CONTENT_RANGE, format!("bytes */{total_len}"))
+                    .body(Empty::<Bytes>::new().boxed_unsync())
+                    .unwrap());
+            }
+        }
+    } else {
+        (StatusCode::OK, 0, total_len - 1)
+    };
+
+    let content_len = end - start + 1;
+    let mut builder = Response::builder()
+        .status(status)
+        .header(CONTENT_TYPE, content_type)
+        .header(ACCEPT_RANGES, "bytes")
+        .header(CONTENT_LENGTH, content_len.to_string());
+    if status == StatusCode::PARTIAL_CONTENT {
+        builder = builder.header(CONTENT_RANGE, format!("bytes {start}-{end}/{total_len}"));
+    }
+
+    if method == Method::HEAD {
+        return Ok(builder.body(Empty::<Bytes>::new().boxed_unsync()).unwrap());
+    }
+
+    let rx = spawn_sliding_stream(
+        state.client.clone(),
+        session,
+        state.cache.clone(),
+        state.global_bytes.clone(),
+        start,
+        end,
+        probe_chunk,
+    );
+
+    let stream = futures_util::stream::unfold(rx, |mut r| async move {
+        match r.recv().await {
+            Some(Ok(bytes)) => Some((Ok::<Frame<Bytes>, Infallible>(Frame::data(bytes)), r)),
+            _ => None,
+        }
+    });
+
+    Ok(builder.body(StreamBody::new(stream).boxed_unsync()).unwrap())
+}

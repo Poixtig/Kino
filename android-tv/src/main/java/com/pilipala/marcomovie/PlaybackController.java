@@ -1344,15 +1344,32 @@ final class PlaybackController {
                                                 && MediaDiskCache.isCacheableDirectUrl(
                                                         cacheTargetUrl, declaredMime)) {
                                             try {
-                                                SourceController.ensureProxy(a, a.config);
-                                                playUrl =
-                                                        MediaDiskCache.getInstance(
-                                                                        a.getCacheDir(), cacheMb)
-                                                                .register(
-                                                                        cacheTargetUrl,
-                                                                        cacheTargetHeaders,
-                                                                        cacheFallbackUrl,
-                                                                        cacheFallbackHeaders);
+                                                String rustUrl = null;
+                                                if (Prefs.getBool(
+                                                        a, Prefs.RUST_STREAM_ENGINE, false)) {
+                                                    rustUrl =
+                                                            com.poixtig.kino.media
+                                                                    .KinoRustStreamEngine.register(
+                                                                            cacheTargetUrl,
+                                                                            cacheTargetHeaders,
+                                                                            cacheFallbackUrl,
+                                                                            cacheFallbackHeaders,
+                                                                            0L);
+                                                }
+                                                if (rustUrl != null && !rustUrl.isEmpty()) {
+                                                    playUrl = rustUrl;
+                                                } else {
+                                                    SourceController.ensureProxy(a, a.config);
+                                                    playUrl =
+                                                            MediaDiskCache.getInstance(
+                                                                            a.getCacheDir(),
+                                                                            cacheMb)
+                                                                    .register(
+                                                                            cacheTargetUrl,
+                                                                            cacheTargetHeaders,
+                                                                            cacheFallbackUrl,
+                                                                            cacheFallbackHeaders);
+                                                }
                                             } catch (Exception cacheErr) {
                                                 AppLog.w(
                                                         "PlaybackController",
@@ -2618,6 +2635,8 @@ final class PlaybackController {
                                                                             MediaDiskCache dc =
                                                                                     MediaDiskCache
                                                                                             .currentInstance();
+                                                                            com.poixtig.kino.media.KinoRustStreamEngine.cancelSessionByUrl(
+                                                                                    activeCacheUrl);
                                                                             if (dc != null) {
                                                                                 dc.cancelSessionByUrl(
                                                                                         activeCacheUrl);

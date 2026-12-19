@@ -140,6 +140,7 @@ final class Prefs {
     static final String HLS_AD_STRIP = "hls_ad_strip";
     static final String MEDIA_CACHE_MB = "media_cache_mb";
     static final String NETDISK_TRANSPORT_MODE = "netdisk_transport_mode";
+    static final String RUST_STREAM_ENGINE = "rust_stream_engine";
     static final String LOUDNESS_BOOST = "loudness_boost";
     static final String WEBVIEW_JS_FALLBACK = "webview_js_fallback";
     static final String NATIVE_PYTHON_ENABLED = "native_python_enabled";
@@ -182,6 +183,7 @@ final class Prefs {
         ASPECT,
         BUFFER_SECONDS,
         NETDISK_TRANSPORT_MODE,
+        RUST_STREAM_ENGINE,
         PLAY_SPEED,
         AUTO_NEXT,
         REPEAT_MODE,

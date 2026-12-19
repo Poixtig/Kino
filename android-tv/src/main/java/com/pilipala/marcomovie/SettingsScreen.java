@@ -1246,6 +1246,7 @@ final class SettingsScreen {
                 new String[] {"自动（默认 · 自适应稳健/冲刺）", "稳健（6 通道 · 512 KiB）", "冲刺（8 通道 · 1 MiB）"},
                 new int[] {0, 1, 2},
                 0);
+        toggle("Rust 高速流媒体引擎（实验 · 异常自动回退）", Prefs.RUST_STREAM_ENGINE, false, null);
         ints(
                 "网络缓冲",
                 Prefs.BUFFER_SECONDS,
@@ -2430,6 +2431,7 @@ final class SettingsScreen {
                 new String[] {"自动（默认 · 自适应稳健/冲刺）", "稳健（6 通道 · 512 KiB）", "冲刺（8 通道 · 1 MiB）"},
                 new int[] {0, 1, 2},
                 0);
+        toggle("Rust 高速流媒体引擎（实验 · 异常自动回退）", Prefs.RUST_STREAM_ENGINE, false, null);
         ints(
                 "人声与响度增益",
                 Prefs.LOUDNESS_BOOST,

@@ -376,6 +376,34 @@ def run_transport_contract_tests() -> None:
         and "int clean = findFirstCleanAudio(trackLabels);" in sub_src
         and "智能原声（优先影片原声，避开解说音轨）" in settings,
     )
+    iso_src = read(KOTLIN_MEDIA / "KinoIsoEngine.kt")
+    check(
+        "Phase 1 transport: 128 MiB sliding span, head-of-line hedging, 2 MiB high-bitrate slices, zero-copy aligned block fast path",
+        "CLOUD_SLIDING_MAX_BLOCKS = 63L" in mdc
+        and "awaitCloudSliceWithHedge(" in mdc
+        and "CLOUD_HEDGE_TIMEOUT_MS = 1_200L" in mdc
+        and "enqueueBlockWrite(entryDir, pos / (long) BLOCK_SIZE, bytes);" in mdc
+        and "resolveEffectiveSliceBytes(" in tm
+        and "resolveEffectiveLanes(" in tm
+        and "HIGH_BITRATE_SLICE_BYTES = 2 * 1024 * 1024" in tm
+        and "val hedgeTriggerMs = if (bytesDelivered < 2L * 1024L * 1024L) 900L else 1_200L" in iso_src
+        and "withTimeoutOrNull(10_000L)" in iso_src,
+    )
+    rust_kt = read(KOTLIN_MEDIA / "KinoRustStreamEngine.kt")
+    rust_lib = read(ROOT / "native/kino-stream-core/src/lib.rs")
+    rust_cargo = read(ROOT / "native/kino-stream-core/Cargo.toml")
+    pc_src = read(JAVA_SRC / "PlaybackController.java")
+    check(
+        "Phase 2 Rust dual-engine: panic-safe JNI, opt-in Prefs.RUST_STREAM_ENGINE, automatic Java fallback, 16KB build hook",
+        "catch_unwind(" in rust_lib
+        and 'panic = "unwind"' in rust_cargo
+        and "KinoRustStreamEngine.register(" in pc_src
+        and "Prefs.RUST_STREAM_ENGINE" in settings
+        and "Prefs.RUST_STREAM_ENGINE" in registry
+        and "RUST_STREAM_ENGINE" in prefs
+        and "System.loadLibrary(LIB_NAME)" in rust_kt
+        and "activeRustStreamUrl" in mp,
+    )
 
 
 def main() -> int:

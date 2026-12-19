@@ -2695,11 +2695,8 @@ final class TvV17DetailScreen {
                         : (tier2Buttons.isEmpty() ? View.NO_ID : tier2Buttons.get(0).getId());
         int tier3ControlsEntryId = resolveTier3ControlsEntryId();
         int tier3GridEntryId =
-                lastFocusedEpisodeCard != null
-                        ? lastFocusedEpisodeCard.getId()
-                        : !tier3GridRows.isEmpty() && !tier3GridRows.get(0).isEmpty()
-                                ? tier3GridRows.get(0).get(0).getId()
-                                : View.NO_ID;
+                com.poixtig.kino.ui.KinoDetailUiPolicy.resolveGridEntryId(
+                        lastFocusedEpisodeCard, tier3GridRows);
 
         int belowBackId =
                 synopsisMoreBtn.getVisibility() == View.VISIBLE
@@ -2763,30 +2760,10 @@ final class TvV17DetailScreen {
         int aboveTier3CtrlId = tier2EntryId != View.NO_ID ? tier2EntryId : aboveTier2Id;
         wireHorizontalRow(tier3ControlButtons, aboveTier3CtrlId, tier3GridEntryId);
 
-        for (int r = 0; r < tier3GridRows.size(); r++) {
-            List<View> row = tier3GridRows.get(r);
-            for (int c = 0; c < row.size(); c++) {
-                View btn = row.get(c);
-                btn.setNextFocusLeftId(c == 0 ? btn.getId() : row.get(c - 1).getId());
-                btn.setNextFocusRightId(c == row.size() - 1 ? btn.getId() : row.get(c + 1).getId());
-                if (r == 0) {
-                    int upId =
-                            tier3ControlsEntryId != View.NO_ID
-                                    ? tier3ControlsEntryId
-                                    : aboveTier3CtrlId;
-                    btn.setNextFocusUpId(upId);
-                } else {
-                    List<View> prevRow = tier3GridRows.get(r - 1);
-                    btn.setNextFocusUpId(prevRow.get(Math.min(c, prevRow.size() - 1)).getId());
-                }
-                if (r < tier3GridRows.size() - 1) {
-                    List<View> nextRow = tier3GridRows.get(r + 1);
-                    btn.setNextFocusDownId(nextRow.get(Math.min(c, nextRow.size() - 1)).getId());
-                } else {
-                    btn.setNextFocusDownId(btn.getId());
-                }
-            }
-        }
+        int gridTopFallbackId =
+                tier3ControlsEntryId != View.NO_ID ? tier3ControlsEntryId : aboveTier3CtrlId;
+        com.poixtig.kino.ui.KinoDetailUiPolicy.wireGridFocusRows(
+                tier3GridRows, gridTopFallbackId);
     }
 
     private int resolveTier3ControlsEntryId() {
@@ -3177,10 +3154,17 @@ final class TvV17DetailScreen {
         return pill;
     }
 
+    private String lastNameplateSig = "";
+    private String lastRatingsSig = "";
+    private String lastPrefetchedDualKey = "";
+
     private void rebuildNameplateBadges() {
-        nameplateRow.removeAllViews();
-        ratingsRow.removeAllViews();
         if (video == null) {
+            lastNameplateSig = "";
+            lastRatingsSig = "";
+            lastPrefetchedDualKey = "";
+            nameplateRow.removeAllViews();
+            ratingsRow.removeAllViews();
             nameplateRow.setVisibility(View.GONE);
             ratingsRow.setVisibility(View.GONE);
             return;
@@ -3190,34 +3174,9 @@ final class TvV17DetailScreen {
         List<String> factTokens =
                 ImmersivePoster.buildOfficialFactBadges(
                         video, officialDetails, detectedSeasonCount);
-        if (!resolvedSeasonYear.isEmpty()) {
-            if (!factTokens.isEmpty() && factTokens.get(0) != null
-                    && factTokens.get(0).trim().matches("\\d{4}")) {
-                factTokens.set(0, resolvedSeasonYear);
-            } else {
-                factTokens.add(0, resolvedSeasonYear);
-            }
-        }
-        StringBuilder factLine = new StringBuilder();
-        int factCount = 0;
-        for (String token : factTokens) {
-            if (token == null) continue;
-            String clean = token.trim();
-            if (clean.isEmpty()) continue;
-            if (factCount >= 4) break;
-            if (factLine.length() > 0) factLine.append("  ·  ");
-            factLine.append(clean);
-            factCount++;
-        }
-        if (factLine.length() > 0) {
-            TextView metaText = host.text(factLine.toString(), 14f, 0xf2f5f7fa);
-            metaText.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            metaText.setSingleLine(true);
-            metaText.setIncludeFontPadding(false);
-            if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText, host.dp(5), 0, host.dp(1), 0x99000000);
-            metaText.setPadding(0, host.dp(2), host.dp(6), host.dp(2));
-            nameplateRow.addView(metaText, new ViewGroup.LayoutParams(-2, -2));
-        }
+        String factLine =
+                com.poixtig.kino.ui.KinoDetailUiPolicy.formatFactLine(
+                        factTokens, resolvedSeasonYear);
 
         WatchHistory.Entry bookmark = currentBookmark;
         if (bookmark == null && site != null && video.id != null) {
@@ -3247,88 +3206,135 @@ final class TvV17DetailScreen {
                 }
             }
         }
-        PlaybackController.prefetchDetailDualLines(host, site, video, activeLine, activeEpisode);
+        if (activeLine != null && activeEpisode != null) {
+            String dualKey =
+                    (site != null ? site.key : "")
+                            + "|"
+                            + (video.id != null ? video.id : "")
+                            + "|"
+                            + (activeLine.name != null ? activeLine.name : "")
+                            + "|"
+                            + (activeEpisode.name != null ? activeEpisode.name : "")
+                            + "|"
+                            + (activeEpisode.url != null ? activeEpisode.url : "");
+            if (!dualKey.equals(lastPrefetchedDualKey)) {
+                lastPrefetchedDualKey = dualKey;
+                PlaybackController.prefetchDetailDualLines(
+                        host, site, video, activeLine, activeEpisode);
+            }
+        }
 
         // Row 1b: Obsidian monochrome media spec badges (up to 4, fallback to frosted pill)
         List<MediaBadges.Badge> specs =
                 MediaBadgeView.extractForHero(host, video.remarks, activeLine, activeEpisode);
+        StringBuilder npSig = new StringBuilder(factLine);
         if (specs != null) {
             int maxSpecs = Math.min(4, specs.size());
-            int badgeH = host.dp(22);
             for (int i = 0; i < maxSpecs; i++) {
                 MediaBadges.Badge sp = specs.get(i);
-                View badgeView = KinoObsidianBadges.createBadgeView(host, sp.id, badgeH);
-                if (badgeView == null) {
-                    badgeView = KinoObsidianBadges.createBadgeView(host, sp.label, badgeH);
-                }
-                if (badgeView == null) {
-                    badgeView = MediaBadgeView.createPill(host, sp, false, true);
-                }
-                nameplateRow.addView(
-                        badgeView,
-                        new ViewGroup.LayoutParams(-2, badgeView instanceof android.widget.ImageView ? badgeH : -2));
+                npSig.append('|').append(sp.id != null ? sp.id : sp.label);
             }
         }
-        if (cloudSkipBadgeSource != null && !cloudSkipBadgeSource.isEmpty()) {
-            TextView skipPill =
-                    buildNameplatePill(
-                            "云端跳过",
-                            0xfff2f5f7,
-                            0x26ffffff,
-                            0x52ffffff);
-            nameplateRow.addView(skipPill, new ViewGroup.LayoutParams(-2, -2));
+        npSig.append('|').append(cloudSkipBadgeSource != null ? cloudSkipBadgeSource : "");
+        String nextNpSig = npSig.toString();
+        if (!nextNpSig.equals(lastNameplateSig)) {
+            lastNameplateSig = nextNpSig;
+            nameplateRow.removeAllViews();
+            if (!factLine.isEmpty()) {
+                TextView metaText = host.text(factLine, 14f, 0xf2f5f7fa);
+                metaText.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                metaText.setSingleLine(true);
+                metaText.setIncludeFontPadding(false);
+                if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText, host.dp(5), 0, host.dp(1), 0x99000000);
+                metaText.setPadding(0, host.dp(2), host.dp(6), host.dp(2));
+                nameplateRow.addView(metaText, new ViewGroup.LayoutParams(-2, -2));
+            }
+            if (specs != null) {
+                int maxSpecs = Math.min(4, specs.size());
+                int badgeH = host.dp(22);
+                for (int i = 0; i < maxSpecs; i++) {
+                    MediaBadges.Badge sp = specs.get(i);
+                    View badgeView = KinoObsidianBadges.createBadgeView(host, sp.id, badgeH);
+                    if (badgeView == null) {
+                        badgeView = KinoObsidianBadges.createBadgeView(host, sp.label, badgeH);
+                    }
+                    if (badgeView == null) {
+                        badgeView = MediaBadgeView.createPill(host, sp, false, true);
+                    }
+                    nameplateRow.addView(
+                            badgeView,
+                            new ViewGroup.LayoutParams(
+                                    -2,
+                                    badgeView instanceof android.widget.ImageView ? badgeH : -2));
+                }
+            }
+            if (cloudSkipBadgeSource != null && !cloudSkipBadgeSource.isEmpty()) {
+                TextView skipPill =
+                        buildNameplatePill("云端跳过", 0xfff2f5f7, 0x26ffffff, 0x52ffffff);
+                nameplateRow.addView(skipPill, new ViewGroup.LayoutParams(-2, -2));
+            }
+            nameplateRow.setVisibility(nameplateRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         }
 
         // Row 2: Authentic native brand vector rating icons + crisp bold white score text
-        if (resolvedImdb >= 1.0 && resolvedImdb <= 10.0) {
-            ratingsRow.addView(
-                    buildNativeRatingItem(
-                            RATING_IMDB,
-                            String.format(Locale.US, "%.1f", resolvedImdb),
-                            "detail-imdb-rating"),
-                    new ViewGroup.LayoutParams(-2, -2));
-        }
-        if (resolvedTmdb >= 1.0 && resolvedTmdb <= 10.0) {
-            ratingsRow.addView(
-                    buildNativeRatingItem(
-                            RATING_TMDB,
-                            String.format(Locale.US, "%.1f", resolvedTmdb),
-                            "detail-tmdb-rating"),
-                    new ViewGroup.LayoutParams(-2, -2));
-        }
         double db = resolvedDouban;
         if (db < 2.0) {
             db = Cms.parseValidDoubanScore(video.doubanScore);
         }
-        if (db >= 2.0 && db <= 9.9) {
-            ratingsRow.addView(
-                    buildNativeRatingItem(
-                            RATING_DOUBAN,
-                            String.format(Locale.US, "%.1f", db),
-                            "detail-douban-rating"),
-                    new ViewGroup.LayoutParams(-2, -2));
+        String nextRatingsSig =
+                com.poixtig.kino.ui.KinoDetailUiPolicy.buildRatingsSignature(
+                        resolvedImdb,
+                        resolvedTmdb,
+                        db,
+                        resolvedRt,
+                        resolvedPopcorn,
+                        resolvedMetacritic);
+        if (!nextRatingsSig.equals(lastRatingsSig)) {
+            lastRatingsSig = nextRatingsSig;
+            ratingsRow.removeAllViews();
+            if (resolvedImdb >= 1.0 && resolvedImdb <= 10.0) {
+                ratingsRow.addView(
+                        buildNativeRatingItem(
+                                RATING_IMDB,
+                                String.format(Locale.US, "%.1f", resolvedImdb),
+                                "detail-imdb-rating"),
+                        new ViewGroup.LayoutParams(-2, -2));
+            }
+            if (resolvedTmdb >= 1.0 && resolvedTmdb <= 10.0) {
+                ratingsRow.addView(
+                        buildNativeRatingItem(
+                                RATING_TMDB,
+                                String.format(Locale.US, "%.1f", resolvedTmdb),
+                                "detail-tmdb-rating"),
+                        new ViewGroup.LayoutParams(-2, -2));
+            }
+            if (db >= 2.0 && db <= 9.9) {
+                ratingsRow.addView(
+                        buildNativeRatingItem(
+                                RATING_DOUBAN,
+                                String.format(Locale.US, "%.1f", db),
+                                "detail-douban-rating"),
+                        new ViewGroup.LayoutParams(-2, -2));
+            }
+            if (resolvedRt >= 1 && resolvedRt <= 100) {
+                ratingsRow.addView(
+                        buildNativeRatingItem(RATING_RT, resolvedRt + "%", "detail-rt-rating"),
+                        new ViewGroup.LayoutParams(-2, -2));
+            }
+            if (resolvedPopcorn >= 1 && resolvedPopcorn <= 100) {
+                ratingsRow.addView(
+                        buildNativeRatingItem(
+                                RATING_POPCORN, resolvedPopcorn + "%", "detail-popcorn-rating"),
+                        new ViewGroup.LayoutParams(-2, -2));
+            }
+            if (resolvedMetacritic >= 1 && resolvedMetacritic <= 100) {
+                ratingsRow.addView(
+                        buildNativeRatingItem(
+                                RATING_MC, String.valueOf(resolvedMetacritic), "detail-mc-rating"),
+                        new ViewGroup.LayoutParams(-2, -2));
+            }
+            ratingsRow.setVisibility(ratingsRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         }
-        if (resolvedRt >= 1 && resolvedRt <= 100) {
-            ratingsRow.addView(
-                    buildNativeRatingItem(
-                            RATING_RT, resolvedRt + "%", "detail-rt-rating"),
-                    new ViewGroup.LayoutParams(-2, -2));
-        }
-        if (resolvedPopcorn >= 1 && resolvedPopcorn <= 100) {
-            ratingsRow.addView(
-                    buildNativeRatingItem(
-                            RATING_POPCORN, resolvedPopcorn + "%", "detail-popcorn-rating"),
-                    new ViewGroup.LayoutParams(-2, -2));
-        }
-        if (resolvedMetacritic >= 1 && resolvedMetacritic <= 100) {
-            ratingsRow.addView(
-                    buildNativeRatingItem(
-                            RATING_MC, String.valueOf(resolvedMetacritic), "detail-mc-rating"),
-                    new ViewGroup.LayoutParams(-2, -2));
-        }
-
-        nameplateRow.setVisibility(nameplateRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-        ratingsRow.setVisibility(ratingsRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
     }
 
     static final int RATING_IMDB = 1;

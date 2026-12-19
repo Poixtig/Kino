@@ -25,6 +25,7 @@ from android_package_names import compatibility_alias, package_name
 from android_build_common import toolchain
 from build_python_android import TARGETS as PYTHON_TARGETS, build_for_module as build_python_module
 from build_quickjs_deadline import build as build_quickjs_deadline
+from build_rust_stream_core import build as build_rust_stream_core
 from build_catpaw_android import assets_for_package, build as build_catpaw
 
 MODULE = ROOT / 'android-tv'
@@ -159,6 +160,8 @@ def main():
 
     deadline_files = build_quickjs_deadline(module_dir=MODULE, abis=ABIS)
     native_files.update(deadline_files)
+    rust_stream_files = build_rust_stream_core(abis=ABIS)
+    native_files.update(rust_stream_files)
 
     ndk_dir = toolchain()
     abi_triples = {
@@ -183,7 +186,7 @@ def main():
         strip_dir.mkdir(parents=True, exist_ok=True)
         before_bytes = 0
         after_bytes = 0
-        catpaw_protected_so = ('libnode.so', 'libmarco_node.so', 'libc++_shared.so')
+        catpaw_protected_so = ('libnode.so', 'libmarco_node.so', 'libc++_shared.so', 'libkino_stream_core.so')
         for rel_name in list(native_files.keys()):
             if not rel_name.endswith('.so'):
                 continue

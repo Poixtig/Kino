@@ -2535,10 +2535,18 @@ object KinoIsoEngine {
             tierSizeHint: Long = totalLength,
             maxLanesOverride: Int = 0
         ) : InputStream() {
-            private val sliceSize = 1024 * 1024
             private val effectiveTierBytes = max(totalLength, tierSizeHint)
+            private val is32BitAbi = runCatching { android.os.Build.SUPPORTED_64_BIT_ABIS.isEmpty() }.getOrDefault(false)
+            private val sliceSize =
+                if (!isLocalMultiThreadProxy && effectiveTierBytes >= 8L * 1024L * 1024L * 1024L) {
+                    2 * 1024 * 1024
+                } else {
+                    1024 * 1024
+                }
             private val laneTier = NetdiskRangeReadAhead.resolveTierForMedia(effectiveTierBytes, bitrateHintBps)
-            private val maxLanes = if (maxLanesOverride > 0) min(maxLanesOverride, laneTier.lanes) else laneTier.lanes
+            private val baseMaxLanes = if (maxLanesOverride > 0) min(maxLanesOverride, laneTier.lanes) else laneTier.lanes
+            private val maxLanes =
+                if (sliceSize >= 2 * 1024 * 1024 && is32BitAbi) min(baseMaxLanes, 8) else baseMaxLanes
             private val proxyLaneUrl: String =
                 if (maxLanesOverride > 0 && isLocalMultiThreadProxy) proxySliceUrlForLanes(maxLanes) else url
             @Volatile private var activeLanes = maxLanes
@@ -2580,7 +2588,7 @@ object KinoIsoEngine {
             private val laneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             private val myCalls = Collections.newSetFromMap(ConcurrentHashMap<okhttp3.Call, Boolean>())
             private val pending = java.util.ArrayDeque<Triple<Long, Int, kotlinx.coroutines.Deferred<ByteArray?>>>()
-            private val bufferPool = java.util.concurrent.ArrayBlockingQueue<ByteArray>(maxLanes + 2)
+            private val bufferPool = java.util.concurrent.ArrayBlockingQueue<ByteArray>(if (sliceSize >= 2 * 1024 * 1024) min(maxLanes, 4) else maxLanes + 2)
             private var nextRequest = startOffset
             private var sliceIndex = 0
             private var curOffset = startOffset
@@ -2854,26 +2862,34 @@ object KinoIsoEngine {
                                 // skip speculative duplicate hedges to avoid amplifying upstream load.
                                 head.third.await()
                             } else {
-                                withTimeoutOrNull(2_000L) { head.third.await() }
+                                val hedgeTriggerMs = if (bytesDelivered < 2L * 1024L * 1024L) 900L else 1_200L
+                                withTimeoutOrNull(hedgeTriggerMs) { head.third.await() }
                                     ?: run {
-                                        // Speculative hedged retry when head-of-line slice stalls >2.0s on HTTP/1.1
-                                        retryCounter.incrementAndGet()
+                                        // Speculative hedged retry when head-of-line slice stalls >0.9s/1.2s;
+                                        // bounded to 10s so a hung socket never stalls ExoPlayer for 12+ seconds.
                                         val hedgeSlot = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
                                         val hedge = laneScope.async { fetchSlice(head.first, head.second, hedgeSlot) }
                                         hedge.invokeOnCompletion { if (hedge.isCancelled) runCatching { hedgeSlot.get()?.cancel() } }
-                                        val winner = select<ByteArray?> {
-                                            head.third.onAwait { it }
-                                            hedge.onAwait { it }
+                                        val raced = withTimeoutOrNull(10_000L) {
+                                            val winner = select<ByteArray?> {
+                                                head.third.onAwait { it }
+                                                hedge.onAwait { it }
+                                            }
+                                            if (winner != null && winner.isNotEmpty()) {
+                                                if (!head.third.isCompleted) head.third.cancel()
+                                                if (!hedge.isCompleted) hedge.cancel()
+                                                winner
+                                            } else if (!head.third.isCompleted) {
+                                                head.third.await()
+                                            } else {
+                                                hedge.await()
+                                            }
                                         }
-                                        if (winner != null && winner.isNotEmpty()) {
+                                        if (raced == null || raced.isEmpty()) {
                                             if (!head.third.isCompleted) head.third.cancel()
                                             if (!hedge.isCompleted) hedge.cancel()
-                                            winner
-                                        } else if (!head.third.isCompleted) {
-                                            head.third.await()
-                                        } else {
-                                            hedge.await()
                                         }
+                                        raced
                                     }
                             }
                         }

@@ -449,6 +449,7 @@ pub fn spawn_sliding_stream(
             let Some(head) = inflight.pop_front() else {
                 break;
             };
+            let expected_len = head.len as u64;
 
             let data = tokio::select! {
                 biased;
@@ -460,7 +461,6 @@ pub fn spawn_sliding_stream(
             match data {
                 Some(bytes) if !bytes.is_empty() => {
                     let chunk_len = bytes.len() as u64;
-                    let expected_len = head.len as u64;
                     let is_eof_tail = pos.saturating_add(chunk_len) > end_pos;
                     if chunk_len < expected_len && !is_eof_tail {
                         let _ = permit.send(Err(format!(

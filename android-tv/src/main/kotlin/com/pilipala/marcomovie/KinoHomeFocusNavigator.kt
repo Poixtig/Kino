@@ -371,7 +371,7 @@ object KinoHomeFocusNavigator {
                     if (r == 0) {
                         home.source.id
                     } else {
-                        home.filters.nearest(home.filters.lines[r - 1], tab).id
+                        home.filters.nearest(home.filters.lines[r - 1], tab)?.id
                     }
                 var downId =
                     when {

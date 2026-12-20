@@ -33,7 +33,7 @@ internal object KinoLocalDriveUiSupport {
             existing.setColor(bg)
             existing.setStroke(strokePx, stroke)
         } else {
-            btn.background = TvV17Surface.rounded(bg, a.dp(18f), stroke, strokePx)
+            btn.background = TvV17Surface.rounded(bg, a.dp(18f).toFloat(), stroke, strokePx)
         }
         btn.setTextColor(if (focused) 0xff0d1016.toInt() else if (active) Color.WHITE else 0xdcebebf5.toInt())
         val scale = if (focused) (if (a.reduced) 1f else 1.035f) else 1f
@@ -132,7 +132,7 @@ internal object KinoLocalDriveUiSupport {
             )
         ratingBadge.setTypeface(null, Typeface.BOLD)
         ratingBadge.setPadding(a.dp(6f), a.dp(2f), a.dp(6f), a.dp(2f))
-        ratingBadge.background = TvV17Surface.rounded(0xcc12161e.toInt(), a.dp(6f), 0x44fbbf24, 1)
+        ratingBadge.background = TvV17Surface.rounded(0xcc12161e.toInt(), a.dp(6f).toFloat(), 0x44fbbf24, 1)
         ratingBadge.visibility = if (item.doubanScore > 0.1) View.VISIBLE else View.GONE
         val ratLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
         ratLp.topMargin = a.dp(7f)
@@ -146,7 +146,7 @@ internal object KinoLocalDriveUiSupport {
         kindBadge.background =
             TvV17Surface.rounded(
                 if (item.isSeries) 0xcc4f46e5.toInt() else 0xcc0284c7.toInt(),
-                a.dp(6f),
+                a.dp(6f).toFloat(),
                 0,
                 0,
             )

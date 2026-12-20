@@ -32,6 +32,7 @@ import org.json.JSONObject;
  * locally.
  */
 final class TvNetdiskDirectQr {
+    private static final java.util.regex.Pattern RX_WHITESPACE = java.util.regex.Pattern.compile("\\s+");
     enum PollState {
         WAITING,
         SCANNED,
@@ -891,7 +892,7 @@ final class TvNetdiskDirectQr {
     }
 
     static byte[] decodeBase64(String input) {
-        String clean = input.replaceAll("\\s+", "");
+        String clean = RX_WHITESPACE.matcher(input).replaceAll("");
         int len = clean.length();
         if (len == 0) return new byte[0];
         ByteArrayOutputStream out = new ByteArrayOutputStream((len * 3) / 4);

@@ -27,6 +27,7 @@ import java.util.List;
  * episode/season grids below).
  */
 final class MiniDetails {
+    private static final java.util.regex.Pattern RX_WHITESPACE = java.util.regex.Pattern.compile("\\s+");
     static final boolean INLINE_EPISODES_COLLAPSED = true;
     static final String TAG_EPISODES_TRIGGER = "mini-episodes-trigger";
     static final String TAG_SEASONS_TRIGGER = "mini-seasons-trigger";
@@ -658,7 +659,7 @@ final class MiniDetails {
                                         "detail-mc-rating"));
                     }
                     if (v != null && v.actor != null && !v.actor.trim().isEmpty()) {
-                        String cast = v.actor.trim().replaceAll("\\s+", " / ");
+                        String cast = RX_WHITESPACE.matcher(v.actor.trim()).replaceAll(" / ");
                         if (cast.length() > 28) cast = cast.substring(0, 28) + "…";
                         TextView actorTv = a.text((row.getChildCount() > 0 ? "   " : "") + "主演: " + cast, 13, 0xc8d8d8e2);
                         actorTv.setSingleLine(true);

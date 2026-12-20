@@ -30,6 +30,7 @@ import java.util.zip.ZipFile;
  * singletons when the user has explicitly shared their Quark account with the site.
  */
 final class TvFtyQuarkSession {
+    private static final java.util.regex.Pattern RX_DEX_ENTRY = java.util.regex.Pattern.compile("classes(?:[2-9]|[1-9][0-9]+)?\\.dex");
     enum RestoreOutcome {
         NOT_APPLICABLE,
         RESTORED_FULL,
@@ -492,7 +493,7 @@ final class TvFtyQuarkSession {
             Enumeration<? extends ZipEntry> entries = archive.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
-                if (!entry.getName().matches("classes(?:[2-9]|[1-9][0-9]+)?\\.dex")) continue;
+                if (!RX_DEX_ENTRY.matcher(entry.getName()).matches()) continue;
                 if (dexFiles.size() == MAX_DEX_FILES
                         || entry.getSize() < 112
                         || entry.getSize() > MAX_DEX_BYTES - total) {

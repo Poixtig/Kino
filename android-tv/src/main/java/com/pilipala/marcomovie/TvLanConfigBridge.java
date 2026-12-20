@@ -38,6 +38,7 @@ import org.json.JSONObject;
  * only non-media spider {@code /proxy} configuration routes.
  */
 final class TvLanConfigBridge {
+    private static final java.util.regex.Pattern RX_DOT = java.util.regex.Pattern.compile("\\.");
     static final long DEFAULT_ARM_MS = 15L * 60L * 1000L;
     private static final int MAX_BODY_BYTES = 32 * 1024;
     private static final Set<String> BLOCKED_DO_VALUES =
@@ -289,7 +290,7 @@ final class TvLanConfigBridge {
         String bare = host.trim();
         if (bare.startsWith("10.") || bare.startsWith("192.168.")) return true;
         if (bare.startsWith("172.")) {
-            String[] parts = bare.split("\\.");
+            String[] parts = RX_DOT.split(bare);
             if (parts.length == 4) {
                 try {
                     int second = Integer.parseInt(parts[1]);

@@ -7,6 +7,7 @@ import java.util.UUID;
 
 /** Atomic public sidecar; private and unidentified media never touch a file. */
 final class VideoMarkerRepository {
+    private static final java.util.regex.Pattern RX_MARKER_ID = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{1,256}");
     interface Valid {
         boolean get();
     }
@@ -81,7 +82,7 @@ final class VideoMarkerRepository {
     }
 
     static boolean opaqueId(String value) {
-        return value != null && value.matches("[A-Za-z0-9_-]{1,256}");
+        return value != null && RX_MARKER_ID.matcher(value).matches();
     }
 
     static VideoMarkerStore.Identity identify(

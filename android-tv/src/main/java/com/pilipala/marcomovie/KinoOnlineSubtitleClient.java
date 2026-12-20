@@ -504,113 +504,29 @@ final class KinoOnlineSubtitleClient {
     }
 
     static String classifyLangBucket(String title, String langHint) {
-        String combined =
-                ((title == null ? "" : title) + " " + (langHint == null ? "" : langHint))
-                        .toLowerCase(Locale.ROOT);
-        boolean hasChs =
-                combined.contains("简体")
-                        || combined.contains("简中")
-                        || combined.contains("chs")
-                        || combined.contains("zh-cn")
-                        || combined.contains("zh-hans")
-                        || combined.contains("sc")
-                        || combined.contains("gb");
-        boolean hasCht =
-                combined.contains("繁体")
-                        || combined.contains("繁體")
-                        || combined.contains("繁中")
-                        || combined.contains("cht")
-                        || combined.contains("zh-tw")
-                        || combined.contains("zh-hant")
-                        || combined.contains("big5");
-        boolean hasZhGeneric =
-                combined.contains("中文")
-                        || combined.contains("chinese")
-                        || combined.contains("zho")
-                        || combined.contains("chi")
-                        || combined.contains("zh");
-        boolean hasEng =
-                combined.contains("英文")
-                        || combined.contains("英语")
-                        || combined.contains("english")
-                        || combined.contains("eng")
-                        || combined.contains("en");
-        boolean explicitBilingual =
-                combined.contains("双语")
-                        || combined.contains("雙語")
-                        || combined.contains("中英")
-                        || combined.contains("简英")
-                        || combined.contains("繁英")
-                        || combined.contains("chs&eng")
-                        || combined.contains("chs.eng")
-                        || combined.contains("cht&eng");
-        if (explicitBilingual || ((hasChs || hasCht || hasZhGeneric) && hasEng)) {
-            return LANG_BILINGUAL;
-        }
-        if (hasChs) return LANG_CHS;
-        if (hasCht) return LANG_CHT;
-        if (hasZhGeneric) return LANG_CHS;
-        if (hasEng) return LANG_ENG;
-        return LANG_OTHER;
+        return KinoOnlineSubtitleFormatSupport.classifyLangBucket(title, langHint);
     }
 
     private static String displayLangLabel(String bucket, String rawHint) {
-        if (LANG_BILINGUAL.equals(bucket)) return "中英双语";
-        if (LANG_CHS.equals(bucket)) return "简体中文";
-        if (LANG_CHT.equals(bucket)) return "繁体中文";
-        if (LANG_ENG.equals(bucket)) return "英文";
-        return rawHint == null || rawHint.isEmpty() ? "其他语言" : rawHint;
+        return KinoOnlineSubtitleFormatSupport.displayLangLabel(bucket, rawHint);
     }
 
     private static int computeRankScore(
             String bucket, String ext, long subDurMs, long videoDurMs, int providerBonus) {
-        int score = providerBonus;
-        if (LANG_BILINGUAL.equals(bucket)) score += 120;
-        else if (LANG_CHS.equals(bucket)) score += 110;
-        else if (LANG_CHT.equals(bucket)) score += 90;
-        else if (LANG_ENG.equals(bucket)) score += 50;
-        else score += 10;
-
-        if ("ass".equals(ext) || "ssa".equals(ext)) score += 12;
-        else if ("srt".equals(ext)) score += 10;
-        else if ("vtt".equals(ext)) score += 6;
-
-        if (videoDurMs > 0L && subDurMs > 0L) {
-            long diffSec = Math.abs(subDurMs - videoDurMs) / 1000L;
-            if (diffSec <= 15L) score += 45;
-            else if (diffSec <= 90L) score += 20;
-            else if (diffSec > 300L) score -= 20;
-        }
-        return score;
+        return KinoOnlineSubtitleFormatSupport.computeRankScore(
+                bucket, ext, subDurMs, videoDurMs, providerBonus);
     }
 
     private static boolean isSupportedTextFormat(String ext) {
-        return "srt".equals(ext)
-                || "ass".equals(ext)
-                || "ssa".equals(ext)
-                || "vtt".equals(ext)
-                || "sub".equals(ext)
-                || "zip".equals(ext);
+        return KinoOnlineSubtitleFormatSupport.isSupportedTextFormat(ext);
     }
 
     private static String inferFormatFromUrl(String urlOrName) {
-        if (urlOrName == null) return "srt";
-        String low = urlOrName.toLowerCase(Locale.ROOT);
-        int q = low.indexOf('?');
-        if (q >= 0) low = low.substring(0, q);
-        if (low.endsWith(".ass")) return "ass";
-        if (low.endsWith(".ssa")) return "ssa";
-        if (low.endsWith(".vtt")) return "vtt";
-        if (low.endsWith(".srt")) return "srt";
-        if (low.endsWith(".zip")) return "zip";
-        return "srt";
+        return KinoOnlineSubtitleFormatSupport.inferFormatFromUrl(urlOrName);
     }
 
     static String mimeForFormat(String format) {
-        String f = format == null ? "" : format.toLowerCase(Locale.ROOT);
-        if ("ass".equals(f) || "ssa".equals(f)) return "text/x-ssa";
-        if ("vtt".equals(f)) return "text/vtt";
-        return "application/x-subrip";
+        return KinoOnlineSubtitleFormatSupport.mimeForFormat(format);
     }
 
     static File savedSubtitleDir(Context ctx) {
@@ -923,88 +839,6 @@ final class KinoOnlineSubtitleClient {
      * ({@code HH:MM:SS.mmm}), and ASS/SSA ({@code H:MM:SS.cc}). Clamps negative timestamps to 0.
      */
     static String shiftSubtitleTimestamps(String text, String ext, long delayMs) {
-        if (text == null || text.isEmpty() || delayMs == 0L) return text == null ? "" : text;
-        String fmt = ext == null ? "srt" : ext.trim().toLowerCase(Locale.ROOT);
-        if ("ass".equals(fmt) || "ssa".equals(fmt)) {
-            Matcher m = ASS_CUE_PATTERN.matcher(text);
-            StringBuffer sb = new StringBuffer();
-            while (m.find()) {
-                long t1 =
-                        Math.max(
-                                0L,
-                                (Long.parseLong(m.group(2)) * 3600L
-                                                        + Long.parseLong(m.group(3)) * 60L
-                                                        + Long.parseLong(m.group(4)))
-                                                * 1000L
-                                        + Long.parseLong(m.group(5)) * 10L
-                                        + delayMs);
-                long t2 =
-                        Math.max(
-                                0L,
-                                (Long.parseLong(m.group(7)) * 3600L
-                                                        + Long.parseLong(m.group(8)) * 60L
-                                                        + Long.parseLong(m.group(9)))
-                                                * 1000L
-                                        + Long.parseLong(m.group(10)) * 10L
-                                        + delayMs);
-                String rep =
-                        Matcher.quoteReplacement(
-                                m.group(1)
-                                        + formatAssTime(t1)
-                                        + m.group(6)
-                                        + formatAssTime(t2));
-                m.appendReplacement(sb, rep);
-            }
-            m.appendTail(sb);
-            return sb.toString();
-        }
-        // SRT and WebVTT cue lines
-        Matcher m = SRT_VTT_CUE_PATTERN.matcher(text);
-        StringBuffer sb = new StringBuffer();
-        while (m.find()) {
-            long t1 =
-                    Math.max(
-                            0L,
-                            (Long.parseLong(m.group(1)) * 3600L
-                                                    + Long.parseLong(m.group(2)) * 60L
-                                                    + Long.parseLong(m.group(3)))
-                                            * 1000L
-                                    + Long.parseLong(m.group(5))
-                                    + delayMs);
-            long t2 =
-                    Math.max(
-                            0L,
-                            (Long.parseLong(m.group(7)) * 3600L
-                                                    + Long.parseLong(m.group(8)) * 60L
-                                                    + Long.parseLong(m.group(9)))
-                                            * 1000L
-                                    + Long.parseLong(m.group(11))
-                                    + delayMs);
-            String rep =
-                    Matcher.quoteReplacement(
-                            formatSrtTime(t1, m.group(4))
-                                    + m.group(6)
-                                    + formatSrtTime(t2, m.group(10)));
-            m.appendReplacement(sb, rep);
-        }
-        m.appendTail(sb);
-        return sb.toString();
+        return KinoOnlineSubtitleFormatSupport.shiftSubtitleTimestamps(text, ext, delayMs);
     }
-
-    private static String formatSrtTime(long ms, String sep) {
-        long h = ms / 3600000L;
-        long m = (ms % 3600000L) / 60000L;
-        long s = (ms % 60000L) / 1000L;
-        long rem = ms % 1000L;
-        return String.format(Locale.US, "%02d:%02d:%02d%s%03d", h, m, s, sep, rem);
-    }
-
-    private static String formatAssTime(long ms) {
-        long h = ms / 3600000L;
-        long m = (ms % 3600000L) / 60000L;
-        long s = (ms % 60000L) / 1000L;
-        long cs = (ms % 1000L) / 10L;
-        return String.format(Locale.US, "%d:%02d:%02d.%02d", h, m, s, cs);
-    }
-
 }

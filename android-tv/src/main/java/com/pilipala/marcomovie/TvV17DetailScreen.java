@@ -44,6 +44,7 @@ import java.util.Objects;
  * </ul>
  */
 public final class TvV17DetailScreen {
+    private static final java.util.regex.Pattern RX_YEAR4 = java.util.regex.Pattern.compile("\\d{4}");
     interface Actions {
         void back();
 
@@ -1490,7 +1491,7 @@ public final class TvV17DetailScreen {
         TvMdbListClient.invalidateCache();
         TvCommunitySkipClient.clearCache();
         cloudSkipBadgeSource = "";
-        resolvedSeasonYear = (ov != null && ov.year != null && ov.year.trim().matches("\\d{4}"))
+        resolvedSeasonYear = (ov != null && ov.year != null && RX_YEAR4.matcher(ov.year.trim()).matches())
                 ? ov.year.trim()
                 : "";
         autoTmdbEpisodeTitles.clear();

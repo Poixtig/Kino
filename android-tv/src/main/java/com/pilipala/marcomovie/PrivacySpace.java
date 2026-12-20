@@ -10,6 +10,7 @@ import java.security.SecureRandom;
 
 /** Separate private configuration namespace; unlock state exists only in this process. */
 final class PrivacySpace {
+    private static final java.util.regex.Pattern RX_PIN4 = java.util.regex.Pattern.compile("[0-9]{4}");
     static boolean active;
     private static long lastTap;
     private static int taps;
@@ -128,7 +129,7 @@ final class PrivacySpace {
                         return;
                     }
                     String value = pin.getText().toString();
-                    if (!value.matches("[0-9]{4}")
+                    if (!RX_PIN4.matcher(value).matches()
                             || (setup && !value.equals(confirm.getText().toString()))) {
                         a.toast(setup ? "请输入两次相同的 4 位数字密码" : "请输入 4 位数字密码");
                         return;

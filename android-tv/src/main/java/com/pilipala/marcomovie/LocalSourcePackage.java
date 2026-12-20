@@ -13,6 +13,7 @@ import java.util.zip.*;
 
 /** Copies an imported package into its own immutable directory after validating its entry point. */
 final class LocalSourcePackage {
+    private static final java.util.regex.Pattern RX_MD5_DELIM = java.util.regex.Pattern.compile(";md5;");
     private static final Pattern RX_SAFE_FILENAME = Pattern.compile("[^\\p{L}\\p{N}._-]");
     private static final Pattern RX_PY_REL_PATH = Pattern.compile("(?:[A-Za-z_]\\w*/)*[A-Za-z_]\\w*\\.py");
     private static final Pattern RX_HEX_64 = Pattern.compile("[a-f0-9]{64}");
@@ -309,7 +310,7 @@ final class LocalSourcePackage {
 
     private static void checkLocal(File root, String address) throws Exception {
         if (address == null || !address.startsWith("file:")) return;
-        File resource = new File(new URI(address.split(";md5;", 2)[0])).getCanonicalFile();
+        File resource = new File(new URI(RX_MD5_DELIM.split(address, 2)[0])).getCanonicalFile();
         if (!resource.getPath().startsWith(root.getCanonicalPath() + File.separator)
                 || !resource.isFile()) throw new IOException("本地包缺少资源或引用了包外文件");
     }

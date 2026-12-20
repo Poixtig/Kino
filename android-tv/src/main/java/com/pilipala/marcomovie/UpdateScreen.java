@@ -37,6 +37,7 @@ import java.util.Locale;
  * fallback and SHA-256 + signature verification before installation.
  */
 final class UpdateScreen {
+    private static final java.util.regex.Pattern RX_VER_INVALID = java.util.regex.Pattern.compile("[^0-9A-Za-z._-]");
     static final int INSTALL = 1401;
     final MainActivity a;
     final UpdateManager updates;
@@ -895,7 +896,7 @@ final class UpdateScreen {
     }
 
     static String exportApkFileName(String version, boolean tvDevice) {
-        String cleanVer = version == null ? "" : version.replaceAll("[^0-9A-Za-z._-]", "");
+        String cleanVer = version == null ? "" : RX_VER_INVALID.matcher(version).replaceAll("");
         while (cleanVer.contains("..")) {
             cleanVer = cleanVer.replace("..", "");
         }

@@ -18,6 +18,8 @@ import java.util.concurrent.*;
 
 /** Independent QuickJS host for user-provided ES-module spiders and DRPY rules. */
 public final class JsEngine implements SourceEngine {
+    private static final java.util.regex.Pattern RX_AND_AND = java.util.regex.Pattern.compile("&&");
+    private static final java.util.regex.Pattern RX_DASH_DASH = java.util.regex.Pattern.compile("--");
     /** Dispatch handoff after the normal cached download, before any rule execution. */
     static final class DrpyRuleDetected extends IOException {
         final String source;
@@ -1361,7 +1363,7 @@ public final class JsEngine implements SourceEngine {
 
     private static String evalSingleHtmlExpr(
             org.jsoup.nodes.Document doc, String expr, boolean many) throws Exception {
-        String[] parts = expr.split("&&");
+        String[] parts = RX_AND_AND.split(expr);
         Elements elements = new Elements(doc);
         int end = many ? parts.length : Math.max(0, parts.length - 1);
         for (int i = 0; i < end; i++) {
@@ -1425,7 +1427,7 @@ public final class JsEngine implements SourceEngine {
     }
 
     private static Elements selectStepWithExclusionsAndEq(Elements roots, String rawStep) {
-        String[] exclSplit = rawStep.split("--");
+        String[] exclSplit = RX_DASH_DASH.split(rawStep);
         String mainSel = exclSplit[0].trim();
         Elements selected = new Elements();
         if (mainSel.isEmpty()) {

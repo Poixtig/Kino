@@ -978,21 +978,7 @@ final class TvLiveChannelDrawer {
     }
 
     static int channelMonogramBgColor(String channelName) {
-        if (channelName == null || channelName.trim().isEmpty()) return 0x26ffffff;
-        String u = channelName.trim().toUpperCase(Locale.ROOT);
-        if (u.contains("CCTV") || u.contains("央视") || u.contains("CGTN")) {
-            return 0x42b91c1c;
-        }
-        if (u.contains("卫视")) {
-            return 0x3e1d4ed8;
-        }
-        if (u.contains("电影") || u.contains("影院") || u.contains("剧场") || u.contains("CHC")) {
-            return 0x40b45309;
-        }
-        if (u.contains("体育") || u.contains("NBA") || u.contains("足球") || u.contains("电竞")) {
-            return 0x3e047857;
-        }
-        return 0x28334155;
+        return KinoLiveDrawerChannelUiSupport.channelMonogramBgColor(channelName);
     }
 
     static void bindChannelLogo(
@@ -1000,39 +986,7 @@ final class TvLiveChannelDrawer {
             final ImageView logoView,
             final TextView monoView,
             final String logoUrl) {
-        if (logoView == null) return;
-        String cleanUrl = logoUrl == null ? "" : logoUrl.trim();
-        logoView.setImageDrawable(null);
-        logoView.setVisibility(View.GONE);
-        if (monoView != null) monoView.setVisibility(View.VISIBLE);
-        if (a == null || cleanUrl.isEmpty()) {
-            if (a != null) ImageLoader.unbindBitmapTarget(a, logoView);
-            return;
-        }
-        final int expectedTicket = a.generation;
-        ImageLoader.loadTransparentArtworkBitmap(
-                a,
-                cleanUrl,
-                a.dp(72),
-                a.dp(72),
-                expectedTicket,
-                0,
-                logoView,
-                bmp -> {
-                    if (a.isFinishing()
-                            || a.generation != expectedTicket
-                            || bmp == null
-                            || bmp.isRecycled()
-                            || bmp.getWidth() <= 0
-                            || bmp.getHeight() <= 0) {
-                        return;
-                    }
-                    logoView.setImageBitmap(bmp);
-                    logoView.setVisibility(View.VISIBLE);
-                    if (monoView != null) {
-                        monoView.setVisibility(View.GONE);
-                    }
-                });
+        KinoLiveDrawerChannelUiSupport.bindChannelLogo(a, logoView, monoView, logoUrl);
     }
 
     static String formatRecentTimeSlotEpg(
@@ -1040,23 +994,8 @@ final class TvLiveChannelDrawer {
             LiveEpgService.Program nextProg,
             String inlineEpg,
             String inlineNextEpg) {
-        if (nowProg != null && !nowProg.title.isEmpty()) {
-            String range = nowProg.timeRangeLabel();
-            return range.isEmpty() ? nowProg.title : (range + " " + nowProg.title);
-        }
-        if (nextProg != null && !nextProg.title.isEmpty()) {
-            String range = nextProg.timeRangeLabel();
-            return range.isEmpty()
-                    ? ("即将 " + nextProg.title)
-                    : ("即将 " + range + " " + nextProg.title);
-        }
-        if (inlineEpg != null && !inlineEpg.trim().isEmpty()) {
-            return inlineEpg.trim();
-        }
-        if (inlineNextEpg != null && !inlineNextEpg.trim().isEmpty()) {
-            return "即将 " + inlineNextEpg.trim();
-        }
-        return "";
+        return KinoLiveDrawerChannelUiSupport.formatRecentTimeSlotEpg(
+                nowProg, nextProg, inlineEpg, inlineNextEpg);
     }
 
     private LinearLayout buildChannelRow(
@@ -1582,31 +1521,8 @@ final class TvLiveChannelDrawer {
             LiveCatalog.Catalog rawCatalog,
             String groupName,
             boolean playableOnly) {
-        if (rawCatalog == null || groupName == null || groupName.trim().isEmpty()) {
-            return null;
-        }
-        List<LiveCatalog.Group> defaults =
-                LivePreferences.buildDisplayGroups(
-                        rawCatalog,
-                        LivePreferences.loadFavorites(a),
-                        LivePreferences.loadBlockedGroups(a),
-                        "",
-                        java.util.Collections.emptyMap());
-        for (LiveCatalog.Group g : defaults) {
-            if (g != null && groupName.equals(g.name)) {
-                if (!playableOnly) {
-                    return g.channels;
-                }
-                List<LiveCatalog.Channel> filtered = new ArrayList<>();
-                for (LiveCatalog.Channel ch : g.channels) {
-                    if (ch != null && ch.streams != null && !ch.streams.isEmpty()) {
-                        filtered.add(ch);
-                    }
-                }
-                return filtered;
-            }
-        }
-        return null;
+        return KinoLiveDrawerChannelUiSupport.defaultGroupChannels(
+                a, rawCatalog, groupName, playableOnly);
     }
 
     /** Shared LAN QR channel ordering dialog used by both {@link TvV17LiveScreen} and drawer. */

@@ -15,6 +15,7 @@ import java.util.Set;
 
 /** A single full listing through an anonymous pipe; the Binder message contains no results. */
 final class TvNativeSearchPage {
+    private static final java.util.regex.Pattern RX_MD5_DELIM = java.util.regex.Pattern.compile("(?i);md5;");
     static boolean affected(int type, String api) {
         return type == 3 && "csp_Bili".equals(api);
     }
@@ -63,7 +64,7 @@ final class TvNativeSearchPage {
         }
 
         private static String normalize(String declaration) {
-            String[] parts = declaration.trim().split("(?i);md5;", 2);
+            String[] parts = RX_MD5_DELIM.split(declaration.trim(), 2);
             String address = parts[0];
             try {
                 URI uri = URI.create(address).normalize();

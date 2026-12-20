@@ -7,6 +7,7 @@ import android.widget.*;
 
 /** Custom anchored controls; no platform alert/list chrome. */
 final class PlayerBubble {
+    private static final java.util.regex.Pattern RX_CHECKMARK_PREFIX = java.util.regex.Pattern.compile("^✓\\s*");
     private static final Typeface TV_MEDIUM_TYPEFACE =
             Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private static final Typeface TV_REGULAR_TYPEFACE =
@@ -327,7 +328,7 @@ final class PlayerBubble {
             final boolean isChecked = r.checked || (useModernRows && rawLabel.startsWith("✓"));
             final String displayLabel =
                     useModernRows
-                            ? rawLabel.replaceFirst("^✓\\s*", "")
+                            ? RX_CHECKMARK_PREFIX.matcher(rawLabel).replaceFirst("")
                             : ((isChecked && !rawLabel.startsWith("✓") ? "✓  " : "") + rawLabel);
             Button item =
                     a.button(

@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -58,40 +57,8 @@ public final class TvSearchBudget {
      */
     static boolean enforceGlobalPagesCap(
             Map<String, TvSearchPages> pagesBySite, String protectedSiteKey, int globalCap) {
-        if (pagesBySite == null || pagesBySite.isEmpty()) return false;
-        int cap = Math.max(0, globalCap);
-        int total = 0;
-        for (TvSearchPages p : pagesBySite.values()) {
-            if (p != null) total += p.videos.size();
-        }
-        if (total <= cap) return false;
-        int excess = total - cap;
-        boolean evictedAny = false;
-
-        // First shed videos from non-protected (inactive) sources in reverse insertion order so
-        // earlier/focused sources keep their visible cards while staying strictly within globalCap.
-        List<String> keys = new ArrayList<>(pagesBySite.keySet());
-        Collections.reverse(keys);
-        for (String key : keys) {
-            if (excess <= 0) break;
-            if (key != null && key.equals(protectedSiteKey)) continue;
-            TvSearchPages current = pagesBySite.get(key);
-            if (current == null || current.videos.isEmpty()) continue;
-            int shed = Math.min(current.videos.size(), excess);
-            int keep = current.videos.size() - shed;
-            pagesBySite.put(key, current.trimTo(keep));
-            excess -= shed;
-            evictedAny = true;
-        }
-        if (excess > 0 && protectedSiteKey != null && !protectedSiteKey.isEmpty()) {
-            TvSearchPages active = pagesBySite.get(protectedSiteKey);
-            if (active != null && !active.videos.isEmpty()) {
-                int shed = Math.min(active.videos.size(), excess);
-                pagesBySite.put(protectedSiteKey, active.trimTo(active.videos.size() - shed));
-                evictedAny = true;
-            }
-        }
-        return evictedAny;
+        return KinoSearchBudgetEvictionSupport.enforceGlobalPagesCap(
+                pagesBySite, protectedSiteKey, globalCap);
     }
 
     /**
@@ -173,259 +140,20 @@ public final class TvSearchBudget {
             String incomingSiteKey,
             Map<String, Integer> minKeepBySite,
             int globalCap) {
-        if (results == null || results.isEmpty()) return false;
-        int cap = Math.max(0, globalCap);
-        int total = 0;
-        for (GlobalSearchScreen.SourceResult sr : results.values()) {
-            if (sr != null && sr.videos != null) total += sr.videos.size();
-        }
-        if (total <= cap) return false;
-        int excess = total - cap;
-        boolean evictedAny = false;
-
-        String active = activeFilterKey == null ? "" : activeFilterKey;
-        String incoming = incomingSiteKey == null ? "" : incomingSiteKey;
-
-        List<String> keys = new ArrayList<>(results.keySet());
-        Collections.reverse(keys);
-
-        // Pass 1a: Evict completely offscreen background sources (floor == 0, neither active filter
-        // nor incoming batch) in reverse insertion order first so sources contributing visible
-        // cards on "全部" keep their full cached page whenever idle offscreen sources can absorb
-        // the excess.
-        for (String key : keys) {
-            if (excess <= 0) break;
-            if (key == null) continue;
-            if (!active.isEmpty() && key.equals(active)) continue;
-            if (!incoming.isEmpty() && key.equals(incoming)) continue;
-            GlobalSearchScreen.SourceResult sr = results.get(key);
-            if (sr == null || sr.videos == null || sr.videos.isEmpty()) continue;
-            int floor = Math.min(sr.videos.size(), intValueOrZero(minKeepBySite, key));
-            if (floor > 0) continue;
-            int shed = Math.min(sr.videos.size(), excess);
-            results.put(key, trimSourceResult(sr, sr.videos.size() - shed));
-            excess -= shed;
-            evictedAny = true;
-        }
-
-        // Pass 1b: If excess remains, trim offscreen tails of background sources that own visible
-        // cards down to their protected visible floor.
-        for (String key : keys) {
-            if (excess <= 0) break;
-            if (key == null) continue;
-            if (!active.isEmpty() && key.equals(active)) continue;
-            if (!incoming.isEmpty() && key.equals(incoming)) continue;
-            GlobalSearchScreen.SourceResult sr = results.get(key);
-            if (sr == null || sr.videos == null || sr.videos.isEmpty()) continue;
-            int floor = Math.min(sr.videos.size(), intValueOrZero(minKeepBySite, key));
-            int sheddable = sr.videos.size() - floor;
-            if (sheddable <= 0) continue;
-            int shed = Math.min(sheddable, excess);
-            results.put(key, trimSourceResult(sr, sr.videos.size() - shed));
-            excess -= shed;
-            evictedAny = true;
-        }
-
-        // Pass 2: Trim late background incoming source (when user is viewing another filter tab or
-        // "全部") above its visible/focused cards, keeping resumable hasMore() cursor intact.
-        if (excess > 0 && !incoming.isEmpty() && !incoming.equals(active)) {
-            GlobalSearchScreen.SourceResult inc = results.get(incoming);
-            if (inc != null && inc.videos != null && !inc.videos.isEmpty()) {
-                int floor = Math.min(inc.videos.size(), intValueOrZero(minKeepBySite, incoming));
-                int sheddable = inc.videos.size() - floor;
-                if (sheddable > 0) {
-                    int shed = Math.min(sheddable, excess);
-                    results.put(incoming, trimSourceResult(inc, inc.videos.size() - shed));
-                    excess -= shed;
-                    evictedAny = true;
-                }
-            }
-        }
-
-        // Pass 3: Trim only the offscreen/non-visible tail of the active filter source.
-        if (excess > 0 && !active.isEmpty()) {
-            GlobalSearchScreen.SourceResult act = results.get(active);
-            if (act != null && act.videos != null && !act.videos.isEmpty()) {
-                int floor = Math.min(act.videos.size(), intValueOrZero(minKeepBySite, active));
-                int sheddable = act.videos.size() - floor;
-                if (sheddable > 0) {
-                    int shed = Math.min(sheddable, excess);
-                    results.put(active, trimSourceResult(act, act.videos.size() - shed));
-                    excess -= shed;
-                    evictedAny = true;
-                }
-            }
-        }
-
-        // Pass 4: Absolute hard-cap fallback if protected visible floors alone exceed globalCap.
-        if (excess > 0) {
-            for (String key : keys) {
-                if (excess <= 0) break;
-                if (key == null) continue;
-                if (!active.isEmpty() && key.equals(active)) continue;
-                GlobalSearchScreen.SourceResult sr = results.get(key);
-                if (sr == null || sr.videos == null || sr.videos.isEmpty()) continue;
-                int shed = Math.min(sr.videos.size(), excess);
-                results.put(key, trimSourceResult(sr, sr.videos.size() - shed));
-                excess -= shed;
-                evictedAny = true;
-            }
-        }
-        if (excess > 0 && !active.isEmpty()) {
-            GlobalSearchScreen.SourceResult act = results.get(active);
-            if (act != null && act.videos != null && !act.videos.isEmpty()) {
-                int shed = Math.min(act.videos.size(), excess);
-                results.put(active, trimSourceResult(act, act.videos.size() - shed));
-                evictedAny = true;
-            }
-        }
-        return evictedAny;
-    }
-
-    private static int intValueOrZero(Map<String, Integer> map, String key) {
-        Integer v = map.get(key);
-        return v == null ? 0 : v.intValue();
+        return KinoSearchBudgetEvictionSupport.enforceGlobalResultsCapWithFloors(
+                results, activeFilterKey, incomingSiteKey, minKeepBySite, globalCap);
     }
 
     private static Map<String, Integer> computeMinKeepByItems(
             Map<String, GlobalSearchScreen.SourceResult> results,
             Collection<ProtectedItem> protectedItems) {
-        if (protectedItems == null || protectedItems.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        Map<String, Set<String>> protectedIdsBySite = new HashMap<>();
-        for (ProtectedItem item : protectedItems) {
-            if (item == null || item.siteKey.isEmpty() || item.vodId.isEmpty()) continue;
-            if (!results.containsKey(item.siteKey)) continue;
-            Set<String> bucket = protectedIdsBySite.get(item.siteKey);
-            if (bucket == null) {
-                bucket = new HashSet<>();
-                protectedIdsBySite.put(item.siteKey, bucket);
-            }
-            bucket.add(item.vodId);
-        }
-        return buildFloorsFromIds(results, protectedIdsBySite);
+        return KinoSearchBudgetEvictionSupport.computeMinKeepByItems(results, protectedItems);
     }
 
     private static Map<String, Integer> computeMinKeepBySite(
             Map<String, GlobalSearchScreen.SourceResult> results,
             Collection<String> protectedVisibleKeys) {
-        if (protectedVisibleKeys == null || protectedVisibleKeys.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        // Build per-site video ID index so concatenated "siteKey:vodId" keys are matched against
-        // ACTUAL (siteKey, video.id) pairs rather than blindly splitting on the first ':'. This
-        // handles overlapping site keys such as "film" + "film:hk" and colons inside video IDs.
-        Map<String, Set<String>> existingIdsBySite = new HashMap<>();
-        for (Map.Entry<String, GlobalSearchScreen.SourceResult> entry : results.entrySet()) {
-            String siteKey = entry.getKey();
-            GlobalSearchScreen.SourceResult sr = entry.getValue();
-            if (siteKey == null || siteKey.isEmpty() || sr == null || sr.videos == null) continue;
-            Set<String> ids = new HashSet<>(sr.videos.size() * 2);
-            for (Cms.Video v : sr.videos) {
-                if (v != null && v.id != null && !v.id.isEmpty()) {
-                    ids.add(v.id);
-                }
-            }
-            existingIdsBySite.put(siteKey, ids);
-        }
-
-        Map<String, Set<String>> protectedIdsBySite = new HashMap<>();
-        for (String rawKey : protectedVisibleKeys) {
-            if (rawKey == null || rawKey.isEmpty()) continue;
-            TvSearchMatcher.HitId parsed = TvSearchMatcher.HitId.parseKey(rawKey);
-            if (parsed != null) {
-                Set<String> existingForSite = existingIdsBySite.get(parsed.siteKey);
-                if (existingForSite != null && existingForSite.contains(parsed.vodId)) {
-                    Set<String> bucket = protectedIdsBySite.get(parsed.siteKey);
-                    if (bucket == null) {
-                        bucket = new HashSet<>();
-                        protectedIdsBySite.put(parsed.siteKey, bucket);
-                    }
-                    bucket.add(parsed.vodId);
-                    continue;
-                }
-                if (rawKey.indexOf('%') >= 0 && results.containsKey(parsed.siteKey)) {
-                    // Canonical percent-encoded key unambiguously names (siteKey, vodId).
-                    continue;
-                }
-            }
-            boolean matchedRealVideo = false;
-            for (Map.Entry<String, Set<String>> siteEntry : existingIdsBySite.entrySet()) {
-                String k = siteEntry.getKey();
-                if (rawKey.length() <= k.length() + 1) continue;
-                if (!rawKey.startsWith(k) || rawKey.charAt(k.length()) != ':') continue;
-                String candidateVodId = rawKey.substring(k.length() + 1);
-                if (siteEntry.getValue().contains(candidateVodId)) {
-                    Set<String> bucket = protectedIdsBySite.get(k);
-                    if (bucket == null) {
-                        bucket = new HashSet<>();
-                        protectedIdsBySite.put(k, bucket);
-                    }
-                    bucket.add(candidateVodId);
-                    matchedRealVideo = true;
-                }
-            }
-            if (!matchedRealVideo) {
-                String bestSite = null;
-                String bestVodId = null;
-                for (String k : results.keySet()) {
-                    if (k == null || k.isEmpty()) continue;
-                    if (rawKey.length() <= k.length() + 1) continue;
-                    if (!rawKey.startsWith(k) || rawKey.charAt(k.length()) != ':') continue;
-                    if (bestSite == null || k.length() > bestSite.length()) {
-                        bestSite = k;
-                        bestVodId = rawKey.substring(k.length() + 1);
-                    }
-                }
-                if (bestSite != null && bestVodId != null && !bestVodId.isEmpty()) {
-                    Set<String> bucket = protectedIdsBySite.get(bestSite);
-                    if (bucket == null) {
-                        bucket = new HashSet<>();
-                        protectedIdsBySite.put(bestSite, bucket);
-                    }
-                    bucket.add(bestVodId);
-                }
-            }
-        }
-        return buildFloorsFromIds(results, protectedIdsBySite);
-    }
-
-    private static Map<String, Integer> buildFloorsFromIds(
-            Map<String, GlobalSearchScreen.SourceResult> results,
-            Map<String, Set<String>> protectedIdsBySite) {
-        if (protectedIdsBySite.isEmpty()) return Collections.emptyMap();
-        Map<String, Integer> floors = new HashMap<>();
-        for (Map.Entry<String, Set<String>> entry : protectedIdsBySite.entrySet()) {
-            GlobalSearchScreen.SourceResult sr = results.get(entry.getKey());
-            if (sr == null || sr.videos == null || sr.videos.isEmpty()) continue;
-            Set<String> wanted = entry.getValue();
-            int maxKeep = 0;
-            for (int i = 0; i < sr.videos.size(); i++) {
-                Cms.Video v = sr.videos.get(i);
-                if (v != null && wanted.contains(v.id)) {
-                    maxKeep = i + 1;
-                }
-            }
-            if (maxKeep > 0) floors.put(entry.getKey(), maxKeep);
-        }
-        return floors;
-    }
-
-    private static GlobalSearchScreen.SourceResult trimSourceResult(
-            GlobalSearchScreen.SourceResult sr, int keepCount) {
-        int safeKeep = Math.max(0, keepCount);
-        if (sr.pages != null) {
-            TvSearchPages trimmedPages = sr.pages.trimTo(safeKeep);
-            return new GlobalSearchScreen.SourceResult(
-                    sr.site, trimmedPages.videos, sr.outcome, trimmedPages);
-        }
-        List<Cms.Video> kept =
-                safeKeep == 0
-                        ? Collections.emptyList()
-                        : Collections.unmodifiableList(
-                                new ArrayList<>(sr.videos.subList(0, safeKeep)));
-        return new GlobalSearchScreen.SourceResult(sr.site, kept, sr.outcome, null);
+        return KinoSearchBudgetEvictionSupport.computeMinKeepBySite(results, protectedVisibleKeys);
     }
 
     /**

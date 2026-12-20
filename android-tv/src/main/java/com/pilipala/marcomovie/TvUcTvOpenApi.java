@@ -5,21 +5,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URI;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -162,72 +155,22 @@ final class TvUcTvOpenApi {
 
     static SignedHeaders buildSignedHeaders(
             String method, String pathname, String deviceId, long timestampMs) {
-        String normMethod = method == null ? "GET" : method.trim().toUpperCase(Locale.ROOT);
-        String ts = String.valueOf(timestampMs);
-        String reqId = hexDigest("MD5", (deviceId == null ? "" : deviceId) + ts);
-        String signInput = normMethod + "&" + pathname + "&" + ts + "&" + SIGN_KEY;
-        String xPanToken = hexDigest("SHA-256", signInput);
-        Map<String, String> headers = new LinkedHashMap<>();
-        headers.put("Accept", "application/json, text/plain, */*");
-        headers.put("User-Agent", TV_UA);
-        headers.put("x-pan-tm", ts);
-        headers.put("x-pan-token", xPanToken);
-        headers.put("x-pan-client-id", CLIENT_ID);
-        return new SignedHeaders(headers, reqId, ts);
+        return KinoUcTvOpenApiCodecSupport.buildSignedHeaders(
+                method, pathname, deviceId, timestampMs);
     }
 
     static JSONObject buildTokenRequestBody(
             String deviceId, String code, String refreshToken, long timestampMs)
             throws JSONException {
-        String ts = String.valueOf(timestampMs);
-        String reqId = hexDigest("MD5", (deviceId == null ? "" : deviceId) + ts);
-        JSONObject body = new JSONObject();
-        body.put("req_id", reqId);
-        body.put("app_ver", APP_VER);
-        body.put("device_id", deviceId);
-        body.put("device_brand", "Xiaomi");
-        body.put("platform", "tv");
-        body.put("device_name", "M2004J7AC");
-        body.put("device_model", "M2004J7AC");
-        body.put("build_device", "M2004J7AC");
-        body.put("build_product", "M2004J7AC");
-        body.put("device_gpu", "Adreno (TM) 550");
-        body.put("activity_rect", "{}");
-        body.put("channel", CHANNEL);
-        if (code != null && !code.trim().isEmpty()) {
-            body.put("code", code.trim());
-        }
-        if (refreshToken != null && !refreshToken.trim().isEmpty()) {
-            body.put("refresh_token", refreshToken.trim());
-        }
-        return body;
+        return KinoUcTvOpenApiCodecSupport.buildTokenRequestBody(
+                deviceId, code, refreshToken, timestampMs);
     }
 
     static TokenBundle parseTokenExchangeResponse(
             String rawBody, String deviceId, String fallbackRefreshToken, long nowMs)
             throws IOException {
-        JSONObject root = parseJsonSafe(rawBody);
-        if (root == null) {
-            throw new IOException("UC TV 令牌服务响应不是有效的 JSON 对象");
-        }
-        JSONObject tokenData = root.optJSONObject("data");
-        if (tokenData == null) tokenData = root;
-
-        String accessToken = optCleanString(tokenData, "access_token", "accessToken");
-        String parsedRefresh = optCleanString(tokenData, "refresh_token", "refreshToken");
-        String refreshToken =
-                !parsedRefresh.isEmpty()
-                        ? parsedRefresh
-                        : (fallbackRefreshToken == null ? "" : fallbackRefreshToken.trim());
-        long expiresIn = optPositiveLong(tokenData, "expires_in", "expiresIn");
-        long explicitExpiresAt = optPositiveLong(tokenData, "expires_at_ms", "expiresAtMs");
-        long expiresAtMs = expiresIn > 0L ? (nowMs + expiresIn * 1000L) : explicitExpiresAt;
-
-        if (accessToken.isEmpty() && refreshToken.isEmpty()) {
-            String errMsg = optCleanString(root, "message", "error_info", "msg");
-            throw new IOException(errMsg.isEmpty() ? "UC TV 令牌换取或刷新失败，请重新扫码授权" : errMsg);
-        }
-        return new TokenBundle(accessToken, refreshToken, deviceId, expiresAtMs);
+        return KinoUcTvOpenApiCodecSupport.parseTokenExchangeResponse(
+                rawBody, deviceId, fallbackRefreshToken, nowMs);
     }
 
     /**
@@ -236,71 +179,7 @@ final class TvUcTvOpenApi {
      * web cookies ({@code __pus=} / {@code __puus=}) so PC cookie and TV token never mix.
      */
     static TokenBundle parseTokenBundle(String raw) {
-        if (raw == null) return null;
-        String trimmed = raw.trim();
-        if (trimmed.length() < 10) return null;
-        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-            JSONObject obj = parseJsonSafe(trimmed);
-            if (obj == null) return null;
-            List<JSONObject> dicts = new ArrayList<>();
-            dicts.add(obj);
-            Object tvTok = obj.opt("tv_token");
-            if (tvTok instanceof JSONObject) {
-                dicts.add((JSONObject) tvTok);
-            } else if (tvTok instanceof String) {
-                JSONObject nested = parseJsonSafe((String) tvTok);
-                if (nested != null) dicts.add(nested);
-            }
-            JSONObject dataObj = obj.optJSONObject("data");
-            if (dataObj != null) dicts.add(dataObj);
-
-            String accessToken =
-                    firstValidToken(
-                            dicts,
-                            "access_token",
-                            "accessToken",
-                            "tv_access_token",
-                            "tvAccessToken");
-            String refreshToken =
-                    firstValidToken(
-                            dicts,
-                            "refresh_token",
-                            "refreshToken",
-                            "tv_refresh_token",
-                            "tvRefreshToken",
-                            "uc_refresh_token",
-                            "uc_token",
-                            "token");
-            String deviceId =
-                    firstValidToken(
-                            dicts,
-                            "device_id",
-                            "deviceId",
-                            "tv_device_id",
-                            "tvDeviceId",
-                            "Wex_ucpan_device_id");
-            long expiresAtMs = 0L;
-            for (JSONObject d : dicts) {
-                expiresAtMs =
-                        optPositiveLong(
-                                d, "expires_at_ms", "expiresAtMs", "expires_at", "expiresAt");
-                if (expiresAtMs > 0L) break;
-            }
-            if (accessToken.isEmpty() && refreshToken.isEmpty()) return null;
-            return new TokenBundle(accessToken, refreshToken, deviceId, expiresAtMs);
-        }
-        String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (lower.contains("__pus=")
-                || lower.contains("__puus=")
-                || lower.startsWith("http://")
-                || lower.startsWith("https://")
-                || lower.startsWith("./")
-                || lower.startsWith("/")
-                || trimmed.indexOf(';') >= 0
-                || trimmed.indexOf(' ') >= 0) {
-            return null;
-        }
-        return new TokenBundle("", trimmed, "", 0L);
+        return KinoUcTvOpenApiCodecSupport.parseTokenBundle(raw);
     }
 
     static QrSession startQrSession(String existingDeviceId) throws IOException {
@@ -544,108 +423,11 @@ final class TvUcTvOpenApi {
     }
 
     static String extractDownloadUrl(JSONObject payload, long expectedSize) {
-        if (payload == null) return "";
-        JSONObject dataObj = payload.optJSONObject("data");
-        if (dataObj != null) {
-            String direct = extractCleanDownloadCandidate(dataObj, expectedSize);
-            if (!direct.isEmpty()) return direct;
-            JSONArray list = dataObj.optJSONArray("list");
-            if (list != null && list.length() > 0) {
-                JSONObject first = list.optJSONObject(0);
-                if (first != null) {
-                    direct = extractCleanDownloadCandidate(first, expectedSize);
-                    if (!direct.isEmpty()) return direct;
-                }
-            }
-        }
-        JSONArray dataArr = payload.optJSONArray("data");
-        if (dataArr != null && dataArr.length() > 0) {
-            JSONObject first = dataArr.optJSONObject(0);
-            if (first != null) {
-                String direct = extractCleanDownloadCandidate(first, expectedSize);
-                if (!direct.isEmpty()) return direct;
-            }
-        }
-        return extractCleanDownloadCandidate(payload, expectedSize);
-    }
-
-    private static String extractCleanDownloadCandidate(JSONObject obj, long expectedSize) {
-        if (obj == null) return "";
-        String url = normalizeHttpsOrHttpUrl(optCleanString(obj, "download_url", "url"));
-        if (url.isEmpty()) return "";
-        String md5 = optCleanString(obj, "md5");
-        if (UC_NON_VIP_NAG_MD5.equalsIgnoreCase(md5)
-                || url.toLowerCase(Locale.ROOT).contains(UC_NON_VIP_NAG_MD5)) {
-            return "";
-        }
-        long actualSize = obj.optLong("size", 0L);
-        if (actualSize > 0L && expectedSize > 0L && actualSize != expectedSize) {
-            return "";
-        }
-        int duration = obj.optInt("duration", 0);
-        if (duration > 0 && duration <= 75 && expectedSize >= 50_000_000L) {
-            return "";
-        }
-        return url;
+        return KinoUcTvOpenApiCodecSupport.extractDownloadUrl(payload, expectedSize);
     }
 
     static List<StreamVariant> extractStreamingVariants(JSONObject payload) {
-        List<StreamVariant> out = new ArrayList<>();
-        if (payload == null) return out;
-        JSONObject dataObj = payload.optJSONObject("data");
-        if (dataObj == null) return out;
-        JSONArray rows = dataObj.optJSONArray("video_info");
-        if (rows == null) rows = dataObj.optJSONArray("video_list");
-        if (rows == null) return out;
-        for (int i = 0; i < rows.length(); i++) {
-            JSONObject row = rows.optJSONObject(i);
-            if (row == null) continue;
-            if (row.has("available") && !row.optBoolean("available", true)) continue;
-            JSONObject nested = row.optJSONObject("video_info");
-            if (nested == null) nested = row;
-            if (nested.has("available") && !nested.optBoolean("available", true)) continue;
-            String url = normalizeHttpsOrHttpUrl(optCleanString(nested, "url"));
-            if (url.isEmpty()) url = normalizeHttpsOrHttpUrl(optCleanString(row, "url"));
-            if (url.isEmpty()) continue;
-            String md5 = optCleanString(nested, "md5");
-            if (md5.isEmpty()) md5 = optCleanString(row, "md5");
-            if (UC_NON_VIP_NAG_MD5.equalsIgnoreCase(md5)
-                    || url.toLowerCase(Locale.ROOT).contains(UC_NON_VIP_NAG_MD5)) {
-                continue;
-            }
-            String res = optCleanString(row, "resolution");
-            if (res.isEmpty()) res = optCleanString(nested, "resolution");
-            String lowerRes = res.toLowerCase(Locale.ROOT);
-            int height = nested.optInt("height", row.optInt("height", 0));
-            long size = nested.optLong("size", row.optLong("size", 0L));
-            int duration = nested.optInt("duration", row.optInt("duration", 0));
-            int rank = resolutionRank(lowerRes, height);
-            String label = resolutionLabel(lowerRes, height);
-            out.add(new StreamVariant(url, label, rank, height, size, duration));
-        }
-        boolean hasLongVariant = false;
-        for (StreamVariant v : out) {
-            if (v.durationSec >= 180) {
-                hasLongVariant = true;
-                break;
-            }
-        }
-        if (hasLongVariant) {
-            List<StreamVariant> filtered = new ArrayList<>();
-            for (StreamVariant v : out) {
-                if (v.durationSec > 0 && v.durationSec <= 75) continue;
-                filtered.add(v);
-            }
-            if (!filtered.isEmpty()) out = filtered;
-        }
-        Collections.sort(
-                out,
-                (a, b) -> {
-                    if (a.rank != b.rank) return Integer.compare(b.rank, a.rank);
-                    if (a.height != b.height) return Integer.compare(b.height, a.height);
-                    return Long.compare(b.size, a.size);
-                });
-        return out;
+        return KinoUcTvOpenApiCodecSupport.extractStreamingVariants(payload);
     }
 
     static void clearRefreshedCache() {
@@ -654,35 +436,11 @@ final class TvUcTvOpenApi {
 
     private static Map<String, String> baseDeviceQuery(
             String reqId, String accessToken, String deviceId) {
-        Map<String, String> q = new LinkedHashMap<>();
-        q.put("req_id", reqId);
-        q.put("access_token", accessToken == null ? "" : accessToken);
-        q.put("app_ver", APP_VER);
-        q.put("device_id", deviceId);
-        q.put("device_brand", "Xiaomi");
-        q.put("platform", "tv");
-        q.put("device_name", "M2004J7AC");
-        q.put("device_model", "M2004J7AC");
-        q.put("build_device", "M2004J7AC");
-        q.put("build_product", "M2004J7AC");
-        q.put("device_gpu", "Adreno (TM) 550");
-        q.put("activity_rect", "{}");
-        q.put("channel", CHANNEL);
-        return q;
+        return KinoUcTvOpenApiCodecSupport.baseDeviceQuery(reqId, accessToken, deviceId);
     }
 
     static String buildOpenApiUrl(String pathname, Map<String, String> query) {
-        StringBuilder sb = new StringBuilder(OPEN_API_BASE).append(pathname);
-        if (query != null && !query.isEmpty()) {
-            sb.append('?');
-            boolean first = true;
-            for (Map.Entry<String, String> e : query.entrySet()) {
-                if (!first) sb.append('&');
-                first = false;
-                sb.append(urlEncode(e.getKey())).append('=').append(urlEncode(e.getValue()));
-            }
-        }
-        return sb.toString();
+        return KinoUcTvOpenApiCodecSupport.buildOpenApiUrl(pathname, query);
     }
 
     private static HttpRes httpRequest(
@@ -728,127 +486,15 @@ final class TvUcTvOpenApi {
         }
     }
 
-    private static int resolutionRank(String lowerRes, int height) {
-        if ("4k".equals(lowerRes)) return 6;
-        if ("2k".equals(lowerRes)) return 5;
-        if ("super".equals(lowerRes)) return 4;
-        if ("high".equals(lowerRes)) return 3;
-        if ("low".equals(lowerRes)) return 2;
-        if ("normal".equals(lowerRes)) return 1;
-        return height > 0 ? Math.max(1, height / 360) : 1;
-    }
-
-    private static String resolutionLabel(String lowerRes, int height) {
-        if ("4k".equals(lowerRes)) return "TV 4K";
-        if ("2k".equals(lowerRes)) return "TV 2K";
-        if ("super".equals(lowerRes)) return "TV 1080P";
-        if ("high".equals(lowerRes)) return "TV 720P";
-        if ("low".equals(lowerRes)) return "TV 标清";
-        if ("normal".equals(lowerRes)) return "TV 流畅";
-        return height > 0 ? ("TV " + height + "P") : "UC TV 极速";
-    }
-
-    private static String normalizeHttpsOrHttpUrl(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return "";
-        String clean = raw.trim();
-        try {
-            URI uri = URI.create(clean);
-            String scheme = uri.getScheme();
-            if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) return "";
-            if (uri.getHost() == null || uri.getUserInfo() != null) return "";
-            return clean;
-        } catch (IllegalArgumentException ignored) {
-            return "";
-        }
-    }
-
-    private static String firstValidToken(List<JSONObject> dicts, String... keys) {
-        for (JSONObject dict : dicts) {
-            String v = optCleanString(dict, keys);
-            if (!v.isEmpty() && !v.startsWith("{") && !v.startsWith("http")) {
-                String lv = v.toLowerCase(Locale.ROOT);
-                if (!lv.contains("__pus=") && !lv.contains("__puus=")) {
-                    return v;
-                }
-            }
-        }
-        return "";
-    }
-
     private static String optCleanString(JSONObject obj, String... keys) {
-        if (obj == null || keys == null) return "";
-        for (String key : keys) {
-            if (key == null || !obj.has(key) || obj.isNull(key)) continue;
-            Object val = obj.opt(key);
-            if (val instanceof String) {
-                String s = ((String) val).trim();
-                if (!s.isEmpty() && !"null".equalsIgnoreCase(s)) return s;
-            }
-        }
-        for (String key : keys) {
-            if (key == null) continue;
-            Iterator<String> it = obj.keys();
-            while (it.hasNext()) {
-                String actual = it.next();
-                if (!key.equalsIgnoreCase(actual) || obj.isNull(actual)) continue;
-                Object val = obj.opt(actual);
-                if (val instanceof String) {
-                    String s = ((String) val).trim();
-                    if (!s.isEmpty() && !"null".equalsIgnoreCase(s)) return s;
-                }
-            }
-        }
-        return "";
-    }
-
-    private static long optPositiveLong(JSONObject obj, String... keys) {
-        if (obj == null || keys == null) return 0L;
-        for (String key : keys) {
-            if (key == null || !obj.has(key) || obj.isNull(key)) continue;
-            Object val = obj.opt(key);
-            if (val instanceof Number) {
-                long n = ((Number) val).longValue();
-                if (n > 0L) return n;
-            } else if (val instanceof String) {
-                try {
-                    long n = Long.parseLong(((String) val).trim());
-                    if (n > 0L) return n;
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        }
-        return 0L;
+        return KinoUcTvOpenApiCodecSupport.optCleanString(obj, keys);
     }
 
     private static JSONObject parseJsonSafe(String raw) {
-        if (raw == null) return null;
-        String t = raw.trim();
-        if (!t.startsWith("{")) return null;
-        try {
-            return new JSONObject(t);
-        } catch (Exception ignored) {
-            return null;
-        }
+        return KinoUcTvOpenApiCodecSupport.parseJsonSafe(raw);
     }
 
     private static String hexDigest(String algorithm, String text) {
-        try {
-            byte[] bytes =
-                    MessageDigest.getInstance(algorithm)
-                            .digest((text == null ? "" : text).getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(bytes.length * 2);
-            for (byte b : bytes) sb.append(String.format(Locale.ROOT, "%02x", b & 0xff));
-            return sb.toString();
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static String urlEncode(String s) {
-        try {
-            return URLEncoder.encode(s == null ? "" : s, "UTF-8");
-        } catch (Exception e) {
-            return "";
-        }
+        return KinoUcTvOpenApiCodecSupport.hexDigest(algorithm, text);
     }
 }

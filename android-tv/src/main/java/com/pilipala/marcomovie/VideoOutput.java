@@ -1,9 +1,7 @@
 package com.pilipala.marcomovie;
 
 import android.app.Activity;
-import android.app.UiModeManager;
 import android.content.Context;
-import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -42,101 +40,36 @@ final class VideoOutput extends FrameLayout
     private final Rect glassDstRect = new Rect();
     private float desiredFrameRate;
     private float appliedFrameRate = -1f;
-    private static volatile boolean frameRateMethodResolved;
-    private static java.lang.reflect.Method surfaceSetFrameRate31;
-    private static java.lang.reflect.Method surfaceSetFrameRate30;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     static boolean detectTvContext(Context context) {
-        if (context instanceof MainActivity) {
-            return ((MainActivity) context).isTvDevice();
-        }
-        if (context == null) return false;
-        try {
-            UiModeManager ui = (UiModeManager) context.getSystemService(Context.UI_MODE_SERVICE);
-            if (ui != null && ui.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) {
-                return true;
-            }
-            return context.getPackageManager() != null
-                    && context.getPackageManager().hasSystemFeature("android.software.leanback");
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return KinoVideoOutputPolicySupport.detectTvContext(context);
     }
 
     static boolean displaySupportsHdr(Context context) {
-        if (context == null || Build.VERSION.SDK_INT < 24) return false;
-        try {
-            WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
-            if (wm == null) return false;
-            Display display = wm.getDefaultDisplay();
-            if (display == null) return false;
-            Display.HdrCapabilities caps = display.getHdrCapabilities();
-            if (caps == null) return false;
-            int[] types = caps.getSupportedHdrTypes();
-            return types != null && types.length > 0;
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return KinoVideoOutputPolicySupport.displaySupportsHdr(context);
     }
 
     static boolean displaySupportsWideColorGamut(Context context) {
-        if (context == null || Build.VERSION.SDK_INT < 26) return false;
-        try {
-            WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
-            if (wm == null) return false;
-            Display display = wm.getDefaultDisplay();
-            return display != null && display.isWideColorGamut();
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return KinoVideoOutputPolicySupport.displaySupportsWideColorGamut(context);
     }
 
-    /**
-     * Pure-JVM policy for Activity window {@code COLOR_MODE_HDR}. On Android TV, {@link
-     * SurfaceView} passes HDR10 / HLG / DV dataspace directly through HWC video planes; switching
-     * the RGBA UI Activity window to {@code COLOR_MODE_HDR} on TV panels that only expose {@code
-     * ColorMode::NATIVE} (e.g., Amlogic Android 9 MiTV) triggers mixed GPU composition and visible
-     * HDR/SDR color flashing whenever HUD overlays invalidate.
-     */
     static boolean shouldRequestWindowHdrColorMode(
             int sdkInt,
             boolean tvDevice,
             boolean hdrSurfaceActive,
             boolean displaySupportsHdr,
             boolean displayWideColorGamut) {
-        if (sdkInt < 26 || !hdrSurfaceActive || !displaySupportsHdr) return false;
-        if (tvDevice) return false;
-        return displayWideColorGamut;
+        return KinoVideoOutputPolicySupport.shouldRequestWindowHdrColorMode(
+                sdkInt, tvDevice, hdrSurfaceActive, displaySupportsHdr, displayWideColorGamut);
     }
 
     static void setWindowHdrMode(Activity activity, boolean enableHdr) {
-        if (activity == null || Build.VERSION.SDK_INT < 26) return;
-        try {
-            Window window = activity.getWindow();
-            if (window == null) return;
-            boolean wantHdr =
-                    shouldRequestWindowHdrColorMode(
-                            Build.VERSION.SDK_INT,
-                            detectTvContext(activity),
-                            enableHdr,
-                            displaySupportsHdr(activity),
-                            displaySupportsWideColorGamut(activity));
-            int desired =
-                    wantHdr
-                            ? 2 /* ActivityInfo.COLOR_MODE_HDR */
-                            : 0 /* ActivityInfo.COLOR_MODE_DEFAULT */;
-            WindowManager.LayoutParams attrs = window.getAttributes();
-            if (attrs != null && attrs.getColorMode() != desired) {
-                window.setColorMode(desired);
-            }
-        } catch (Throwable ignored) {
-        }
+        KinoVideoOutputPolicySupport.setWindowHdrMode(activity, enableHdr);
     }
 
     static boolean shouldUseTextureView(int sdkInt, boolean tvDevice, boolean compatible) {
-        // API 23 TVs can feed MediaCodec directly into a SurfaceView. Forcing a TextureView
-        // here sends 4K Main10 frames through GPU composition even in fidelity mode.
-        return compatible || (!tvDevice && sdkInt < 24);
+        return KinoVideoOutputPolicySupport.shouldUseTextureView(sdkInt, tvDevice, compatible);
     }
 
     VideoOutput(Context context, boolean compatible) {
@@ -219,10 +152,7 @@ final class VideoOutput extends FrameLayout
     }
 
     void setFrameRate(float frameRate) {
-        float normalized =
-                (Float.isNaN(frameRate) || Float.isInfinite(frameRate) || frameRate <= 0f || frameRate > 240f)
-                        ? 0f
-                        : frameRate;
+        float normalized = KinoVideoOutputPolicySupport.normalizeFrameRate(frameRate);
         desiredFrameRate = normalized;
         Surface surface = current;
         if (surface == null || !surface.isValid()) return;
@@ -230,41 +160,8 @@ final class VideoOutput extends FrameLayout
     }
 
     private void applySurfaceFrameRate(Surface surface, float fps) {
-        if (Build.VERSION.SDK_INT < 30 || surface == null || !surface.isValid()) return;
-        if (appliedFrameRate >= 0f && Math.abs(appliedFrameRate - fps) < 0.01f) return;
-        resolveFrameRateMethods();
-        try {
-            if (Build.VERSION.SDK_INT >= 31 && surfaceSetFrameRate31 != null) {
-                int compatibility = fps > 0f ? 1 /* FRAME_RATE_COMPATIBILITY_FIXED_SOURCE */ : 0;
-                int strategy = 0 /* CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS */;
-                surfaceSetFrameRate31.invoke(surface, fps, compatibility, strategy);
-                appliedFrameRate = fps;
-            } else if (surfaceSetFrameRate30 != null) {
-                int compatibility = fps > 0f ? 1 /* FRAME_RATE_COMPATIBILITY_FIXED_SOURCE */ : 0;
-                surfaceSetFrameRate30.invoke(surface, fps, compatibility);
-                appliedFrameRate = fps;
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static void resolveFrameRateMethods() {
-        if (frameRateMethodResolved) return;
-        frameRateMethodResolved = true;
-        try {
-            if (Build.VERSION.SDK_INT >= 31) {
-                surfaceSetFrameRate31 =
-                        Surface.class.getMethod("setFrameRate", float.class, int.class, int.class);
-            }
-        } catch (Throwable ignored) {
-        }
-        try {
-            if (Build.VERSION.SDK_INT >= 30) {
-                surfaceSetFrameRate30 =
-                        Surface.class.getMethod("setFrameRate", float.class, int.class);
-            }
-        } catch (Throwable ignored) {
-        }
+        appliedFrameRate =
+                KinoVideoOutputPolicySupport.applySurfaceFrameRate(surface, fps, appliedFrameRate);
     }
 
     boolean supportsPicture() {
@@ -307,7 +204,8 @@ final class VideoOutput extends FrameLayout
             boolean tvDevice,
             boolean hdrContent,
             boolean externalNativeRenderer) {
-        return hasSurfaceView && (tvDevice || hdrContent || externalNativeRenderer);
+        return KinoVideoOutputPolicySupport.shouldSkipSurfacePixelCopy(
+                hasSurfaceView, tvDevice, hdrContent, externalNativeRenderer);
     }
 
     void setFrameAdvancing(boolean value) {
@@ -348,17 +246,8 @@ final class VideoOutput extends FrameLayout
         if (framePending) return;
         framePending = true;
         final int token = frameGeneration;
-        double scale =
-                Math.min(
-                        1,
-                        Math.min(
-                                320.0 / Math.max(getWidth(), getHeight()),
-                                Math.sqrt(57600.0 / ((double) getWidth() * getHeight()))));
-        final Bitmap frame =
-                Bitmap.createBitmap(
-                        Math.max(1, (int) (getWidth() * scale)),
-                        Math.max(1, (int) (getHeight() * scale)),
-                        Bitmap.Config.ARGB_8888);
+        int[] dims = KinoVideoOutputPolicySupport.computeGlassBitmapDims(getWidth(), getHeight());
+        final Bitmap frame = Bitmap.createBitmap(dims[0], dims[1], Bitmap.Config.ARGB_8888);
         if (texture != null) {
             try {
                 glassFrame = texture.getBitmap(frame);
@@ -386,7 +275,7 @@ final class VideoOutput extends FrameLayout
                             framePending = false;
                             finishGlassFrame();
                         },
-                        new Handler(Looper.getMainLooper()));
+                        mainHandler);
             } catch (RuntimeException unavailable) {
                 frame.recycle();
                 glassFrame = null;
@@ -419,12 +308,8 @@ final class VideoOutput extends FrameLayout
             callback.accept(null);
             return;
         }
-        double scale = Math.min(1, Math.min(240.0 / width, 135.0 / height));
-        final Bitmap bitmap =
-                Bitmap.createBitmap(
-                        Math.max(1, (int) Math.round(width * scale)),
-                        Math.max(1, (int) Math.round(height * scale)),
-                        Bitmap.Config.ARGB_8888);
+        int[] dims = KinoVideoOutputPolicySupport.computeEpisodeBitmapDims(width, height);
+        final Bitmap bitmap = Bitmap.createBitmap(dims[0], dims[1], Bitmap.Config.ARGB_8888);
         final int token = frameGeneration;
         try {
             if (texture != null) {
@@ -443,7 +328,7 @@ final class VideoOutput extends FrameLayout
                                 callback.accept(null);
                             }
                         },
-                        new Handler(Looper.getMainLooper()));
+                        mainHandler);
             }
         } catch (RuntimeException unavailable) {
             if (!bitmap.isRecycled()) bitmap.recycle();

@@ -1,6 +1,5 @@
 package com.pilipala.marcomovie;
 
-import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.text.TextUtils;
 import android.view.*;
@@ -80,32 +79,16 @@ final class InlineFilters extends LinearLayout {
         List<VideoFilters.Definition> definitions = home.filterDefinitions();
         if (home.state.filtersExpanded) {
             boolean remoteBacked = VideoFilters.hasRemoteDefinitions(definitions);
-            StringBuilder signature = new StringBuilder(remoteBacked ? "R|" : "L|");
-            for (VideoFilters.Definition def : definitions) {
-                signature
-                        .append(def.dimension)
-                        .append(':')
-                        .append(def.key)
-                        .append(':')
-                        .append(def.label)
-                        .append(':');
-                for (VideoFilters.Choice choice : def.choices)
-                    signature
-                            .append(choice.value.length())
-                            .append(':')
-                            .append(choice.value)
-                            .append(choice.label.length())
-                            .append(':')
-                            .append(choice.label);
-            }
-            if (!"expanded".equals(mode) || !signature.toString().equals(schema)) {
+            String signature =
+                    KinoInlineFiltersPolicySupport.buildSchemaSignature(definitions, remoteBacked);
+            if (!"expanded".equals(mode) || !signature.equals(schema)) {
                 String focus =
                         hasFocus() && a.getCurrentFocus() != null
                                 ? String.valueOf(a.getCurrentFocus().getTag())
                                 : null;
                 clearViews();
                 mode = "expanded";
-                schema = signature.toString();
+                schema = signature;
                 setPadding(a.dp(12), a.dp(8), a.dp(10), a.dp(8));
                 android.graphics.drawable.GradientDrawable panelBg = a.bg(0x70212734, 18);
                 panelBg.setStroke(Math.max(1, a.dp(0.8f)), 0x26ffffff);
@@ -166,23 +149,9 @@ final class InlineFilters extends LinearLayout {
             setVisibility(GONE);
             return;
         }
-        StringBuilder summary = new StringBuilder("已选筛选：");
-        boolean first = true;
-        for (VideoFilters.Definition def : definitions) {
-            String val = home.state.selectedFilters.get(def.dimension);
-            if (val == null || val.isEmpty()) continue;
-            if (!first) summary.append(" · ");
-            summary.append(def.labelFor(val));
-            first = false;
-        }
-        if (first) {
-            for (String val : home.state.selectedFilters.values()) {
-                if (val == null || val.isEmpty()) continue;
-                if (!first) summary.append(" · ");
-                summary.append(val);
-                first = false;
-            }
-        }
+        String summary =
+                KinoInlineFiltersPolicySupport.buildSummaryText(
+                        definitions, home.state.selectedFilters);
         if (!"summary".equals(mode) || summaryRow == null) {
             clearViews();
             mode = "summary";
@@ -237,7 +206,7 @@ final class InlineFilters extends LinearLayout {
             summaryRow.addView(resetButton, resetLp);
             addView(summaryRow, new LayoutParams(-1, -2));
         }
-        summaryLabel.setText(summary.toString());
+        summaryLabel.setText(summary);
         styleAction(expandButton);
         styleAction(resetButton);
         setVisibility(VISIBLE);
@@ -303,14 +272,7 @@ final class InlineFilters extends LinearLayout {
     }
 
     void styleAction(TextView button) {
-        if (button == null) return;
-        boolean focused = button.hasFocus();
-        button.setTextColor(focused ? 0xff10141c : 0xffd0dae8);
-        android.graphics.drawable.GradientDrawable bg =
-                a.bg(focused ? MainActivity.WHITE : 0x443c4758, 15);
-        if (focused) bg.setStroke(Math.max(2, a.dp(1.5f)), 0xff7dd3fc);
-        else bg.setStroke(Math.max(1, a.dp(1)), 0x448da2bd);
-        button.setBackground(bg);
+        KinoInlineFiltersPolicySupport.styleAction(a, button);
     }
 
     void addRow(VideoFilters.Definition def) {
@@ -361,10 +323,13 @@ final class InlineFilters extends LinearLayout {
                                     () -> {
                                         int vw = viewport.getWidth();
                                         if (vw <= 0) return;
-                                        int maxScroll = Math.max(0, options.getWidth() - vw);
-                                        int desired =
-                                                button.getLeft() - (vw - button.getWidth()) / 2;
-                                        int targetX = Math.max(0, Math.min(maxScroll, desired));
+                                        int targetX =
+                                                KinoInlineFiltersPolicySupport
+                                                        .computeCenteredScrollTarget(
+                                                                vw,
+                                                                options.getWidth(),
+                                                                button.getLeft(),
+                                                                button.getWidth());
                                         if (a.reduced) viewport.scrollTo(targetX, 0);
                                         else viewport.smoothScrollTo(targetX, 0);
                                     });
@@ -382,26 +347,8 @@ final class InlineFilters extends LinearLayout {
     }
 
     void style(TextView button) {
-        String[] value = choices.get(button);
-        if (value == null) return;
-        String selected = home.state.selectedFilters.get(value[0]);
-        boolean checked = value[1].equals(selected == null ? "" : selected);
-        boolean focused = button.hasFocus();
-        button.setSelected(checked);
-        button.setTypeface(null, checked || focused ? Typeface.BOLD : Typeface.NORMAL);
-        button.setTextColor(focused ? 0xff10141c : (checked ? MainActivity.WHITE : 0xffb8c3d3));
-        int fill =
-                focused
-                        ? MainActivity.WHITE
-                        : (checked ? (value[1].isEmpty() ? 0x553b4a62 : 0xcc2563eb) : 0x00000000);
-        android.graphics.drawable.GradientDrawable background = a.bg(fill, 16);
-        if (focused) {
-            background.setStroke(Math.max(2, a.dp(1.5f)), 0xff7dd3fc);
-        } else if (checked && !value[1].isEmpty()) {
-            background.setStroke(Math.max(1, a.dp(1)), 0xaa93c5fd);
-        }
-        button.setBackground(background);
-        button.setContentDescription(button.getText() + (checked ? "，已选择" : ""));
+        KinoInlineFiltersPolicySupport.styleChoice(
+                a, button, choices.get(button), home.state.selectedFilters);
     }
 
     boolean expanded() {
@@ -416,40 +363,15 @@ final class InlineFilters extends LinearLayout {
     }
 
     View entryChip(int rowIndex) {
-        if (rowIndex < 0 || rowIndex >= rows.size()) return null;
-        List<View> line = rows.get(rowIndex);
-        for (View option : line) {
-            if (option.isSelected()) return option;
-        }
-        return line.isEmpty() ? null : line.get(0);
+        return KinoInlineFiltersPolicySupport.entryChip(rows, rowIndex);
     }
 
     View firstSelectedChip() {
-        for (List<View> line : rows) {
-            for (int i = 1; i < line.size(); i++) {
-                if (line.get(i).isSelected()) return line.get(i);
-            }
-        }
-        return entryChip(0);
+        return KinoInlineFiltersPolicySupport.firstSelectedChip(rows);
     }
 
     View nearest(List<View> line, View from) {
-        int[] location = new int[2];
-        from.getLocationOnScreen(location);
-        float center = location[0] + from.getWidth() / 2f;
-        View best = line.get(0);
-        float distance = Float.MAX_VALUE;
-        Rect visible = new Rect();
-        for (View option : line) {
-            if (!option.getGlobalVisibleRect(visible) || visible.width() < option.getWidth() / 2)
-                continue;
-            float next = Math.abs(visible.exactCenterX() - center);
-            if (next < distance) {
-                best = option;
-                distance = next;
-            }
-        }
-        return best;
+        return KinoInlineFiltersPolicySupport.nearest(line, from);
     }
 
     @Override

@@ -138,6 +138,8 @@ object KinoCompanionServer {
     )
 
     private val exportPayloads = java.util.concurrent.ConcurrentHashMap<String, ExportPayload>()
+    @Volatile
+    private var cachedExportTemplate: String? = null
 
     @JvmStatic
     fun listeningPort(): Int {
@@ -187,6 +189,25 @@ object KinoCompanionServer {
         }
     }
 
+    private fun loadExportHtmlTemplate(): String {
+        cachedExportTemplate?.let { return it }
+        val act = activityRef?.get()
+        if (act != null) {
+            try {
+                act.assets.open("companion/export.html").use { ins ->
+                    val tpl = String(ins.readBytes(), StandardCharsets.UTF_8)
+                    if (tpl.isNotEmpty()) {
+                        cachedExportTemplate = tpl
+                        return tpl
+                    }
+                }
+            } catch (t: Throwable) {
+                AppLog.w("KinoCompanion", "Failed to load assets/companion/export.html: ${t.message}")
+            }
+        }
+        return "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><body><h3>{{TITLE}}</h3><p>{{SUBTITLE}}</p><a href='{{DOWNLOAD_HREF}}'>下载 .txt 文件</a><pre>{{BODY}}</pre></body></html>"
+    }
+
     private fun buildExportHtml(
         heading: String,
         subtitle: String,
@@ -207,30 +228,12 @@ object KinoCompanionServer {
         val escGh = KinoLanServerRuntime.escapeHtml(githubUrl)
         val ghBtn = if (githubUrl.isEmpty()) "" else
             "<a class=\"btn primary\" id=\"ghBtn\" href=\"$escGh\" target=\"_blank\" rel=\"noopener\">一键前往 GitHub 提交 Issue</a>"
-        return "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">" +
-            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
-            "<title>$escH</title><style>" +
-            "body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0c1118;color:#f1f5f9;line-height:1.55}" +
-            ".card{max-width:760px;margin:0 auto;background:#141b26;border:1px solid #263244;border-radius:16px;padding:18px}" +
-            "h1{margin:0 0 6px;font-size:18px}p.sub{margin:0 0 14px;color:#94a3b8;font-size:13px}" +
-            ".btns{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}" +
-            "a.btn,button.btn{flex:1 1 150px;text-align:center;text-decoration:none;border:none;border-radius:10px;padding:12px 14px;font-size:14px;font-weight:600;cursor:pointer}" +
-            ".primary{background:#16a34a;color:#fff}.secondary{background:#2563eb;color:#fff}.ghost{background:#1e293b;color:#e2e8f0;border:1px solid #334155}" +
-            "#status{font-size:13px;color:#4ade80;min-height:20px;margin-bottom:8px}" +
-            "pre{background:#090d14;border:1px solid #1e293b;border-radius:10px;padding:12px;overflow:auto;max-height:60vh;font-size:12px;white-space:pre-wrap;word-break:break-all;color:#cbd5e1}" +
-            "</style></head><body><div class=\"card\"><h1>$escH</h1>" +
-            "<p class=\"sub\">$escSub · 不含片源地址与账号凭证</p>" +
-            "<div class=\"btns\">$ghBtn" +
-            "<button class=\"btn secondary\" id=\"copyBtn\" type=\"button\">一键复制完整日志</button>" +
-            "<a class=\"btn ghost\" href=\"$downloadHref\">下载 .txt 文件</a>" +
-            "</div><div id=\"status\"></div><pre id=\"logText\">$escBody</pre></div><script>" +
-            "function copyLog(msg){var t=document.getElementById('logText').innerText;var st=document.getElementById('status');" +
-            "if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){st.textContent=msg;},function(){fb(t,msg);});}else{fb(t,msg);}}" +
-            "function fb(t,msg){var ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();" +
-            "try{document.execCommand('copy');document.getElementById('status').textContent=msg;}catch(e){document.getElementById('status').textContent='请长按下方日志手动复制';}document.body.removeChild(ta);}" +
-            "document.getElementById('copyBtn').onclick=function(){copyLog('已复制完整脱敏日志，可直接粘贴发送');};" +
-            "var gh=document.getElementById('ghBtn');if(gh){gh.onclick=function(){copyLog('已复制完整日志并打开 GitHub Issue 页面');};}" +
-            "</script></body></html>"
+        return loadExportHtmlTemplate()
+            .replace("{{TITLE}}", escH)
+            .replace("{{SUBTITLE}}", escSub)
+            .replace("{{GH_BTN}}", ghBtn)
+            .replace("{{DOWNLOAD_HREF}}", downloadHref)
+            .replace("{{BODY}}", escBody)
     }
 
     @JvmStatic
@@ -1254,7 +1257,7 @@ object KinoCompanionServer {
         val rawPath = parts[1]
         var path = rawPath.substringBefore('?')
         while (path.startsWith("//")) path = path.substring(1)
-        var contentLength = 0
+        var contentLength = 0L
         var contentType = ""
         var cookieHeader = ""
         var authHeader = ""
@@ -1268,7 +1271,8 @@ object KinoCompanionServer {
                 val k = line.substring(0, idx).trim()
                 val v = line.substring(idx + 1).trim()
                 if (k.equals("Content-Length", ignoreCase = true)) {
-                    contentLength = v.toIntOrNull() ?: 0
+                    val parsedLen = v.toLongOrNull()
+                    contentLength = if (parsedLen == null || parsedLen < 0L) Long.MAX_VALUE else parsedLen
                 } else if (k.equals("Content-Type", ignoreCase = true)) {
                     contentType = v
                 } else if (k.equals("Cookie", ignoreCase = true)) {
@@ -1286,16 +1290,17 @@ object KinoCompanionServer {
         }
         val queryPair = extractQueryParam(rawPath, "pair")
         val bodyLimit = if (path.startsWith("/sub/") || path == "/api/upload-files") MAX_UPLOAD_BYTES else MAX_BODY_BYTES
-        if (contentLength > bodyLimit) {
+        if (contentLength > bodyLimit.toLong()) {
             return HttpRequest(method, path, rawPath, contentType, "", ByteArray(0), bodyTooLarge = true, cookieHeader = cookieHeader, authHeader = authHeader, queryPair = queryPair, hostHeader = hostHeader, originHeader = originHeader, secFetchSite = secFetchSite)
         }
         var body = ""
         var rawBody = ByteArray(0)
-        if (contentLength > 0) {
-            val buf = ByteArray(contentLength)
+        val clampedLen = contentLength.toInt()
+        if (clampedLen > 0) {
+            val buf = ByteArray(clampedLen)
             var read = 0
-            while (read < contentLength) {
-                val n = input.read(buf, read, contentLength - read)
+            while (read < clampedLen) {
+                val n = input.read(buf, read, clampedLen - read)
                 if (n <= 0) break
                 read += n
             }

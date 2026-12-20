@@ -190,8 +190,8 @@ final class NetdiskCookieSync {
                     Object value = fields.opt(key);
                     if (!(value instanceof String)
                             || ((String) value).isEmpty()
-                            || !key.matches("[A-Za-z0-9_-]+")
-                            || ((String) value).matches("(?s).*[;\\r\\n].*")) continue;
+                            || !KinoProtocolPatterns.isCookieKeyValid(key)
+                            || KinoProtocolPatterns.containsCookieBreak((String) value)) continue;
                     if (header.length() > 0) header.append("; ");
                     header.append(key).append('=').append(value);
                 }
@@ -1273,17 +1273,11 @@ final class NetdiskCookieSync {
     private static boolean acceptsPanLogin(String drive, String value) {
         if (value == null || value.isEmpty()) return false;
         if ("quark".equals(drive) || "uc".equals(drive)) {
-            return java.util.regex.Pattern.compile("(?:^|;\\s*)__pus=[^;\\s]+")
-                    .matcher(value)
-                    .find();
+            return KinoProtocolPatterns.COOKIE_PUS.matcher(value).find();
         }
         if ("baidu".equals(drive)) {
-            return java.util.regex.Pattern.compile("(?:^|;\\s*)BDUSS=[^;\\s]+")
-                            .matcher(value)
-                            .find()
-                    && java.util.regex.Pattern.compile("(?:^|;\\s*)STOKEN=[^;\\s]+")
-                            .matcher(value)
-                            .find();
+            return KinoProtocolPatterns.COOKIE_BDUSS.matcher(value).find()
+                    && KinoProtocolPatterns.COOKIE_STOKEN.matcher(value).find();
         }
         try {
             JSONObject login = new JSONObject(value);
@@ -1345,9 +1339,7 @@ final class NetdiskCookieSync {
         String found = null;
         for (String[] names : aliases) {
             boolean matches =
-                    java.util.regex.Pattern.compile("(?<![a-z0-9])" + names[0] + "(?![a-z0-9])")
-                            .matcher(lower)
-                            .find();
+                    KinoProtocolPatterns.containsStandaloneAsciiWord(lower, names[0]);
             for (int i = 1; !matches && i < names.length; i++) matches = lower.contains(names[i]);
             if (!matches) continue;
             if (found != null) return null;

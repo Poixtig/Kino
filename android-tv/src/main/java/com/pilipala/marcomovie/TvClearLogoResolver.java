@@ -949,11 +949,10 @@ final class TvClearLogoResolver {
             boolean explicitlySimplified =
                     SIMPLIFIED_LOGO
                                     .matcher(
-                                            caption.replaceAll(
-                                                    "(?i)" + Pattern.quote(cleanTitle), ""))
+                                            KinoScraperTextNormalizer.removeCaseInsensitiveLiteral(
+                                                    caption, cleanTitle))
                                     .find()
-                            && !caption.matches(
-                                    "(?is).*(?:繁體|繁体|zh[-_]Hant|traditional\\s+Chinese).*");
+                            && !KinoScraperTextNormalizer.TRADITIONAL_LOGO_PAT.matcher(caption).find();
             if (simplifiedOnly && !explicitlySimplified) continue;
 
             String rawMurl =
@@ -1009,12 +1008,12 @@ final class TvClearLogoResolver {
 
     private static String unescapeHtmlBasic(String raw) {
         if (raw == null) return "";
-        return raw.replace("&amp;", "&")
-                .replace("&quot;", "\"")
-                .replace("&#39;", "'")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replaceAll("[\\u0000-\\u001f]", "")
+        return KinoScraperTextNormalizer.stripAsciiControl(
+                        raw.replace("&amp;", "&")
+                                .replace("&quot;", "\"")
+                                .replace("&#39;", "'")
+                                .replace("&lt;", "<")
+                                .replace("&gt;", ">"))
                 .trim();
     }
 
@@ -1034,7 +1033,7 @@ final class TvClearLogoResolver {
         if (REJECTED_WATERMARK_PATTERN.matcher(cap).find()) {
             return false;
         }
-        String description = cap.replaceAll("(?i)" + Pattern.quote(cleanTitle), "");
+        String description = KinoScraperTextNormalizer.removeCaseInsensitiveLiteral(cap, cleanTitle);
         if (OTHER_LANGUAGE_LOGO.matcher(description).find()) return false;
         if (!allowEnglish
                 && (ENGLISH_LOGO.matcher(description).find()
@@ -1711,8 +1710,6 @@ final class TvClearLogoResolver {
     }
 
     private static String extractFourDigitYear(String raw) {
-        if (raw == null || raw.isEmpty()) return "";
-        Matcher m = Pattern.compile("((?:19|20)\\d{2})").matcher(raw);
-        return m.find() ? m.group(1) : "";
+        return KinoScraperTextNormalizer.extractFourDigitYear(raw);
     }
 }

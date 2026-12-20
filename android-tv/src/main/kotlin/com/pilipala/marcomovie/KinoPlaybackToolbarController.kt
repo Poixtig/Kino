@@ -2,12 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie
 
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.Drawable
@@ -21,337 +17,24 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.TextView
 import com.pilipala.marcomovie.hud.SleepTimerSheet
-import com.poixtig.kino.ui.KinoTooltipBubbleDrawable
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Modular Kotlin controller for the TV playback toolbar, zero-allocation vector icon buttons,
- * floating button tooltip engine, timeline styling, dock relayout, capability-driven action
- * visibility, and D-Pad focus restoration.
- * Extracted from PlaybackControls.java in Phase L1.
+ * Modular Kotlin controller for the TV playback toolbar, timeline styling, dock relayout,
+ * capability-driven action visibility, and D-Pad focus restoration.
+ * Vector icon rendering lives in [KinoModernIconButton] and tooltip management in
+ * [KinoToolbarTooltipController].
  */
-class KinoModernIconButton(
-    private val host: PlaybackControls,
-    @JvmField val kind: Int,
-) : Button(host.a) {
-    @JvmField var iconPadLeft: Int = 0
-    @JvmField var iconDrawDiam: Int = 0
-
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
-    private val box = RectF()
-
-    init {
-        includeFontPadding = false
-        isAllCaps = false
-        UiCompat.setDefaultFocusHighlightEnabled(this, false)
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width
-        val h = height
-        if (w <= 0 || h <= 0) return
-        val modernTv = host.modernTv
-        if (!modernTv) {
-            super.onDraw(c)
-        }
-        val cx =
-            if (modernTv) {
-                scrollX + w * 0.5f
-            } else {
-                scrollX + iconPadLeft + iconDrawDiam * 0.5f
-            }
-        val cy = scrollY + h * 0.5f
-        val r = if (modernTv) min(w, h) * 0.5f else min(w, h) * 0.46f
-        val focused = hasFocus()
-        val fg = if (focused) 0xff14161b.toInt() else 0xfff3f6fb.toInt()
-        val cut =
-            if (focused) {
-                if (modernTv) MainActivity.WHITE else 0xfff5f7fb.toInt()
-            } else {
-                0xff282b34.toInt()
-            }
-
-        p.reset()
-        p.isAntiAlias = true
-        p.color = fg
-        p.strokeCap = Paint.Cap.ROUND
-        p.strokeJoin = Paint.Join.ROUND
-
-        val sw = max(1.85f, r * 0.095f)
-        when (kind) {
-            PlaybackControls.ICON_PLAY_PAUSE -> {
-                if (host.a.playing) {
-                    p.style = Paint.Style.FILL
-                    val bw = r * 0.145f
-                    val bh = r * 0.31f
-                    val gap = r * 0.10f
-                    val cr = bw * 0.5f
-                    box.set(cx - gap - bw, cy - bh, cx - gap, cy + bh)
-                    c.drawRoundRect(box, cr, cr, p)
-                    box.set(cx + gap, cy - bh, cx + gap + bw, cy + bh)
-                    c.drawRoundRect(box, cr, cr, p)
-                } else {
-                    // Optically centered cinema play triangle with soft rounded vertices
-                    path.reset()
-                    path.moveTo(cx - r * 0.16f, cy - r * 0.29f)
-                    path.lineTo(cx + r * 0.30f, cy)
-                    path.lineTo(cx - r * 0.16f, cy + r * 0.29f)
-                    path.close()
-                    p.style = Paint.Style.FILL_AND_STROKE
-                    p.strokeWidth = max(2.0f, r * 0.095f)
-                    c.drawPath(path, p)
-                }
-            }
-            PlaybackControls.ICON_NEXT -> {
-                // Sleek play triangle + pill end-stop bar
-                p.style = Paint.Style.FILL_AND_STROKE
-                p.strokeWidth = max(1.6f, r * 0.075f)
-                path.reset()
-                path.moveTo(cx - r * 0.28f, cy - r * 0.24f)
-                path.lineTo(cx + r * 0.08f, cy)
-                path.lineTo(cx - r * 0.28f, cy + r * 0.24f)
-                path.close()
-                c.drawPath(path, p)
-                p.style = Paint.Style.FILL
-                val bw = r * 0.115f
-                box.set(cx + r * 0.18f, cy - r * 0.27f, cx + r * 0.18f + bw, cy + r * 0.27f)
-                c.drawRoundRect(box, bw * 0.5f, bw * 0.5f, p)
-            }
-            PlaybackControls.ICON_EPISODES -> {
-                // Crisp 2x2 rounded media tile grid (Apple TV Episodes style)
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                val g = r * 0.07f
-                val s = r * 0.27f
-                val cr = r * 0.07f
-                box.set(cx - g - s, cy - g - s, cx - g, cy - g)
-                c.drawRoundRect(box, cr, cr, p)
-                box.set(cx + g, cy - g - s, cx + g + s, cy - g)
-                c.drawRoundRect(box, cr, cr, p)
-                box.set(cx - g - s, cy + g, cx - g, cy + g + s)
-                c.drawRoundRect(box, cr, cr, p)
-                // Active/current episode tile filled for unmistakable visual rhythm
-                p.style = Paint.Style.FILL
-                box.set(cx + g, cy + g, cx + g + s, cy + g + s)
-                c.drawRoundRect(box, cr, cr, p)
-            }
-            PlaybackControls.ICON_SUBTITLES -> {
-                // Sleek 16:9 cinema frame with balanced caption bars
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                box.set(cx - r * 0.39f, cy - r * 0.27f, cx + r * 0.39f, cy + r * 0.27f)
-                c.drawRoundRect(box, r * 0.11f, r * 0.11f, p)
-                c.drawLine(cx - r * 0.23f, cy - r * 0.01f, cx + r * 0.08f, cy - r * 0.01f, p)
-                c.drawLine(cx + r * 0.18f, cy - r * 0.01f, cx + r * 0.25f, cy - r * 0.01f, p)
-                c.drawLine(cx - r * 0.23f, cy + r * 0.13f, cx - r * 0.06f, cy + r * 0.13f, p)
-                c.drawLine(cx + r * 0.04f, cy + r * 0.13f, cx + r * 0.25f, cy + r * 0.13f, p)
-            }
-            PlaybackControls.ICON_AUDIO -> {
-                // Solid-body acoustic speaker cone + twin concentric wave arcs
-                p.style = Paint.Style.FILL_AND_STROKE
-                p.strokeWidth = max(1.4f, r * 0.065f)
-                path.reset()
-                path.moveTo(cx - r * 0.35f, cy - r * 0.10f)
-                path.lineTo(cx - r * 0.19f, cy - r * 0.10f)
-                path.lineTo(cx + r * 0.01f, cy - r * 0.26f)
-                path.lineTo(cx + r * 0.01f, cy + r * 0.26f)
-                path.lineTo(cx - r * 0.19f, cy + r * 0.10f)
-                path.lineTo(cx - r * 0.35f, cy + r * 0.10f)
-                path.close()
-                c.drawPath(path, p)
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                box.set(cx - r * 0.04f, cy - r * 0.16f, cx + r * 0.22f, cy + r * 0.16f)
-                c.drawArc(box, -48f, 96f, false, p)
-                box.set(cx + r * 0.03f, cy - r * 0.28f, cx + r * 0.38f, cy + r * 0.28f)
-                c.drawArc(box, -50f, 100f, false, p)
-            }
-            PlaybackControls.ICON_LINES -> {
-                // Layered cinema streams / source quality stack (3 sleek isometric planes)
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                path.reset()
-                path.moveTo(cx, cy - r * 0.34f)
-                path.lineTo(cx + r * 0.36f, cy - r * 0.14f)
-                path.lineTo(cx, cy + r * 0.05f)
-                path.lineTo(cx - r * 0.36f, cy - r * 0.14f)
-                path.close()
-                c.drawPath(path, p)
-                path.reset()
-                path.moveTo(cx - r * 0.34f, cy + r * 0.03f)
-                path.lineTo(cx, cy + r * 0.21f)
-                path.lineTo(cx + r * 0.34f, cy + r * 0.03f)
-                c.drawPath(path, p)
-                path.reset()
-                path.moveTo(cx - r * 0.34f, cy + r * 0.18f)
-                path.lineTo(cx, cy + r * 0.36f)
-                path.lineTo(cx + r * 0.34f, cy + r * 0.18f)
-                c.drawPath(path, p)
-            }
-            PlaybackControls.ICON_SPEED -> {
-                // Precision speedometer dial with tick accents + tapered needle
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                box.set(cx - r * 0.36f, cy - r * 0.28f, cx + r * 0.36f, cy + r * 0.44f)
-                c.drawArc(box, 185f, 170f, false, p)
-                c.drawLine(cx, cy - r * 0.27f, cx, cy - r * 0.17f, p)
-                c.drawLine(cx - r * 0.25f, cy - r * 0.14f, cx - r * 0.18f, cy - r * 0.08f, p)
-                c.drawLine(cx, cy + r * 0.10f, cx + r * 0.22f, cy - r * 0.12f, p)
-                p.style = Paint.Style.FILL
-                c.drawCircle(cx, cy + r * 0.10f, r * 0.09f, p)
-            }
-            PlaybackControls.ICON_SKIP_INTRO -> {
-                // Clean Apple TV double-chevron skip-forward >>|
-                val active = PlaybackControls.getVideoIntro(host.a, host.site, host.video) > 0
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                p.color = if (active) (if (focused) fg else 0xffffffff.toInt()) else fg
-                path.reset()
-                path.moveTo(cx - r * 0.34f, cy - r * 0.21f)
-                path.lineTo(cx - r * 0.13f, cy)
-                path.lineTo(cx - r * 0.34f, cy + r * 0.21f)
-                c.drawPath(path, p)
-                path.reset()
-                path.moveTo(cx - r * 0.08f, cy - r * 0.21f)
-                path.lineTo(cx + r * 0.13f, cy)
-                path.lineTo(cx - r * 0.08f, cy + r * 0.21f)
-                c.drawPath(path, p)
-                c.drawLine(cx + r * 0.30f, cy - r * 0.24f, cx + r * 0.30f, cy + r * 0.24f, p)
-            }
-            PlaybackControls.ICON_SKIP_OUTRO -> {
-                // Clean end-bar skip-outro |>>
-                val active = PlaybackControls.getVideoOutro(host.a, host.site, host.video) > 0
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                p.color = if (active) (if (focused) fg else 0xffffffff.toInt()) else fg
-                c.drawLine(cx - r * 0.30f, cy - r * 0.24f, cx - r * 0.30f, cy + r * 0.24f, p)
-                path.reset()
-                path.moveTo(cx - r * 0.11f, cy - r * 0.21f)
-                path.lineTo(cx + r * 0.10f, cy)
-                path.lineTo(cx - r * 0.11f, cy + r * 0.21f)
-                c.drawPath(path, p)
-                path.reset()
-                path.moveTo(cx + r * 0.13f, cy - r * 0.21f)
-                path.lineTo(cx + r * 0.34f, cy)
-                path.lineTo(cx + r * 0.13f, cy + r * 0.21f)
-                c.drawPath(path, p)
-            }
-            PlaybackControls.ICON_DECODER -> {
-                // Sleek silicon IC chip with inner die & symmetrical pins
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = max(1.65f, r * 0.086f)
-                val core = r * 0.25f
-                box.set(cx - core, cy - core, cx + core, cy + core)
-                c.drawRoundRect(box, r * 0.09f, r * 0.09f, p)
-                val inner = r * 0.11f
-                box.set(cx - inner, cy - inner, cx + inner, cy + inner)
-                c.drawRoundRect(box, r * 0.04f, r * 0.04f, p)
-                val pinOut = r * 0.39f
-                val pinOff = r * 0.11f
-                drawChipPins(c, cx, cy, core, pinOut, -pinOff)
-                drawChipPins(c, cx, cy, core, pinOut, pinOff)
-            }
-            PlaybackControls.ICON_DANMAKU -> {
-                // Sleek cinema screen with 3 staggered flowing danmaku streaks
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                box.set(cx - r * 0.39f, cy - r * 0.27f, cx + r * 0.39f, cy + r * 0.27f)
-                c.drawRoundRect(box, r * 0.12f, r * 0.12f, p)
-                c.drawLine(cx - r * 0.24f, cy - r * 0.12f, cx + r * 0.09f, cy - r * 0.12f, p)
-                c.drawLine(cx - r * 0.06f, cy, cx + r * 0.25f, cy, p)
-                c.drawLine(cx - r * 0.22f, cy + r * 0.12f, cx + r * 0.03f, cy + r * 0.12f, p)
-                if (host.danmuStatus.isFailure()) {
-                    p.style = Paint.Style.FILL
-                    p.color = if (focused) 0x990b0f14.toInt() else 0x99ffffff.toInt()
-                    c.drawCircle(cx + r * 0.33f, cy - r * 0.26f, r * 0.105f, p)
-                } else if (host.danmaku != null && host.danmaku.enabled && host.danmakuLoaded) {
-                    p.style = Paint.Style.FILL
-                    p.color = if (focused) fg else 0xffffffff.toInt()
-                    c.drawCircle(cx + r * 0.33f, cy - r * 0.26f, r * 0.095f, p)
-                }
-            }
-            PlaybackControls.ICON_EPG -> {
-                // Refined TV program guide card with header bar & 2 schedule rows
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                box.set(cx - r * 0.36f, cy - r * 0.30f, cx + r * 0.36f, cy + r * 0.30f)
-                c.drawRoundRect(box, r * 0.11f, r * 0.11f, p)
-                c.drawLine(cx - r * 0.36f, cy - r * 0.10f, cx + r * 0.36f, cy - r * 0.10f, p)
-                c.drawLine(cx - r * 0.20f, cy + r * 0.05f, cx + r * 0.21f, cy + r * 0.05f, p)
-                c.drawLine(cx - r * 0.20f, cy + r * 0.18f, cx + r * 0.08f, cy + r * 0.18f, p)
-            }
-            PlaybackControls.ICON_SLEEP_TIMER -> {
-                // Sleep crescent moon + delicate timer accent
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                box.set(cx - r * 0.32f, cy - r * 0.32f, cx + r * 0.32f, cy + r * 0.32f)
-                c.drawArc(box, 35f, 255f, false, p)
-                box.set(cx - r * 0.12f, cy - r * 0.36f, cx + r * 0.38f, cy + r * 0.14f)
-                c.drawArc(box, 105f, 155f, false, p)
-                if (PlaybackControls.SESSION_SLEEP_TIMER.isActive()) {
-                    p.style = Paint.Style.FILL
-                    p.color = if (focused) fg else 0xffffffff.toInt()
-                    c.drawCircle(cx + r * 0.30f, cy - r * 0.28f, r * 0.095f, p)
-                }
-            }
-            PlaybackControls.ICON_ASPECT -> {
-                // Clean cinema frame with crisp corner expand brackets
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = sw
-                val hw = r * 0.38f
-                val hh = r * 0.27f
-                box.set(cx - hw, cy - hh, cx + hw, cy + hh)
-                c.drawRoundRect(box, r * 0.09f, r * 0.09f, p)
-                val tk = r * 0.13f
-                val pad = r * 0.10f
-                c.drawLine(cx - hw + pad, cy - hh + pad, cx - hw + pad + tk, cy - hh + pad, p)
-                c.drawLine(cx - hw + pad, cy - hh + pad, cx - hw + pad, cy - hh + pad + tk, p)
-                c.drawLine(cx + hw - pad, cy + hh - pad, cx + hw - pad - tk, cy + hh - pad, p)
-                c.drawLine(cx + hw - pad, cy + hh - pad, cx + hw - pad, cy + hh - pad - tk, p)
-            }
-            else -> {
-                p.style = Paint.Style.FILL
-                val dr = max(1.7f, r * 0.082f)
-                c.drawCircle(cx - r * 0.25f, cy, dr, p)
-                c.drawCircle(cx, cy, dr, p)
-                c.drawCircle(cx + r * 0.25f, cy, dr, p)
-            }
-        }
-    }
-
-    private fun drawEpisodeRow(c: Canvas, cx: Float, y: Float, r: Float) {
-        p.style = Paint.Style.FILL
-        c.drawCircle(cx - r * 0.29f, y, r * 0.068f, p)
-        p.style = Paint.Style.STROKE
-        c.drawLine(cx - r * 0.13f, y, cx + r * 0.31f, y, p)
-    }
-
-    private fun drawSliderLine(c: Canvas, xl: Float, xr: Float, y: Float, knobX: Float, kh: Float) {
-        c.drawLine(xl, y, xr, y, p)
-        c.drawLine(knobX, y - kh, knobX, y + kh, p)
-    }
-
-    private fun drawChipPins(c: Canvas, cx: Float, cy: Float, core: Float, pinOut: Float, off: Float) {
-        c.drawLine(cx + off, cy - core, cx + off, cy - pinOut, p)
-        c.drawLine(cx + off, cy + core, cx + off, cy + pinOut, p)
-        c.drawLine(cx - core, cy + off, cx - pinOut, cy + off, p)
-        c.drawLine(cx + core, cy + off, cx + pinOut, cy + off, p)
-    }
-}
-
 object KinoPlaybackToolbarController {
 
     private fun dp(a: MainActivity, v: Int): Int = a.dp(v.toFloat())
@@ -510,323 +193,28 @@ object KinoPlaybackToolbarController {
     }
 
     @JvmStatic
-    fun initButtonTooltip(host: PlaybackControls) {
-        val a = host.a
-        if (!a.isTvDevice() || a.playerChrome == null || a.playerChrome.overlay == null) return
-        val modernTv = host.modernTv
-        val u = PlayerChrome.modernUnit(a)
-        val reducedTrans = a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
-        val arrowH = if (modernTv) vp(a, 5f) else a.dp(5f)
-        val arrowHalfW = if (modernTv) u * 5f else a.dp(5f).toFloat()
-        val cornerRadius = if (modernTv) u * 8.5f else a.dp(8.5f).toFloat()
-        val strokeW = max(1f, if (modernTv) u * 0.75f else a.dp(0.8f).toFloat())
-        val fillColor = if (reducedTrans) 0xf61d212a.toInt() else 0xec1b1f29.toInt()
-        host.buttonTooltipBg = KinoTooltipBubbleDrawable(
-            fillColor,
-            0x3dffffff,
-            strokeW,
-            cornerRadius,
-            arrowH.toFloat(),
-            arrowHalfW,
-        )
-        val tip = a.text("", 12f, 0xfff5f7fb.toInt())
-        tip.tag = "player-button-tooltip"
-        tip.isFocusable = false
-        tip.isClickable = false
-        tip.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        tip.setSingleLine(true)
-        tip.includeFontPadding = false
-        tip.gravity = Gravity.CENTER
-        if (modernTv) {
-            tip.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 11.2f)
-            tip.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            val padH = vp(a, 10.5f)
-            val padTop = vp(a, 4.5f)
-            tip.setPadding(padH, padTop, padH, padTop + arrowH)
-        } else {
-            tip.textSize = 12f
-            tip.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            val padH = dp(a, 11)
-            val padTop = dp(a, 5)
-            tip.setPadding(padH, padTop, padH, padTop + arrowH)
-        }
-        tip.background = host.buttonTooltipBg
-        UiCompat.setElevation(tip, (if (modernTv) vp(a, 14f) else dp(a, 14)).toFloat())
-        tip.visibility = View.GONE
-        tip.alpha = 0f
-        a.playerChrome.overlay.addView(
-            tip,
-            FrameLayout.LayoutParams(-2, -2, Gravity.LEFT or Gravity.TOP),
-        )
-        host.buttonTooltip = tip
-    }
-
-    private fun tooltipLabelFor(host: PlaybackControls, key: String): String {
-        val a = host.a
-        val live = "live" == host.site.key
-        val rate = host.effectivePlaybackSpeed()
-        val introSec = if (live) 0 else PlaybackControls.getVideoIntro(a, host.site, host.video)
-        val outroSec = if (live) 0 else PlaybackControls.getVideoOutro(a, host.site, host.video)
-        val engineMode = if (a.prefs != null) a.prefs.getInt(Prefs.PLAYER_ENGINE, 0) else 0
-        return TvPlayerToolbarOrder.tooltipLabel(key, live, a.playing, rate, introSec, outroSec, engineMode)
-    }
+    fun initButtonTooltip(host: PlaybackControls) =
+        KinoToolbarTooltipController.initButtonTooltip(host)
 
     @JvmStatic
-    fun showButtonTooltip(host: PlaybackControls, anchor: Button?, key: String) {
-        val a = host.a
-        val tip = host.buttonTooltip
-        if (!a.isTvDevice() ||
-            tip == null ||
-            a.playerChrome == null ||
-            a.playerChrome.overlay == null ||
-            anchor == null ||
-            host.buttons[key] !== anchor ||
-            !anchor.hasFocus()
-        ) {
-            return
-        }
-        if (!host.modernTv) {
-            hideButtonTooltip(host, true)
-            return
-        }
-        val pending = host.pendingTooltipHide
-        if (pending != null && a.ui != null) {
-            a.ui.removeCallbacks(pending)
-            host.pendingTooltipHide = null
-        }
-        if (!a.controlsVisible ||
-            host.dialogOpen ||
-            a.miniMode ||
-            a.playerChrome.progressOnlyMode ||
-            anchor.visibility != View.VISIBLE
-        ) {
-            hideButtonTooltip(host, true)
-            return
-        }
-        val label = tooltipLabelFor(host, key)
-        if (label.isEmpty()) {
-            hideButtonTooltip(host, true)
-            return
-        }
-        host.activeTooltipButton = anchor
-        host.activeTooltipKey = key
-        if (!label.contentEquals(tip.text)) {
-            tip.text = label
-        }
-        val overlay = a.playerChrome.overlay
-        if (overlay.width > 0 && anchor.width > 0 && anchor.isAttachedToWindow) {
-            positionButtonTooltip(host, anchor, true)
-        }
-        anchor.post {
-            if (a.isFinishing ||
-                a.playbackControls !== host ||
-                host.activeTooltipButton !== anchor ||
-                !anchor.hasFocus() ||
-                !a.controlsVisible ||
-                host.dialogOpen ||
-                a.miniMode ||
-                (a.playerChrome != null && a.playerChrome.progressOnlyMode)
-            ) {
-                return@post
-            }
-            val currentTip = host.buttonTooltip ?: return@post
-            positionButtonTooltip(host, anchor, currentTip.visibility != View.VISIBLE)
-        }
-    }
-
-    private fun positionButtonTooltip(
-        host: PlaybackControls,
-        anchor: Button?,
-        animateIfNewlyShown: Boolean,
-    ) {
-        val a = host.a
-        val tip = host.buttonTooltip
-        val tipBg = host.buttonTooltipBg
-        if (tip == null ||
-            tipBg == null ||
-            a.playerChrome == null ||
-            a.playerChrome.overlay == null ||
-            anchor == null ||
-            !anchor.isAttachedToWindow
-        ) {
-            return
-        }
-        val overlay = a.playerChrome.overlay
-        val contentW = overlay.width - overlay.paddingLeft - overlay.paddingRight
-        val contentH = overlay.height - overlay.paddingTop - overlay.paddingBottom
-        if (contentW <= 0 || contentH <= 0 || anchor.width <= 0) return
-
-        val modernTv = host.modernTv
-        val edgeMargin = if (modernTv) vp(a, 12f) else dp(a, 12)
-        val maxTipW = max(1, contentW - edgeMargin * 2)
-        tip.measure(
-            View.MeasureSpec.makeMeasureSpec(maxTipW, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(contentH, View.MeasureSpec.AT_MOST),
-        )
-        val tipW = tip.measuredWidth
-        val tipH = tip.measuredHeight
-        if (tipW <= 0 || tipH <= 0) return
-
-        val overlayLoc = IntArray(2)
-        val anchorLoc = IntArray(2)
-        overlay.getLocationInWindow(overlayLoc)
-        anchor.getLocationInWindow(anchorLoc)
-        var anchorTopWindowY = anchorLoc[1]
-        if (!modernTv &&
-            a.playerChrome.dock != null &&
-            a.playerChrome.dock.visibility == View.VISIBLE &&
-            a.playerChrome.dock.height > 0
-        ) {
-            val dockLoc = IntArray(2)
-            a.playerChrome.dock.getLocationInWindow(dockLoc)
-            if (dockLoc[1] > 0) {
-                anchorTopWindowY = min(anchorLoc[1], dockLoc[1])
-            }
-        }
-        val anchorCenterX = (anchorLoc[0] + anchor.width / 2) - overlayLoc[0] - overlay.paddingLeft
-        val anchorTopY = anchorTopWindowY - overlayLoc[1] - overlay.paddingTop
-        val gapPx = if (modernTv) vp(a, 4.5f) else dp(a, 4)
-        val minArrowInset = tipBg.cornerRadius + tipBg.arrowHalfWidth
-        val place = TvPlayerToolbarOrder.computeTooltipPlacement(
-            contentW,
-            contentH,
-            anchorCenterX,
-            anchorTopY,
-            tipW,
-            tipH,
-            edgeMargin,
-            gapPx,
-            minArrowInset,
-        )
-
-        tipBg.setArrowCenterX(place.arrowCenterX)
-        tip.invalidate()
-        val lp = tip.layoutParams as FrameLayout.LayoutParams
-        if (lp.leftMargin != place.left || lp.topMargin != place.top) {
-            lp.leftMargin = place.left
-            lp.topMargin = place.top
-            tip.layoutParams = lp
-        }
-
-        val wasVisible = tip.visibility == View.VISIBLE
-        tip.animate().cancel()
-        if (!wasVisible) {
-            tip.visibility = View.VISIBLE
-            if (animateIfNewlyShown && !a.reduced) {
-                tip.alpha = 0f
-                tip.translationY = (if (modernTv) vp(a, 4f) else dp(a, 4)).toFloat()
-                tip.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(110)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
-            } else {
-                tip.alpha = 1f
-                tip.translationY = 0f
-            }
-        } else {
-            tip.alpha = 1f
-            tip.translationY = 0f
-        }
-    }
+    fun showButtonTooltip(host: PlaybackControls, anchor: Button?, key: String) =
+        KinoToolbarTooltipController.showButtonTooltip(host, anchor, key)
 
     @JvmStatic
-    fun repositionActiveTooltipIfVisible(host: PlaybackControls) {
-        val tip = host.buttonTooltip
-        val btn = host.activeTooltipButton
-        if (tip == null || tip.visibility != View.VISIBLE || btn == null || !btn.hasFocus()) {
-            return
-        }
-        positionButtonTooltip(host, btn, false)
-    }
+    fun repositionActiveTooltipIfVisible(host: PlaybackControls) =
+        KinoToolbarTooltipController.repositionActiveTooltipIfVisible(host)
 
     @JvmStatic
-    fun scheduleHideButtonTooltip(host: PlaybackControls) {
-        val a = host.a
-        if (!a.isTvDevice() || host.buttonTooltip == null) return
-        val prev = host.pendingTooltipHide
-        if (prev != null && a.ui != null) {
-            a.ui.removeCallbacks(prev)
-        }
-        val task = Runnable {
-            host.pendingTooltipHide = null
-            if (a.isFinishing || a.playbackControls !== host) return@Runnable
-            val active = host.activeTooltipButton
-            if (active != null &&
-                active.hasFocus() &&
-                active.visibility == View.VISIBLE &&
-                a.controlsVisible &&
-                !host.dialogOpen &&
-                !a.miniMode &&
-                (a.playerChrome == null || !a.playerChrome.progressOnlyMode)
-            ) {
-                return@Runnable
-            }
-            hideButtonTooltip(host, false)
-        }
-        host.pendingTooltipHide = task
-        if (a.ui != null) {
-            a.ui.post(task)
-        } else {
-            task.run()
-        }
-    }
+    fun scheduleHideButtonTooltip(host: PlaybackControls) =
+        KinoToolbarTooltipController.scheduleHideButtonTooltip(host)
 
     @JvmStatic
-    fun hideButtonTooltip(host: PlaybackControls, immediate: Boolean) {
-        val a = host.a
-        val pending = host.pendingTooltipHide
-        if (pending != null && a.ui != null) {
-            a.ui.removeCallbacks(pending)
-            host.pendingTooltipHide = null
-        }
-        host.activeTooltipButton = null
-        host.activeTooltipKey = null
-        val tip = host.buttonTooltip ?: return
-        tip.animate().cancel()
-        if (immediate || a.reduced || tip.visibility != View.VISIBLE) {
-            tip.alpha = 0f
-            tip.translationY = 0f
-            tip.visibility = View.GONE
-            return
-        }
-        val dur = 90L
-        UiCompat.startWithEndAction(
-            tip.animate().alpha(0f).setDuration(dur),
-            tip,
-            dur,
-            Runnable {
-                val curTip = host.buttonTooltip
-                if (curTip != null && host.activeTooltipButton == null) {
-                    curTip.visibility = View.GONE
-                    curTip.translationY = 0f
-                }
-            },
-        )
-    }
+    fun hideButtonTooltip(host: PlaybackControls, immediate: Boolean) =
+        KinoToolbarTooltipController.hideButtonTooltip(host, immediate)
 
     @JvmStatic
-    fun refreshTooltipForCurrentFocus(host: PlaybackControls) {
-        val a = host.a
-        if (!a.isTvDevice() || host.buttonTooltip == null) return
-        if (!host.modernTv ||
-            !a.controlsVisible ||
-            host.dialogOpen ||
-            a.miniMode ||
-            (a.playerChrome != null && a.playerChrome.progressOnlyMode)
-        ) {
-            hideButtonTooltip(host, true)
-            return
-        }
-        for ((key, btn) in host.buttons) {
-            if (btn != null && btn.visibility == View.VISIBLE && btn.hasFocus()) {
-                showButtonTooltip(host, btn, key)
-                return
-            }
-        }
-        hideButtonTooltip(host, true)
-    }
+    fun refreshTooltipForCurrentFocus(host: PlaybackControls) =
+        KinoToolbarTooltipController.refreshTooltipForCurrentFocus(host)
 
     @JvmStatic
     fun styleTvTimeline(a: MainActivity, timeline: SeekBar, focused: Boolean) {
@@ -1451,18 +839,16 @@ object KinoPlaybackToolbarController {
         )
         b.setSingleLine(true)
         b.ellipsize = TextUtils.TruncateAt.END
-        b.textSize = if (a.isTvDevice()) 12.5f else 13f
+        b.textSize = 12.5f
         b.minWidth = 0
         b.minimumWidth = 0
         b.minHeight = dp(a, 42)
         b.minimumHeight = dp(a, 42)
         b.background = a.bg(0x16ffffff, 19f)
-        val padH = dp(a, if (a.isTvDevice()) 4 else 6)
+        val padH = dp(a, 4)
         b.setPadding(padH, 0, padH, 0)
         b.setOnFocusChangeListener { _, focused ->
-            if (a.isTvDevice()) {
-                if (focused) showButtonTooltip(host, b, key) else scheduleHideButtonTooltip(host)
-            }
+            if (focused) showButtonTooltip(host, b, key) else scheduleHideButtonTooltip(host)
             FocusMotion.style(
                 a,
                 b,
@@ -1477,8 +863,8 @@ object KinoPlaybackToolbarController {
             )
             b.setPadding(padH, 0, padH, 0)
         }
-        val btnWidth = dp(a, if (a.isTvDevice()) 58 else 68)
-        val marginH = dp(a, if (a.isTvDevice()) 3 else 4)
+        val btnWidth = dp(a, 58)
+        val marginH = dp(a, 3)
         val size = LinearLayout.LayoutParams(btnWidth, dp(a, 42))
         size.setMargins(marginH, dp(a, 4), marginH, dp(a, 4))
         row.addView(b, size)
@@ -1495,72 +881,56 @@ object KinoPlaybackToolbarController {
         if (speedBtn != null) {
             if (speedBtn is KinoModernIconButton) {
                 speedBtn.contentDescription = if (abs(rate - 1f) < 0.01f) "倍速" else "倍速 ${rate}×"
-                if (a.isTvDevice() && !host.modernTv) {
+                if (!host.modernTv) {
                     val nextLabel = style1PillLabel(host, TvPlayerToolbarOrder.KEY_SPEED)
                     if (!nextLabel.contentEquals(speedBtn.text)) {
                         speedBtn.text = nextLabel
                         classicPillTextChanged = true
                     }
                 }
-            } else if (a.isTvDevice()) {
-                speedBtn.text = if (abs(rate - 1f) < 0.01f) "倍速" else "${rate}×"
             } else {
-                speedBtn.text = "${rate}×"
+                speedBtn.text = if (abs(rate - 1f) < 0.01f) "倍速" else "${rate}×"
             }
         }
         val introBtn = host.buttons["skip-intro-tool"]
         if (introBtn != null) {
             val s = PlaybackControls.getVideoIntro(a, host.site, host.video)
-            if (a.isTvDevice()) {
-                val fmt = if (s > 0) PlaybackController.formatTime(s * 1000) else ""
-                introBtn.contentDescription = if (s > 0) {
-                    "片头 $fmt · 单击设当前 / 双击编辑"
-                } else {
-                    "片头 · 单击设当前 / 双击编辑"
-                }
-                if (introBtn !is KinoModernIconButton) {
-                    introBtn.text = if (s > 0) "片头 $fmt" else "片头"
-                } else if (!host.modernTv) {
-                    val nextLabel = style1PillLabel(host, TvPlayerToolbarOrder.KEY_SKIP_INTRO)
-                    if (!nextLabel.contentEquals(introBtn.text)) {
-                        introBtn.text = nextLabel
-                        classicPillTextChanged = true
-                    }
-                }
-                introBtn.invalidate()
-            } else if (introBtn is KinoModernIconButton) {
-                introBtn.contentDescription = if (s > 0) "片头 ${s}s" else "片头"
-                introBtn.invalidate()
+            val fmt = if (s > 0) PlaybackController.formatTime(s * 1000) else ""
+            introBtn.contentDescription = if (s > 0) {
+                "片头 $fmt · 单击设当前 / 双击编辑"
             } else {
-                introBtn.text = if (s > 0) "${s}s" else "片头"
+                "片头 · 单击设当前 / 双击编辑"
             }
+            if (introBtn !is KinoModernIconButton) {
+                introBtn.text = if (s > 0) "片头 $fmt" else "片头"
+            } else if (!host.modernTv) {
+                val nextLabel = style1PillLabel(host, TvPlayerToolbarOrder.KEY_SKIP_INTRO)
+                if (!nextLabel.contentEquals(introBtn.text)) {
+                    introBtn.text = nextLabel
+                    classicPillTextChanged = true
+                }
+            }
+            introBtn.invalidate()
         }
         val outroBtn = host.buttons["skip-outro-tool"]
         if (outroBtn != null) {
             val s = PlaybackControls.getVideoOutro(a, host.site, host.video)
-            if (a.isTvDevice()) {
-                val fmt = if (s > 0) PlaybackController.formatTime(s * 1000) else ""
-                outroBtn.contentDescription = if (s > 0) {
-                    "片尾 结束前 $fmt · 单击设当前 / 双击编辑"
-                } else {
-                    "片尾 · 单击设当前 / 双击编辑"
-                }
-                if (outroBtn !is KinoModernIconButton) {
-                    outroBtn.text = if (s > 0) "片尾 $fmt" else "片尾"
-                } else if (!host.modernTv) {
-                    val nextLabel = style1PillLabel(host, TvPlayerToolbarOrder.KEY_SKIP_OUTRO)
-                    if (!nextLabel.contentEquals(outroBtn.text)) {
-                        outroBtn.text = nextLabel
-                        classicPillTextChanged = true
-                    }
-                }
-                outroBtn.invalidate()
-            } else if (outroBtn is KinoModernIconButton) {
-                outroBtn.contentDescription = if (s > 0) "片尾 ${s}s" else "片尾"
-                outroBtn.invalidate()
+            val fmt = if (s > 0) PlaybackController.formatTime(s * 1000) else ""
+            outroBtn.contentDescription = if (s > 0) {
+                "片尾 结束前 $fmt · 单击设当前 / 双击编辑"
             } else {
-                outroBtn.text = if (s > 0) "${s}s" else "片尾"
+                "片尾 · 单击设当前 / 双击编辑"
             }
+            if (outroBtn !is KinoModernIconButton) {
+                outroBtn.text = if (s > 0) "片尾 $fmt" else "片尾"
+            } else if (!host.modernTv) {
+                val nextLabel = style1PillLabel(host, TvPlayerToolbarOrder.KEY_SKIP_OUTRO)
+                if (!nextLabel.contentEquals(outroBtn.text)) {
+                    outroBtn.text = nextLabel
+                    classicPillTextChanged = true
+                }
+            }
+            outroBtn.invalidate()
         }
         val decBtn = host.buttons["decoder"]
         if (decBtn != null) {

@@ -813,7 +813,7 @@ public final class LiveEpgService {
     static List<String> candidateEpgUrls(LiveCatalog.Catalog catalog, String userEpgUrl) {
         if (userEpgUrl != null && !userEpgUrl.trim().isEmpty()) {
             LinkedHashSet<String> out = new LinkedHashSet<>();
-            for (String part : userEpgUrl.trim().split("[,\\s]+")) {
+            for (String part : KinoScraperTextNormalizer.URL_LIST_SPLIT_PAT.split(userEpgUrl.trim())) {
                 String candidate = part.trim();
                 if (Cms.isHttp(candidate)) out.add(candidate);
             }
@@ -841,7 +841,7 @@ public final class LiveEpgService {
     static String normalizeEpgUrlForStorage(String raw) throws Exception {
         if (raw == null || raw.trim().isEmpty()) return "";
         LinkedHashSet<String> normalized = new LinkedHashSet<>();
-        for (String part : raw.trim().split("[,\\s]+")) {
+        for (String part : KinoScraperTextNormalizer.URL_LIST_SPLIT_PAT.split(raw.trim())) {
             String candidate = part.trim();
             if (candidate.isEmpty()) continue;
             if (!Cms.isHttp(candidate)) {
@@ -954,7 +954,7 @@ public final class LiveEpgService {
             throws IOException {
         if (urlSpec == null || urlSpec.trim().isEmpty()) throw new IOException("EPG 节目单地址无效");
         List<String> urls = new ArrayList<>();
-        for (String part : urlSpec.trim().split("[,\\s]+")) {
+        for (String part : KinoScraperTextNormalizer.URL_LIST_SPLIT_PAT.split(urlSpec.trim())) {
             String candidate = part.trim();
             if (!candidate.isEmpty() && Cms.isHttp(candidate)) urls.add(candidate);
         }
@@ -1127,7 +1127,7 @@ public final class LiveEpgService {
 
     private static File cacheFile(String url, File cacheDir) {
         if (cacheDir == null || url == null || url.trim().isEmpty()) return null;
-        String first = url.trim().split("[,\\s]+")[0].trim();
+        String first = KinoScraperTextNormalizer.URL_LIST_SPLIT_PAT.split(url.trim(), 2)[0].trim();
         if (!Cms.isHttp(first) || isPerChannelEpgUrl(first)) return null;
         try {
             byte[] digest = MessageDigest.getInstance("SHA-1").digest(
@@ -1348,10 +1348,10 @@ public final class LiveEpgService {
         boolean truncated = payload.length > MAX_XML_BYTES;
         int usableLen = Math.min(payload.length, MAX_XML_BYTES);
         String text = decodeXmlBytes(payload, usableLen);
-        String trimmed = text.trim();
+        char firstChar = KinoScraperTextNormalizer.firstNonWhitespaceChar(text);
         Guide guide;
-        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-            guide = parseMultiChannelJson(trimmed, nowMs);
+        if (firstChar == '{' || firstChar == '[') {
+            guide = parseMultiChannelJson(text.trim(), nowMs);
         } else {
             guide = parseXmltvString(text, nowMs);
         }
@@ -1395,24 +1395,19 @@ public final class LiveEpgService {
                 }
             }
         }
-        try {
-            return StandardCharsets.UTF_8
-                    .newDecoder()
-                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-                    .decode(java.nio.ByteBuffer.wrap(bytes, offset, length - offset))
-                    .toString();
-        } catch (Exception notUtf8) {
-            for (String fallback : new String[] {"GB18030", "GBK"}) {
-                try {
-                    if (Charset.isSupported(fallback)) {
-                        return new String(bytes, offset, length - offset, Charset.forName(fallback));
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-            return new String(bytes, offset, length - offset, StandardCharsets.UTF_8);
+        int bodyLen = length - offset;
+        if (KinoScraperTextNormalizer.isValidUtf8Prefix(bytes, offset, bodyLen, 65536)) {
+            return new String(bytes, offset, bodyLen, StandardCharsets.UTF_8);
         }
+        for (String fallback : new String[] {"GB18030", "GBK"}) {
+            try {
+                if (Charset.isSupported(fallback)) {
+                    return new String(bytes, offset, bodyLen, Charset.forName(fallback));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return new String(bytes, offset, bodyLen, StandardCharsets.UTF_8);
     }
 
     public static Guide parseXmltvString(String xml, long nowMs) {
@@ -1616,7 +1611,7 @@ public final class LiveEpgService {
     private static long parseYmdMidnight(String dateYmd, TimeZone zone) {
         Calendar cal = Calendar.getInstance(zone, Locale.ROOT);
         if (dateYmd != null) {
-            Matcher m = Pattern.compile("(\\d{4})[-/.]?(\\d{2})[-/.]?(\\d{2})").matcher(dateYmd.trim());
+            Matcher m = KinoScraperTextNormalizer.YMD_DATE_PAT.matcher(dateYmd.trim());
             if (m.find()) {
                 cal.clear();
                 cal.set(
@@ -1983,9 +1978,9 @@ public final class LiveEpgService {
                 mode = "append";
             } else if ("flussonic".equals(mode)) {
                 String replaced =
-                        baseUrl.replaceFirst(
-                                "/(?:index|video|playlist)\\.m3u8",
-                                "/timeshift_abs-" + (startMs / 1000L) + ".m3u8");
+                        KinoScraperTextNormalizer.FLUSSONIC_PLAYLIST_PAT
+                                .matcher(baseUrl)
+                                .replaceFirst("/timeshift_abs-" + (startMs / 1000L) + ".m3u8");
                 if (!replaced.equals(baseUrl)) return replaced;
                 src = "?utc=${start}&lutc=${end}";
                 mode = "append";

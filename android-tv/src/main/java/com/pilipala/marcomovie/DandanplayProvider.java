@@ -4,8 +4,10 @@ package com.pilipala.marcomovie;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import android.util.Xml;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.StringReader;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
@@ -32,14 +34,11 @@ import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
-import javax.xml.parsers.DocumentBuilderFactory;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.JSONTokener;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.NodeList;
+import org.xmlpull.v1.XmlPullParser;
 
 /**
  * Clean-room Dandanplay Open API v2 compatible segmented/full-episode {@link DanmuProvider}.
@@ -234,7 +233,7 @@ public final class DandanplayProvider implements DanmuProvider {
             return Collections.emptyList();
         }
         LinkedHashSet<String> set = new LinkedHashSet<>();
-        String[] lines = multilineUrls.split("\\r?\\n");
+        String[] lines = KinoScraperTextNormalizer.LINE_SPLIT_PAT.split(multilineUrls);
         for (String line : lines) {
             if (set.size() >= MAX_SERVERS) break;
             String normalized = normalizeOriginOrNull(line);
@@ -1256,26 +1255,26 @@ public final class DandanplayProvider implements DanmuProvider {
             throw new IOException("弹幕 XML 禁止包含外部实体 (DOCTYPE/ENTITY)");
         }
         String sanitized = stripIllegalXmlChars(content);
+        int limit = maxItems * 2;
         try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setExpandEntityReferences(false);
-            Document doc =
-                    factory.newDocumentBuilder()
-                            .parse(new ByteArrayInputStream(sanitized.getBytes(UTF_8)));
-            NodeList nodes = doc.getElementsByTagName("d");
-            int limit = Math.min(maxItems * 2, nodes.getLength());
-            for (int i = 0; i < limit; i++) {
-                Element el = (Element) nodes.item(i);
-                parseXmlElement(el.getAttribute("p"), el.getTextContent(), out);
-            }
-        } catch (Exception domErr) {
-            Matcher m =
-                    Pattern.compile(
-                                    "<d\\b[^>]*\\bp\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>([\\s\\S]*?)</d>",
-                                    Pattern.CASE_INSENSITIVE)
-                            .matcher(sanitized);
+            XmlPullParser parser = Xml.newPullParser();
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
+            parser.setInput(new StringReader(sanitized));
+            int event = parser.getEventType();
             int count = 0;
-            while (m.find() && count < maxItems * 2) {
+            while (event != XmlPullParser.END_DOCUMENT && count < limit) {
+                if (event == XmlPullParser.START_TAG && "d".equalsIgnoreCase(parser.getName())) {
+                    String pAttr = parser.getAttributeValue(null, "p");
+                    String text = parser.nextText();
+                    parseXmlElement(pAttr, text, out);
+                    count++;
+                }
+                event = parser.next();
+            }
+        } catch (Exception pullErr) {
+            Matcher m = KinoScraperTextNormalizer.XML_DANMU_FALLBACK_PAT.matcher(sanitized);
+            int count = 0;
+            while (m.find() && count < limit) {
                 count++;
                 parseXmlElement(m.group(1), unescapeXml(m.group(2)), out);
             }
@@ -1283,20 +1282,22 @@ public final class DandanplayProvider implements DanmuProvider {
                     && !sanitized.contains("<i")
                     && !sanitized.contains("<packet")
                     && !sanitized.contains("<danmaku")) {
-                throw new IOException("无法解析 XML 弹幕内容", domErr);
+                throw new IOException("无法解析 XML 弹幕内容", pullErr);
             }
         }
     }
 
     private static void parseXmlElement(String pAttr, String rawText, List<DanmuItem> out) {
-        if (pAttr == null) return;
-        String[] p = pAttr.split(",");
-        if (p.length < 4) return;
+        if (pAttr == null || pAttr.isEmpty()) return;
+        String f0 = KinoScraperTextNormalizer.csvField(pAttr, 0);
+        String f1 = KinoScraperTextNormalizer.csvField(pAttr, 1);
+        String f3 = KinoScraperTextNormalizer.csvField(pAttr, 3);
+        if (f0.isEmpty() || f1.isEmpty() || f3.isEmpty()) return;
         try {
-            long timeMs = Math.round(Double.parseDouble(p[0].trim()) * 1000.0);
-            int mode = normalizeMode(Integer.parseInt(p[1].trim()));
-            int color = Integer.parseInt(p[3].trim()) & 0xFFFFFF;
-            String id = p.length >= 8 ? p[7].trim() : "";
+            long timeMs = Math.round(Double.parseDouble(f0) * 1000.0);
+            int mode = normalizeMode(Integer.parseInt(f1));
+            int color = Integer.parseInt(f3) & 0xFFFFFF;
+            String id = KinoScraperTextNormalizer.csvField(pAttr, 7);
             addNormalized(out, id, timeMs, mode, color, rawText);
         } catch (NumberFormatException ignored) {
         }
@@ -1363,15 +1364,17 @@ public final class DandanplayProvider implements DanmuProvider {
                     String text = o.optString("m", o.optString("text", o.optString("content", "")));
                     if (o.has("p")) {
                         String pStr = o.optString("p", "");
-                        String[] p = pStr.split(",");
-                        if (p.length >= 1 && !p[0].trim().isEmpty()) {
-                            timeMs = Math.round(Double.parseDouble(p[0].trim()) * 1000.0);
+                        String p0 = KinoScraperTextNormalizer.csvField(pStr, 0);
+                        if (!p0.isEmpty()) {
+                            timeMs = Math.round(Double.parseDouble(p0) * 1000.0);
                         }
-                        if (p.length >= 3) {
-                            mode = normalizeMode(Integer.parseInt(p[1].trim()));
-                            color = Integer.parseInt(p[2].trim()) & 0xFFFFFF;
-                        } else if (p.length == 2) {
-                            mode = normalizeMode(Integer.parseInt(p[1].trim()));
+                        String p1 = KinoScraperTextNormalizer.csvField(pStr, 1);
+                        String p2 = KinoScraperTextNormalizer.csvField(pStr, 2);
+                        if (!p1.isEmpty() && !p2.isEmpty()) {
+                            mode = normalizeMode(Integer.parseInt(p1));
+                            color = Integer.parseInt(p2) & 0xFFFFFF;
+                        } else if (!p1.isEmpty()) {
+                            mode = normalizeMode(Integer.parseInt(p1));
                         }
                     }
                     addNormalized(out, id, timeMs, mode, color, text);
@@ -1698,8 +1701,7 @@ public final class DandanplayProvider implements DanmuProvider {
     }
 
     private static String normalizeCompact(String raw) {
-        if (raw == null) return "";
-        return raw.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·•—–：:，,。！？【】（）《》「」『』]+", "");
+        return KinoScraperTextNormalizer.normalizeCompactKey(raw);
     }
 
     private static String stripSeasonCompact(String raw) {
@@ -1839,17 +1841,7 @@ public final class DandanplayProvider implements DanmuProvider {
     }
 
     private static String cleanTitle(String raw) {
-        if (raw == null) return "";
-        String cleaned =
-                raw.replaceAll("[\\p{Cntrl}]+", " ")
-                        .replaceAll(
-                                "(?i)(?:[\\[【(（][^\\]】)）]*(?:4k|8k|2k|1080p|2160p|720p|hdr|杜比|蓝光|国语|粤语|中字|更新|全\\d+集|完结|连载|hd|bd)[^\\]】)）]*[\\]】)）]|更新至?\\s*\\d+\\s*[集话期]?|全\\s*\\d+\\s*[集话期])",
-                                " ")
-                        .replaceAll("\\s+", " ")
-                        .trim();
-        return cleaned.isEmpty()
-                ? raw.replaceAll("[\\p{Cntrl}]+", " ").replaceAll("\\s+", " ").trim()
-                : cleaned;
+        return KinoScraperTextNormalizer.cleanDandanplayTitle(raw);
     }
 
     private static String stringifyId(Object val) {

@@ -1115,8 +1115,12 @@ final class TvTmdbArtworkClient {
         String t = title.trim();
         if (t.isEmpty()) return "";
         String cleaned = LONG_RUNNING_QUALIFIER_STRIP.matcher(t).replaceAll(" ");
-        cleaned = cleaned.replaceAll("[\\s·:：\\-—]+(?:[^\\s·:：\\-—]{2,8}篇)$", "");
-        cleaned = cleaned.replaceAll("\\s{2,}", " ").replaceAll("[\\s·:：\\-—]+$", "").trim();
+        cleaned = KinoScraperTextNormalizer.TRAILING_ARC_PAT.matcher(cleaned).replaceAll("");
+        cleaned =
+                KinoScraperTextNormalizer.TRAILING_TITLE_DELIM_PAT
+                        .matcher(KinoScraperTextNormalizer.collapseMultiSpaces(cleaned))
+                        .replaceAll("")
+                        .trim();
         return cleaned.length() >= 2 ? cleaned : "";
     }
 
@@ -1135,10 +1139,10 @@ final class TvTmdbArtworkClient {
         for (SeasonSpan sp : spans) {
             if (sp == null || sp.seasonNumber <= 0 || sp.name.isEmpty()) continue;
             String rawName = sp.name.trim();
-            if (rawName.matches("(?i)^(?:第\\s*[\\d一二三四五六七八九十]+\\s*[季部期]|season\\s*\\d+|特别篇|specials?)$")) {
+            if (KinoScraperTextNormalizer.GENERIC_SEASON_NAME_PAT.matcher(rawName).matches()) {
                 continue;
             }
-            String[] subArcs = rawName.split("[/、|•]+");
+            String[] subArcs = KinoScraperTextNormalizer.ARC_SPLIT_PAT.split(rawName);
             for (String subArc : subArcs) {
                 String cleanSub = subArc == null ? "" : subArc.trim();
                 if (cleanSub.isEmpty()) continue;
@@ -1628,12 +1632,23 @@ final class TvTmdbArtworkClient {
         String working = SearchVariants.normalizeUnicodeRoman(trimmed);
         working = CN_SEASON_QUALIFIER.matcher(working).replaceAll(" ");
         working = EN_SEASON_QUALIFIER.matcher(working).replaceAll(" ");
-        working = working.replaceAll("[\\s·:：\\-—]+$", "").replaceAll("\\s{2,}", " ").trim();
+        working =
+                KinoScraperTextNormalizer.collapseMultiSpaces(
+                                KinoScraperTextNormalizer.TRAILING_TITLE_DELIM_PAT
+                                        .matcher(working)
+                                        .replaceAll(""))
+                        .trim();
         Matcher trail = TRAILING_SEQUEL_NUM.matcher(working);
         if (trail.matches()) {
-            String candidateBase = trail.group(1).replaceAll("[\\s·:：\\-—]+$", "").trim();
+            String candidateBase =
+                    KinoScraperTextNormalizer.TRAILING_TITLE_DELIM_PAT
+                            .matcher(trail.group(1))
+                            .replaceAll("")
+                            .trim();
             if (candidateBase.length() >= 2
-                    && !candidateBase.matches("(?i).*(?:1080|720|2160|4k)$")) {
+                    && !KinoScraperTextNormalizer.RESOLUTION_SUFFIX_PAT
+                            .matcher(candidateBase)
+                            .matches()) {
                 working = candidateBase;
             }
         }
@@ -1648,8 +1663,12 @@ final class TvTmdbArtworkClient {
             return true;
         }
         String withoutFirstSeason =
-                norm.replaceAll("[\\s·:：\\-—]*第\\s*[一1]\\s*[季部]", "")
-                        .replaceAll("(?i)[\\s·:：\\-—]*(?:\\bSeason\\s*0*1\\b|\\bS0*1\\b)", "")
+                KinoScraperTextNormalizer.EN_FIRST_SEASON_PAT
+                        .matcher(
+                                KinoScraperTextNormalizer.CN_FIRST_SEASON_PAT
+                                        .matcher(norm)
+                                        .replaceAll(""))
+                        .replaceAll("")
                         .trim();
         String stripped = stripSeasonQualifier(withoutFirstSeason);
         return !stripped.isEmpty() && !stripped.equalsIgnoreCase(withoutFirstSeason);
@@ -2075,9 +2094,18 @@ final class TvTmdbArtworkClient {
         normalized = CN_SEASON_QUALIFIER.matcher(normalized).replaceAll(" ");
         normalized = EN_SEASON_QUALIFIER.matcher(normalized).replaceAll(" ");
         // Preserve numerically named releases such as 1883 and distinguish 2:22 from 222.
-        if (normalized.trim().matches("[0-9][0-9 :./-]*")) return normalized.trim();
-        String key = normalized.toLowerCase(Locale.ROOT).replaceAll("[\\p{M}\\p{P}\\p{S}\\s]+", "");
-        return key.matches("[a-z0-9]*[a-z][a-z0-9]*") && !"null".equals(key) ? key : "";
+        String trimmedNorm = normalized.trim();
+        if (KinoScraperTextNormalizer.NUMERIC_TITLE_PAT.matcher(trimmedNorm).matches()) {
+            return trimmedNorm;
+        }
+        String key =
+                KinoScraperTextNormalizer.ALNUM_KEY_STRIP_PAT
+                        .matcher(normalized.toLowerCase(Locale.ROOT))
+                        .replaceAll("");
+        return KinoScraperTextNormalizer.ENGLISH_KEY_PAT.matcher(key).matches()
+                        && !"null".equals(key)
+                ? key
+                : "";
     }
 
     static int logoLanguageRank(JSONObject logo, String workOriginalLanguage, boolean allowEnglish) {

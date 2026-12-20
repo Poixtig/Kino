@@ -3,6 +3,7 @@ mod ring_cache;
 mod session;
 mod server;
 mod iso_ts;
+mod bluray_meta;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -12,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use dashmap::DashMap;
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jboolean, jbyte, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jbyte, jint, jlong, jlongArray, jsize, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use tokio::runtime::Runtime;
 
@@ -242,7 +243,10 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSn
 // Native ISO/M2TS hot-path JNI exports (com.poixtig.kino.media.KinoIsoNativeBridge)
 // ---------------------------------------------------------------------------
 
-const MAX_RETAINED_SCRATCH_BYTES: usize = 2 * 1024 * 1024;
+// Keep per-thread retained JNI scratch bounded to <= 1 MiB total (4 * 256 KiB)
+// instead of 8 MiB, while processing M2TS batches in L2-cache-friendly 1,024-packet chunks.
+const MAX_RETAINED_SCRATCH_BYTES: usize = 256 * 1024;
+const STRIP_CHUNK_PKTS: usize = 1024;
 
 #[derive(Default)]
 struct IsoJniScratch {
@@ -305,34 +309,52 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStr
         if max_pkts == 0 {
             return 0;
         }
-        let read_bytes = max_pkts * iso_ts::M2TS_PACKET_SIZE;
-        let out_bytes = max_pkts * iso_ts::TS_PACKET_SIZE;
         ISO_JNI_SCRATCH.with(|cell| {
             let mut guard = cell.borrow_mut();
             let s = &mut *guard;
-            s.raw_i8.resize(read_bytes, 0);
-            if env.get_byte_array_region(&raw_buf, 0, &mut s.raw_i8).is_err() {
-                return -1;
+            let mut processed_pkts: usize = 0;
+            while processed_pkts < max_pkts {
+                let chunk_pkts = (max_pkts - processed_pkts).min(STRIP_CHUNK_PKTS);
+                let raw_off = processed_pkts * iso_ts::M2TS_PACKET_SIZE;
+                let out_off = processed_pkts * iso_ts::TS_PACKET_SIZE;
+                let chunk_raw = chunk_pkts * iso_ts::M2TS_PACKET_SIZE;
+                let chunk_out = chunk_pkts * iso_ts::TS_PACKET_SIZE;
+
+                s.raw_i8.resize(chunk_raw, 0);
+                if env
+                    .get_byte_array_region(&raw_buf, raw_off as jint, &mut s.raw_i8)
+                    .is_err()
+                {
+                    s.maybe_trim();
+                    return -1;
+                }
+                s.raw_u8.clear();
+                s.raw_u8.extend(s.raw_i8.iter().map(|&b| b as u8));
+                s.out_u8.resize(chunk_out, 0);
+                let done = {
+                    let IsoJniScratch {
+                        raw_u8, out_u8, ..
+                    } = s;
+                    iso_ts::strip_bdav_192_to_188_into(raw_u8, out_u8, shift_90k as i64)
+                };
+                let written = done * iso_ts::TS_PACKET_SIZE;
+                s.out_i8.clear();
+                s.out_i8
+                    .extend(s.out_u8[..written].iter().map(|&b| b as jbyte));
+                if env
+                    .set_byte_array_region(&out_buf, out_off as jint, &s.out_i8)
+                    .is_err()
+                {
+                    s.maybe_trim();
+                    return -1;
+                }
+                processed_pkts += done;
+                if done < chunk_pkts {
+                    break;
+                }
             }
-            s.raw_u8.clear();
-            s.raw_u8.extend(s.raw_i8.iter().map(|&b| b as u8));
-            s.out_u8.resize(out_bytes, 0);
-            let done = {
-                let IsoJniScratch {
-                    raw_u8, out_u8, ..
-                } = s;
-                iso_ts::strip_bdav_192_to_188_into(raw_u8, out_u8, shift_90k as i64)
-            };
-            let written = done * iso_ts::TS_PACKET_SIZE;
-            s.out_i8.clear();
-            s.out_i8.extend(s.out_u8[..written].iter().map(|&b| b as jbyte));
-            let rc = if env.set_byte_array_region(&out_buf, 0, &s.out_i8).is_err() {
-                -1
-            } else {
-                done as jint
-            };
             s.maybe_trim();
-            rc
+            processed_pkts as jint
         })
     }));
     result.unwrap_or(-1)
@@ -362,6 +384,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFin
             let s = &mut *guard;
             s.raw_i8.resize(clamped_len, 0);
             if env.get_byte_array_region(&buf, 0, &mut s.raw_i8).is_err() {
+                s.maybe_trim();
                 return -2;
             }
             s.raw_u8.clear();
@@ -399,6 +422,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeSca
             let s = &mut *guard;
             s.raw_i8.resize(clamped_len, 0);
             if env.get_byte_array_region(&buf, 0, &mut s.raw_i8).is_err() {
+                s.maybe_trim();
                 return std::ptr::null_mut();
             }
             s.raw_u8.clear();
@@ -421,6 +445,93 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeSca
                 .map(|s| s.into_raw())
                 .unwrap_or(std::ptr::null_mut())
         })
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+const MAX_BLURAY_META_BYTES: usize = 4 * 1024 * 1024;
+
+fn read_bluray_jbytes(env: &JNIEnv, buf: &JByteArray) -> Option<Vec<u8>> {
+    if buf.is_null() {
+        return None;
+    }
+    let arr_len = env.get_array_length(buf).ok()?;
+    if arr_len <= 0 || (arr_len as usize) > MAX_BLURAY_META_BYTES {
+        return None;
+    }
+    let len = arr_len as usize;
+    let mut raw_i8 = vec![0 as jbyte; len];
+    env.get_byte_array_region(buf, 0, &mut raw_i8).ok()?;
+    Some(raw_i8.into_iter().map(|b| b as u8).collect())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseMplsJson(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(bytes) = read_bluray_jbytes(&env, &buf) else {
+            return std::ptr::null_mut();
+        };
+        let Some(info) = bluray_meta::parse_mpls(&bytes) else {
+            return std::ptr::null_mut();
+        };
+        let Ok(json) = serde_json::to_string(&info) else {
+            return std::ptr::null_mut();
+        };
+        env.new_string(json)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseClpiProgramInfoJson(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(bytes) = read_bluray_jbytes(&env, &buf) else {
+            return std::ptr::null_mut();
+        };
+        let Some(info) = bluray_meta::parse_clpi_program_info(&bytes) else {
+            return std::ptr::null_mut();
+        };
+        let Ok(json) = serde_json::to_string(&info) else {
+            return std::ptr::null_mut();
+        };
+        env.new_string(json)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseClpiEpMap(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+) -> jlongArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(bytes) = read_bluray_jbytes(&env, &buf) else {
+            return std::ptr::null_mut();
+        };
+        let flat = bluray_meta::parse_clpi_ep_map_flat(&bytes);
+        if flat.is_empty() || flat.len() > (i32::MAX as usize) {
+            return std::ptr::null_mut();
+        }
+        let Ok(arr) = env.new_long_array(flat.len() as jsize) else {
+            return std::ptr::null_mut();
+        };
+        if env.set_long_array_region(&arr, 0, &flat).is_err() {
+            return std::ptr::null_mut();
+        }
+        arr.into_raw()
     }));
     result.unwrap_or(std::ptr::null_mut())
 }

@@ -934,7 +934,6 @@ final class ImageLoader {
             image.animate().cancel();
             if (image.getAlpha() != 1f) image.setAlpha(1f);
             image.setImageBitmap(immediate);
-            if (!a.isTvDevice()) com.pilipala.glass.GlassworkSurface.invalidateBackdrop(image);
             return;
         }
         Bitmap preview = a.images.get(address);
@@ -964,7 +963,6 @@ final class ImageLoader {
             image.animate().cancel();
             if (image.getAlpha() != 1f) image.setAlpha(1f);
             image.setImageBitmap(preview);
-            if (!a.isTvDevice()) com.pilipala.glass.GlassworkSurface.invalidateBackdrop(image);
             if ((!detail && !focusSized)
                     || (preview.getWidth() >= initialW && preview.getHeight() >= initialH)) {
                 return;
@@ -1231,7 +1229,6 @@ final class ImageLoader {
             image.animate().cancel();
             if (image.getAlpha() != 1f) image.setAlpha(1f);
             image.setImageBitmap(cached);
-            if (!a.isTvDevice()) com.pilipala.glass.GlassworkSurface.invalidateBackdrop(image);
             return;
         }
         image.setTag(TAG_INFLIGHT_KEY, key);

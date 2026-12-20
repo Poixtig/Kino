@@ -368,7 +368,7 @@ public final class Cms {
         String working = value;
         // Support TVBox-style @Headers={...} / @Header={...} JSON suffix first
         java.util.regex.Matcher jsonHdrMatcher =
-                java.util.regex.Pattern.compile("(?i)@headers?=(\\{[^}]*\\})").matcher(working);
+                KinoProtocolPatterns.JSON_HEADERS_SUFFIX.matcher(working);
         if (jsonHdrMatcher.find()) {
             try {
                 JSONObject hdrObj = new JSONObject(jsonHdrMatcher.group(1));
@@ -387,9 +387,7 @@ public final class Cms {
         }
         out.url = working;
         java.util.regex.Matcher m =
-                java.util.regex.Pattern.compile(
-                                "(?:@|\\|)(?i:Referer|User-Agent|Cookie|Origin|Authorization)=")
-                        .matcher(working);
+                KinoProtocolPatterns.INLINE_HEADER_KEY.matcher(working);
         int first = -1;
         String key = null;
         int start = 0;
@@ -557,42 +555,29 @@ public final class Cms {
     }
 
     public static boolean looksLikeJsSpider(String text, String origin) {
-        String content = text == null ? "" : text.trim().replaceFirst("^\\uFEFF", "").trim();
+        String content = KinoProtocolPatterns.stripBom(text);
         if (content.startsWith("//bb")) return true;
         if (content.startsWith("{") || content.startsWith("[") || content.startsWith("<"))
             return false;
         String cleanOrigin =
-                origin == null ? "" : origin.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+                KinoProtocolPatterns.stripQueryOrHash(origin).toLowerCase(Locale.ROOT);
         if (cleanOrigin.endsWith(".js") || cleanOrigin.endsWith(".mjs")) return true;
         if (text == null) return false;
         String t = text.trim();
         return t.contains("__jsEvalReturn")
                 || t.contains("export default")
-                || java.util.regex.Pattern.compile(
-                                "\\bmodule\\s*\\.\\s*exports\\b|\\bexports\\s*(?:\\.|\\[)")
-                        .matcher(t)
-                        .find()
-                || java.util.regex.Pattern.compile(
-                                "\\bexport\\s+(?:(?:async\\s+)?function|const|let|var)\\s+(?:init|home|homeVod|category|search|detail|play)\\b")
-                        .matcher(t)
-                        .find()
-                || java.util.regex.Pattern.compile("\\bexport\\s*(?:\\{|\\*)").matcher(t).find()
+                || KinoProtocolPatterns.JS_COMMONJS_EXPORT.matcher(t).find()
+                || KinoProtocolPatterns.JS_ESM_SPIDER_EXPORT.matcher(t).find()
+                || KinoProtocolPatterns.JS_ESM_REEXPORT.matcher(t).find()
                 || looksLikeDrpyRule(t);
     }
 
     static boolean looksLikeDrpyRule(String text) {
         if (text == null) return false;
         String content = scriptCode(text);
-        if (java.util.regex.Pattern.compile("\\b__jsEvalReturn\\b").matcher(content).find()
-                || java.util.regex.Pattern.compile(
-                                "\\b(?:module\\s*(?:\\.\\s*exports\\b|\\[)|exports\\s*(?:\\.|\\[))|(?:^|[;}\\n])\\s*export\\b")
-                        .matcher(content)
-                        .find()) return false;
-        return java.util.regex.Pattern.compile(
-                        "(?:^|[;\\n])\\s*(?:var|let|const)\\s+rule\\s*=",
-                        java.util.regex.Pattern.MULTILINE)
-                .matcher(content)
-                .find();
+        if (KinoProtocolPatterns.DRPY_JS_EVAL_RETURN.matcher(content).find()
+                || KinoProtocolPatterns.DRPY_MODULE_OR_EXPORT.matcher(content).find()) return false;
+        return KinoProtocolPatterns.DRPY_RULE_DECL.matcher(content).find();
     }
 
     /** Classification only: omit comments and literals, never evaluate downloaded code. */
@@ -663,11 +648,11 @@ public final class Cms {
     }
 
     public static boolean looksLikePySpider(String text, String origin) {
-        String content = text == null ? "" : text.trim().replaceFirst("^\\uFEFF", "");
+        String content = KinoProtocolPatterns.stripBom(text);
         if (content.startsWith("{") || content.startsWith("[") || content.startsWith("<"))
             return false;
         String cleanOrigin =
-                origin == null ? "" : origin.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+                KinoProtocolPatterns.stripQueryOrHash(origin).toLowerCase(Locale.ROOT);
         if (cleanOrigin.endsWith(".py")) return true;
         if (text == null) return false;
         String t = text.trim();
@@ -678,13 +663,11 @@ public final class Cms {
     private static String extractScriptTitle(String text, String origin, String prefix) {
         if (text != null) {
             java.util.regex.Matcher m =
-                    java.util.regex.Pattern.compile(
-                                    "(?:title|name)\\s*[:=]\\s*['\"]([^'\"\\r\\n]{1,32})['\"]")
-                            .matcher(text);
+                    KinoProtocolPatterns.SCRIPT_TITLE_FIELD.matcher(text);
             if (m.find()) return prefix + " · " + m.group(1).trim();
         }
         if (origin != null && !origin.isEmpty()) {
-            String path = origin.split("[?#]", 2)[0];
+            String path = KinoProtocolPatterns.stripQueryOrHash(origin);
             int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
             String file = slash >= 0 ? path.substring(slash + 1) : path;
             int dot = file.lastIndexOf('.');
@@ -877,7 +860,7 @@ public final class Cms {
             throw new IOException("配置超过 16 MB 限制");
         }
         text = unwrapConfigPayload(text);
-        String trimmed = text.trim().replaceFirst("^\\uFEFF", "");
+        String trimmed = KinoProtocolPatterns.stripBom(text);
         if (isHtml(trimmed)) {
             throw new IOException("地址返回的是网页而不是配置（可能需要登录或被拦截）");
         }
@@ -1170,7 +1153,7 @@ public final class Cms {
                     if (k.equalsIgnoreCase("User-Agent")
                             || k.equalsIgnoreCase("Referer")
                             || (s.type == 4
-                                    && k.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+                                    && KinoProtocolPatterns.isHttpTokenName(k)
                                     && !Arrays.asList(
                                                     "content-length",
                                                     "transfer-encoding",
@@ -1610,7 +1593,7 @@ public final class Cms {
                 if (hostname != null
                         && !hostname.isEmpty()
                         && !hostname.startsWith("[")
-                        && !hostname.matches("\\d{1,3}(?:\\.\\d{1,3}){3}")) {
+                        && !KinoProtocolPatterns.isIpv4Literal(hostname)) {
                     try {
                         ssl.getClass().getMethod("setHostname", String.class).invoke(ssl, hostname);
                     } catch (Throwable ignored) {
@@ -1814,7 +1797,7 @@ public final class Cms {
                         (aEq < 0 ? attr : attr.substring(0, aEq)).trim().toLowerCase(Locale.ROOT);
                 String aVal = aEq < 0 ? "" : attr.substring(aEq + 1).trim();
                 if ("domain".equals(aKey) && !aVal.isEmpty()) {
-                    String clean = aVal.replaceAll("^\\.+", "").toLowerCase(Locale.ROOT);
+                    String clean = KinoProtocolPatterns.stripLeadingDots(aVal).toLowerCase(Locale.ROOT);
                     if (clean.contains(".")
                             && (reqHost.equals(clean) || reqHost.endsWith("." + clean))) {
                         domain = clean;

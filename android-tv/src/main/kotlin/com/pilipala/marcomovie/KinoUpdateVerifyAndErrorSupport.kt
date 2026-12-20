@@ -35,16 +35,18 @@ internal object KinoUpdateVerifyAndErrorSupport {
     @Suppress("DEPRECATION")
     fun packageSignatures(info: PackageInfo?): Set<String> {
         if (info == null) return emptySet()
-        if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
+        if (Build.VERSION.SDK_INT >= 28) {
             val signingInfo = info.signingInfo
-            val certs =
-                if (signingInfo.hasMultipleSigners()) {
-                    signingInfo.apkContentsSigners
-                } else {
-                    signingInfo.signingCertificateHistory
-                }
-            val modern = signatures(certs)
-            if (modern.isNotEmpty()) return modern
+            if (signingInfo != null) {
+                val certs =
+                    if (signingInfo.hasMultipleSigners()) {
+                        signingInfo.apkContentsSigners
+                    } else {
+                        signingInfo.signingCertificateHistory
+                    }
+                val modern = signatures(certs)
+                if (modern.isNotEmpty()) return modern
+            }
         }
         return signatures(info.signatures)
     }

@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -178,8 +177,6 @@ public final class EpisodeHoldSwitchOverlay extends View {
         }
     }
 
-    private static final float SPIN_PERIOD_MS = 1050f;
-
     private final Controller controller = new Controller();
     private final float density;
     private final Listener listener;
@@ -201,6 +198,7 @@ public final class EpisodeHoldSwitchOverlay extends View {
     private final RectF cardRect = new RectF();
     private final RectF ringRect = new RectF();
     private final RectF outerSpinRect = new RectF();
+    private final Paint.FontMetrics countdownFm = new Paint.FontMetrics();
 
     private String cachedSubInput = "";
     private String cachedSubEllipsized = "";
@@ -246,55 +244,20 @@ public final class EpisodeHoldSwitchOverlay extends View {
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         setVisibility(View.GONE);
 
-        cardPaint.setStyle(Paint.Style.FILL);
-        cardPaint.setColor(0xe6121620);
-
-        borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(Math.max(1f, dp(1.1f)));
-        borderPaint.setColor(0x40ffffff);
-
-        innerCirclePaint.setStyle(Paint.Style.FILL);
-        innerCirclePaint.setColor(0x78090c12);
-
-        trackPaint.setStyle(Paint.Style.STROKE);
-        trackPaint.setStrokeWidth(dp(4.8f));
-        trackPaint.setColor(0x2effffff);
-
-        progressPaint.setStyle(Paint.Style.STROKE);
-        progressPaint.setStrokeWidth(dp(5.2f));
-        progressPaint.setStrokeCap(Paint.Cap.ROUND);
-        progressPaint.setColor(0xFFF2F4F8);
-
-        spinnerPaint.setStyle(Paint.Style.STROKE);
-        spinnerPaint.setStrokeWidth(dp(2.6f));
-        spinnerPaint.setStrokeCap(Paint.Cap.ROUND);
-        spinnerPaint.setColor(0xd87dd3fc);
-
-        orbPaint.setStyle(Paint.Style.FILL);
-        orbPaint.setColor(0xfff0fdf4);
-
-        orbHaloPaint.setStyle(Paint.Style.FILL);
-        orbHaloPaint.setColor(0x55FFFFFF);
-
-        countdownPaint.setColor(0xffffffff);
-        countdownPaint.setTextAlign(Paint.Align.CENTER);
-        countdownPaint.setTextSize(dp(34f));
-        countdownPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-
-        titlePaint.setColor(0xfff8fafc);
-        titlePaint.setTextAlign(Paint.Align.CENTER);
-        titlePaint.setTextSize(dp(15f));
-        titlePaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-
-        subPaint.setColor(0xbce2e8f0);
-        subPaint.setTextAlign(Paint.Align.CENTER);
-        subPaint.setTextSize(dp(12f));
-        subPaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-
-        arrowPaint.setColor(0xaa94a3b8);
-        arrowPaint.setTextAlign(Paint.Align.CENTER);
-        arrowPaint.setTextSize(dp(11f));
-        arrowPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        KinoEpisodeHoldRendererSupport.initPaints(
+                density,
+                cardPaint,
+                borderPaint,
+                innerCirclePaint,
+                trackPaint,
+                progressPaint,
+                spinnerPaint,
+                orbPaint,
+                orbHaloPaint,
+                countdownPaint,
+                titlePaint,
+                subPaint,
+                arrowPaint);
     }
 
     public static int preferredWidthPx(Context context) {
@@ -387,88 +350,10 @@ public final class EpisodeHoldSwitchOverlay extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        float inset = dp(1f);
-        cardRect.set(inset, inset, w - inset, h - inset);
-        float radius = dp(24f);
-        canvas.drawRoundRect(cardRect, radius, radius, cardPaint);
-        canvas.drawRoundRect(cardRect, radius, radius, borderPaint);
-
-        boolean hasTarget = controller.hasTarget();
-        int accent = hasTarget ? 0xFFF2F4F8 : 0xfff59e0b;
-        int spinAccent = hasTarget ? 0xe07dd3fc : 0xd8fde68a;
-        int haloAccent = hasTarget ? 0x55FFFFFF : 0x55f59e0b;
-        progressPaint.setColor(accent);
-        spinnerPaint.setColor(spinAccent);
-        orbHaloPaint.setColor(haloAccent);
-
-        float cx = w * 0.5f;
-        float cy = dp(78f);
-        float ringRadius = dp(44f);
-        float outerSpinRadius = ringRadius + dp(8f);
-
-        // Direction chevron above ring
-        String arrow = controller.getDirection() < 0 ? "▲" : "▼";
-        canvas.drawText(arrow, cx, dp(19f), arrowPaint);
-
-        // Inner medallion + circular track
-        canvas.drawCircle(cx, cy, ringRadius - dp(2.5f), innerCirclePaint);
-        ringRect.set(cx - ringRadius, cy - ringRadius, cx + ringRadius, cy + ringRadius);
-        canvas.drawArc(ringRect, 0f, 360f, false, trackPaint);
-
-        // 3-second countdown progress sweep arc
-        float progress = controller.progressFraction();
-        float sweepAngle = 360f * progress;
-        if (sweepAngle > 0.5f) {
-            canvas.drawArc(ringRect, -90f, sweepAngle, false, progressPaint);
-        }
-
-        // Continuously spinning outer orbital ring + leading glowing dot
-        outerSpinRect.set(
-                cx - outerSpinRadius,
-                cy - outerSpinRadius,
-                cx + outerSpinRadius,
-                cy + outerSpinRadius);
-        float spinAngle =
-                reducedMotion
-                        ? (-90f + sweepAngle)
-                        : (((controller.getElapsedMs() % (long) SPIN_PERIOD_MS) / SPIN_PERIOD_MS)
-                                        * 360f
-                                - 90f);
-        canvas.drawArc(outerSpinRect, spinAngle, 86f, false, spinnerPaint);
-
-        double tipRad = Math.toRadians(spinAngle + 86f);
-        float tipX = cx + (float) Math.cos(tipRad) * outerSpinRadius;
-        float tipY = cy + (float) Math.sin(tipRad) * outerSpinRadius;
-        canvas.drawCircle(tipX, tipY, dp(5.2f), orbHaloPaint);
-        canvas.drawCircle(tipX, tipY, dp(2.7f), orbPaint);
-
-        // Center 3 -> 2 -> 1 countdown numeral
-        int sec = controller.countdownSeconds();
-        String secText = sec > 0 ? String.valueOf(sec) : "1";
-        Paint.FontMetrics fm = countdownPaint.getFontMetrics();
-        float textBaseline = cy - (fm.ascent + fm.descent) * 0.5f;
-        canvas.drawText(secText, cx, textBaseline, countdownPaint);
-
-        // Primary title + target episode subtitle
-        String title;
-        if (!hasTarget) {
-            title = controller.getDirection() < 0 ? "已是第一集" : "已是最后一集";
-        } else {
-            title = controller.getDirection() < 0 ? "切换上一集" : "切换下一集";
-        }
-        titlePaint.setColor(hasTarget ? 0xfff8fafc : 0xfffde68a);
-        canvas.drawText(title, cx, dp(164f), titlePaint);
-
-        String target = controller.getTargetLabel();
-        String subRaw;
-        if (!hasTarget) {
-            subRaw = "松开返回播放";
-        } else if (!target.isEmpty()) {
-            subRaw = target + " · 松开取消";
-        } else {
-            subRaw = "继续按住切换 · 松开取消";
-        }
-        float maxSubWidth = w - dp(28f);
+        String subRaw =
+                KinoEpisodeHoldRendererSupport.resolveSubtitleRaw(
+                        controller.hasTarget(), controller.getTargetLabel());
+        float maxSubWidth = w - 28f * density;
         if (!subRaw.equals(cachedSubInput) || Math.abs(maxSubWidth - cachedSubMaxWidth) > 0.5f) {
             cachedSubInput = subRaw;
             cachedSubMaxWidth = maxSubWidth;
@@ -476,11 +361,30 @@ public final class EpisodeHoldSwitchOverlay extends View {
                     TextUtils.ellipsize(subRaw, subPaint, maxSubWidth, TextUtils.TruncateAt.END)
                             .toString();
         }
-        canvas.drawText(cachedSubEllipsized, cx, dp(188f), subPaint);
-    }
-
-    private float dp(float v) {
-        return v * density;
+        KinoEpisodeHoldRendererSupport.drawOverlay(
+                canvas,
+                w,
+                h,
+                density,
+                reducedMotion,
+                controller,
+                cardPaint,
+                borderPaint,
+                innerCirclePaint,
+                trackPaint,
+                progressPaint,
+                spinnerPaint,
+                orbPaint,
+                orbHaloPaint,
+                countdownPaint,
+                titlePaint,
+                subPaint,
+                arrowPaint,
+                cardRect,
+                ringRect,
+                outerSpinRect,
+                countdownFm,
+                cachedSubEllipsized);
     }
 
     public static boolean isEpisodeHoldKey(int keyCode) {

@@ -3,11 +3,7 @@
 package com.pilipala.marcomovie;
 
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
-import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -229,22 +225,12 @@ final class TvLocalDriveScreen {
         btn.setMinHeight(a.dp(36));
         btn.setMinimumHeight(a.dp(36));
         btn.setPadding(a.dp(15), a.dp(6), a.dp(15), a.dp(6));
-        stylePill(btn, false, active);
-        btn.setOnFocusChangeListener((v, f) -> stylePill(btn, f, active));
+        KinoLocalDriveUiSupport.stylePill(a, btn, false, active);
+        btn.setOnFocusChangeListener((v, f) -> KinoLocalDriveUiSupport.stylePill(a, btn, f, active));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, a.dp(36));
         lp.rightMargin = a.dp(8);
         parent.addView(btn, lp);
         return btn;
-    }
-
-    private void stylePill(Button btn, boolean focused, boolean active) {
-        int bg = focused ? 0xf8ffffff : (active ? 0x38818cf8 : 0x20ffffff);
-        int stroke = focused ? 0xffffffff : (active ? 0x88818cf8 : 0x26ffffff);
-        btn.setBackground(TvV17Surface.rounded(bg, a.dp(18), stroke, Math.max(1, a.dp(1))));
-        btn.setTextColor(focused ? 0xff0d1016 : (active ? Color.WHITE : 0xdcebebf5));
-        float scale = focused ? (a.reduced ? 1f : 1.035f) : 1f;
-        btn.setScaleX(scale);
-        btn.setScaleY(scale);
     }
 
     private void startDriveScan(final boolean forceRescrape) {
@@ -276,7 +262,9 @@ final class TvLocalDriveScreen {
 
                     a.ui.post(
                             () -> {
-                                if (a.isFinishing() || ticket != a.generation) return;
+                                if (a.isFinishing() || a.isDestroyed() || ticket != a.generation) {
+                                    return;
+                                }
                                 drives = detected;
                                 allItems = grouped;
                                 updateSummaryBadge();
@@ -284,16 +272,11 @@ final class TvLocalDriveScreen {
                                 renderPosterWall();
 
                                 if (grouped.isEmpty()) {
-                                    if (!a.hasFullStoragePermission()) {
-                                        statusLine.setText("未读取到硬盘文件：请先点击「开启存储权限」或「添加目录」授权访问移动硬盘。");
-                                    } else if (detected.isEmpty()) {
+                                    if (statusLine != null) {
                                         statusLine.setText(
-                                                "暂未检测到外接移动硬盘 / U 盘。插入后点击「重新扫描」，或点击「添加目录」手动选取。");
-                                    } else {
-                                        statusLine.setText(
-                                                "已检测到 "
-                                                        + detected.size()
-                                                        + " 个外接硬盘，但未找到大于 10MB 的常见视频文件。");
+                                                KinoLocalDriveUiSupport.formatEmptyScanStatus(
+                                                        a.hasFullStoragePermission(),
+                                                        detected.size()));
                                     }
                                     return;
                                 }
@@ -303,12 +286,14 @@ final class TvLocalDriveScreen {
                                     if (!it.scrapedOnline || it.posterUrl.isEmpty()) unscraped++;
                                 }
                                 if (unscraped > 0) {
-                                    statusLine.setText(
-                                            "已发现 "
-                                                    + grouped.size()
-                                                    + " 部本地影视，正在自动刮削海报墙（剩余 "
-                                                    + unscraped
-                                                    + " 部）…");
+                                    if (statusLine != null) {
+                                        statusLine.setText(
+                                                "已发现 "
+                                                        + grouped.size()
+                                                        + " 部本地影视，正在自动刮削海报墙（剩余 "
+                                                        + unscraped
+                                                        + " 部）…");
+                                    }
                                     LocalMediaScraper.scrapeMissingAsync(
                                             a,
                                             grouped,
@@ -320,7 +305,12 @@ final class TvLocalDriveScreen {
                                                         LocalMediaLibrary.LocalVideoItem item,
                                                         int completed,
                                                         int total) {
-                                                    if (ticket != a.generation) return;
+                                                    if (a.isFinishing()
+                                                            || a.isDestroyed()
+                                                            || ticket != a.generation
+                                                            || item == null) {
+                                                        return;
+                                                    }
                                                     ImageView iv = posterViewsById.get(item.id);
                                                     if (iv != null && !item.posterUrl.isEmpty()) {
                                                         ImageLoader.poster(
@@ -335,25 +325,34 @@ final class TvLocalDriveScreen {
                                                                         item.doubanScore));
                                                         bv.setVisibility(View.VISIBLE);
                                                     }
-                                                    statusLine.setText(
-                                                            "正在自动生成海报墙："
-                                                                    + completed
-                                                                    + " / "
-                                                                    + total);
+                                                    if (statusLine != null) {
+                                                        statusLine.setText(
+                                                                "正在自动生成海报墙："
+                                                                        + completed
+                                                                        + " / "
+                                                                        + total);
+                                                    }
                                                 }
 
                                                 @Override
                                                 public void onAllComplete(
                                                         List<LocalMediaLibrary.LocalVideoItem>
                                                                 items) {
-                                                    if (ticket != a.generation) return;
-                                                    statusLine.setText(
-                                                            "海报墙已就绪 · 共 "
-                                                                    + items.size()
-                                                                    + " 部本地影视（点击海报即可播放或手动微调刮削）");
+                                                    if (a.isFinishing()
+                                                            || a.isDestroyed()
+                                                            || ticket != a.generation) {
+                                                        return;
+                                                    }
+                                                    int count = items != null ? items.size() : 0;
+                                                    if (statusLine != null) {
+                                                        statusLine.setText(
+                                                                "海报墙已就绪 · 共 "
+                                                                        + count
+                                                                        + " 部本地影视（点击海报即可播放或手动微调刮削）");
+                                                    }
                                                 }
                                             });
-                                } else {
+                                } else if (statusLine != null) {
                                     statusLine.setText(
                                             "海报墙已就绪 · 共 "
                                                     + grouped.size()
@@ -367,32 +366,12 @@ final class TvLocalDriveScreen {
 
     private void updateSummaryBadge() {
         if (summaryBadge == null) return;
-        int movies = 0;
-        int series = 0;
-        for (LocalMediaLibrary.LocalVideoItem item : allItems) {
-            if (item.isSeries) series++;
-            else movies++;
-        }
-        summaryBadge.setText(
-                drives.size()
-                        + " 个硬盘 · "
-                        + allItems.size()
-                        + " 部（电影 "
-                        + movies
-                        + " / 剧集 "
-                        + series
-                        + "）");
+        summaryBadge.setText(KinoLocalDriveUiSupport.formatSummaryBadge(drives.size(), allItems));
     }
 
     private List<LocalMediaLibrary.LocalVideoItem> filteredItems() {
-        List<LocalMediaLibrary.LocalVideoItem> list = new ArrayList<>();
-        for (LocalMediaLibrary.LocalVideoItem item : allItems) {
-            if (!selectedDriveId.isEmpty() && !selectedDriveId.equals(item.driveId)) continue;
-            if (selectedFilter == FILTER_MOVIES && item.isSeries) continue;
-            if (selectedFilter == FILTER_SERIES && !item.isSeries) continue;
-            list.add(item);
-        }
-        return list;
+        return KinoLocalDriveUiSupport.filteredItems(
+                allItems, selectedDriveId, selectedFilter, FILTER_MOVIES, FILTER_SERIES);
     }
 
     private void renderPosterWall() {
@@ -446,12 +425,10 @@ final class TvLocalDriveScreen {
             return;
         }
 
-        float density = Math.max(1f, a.getResources().getDisplayMetrics().density);
-        int cols = TvLayoutPolicy.homeColumns(a.windowWidth() / density, 6);
-        cols = Math.max(4, Math.min(7, cols));
-        int gap = a.dp(16);
-        int posterW = Math.max(a.dp(120), (a.windowWidth() - a.dp(96) - gap * (cols - 1)) / cols);
-        int posterH = Math.round(posterW * 1.48f);
+        int[] metrics = KinoLocalDriveUiSupport.computePosterGridMetrics(a);
+        int cols = metrics[0];
+        int gap = metrics[1];
+        int posterH = metrics[3];
 
         View firstCard = null;
         LinearLayout row = null;
@@ -466,7 +443,9 @@ final class TvLocalDriveScreen {
                 gridHost.addView(row, rlp);
             }
             final LocalMediaLibrary.LocalVideoItem item = items.get(i);
-            View card = buildPosterCard(item, posterW, posterH);
+            View card =
+                    KinoLocalDriveUiSupport.buildPosterCard(
+                            a, item, posterH, posterViewsById, badgeViewsById);
             if (firstCard == null) firstCard = card;
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1f);
             if (i % cols < cols - 1) clp.rightMargin = gap;
@@ -488,105 +467,6 @@ final class TvLocalDriveScreen {
         }
     }
 
-    private View buildPosterCard(
-            final LocalMediaLibrary.LocalVideoItem item, int posterW, int posterH) {
-        LinearLayout card = a.vertical();
-        card.setTag("local-card:" + item.id);
-        card.setFocusable(true);
-        card.setFocusableInTouchMode(true);
-        card.setClickable(true);
-        card.setClipChildren(false);
-        card.setClipToPadding(false);
-        UiCompat.setDefaultFocusHighlightEnabled(card, false);
-
-        final FrameLayout artFrame = new FrameLayout(a);
-        ImageView poster = new ImageView(a);
-        TvV17PosterCard.artwork(a, poster);
-        if (!item.posterUrl.isEmpty()) {
-            ImageLoader.poster(a, item.posterUrl, poster, false);
-        }
-        posterViewsById.put(item.id, poster);
-        artFrame.addView(poster, new FrameLayout.LayoutParams(-1, -1));
-
-        // Subtle bottom scrim inside poster for remarks readability
-        View scrim = new View(a);
-        scrim.setBackground(
-                new GradientDrawable(
-                        GradientDrawable.Orientation.BOTTOM_TOP,
-                        new int[] {0xd8080b10, 0x44080b10, 0x00080b10}));
-        artFrame.addView(scrim, new FrameLayout.LayoutParams(-1, a.dp(56), Gravity.BOTTOM));
-
-        // Top-right Douban rating badge (populated immediately or when scraper finishes)
-        TextView ratingBadge =
-                a.text(
-                        item.doubanScore > 0.1
-                                ? String.format(Locale.US, "豆 %.1f", item.doubanScore)
-                                : "",
-                        10.5f,
-                        0xfffbbf24);
-        ratingBadge.setTypeface(null, Typeface.BOLD);
-        ratingBadge.setPadding(a.dp(6), a.dp(2), a.dp(6), a.dp(2));
-        ratingBadge.setBackground(TvV17Surface.rounded(0xcc12161e, a.dp(6), 0x44fbbf24, 1));
-        ratingBadge.setVisibility(item.doubanScore > 0.1 ? View.VISIBLE : View.GONE);
-        FrameLayout.LayoutParams ratLp =
-                new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-        ratLp.topMargin = a.dp(7);
-        ratLp.rightMargin = a.dp(7);
-        artFrame.addView(ratingBadge, ratLp);
-        badgeViewsById.put(item.id, ratingBadge);
-
-        // Top-left type pill (剧集 / 电影)
-        TextView kindBadge = a.text(item.isSeries ? "剧集" : "电影", 10f, Color.WHITE);
-        kindBadge.setTypeface(null, Typeface.BOLD);
-        kindBadge.setPadding(a.dp(6), a.dp(2), a.dp(6), a.dp(2));
-        kindBadge.setBackground(
-                TvV17Surface.rounded(item.isSeries ? 0xcc4f46e5 : 0xcc0284c7, a.dp(6), 0, 0));
-        FrameLayout.LayoutParams kindLp =
-                new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        kindLp.topMargin = a.dp(7);
-        kindLp.leftMargin = a.dp(7);
-        artFrame.addView(kindBadge, kindLp);
-
-        // Bottom-left remarks (4K · 共 24 集 / size)
-        if (!item.remarks.isEmpty()) {
-            TextView rem = a.text(item.remarks, 11f, 0xe8f5f5f7);
-            rem.setSingleLine(true);
-            rem.setEllipsize(TextUtils.TruncateAt.END);
-            rem.setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(6));
-            artFrame.addView(rem, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-        }
-
-        card.addView(artFrame, new LinearLayout.LayoutParams(-1, posterH));
-
-        TextView titleTv = a.text(item.title, 13.5f, TvV17Theme.TEXT);
-        titleTv.setTypeface(null, Typeface.BOLD);
-        titleTv.setSingleLine(true);
-        titleTv.setEllipsize(TextUtils.TruncateAt.END);
-        titleTv.setPadding(a.dp(2), a.dp(8), a.dp(2), 0);
-        card.addView(titleTv);
-
-        String meta =
-                (!item.year.isEmpty() ? item.year + " · " : "")
-                        + (item.driveLabel.isEmpty() ? "移动硬盘" : item.driveLabel);
-        TextView metaTv = a.text(meta, 11f, 0x99ebebf5);
-        metaTv.setSingleLine(true);
-        metaTv.setEllipsize(TextUtils.TruncateAt.END);
-        metaTv.setPadding(a.dp(2), a.dp(2), a.dp(2), 0);
-        card.addView(metaTv);
-
-        card.setOnFocusChangeListener(
-                (v, focused) -> TvV17PosterCard.focus(a, card, titleTv, focused));
-        card.setOnClickListener(
-                v -> {
-                    Cms.Site site = LocalMediaLibrary.localSite(item.driveLabel);
-                    Cms.Video video = item.toCmsVideo();
-                    a.open(
-                            new MainActivity.Screen(() -> TvDetailHost.show(a, site, video, video)),
-                            true);
-                });
-        return card;
-    }
-
     private void openDirectoryPicker() {
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -601,23 +481,6 @@ final class TvLocalDriveScreen {
     }
 
     static void onTreeSelected(MainActivity a, Intent data) {
-        if (a == null || data == null || data.getData() == null) return;
-        Uri treeUri = data.getData();
-        try {
-            int flags =
-                    data.getFlags()
-                            & (Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            if (Build.VERSION.SDK_INT >= 19) {
-                a.getContentResolver()
-                        .takePersistableUriPermission(
-                                treeUri,
-                                flags == 0 ? Intent.FLAG_GRANT_READ_URI_PERMISSION : flags);
-            }
-        } catch (Throwable ignored) {
-        }
-        LocalDriveScanner.addPersistedTreeUri(a, treeUri.toString());
-        a.toast("已添加硬盘目录，正在重新扫描…");
-        a.open(new MainActivity.Screen(() -> new TvLocalDriveScreen(a).show()), false);
+        KinoLocalDriveUiSupport.onTreeSelected(a, data);
     }
 }

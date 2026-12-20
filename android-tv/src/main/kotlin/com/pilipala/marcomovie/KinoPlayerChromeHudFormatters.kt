@@ -102,11 +102,12 @@ object KinoPlayerChromeHudFormatters {
         if (live && trackBadges.isNullOrEmpty() && videoW <= 0 && videoH <= 0) {
             return listOf("直播频道")
         }
-        val fused = StartSpecBanner.fuseSpecBadges(trackBadges, videoW, videoH, lineName, epName)
+        val fused: List<StartSpecBanner.Badge?> =
+            StartSpecBanner.fuseSpecBadges(trackBadges, videoW, videoH, lineName, epName)
         val out = ArrayList<String>(6)
         var hasAudioOrCombo = false
         for (i in 0 until fused.size) {
-            val b = fused[i]
+            val b = fused.get(i)
             if (b == null || b.label.isNullOrEmpty()) continue
             var label = b.label
             if ("combo" == b.group) {

@@ -892,6 +892,53 @@ final class PlaybackController {
                                             }
                                         }
                                     }
+                                    if (isIsoMedia
+                                            && ep.media
+                                                    .optString("_isoPlaylistId", "")
+                                                    .isEmpty()) {
+                                        com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
+                                                "正在扫描蓝光原盘播放列表…");
+                                        final com.poixtig.kino.media.KinoIsoEngine.IsoDiscManifest
+                                                isoManifest =
+                                                        BlurayIsoProxy.inspectPlaylists(
+                                                                Uri.parse(playUrl), mediaHeaders);
+                                        if (mpvCancelled.isCancelled()) {
+                                            safeReleasePlayer(candidate);
+                                            return;
+                                        }
+                                        if (isoManifest != null
+                                                && isoManifest.hasMultipleEpisodes) {
+                                            safeReleasePlayer(candidate);
+                                            a.ui.post(
+                                                    () -> {
+                                                        if (ticket != a.generation
+                                                                || sessionId
+                                                                        != a.playbackSessionId
+                                                                || a.isFinishing()) {
+                                                            return;
+                                                        }
+                                                        if (a.playbackControls != null) {
+                                                            KinoPlaybackEpisodeAndLineMenus
+                                                                    .showIsoPlaylistPicker(
+                                                                            a.playbackControls,
+                                                                            isoManifest,
+                                                                            "",
+                                                                            false,
+                                                                            true);
+                                                        }
+                                                    });
+                                            return;
+                                        }
+                                        if (isoManifest != null
+                                                && !isoManifest.defaultPlaylistId.isEmpty()) {
+                                            try {
+                                                ep.media.put(
+                                                        "_isoPlaylistId",
+                                                        isoManifest.defaultPlaylistId);
+                                            } catch (Exception ignored) {
+                                            }
+                                        }
+                                    }
                                     candidate.configureDefaultAudio();
                                     final String resolvedPlayUrl = playUrl;
                                     candidate.setDataSource(a, Uri.parse(playUrl), mediaHeaders);

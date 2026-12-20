@@ -13,20 +13,27 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 
 /**
- * Two-tier (in-memory + atomic on-disk JSON) cache for parsed Blu-ray/DVD ISO [KinoIsoEngine.MountPlan]
- * objects, keyed by normalized source URI + AVDP/PVD signature so repeated opens and seeks skip
- * remote UDF/ISO-9660 directory traversal.
+ * Two-tier (in-memory + atomic on-disk JSON) cache for parsed Blu-ray/DVD ISO
+ * [KinoIsoEngine.MountPlan] and [KinoIsoEngine.IsoDiscManifest] objects, keyed by normalized
+ * source URI + AVDP/PVD signature (+ playlist ID for mount plans) so repeated opens and episode
+ * switches skip remote UDF/ISO-9660 directory traversal and full MPLS scans.
  */
 internal object KinoIsoPlanCache {
     private const val SECTOR_SIZE = 2048
     private const val MEMORY_TTL_MS = 60L * 60L * 1000L
-    private const val MEMORY_MAX_ENTRIES = 24
+    private const val MEMORY_MAX_ENTRIES = 32
+    private const val MANIFEST_MEMORY_MAX = 12
     private const val DISK_TTL_MS = 24L * 60L * 60L * 1000L
-    private const val DISK_MAX_FILES = 64
-    private const val SCHEMA_VERSION = 2
+    private const val DISK_MAX_FILES = 96
+    private const val SCHEMA_VERSION = 3
 
     private data class CachedIsoPlan(
         val plan: KinoIsoEngine.MountPlan,
+        val cachedAtMs: Long,
+    )
+
+    private data class CachedManifest(
+        val manifest: KinoIsoEngine.IsoDiscManifest,
         val cachedAtMs: Long,
     )
 
@@ -34,6 +41,7 @@ internal object KinoIsoPlanCache {
     private var planCacheDir: File? = null
 
     private val memoryCache = ConcurrentHashMap<String, CachedIsoPlan>()
+    private val manifestMemoryCache = ConcurrentHashMap<String, CachedManifest>()
 
     fun setPlanCacheDir(dir: File?) {
         if (dir != null) {
@@ -41,6 +49,8 @@ internal object KinoIsoPlanCache {
             planCacheDir = dir
         }
     }
+
+    fun hasPlanCacheDir(): Boolean = planCacheDir != null
 
     fun peekMemory(cacheKey: String): KinoIsoEngine.MountPlan? {
         val hit = memoryCache[cacheKey] ?: return null
@@ -66,8 +76,33 @@ internal object KinoIsoPlanCache {
         memoryCache[cacheKey] = CachedIsoPlan(plan, System.currentTimeMillis())
     }
 
+    fun peekManifestMemory(cacheKey: String): KinoIsoEngine.IsoDiscManifest? {
+        val hit = manifestMemoryCache[cacheKey] ?: return null
+        if (System.currentTimeMillis() - hit.cachedAtMs > MEMORY_TTL_MS) {
+            manifestMemoryCache.remove(cacheKey, hit)
+            return null
+        }
+        return hit.manifest
+    }
+
+    fun storeManifestMemory(cacheKey: String, manifest: KinoIsoEngine.IsoDiscManifest) {
+        if (manifestMemoryCache.size >= MANIFEST_MEMORY_MAX) {
+            var oldestKey: String? = null
+            var oldestTime = Long.MAX_VALUE
+            for (entry in manifestMemoryCache.entries) {
+                if (entry.value.cachedAtMs < oldestTime) {
+                    oldestTime = entry.value.cachedAtMs
+                    oldestKey = entry.key
+                }
+            }
+            if (oldestKey != null) manifestMemoryCache.remove(oldestKey)
+        }
+        manifestMemoryCache[cacheKey] = CachedManifest(manifest, System.currentTimeMillis())
+    }
+
     fun clearMemory() {
         memoryCache.clear()
+        manifestMemoryCache.clear()
     }
 
     fun readIsoSignature(reader: IsoReader): String {
@@ -83,28 +118,148 @@ internal object KinoIsoPlanCache {
         }.getOrDefault("")
     }
 
-    private fun diskPlanFile(uri: Uri): File? {
-        val dir = planCacheDir ?: return null
+    private fun hashUriKey(uri: Uri, suffix: String): String? {
         val path = uri.path.orEmpty()
         val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
         if (path.isEmpty()) return null
-        val raw = "$host|$path"
-        val hash =
-            try {
-                val md = MessageDigest.getInstance("SHA-256")
-                val d = md.digest(raw.toByteArray(StandardCharsets.UTF_8))
-                val sb = StringBuilder(d.size * 2)
-                for (b in d) sb.append(String.format(Locale.US, "%02x", b.toInt() and 0xFF))
-                sb.toString()
-            } catch (_: Throwable) {
-                Integer.toHexString(raw.hashCode())
-            }
+        val raw = "$host|$path|$suffix"
+        return try {
+            val md = MessageDigest.getInstance("SHA-256")
+            val d = md.digest(raw.toByteArray(StandardCharsets.UTF_8))
+            val sb = StringBuilder(d.size * 2)
+            for (b in d) sb.append(String.format(Locale.US, "%02x", b.toInt() and 0xFF))
+            sb.toString()
+        } catch (_: Throwable) {
+            Integer.toHexString(raw.hashCode())
+        }
+    }
+
+    private fun diskPlanFile(uri: Uri, playlistId: String?): File? {
+        val dir = planCacheDir ?: return null
+        val normPl = playlistId?.trim()?.uppercase(Locale.ROOT).orEmpty().ifEmpty { "DEFAULT" }
+        val hash = hashUriKey(uri, "plan:$normPl") ?: return null
         return File(dir, "$hash.json")
     }
 
-    fun loadDiskPlan(uri: Uri, expectedSig: String): KinoIsoEngine.MountPlan? {
+    private fun diskManifestFile(uri: Uri): File? {
+        val dir = planCacheDir ?: return null
+        val hash = hashUriKey(uri, "manifest") ?: return null
+        return File(dir, "${hash}_manifest.json")
+    }
+
+    fun loadDiskManifest(uri: Uri, expectedSig: String): KinoIsoEngine.IsoDiscManifest? {
         if (expectedSig.isEmpty()) return null
-        val file = diskPlanFile(uri) ?: return null
+        val file = diskManifestFile(uri) ?: return null
+        if (!file.isFile) return null
+        if (System.currentTimeMillis() - file.lastModified() > DISK_TTL_MS) {
+            runCatching { file.delete() }
+            return null
+        }
+        return runCatching {
+            val obj = JSONObject(file.readText(StandardCharsets.UTF_8))
+            if (obj.optString("avdpSig", "") != expectedSig) return@runCatching null
+            if (obj.optInt("schemaVersion", 1) < SCHEMA_VERSION) return@runCatching null
+            val arr = obj.optJSONArray("playlists") ?: return@runCatching null
+            val playlists = ArrayList<KinoIsoEngine.IsoPlaylistItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                val p = arr.getJSONObject(i)
+                val role = runCatching {
+                    KinoIsoEngine.IsoPlaylistRole.valueOf(p.optString("role", "FEATURE"))
+                }.getOrDefault(KinoIsoEngine.IsoPlaylistRole.FEATURE)
+                val clipsArr = p.optJSONArray("clips")
+                val clips = ArrayList<KinoIsoEngine.IsoPlaylistClipInfo>(clipsArr?.length() ?: 0)
+                if (clipsArr != null) {
+                    for (ci in 0 until clipsArr.length()) {
+                        val c = clipsArr.getJSONObject(ci)
+                        clips.add(
+                            KinoIsoEngine.IsoPlaylistClipInfo(
+                                name = c.optString("n", ""),
+                                inTimeMs = c.optLong("in", 0L),
+                                outTimeMs = c.optLong("out", 0L),
+                            )
+                        )
+                    }
+                }
+                playlists.add(
+                    KinoIsoEngine.IsoPlaylistItem(
+                        mplsName = p.optString("mpls", ""),
+                        displayLabel = p.optString("label", ""),
+                        role = role,
+                        durationMs = p.optLong("durMs", 0L),
+                        totalBytes = p.optLong("bytes", 0L),
+                        clips = clips,
+                        audioCount = p.optInt("ac", 0),
+                        subtitleCount = p.optInt("sc", 0),
+                        videoSummary = p.optString("vs", ""),
+                        isMultiAngle = p.optBoolean("ma", false),
+                        numAngles = p.optInt("na", 1),
+                        audioSummary = p.optString("as", ""),
+                        subtitleSummary = p.optString("ss", ""),
+                    )
+                )
+            }
+            if (playlists.isEmpty()) return@runCatching null
+            KinoIsoEngine.IsoDiscManifest(
+                kind = obj.optString("kind", "BDMV"),
+                avdpSig = expectedSig,
+                defaultPlaylistId = obj.optString("defaultPlaylistId", ""),
+                playlists = playlists,
+                featureCount = obj.optInt("featureCount", 0),
+                hasMultipleEpisodes = obj.optBoolean("hasMultipleEpisodes", false),
+            )
+        }.getOrNull()
+    }
+
+    fun saveDiskManifest(uri: Uri, avdpSig: String, manifest: KinoIsoEngine.IsoDiscManifest) {
+        if (avdpSig.isEmpty()) return
+        val file = diskManifestFile(uri) ?: return
+        runCatching {
+            val parent = file.parentFile
+            if (parent != null && !parent.exists()) parent.mkdirs()
+            val arr = JSONArray()
+            for (item in manifest.playlists) {
+                val clipsArr = JSONArray()
+                for (c in item.clips) {
+                    clipsArr.put(
+                        JSONObject()
+                            .put("n", c.name)
+                            .put("in", c.inTimeMs)
+                            .put("out", c.outTimeMs)
+                    )
+                }
+                arr.put(
+                    JSONObject()
+                        .put("mpls", item.mplsName)
+                        .put("label", item.displayLabel)
+                        .put("role", item.role.name)
+                        .put("durMs", item.durationMs)
+                        .put("bytes", item.totalBytes)
+                        .put("clips", clipsArr)
+                        .put("ac", item.audioCount)
+                        .put("sc", item.subtitleCount)
+                        .put("vs", item.videoSummary)
+                        .put("ma", item.isMultiAngle)
+                        .put("na", item.numAngles)
+                        .put("as", item.audioSummary)
+                        .put("ss", item.subtitleSummary)
+                )
+            }
+            val obj = JSONObject()
+                .put("schemaVersion", SCHEMA_VERSION)
+                .put("avdpSig", avdpSig)
+                .put("kind", manifest.kind)
+                .put("defaultPlaylistId", manifest.defaultPlaylistId)
+                .put("featureCount", manifest.featureCount)
+                .put("hasMultipleEpisodes", manifest.hasMultipleEpisodes)
+                .put("playlists", arr)
+            writeAtomically(file, obj.toString())
+            pruneDiskCache(parent)
+        }
+    }
+
+    fun loadDiskPlan(uri: Uri, expectedSig: String, playlistId: String? = null): KinoIsoEngine.MountPlan? {
+        if (expectedSig.isEmpty()) return null
+        val file = diskPlanFile(uri, playlistId) ?: return null
         if (!file.isFile) return null
         if (System.currentTimeMillis() - file.lastModified() > DISK_TTL_MS) {
             runCatching { file.delete() }
@@ -192,9 +347,9 @@ internal object KinoIsoPlanCache {
         }.getOrNull()
     }
 
-    fun saveDiskPlan(uri: Uri, avdpSig: String, plan: KinoIsoEngine.MountPlan) {
+    fun saveDiskPlan(uri: Uri, avdpSig: String, plan: KinoIsoEngine.MountPlan, playlistId: String? = null) {
         if (avdpSig.isEmpty()) return
-        val file = diskPlanFile(uri) ?: return
+        val file = diskPlanFile(uri, playlistId) ?: return
         runCatching {
             val parent = file.parentFile
             if (parent != null && !parent.exists()) parent.mkdirs()
@@ -261,14 +416,17 @@ internal object KinoIsoPlanCache {
                 }
                 obj.put("epT", epT).put("epP", epP).put("epDur", si.durationUs)
             }
-            val payload = obj.toString()
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(payload, StandardCharsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(payload, StandardCharsets.UTF_8)
-                runCatching { tmp.delete() }
-            }
+            writeAtomically(file, obj.toString())
             pruneDiskCache(parent)
+        }
+    }
+
+    private fun writeAtomically(file: File, payload: String) {
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        tmp.writeText(payload, StandardCharsets.UTF_8)
+        if (!tmp.renameTo(file)) {
+            file.writeText(payload, StandardCharsets.UTF_8)
+            runCatching { tmp.delete() }
         }
     }
 

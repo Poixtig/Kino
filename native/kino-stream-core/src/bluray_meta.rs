@@ -28,6 +28,9 @@ pub struct BlurayMplsInfo {
     pub duration_ticks: u64,
     pub audio_streams: Vec<BlurayStreamMeta>,
     pub pgs_streams: Vec<BlurayStreamMeta>,
+    pub is_multi_angle: bool,
+    pub num_angles: u8,
+    pub video_summary: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -94,6 +97,43 @@ fn audio_channel_layout(fmt: u8) -> &'static str {
     }
 }
 
+fn video_codec_name(coding: u8) -> &'static str {
+    match coding {
+        0x02 => "MPEG-2",
+        0x1B => "H.264",
+        0x20 => "MVC",
+        0x24 => "HEVC",
+        0xEA => "VC-1",
+        _ => "",
+    }
+}
+
+fn video_format_name(fmt: u8) -> &'static str {
+    match fmt {
+        1 => "480i",
+        2 => "576i",
+        3 => "480p",
+        4 => "1080i",
+        5 => "720p",
+        6 => "1080p",
+        7 => "576p",
+        8 => "2160p",
+        _ => "",
+    }
+}
+
+fn decode_video_summary(coding: u8, attr: &[u8]) -> String {
+    let fmt = attr.get(1).map(|&b| (b >> 4) & 0x0F).unwrap_or(0);
+    let res = video_format_name(fmt);
+    let codec = video_codec_name(coding);
+    match (res.is_empty(), codec.is_empty()) {
+        (false, false) => format!("{} {}", res, codec),
+        (false, true) => res.to_string(),
+        (true, false) => codec.to_string(),
+        (true, true) => String::new(),
+    }
+}
+
 fn decode_audio_meta(pid: u16, coding: u8, attr: &[u8], is_secondary: bool) -> BlurayStreamMeta {
     let fmt = attr.get(1).map(|&b| (b >> 4) & 0x0F).unwrap_or(0);
     let lang = attr
@@ -152,30 +192,30 @@ fn parse_play_item_stn(
     data: &[u8],
     item_start: usize,
     item_end: usize,
-) -> (Vec<BlurayStreamMeta>, Vec<BlurayStreamMeta>) {
+) -> (Vec<BlurayStreamMeta>, Vec<BlurayStreamMeta>, String) {
     let Some(min_end) = item_start.checked_add(34) else {
-        return (Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), String::new());
     };
     if min_end > item_end {
-        return (Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), String::new());
     }
     let is_multi_angle = (data.get(item_start + 10).copied().unwrap_or(0) & 0x10) != 0;
     let mut pos = item_start + 32;
     if is_multi_angle {
         if pos.checked_add(2).map(|e| e > item_end).unwrap_or(true) {
-            return (Vec::new(), Vec::new());
+            return (Vec::new(), Vec::new(), String::new());
         }
         let num_angles = data.get(pos).copied().unwrap_or(0) as usize;
         pos += 2;
         if num_angles > 1 {
             let Some(next) = pos.checked_add((num_angles - 1).saturating_mul(10)) else {
-                return (Vec::new(), Vec::new());
+                return (Vec::new(), Vec::new(), String::new());
             };
             pos = next;
         }
     }
     if pos.checked_add(16).map(|e| e > item_end).unwrap_or(true) {
-        return (Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), String::new());
     }
     let stn_len = u16be(data, pos).unwrap_or(0) as usize;
     let stn_end = item_end.min(pos.saturating_add(2).saturating_add(stn_len));
@@ -186,9 +226,13 @@ fn parse_play_item_stn(
     let num_sec_audio = data.get(pos + 8).copied().unwrap_or(0) as usize;
     let mut cur = pos + 16;
 
-    for _ in 0..num_video {
-        if read_stn_stream(data, &mut cur, stn_end).is_none() {
+    let mut video_summary = String::new();
+    for vi in 0..num_video {
+        let Some((_pid, coding, attr)) = read_stn_stream(data, &mut cur, stn_end) else {
             break;
+        };
+        if vi == 0 && video_summary.is_empty() {
+            video_summary = decode_video_summary(coding, attr);
         }
     }
     let mut audios = Vec::with_capacity(num_audio.min(32));
@@ -228,11 +272,11 @@ fn parse_play_item_stn(
         };
         audios.push(decode_audio_meta(pid, coding, attr, true));
     }
-    (audios, pgs)
+    (audios, pgs, video_summary)
 }
 
 /// Parses a Blu-ray `.mpls` playlist file into clip entries, total 45 kHz duration ticks,
-/// and PlayItem #0 STN audio/PGS stream metadata.
+/// multi-angle metadata, video stream summary, and PlayItem #0 STN audio/PGS stream metadata.
 pub fn parse_mpls(data: &[u8]) -> Option<BlurayMplsInfo> {
     if data.len() < 58 || &data[0..4] != b"MPLS" {
         return None;
@@ -247,6 +291,9 @@ pub fn parse_mpls(data: &[u8]) -> Option<BlurayMplsInfo> {
     let mut ticks: u64 = 0;
     let mut audio_streams = Vec::new();
     let mut pgs_streams = Vec::new();
+    let mut video_summary = String::new();
+    let mut is_multi_angle = false;
+    let mut max_angles: u8 = 1;
 
     for i in 0..num_items {
         if off.checked_add(2).map(|e| e > data.len()).unwrap_or(true) {
@@ -263,15 +310,25 @@ pub fn parse_mpls(data: &[u8]) -> Option<BlurayMplsInfo> {
         if out_time > in_time {
             ticks = ticks.saturating_add(out_time - in_time);
         }
+        if item_len >= 34 && (data.get(off + 10).copied().unwrap_or(0) & 0x10) != 0 {
+            let angles = data.get(off + 32).copied().unwrap_or(1);
+            if angles > 1 {
+                is_multi_angle = true;
+                if angles > max_angles {
+                    max_angles = angles;
+                }
+            }
+        }
         clips.push(BlurayMplsClip {
             name: clip_name,
             in_time_45k: in_time,
             out_time_45k: out_time,
         });
         if i == 0 {
-            let (a, p) = parse_play_item_stn(data, off, off + item_len);
+            let (a, p, vs) = parse_play_item_stn(data, off, off + item_len);
             audio_streams = a;
             pgs_streams = p;
+            video_summary = vs;
         }
         off += item_len;
     }
@@ -281,6 +338,9 @@ pub fn parse_mpls(data: &[u8]) -> Option<BlurayMplsInfo> {
         duration_ticks: ticks,
         audio_streams,
         pgs_streams,
+        is_multi_angle,
+        num_angles: max_angles,
+        video_summary,
     })
 }
 
@@ -467,6 +527,39 @@ mod tests {
         assert_eq!(info.clips.len(), 1);
         assert_eq!(info.clips[0].name, "00001");
         assert_eq!(info.duration_ticks, 45_000);
+        assert!(!info.is_multi_angle);
+        assert_eq!(info.num_angles, 1);
+    }
+
+    #[test]
+    fn parses_mpls_video_summary_and_multi_angle() {
+        let mut buf = vec![0u8; 160];
+        buf[0..4].copy_from_slice(b"MPLS");
+        buf[8..12].copy_from_slice(&40u32.to_be_bytes());
+        buf[46..48].copy_from_slice(&1u16.to_be_bytes());
+        // item_start = 52; multi-angle (2 angles => 2 + 10 = 12 bytes) + STN (16 + 11 = 27) => item_len = 32 + 12 + 27 = 71
+        buf[50..52].copy_from_slice(&71u16.to_be_bytes());
+        buf[52..57].copy_from_slice(b"00002");
+        buf[62] = 0x10; // is_multi_angle flag at item_start + 10
+        buf[64..68].copy_from_slice(&45_000u32.to_be_bytes());
+        buf[68..72].copy_from_slice(&135_000u32.to_be_bytes());
+        // multi-angle header at 52 + 32 = 84
+        buf[84] = 2; // num_angles = 2
+        // STN starts at 84 + 2 + 10 = 96
+        buf[96..98].copy_from_slice(&25u16.to_be_bytes()); // stn_len
+        buf[100] = 1; // num_video = 1
+        // video stream entry at 96 + 16 = 112
+        buf[112] = 3; // entry_len
+        buf[113] = 1; // stream_type = 1
+        buf[114..116].copy_from_slice(&0x1011u16.to_be_bytes());
+        buf[116] = 5; // attr_len
+        buf[117] = 0x1B; // H.264
+        buf[118] = 0x60; // fmt = 6 (1080p)
+
+        let info = parse_mpls(&buf).expect("valid multi-angle mpls");
+        assert!(info.is_multi_angle);
+        assert_eq!(info.num_angles, 2);
+        assert_eq!(info.video_summary, "1080p H.264");
     }
 
     #[test]

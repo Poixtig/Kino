@@ -1,15 +1,213 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie
 
+import com.poixtig.kino.media.KinoIsoEngine
 import java.util.Collections
+import java.util.Locale
 
 /**
- * Episode picker (cards, flat list, paged group list) and live/fallback line & quality
- * selector bubble extracted from [PlaybackControls].
+ * Episode picker (cards, flat list, paged group list), Blu-ray ISO multi-playlist picker,
+ * and live/fallback line & quality selector bubble extracted from [PlaybackControls].
  */
 private val CHECK_PREFIX_REGEX = Regex("^✓\\s*")
 
 object KinoPlaybackEpisodeAndLineMenus {
+
+    private sealed class IsoPickerAction {
+        data class SelectPlaylist(val item: KinoIsoEngine.IsoPlaylistItem) : IsoPickerAction()
+        data object ToggleShowAll : IsoPickerAction()
+        data object OpenOuterEpisodes : IsoPickerAction()
+    }
+
+    private fun formatIsoDuration(durationMs: Long): String {
+        val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return when {
+            hours > 0L -> String.format(Locale.US, "%d小时%02d分", hours, mins)
+            mins > 0L && secs > 0L -> String.format(Locale.US, "%d分%02d秒", mins, secs)
+            mins > 0L -> "${mins}分"
+            else -> "${secs}秒"
+        }
+    }
+
+    private fun formatIsoPlaylistRow(
+        item: KinoIsoEngine.IsoPlaylistItem,
+        isCurrent: Boolean
+    ): String {
+        val parts = ArrayList<String>(6)
+        parts.add("${item.displayLabel} · ${formatIsoDuration(item.durationMs)}")
+        if (item.mplsName.isNotEmpty()) {
+            parts.add(item.mplsName)
+        }
+        if (item.videoSummary.isNotEmpty()) {
+            parts.add(item.videoSummary)
+        }
+        if (item.clips.size > 1) {
+            parts.add("${item.clips.size}段")
+        }
+        if (item.audioCount > 0 || item.subtitleCount > 0) {
+            parts.add("${item.audioCount}音/${item.subtitleCount}字")
+        }
+        if (item.isMultiAngle && item.numAngles > 1) {
+            parts.add("${item.numAngles}角度")
+        }
+        val base = parts.joinToString(" · ")
+        return if (isCurrent) "$base（当前）" else base
+    }
+
+    @JvmStatic
+    fun showIsoPlaylistPicker(
+        controls: PlaybackControls,
+        manifest: KinoIsoEngine.IsoDiscManifest,
+        activePlaylistId: String?,
+        showAll: Boolean,
+        exitOnCancel: Boolean
+    ) {
+        val a = controls.a
+        val resolved = controls.resolved
+        val video = controls.video
+        val lineIdx = controls.lineIndex()
+        val outerLine =
+            if (lineIdx >= 0 && video?.lines != null && lineIdx < video.lines.size) {
+                video.lines[lineIdx]
+            } else {
+                null
+            }
+        val outerCount = outerLine?.episodes?.size ?: 0
+        val currentId = activePlaylistId?.trim()?.uppercase(Locale.ROOT).orEmpty()
+
+        val primaryItems = ArrayList<KinoIsoEngine.IsoPlaylistItem>()
+        val playAllItems = ArrayList<KinoIsoEngine.IsoPlaylistItem>()
+        val hiddenItems = ArrayList<KinoIsoEngine.IsoPlaylistItem>()
+        for (p in manifest.playlists) {
+            when (p.role) {
+                KinoIsoEngine.IsoPlaylistRole.EPISODE,
+                KinoIsoEngine.IsoPlaylistRole.FEATURE -> primaryItems.add(p)
+                KinoIsoEngine.IsoPlaylistRole.PLAY_ALL -> playAllItems.add(p)
+                KinoIsoEngine.IsoPlaylistRole.EXTRA,
+                KinoIsoEngine.IsoPlaylistRole.DUPLICATE -> hiddenItems.add(p)
+            }
+        }
+
+        val rows = ArrayList<PlayerBubble.Row>()
+        val actions = ArrayList<IsoPickerAction>()
+        var initialFocus = 0
+        var foundCurrent = false
+
+        if (primaryItems.isNotEmpty()) {
+            val header = if (manifest.hasMultipleEpisodes) "蓝光剧集 / 正片" else "主正片"
+            rows.add(PlayerBubble.Row.header(header))
+            for (item in primaryItems) {
+                val active = currentId.isNotEmpty() && item.mplsName.equals(currentId, ignoreCase = true)
+                val actionIdx = actions.size
+                if (active && !foundCurrent) {
+                    initialFocus = actionIdx
+                    foundCurrent = true
+                }
+                actions.add(IsoPickerAction.SelectPlaylist(item))
+                rows.add(PlayerBubble.Row.item(actionIdx, formatIsoPlaylistRow(item, active), active))
+            }
+        }
+
+        if (playAllItems.isNotEmpty()) {
+            rows.add(PlayerBubble.Row.header("连播列表"))
+            for (item in playAllItems) {
+                val active = currentId.isNotEmpty() && item.mplsName.equals(currentId, ignoreCase = true)
+                val actionIdx = actions.size
+                if (active && !foundCurrent) {
+                    initialFocus = actionIdx
+                    foundCurrent = true
+                }
+                actions.add(IsoPickerAction.SelectPlaylist(item))
+                rows.add(PlayerBubble.Row.item(actionIdx, formatIsoPlaylistRow(item, active), active))
+            }
+        }
+
+        if (showAll && hiddenItems.isNotEmpty()) {
+            rows.add(PlayerBubble.Row.header("花絮 / 短片 / 重复列表"))
+            for (item in hiddenItems) {
+                val active = currentId.isNotEmpty() && item.mplsName.equals(currentId, ignoreCase = true)
+                val actionIdx = actions.size
+                if (active && !foundCurrent) {
+                    initialFocus = actionIdx
+                    foundCurrent = true
+                }
+                actions.add(IsoPickerAction.SelectPlaylist(item))
+                rows.add(PlayerBubble.Row.item(actionIdx, formatIsoPlaylistRow(item, active), active))
+            }
+        }
+
+        if (hiddenItems.isNotEmpty() || outerCount > 1) {
+            rows.add(PlayerBubble.Row.header("更多操作"))
+        }
+        if (hiddenItems.isNotEmpty()) {
+            val toggleIdx = actions.size
+            actions.add(IsoPickerAction.ToggleShowAll)
+            val toggleLabel = if (showAll) {
+                "仅显示正片与剧集（隐藏 ${hiddenItems.size} 个短片/重复）"
+            } else {
+                "显示全部播放列表（含 ${hiddenItems.size} 个花絮/短片/重复）"
+            }
+            rows.add(PlayerBubble.Row.item(toggleIdx, toggleLabel, false))
+        }
+        if (outerCount > 1) {
+            val outerIdx = actions.size
+            actions.add(IsoPickerAction.OpenOuterEpisodes)
+            rows.add(PlayerBubble.Row.item(outerIdx, "切换其他碟片 / 外层选集（共 $outerCount 项）", false))
+        }
+
+        val banner = if (manifest.hasMultipleEpisodes) {
+            "识别到 ${manifest.featureCount} 个正片播放列表（碟内共 ${manifest.playlists.size} 个）"
+        } else {
+            "碟内共 ${manifest.playlists.size} 个播放列表"
+        }
+        val title = if (manifest.hasMultipleEpisodes) "蓝光原盘 · 选集" else "蓝光原盘 · 播放列表"
+        val onCancel: Runnable? = if (exitOnCancel) {
+            Runnable {
+                PlaybackControls.clearSleepTimerOnLeave()
+                a.leavePlayback()
+            }
+        } else {
+            null
+        }
+
+        controls.showStructuredBubble(
+            title,
+            banner,
+            rows,
+            initialFocus,
+            PlayerBubble.IntAction { idx ->
+                val act = actions.getOrNull(idx) ?: return@IntAction
+                when (act) {
+                    is IsoPickerAction.ToggleShowAll -> {
+                        showIsoPlaylistPicker(controls, manifest, activePlaylistId, !showAll, exitOnCancel)
+                    }
+                    is IsoPickerAction.OpenOuterEpisodes -> {
+                        chooseOuterEpisodes(controls)
+                    }
+                    is IsoPickerAction.SelectPlaylist -> {
+                        val target = act.item
+                        if (resolved != null) {
+                            try {
+                                resolved.media?.put("_isoPlaylistId", target.mplsName)
+                                resolved.media?.put("_isoPlaylistLabel", target.displayLabel)
+                            } catch (_: Exception) {
+                            }
+                            a.resumeAt = 0
+                            PlaybackControls.markSleepTimerInPlaceSwitch()
+                            a.toast("正在加载 ${target.displayLabel} (${target.mplsName})")
+                            a.playerPage(controls.site, controls.video, resolved)
+                        }
+                    }
+                }
+            },
+            "",
+            true,
+            onCancel
+        )
+    }
 
     @JvmStatic
     fun buildEpisodePickerLabels(
@@ -59,6 +257,25 @@ object KinoPlaybackEpisodeAndLineMenus {
 
     @JvmStatic
     fun chooseEpisodes(controls: PlaybackControls) {
+        val mountedUrl = controls.a.player?.getActiveIsoMountedUrl()
+        if (!mountedUrl.isNullOrEmpty()) {
+            val manifest = BlurayIsoProxy.getManifestForMountedUrl(mountedUrl)
+            if (manifest != null && manifest.playlists.size > 1) {
+                val activeId = BlurayIsoProxy.getActivePlaylistId(mountedUrl)
+                showIsoPlaylistPicker(
+                    controls = controls,
+                    manifest = manifest,
+                    activePlaylistId = activeId,
+                    showAll = false,
+                    exitOnCancel = false,
+                )
+                return
+            }
+        }
+        chooseOuterEpisodes(controls)
+    }
+
+    private fun chooseOuterEpisodes(controls: PlaybackControls) {
         val a = controls.a
         val video = controls.video
         val l = controls.lineIndex()
@@ -102,8 +319,14 @@ object KinoPlaybackEpisodeAndLineMenus {
                 current,
                 PlayerBubble.IntAction { i ->
                     if (i >= 0 && i < line.episodes.size) {
+                        val nextEp = line.episodes[i]
+                        try {
+                            nextEp?.media?.remove("_isoPlaylistId")
+                            nextEp?.media?.remove("_isoPlaylistLabel")
+                        } catch (_: Exception) {
+                        }
                         PlaybackControls.markSleepTimerInPlaceSwitch()
-                        a.changeEpisode(controls.site, video, line, line.episodes[i], 0)
+                        a.changeEpisode(controls.site, video, line, nextEp, 0)
                     }
                 }
             )
@@ -144,12 +367,18 @@ object KinoPlaybackEpisodeAndLineMenus {
                 } else {
                     val target = start + (i - 1)
                     if (target in 0 until total) {
+                        val nextEp = episodes[target]
+                        try {
+                            nextEp?.media?.remove("_isoPlaylistId")
+                            nextEp?.media?.remove("_isoPlaylistLabel")
+                        } catch (_: Exception) {
+                        }
                         PlaybackControls.markSleepTimerInPlaceSwitch()
                         controls.a.changeEpisode(
                             controls.site,
                             controls.video,
                             line,
-                            episodes[target],
+                            nextEp,
                             0
                         )
                     }

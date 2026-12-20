@@ -26,9 +26,21 @@ internal data class MplsInfo(
     val clips: List<MplsClip>,
     val durationTicks: Long,
     val audioStreams: List<IsoStreamMeta> = emptyList(),
-    val pgsStreams: List<IsoStreamMeta> = emptyList()
+    val pgsStreams: List<IsoStreamMeta> = emptyList(),
+    val isMultiAngle: Boolean = false,
+    val numAngles: Int = 1,
+    val videoSummary: String = ""
 )
 
+internal data class ClipSeekMeta(
+    val clipKey: String,
+    val startPacket: Long,
+    val acc45k: Long,
+    val in45k: Long,
+    val out45k: Long,
+    val trimStartSpn: Long = 0L,
+    val trimEndSpn: Long = Long.MAX_VALUE
+)
 
 internal object KinoBlurayMetadataParser {
     internal fun shiftTsPacket(buf: ByteArray, off: Int, shift90k: Long) {
@@ -147,6 +159,9 @@ internal object KinoBlurayMetadataParser {
                     durationTicks = root.optLong("duration_ticks", 0L),
                     audioStreams = decodeStreamMetaArray(root.optJSONArray("audio_streams")),
                     pgsStreams = decodeStreamMetaArray(root.optJSONArray("pgs_streams")),
+                    isMultiAngle = root.optBoolean("is_multi_angle", false),
+                    numAngles = max(1, root.optInt("num_angles", 1)),
+                    videoSummary = root.optString("video_summary", ""),
                 )
             }
         }
@@ -157,8 +172,11 @@ internal object KinoBlurayMetadataParser {
         var off = playListStart + 10
         val clips = mutableListOf<MplsClip>()
         var ticks = 0L
-        var audioStreams: List<KinoIsoEngine.IsoStreamMeta> = emptyList()
-        var pgsStreams: List<KinoIsoEngine.IsoStreamMeta> = emptyList()
+        var audioStreams: List<IsoStreamMeta> = emptyList()
+        var pgsStreams: List<IsoStreamMeta> = emptyList()
+        var videoSummary = ""
+        var isMultiAngle = false
+        var maxAngles = 1
         for (i in 0 until numItems) {
             if (off + 2 > data.size) break
             val itemLen = u16be(data, off)
@@ -168,37 +186,45 @@ internal object KinoBlurayMetadataParser {
             val inTime = u32beUnsigned(data, off + 12)
             val outTime = u32beUnsigned(data, off + 16)
             if (outTime > inTime) ticks += (outTime - inTime)
+            if (itemLen >= 34 && ((data[off + 10].toInt() and 0x10) != 0)) {
+                val angles = data[off + 32].toInt() and 0xFF
+                if (angles > 1) {
+                    isMultiAngle = true
+                    if (angles > maxAngles) maxAngles = angles
+                }
+            }
             clips.add(MplsClip(clipName, inTime, outTime))
             if (i == 0) {
                 try {
                     val parsed = parsePlayItemStn(data, off, off + itemLen)
                     audioStreams = parsed.first
                     pgsStreams = parsed.second
+                    videoSummary = parsed.third
                 } catch (_: Throwable) {
                 }
             }
             off += itemLen
         }
-        return MplsInfo(clips, ticks, audioStreams, pgsStreams)
+        return MplsInfo(clips, ticks, audioStreams, pgsStreams, isMultiAngle, maxAngles, videoSummary)
     }
 
     private fun parsePlayItemStn(
         data: ByteArray,
         itemStart: Int,
         itemEnd: Int
-    ): Pair<List<KinoIsoEngine.IsoStreamMeta>, List<KinoIsoEngine.IsoStreamMeta>> {
-        if (itemStart + 34 > itemEnd) return Pair(emptyList(), emptyList())
+    ): Triple<List<IsoStreamMeta>, List<IsoStreamMeta>, String> {
+        if (itemStart + 34 > itemEnd) return Triple(emptyList(), emptyList(), "")
         val isMultiAngle = ((data[itemStart + 10].toInt() and 0x10) != 0)
         var pos = itemStart + 32
         if (isMultiAngle) {
-            if (pos + 2 > itemEnd) return Pair(emptyList(), emptyList())
+            if (pos + 2 > itemEnd) return Triple(emptyList(), emptyList(), "")
             val numAngles = data[pos].toInt() and 0xFF
             pos += 2
             if (numAngles > 1) {
                 pos += (numAngles - 1) * 10
             }
         }
-        if (pos + 16 > itemEnd) return Pair(emptyList(), emptyList())
+        if (pos + 16 > itemEnd) return Triple(emptyList(), emptyList(), "")
         val stnLen = u16be(data, pos)
         val stnEnd = min(itemEnd, pos + 2 + stnLen)
         val numVideo = data[pos + 4].toInt() and 0xFF
@@ -231,6 +257,35 @@ internal object KinoBlurayMetadataParser {
             return Pair(pid, Pair(coding, attrBytes))
         }
 
+        fun decodeVideoSummary(coding: Int, attr: ByteArray): String {
+            val fmt = if (attr.size >= 2) ((attr[1].toInt() ushr 4) and 0x0F) else 0
+            val res = when (fmt) {
+                1 -> "480i"
+                2 -> "576i"
+                3 -> "480p"
+                4 -> "1080i"
+                5 -> "720p"
+                6 -> "1080p"
+                7 -> "576p"
+                8 -> "2160p"
+                else -> ""
+            }
+            val codec = when (coding) {
+                0x02 -> "MPEG-2"
+                0x1B -> "H.264"
+                0x20 -> "MVC"
+                0x24 -> "HEVC"
+                0xEA -> "VC-1"
+                else -> ""
+            }
+            return when {
+                res.isNotEmpty() && codec.isNotEmpty() -> "$res $codec"
+                res.isNotEmpty() -> res
+                codec.isNotEmpty() -> codec
+                else -> ""
+            }
+        }
+
         fun decodeAudioMeta(pid: Int, coding: Int, attr: ByteArray, isSecondary: Boolean): IsoStreamMeta {
             val fmt = if (attr.size >= 2) ((attr[1].toInt() ushr 4) and 0x0F) else 0
             val lang = if (attr.size >= 5) {
@@ -256,10 +311,16 @@ internal object KinoBlurayMetadataParser {
                 else -> ""
             }
             val role = if (isSecondary || coding == 0xA1 || coding == 0xA2) "评论/副轨" else ""
-            return KinoIsoEngine.IsoStreamMeta(pid, lang, codecName, channels, role)
+            return IsoStreamMeta(pid, lang, codecName, channels, role)
         }
 
-        repeat(numVideo) { readStream() }
+        var videoSummary = ""
+        repeat(numVideo) { vi ->
+            val st = readStream() ?: return@repeat
+            if (vi == 0 && videoSummary.isEmpty()) {
+                videoSummary = decodeVideoSummary(st.second.first, st.second.second)
+            }
+        }
         val audios = mutableListOf<IsoStreamMeta>()
         repeat(numAudio) {
             val st = readStream() ?: return@repeat
@@ -275,17 +336,17 @@ internal object KinoBlurayMetadataParser {
                 String(attr, 1, 3, StandardCharsets.US_ASCII).replace("\u0000", "").trim().lowercase(Locale.ROOT)
             } else ""
             val label = if (coding == 0x92) "TextST 字幕" else "PGS 图形字幕"
-            pgs.add(KinoIsoEngine.IsoStreamMeta(pid, lang, label, "", ""))
+            pgs.add(IsoStreamMeta(pid, lang, label, "", ""))
         }
         repeat(numIg) { readStream() }
         repeat(numSecAudio) {
             val st = readStream() ?: return@repeat
             audios.add(decodeAudioMeta(st.first, st.second.first, st.second.second, true))
         }
-        return Pair(audios, pgs)
+        return Triple(audios, pgs, videoSummary)
     }
 
-    internal fun parseClpiProgramInfo(data: ByteArray): Pair<List<KinoIsoEngine.IsoStreamMeta>, List<KinoIsoEngine.IsoStreamMeta>>? {
+    internal fun parseClpiProgramInfo(data: ByteArray): Pair<List<IsoStreamMeta>, List<IsoStreamMeta>>? {
         if (data.size < 40) return null
         if (data[0] != 'H'.code.toByte() || data[1] != 'D'.code.toByte() ||
             data[2] != 'M'.code.toByte() || data[3] != 'V'.code.toByte()
@@ -343,14 +404,14 @@ internal object KinoBlurayMetadataParser {
                         }
                         val ch = when (fmt) { 1 -> "1.0"; 3 -> "2.0"; 6 -> "5.1"; 12 -> "7.1"; else -> "" }
                         val role = if (coding == 0xA1 || coding == 0xA2) "评论/副轨" else ""
-                        audios.add(KinoIsoEngine.IsoStreamMeta(pid, lang, codecName, ch, role))
+                        audios.add(IsoStreamMeta(pid, lang, codecName, ch, role))
                     }
                     0x90, 0x91, 0x92 -> {
                         val lang = if (attrLen >= 4) {
                             String(data, off + 1, 3, StandardCharsets.US_ASCII).replace("\u0000", "").trim().lowercase(Locale.ROOT)
                         } else ""
                         val label = if (coding == 0x92) "TextST 字幕" else "PGS 图形字幕"
-                        pgs.add(KinoIsoEngine.IsoStreamMeta(pid, lang, label, "", ""))
+                        pgs.add(IsoStreamMeta(pid, lang, label, "", ""))
                     }
                 }
                 off += attrLen
@@ -359,45 +420,93 @@ internal object KinoBlurayMetadataParser {
         return Pair(audios, pgs)
     }
 
+    /**
+     * Resolves a sub-clip packet range `[startSpn, endSpn)` from a clip's CLPI EP_map when the
+     * MPLS PlayItem selects only a slice of a shared `.m2ts` file. Returns `null` when the PlayItem
+     * covers the full clip (within 5s tolerance) or when EP_map data is unavailable.
+     */
+    internal fun resolveTrimmedSpnRange(
+        epList: List<Pair<Long, Long>>,
+        inTime45k: Long,
+        outTime45k: Long,
+        totalPackets: Long
+    ): Pair<Long, Long>? {
+        if (epList.size < 2 || outTime45k <= inTime45k || totalPackets <= 64L) return null
+        val tolerance45k = 5L * 45_000L
+        val firstPts = epList.first().first
+        val lastPts = epList.last().first
+        if (lastPts <= firstPts) return null
+        // Full-clip playback: leave untouched so opening PAT/PMT and end credits are never trimmed.
+        if (inTime45k <= firstPts + tolerance45k && outTime45k >= lastPts - tolerance45k) {
+            return null
+        }
+        var startSpn = 0L
+        if (inTime45k > firstPts + tolerance45k) {
+            for ((pts, spn) in epList) {
+                if (pts <= inTime45k) {
+                    startSpn = spn
+                } else {
+                    break
+                }
+            }
+        }
+        var endSpn = totalPackets
+        if (outTime45k < lastPts - tolerance45k) {
+            for ((pts, spn) in epList) {
+                if (pts >= outTime45k) {
+                    endSpn = spn
+                    break
+                }
+            }
+        }
+        val clampedStart = max(0L, min(startSpn, totalPackets))
+        val clampedEnd = max(clampedStart, min(endSpn, totalPackets))
+        if (clampedStart == 0L && clampedEnd >= totalPackets) return null
+        if (clampedEnd - clampedStart < 64L) return null
+        return Pair(clampedStart, clampedEnd)
+    }
 
     internal fun buildClpiSeekIndex(
         fs: IsoFs,
-        clipMeta: List<Triple<String, Long, Pair<Long, Long>>>,
+        clipMeta: List<ClipSeekMeta>,
         totalDuration45k: Long,
-        totalLen188: Long
-    ): KinoIsoEngine.IsoSeekIndex? {
-        if (clipMeta.isEmpty() || clipMeta.size > 16 || totalLen188 <= 0L) return null
-        val clpiDir = runCatching { fs.listDir("BDMV/CLIPINF").orEmpty() }.getOrDefault(emptyList())
-        if (clpiDir.isEmpty()) return null
+        totalLen188: Long,
+        preloadedEpMaps: Map<String, List<Pair<Long, Long>>> = emptyMap()
+    ): IsoSeekIndex? {
+        if (clipMeta.isEmpty() || clipMeta.size > 64 || totalLen188 <= 0L) return null
         val byName = HashMap<String, FsEntry>()
-        for (e in clpiDir) {
-            if (!e.isDir && e.size in 40L..(4L * 1024L * 1024L)) {
-                byName[e.name.uppercase(Locale.ROOT)] = e
+        if (preloadedEpMaps.size < clipMeta.map { it.clipKey }.distinct().size) {
+            val clpiDir = runCatching { fs.listDir("BDMV/CLIPINF").orEmpty() }.getOrDefault(emptyList())
+            for (e in clpiDir) {
+                if (!e.isDir && e.size in 40L..(4L * 1024L * 1024L)) {
+                    byName[e.name.uppercase(Locale.ROOT)] = e
+                }
             }
         }
         val times = ArrayList<Long>(512)
         val positions = ArrayList<Long>(512)
         var lastTimeUs = -1L
         var lastPos = -1L
-        val parsedCache = HashMap<String, List<Pair<Long, Long>>>()
-        for ((clipKey, startPacket, timingPair) in clipMeta) {
-            val acc45k = timingPair.first
-            val in45k = timingPair.second
-            val epList = parsedCache[clipKey] ?: run {
-                val entry = byName["$clipKey.CLPI"] ?: return@run emptyList()
+        val parsedCache = HashMap<String, List<Pair<Long, Long>>>(preloadedEpMaps)
+        for (meta in clipMeta) {
+            val epList = parsedCache[meta.clipKey] ?: run {
+                val entry = byName["${meta.clipKey}.CLPI"] ?: return@run emptyList()
                 val raw = runCatching { fs.readFile(entry) }.getOrNull() ?: return@run emptyList()
                 val parsed = runCatching { parseClpiEpMap(raw) }.getOrDefault(emptyList())
-                parsedCache[clipKey] = parsed
+                parsedCache[meta.clipKey] = parsed
                 parsed
             }
             if (epList.isEmpty()) continue
-            val basePts45k = if (in45k > 0L) in45k else epList.first().first
+            val basePts45k = if (meta.in45k > 0L) meta.in45k else epList.first().first
             for ((pts45k, spn) in epList) {
+                if (spn < meta.trimStartSpn || spn >= meta.trimEndSpn) continue
                 val rel45k = pts45k - basePts45k
                 if (rel45k < -45_000L) continue
-                val virtual45k = acc45k + max(0L, rel45k)
+                if (meta.out45k > meta.in45k && pts45k > meta.out45k + 45_000L) break
+                val virtual45k = meta.acc45k + max(0L, rel45k)
                 val timeUs = (virtual45k * 1_000_000L) / 45_000L
-                val bytePos = (startPacket + spn) * 188L
+                val relSpn = spn - meta.trimStartSpn
+                val bytePos = (meta.startPacket + relSpn) * 188L
                 if (bytePos < 0L || bytePos >= totalLen188) continue
                 if (timeUs > lastTimeUs && bytePos > lastPos) {
                     times.add(timeUs)
@@ -420,7 +529,7 @@ internal object KinoBlurayMetadataParser {
             tArr[i] = times[i]
             pArr[i] = positions[i]
         }
-        return KinoIsoEngine.IsoSeekIndex(tArr, pArr, durUs)
+        return IsoSeekIndex(tArr, pArr, durUs)
     }
 
     /**
@@ -493,15 +602,15 @@ internal object KinoBlurayMetadataParser {
     }
 
     internal fun mergeStreamMeta(
-        primary: List<KinoIsoEngine.IsoStreamMeta>,
-        secondary: List<KinoIsoEngine.IsoStreamMeta>
-    ): List<KinoIsoEngine.IsoStreamMeta> {
+        primary: List<IsoStreamMeta>,
+        secondary: List<IsoStreamMeta>
+    ): List<IsoStreamMeta> {
         if (primary.isEmpty()) return secondary
         if (secondary.isEmpty()) return primary
         val byPid = secondary.associateBy { it.pid }
         val merged = primary.map { p ->
             val s = byPid[p.pid]
-            if (s == null) p else KinoIsoEngine.IsoStreamMeta(
+            if (s == null) p else IsoStreamMeta(
                 pid = p.pid,
                 languageCode = p.languageCode.ifEmpty { s.languageCode },
                 codecName = p.codecName.ifEmpty { s.codecName },

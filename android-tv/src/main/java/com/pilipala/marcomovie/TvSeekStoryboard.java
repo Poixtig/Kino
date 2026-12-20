@@ -16,6 +16,8 @@ import java.util.regex.Pattern;
 
 /** The media source explicitly names this public, same-origin WebVTT image track. */
 final class TvSeekStoryboard {
+    private static final java.util.regex.Pattern WEBVTT_HEADER_PAT = java.util.regex.Pattern.compile("(?s)^WEBVTT(?:[ \\t][^\\n]*)?\\n.*");
+    private static final java.util.regex.Pattern VTT_BLOCK_SPLIT_PAT = java.util.regex.Pattern.compile("\\n[ \\t]*\\n+");
     private static final Pattern TIMING =
             Pattern.compile(
                     "((?:[0-9]{2,8}:)?[0-5][0-9]:[0-5][0-9]\\.[0-9]{3})\\s+-->\\s+((?:[0-9]{2,8}:)?[0-5][0-9]:[0-5][0-9]\\.[0-9]{3})(?:\\s+.*)?");
@@ -99,10 +101,10 @@ final class TvSeekStoryboard {
     static List<Cue> parse(URI index, String doc) throws IOException {
         String text = doc.replace("\r\n", "\n").replace('\r', '\n');
         if (text.startsWith("\uFEFF")) text = text.substring(1);
-        if (text.length() > MAX_INDEX || !text.matches("(?s)^WEBVTT(?:[ \\t][^\\n]*)?\\n.*"))
+        if (text.length() > MAX_INDEX || !WEBVTT_HEADER_PAT.matcher(text).matches())
             throw new IOException("Invalid image track");
         List<Cue> cues = new ArrayList<>();
-        for (String block : text.split("\\n[ \\t]*\\n+")) {
+        for (String block : VTT_BLOCK_SPLIT_PAT.split(text)) {
             String[] lines = block.trim().split("\n");
             if (lines.length < 2 || lines[0].startsWith("NOTE") || lines[0].startsWith("WEBVTT"))
                 continue;

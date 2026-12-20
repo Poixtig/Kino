@@ -32,6 +32,7 @@ import org.json.JSONObject;
  * roots, pure-Python AES/Crypto, and HTML/XPath/BeautifulSoup spiders.
  */
 public final class NativePythonEngine implements SourceEngine {
+    private static final java.util.regex.Pattern QUERY_OR_HASH_PAT = java.util.regex.Pattern.compile("[?#]");
     private static final long INIT_TIMEOUT_MS = 18000L;
     private static final long DEFAULT_TIMEOUT_MS = 28000L;
     private static final long HUNG_COOLDOWN_MS = 8000L;
@@ -68,11 +69,11 @@ public final class NativePythonEngine implements SourceEngine {
                 && (s.api.startsWith("py_")
                         || (s.api.startsWith("csp_") && (s.jar == null || s.jar.trim().isEmpty())))
                 && s.ext instanceof String) {
-            String cleanExt = ((String) s.ext).trim().split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+            String cleanExt = QUERY_OR_HASH_PAT.split(((String) s.ext).trim(), 2)[0].toLowerCase(Locale.ROOT);
             if (cleanExt.endsWith(".py")) return true;
         }
         if (s.api != null && (Cms.isHttp(s.api) || s.api.startsWith("file://"))) {
-            String clean = s.api.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+            String clean = QUERY_OR_HASH_PAT.split(s.api, 2)[0].toLowerCase(Locale.ROOT);
             if (clean.endsWith(".py")) return true;
         }
         return false;

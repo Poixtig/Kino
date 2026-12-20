@@ -521,88 +521,26 @@ final class TvOnlineSubtitleDialog {
 
     private static List<KinoOnlineSubtitleClient.Result> filterResults(
             List<KinoOnlineSubtitleClient.Result> all, String providerKey, String langKey) {
-        List<KinoOnlineSubtitleClient.Result> out = new ArrayList<>();
-        for (KinoOnlineSubtitleClient.Result r : all) {
-            if (!KinoOnlineSubtitleClient.PROVIDER_ALL.equals(providerKey)
-                    && !providerKey.equals(r.provider)) {
-                continue;
-            }
-            if (!KinoOnlineSubtitleClient.LANG_ALL.equals(langKey)
-                    && !langKey.equals(r.langBucket)) {
-                continue;
-            }
-            out.add(r);
-        }
-        return out;
+        return KinoOnlineSubtitleDialogUiSupport.filterResults(all, providerKey, langKey);
     }
 
     private static Button makeActionChip(MainActivity a, String text, boolean primary) {
-        Button b = new Button(a);
-        b.setAllCaps(false);
-        b.setText(text);
-        b.setTextSize(12f);
-        b.setTextColor(MainActivity.WHITE);
-        b.setTypeface(null, primary ? Typeface.BOLD : Typeface.NORMAL);
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setPadding(a.dp(11), a.dp(5), a.dp(11), a.dp(5));
-        final GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(a.dp(16));
-        bg.setColor(primary ? 0x36ffffff : 0x18ffffff);
-        bg.setStroke(a.dp(1), primary ? 0x99ffffff : 0x2cffffff);
-        b.setBackground(bg);
-        b.setOnFocusChangeListener(
-                (v, hasFocus) -> {
-                    bg.setColor(hasFocus ? 0x48ffffff : (primary ? 0x36ffffff : 0x18ffffff));
-                    bg.setStroke(
-                            a.dp(hasFocus ? 2 : 1),
-                            hasFocus ? 0xffffffff : (primary ? 0x99ffffff : 0x2cffffff));
-                });
-        return b;
+        return KinoOnlineSubtitleDialogUiSupport.makeActionChip(a, text, primary);
     }
 
     private static Button makeFilterPill(MainActivity a, String text) {
-        Button b = new Button(a);
-        b.setAllCaps(false);
-        b.setText(text);
-        b.setTextSize(12f);
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setPadding(a.dp(11), a.dp(5), a.dp(11), a.dp(5));
-        return b;
+        return KinoOnlineSubtitleDialogUiSupport.makeFilterPill(a, text);
     }
 
     private static void stylePill(MainActivity a, Button b, boolean selected, boolean focused) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(a.dp(16));
-        if (focused) {
-            bg.setColor(selected ? 0x48ffffff : 0x30ffffff);
-            bg.setStroke(a.dp(2), 0xffffffff);
-            b.setTextColor(MainActivity.WHITE);
-        } else if (selected) {
-            bg.setColor(0x36ffffff);
-            bg.setStroke(a.dp(1), 0xb8ffffff);
-            b.setTextColor(MainActivity.WHITE);
-        } else {
-            bg.setColor(0x16ffffff);
-            bg.setStroke(a.dp(1), 0x28ffffff);
-            b.setTextColor(0xffc7cdd8);
-        }
-        b.setBackground(bg);
+        KinoOnlineSubtitleDialogUiSupport.stylePill(a, b, selected, focused);
     }
 
     private static LinearLayout.LayoutParams chipLp(MainActivity a, int leftMarginDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        if (leftMarginDp > 0) lp.leftMargin = a.dp(leftMarginDp);
-        return lp;
+        return KinoOnlineSubtitleDialogUiSupport.chipLp(a, leftMarginDp);
     }
 
     private static String trimShort(String s, int max) {
-        if (s == null) return "";
-        return s.length() > max ? (s.substring(0, max - 1) + "…") : s;
+        return KinoOnlineSubtitleDialogUiSupport.trimShort(s, max);
     }
 }

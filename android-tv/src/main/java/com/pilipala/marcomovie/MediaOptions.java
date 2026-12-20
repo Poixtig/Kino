@@ -6,6 +6,9 @@ import java.util.*;
 
 /** Normalizes playback metadata returned by a source, without persisting signed URLs. */
 final class MediaOptions {
+    private static final java.util.regex.Pattern TRIPLE_DOLLAR_PAT = java.util.regex.Pattern.compile("\\$\\$\\$");
+    private static final java.util.regex.Pattern HEADER_KEY_PAT = java.util.regex.Pattern.compile("[A-Za-z0-9-]+");
+    private static final java.util.regex.Pattern QUERY_OR_HASH_PAT = java.util.regex.Pattern.compile("[?#]");
     static String playerMessage(JSONObject result) {
         if (result == null) return "";
         for (String key : new String[] {"msg", "message", "tip"}) {
@@ -174,7 +177,7 @@ final class MediaOptions {
                 }
             }
             if (s.contains("$$$")) {
-                for (String part : s.split("\\$\\$\\$")) {
+                for (String part : TRIPLE_DOLLAR_PAT.split(s)) {
                     collectDanmakuCandidates(part, out);
                 }
                 return;
@@ -364,7 +367,7 @@ final class MediaOptions {
     }
 
     static void put(Map<String, String> target, String key, String value) {
-        if (!key.matches("[A-Za-z0-9-]+") || value.contains("\r") || value.contains("\n")) return;
+        if (!HEADER_KEY_PAT.matcher(key).matches() || value.contains("\r") || value.contains("\n")) return;
         for (Iterator<String> it = target.keySet().iterator(); it.hasNext(); ) {
             if (it.next().equalsIgnoreCase(key)) it.remove();
         }
@@ -397,7 +400,7 @@ final class MediaOptions {
 
     static String subtitleMime(String uri, String declared) {
         if (declared != null && !declared.isEmpty()) return declared;
-        String path = uri.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+        String path = QUERY_OR_HASH_PAT.split(uri, 2)[0].toLowerCase(Locale.ROOT);
         if (path.endsWith(".vtt")) return "text/vtt";
         if (path.endsWith(".ass") || path.endsWith(".ssa")) return "text/x-ssa";
         if (path.endsWith(".sup") || path.endsWith(".pgs")) return "application/pgs";

@@ -15,6 +15,9 @@ import java.util.concurrent.Future;
  * and CMS parser engine extracted from {@link PlaybackController}.
  */
 final class PlaybackResolver {
+    private static final java.util.regex.Pattern GO_PROXY_BRAND_PAT = java.util.regex.Pattern.compile(".*(?:夸克|夸父|UC|优汐|阿里|百度|嘟嘟|115|123|天翼|移动|迅雷)\\s*GO.*");
+    private static final java.util.regex.Pattern WS_STRIP_PAT = java.util.regex.Pattern.compile("\\s+");
+    private static final java.util.regex.Pattern QUERY_OR_HASH_PAT = java.util.regex.Pattern.compile("[?#]");
     private PlaybackResolver() {}
 
     static boolean looksLikeNetdiskLine(Cms.Site s, Cms.Line line, String url) {
@@ -305,7 +308,7 @@ final class PlaybackResolver {
                 || upper.contains("GO原畫")
                 || upper.contains("GOPROXY")
                 || upper.contains("ALIPROXY")
-                || upper.matches(".*(?:夸克|夸父|UC|优汐|阿里|百度|嘟嘟|115|123|天翼|移动|迅雷)\\s*GO.*");
+                || GO_PROXY_BRAND_PAT.matcher(upper).matches();
     }
 
     static String extractCloudDriveFamily(String text) {
@@ -1020,7 +1023,7 @@ final class PlaybackResolver {
 
     static String normalizeLineIdentity(String name) {
         if (name == null) return "";
-        return name.trim().replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+        return WS_STRIP_PAT.matcher(name.trim()).replaceAll("").toLowerCase(Locale.ROOT);
     }
 
     private static Cms.Episode findMatchingEpisode(
@@ -1155,7 +1158,7 @@ final class PlaybackResolver {
             String cleanPath =
                     rewrittenEpUrl == null
                             ? ""
-                            : rewrittenEpUrl.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+                            : QUERY_OR_HASH_PAT.split(rewrittenEpUrl, 2)[0].toLowerCase(Locale.ROOT);
             boolean looksLikeWebPage =
                     cleanPath.endsWith(".html")
                             || cleanPath.endsWith(".htm")

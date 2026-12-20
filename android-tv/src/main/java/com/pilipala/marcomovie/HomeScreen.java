@@ -797,10 +797,10 @@ public final class HomeScreen {
         return tLoc[1] - sLoc[1];
     }
 
-    private android.view.ViewTreeObserver.OnGlobalLayoutListener pendingAnchorLayoutListener;
-    private View pendingAnchorLayoutHost;
+    android.view.ViewTreeObserver.OnGlobalLayoutListener pendingAnchorLayoutListener;
+    View pendingAnchorLayoutHost;
 
-    private void detachPendingAnchorLayoutListener() {
+    void detachPendingAnchorLayoutListener() {
         if (pendingAnchorLayoutListener != null && pendingAnchorLayoutHost != null) {
             try {
                 pendingAnchorLayoutHost
@@ -814,207 +814,16 @@ public final class HomeScreen {
     }
 
     private boolean applySwitchAnchorStep(HomeSourceSwitchAnchor anchor, boolean consumeNow) {
-        if (!active() || pendingSwitchAnchor != anchor) return false;
-        if (!anchor.canApplyFocus(
-                ticket, sourceSwitchSerial, site == null ? "" : site.key, hasModalDialogOpen())) {
-            return false;
-        }
-        boolean layoutMeasured = false;
-        if (a.scroll != null && a.scroll.getChildCount() > 0 && source != null) {
-            View scrollChild = a.scroll.getChildAt(0);
-            int contentH = scrollChild.getHeight();
-            int viewportH = a.scroll.getHeight();
-            layoutMeasured = contentH > 0 && viewportH > 0 && source.getHeight() > 0;
-            int desiredY =
-                    layoutMeasured
-                            ? HomeSourceSwitchAnchor.computeAlignedScrollY(
-                                    viewTopInScrollContent(source),
-                                    anchor.anchorRelTopPx,
-                                    contentH,
-                                    viewportH)
-                            : anchor.fallbackScrollY;
-            if (a.scroll instanceof TvScrollView) {
-                ((TvScrollView) a.scroll).suppressNextReveal = true;
-            }
-            a.scroll.scrollTo(0, desiredY);
-            if (a.homeDock != null) a.homeDock.syncScrollYImmediate(desiredY);
-            syncBackdropScrollState(desiredY);
-            if (ambient != null) {
-                ambient.setScrollReveal(
-                        HomeAmbient.computeScrollReveal(desiredY, curatedHeroHeightPx));
-            }
-            if (a.current != null) a.current.scroll = desiredY;
-        }
-        if (source != null && source.isShown() && source.isFocusable()) {
-            if (a.scroll instanceof TvScrollView) {
-                ((TvScrollView) a.scroll).suppressNextReveal = true;
-            }
-            source.requestFocus();
-            a.autoFocus = source;
-            if (a.current != null) a.current.focus = "source-switcher";
-        }
-        if (consumeNow && layoutMeasured) {
-            anchor.consume();
-        }
-        return layoutMeasured;
+        return HomeScreenSwitchAndTabSupport.applySwitchAnchorStep(this, anchor, consumeNow);
     }
 
     void alignSwitchAnchorIfActive(final boolean consumeAfterAlign) {
-        final HomeSourceSwitchAnchor anchor = pendingSwitchAnchor;
-        if (anchor == null) return;
-        final String curKey = site == null ? "" : site.key;
-        if (!anchor.canApplyFocus(ticket, sourceSwitchSerial, curKey, hasModalDialogOpen())) {
-            detachPendingAnchorLayoutListener();
-            return;
-        }
-        // Apply immediate best-effort alignment without consuming so the post-layout pass
-        // still runs after the newly bound catalog list finishes real measurement/layout.
-        applySwitchAnchorStep(anchor, false);
-        detachPendingAnchorLayoutListener();
-        final View host = a.scroll != null ? a.scroll : a.body;
-        if (host == null) {
-            if (consumeAfterAlign) anchor.consume();
-            return;
-        }
-        final boolean[] settled = {false};
-        final Runnable finalizeAlign =
-                () -> {
-                    if (settled[0]) return;
-                    settled[0] = true;
-                    detachPendingAnchorLayoutListener();
-                    applySwitchAnchorStep(anchor, consumeAfterAlign);
-                    if (consumeAfterAlign && !anchor.consumed && pendingSwitchAnchor == anchor) {
-                        anchor.consume();
-                    }
-                };
-        android.view.ViewTreeObserver.OnGlobalLayoutListener l =
-                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
-                    @Override
-                    public void onGlobalLayout() {
-                        if (settled[0]) {
-                            detachPendingAnchorLayoutListener();
-                            return;
-                        }
-                        if (!active() || pendingSwitchAnchor != anchor) {
-                            settled[0] = true;
-                            detachPendingAnchorLayoutListener();
-                            return;
-                        }
-                        if (!anchor.canApplyFocus(
-                                ticket,
-                                sourceSwitchSerial,
-                                site == null ? "" : site.key,
-                                hasModalDialogOpen())) {
-                            settled[0] = true;
-                            detachPendingAnchorLayoutListener();
-                            return;
-                        }
-                        finalizeAlign.run();
-                    }
-                };
-        pendingAnchorLayoutListener = l;
-        pendingAnchorLayoutHost = host;
-        try {
-            host.getViewTreeObserver().addOnGlobalLayoutListener(l);
-        } catch (Throwable ignored) {
-            pendingAnchorLayoutListener = null;
-            pendingAnchorLayoutHost = null;
-        }
-        // Post-frame fallback in case layout dimensions did not trigger another global layout pass.
-        host.post(finalizeAlign);
+        HomeScreenSwitchAndTabSupport.alignSwitchAnchorIfActive(this, consumeAfterAlign);
     }
 
-    /**
-     * Switches the active catalog site in-place without destroying HomeScreen, jumping to
-     * scrollY=0, clearing the back stack, or letting stale requests from previous sites overwrite
-     * UI/focus.
-     */
     void switchSiteInPlace(Cms.Site nextSite, int anchorRelTopPx, int fallbackScrollY) {
-        if (!active() || nextSite == null) return;
-        if (sourceLibraryHost != null && sourceLibraryHost.getVisibility() != View.VISIBLE) {
-            sourceLibraryHost.setVisibility(View.VISIBLE);
-        }
-        if (libraryAction != null) libraryAction.setVisibility(View.GONE);
-        detachPendingAnchorLayoutListener();
-        cancelGrid();
-        if (pendingTabSwitch != null) {
-            a.ui.removeCallbacks(pendingTabSwitch);
-            pendingTabSwitch = null;
-        }
-        a.cancelPageRequests();
-        request++;
-        gridEpoch++;
-        sourceSwitchSerial++;
-        busy = false;
-        pendingFocus = null;
-
-        this.site = nextSite;
-        this.snapshot = null;
-        this.state = new State(nextSite.key);
-        this.state.engineEpoch = a.engineEpoch;
-        if (a.current != null) {
-            a.current.homeState = this.state;
-            a.current.focus = "source-switcher";
-        }
-        this.pendingSwitchAnchor =
-                new HomeSourceSwitchAnchor(
-                        ticket,
-                        sourceSwitchSerial,
-                        nextSite.key,
-                        "source-switcher",
-                        anchorRelTopPx,
-                        fallbackScrollY);
-
-        if (source != null) {
-            String cleanNext = SourceDisplayName.format(a, nextSite.name);
-            source.setText(cleanNext);
-            source.setContentDescription("当前线路：" + cleanNext + "，按确认键切换");
-        }
-        if (filterToggle != null) {
-            filterToggle.setVisibility(
-                    SourceController.isConfigOrNetdiskSite(nextSite) ? View.GONE : View.VISIBLE);
-            updateFilterToggle();
-        }
-        if (filters != null) filters.removeAllViews();
-        tabs.clear();
-        tabIds.clear();
-        if (inlineFilters != null) {
-            inlineFilters.clearViews();
-            inlineFilters.mode = "none";
-            inlineFilters.schema = "";
-            inlineFilters.setVisibility(View.GONE);
-        }
-        clearGrid();
-        if (earlier != null) earlier.setVisibility(View.GONE);
-        if (more != null) more.setVisibility(View.GONE);
-        if (status != null) {
-            status.setText("正在加载 " + nextSite.name + "…");
-            status.setVisibility(View.VISIBLE);
-        }
-        wireNavigation();
-        alignSwitchAnchorIfActive(false);
-
-        Snapshot saved = a.homeData.get(nextSite.key);
-        if (saved != null
-                && !saved.videos.isEmpty()
-                && System.currentTimeMillis() - saved.time < 300000) {
-            snapshot = saved;
-            renderSnapshot();
-            return;
-        }
-        if (!a.reduced && (nextSite.api == null || !nextSite.api.contains("fixture.test"))) {
-            Snapshot disk = readDiskSnapshot(a, nextSite.key);
-            if (disk != null && !disk.videos.isEmpty()) {
-                snapshot = disk;
-                a.homeData.put(nextSite.key, disk);
-                renderSnapshot();
-                if (needsLibraryRefresh(disk, a.isTvDevice())) {
-                    refreshHomeSilently();
-                }
-                return;
-            }
-        }
-        loadHome();
+        HomeScreenSwitchAndTabSupport.switchSiteInPlace(
+                this, nextSite, anchorRelTopPx, fallbackScrollY);
     }
 
     static Cms.Listing parseHomeListing(String raw) {
@@ -1566,7 +1375,7 @@ public final class HomeScreen {
         KinoHomeSnapshotStore.writeDiskSnapshot(a, siteKey, snap);
     }
 
-    private static Snapshot readDiskSnapshot(MainActivity a, String siteKey) {
+    static Snapshot readDiskSnapshot(MainActivity a, String siteKey) {
         return KinoHomeSnapshotStore.readDiskSnapshot(a, siteKey);
     }
 
@@ -1615,7 +1424,7 @@ public final class HomeScreen {
                 fullBleedTvHero, scrollY, stageHeightPx);
     }
 
-    private void syncBackdropScrollState(int scrollY) {
+    void syncBackdropScrollState(int scrollY) {
         curatedRenderer.syncBackdropScrollState(scrollY);
     }
 
@@ -1958,263 +1767,39 @@ public final class HomeScreen {
     }
 
     void showFilters() {
-        if (snapshot == null || SourceController.isConfigOrNetdiskSite(site)) return;
-        if (a.isTvDevice()) {
-            if (state.category.isEmpty() && !snapshot.categories.isEmpty()) {
-                boolean wasApplying = applyingFilters;
-                applyingFilters = true;
-                try {
-                    String firstCat = snapshot.categories.get(0).id;
-                    state.category = firstCat;
-                    state.filtersExpanded = true;
-                    state.ready = false;
-                    busy = false;
-                    choose(firstCat, false);
-                    View target = inlineFilters.firstSelectedChip();
-                    if (target != null) target.requestFocus();
-                } finally {
-                    applyingFilters = wasApplying;
-                }
-                return;
-            }
-            if (state.category.isEmpty()) {
-                a.toast("当前线路暂无可筛选的分类");
-                return;
-            }
-            boolean wasApplying = applyingFilters;
-            applyingFilters = true;
-            try {
-                state.filtersExpanded = !state.filtersExpanded;
-                inlineFilters.render();
-                updateTabs();
-                wireNavigation();
-                if (state.filtersExpanded) {
-                    View target = inlineFilters.firstSelectedChip();
-                    if (target != null) target.requestFocus();
-                }
-            } finally {
-                applyingFilters = wasApplying;
-            }
-            return;
-        }
-        VideoFilterDialog.show(a, filterDefinitions(), state.selectedFilters, this::applyFilters);
+        HomeScreenSwitchAndTabSupport.showFilters(this);
     }
 
     void applyFilters() {
-        String category = state.category;
-        if (category.isEmpty()
-                && !state.selectedFilters.isEmpty()
-                && !snapshot.categories.isEmpty()) {
-            category = snapshot.categories.get(0).id;
-        }
-        // A new filter starts at page one; detail/back keeps this exact state.
-        View currentFocus = a.getCurrentFocus();
-        String currentTag = currentFocus == null ? "" : String.valueOf(currentFocus.getTag());
-        boolean fromSummaryReset = "home-filter-reset".equals(currentTag) && !state.filtersExpanded;
-        String focusTag =
-                currentTag.startsWith("home-filter:")
-                                || ("home-filter-reset".equals(currentTag) && state.filtersExpanded)
-                        ? currentTag
-                        : a.isTvDevice()
-                                ? (fromSummaryReset
-                                        ? "home-video:0"
-                                        : String.valueOf(selectedTab().getTag()))
-                                : "home-filters";
-        applyingFilters = true;
-        try {
-            if (fromSummaryReset) {
-                selectedTab().requestFocus();
-            }
-            state.category = category;
-            state.ready = false;
-            busy = false;
-            if (a.current != null) a.current.focus = focusTag;
-            choose(category, false);
-            if (fromSummaryReset) {
-                View firstCard = a.root.findViewWithTag("home-video:0");
-                if (firstCard != null) firstCard.requestFocus();
-                else pendingFocus = "home-video:0";
-            } else {
-                View filter = a.root.findViewWithTag(focusTag);
-                if (filter != null) {
-                    filter.requestFocus();
-                }
-            }
-        } finally {
-            applyingFilters = false;
-        }
+        HomeScreenSwitchAndTabSupport.applyFilters(this);
     }
 
     void addTab(String label, String id, int index) {
-        TextView button =
-                pill(
-                        label,
-                        "home-tab:" + index,
-                        () -> {
-                            if (pendingTabSwitch != null) {
-                                a.ui.removeCallbacks(pendingTabSwitch);
-                                pendingTabSwitch = null;
-                            }
-                            choose(id, true);
-                        });
-        tabIds.put(button, id);
-        button.setOnFocusChangeListener(
-                (v, f) -> {
-                    styleTab(button);
-                    filters.invalidate();
-                    if (!f || buildingTabs || applyingFilters || !active())
-                        return;
-                    filters.selection.select(button);
-                    scrollCategoryIntoView(button);
-                    if (pendingTabSwitch != null) {
-                        a.ui.removeCallbacks(pendingTabSwitch);
-                        pendingTabSwitch = null;
-                    }
-                    if (!id.equals(state.category)) {
-                        if (a.reduced) {
-                            choose(id, true);
-                        } else {
-                            pendingTabSwitch =
-                                    () -> {
-                                        pendingTabSwitch = null;
-                                        if (button.hasFocus()
-                                                && active()
-                                                && !id.equals(state.category)) {
-                                            choose(id, true);
-                                        }
-                                    };
-                            a.ui.postDelayed(pendingTabSwitch, 110);
-                        }
-                    }
-                });
-        addTabView(button);
+        HomeScreenSwitchAndTabSupport.addTab(this, label, id, index);
     }
 
     void addTabView(TextView button) {
-        boolean tv = true;
-        button.setSingleLine(tv);
-        button.setMaxLines(tv ? 1 : Integer.MAX_VALUE);
-        button.setEllipsize(null);
-        button.setMinHeight(a.dp(Math.round(34 * navScale)));
-        int padH = a.dp(Math.round(15 * navScale));
-        int padV = a.dp(Math.round(8 * navScale));
-        button.setPadding(padH, padV, padH, padV);
-        filters.addView(button, new android.view.ViewGroup.LayoutParams(-2, -2));
-        tabs.add(button);
+        HomeScreenSwitchAndTabSupport.addTabView(this, button);
     }
 
     void styleTab(TextView b) {
-        String id = tabIds.get(b);
-        boolean selected = state.category.equals(id);
-        styleCategory(b, selected);
-        b.setContentDescription(b.getText());
+        HomeScreenSwitchAndTabSupport.styleTab(this, b);
     }
 
     void styleCategory(TextView b, boolean selected) {
-        b.setSelected(selected);
-        FocusMotion.style(
-                a,
-                b,
-                false,
-                Color.TRANSPARENT,
-                Color.TRANSPARENT,
-                Math.round(17 * navScale),
-                MainActivity.WHITE,
-                MainActivity.WHITE,
-                false,
-                1f);
-        b.setBackground(null);
-        b.setTextColor(selected ? Color.WHITE : 0xffc8d0df);
-        if (selected) {
-            filters.selection.select(b);
-            scrollCategoryIntoView(b);
-        }
+        HomeScreenSwitchAndTabSupport.styleCategory(this, b, selected);
     }
 
     void scrollCategoryIntoView(View tab) {
-        if (categoryScroll == null || tab == null) return;
-        categoryScroll.post(
-                () -> {
-                    if (categoryScroll == null || !tab.isAttachedToWindow()) return;
-                    View focus = a.getCurrentFocus();
-                    if (tabs.contains(focus) ? focus != tab : !tab.isSelected()) return;
-                    int vw = categoryScroll.getWidth();
-                    if (vw <= 0) return;
-                    int maxScroll = Math.max(0, filters.getWidth() - vw);
-                    int desired =
-                            tab.getWidth() >= vw
-                                    ? tab.getLeft()
-                                    : tab.getLeft() - (vw - tab.getWidth()) / 2;
-                    int targetX = Math.max(0, Math.min(maxScroll, desired));
-                    if (a.reduced) categoryScroll.scrollTo(targetX, 0);
-                    else categoryScroll.smoothScrollTo(targetX, 0);
-                });
+        HomeScreenSwitchAndTabSupport.scrollCategoryIntoView(this, tab);
     }
 
     void collapseFiltersForBrowsing() {
-        if (buildingTabs
-                || applyingFilters
-                || state == null
-                || !state.filtersExpanded) return;
-        state.filtersExpanded = false;
-        if (inlineFilters != null) inlineFilters.render();
-        updateTabs();
-        wireNavigation();
-        a.body.post(
-                () -> {
-                    if (!active()) return;
-                    wireNavigation();
-                    View focused = a.getCurrentFocus();
-                    if (focused != null && a.scroll instanceof TvScrollView) {
-                        ((TvScrollView) a.scroll).reveal(focused);
-                    }
-                });
+        HomeScreenSwitchAndTabSupport.collapseFiltersForBrowsing(this);
     }
 
     void updateTabs() {
-        for (View v : tabs) {
-            TextView b = (TextView) v;
-            if (tabIds.get(b) != null) styleTab(b);
-            else if ("home-filters".equals(b.getTag())) {
-                b.setText(
-                        (state.selectedFilters.isEmpty()
-                                        ? "筛选"
-                                        : "筛选 · " + state.selectedFilters.size())
-                                + (a.isTvDevice() ? state.filtersExpanded ? "  ⌃" : "  ⌄" : ""));
-                b.setContentDescription((state.filtersExpanded ? "收起" : "展开") + "类型、国家地区、年份筛选");
-            } else {
-                boolean hidden = false;
-                String name = "更多分类";
-                int visibleLimit =
-                        SourceController.isConfigOrNetdiskSite(site)
-                                ? Math.min(16, snapshot.categories.size())
-                                : 4;
-                for (int i = visibleLimit; i < snapshot.categories.size(); i++)
-                    if (snapshot.categories.get(i).id.equals(state.category)) {
-                        hidden = true;
-                        name = snapshot.categories.get(i).name;
-                        break;
-                    }
-                b.setText(name + "  ⌄");
-                if (hidden) styleCategory(b, true);
-                else {
-                    b.setSelected(false);
-                    FocusMotion.style(
-                            a,
-                            b,
-                            b.hasFocus(),
-                            0xff24242b,
-                            0xff36363e,
-                            Math.round(17 * navScale),
-                            MainActivity.WHITE,
-                            MainActivity.WHITE,
-                            true,
-                            1.02f);
-                }
-            }
-        }
-        if (inlineFilters != null) inlineFilters.render();
-        updateFilterToggle();
+        HomeScreenSwitchAndTabSupport.updateTabs(this);
     }
 
     View selectedTab() {

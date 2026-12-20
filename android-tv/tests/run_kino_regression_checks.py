@@ -375,10 +375,11 @@ def check_v164_scraper_and_ssot() -> None:
         j = text.index(end_marker, i)
         return text[i:j]
 
+    query_parser = read(JAVA_SRC / "TvSeriesQueryParser.java")
     block = extract_block(
-        scraper,
+        query_parser,
         "    private static final Pattern EMBEDDED_TMDB_ID_PATTERN =",
-        "    static ParsedScrapeQuery parseScrapeQuery(",
+        "    static TvSeriesScraper.ParsedScrapeQuery parseScrapeQuery(",
     )
     harness = f"""
 import java.util.*;
@@ -428,7 +429,7 @@ public class ScraperV164Check {{
 
 def check_v165_cloud_skip_overhaul() -> None:
     skip = read(JAVA_SRC / "TvCommunitySkipClient.java")
-    controls = read(JAVA_SRC / "PlaybackControls.java")
+    controls = read(JAVA_SRC / "PlaybackControls.java") + "\n" + read(JAVA_SRC / "PlaybackSkipCoordinator.java")
     detail = read(JAVA_SRC / "TvV17DetailScreen.java")
 
     check(
@@ -546,7 +547,7 @@ def check_v166_full_audit_hardening() -> None:
     chrome = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java")
     chrome += "\n" + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlayerChromeErrorAndLoadingHelper.kt")
     pctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackController.java")
-    controls = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackControls.java")
+    controls = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackControls.java") + "\n" + read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackSkipCoordinator.java")
     hist = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvHistoryPage.java")
     scrape = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvSeriesScrapeDialog.java")
     check(
@@ -993,7 +994,7 @@ def check_v175_playback_startup_detail_return() -> None:
 def check_v176_kcache_fallback_speed_and_diag() -> None:
     cache = read(JAVA_SRC / "MediaDiskCache.java")
     nap = read(KT_SRC / "com/poixtig/kino/media/NetdiskAheadPrefetcher.kt")
-    mp = read(JAVA_SRC / "MoviePlayer.java")
+    mp = read(JAVA_SRC / "MoviePlayer.java") + "\n" + read(JAVA_SRC / "MoviePlayerSupport.java")
     pmt = read(JAVA_SRC / "BluRayTsPayloadReaderFactory.java")
     iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoRangeReader.kt")
 

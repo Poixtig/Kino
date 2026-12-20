@@ -203,7 +203,7 @@ def run_mock_range_server_tests() -> None:
 def run_transport_contract_tests() -> None:
     print("2. Transport, Watchdog, CacheKey, Kaiser & Settings Contract Checks")
     mdc = read(JAVA_SRC / "MediaDiskCache.java")
-    mp = read(JAVA_SRC / "MoviePlayer.java")
+    mp = read(JAVA_SRC / "MoviePlayer.java") + "\n" + read(JAVA_SRC / "MoviePlayerSupport.java")
     pc = read(JAVA_SRC / "PlaybackController.java")
     prefs = read(JAVA_SRC / "Prefs.java")
     settings = read(JAVA_SRC / "SettingsScreen.java")
@@ -734,7 +734,7 @@ def run_transport_contract_tests() -> None:
     mtr_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackAndReleaseController.kt")
     msr_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMultiSourceRouteSignature.kt")
     mp_java5 = read(JAVA_SRC / "MoviePlayer.java")
-    ms_java2 = read(JAVA_SRC / "TvMultiSourceStore.java")
+    ms_java2 = read(JAVA_SRC / "TvMultiSourceStore.java") + "\n" + read(JAVA_SRC / "TvMultiSourceRecoveryAndAliasSupport.java")
     check(
         "Phase Y KinoMovieTrackAndReleaseController + KinoMultiSourceRouteSignature split & teardown/regex guards",
         "KinoMovieTrackAndReleaseController.selectTrack(this, type, index);" in mp_java5

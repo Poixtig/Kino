@@ -31,6 +31,65 @@ public final class JsEngine implements SourceEngine {
     private static final ConcurrentHashMap<String, JsEngine> ACTIVE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, JsEngine> CURRENT = new ConcurrentHashMap<>();
     private static final ScheduledThreadPoolExecutor REQUEST_TIMEOUTS = createRequestTimeouts();
+    private static final java.util.regex.Pattern LINE_BREAK =
+            java.util.regex.Pattern.compile("\\r?\\n");
+    private static final java.util.regex.Pattern COMMONJS_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "\\b(?:module\\s*\\.\\s*exports\\b|exports\\s*(?:\\.|\\[))");
+    private static final java.util.regex.Pattern ESMODULE_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "(?:^|[;\\n])\\s*(?:export\\s*(?:default\\b|(?:async\\s+)?function\\b|class\\b|const\\b|let\\b|var\\b|\\{|\\*)|import(?=\\s|['\"{*]))",
+                    java.util.regex.Pattern.MULTILINE);
+    private static final java.util.regex.Pattern SCRIPT_EXT_PATTERN =
+            java.util.regex.Pattern.compile(".*\\.(m?js|py)");
+    private static final java.util.regex.Pattern ASSET_JS_JSON_EXT =
+            java.util.regex.Pattern.compile(".*\\.(m?js|json)$");
+    private static final java.util.regex.Pattern HEADER_NAME_LOWER =
+            java.util.regex.Pattern.compile("[!#$%&'*+.^_`|~0-9a-z-]+");
+    private static final java.util.regex.Pattern HEADER_VALUE_INVALID =
+            java.util.regex.Pattern.compile("(?s).*[\\r\\n\\x00].*");
+    private static final java.util.regex.Pattern NON_BASE64_CHAR =
+            java.util.regex.Pattern.compile("[^A-Za-z0-9+/=]");
+    private static final java.util.regex.Pattern CHARSET_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "charset=([^;\\s]+)", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern ALT_OR_SPLIT =
+            java.util.regex.Pattern.compile("\\|\\|");
+    private static final java.util.regex.Pattern WHITESPACE_RUN =
+            java.util.regex.Pattern.compile("\\s+");
+    private static final java.util.regex.Pattern CSS_EQ_PATTERN =
+            java.util.regex.Pattern.compile("^(.*?):eq\\((-?\\d+)\\)$");
+    private static final java.util.regex.Pattern MEDIA_PATH_EXT =
+            java.util.regex.Pattern.compile(".*\\.(mp4|m3u8|mpd|flv|m4a|mp3|webm)$");
+    private static final java.util.regex.Pattern MIME_TYPE_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "[!#$%&'*+.^_`|~0-9A-Za-z-]+/[!#$%&'*+.^_`|~0-9A-Za-z-]+(?: *;[^\\r\\n]*)?");
+    private static final java.util.regex.Pattern CONTROL_OR_NON_ASCII =
+            java.util.regex.Pattern.compile("[\\x00-\\x1f\\x7f-\\uffff]");
+    private static final java.util.regex.Pattern HEADER_NAME_TOKEN =
+            java.util.regex.Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
+    private static final java.util.regex.Pattern PROXY_HEADER_VALUE_INVALID =
+            java.util.regex.Pattern.compile("[\\x00-\\x08\\x0a-\\x1f\\x7f\\u0100-\\uffff]");
+    private static final java.util.regex.Pattern DATA_BASE64_PREFIX =
+            java.util.regex.Pattern.compile("data:[\\x20-\\x7e]*;base64");
+    private static final java.util.regex.Pattern BASE64_WS =
+            java.util.regex.Pattern.compile("[ \\t\\r\\n]");
+    private static final java.util.regex.Pattern BASE64_STRICT =
+            java.util.regex.Pattern.compile("[A-Za-z0-9+/]*={0,2}");
+
+    private static String stripBomAndTrim(String s) {
+        String t = s.trim();
+        return (!t.isEmpty() && t.charAt(0) == '\uFEFF') ? t.substring(1).trim() : t;
+    }
+
+    private static String stripQueryOrFragment(String s) {
+        int q = s.indexOf('?');
+        int h = s.indexOf('#');
+        int end = s.length();
+        if (q >= 0 && q < end) end = q;
+        if (h >= 0 && h < end) end = h;
+        return end == s.length() ? s : s.substring(0, end);
+    }
 
     private static ScheduledThreadPoolExecutor createRequestTimeouts() {
         ScheduledThreadPoolExecutor exec =
@@ -109,18 +168,17 @@ public final class JsEngine implements SourceEngine {
 
     public static boolean isQuickJsBytecode(String source) {
         if (source == null) return false;
-        String trimmed = source.trim().replaceFirst("^\\uFEFF", "").trim();
-        return trimmed.startsWith("//bb");
+        return stripBomAndTrim(source).startsWith("//bb");
     }
 
     static BytecodeProbe probeQuickJsBytecode(String source) throws IOException {
         if (!isQuickJsBytecode(source)) {
             throw new IOException("不是有效的 QuickJS //bb 字节码脚本");
         }
-        String trimmed = source.trim().replaceFirst("^\\uFEFF", "").trim();
+        String trimmed = stripBomAndTrim(source);
         String body = trimmed.substring(4);
         StringBuilder b64 = new StringBuilder(body.length());
-        for (String line : body.split("\\r?\\n")) {
+        for (String line : LINE_BREAK.split(body)) {
             String cleanLine = line.trim();
             if (cleanLine.isEmpty()) continue;
             if (cleanLine.startsWith("//") || cleanLine.startsWith("/*")) break;
@@ -192,7 +250,7 @@ public final class JsEngine implements SourceEngine {
 
     static String resolveAssetLibTarget(String moduleName) {
         if (moduleName == null || !moduleName.startsWith("assets://js/lib/")) return null;
-        String rawRel = moduleName.substring("assets://js/lib/".length()).split("[?#]", 2)[0];
+        String rawRel = stripQueryOrFragment(moduleName.substring("assets://js/lib/".length()));
         int slash = rawRel.lastIndexOf('/');
         String file = (slash >= 0 ? rawRel.substring(slash + 1) : rawRel).toLowerCase(Locale.ROOT);
         switch (file) {
@@ -242,18 +300,11 @@ public final class JsEngine implements SourceEngine {
     }
 
     static boolean isCommonJs(String source) {
-        return java.util.regex.Pattern.compile(
-                        "\\b(?:module\\s*\\.\\s*exports\\b|exports\\s*(?:\\.|\\[))")
-                .matcher(source)
-                .find();
+        return COMMONJS_PATTERN.matcher(source).find();
     }
 
     static boolean isEsModule(String source) {
-        return java.util.regex.Pattern.compile(
-                        "(?:^|[;\\n])\\s*(?:export\\s*(?:default\\b|(?:async\\s+)?function\\b|class\\b|const\\b|let\\b|var\\b|\\{|\\*)|import(?=\\s|['\"{*]))",
-                        java.util.regex.Pattern.MULTILINE)
-                .matcher(source)
-                .find();
+        return ESMODULE_PATTERN.matcher(source).find();
     }
 
     public static boolean eligible(Cms.Site s) {
@@ -267,10 +318,12 @@ public final class JsEngine implements SourceEngine {
         if (s.api == null) return false;
         if (s.api.trim().toLowerCase(Locale.ROOT).startsWith("csp_")) return false;
         if (s.api.startsWith("file://")) {
-            return s.api.split("[?#]", 2)[0].toLowerCase(Locale.ROOT).matches(".*\\.(m?js|py)");
+            return SCRIPT_EXT_PATTERN
+                    .matcher(stripQueryOrFragment(s.api).toLowerCase(Locale.ROOT))
+                    .matches();
         }
         if (Cms.isHttp(s.api)) {
-            String clean = s.api.split("[?#]", 2)[0];
+            String clean = stripQueryOrFragment(s.api);
             String lowerClean = clean.toLowerCase(Locale.ROOT);
             if (lowerClean.endsWith(".jar")) return false;
             try {
@@ -286,7 +339,7 @@ public final class JsEngine implements SourceEngine {
 
     static boolean hasRecognizedScriptExtension(String api) {
         if (api == null) return false;
-        String clean = api.trim().split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+        String clean = stripQueryOrFragment(api.trim()).toLowerCase(Locale.ROOT);
         return clean.endsWith(".js") || clean.endsWith(".mjs") || clean.endsWith(".py");
     }
 
@@ -614,8 +667,7 @@ public final class JsEngine implements SourceEngine {
                         .toString();
         LocalSourcePackage.PythonPackage pythonPackage =
                 !inlinePython
-                                && site.api
-                                        .split("[?#]", 2)[0]
+                                && stripQueryOrFragment(site.api)
                                         .toLowerCase(Locale.ROOT)
                                         .endsWith(".py")
                         ? LocalSourcePackage.pythonPackage(app.getFilesDir(), site.api)
@@ -630,7 +682,7 @@ public final class JsEngine implements SourceEngine {
                 !isQuickJsBytecode(source)
                         && source.contains("__jsEvalReturn")
                         && !isEsModule(source);
-        if (inlinePython || site.api.split("[?#]", 2)[0].toLowerCase(Locale.ROOT).endsWith(".py")) {
+        if (inlinePython || stripQueryOrFragment(site.api).toLowerCase(Locale.ROOT).endsWith(".py")) {
             throw new IOException("Python 爬虫源由内置 CPython 3.11 引擎原生运行");
         } else {
             try {
@@ -816,7 +868,7 @@ public final class JsEngine implements SourceEngine {
 
     static String[] commonJsCandidates(String resolved) {
         String path = URI.create(resolved).getPath();
-        if (path != null && path.toLowerCase(Locale.ROOT).matches(".*\\.(m?js|json)$"))
+        if (path != null && ASSET_JS_JSON_EXT.matcher(path.toLowerCase(Locale.ROOT)).matches())
             return new String[] {resolved};
         int query = resolved.indexOf('?'), fragment = resolved.indexOf('#');
         int end = resolved.length();
@@ -887,7 +939,7 @@ public final class JsEngine implements SourceEngine {
                             : libTarget.substring(7);
         } else if (name.startsWith("assets://js-host/")) found = asset(name.substring(9));
         else if (name.startsWith("assets://js/lib/")) {
-            String rel = name.substring("assets://js/lib/".length()).split("[?#]", 2)[0];
+            String rel = stripQueryOrFragment(name.substring("assets://js/lib/".length()));
             while (rel.startsWith("/")) rel = rel.substring(1);
             if (rel.isEmpty() || rel.contains("..")) {
                 throw new IOException("不支持的 JS 公共库路径");
@@ -1001,9 +1053,9 @@ public final class JsEngine implements SourceEngine {
         while (names.hasNext()) {
             String name = names.next();
             Object value = headers.opt(name);
-            if (!name.matches("[!#$%&'*+.^_`|~0-9a-z-]+")
+            if (!HEADER_NAME_LOWER.matcher(name).matches()
                     || !(value instanceof String)
-                    || ((String) value).matches("(?s).*[\\r\\n\\x00].*")
+                    || HEADER_VALUE_INVALID.matcher((String) value).matches()
                     || Arrays.asList(
                                     "host",
                                     "content-length",
@@ -1055,7 +1107,7 @@ public final class JsEngine implements SourceEngine {
             if (encoded.length() > ((maxRequestBytes + 2) / 3) * 4)
                 throw new IOException("脚本请求体过大");
             if (encoded.length() % 4 != 0
-                    || java.util.regex.Pattern.compile("[^A-Za-z0-9+/=]").matcher(encoded).find())
+                    || NON_BASE64_CHAR.matcher(encoded).find())
                 throw new IOException("脚本二进制请求体 Base64 无效");
             try {
                 body = Base64.decode(encoded, Base64.DEFAULT);
@@ -1241,10 +1293,7 @@ public final class JsEngine implements SourceEngine {
                 } else {
                     String encoding = opts.optString("encoding", "UTF-8");
                     java.util.regex.Matcher charset =
-                            java.util.regex.Pattern.compile(
-                                            "charset=([^;\\s]+)",
-                                            java.util.regex.Pattern.CASE_INSENSITIVE)
-                                    .matcher(headers.optString("content-type"));
+                            CHARSET_PATTERN.matcher(headers.optString("content-type"));
                     if (charset.find()) encoding = charset.group(1).replace("\"", "");
                     if (!Charset.isSupported(encoding)) encoding = "UTF-8";
                     response.put("content", new String(bytes, encoding));
@@ -1293,7 +1342,7 @@ public final class JsEngine implements SourceEngine {
             return many ? "[]" : "";
         }
         org.jsoup.nodes.Document doc = Jsoup.parse(source == null ? "" : source);
-        String[] alternatives = expression.split("\\|\\|");
+        String[] alternatives = ALT_OR_SPLIT.split(expression);
         for (String alt : alternatives) {
             String expr = alt == null ? "" : alt.trim();
             if (expr.isEmpty()) continue;
@@ -1409,12 +1458,11 @@ public final class JsEngine implements SourceEngine {
     }
 
     private static Elements selectWithEqTokens(Elements roots, String mainSel) {
-        String[] tokens = mainSel.trim().split("\\s+");
+        String[] tokens = WHITESPACE_RUN.split(mainSel.trim());
         Elements current = roots;
-        java.util.regex.Pattern eqPat = java.util.regex.Pattern.compile("^(.*?):eq\\((-?\\d+)\\)$");
         for (String tok : tokens) {
             if (tok.isEmpty()) continue;
-            java.util.regex.Matcher m = eqPat.matcher(tok);
+            java.util.regex.Matcher m = CSS_EQ_PATTERN.matcher(tok);
             Elements next = new Elements();
             if (m.matches()) {
                 String css = m.group(1).trim();
@@ -1515,7 +1563,7 @@ public final class JsEngine implements SourceEngine {
         if (!Cms.isHttp(url)) return response;
         try {
             String path = new URL(url).getPath().toLowerCase(Locale.ROOT);
-            if (path.matches(".*\\.(mp4|m3u8|mpd|flv|m4a|mp3|webm)$")) {
+            if (MEDIA_PATH_EXT.matcher(path).matches()) {
                 result.put("parse", 0);
                 return result.toString();
             }
@@ -1576,12 +1624,8 @@ public final class JsEngine implements SourceEngine {
                     || ((Number) status).longValue() > 599
                     || !(mime instanceof String)
                     || ((String) mime).length() > 256
-                    || !((String) mime)
-                            .matches(
-                                    "[!#$%&'*+.^_`|~0-9A-Za-z-]+/[!#$%&'*+.^_`|~0-9A-Za-z-]+(?: *;[^\\r\\n]*)?")
-                    || java.util.regex.Pattern.compile("[\\x00-\\x1f\\x7f-\\uffff]")
-                            .matcher((String) mime)
-                            .find()) throw new IOException("脚本代理状态或类型无效");
+                    || !MIME_TYPE_PATTERN.matcher((String) mime).matches()
+                    || CONTROL_OR_NON_ASCII.matcher((String) mime).find()) throw new IOException("脚本代理状态或类型无效");
             Object flag = result.length() == 5 ? result.get(4) : Integer.valueOf(0);
             if (!(flag instanceof Integer || flag instanceof Long)
                     || (((Number) flag).longValue() != 0 && ((Number) flag).longValue() != 1))
@@ -1597,12 +1641,9 @@ public final class JsEngine implements SourceEngine {
                 for (Iterator<String> keys = values.keys(); keys.hasNext(); ) {
                     String key = keys.next();
                     Object value = values.get(key);
-                    if (!key.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+                    if (!HEADER_NAME_TOKEN.matcher(key).matches()
                             || !(value instanceof String)
-                            || java.util.regex.Pattern.compile(
-                                            "[\\x00-\\x08\\x0a-\\x1f\\x7f\\u0100-\\uffff]")
-                                    .matcher((String) value)
-                                    .find()
+                            || PROXY_HEADER_VALUE_INVALID.matcher((String) value).find()
                             || !names.add(key.toLowerCase(Locale.ROOT)))
                         throw new IOException("脚本代理响应头无效");
                     size +=
@@ -1635,14 +1676,14 @@ public final class JsEngine implements SourceEngine {
                         int comma = value.indexOf(',');
                         if (comma < 0
                                 || comma > 256
-                                || !value.substring(0, comma).matches("data:[\\x20-\\x7e]*;base64"))
+                                || !DATA_BASE64_PREFIX.matcher(value.substring(0, comma)).matches())
                             throw new IOException("脚本代理 Base64 正文无效");
                         value = value.substring(comma + 1);
                     }
-                    value = value.replaceAll("[ \\t\\r\\n]", "");
+                    value = BASE64_WS.matcher(value).replaceAll("");
                     if (value.length() > encodedLimit
                             || value.length() % 4 != 0
-                            || !value.matches("[A-Za-z0-9+/]*={0,2}"))
+                            || !BASE64_STRICT.matcher(value).matches())
                         throw new IOException("脚本代理 Base64 正文无效");
                     try {
                         bytes = Base64.decode(value, Base64.DEFAULT);

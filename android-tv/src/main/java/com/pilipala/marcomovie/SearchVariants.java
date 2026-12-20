@@ -36,6 +36,9 @@ final class SearchVariants {
             Pattern.compile("(?i)(?<=[\\u4e00-\\u9fa5])\\s*(?:season\\s*0*1|s0*1)(?![0-9A-Za-z])");
     private static final Pattern PUNCT_CANON =
             Pattern.compile("[\\s·:：\\-—_（）()【】\\[\\]《》〈〉\"“”'’!！?？,，.。/\\\\]");
+    private static final Pattern RES_SUFFIX =
+            Pattern.compile("(?i).*(?:1080|720|2160|4k)$");
+    private static final Pattern LEADING_SEP = Pattern.compile("^[：:·\\-—\\s]+");
 
     static {
         for (int i = 2; i < ROMAN.length; i++) {
@@ -108,7 +111,7 @@ final class SearchVariants {
         if (mTrail.matches()) {
             String prefix = mTrail.group(1).trim();
             int n = mTrail.group(2).charAt(0) - '0';
-            if (n >= 2 && n <= 9 && !prefix.matches("(?i).*(?:1080|720|2160|4k)$")) {
+            if (n >= 2 && n <= 9 && !RES_SUFFIX.matcher(prefix).matches()) {
                 out.add(prefix + ROMAN[n]);
                 out.add(prefix + "第" + CN_NUM[n] + "季");
                 out.add(prefix + CN_NUM[n]);
@@ -121,7 +124,7 @@ final class SearchVariants {
             String prefix = mEmbed.group(1).trim();
             int n = mEmbed.group(2).charAt(0) - '0';
             String suffix = mEmbed.group(3).trim();
-            String cleanSuffix = suffix.replaceFirst("^[：:·\\-—\\s]+", "");
+            String cleanSuffix = LEADING_SEP.matcher(suffix).replaceFirst("");
             if (n >= 2 && n <= 9) {
                 out.add(prefix + ROMAN[n] + cleanSuffix);
                 out.add(prefix + ROMAN[n]);
@@ -134,7 +137,7 @@ final class SearchVariants {
             String prefix = mRoman.group(1).trim();
             int n = romanToInt(mRoman.group(2));
             String suffix = mRoman.group(3) == null ? "" : mRoman.group(3).trim();
-            String cleanSuffix = suffix.replaceFirst("^[：:·\\-—\\s]+", "");
+            String cleanSuffix = LEADING_SEP.matcher(suffix).replaceFirst("");
             if (n >= 2 && n <= 9) {
                 if (cleanSuffix.isEmpty()) {
                     out.add(prefix + n);

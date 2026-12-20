@@ -169,7 +169,6 @@ final class TvGlassTier {
 
     static void frostWindow(MainActivity a, android.view.Window window) {
         if (window == null
-                || !a.isTvDevice()
                 || Build.VERSION.SDK_INT < 31
                 || currentTier(a) != TIER_CINEMA) return;
         // Never run 4K cross-window Gaussian blur on top of active fullscreen video decoding.

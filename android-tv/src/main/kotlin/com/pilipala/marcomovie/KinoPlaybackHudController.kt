@@ -122,26 +122,9 @@ internal object KinoPlaybackHudController {
                 overlay.alpha = 1f
                 overlay.translationY = 0f
                 overlay.visibility = View.VISIBLE
-                if (changed && !a.reduced && !a.isTvDevice()) {
-                    overlay.alpha = 0f
-                    overlay.animate().alpha(1f).setDuration(150).start()
-                }
             } else {
-                if (a.reduced || a.isTvDevice()) {
-                    overlay.alpha = 0f
-                    overlay.visibility = View.GONE
-                } else {
-                    val hideDur = 140L
-                    UiCompat.startWithEndAction(
-                        overlay.animate().alpha(0f).setDuration(hideDur),
-                        overlay,
-                        hideDur
-                    ) {
-                        if (!a.controlsVisible) {
-                            a.playerOverlay?.visibility = View.GONE
-                        }
-                    }
-                }
+                overlay.alpha = 0f
+                overlay.visibility = View.GONE
                 a.root?.requestFocus()
             }
         }

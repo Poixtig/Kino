@@ -342,7 +342,7 @@ final class CatalogScreen {
                         if (!alistFolder || !TextUtils.isEmpty(v.poster)) {
                             img.setTag(v.poster);
                             rowPosterViews.get(rowIdx).add(img);
-                            if (!a.isTvDevice() || rowIdx < 3) {
+                            if (rowIdx < 3) {
                                 a.poster(v.poster, img);
                             }
                         }

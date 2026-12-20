@@ -22,7 +22,7 @@ final class PrivacySpace {
     }
 
     static void openTv(MainActivity a) {
-        if (!a.isTvDevice() || !a.foreground || a.switchingPrivacy || a.isFinishing() || dialogOpen)
+        if (!a.foreground || a.switchingPrivacy || a.isFinishing() || dialogOpen)
             return;
         if (a.privateMode) switchSpace(a, false);
         else prompt(a);

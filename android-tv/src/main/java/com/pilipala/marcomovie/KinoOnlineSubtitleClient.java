@@ -80,6 +80,16 @@ final class KinoOnlineSubtitleClient {
             Pattern.compile(
                     "<span class=\"sub-lang\">([^<]+)</span>.*?href=\"(/subtitles/[^\"]+)\"[^>]*>(.*?)</a>",
                     Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern SEASON_EP_SUFFIX =
+            Pattern.compile("(?i)\\s+S\\d{1,2}E\\d{1,3}.*$");
+    private static final Pattern HTML_TAG_PATTERN = Pattern.compile("<[^>]+>");
+    private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
+    private static final Pattern ASS_CUE_PATTERN =
+            Pattern.compile(
+                    "(Dialogue:\\s*\\d+\\s*,\\s*)(\\d{1,2}):(\\d{2}):(\\d{2})\\.(\\d{2})(\\s*,\\s*)(\\d{1,2}):(\\d{2}):(\\d{2})\\.(\\d{2})");
+    private static final Pattern SRT_VTT_CUE_PATTERN =
+            Pattern.compile(
+                    "(\\d{2}):(\\d{2}):(\\d{2})([,.])(\\d{3})(\\s*-->\\s*)(\\d{2}):(\\d{2}):(\\d{2})([,.])(\\d{3})");
 
     static final class ImdbHint {
         final String imdbId;
@@ -159,7 +169,7 @@ final class KinoOnlineSubtitleClient {
         if (q.isEmpty()) return new ImdbHint("", "");
         try {
             // Strip season/episode suffix for title lookup
-            String baseTitle = q.replaceAll("(?i)\\s+S\\d{1,2}E\\d{1,3}.*$", "").trim();
+            String baseTitle = SEASON_EP_SUFFIX.matcher(q).replaceAll("").trim();
             if (baseTitle.isEmpty()) baseTitle = q;
             String api =
                     "https://v3.sg.media-imdb.com/suggestion/x/"
@@ -750,14 +760,15 @@ final class KinoOnlineSubtitleClient {
 
     private static String stripHtml(String s) {
         if (s == null) return "";
-        return s.replaceAll("<[^>]+>", " ")
-                .replace("&amp;", "&")
-                .replace("&quot;", "\"")
-                .replace("&#39;", "'")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replaceAll("\\s+", " ")
-                .trim();
+        String unescaped =
+                HTML_TAG_PATTERN.matcher(s)
+                        .replaceAll(" ")
+                        .replace("&amp;", "&")
+                        .replace("&quot;", "\"")
+                        .replace("&#39;", "'")
+                        .replace("&lt;", "<")
+                        .replace("&gt;", ">");
+        return WHITESPACE_RUN.matcher(unescaped).replaceAll(" ").trim();
     }
 
     private static String httpGetString(String urlStr, int connectMs, int readMs) throws Exception {
@@ -915,10 +926,7 @@ final class KinoOnlineSubtitleClient {
         if (text == null || text.isEmpty() || delayMs == 0L) return text == null ? "" : text;
         String fmt = ext == null ? "srt" : ext.trim().toLowerCase(Locale.ROOT);
         if ("ass".equals(fmt) || "ssa".equals(fmt)) {
-            Pattern p =
-                    Pattern.compile(
-                            "(Dialogue:\\s*\\d+\\s*,\\s*)(\\d{1,2}):(\\d{2}):(\\d{2})\\.(\\d{2})(\\s*,\\s*)(\\d{1,2}):(\\d{2}):(\\d{2})\\.(\\d{2})");
-            Matcher m = p.matcher(text);
+            Matcher m = ASS_CUE_PATTERN.matcher(text);
             StringBuffer sb = new StringBuffer();
             while (m.find()) {
                 long t1 =
@@ -951,10 +959,7 @@ final class KinoOnlineSubtitleClient {
             return sb.toString();
         }
         // SRT and WebVTT cue lines
-        Pattern p =
-                Pattern.compile(
-                        "(\\d{2}):(\\d{2}):(\\d{2})([,.])(\\d{3})(\\s*-->\\s*)(\\d{2}):(\\d{2}):(\\d{2})([,.])(\\d{3})");
-        Matcher m = p.matcher(text);
+        Matcher m = SRT_VTT_CUE_PATTERN.matcher(text);
         StringBuffer sb = new StringBuffer();
         while (m.find()) {
             long t1 =

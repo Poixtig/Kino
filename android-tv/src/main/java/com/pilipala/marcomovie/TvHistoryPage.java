@@ -376,7 +376,7 @@ final class TvHistoryPage {
     }
 
     static void prewarmTvHistoryThemeAsync(final MainActivity a) {
-        if (a == null || !a.isTvDevice() || a.privateMode) return;
+        if (a == null || a.privateMode) return;
         try {
             Thread t =
                     new Thread(
@@ -776,7 +776,7 @@ final class TvHistoryPage {
      * "历史" open hits the warm retained-host swap path with zero cold layout stall.
      */
     static void prewarmTvHistoryOnIdle(final MainActivity a) {
-        if (a == null || !a.isTvDevice() || a.privateMode || a.ui == null) return;
+        if (a == null || a.privateMode || a.ui == null) return;
         // Verify RecyclerView + History card classes on a background thread during startup so
         // fast cold entry into Watch History never pays 30-40 ms of ART class verification on UI.
         try {

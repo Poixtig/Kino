@@ -372,11 +372,6 @@ final class AlistAccounts {
             String hint2,
             boolean password2,
             String qrLabel2) {
-        if (!a.isTvDevice()) {
-            EditText first = makeField(a, parent, label1, value1, hint1, password1, qrLabel1);
-            EditText second = makeField(a, parent, label2, value2, hint2, password2, qrLabel2);
-            return new EditText[] {first, second};
-        }
         LinearLayout row = a.row();
         row.setClipChildren(false);
         row.setClipToPadding(false);

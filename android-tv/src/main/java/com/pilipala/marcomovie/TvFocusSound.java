@@ -303,7 +303,7 @@ final class TvFocusSound {
 
     static void onFocusMoved(MainActivity a, View oldFocus, View newFocus) {
         if (a == null || oldFocus == null || newFocus == null || oldFocus == newFocus) return;
-        if (!a.isTvDevice() || !isEnabled(a)) return;
+        if (!isEnabled(a)) return;
         long now = SystemClock.uptimeMillis();
         if (!shouldPlayTick(true, true, isInHiddenFullscreenPlayback(a), now, lastTickUptimeMs)) {
             return;
@@ -317,7 +317,7 @@ final class TvFocusSound {
     }
 
     static void onConfirmKey(MainActivity a) {
-        if (a == null || !a.isTvDevice() || !isEnabled(a)) return;
+        if (a == null || !isEnabled(a)) return;
         if (isInHiddenFullscreenPlayback(a)) return;
         if (!ready || pool == null || confirmSoundId == 0) {
             ensureLoadedAsync(a);
@@ -328,7 +328,7 @@ final class TvFocusSound {
     }
 
     static void onBoundaryHit(MainActivity a) {
-        if (a == null || !a.isTvDevice() || !isEnabled(a)) return;
+        if (a == null || !isEnabled(a)) return;
         if (isInHiddenFullscreenPlayback(a)) return;
         long now = SystemClock.uptimeMillis();
         if (now - lastBoundaryUptimeMs < MIN_BOUNDARY_INTERVAL_MS) return;
@@ -341,7 +341,7 @@ final class TvFocusSound {
     }
 
     static void onBackKey(MainActivity a) {
-        if (a == null || !a.isTvDevice() || !isEnabled(a)) return;
+        if (a == null || !isEnabled(a)) return;
         if (isInHiddenFullscreenPlayback(a)) return;
         if (!ready || pool == null || backSoundId == 0) {
             ensureLoadedAsync(a);

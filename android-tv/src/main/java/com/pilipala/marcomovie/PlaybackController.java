@@ -425,12 +425,7 @@ final class PlaybackController {
                 }
         } catch (Exception ignored) {
         }
-        final boolean keepLocked =
-                !a.isTvDevice()
-                        && a.current != null
-                        && a.current.player
-                        && !a.miniMode
-                        && a.playerLocked;
+        final boolean keepLocked = false;
         JSONObject embySession = ep.media.optJSONObject("embySession");
         com.pilipala.emby.EmbyLibrary.Reporter retained = a.embyReporter;
         if (retained != null && retained.matches(embySession)) a.embyReporter = null;
@@ -595,7 +590,6 @@ final class PlaybackController {
                     }
                 });
         a.presentRoot(a.root, false);
-        if (!a.isTvDevice()) a.root.requestApplyInsets();
         final String resolvedMime = MediaOptions.mime(ep.media);
         final boolean systemContainerUnsupported =
                 MoviePlayer.isSystemPlayerUnsupportedContainer(ep.url, ep.name, resolvedMime);

@@ -53,7 +53,7 @@ internal object KinoSourcePickerSnapshotCache {
 
     @JvmStatic
     fun warmSnapshotAsync(a: MainActivity?) {
-        if (a == null || a.config == null || !a.isTvDevice() || a.worker == null) return
+        if (a == null || a.config == null || a.worker == null) return
         val cfg = a.config
         val rev = a.multiSourceRevision()
         val sel = a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: ""
@@ -80,7 +80,7 @@ internal object KinoSourcePickerSnapshotCache {
 
     @JvmStatic
     fun prewarmForHomeIdle(a: MainActivity?) {
-        if (a == null || !a.isTvDevice() || a.config == null || a.ui == null) return
+        if (a == null || a.config == null || a.ui == null) return
         val homeGen = a.generation
         a.ui.postDelayed(
             {

@@ -482,7 +482,7 @@ final class ImageLoader {
 
     private static Bitmap downscaleTvCardPosterIfOversized(
             MainActivity a, Bitmap decoded, int targetW, int targetH) {
-        if (a == null || !a.isTvDevice()) return decoded;
+        if (a == null) return decoded;
         return downscaleTvCardPosterIfOversized(true, decoded, targetW, targetH);
     }
 

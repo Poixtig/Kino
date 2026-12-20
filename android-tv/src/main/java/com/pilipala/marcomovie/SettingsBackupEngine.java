@@ -471,76 +471,11 @@ final class SettingsBackupEngine {
 
     /** Streaming structural & size readback check for a staged backup temp file (zero DOM heap). */
     static long verifyStagedBackupFile(File file, int maxBytes) throws IOException {
-        if (file == null || !file.isFile()) throw new IOException("暂存备份文件不存在");
-        long len = file.length();
-        if (len <= 2L) throw new IOException("暂存备份文件为空");
-        if (len > maxBytes) {
-            throw new IOException("备份文件超过 64 MB 上限，无法导出，原备份文件已保留");
-        }
-        long total = 0L;
-        int depth = 0;
-        boolean inStr = false;
-        boolean esc = false;
-        boolean sawStart = false;
-        boolean finishedRoot = false;
-        byte[] buf = new byte[65536];
-        try (FileInputStream in = new FileInputStream(file)) {
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                total += n;
-                if (total > maxBytes) {
-                    throw new IOException("备份文件超过 64 MB 上限，无法导出，原备份文件已保留");
-                }
-                for (int i = 0; i < n; i++) {
-                    int b = buf[i] & 0xFF;
-                    if (inStr) {
-                        if (esc) {
-                            esc = false;
-                        } else if (b == '\\') {
-                            esc = true;
-                        } else if (b == '"') {
-                            inStr = false;
-                        }
-                        continue;
-                    }
-                    if (finishedRoot) {
-                        if (b != ' ' && b != '\t' && b != '\r' && b != '\n') {
-                            throw new IOException("暂存备份 JSON 尾部存在异常数据");
-                        }
-                        continue;
-                    }
-                    if (!sawStart) {
-                        if (b == ' ' || b == '\t' || b == '\r' || b == '\n') continue;
-                        if (b != '{') throw new IOException("暂存备份格式无效");
-                        sawStart = true;
-                        depth = 1;
-                        continue;
-                    }
-                    if (b == '"') {
-                        inStr = true;
-                    } else if (b == '{' || b == '[') {
-                        depth++;
-                    } else if (b == '}' || b == ']') {
-                        depth--;
-                        if (depth < 0) throw new IOException("暂存备份 JSON 结构损坏");
-                        if (depth == 0) finishedRoot = true;
-                    }
-                }
-            }
-        }
-        if (!sawStart || !finishedRoot || inStr || depth != 0) {
-            throw new IOException("暂存备份校验未通过，原备份文件已保留");
-        }
-        return total;
+        return KinoBackupFileIoSupport.verifyStagedBackupFile(file, maxBytes);
     }
 
     static byte[] encodeBackupBytes(org.json.JSONObject backup) throws IOException {
-        if (backup == null) throw new IOException("备份内容为空");
-        byte[] data = backup.toString().getBytes("UTF-8");
-        if (data.length > MAX_BACKUP_BYTES) {
-            throw new IOException("备份文件超过 64 MB 上限，无法导出，原备份文件已保留");
-        }
-        return data;
+        return KinoBackupFileIoSupport.encodeBackupBytes(backup, MAX_BACKUP_BYTES);
     }
 
     static byte[] exportBackupBytes(MainActivity a) throws Exception {
@@ -601,61 +536,15 @@ final class SettingsBackupEngine {
     }
 
     private static void streamFileToOutput(File src, OutputStream out) throws IOException {
-        byte[] buf = new byte[65536];
-        try (FileInputStream in = new FileInputStream(src)) {
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                if (n > 0) out.write(buf, 0, n);
-            }
-        }
+        KinoBackupFileIoSupport.streamFileToOutput(src, out);
     }
 
     private static void atomicMoveOrCopyToFile(File src, File target) throws IOException {
-        File parent = target.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw new IOException("无法创建目标目录");
-        }
-        if (src.renameTo(target)) {
-            return;
-        }
-        atomicCopyToFile(src, target);
+        KinoBackupFileIoSupport.atomicMoveOrCopyToFile(src, target);
     }
 
     private static void atomicCopyToFile(File src, File target) throws IOException {
-        File parent = target.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw new IOException("无法创建目标目录");
-        }
-        File tmp = File.createTempFile("backup-safe-", ".tmp", parent);
-        try {
-            try (FileInputStream in = new FileInputStream(src);
-                    FileOutputStream out = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) >= 0) {
-                    if (n > 0) out.write(buf, 0, n);
-                }
-                out.getFD().sync();
-            }
-            if (!tmp.renameTo(target)) {
-                File bak = new File(parent, target.getName() + ".bak");
-                if (target.isFile()) {
-                    if (bak.exists()) bak.delete();
-                    if (!target.renameTo(bak)) {
-                        throw new IOException("无法安全替换目标备份文件，原文件已保留");
-                    }
-                    if (!tmp.renameTo(target)) {
-                        bak.renameTo(target);
-                        throw new IOException("无法安全替换目标备份文件，原文件已保留");
-                    }
-                    bak.delete();
-                } else {
-                    throw new IOException("无法写入目标备份文件");
-                }
-            }
-        } finally {
-            tmp.delete();
-        }
+        KinoBackupFileIoSupport.atomicCopyToFile(src, target);
     }
 
     private enum ExistingDestStatus {
@@ -2179,18 +2068,7 @@ final class SettingsBackupEngine {
     }
 
     private static byte[] readFileBytesBounded(File file, int maxBytes) throws IOException {
-        long len = file.length();
-        if (len > maxBytes) throw new IOException("订阅正文超过 16 MB 限制");
-        byte[] exact = new byte[(int) len];
-        int off = 0;
-        try (FileInputStream in = new FileInputStream(file)) {
-            while (off < exact.length) {
-                int n = in.read(exact, off, Math.min(65536, exact.length - off));
-                if (n < 0) break;
-                off += n;
-            }
-        }
-        return exact;
+        return KinoBackupFileIoSupport.readFileBytesBounded(file, maxBytes);
     }
 
     static org.json.JSONObject buildBackupJson(MainActivity a) throws Exception {

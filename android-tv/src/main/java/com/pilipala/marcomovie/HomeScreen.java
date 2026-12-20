@@ -1332,7 +1332,7 @@ public final class HomeScreen {
         updateFilterContinueButton();
         if (curatedFirstShelfRebuilt
                 || (appended && !(alreadyAttached && rows.size() >= 2))
-                || !a.isTvDevice()) {
+                ) {
             wireNavigation();
         }
         if (a.scroll != null) {
@@ -1937,7 +1937,7 @@ public final class HomeScreen {
     }
 
     boolean canReturnToCategoriesOnUp() {
-        if (!active() || !a.isTvDevice() || state == null || state.category.isEmpty()) {
+        if (!active() || state == null || state.category.isEmpty()) {
             return false;
         }
         View focus = a.getCurrentFocus();
@@ -2062,7 +2062,7 @@ public final class HomeScreen {
                 (v, f) -> {
                     styleTab(button);
                     filters.invalidate();
-                    if (!f || buildingTabs || applyingFilters || !a.isTvDevice() || !active())
+                    if (!f || buildingTabs || applyingFilters || !active())
                         return;
                     filters.selection.select(button);
                     scrollCategoryIntoView(button);

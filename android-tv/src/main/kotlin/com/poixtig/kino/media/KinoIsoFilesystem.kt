@@ -2,21 +2,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
-import java.io.Closeable
 import java.io.BufferedInputStream
+import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.charset.StandardCharsets
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * UDF 2.50/2.60 and ISO-9660 virtual filesystem parsers, extent readers, and binary little/big
  * endian helpers extracted from [KinoIsoEngine].
+ *
+ * Stateless binary descriptor parsing delegates to Rust (`KinoIsoNativeBridge`) when available and
+ * falls back transparently to identical pure-Kotlin implementations.
  */
 internal const val ISO_SECTOR_SIZE = 2048
 
@@ -38,7 +42,6 @@ internal class FsEntry(
     val inlineData: ByteArray?,
     val udfIcbBlock: Int
 )
-
 
 internal fun u16le(b: ByteArray, o: Int): Int =
     (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
@@ -66,26 +69,26 @@ internal fun tryMountUdf(reader: IsoReader): IsoFs? {
     return try {
         val avdp = reader.readSector(256) ?: return null
         if (u16le(avdp, 0) != 2) return null
-        val mvdsLen = u32le(avdp, 16).toInt()
-        val mvdsLoc = u32le(avdp, 20).toInt()
-        val sectors = min(64, max(1, mvdsLen / ISO_SECTOR_SIZE))
+        val mvdsLen = u32le(avdp, 16)
+        val mvdsLoc = u32le(avdp, 20)
+        val sectors = min(64L, max(1L, mvdsLen / ISO_SECTOR_SIZE)).toInt()
         var partStart = -1L
-        var fsdBlock = -1
+        var fsdBlock = -1L
         var fsdPartRef = 0
         var metaFileLoc = -1L
         var metaMirrorLoc = -1L
         var metaPartIndex = -1
 
         for (i in 0 until sectors) {
-            val sec = reader.readSector((mvdsLoc + i).toLong()) ?: break
+            val sec = reader.readSector(mvdsLoc + i.toLong()) ?: break
             when (u16le(sec, 0)) {
                 8 -> break
                 5 -> partStart = u32le(sec, 188)
                 6 -> {
-                    fsdBlock = u32le(sec, 252).toInt()
+                    fsdBlock = u32le(sec, 252)
                     fsdPartRef = u16le(sec, 256)
-                    val mtLen = u32le(sec, 264).toInt()
-                    val nPm = u32le(sec, 268).toInt()
+                    val mtLen = min(u32le(sec, 264), max(0, sec.size - 440).toLong()).toInt()
+                    val nPm = min(u32le(sec, 268), 64L).toInt()
                     var off = 440
                     var pmIdx = 0
                     while (pmIdx < nPm && off + 2 <= min(sec.size, 440 + mtLen)) {
@@ -106,7 +109,7 @@ internal fun tryMountUdf(reader: IsoReader): IsoFs? {
                 }
             }
         }
-        if (partStart < 0L || fsdBlock < 0) return null
+        if (partStart < 0L || fsdBlock < 0L) return null
 
         var metaReader: IsoReader? = null
         if (metaPartIndex >= 0 && (fsdPartRef == metaPartIndex || metaFileLoc in 0L until 0xFFFFFFFFL)) {
@@ -123,7 +126,7 @@ internal fun tryMountUdf(reader: IsoReader): IsoFs? {
         }
 
         val activeMetaReader = metaReader ?: reader
-        val fsdSectorIdx = if (metaReader != null && fsdPartRef == metaPartIndex) fsdBlock.toLong() else (partStart + fsdBlock)
+        val fsdSectorIdx = if (metaReader != null && fsdPartRef == metaPartIndex) fsdBlock else (partStart + fsdBlock)
         var fsd = activeMetaReader.readSector(fsdSectorIdx)
         if ((fsd == null || u16le(fsd, 0) != 256) && metaReader != null) {
             // Fallback to physical partition if FSD wasn't in metadata partition
@@ -144,6 +147,68 @@ internal fun tryMountUdf(reader: IsoReader): IsoFs? {
     }
 }
 
+private fun appendExtentsFromJson(arr: JSONArray?, out: MutableList<Extent>) {
+    if (arr == null) return
+    for (i in 0 until arr.length()) {
+        val item = arr.optJSONObject(i) ?: continue
+        val isoOffset = item.optLong("isoOffset", -1L)
+        val length = item.optLong("length", 0L)
+        val inMeta = item.optBoolean("inMeta", false)
+        if (isoOffset >= 0L && length > 0L) {
+            out.add(Extent(isoOffset, length, inMeta))
+        }
+    }
+}
+
+private fun parseUdfFileEntryNative(
+    secReader: IsoReader,
+    sec: ByteArray,
+    partStart: Long,
+    metaPartIndex: Int,
+    name: String,
+    isDir: Boolean,
+    icbBlock: Int,
+    usePhysicalOffset: Boolean
+): FsEntry? {
+    val json = KinoIsoNativeBridge.parseUdfFileEntryJson(sec, partStart, metaPartIndex, isDir, usePhysicalOffset)
+        ?: return null
+    return try {
+        val obj = JSONObject(json)
+        val adType = obj.getInt("adType")
+        val infoLen = obj.getLong("infoLen")
+        if (adType == 3) {
+            val inlineOff = obj.getInt("inlineOff")
+            val inlineLen = obj.getInt("inlineLen")
+            if (inlineOff < 0 || inlineLen < 0 || inlineOff + inlineLen > sec.size) return null
+            val inline = sec.copyOfRange(inlineOff, inlineOff + inlineLen)
+            return FsEntry(name, isDir, inline.size.toLong(), emptyList(), inline, icbBlock)
+        }
+        val extents = mutableListOf<Extent>()
+        appendExtentsFromJson(obj.optJSONArray("extents"), extents)
+        var contLoc: Long? = if (obj.isNull("contLoc")) null else obj.getLong("contLoc")
+        var chainDepth = 0
+        while (contLoc != null && chainDepth < 64) {
+            val nextSecNum = if (usePhysicalOffset) partStart + contLoc else contLoc
+            val nextSec = secReader.readSector(nextSecNum) ?: break
+            val contJson = KinoIsoNativeBridge.parseUdfAdContJson(
+                nextSec,
+                adType,
+                partStart,
+                metaPartIndex,
+                isDir,
+                usePhysicalOffset
+            ) ?: break
+            val contObj = JSONObject(contJson)
+            appendExtentsFromJson(contObj.optJSONArray("extents"), extents)
+            contLoc = if (contObj.isNull("contLoc")) null else contObj.getLong("contLoc")
+            chainDepth++
+        }
+        FsEntry(name, isDir, infoLen, extents, null, icbBlock)
+    } catch (_: Throwable) {
+        null
+    }
+}
+
 private fun parseUdfFileEntry(
     secReader: IsoReader,
     partStart: Long,
@@ -156,6 +221,8 @@ private fun parseUdfFileEntry(
     val unsignedIcb = icbBlock.toLong() and 0xFFFFFFFFL
     val sectorNum = if (usePhysicalOffset) partStart + unsignedIcb else unsignedIcb
     val sec = secReader.readSector(sectorNum) ?: return null
+    parseUdfFileEntryNative(secReader, sec, partStart, metaPartIndex, name, isDir, icbBlock, usePhysicalOffset)
+        ?.let { return it }
     val extended = when (u16le(sec, 0)) {
         261 -> false
         266 -> true
@@ -200,7 +267,7 @@ private fun parseUdfFileEntry(
                     val nextSecNum = if (usePhysicalOffset) partStart + loc else loc
                     val nextSec = secReader.readSector(nextSecNum)
                     if (nextSec != null && u16le(nextSec, 0) == 258) {
-                        val contAdLen = min(u32le(nextSec, 20).toInt(), max(0, nextSec.size - 24))
+                        val contAdLen = min(u32le(nextSec, 20), max(0, nextSec.size - 24).toLong()).toInt()
                         curBuf = nextSec
                         curOff = 24
                         curLen = contAdLen
@@ -267,6 +334,34 @@ private class UdfFs(
         val dirEntry = parseUdfFileEntry(icbReader, partStart, metaPartIndex, "dir", true, dirIcb, usePhysicalOffset = metaReader == null)
             ?: return emptyList()
         val dirBytes = KinoIsoEngine.readEntryBytesInternal(physicalReader, metaReader, dirEntry)
+        val nativeJson = KinoIsoNativeBridge.parseUdfFidDirJson(dirBytes)
+        if (nativeJson != null) {
+            val parsed = try {
+                val arr = JSONArray(nativeJson)
+                val out = ArrayList<FsEntry>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val name = item.optString("name", "")
+                    if (name.isEmpty()) continue
+                    val isDir = item.optBoolean("isDir", false)
+                    val childIcb = item.optLong("icb", -1L)
+                    if (childIcb < 0L) continue
+                    parseUdfFileEntry(
+                        icbReader,
+                        partStart,
+                        metaPartIndex,
+                        name,
+                        isDir,
+                        childIcb.toInt(),
+                        usePhysicalOffset = metaReader == null
+                    )?.let { out.add(it) }
+                }
+                out
+            } catch (_: Throwable) {
+                null
+            }
+            if (parsed != null) return parsed
+        }
         val out = mutableListOf<FsEntry>()
         var off = 0
         while (off + 38 <= dirBytes.size) {
@@ -307,6 +402,7 @@ private class UdfFs(
 internal fun tryMountIso9660(reader: IsoReader): IsoFs? {
     return try {
         val pvd = reader.readSector(16) ?: return null
+        if (pvd.size < 170) return null
         if (pvd[0] != 1.toByte() || pvd[1] != 'C'.code.toByte() || pvd[2] != 'D'.code.toByte() ||
             pvd[3] != '0'.code.toByte() || pvd[4] != '0'.code.toByte() || pvd[5] != '1'.code.toByte()
         ) return null
@@ -337,6 +433,7 @@ private class Iso9660Fs(
     }
 
     private fun readDir(lba: Long, size: Long): List<FsEntry> {
+        if (size <= 0L) return emptyList()
         val len = min(size, 2L * 1024L * 1024L).toInt()
         val data = ByteArray(len)
         var got = 0
@@ -344,6 +441,36 @@ private class Iso9660Fs(
             val n = reader.readAt(lba * ISO_SECTOR_SIZE + got, data, got, len - got)
             if (n <= 0) break
             got += n
+        }
+        val nativeJson = KinoIsoNativeBridge.parseIso9660DirJson(data, got)
+        if (nativeJson != null) {
+            val parsed = try {
+                val arr = JSONArray(nativeJson)
+                val out = ArrayList<FsEntry>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val name = item.optString("name", "")
+                    if (name.isEmpty()) continue
+                    val isDir = item.optBoolean("isDir", false)
+                    val isoOffset = item.optLong("isoOffset", -1L)
+                    val extSize = item.optLong("size", 0L)
+                    if (isoOffset < 0L) continue
+                    out.add(
+                        FsEntry(
+                            name,
+                            isDir,
+                            extSize,
+                            listOf(Extent(isoOffset, extSize)),
+                            null,
+                            0
+                        )
+                    )
+                }
+                out
+            } catch (_: Throwable) {
+                null
+            }
+            if (parsed != null) return parsed
         }
         val out = mutableListOf<FsEntry>()
         var off = 0
@@ -465,4 +592,3 @@ internal class LocalFileIsoReader(private val file: File) : IsoReader {
 
     override fun close() = raf.close()
 }
-

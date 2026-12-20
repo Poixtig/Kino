@@ -40,7 +40,7 @@ final class FocusMotion {
     }
 
     static boolean isBoundaryFeedbackEligible(MainActivity a, View focused) {
-        if (a == null || !a.isTvDevice() || focused == null || !focused.isAttachedToWindow()) {
+        if (a == null || focused == null || !focused.isAttachedToWindow()) {
             return false;
         }
         if (a.current != null && a.current.player && !a.miniMode && !a.controlsVisible) {
@@ -263,10 +263,6 @@ final class FocusMotion {
 
     static void unclipAncestors(View view) {
         if (view == null) return;
-        if (view.getContext() instanceof MainActivity
-                && !((MainActivity) view.getContext()).isTvDevice()) {
-            return;
-        }
         ViewParent p = view.getParent();
         while (p instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) p;
@@ -446,7 +442,7 @@ final class FocusMotion {
     }
 
     private static float resolveEffectiveGain(MainActivity a, View view, State state) {
-        if (a == null || !a.isTvDevice()) {
+        if (a == null) {
             return state.gain;
         }
         if (state.gain <= 1.001f) {

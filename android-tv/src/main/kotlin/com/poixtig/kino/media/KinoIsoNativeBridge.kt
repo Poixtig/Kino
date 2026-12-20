@@ -56,6 +56,31 @@ object KinoIsoNativeBridge {
     @JvmStatic
     private external fun nativeParseClpiEpMap(buf: ByteArray): LongArray?
 
+    @JvmStatic
+    private external fun nativeParseUdfFidDirJson(buf: ByteArray): String?
+
+    @JvmStatic
+    private external fun nativeParseUdfFileEntryJson(
+        sec: ByteArray,
+        partStart: Long,
+        metaPartIdx: Int,
+        isDir: Boolean,
+        usePhysical: Boolean,
+    ): String?
+
+    @JvmStatic
+    private external fun nativeParseUdfAdContJson(
+        sec: ByteArray,
+        adType: Int,
+        partStart: Long,
+        metaPartIdx: Int,
+        isDir: Boolean,
+        usePhysical: Boolean,
+    ): String?
+
+    @JvmStatic
+    private external fun nativeParseIso9660DirJson(buf: ByteArray, len: Int): String?
+
     @Synchronized
     private fun ensureNativeLoaded(): Boolean {
         if (nativeLoaded) return true
@@ -98,6 +123,60 @@ object KinoIsoNativeBridge {
         if (buf.size < 40 || !ensureNativeLoaded()) return null
         return try {
             nativeParseClpiEpMap(buf)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun parseUdfFidDirJson(buf: ByteArray): String? {
+        if (buf.size < 38 || !ensureNativeLoaded()) return null
+        return try {
+            nativeParseUdfFidDirJson(buf)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun parseUdfFileEntryJson(
+        sec: ByteArray,
+        partStart: Long,
+        metaPartIdx: Int,
+        isDir: Boolean,
+        usePhysical: Boolean,
+    ): String? {
+        if (sec.size < 176 || partStart < 0L || !ensureNativeLoaded()) return null
+        return try {
+            nativeParseUdfFileEntryJson(sec, partStart, metaPartIdx, isDir, usePhysical)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun parseUdfAdContJson(
+        sec: ByteArray,
+        adType: Int,
+        partStart: Long,
+        metaPartIdx: Int,
+        isDir: Boolean,
+        usePhysical: Boolean,
+    ): String? {
+        if (sec.size < 24 || partStart < 0L || !ensureNativeLoaded()) return null
+        return try {
+            nativeParseUdfAdContJson(sec, adType, partStart, metaPartIdx, isDir, usePhysical)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun parseIso9660DirJson(buf: ByteArray, len: Int): String? {
+        val clamped = min(len, buf.size)
+        if (clamped < 34 || !ensureNativeLoaded()) return null
+        return try {
+            nativeParseIso9660DirJson(buf, clamped)
         } catch (_: Throwable) {
             null
         }

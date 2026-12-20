@@ -64,7 +64,6 @@ final class TvSeekFramePreview {
         if (host == null
                 || host.playbackLayer == null
                 || host.switchingPrivacy
-                || !host.isTvDevice()
                 || episode == null
                 || episode.media == null
                 || site == null) {

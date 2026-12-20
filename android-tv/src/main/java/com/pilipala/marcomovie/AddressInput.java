@@ -39,7 +39,7 @@ final class AddressInput extends LinearLayout {
         input.setTextColor(MainActivity.WHITE);
         input.setHintTextColor(MainActivity.MUTED);
         input.setHint(hint);
-        UiCompat.setShowSoftInputOnFocus(input, !a.isTvDevice());
+        UiCompat.setShowSoftInputOnFocus(input, false);
         input.setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10));
         input.setBackground(a.bg(0xff36363e, 16));
         input.setOnFocusChangeListener(
@@ -69,8 +69,8 @@ final class AddressInput extends LinearLayout {
                         (a.isTvDevice() || allowMultiline)
                                 ? ViewGroup.LayoutParams.WRAP_CONTENT
                                 : a.dp(48)));
-        input.setLongClickable(!a.isTvDevice());
-        input.setTextIsSelectable(!a.isTvDevice());
+        input.setLongClickable(false);
+        input.setTextIsSelectable(false);
         addView(error);
         keys = a.vertical();
         addView(keys);

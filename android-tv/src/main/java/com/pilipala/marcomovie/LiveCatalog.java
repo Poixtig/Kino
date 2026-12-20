@@ -15,6 +15,32 @@ public final class LiveCatalog {
     private LiveCatalog() {}
 
     public static final int MAX_BYTES = 8 * 1024 * 1024, MAX_CHANNELS = 12000, MAX_LINES = 60000;
+    private static final Pattern LIST_DELIM = Pattern.compile("[,\\s]+");
+    private static final Pattern CHARSET_PATTERN =
+            Pattern.compile("charset\\s*=\\s*[\"']?([A-Za-z0-9_-]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
+    private static final Pattern LINE_BREAK = Pattern.compile("\\r?\\n");
+    private static final Pattern STREAM_ALT_SPLIT =
+            Pattern.compile("#(?=[A-Za-z][A-Za-z0-9+.-]*://)");
+    private static final Pattern INLINE_HEADER_TAG =
+            Pattern.compile("@(?i:User-Agent|Referer|Cookie|Origin)=");
+    private static final Pattern LABEL_NO_QUERY = Pattern.compile("[^/?=&$]{1,40}");
+    private static final Pattern LABEL_WITH_QUERY = Pattern.compile("[^/?=&$#]{1,32}");
+    private static final Pattern ASCII_ONLY = Pattern.compile("[\\x00-\\x7F]+");
+    private static final Pattern LABEL_HINT =
+            Pattern.compile("(?i).*(?:hd|sd|fhd|uhd|4k|8k|ipv[46]|line|bak|flv|hls|m3u8|\\d+p).*");
+    private static final Pattern HOST_PORT_PATH = Pattern.compile("^[A-Za-z0-9.-]+:\\d+/.*");
+    private static final Pattern SCHEME_URI = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*://.*");
+    private static final Pattern SPECIAL_URI =
+            Pattern.compile("^(?i:magnet|content|file|javascript):.*");
+    private static final Pattern BASE64_BODY = Pattern.compile("[A-Za-z0-9+/]+={0,2}");
+    private static final Pattern M3U_ATTR =
+            Pattern.compile("([A-Za-z0-9_-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s]+))");
+    private static final Pattern HEADER_KEY = Pattern.compile("[A-Za-z0-9_-]+");
+
+    private static String stripBom(String s) {
+        return (s != null && !s.isEmpty() && s.charAt(0) == '\uFEFF') ? s.substring(1) : s;
+    }
 
     public static final class Source {
         public String name = "直播", url = "", origin = "";
@@ -82,7 +108,7 @@ public final class LiveCatalog {
         for (String key : keys) {
             String raw = catalog.options.get(key);
             if (raw == null || raw.trim().isEmpty()) continue;
-            for (String part : raw.trim().split("[,\\s]+")) {
+            for (String part : LIST_DELIM.split(raw.trim())) {
                 String trimmed = part.trim();
                 if (trimmed.isEmpty()) continue;
                 String resolved = resolve(catalog.origin, trimmed);
@@ -171,7 +197,7 @@ public final class LiveCatalog {
         if (configJson == null || configJson.length() > MAX_BYTES)
             throw new IOException("直播配置为空或超过大小限制");
         Object root =
-                new JSONTokener(Cms.withoutComments(configJson.replaceFirst("^\\uFEFF", "")))
+                new JSONTokener(Cms.withoutComments(stripBom(configJson)))
                         .nextValue();
         Object value = root instanceof JSONObject ? ((JSONObject) root).opt("lives") : root;
         if (value == null || value == JSONObject.NULL) return Collections.emptyList();
@@ -372,11 +398,7 @@ public final class LiveCatalog {
                 }
                 String explicitCharset = null;
                 if (mime != null) {
-                    Matcher m =
-                            Pattern.compile(
-                                            "charset\\s*=\\s*[\"']?([A-Za-z0-9_-]+)",
-                                            Pattern.CASE_INSENSITIVE)
-                                    .matcher(mime);
+                    Matcher m = CHARSET_PATTERN.matcher(mime);
                     if (m.find()) explicitCharset = m.group(1);
                 }
                 try {
@@ -449,12 +471,12 @@ public final class LiveCatalog {
     public static Catalog parse(String text, String origin, Map<String, String> inheritedHeaders)
             throws Exception {
         if (text == null || text.length() > MAX_BYTES) throw new IOException("直播列表为空或超过大小限制");
-        text = text.replaceFirst("^\\uFEFF", "").trim();
+        text = stripBom(text).trim();
         if (text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
             try {
                 Object unwrapped = new JSONTokener(text).nextValue();
                 if (unwrapped instanceof String) {
-                    text = ((String) unwrapped).replaceFirst("^\\uFEFF", "").trim();
+                    text = stripBom((String) unwrapped).trim();
                 }
             } catch (Exception ignored) {
             }
@@ -468,7 +490,7 @@ public final class LiveCatalog {
                 && (!text.contains("://") || text.contains("**"))) {
             try {
                 String doc =
-                        Cms.document(text.getBytes("UTF-8")).replaceFirst("^\\uFEFF", "").trim();
+                        stripBom(Cms.document(text.getBytes("UTF-8"))).trim();
                 if (!doc.equals(text)
                         && (doc.startsWith("{")
                                 || doc.startsWith("[")
@@ -483,7 +505,7 @@ public final class LiveCatalog {
                         candidate = candidate.substring(star + 2).trim();
                     }
                     String encoded =
-                            candidate.replaceAll("\\s+", "").replace('-', '+').replace('_', '/');
+                            WHITESPACE_RUN.matcher(candidate).replaceAll("").replace('-', '+').replace('_', '/');
                     String alphabet =
                             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
                     ByteArrayOutputStream decoded = new ByteArrayOutputStream();
@@ -499,9 +521,7 @@ public final class LiveCatalog {
                         }
                     }
                     String str =
-                            new String(decoded.toByteArray(), "UTF-8")
-                                    .replaceFirst("^\\uFEFF", "")
-                                    .trim();
+                            stripBom(new String(decoded.toByteArray(), "UTF-8")).trim();
                     if (str.startsWith("#EXTM3U")
                             || str.contains("#EXTINF:")
                             || str.contains(",#genre#")
@@ -597,7 +617,7 @@ public final class LiveCatalog {
 
     private static void parseText(String text, Catalog out, Map<String, String> inherited)
             throws Exception {
-        String[] lines = text.split("\\r?\\n");
+        String[] lines = LINE_BREAK.split(text);
         if (lines.length > MAX_LINES) throw new IOException("直播列表行数过多");
         boolean m3u = text.startsWith("#EXTM3U") || text.contains("#EXTINF:");
         String group = "默认";
@@ -700,7 +720,7 @@ public final class LiveCatalog {
         List<Stream> out = new ArrayList<>();
         if (value == null) return out;
         // A fragment is not automatically an alternative stream: split only before a scheme.
-        for (String part : value.trim().split("#(?=[A-Za-z][A-Za-z0-9+.-]*://)")) {
+        for (String part : STREAM_ALT_SPLIT.split(value.trim())) {
             if (part.isEmpty()) continue;
             Stream s = new Stream();
             if (inherited != null) s.headers.putAll(inherited);
@@ -718,8 +738,7 @@ public final class LiveCatalog {
                     }
                 }
             }
-            Matcher headers =
-                    Pattern.compile("@(?i:User-Agent|Referer|Cookie|Origin)=").matcher(part);
+            Matcher headers = INLINE_HEADER_TAG.matcher(part);
             int first = -1, start = 0;
             String key = null;
             while (headers.find()) {
@@ -741,11 +760,10 @@ public final class LiveCatalog {
                 boolean hasQuery = part.indexOf('?') >= 0 && dollar > part.indexOf('?');
                 boolean looksLikeLabel =
                         !hasQuery
-                                ? tail.matches("[^/?=&$]{1,40}")
-                                : (tail.matches("[^/?=&$#]{1,32}")
-                                        && (!tail.matches("[\\x00-\\x7F]+")
-                                                || tail.matches(
-                                                        "(?i).*(?:hd|sd|fhd|uhd|4k|8k|ipv[46]|line|bak|flv|hls|m3u8|\\d+p).*")));
+                                ? LABEL_NO_QUERY.matcher(tail).matches()
+                                : (LABEL_WITH_QUERY.matcher(tail).matches()
+                                        && (!ASCII_ONLY.matcher(tail).matches()
+                                                || LABEL_HINT.matcher(tail).matches()));
                 if (looksLikeLabel) {
                     s.label = tail;
                     part = part.substring(0, dollar);
@@ -784,11 +802,11 @@ public final class LiveCatalog {
                             : "http:";
             return scheme + value;
         }
-        if (value.matches("^[A-Za-z0-9.-]+:\\d+/.*")) {
+        if (HOST_PORT_PATH.matcher(value).matches()) {
             return "http://" + value;
         }
-        if (value.matches("^[A-Za-z][A-Za-z0-9+.-]*://.*")
-                || value.matches("^(?i:magnet|content|file|javascript):.*")) {
+        if (SCHEME_URI.matcher(value).matches()
+                || SPECIAL_URI.matcher(value).matches()) {
             return value;
         }
         try {
@@ -844,8 +862,8 @@ public final class LiveCatalog {
                 || ext.startsWith("./")
                 || ext.startsWith("../"))) {
             // Keep API 23 compatibility: java.util.Base64 requires Android API 26.
-            String encoded = ext.replaceAll("\\s", "").replace('-', '+').replace('_', '/');
-            if (!encoded.matches("[A-Za-z0-9+/]+={0,2}")
+            String encoded = WHITESPACE_RUN.matcher(ext).replaceAll("").replace('-', '+').replace('_', '/');
+            if (!BASE64_BODY.matcher(encoded).matches()
                     || encoded.length() % 4 == 1
                     || (encoded.contains("=") && encoded.length() % 4 != 0))
                 throw new IOException("直播目录 ext 不是有效的地址或 Base64");
@@ -957,9 +975,7 @@ public final class LiveCatalog {
 
     private static Map<String, String> attrs(String value) {
         Map<String, String> out = new LinkedHashMap<>();
-        Matcher m =
-                Pattern.compile("([A-Za-z0-9_-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s]+))")
-                        .matcher(value);
+        Matcher m = M3U_ATTR.matcher(value);
         while (m.find())
             out.put(
                     m.group(1).toLowerCase(Locale.ROOT),
@@ -1014,7 +1030,7 @@ public final class LiveCatalog {
         if (key == null
                 || value == null
                 || value.isEmpty()
-                || !key.matches("[A-Za-z0-9_-]+")
+                || !HEADER_KEY.matcher(key).matches()
                 || value.contains("\r")
                 || value.contains("\n")) return;
         String canonical = key;

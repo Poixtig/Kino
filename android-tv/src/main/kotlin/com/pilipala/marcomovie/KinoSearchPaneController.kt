@@ -69,7 +69,6 @@ object KinoSearchPaneController {
     @JvmStatic
     fun syncSearchInputEllipsize(s: GlobalSearchScreen) {
         val input = s.input ?: return
-        if (!s.a.isTvDevice()) return
         val text = input.text
         val desired = if (text == null || text.isEmpty()) {
             TextUtils.TruncateAt.END
@@ -84,7 +83,7 @@ object KinoSearchPaneController {
     @JvmStatic
     fun recomputeTvPosterWallMetrics(s: GlobalSearchScreen, activeRightWidthDp: Float) {
         val a = s.a
-        if (!a.isTvDevice() || activeRightWidthDp <= 0f || s.tvSplitHeightPx <= 0) return
+        if (activeRightWidthDp <= 0f || s.tvSplitHeightPx <= 0) return
         val nextColumns = GlobalSearchScreen.computeTvSearchColumns(activeRightWidthDp, s.tvFontScale)
         val rightWidthPx = a.dp(activeRightWidthDp.roundToInt().toFloat())
         s.tvResultColumnWidthPx =
@@ -247,7 +246,7 @@ object KinoSearchPaneController {
 
     @JvmStatic
     fun collapseLeftPanel(s: GlobalSearchScreen) {
-        if (!s.a.isTvDevice() || s.tvLeftPanel == null || s.tvRightPanel == null) return
+        if (s.tvLeftPanel == null || s.tvRightPanel == null) return
         if (s.tvLeftCollapsed) return
         val input = s.input
         if (s.imeActive && input != null) {
@@ -266,7 +265,7 @@ object KinoSearchPaneController {
     @JvmStatic
     fun expandLeftPanel(s: GlobalSearchScreen, restoreFocus: Boolean) {
         hideCollapseReminderBubble(s, false)
-        if (!s.a.isTvDevice() || s.tvLeftPanel == null || s.tvRightPanel == null) return
+        if (s.tvLeftPanel == null || s.tvRightPanel == null) return
         if (s.tvLeftCollapsed) {
             s.tvLeftCollapsed = false
             animatePanes(s)
@@ -353,7 +352,7 @@ object KinoSearchPaneController {
     private fun showCollapseReminderBubble(s: GlobalSearchScreen) {
         val a = s.a
         val root = a.root ?: return
-        if (!s.current() || !a.isTvDevice()) return
+        if (!s.current()) return
         if (s.tvCollapseBubble == null) {
             val bubble = a.text("‹  已收起搜索框 · 一直按左键或按菜单键拉起", 13f, GlobalSearchScreen.TEXT_PRIMARY)
             bubble.tag = "search-collapse-bubble"

@@ -284,7 +284,7 @@ public final class GlobalSearchScreen implements AutoCloseable {
     }
 
     boolean handleMenuKey(KeyEvent event) {
-        if (!current() || !a.isTvDevice() || event == null) return false;
+        if (!current() || event == null) return false;
         if (event.getKeyCode() != KeyEvent.KEYCODE_MENU) return false;
         if (MainActivity.isMenuShortPress(
                 event.getAction(), event.isCanceled(), event.getFlags())) {
@@ -1740,7 +1740,6 @@ public final class GlobalSearchScreen implements AutoCloseable {
         if (input != null) input.setText("");
         if (composition != null) composition.setText("");
         if (tvResultAdapter != null) tvResultAdapter.clearAll();
-        if (resultBody != null && !a.isTvDevice()) resultBody.removeAllViews();
         if (sourceFilters != null) sourceFilters.removeAllViews();
         results.clear();
         searchSites.clear();
@@ -2242,7 +2241,6 @@ public final class GlobalSearchScreen implements AutoCloseable {
             if (sourceFilters != null) sourceFilters.removeAllViews();
             if (filterScrollView != null) filterScrollView.setVisibility(View.GONE);
             if (tvResultAdapter != null) tvResultAdapter.clearAll();
-            if (!a.isTvDevice() && resultBody != null) resultBody.removeAllViews();
             resultGrid = null;
         }
         if (query.isEmpty()) {
@@ -2261,7 +2259,6 @@ public final class GlobalSearchScreen implements AutoCloseable {
             if (sourceFilters != null) sourceFilters.removeAllViews();
             if (filterScrollView != null) filterScrollView.setVisibility(View.GONE);
             if (tvResultAdapter != null) tvResultAdapter.clearAll();
-            if (!a.isTvDevice() && resultBody != null) resultBody.removeAllViews();
             resultGrid = null;
             updateResultHeader();
             if (status != null) {

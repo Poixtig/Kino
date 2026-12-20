@@ -283,7 +283,7 @@ final class TvQrInputHelper {
             String fileHint,
             RemoteInputServer.FileListener fileListener,
             Runnable onFileImported) {
-        if (a == null || input == null || !a.isTvDevice()) {
+        if (a == null || input == null) {
             return input;
         }
         adaptEditTextForTv(a, input);
@@ -329,7 +329,7 @@ final class TvQrInputHelper {
      * EditText} reference.
      */
     static void attachToExistingPluginEditText(MainActivity a, EditText input) {
-        if (a == null || input == null || !a.isTvDevice()) return;
+        if (a == null || input == null) return;
         if (Boolean.TRUE.equals(input.getTag(AppDialog.TAG_EDIT_STYLED))) return;
         ViewGroup parent =
                 input.getParent() instanceof ViewGroup ? (ViewGroup) input.getParent() : null;
@@ -439,7 +439,7 @@ final class TvQrInputHelper {
     }
 
     static void adaptEditTextForTv(MainActivity a, EditText input) {
-        if (a == null || input == null || !a.isTvDevice()) return;
+        if (a == null || input == null) return;
         UiCompat.setDefaultFocusHighlightEnabled(input, false);
         UiCompat.setShowSoftInputOnFocus(input, false);
         input.setLongClickable(false);

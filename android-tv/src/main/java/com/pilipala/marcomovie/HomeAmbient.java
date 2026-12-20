@@ -228,9 +228,6 @@ final class HomeAmbient extends View {
             if (wanted != null) posterReady(wanted);
         }
         syncMotionLoop();
-        if (!a.isTvDevice() && a.root != null) {
-            com.pilipala.glass.GlassworkSurface.invalidateBackdrop(a.root);
-        }
     }
 
     void previewCustomColors(int leftColor, int rightColor) {
@@ -481,9 +478,6 @@ final class HomeAmbient extends View {
         cachedBitmapDirty = true;
         invalidate();
         syncMotionLoop();
-        if (!a.isTvDevice() && a.root != null) {
-            com.pilipala.glass.GlassworkSurface.invalidateBackdrop(a.root);
-        }
         if (adaptivePosterMode && wanted != null) posterReady(wanted);
     }
 
@@ -525,9 +519,6 @@ final class HomeAmbient extends View {
         if (a.reduced) {
             snapColors(first, second);
             syncMotionLoop();
-            if (!a.isTvDevice() && a.root != null) {
-                com.pilipala.glass.GlassworkSurface.invalidateBackdrop(a.root);
-            }
             return;
         }
         if (a.isTvDevice()) {

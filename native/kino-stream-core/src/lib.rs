@@ -4,6 +4,7 @@ mod session;
 mod server;
 mod iso_ts;
 mod bluray_meta;
+mod iso_fs;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -532,6 +533,144 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativePar
             return std::ptr::null_mut();
         }
         arr.into_raw()
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+fn read_jbytes_bounded(env: &JNIEnv, buf: &JByteArray, len_override: Option<jint>) -> Option<Vec<u8>> {
+    if buf.is_null() {
+        return None;
+    }
+    let arr_len = env.get_array_length(buf).ok()?;
+    let req_len = match len_override {
+        Some(v) => v.min(arr_len),
+        None => arr_len,
+    };
+    if req_len <= 0 || (req_len as usize) > MAX_BLURAY_META_BYTES {
+        return None;
+    }
+    let len = req_len as usize;
+    let mut raw_i8 = vec![0 as jbyte; len];
+    env.get_byte_array_region(buf, 0, &mut raw_i8).ok()?;
+    Some(raw_i8.into_iter().map(|b| b as u8).collect())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseUdfFidDirJson(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(bytes) = read_jbytes_bounded(&env, &buf, None) else {
+            return std::ptr::null_mut();
+        };
+        let entries = iso_fs::parse_udf_fid_dir(&bytes);
+        let Ok(json) = serde_json::to_string(&entries) else {
+            return std::ptr::null_mut();
+        };
+        env.new_string(json)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseUdfFileEntryJson(
+    env: JNIEnv,
+    _class: JClass,
+    sec: JByteArray,
+    part_start: jlong,
+    meta_part_idx: jint,
+    is_dir: jboolean,
+    use_physical: jboolean,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if part_start < 0 {
+            return std::ptr::null_mut();
+        }
+        let Some(bytes) = read_jbytes_bounded(&env, &sec, None) else {
+            return std::ptr::null_mut();
+        };
+        let Some(parsed) = iso_fs::parse_udf_file_entry_sector(
+            &bytes,
+            part_start as u64,
+            meta_part_idx,
+            is_dir == JNI_TRUE,
+            use_physical == JNI_TRUE,
+        ) else {
+            return std::ptr::null_mut();
+        };
+        let Ok(json) = serde_json::to_string(&parsed) else {
+            return std::ptr::null_mut();
+        };
+        env.new_string(json)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseUdfAdContJson(
+    env: JNIEnv,
+    _class: JClass,
+    sec: JByteArray,
+    ad_type: jint,
+    part_start: jlong,
+    meta_part_idx: jint,
+    is_dir: jboolean,
+    use_physical: jboolean,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if part_start < 0 || ad_type < 0 || ad_type > 255 {
+            return std::ptr::null_mut();
+        }
+        let Some(bytes) = read_jbytes_bounded(&env, &sec, None) else {
+            return std::ptr::null_mut();
+        };
+        let Some(chunk) = iso_fs::parse_udf_ad_continuation(
+            &bytes,
+            ad_type as u8,
+            part_start as u64,
+            meta_part_idx,
+            is_dir == JNI_TRUE,
+            use_physical == JNI_TRUE,
+        ) else {
+            return std::ptr::null_mut();
+        };
+        let Ok(json) = serde_json::to_string(&chunk) else {
+            return std::ptr::null_mut();
+        };
+        env.new_string(json)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseIso9660DirJson(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+    len: jint,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if len <= 0 {
+            return std::ptr::null_mut();
+        }
+        let Some(bytes) = read_jbytes_bounded(&env, &buf, Some(len)) else {
+            return std::ptr::null_mut();
+        };
+        let entries = iso_fs::parse_iso9660_dir(&bytes);
+        let Ok(json) = serde_json::to_string(&entries) else {
+            return std::ptr::null_mut();
+        };
+        env.new_string(json)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut())
     }));
     result.unwrap_or(std::ptr::null_mut())
 }

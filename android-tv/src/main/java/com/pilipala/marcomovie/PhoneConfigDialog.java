@@ -60,7 +60,6 @@ final class PhoneConfigDialog {
     }
 
     private void acquireKeepScreenOn() {
-        if (!a.isTvDevice()) return;
         try {
             if (dialog != null && dialog.getWindow() != null) {
                 dialog.getWindow()
@@ -74,7 +73,6 @@ final class PhoneConfigDialog {
     }
 
     private void releaseKeepScreenOn() {
-        if (!a.isTvDevice()) return;
         try {
             if (dialog != null && dialog.getWindow() != null) {
                 dialog.getWindow()
@@ -133,9 +131,6 @@ final class PhoneConfigDialog {
     }
 
     void show() {
-        if (!a.isTvDevice()) {
-            return;
-        }
         try {
             String ip = lanAddress();
             TvLocalSourceImporter files = new TvLocalSourceImporter(a);

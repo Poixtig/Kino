@@ -332,8 +332,8 @@ def check_tv_ux_and_stability_invariants() -> None:
             "Blu-ray CLPI CPI/EP_map coarse keyframe table parser",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java",
-            "a.isTvDevice() ? 640 : 320",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlayerChromeErrorAndLoadingHelper.kt",
+            "if (a.isTvDevice()) 640 else 320",
             "Widened 608dp TV loading speed banner preventing MB/s clipping",
         ),
         (

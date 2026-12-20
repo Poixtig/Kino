@@ -240,7 +240,7 @@ final class PlayerChrome {
         return Math.max(1, Math.round(v * modernUnit(a)));
     }
 
-    private GradientDrawable chromeSurface(int color, float radiusDp, int strokeColor) {
+    GradientDrawable chromeSurface(int color, float radiusDp, int strokeColor) {
         GradientDrawable d = a.bg(color, radiusDp);
         if (strokeColor != 0) {
             d.setStroke(Math.max(1, a.dp(1)), strokeColor);
@@ -1562,215 +1562,25 @@ final class PlayerChrome {
     }
 
     void syncErrorPanel() {
-        if (errorCard == null) return;
-        boolean showError = terminalError && !a.miniMode;
-        if (!showError) {
-            if (errorCard.getVisibility() != View.GONE) {
-                errorCard.setVisibility(View.GONE);
-            }
-            return;
-        }
-        String detail =
-                overlayState.statusText != null && !overlayState.statusText.trim().isEmpty()
-                        ? overlayState.statusText.trim()
-                        : (a.playStatus != null && a.playStatus.getText() != null
-                                ? a.playStatus.getText().toString().trim()
-                                : "播放异常，请重试或切换线路");
-        boolean rateLimitedErr =
-                com.poixtig.kino.media.KinoPlaybackStageTracker.isRateLimited()
-                        || detail.contains("限速")
-                        || detail.contains("超时")
-                        || detail.contains("SocketTimeout")
-                        || detail.contains("timed out")
-                        || detail.contains("429")
-                        || detail.contains("503");
-        boolean linkExpiredErr =
-                !rateLimitedErr
-                        && (detail.contains("403")
-                                || detail.contains("401")
-                                || detail.contains("404")
-                                || detail.contains("410")
-                                || detail.contains("Forbidden")
-                                || detail.contains("Not Found")
-                                || detail.contains("失效")
-                                || detail.contains("过期"));
-        boolean networkErr =
-                !rateLimitedErr
-                        && !linkExpiredErr
-                        && (detail.contains("UnknownHost")
-                                || detail.contains("ConnectException")
-                                || detail.contains("ECONNREFUSED")
-                                || detail.contains("无网络")
-                                || detail.contains("无法连接"));
-        boolean codecOrIsoErr =
-                !rateLimitedErr
-                        && !linkExpiredErr
-                        && !networkErr
-                        && (detail.contains("未正常出画")
-                                || detail.contains("DECODING")
-                                || detail.contains("FORMAT")
-                                || detail.contains("StuckPlayer")
-                                || detail.contains("ISO")
-                                || detail.contains("不兼容")
-                                || detail.contains("1004"));
-        if (rateLimitedErr) {
-            errorTitleView.setText("线路疑似限速或超时");
-            if (!detail.contains("限速")
-                    && com.poixtig.kino.media.KinoPlaybackStageTracker.isRateLimited()) {
-                detail = "当前网盘线路疑似触发临时限速，按确认即可直接切换其他线路。\n" + detail;
-            } else if (!detail.contains("建议")) {
-                detail = "当前线路响应较慢或拥堵，建议直接切换其他线路或稍后重试。\n" + detail;
-            }
-        } else if (linkExpiredErr) {
-            errorTitleView.setText("当前线路链接已失效");
-            if (!detail.contains("建议")) {
-                detail = "该线路地址已过期或暂不可访问，按确认即可切换其他可用线路。\n" + detail;
-            }
-        } else if (networkErr) {
-            errorTitleView.setText("网络连接异常");
-            if (!detail.contains("建议")) {
-                detail = "暂时无法连接片源服务器，请检查电视网络或尝试切换线路。\n" + detail;
-            }
-        } else if (detail.contains("未正常出画")) {
-            errorTitleView.setText("画面未就绪");
-            if (!detail.contains("建议")) {
-                detail = "解码器未能输出首帧画面，可按确认切换内核或兼容解码重试。\n" + detail;
-            }
-        } else if (codecOrIsoErr) {
-            errorTitleView.setText("当前内核不兼容该片源");
-            if (!detail.contains("建议")) {
-                detail = "该片源编码或封装格式较特殊，按确认切换播放内核通常可解决。\n" + detail;
-            }
-        } else {
-            errorTitleView.setText("暂时无法播放");
-        }
-        errorDetailView.setText(detail);
-        boolean hasAltLines =
-                a.playbackControls != null && a.playbackControls.hasAlternativeLines();
-        boolean showLogQr = a.isTvDevice();
-        errorRetryBtn.setVisibility(View.VISIBLE);
-        errorSwitchLineBtn.setVisibility(hasAltLines ? View.VISIBLE : View.GONE);
-        errorDecoderBtn.setVisibility(View.VISIBLE);
-        errorLogBtn.setVisibility(showLogQr ? View.VISIBLE : View.GONE);
-
-        java.util.List<Button> vis = new java.util.ArrayList<>(4);
-        vis.add(errorRetryBtn);
-        if (hasAltLines) vis.add(errorSwitchLineBtn);
-        vis.add(errorDecoderBtn);
-        if (showLogQr) vis.add(errorLogBtn);
-        int downTargetId = View.NO_ID;
-        if (a.playbackControls != null
-                && a.playbackControls.lastFocusedModernButton != null
-                && a.playbackControls.lastFocusedModernButton.getVisibility() == View.VISIBLE) {
-            downTargetId = a.playbackControls.lastFocusedModernButton.getId();
-        }
-        for (int i = 0; i < vis.size(); i++) {
-            Button cur = vis.get(i);
-            Button prev = vis.get((i - 1 + vis.size()) % vis.size());
-            Button next = vis.get((i + 1) % vis.size());
-            cur.setNextFocusLeftId(prev.getId());
-            cur.setNextFocusRightId(next.getId());
-            cur.setNextFocusUpId(cur.getId());
-            cur.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : cur.getId());
-        }
-        if (errorCard.getVisibility() != View.VISIBLE) {
-            errorCard.setVisibility(View.VISIBLE);
-        }
+        KinoPlayerChromeErrorAndLoadingHelper.syncErrorPanel(this);
     }
 
     boolean isErrorCardFocused(View v) {
-        if (!terminalError
-                || errorCard == null
-                || errorCard.getVisibility() != View.VISIBLE
-                || v == null) {
-            return false;
-        }
-        return v == errorRetryBtn || v == errorSwitchLineBtn || v == errorDecoderBtn || v == errorLogBtn;
+        return KinoPlayerChromeErrorAndLoadingHelper.isErrorCardFocused(this, v);
     }
 
     private Button resolveRecommendedErrorButton() {
-        String title =
-                errorTitleView != null && errorTitleView.getText() != null
-                        ? errorTitleView.getText().toString()
-                        : "";
-        if (title.contains("限速") || title.contains("超时") || title.contains("失效")) {
-            if (errorSwitchLineBtn != null && errorSwitchLineBtn.getVisibility() == View.VISIBLE) {
-                return errorSwitchLineBtn;
-            }
-        } else if (title.contains("不兼容") || title.contains("未就绪")) {
-            if (errorDecoderBtn != null && errorDecoderBtn.getVisibility() == View.VISIBLE) {
-                return errorDecoderBtn;
-            }
-        }
-        return errorRetryBtn;
+        return KinoPlayerChromeErrorAndLoadingHelper.resolveRecommendedErrorButton(this);
     }
 
     void focusPrimaryErrorAction() {
-        if (errorCard == null || !terminalError || a.miniMode) return;
-        syncErrorPanel();
-        final Button primary = resolveRecommendedErrorButton();
-        if (primary != null && primary.getVisibility() == View.VISIBLE) {
-            primary.requestFocus();
-            primary.post(
-                    () -> {
-                        if (terminalError
-                                && errorCard.getVisibility() == View.VISIBLE
-                                && (a.playbackControls == null || !a.playbackControls.dialogOpen)
-                                && !errorCard.hasFocus()) {
-                            primary.requestFocus();
-                        }
-                    });
-        }
+        KinoPlayerChromeErrorAndLoadingHelper.focusPrimaryErrorAction(this);
     }
 
-    private boolean loadingPillCompactCornerMode = false;
+    boolean loadingPillCompactCornerMode = false;
 
     private void syncLoadingPillPlacement(boolean compactCorner) {
-        if (loadingPill == null || loadingPillCompactCornerMode == compactCorner) return;
-        loadingPillCompactCornerMode = compactCorner;
-        ViewGroup.LayoutParams rawLp = loadingPill.getLayoutParams();
-        FrameLayout.LayoutParams lp =
-                rawLp instanceof FrameLayout.LayoutParams
-                        ? (FrameLayout.LayoutParams) rawLp
-                        : new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
-        if (compactCorner) {
-            lp.gravity = Gravity.TOP | Gravity.END;
-            lp.topMargin = a.dp(22);
-            lp.rightMargin = a.dp(26);
-            loadingPill.setOrientation(LinearLayout.HORIZONTAL);
-            loadingPill.setGravity(Gravity.CENTER_VERTICAL);
-            loadingPill.setPadding(a.dp(14), a.dp(9), a.dp(16), a.dp(9));
-            loadingPill.setBackground(chromeSurface(0xd8121620, 16, 0x33ffffff));
-            if (loadingIndicatorSlot != null) {
-                int s = a.dp(20);
-                loadingIndicatorSlot.setLayoutParams(new LinearLayout.LayoutParams(s, s));
-            }
-            if (loadingSpeedText != null) {
-                LinearLayout.LayoutParams spdLp = new LinearLayout.LayoutParams(-2, -2);
-                spdLp.leftMargin = a.dp(8);
-                spdLp.topMargin = 0;
-                loadingSpeedText.setLayoutParams(spdLp);
-            }
-        } else {
-            lp.gravity = Gravity.CENTER;
-            lp.topMargin = 0;
-            lp.rightMargin = 0;
-            loadingPill.setOrientation(LinearLayout.VERTICAL);
-            loadingPill.setGravity(Gravity.CENTER_HORIZONTAL);
-            loadingPill.setPadding(a.dp(28), a.dp(22), a.dp(28), a.dp(20));
-            loadingPill.setBackground(TvGlassTier.framelessLoadingScrim(a));
-            if (loadingIndicatorSlot != null) {
-                int s = a.dp(42);
-                loadingIndicatorSlot.setLayoutParams(new LinearLayout.LayoutParams(s, s));
-            }
-            if (loadingSpeedText != null) {
-                LinearLayout.LayoutParams spdLp = new LinearLayout.LayoutParams(-2, -2);
-                spdLp.leftMargin = 0;
-                spdLp.topMargin = a.dp(10);
-                loadingSpeedText.setLayoutParams(spdLp);
-            }
-        }
-        loadingPill.setLayoutParams(lp);
+        KinoPlayerChromeErrorAndLoadingHelper.syncLoadingPillPlacement(this, compactCorner);
     }
 
 
@@ -1968,14 +1778,7 @@ final class PlayerChrome {
     }
 
     private void applyLoadingCardBounds(int containerWidth) {
-        if (loadingText == null || loadingSubText == null) return;
-        int cardMax =
-                resolveLoadingCardMaxWidthPx(
-                        containerWidth, a.dp(40), a.dp(180), a.dp(a.isTvDevice() ? 640 : 320));
-        int textMax = Math.max(a.dp(140), cardMax - a.dp(32));
-        loadingText.setMaxWidth(textMax);
-        loadingSubText.setMaxWidth(textMax);
-        if (loadingSpeedText != null) loadingSpeedText.setMaxWidth(textMax);
+        KinoPlayerChromeErrorAndLoadingHelper.applyLoadingCardBounds(this, containerWidth);
     }
 
     static int resolveLoadingCardMaxWidthPx(
@@ -1997,54 +1800,15 @@ final class PlayerChrome {
     }
 
     private static String resolveInitialLoadingHeadline(Cms.Episode episode) {
-        if (episode != null) {
-            if (episode.media != null) {
-                int qIdx = episode.media.optInt("_qualityIdx", 0);
-                org.json.JSONArray qualities = episode.media.optJSONArray("qualities");
-                if (qIdx > 0 && qualities != null && qIdx < qualities.length()) {
-                    org.json.JSONObject q = qualities.optJSONObject(qIdx);
-                    String qName = q != null ? q.optString("name", "").trim() : "";
-                    if (!qName.isEmpty()) {
-                        return "正在切换至 " + clampLoadingText(qName, 14) + "…";
-                    }
-                }
-                if (BlurayIsoProxy.isIsoSource(
-                        android.net.Uri.parse(episode.url == null ? "" : episode.url),
-                        episode.name,
-                        episode.media.optString("fileName", ""),
-                        episode.media.optString("format", ""))) {
-                    return "正在解析蓝光原盘目录…";
-                }
-            }
-            String url = episode.url == null ? "" : episode.url.toLowerCase(java.util.Locale.US);
-            if (url.contains("quark") || url.contains("uc.cn") || url.contains("baidu") || url.contains("alipan") || url.contains("115")) {
-                return "正在获取网盘直链…";
-            }
-        }
-        return "正在解析播放地址…";
+        return KinoPlayerChromeErrorAndLoadingHelper.resolveInitialLoadingHeadline(episode);
     }
 
     void setLoadingStatus(String headline, String subtitle) {
-        if (loadingText != null && headline != null && !headline.trim().isEmpty()) {
-            loadingText.setText(clampLoadingText(headline, 22));
-            if (loadingPill != null) {
-                loadingPill.setContentDescription(clampLoadingText(headline, 22));
-            }
-        }
-        if (loadingSubText != null && subtitle != null) {
-            String sub = clampLoadingText(subtitle, 34);
-            loadingSubText.setText(sub);
-            loadingSubText.setVisibility(sub.isEmpty() ? View.GONE : View.VISIBLE);
-        }
+        KinoPlayerChromeErrorAndLoadingHelper.setLoadingStatus(this, headline, subtitle);
     }
 
     void resetLoadingSpeedSession() {
-        if (loadingSpeedText != null) {
-            loadingSpeedText.setText(NetworkSpeedMonitor.formatSpeedLabel(0L));
-        }
-        if (loadingSpeedMonitor != null) {
-            loadingSpeedMonitor.resetSession();
-        }
+        KinoPlayerChromeErrorAndLoadingHelper.resetLoadingSpeedSession(this);
     }
 
     private Runnable pendingLightSeekHide;

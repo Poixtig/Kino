@@ -54,6 +54,18 @@ public final class LiveQualityPolicy {
             Pattern.compile(
                     "(?i)^(token|sign|signature|auth|auth_key|wssecret|wstime|txsecret|txtime|"
                             + "timestamp|ts|t|expires|expire|nonce|salt)$");
+    private static final Pattern CCTV_8K = Pattern.compile("^CCTV[-\\s_]*8K.*");
+    private static final Pattern CCTV_4K = Pattern.compile("^CCTV[-\\s_]*4K.*");
+    private static final Pattern CCTV_5_PLUS = Pattern.compile("^CCTV[-\\s_]*5\\+.*");
+    private static final Pattern CCTV_4 = Pattern.compile("^CCTV[-\\s_]*0*4(?![0-9]).*");
+    private static final Pattern WEISHI_4K = Pattern.compile("(?i).*卫视[-\\s]*4K.*");
+    private static final Pattern BRACKET_4K = Pattern.compile("(?i).*\\[\\s*4K\\s*\\].*");
+    private static final Pattern PREFIX_SEP = Pattern.compile("[\\s\\-_·]+");
+    private static final Pattern MULTI_SPACE = Pattern.compile("\\s{2,}");
+    private static final Pattern CLEARKEY_DELIM = Pattern.compile("[,;\\s]+");
+    private static final Pattern TOKEN_V6 = Pattern.compile(".*(?<![A-Z0-9])V6(?![A-Z0-9]).*");
+    private static final Pattern TOKEN_HD = Pattern.compile(".*(?<![A-Z])HD(?![A-Z]).*");
+    private static final Pattern TOKEN_SD = Pattern.compile(".*(?<![A-Z])SD(?![A-Z]).*");
 
     public static final class Metrics {
         public int width;
@@ -112,12 +124,12 @@ public final class LiveQualityPolicy {
         String upper = s.toUpperCase(Locale.ROOT);
 
         if (upper.startsWith("CCTV")) {
-            if (upper.matches("^CCTV[-\\s_]*8K.*")) return "CCTV-8K";
-            if (upper.matches("^CCTV[-\\s_]*4K.*")) return "CCTV-4K";
-            if (upper.matches("^CCTV[-\\s_]*5\\+.*") || upper.contains("CCTV5+")) {
+            if (CCTV_8K.matcher(upper).matches()) return "CCTV-8K";
+            if (CCTV_4K.matcher(upper).matches()) return "CCTV-4K";
+            if (CCTV_5_PLUS.matcher(upper).matches() || upper.contains("CCTV5+")) {
                 return "CCTV-5+";
             }
-            if (upper.matches("^CCTV[-\\s_]*0*4(?![0-9]).*")) {
+            if (CCTV_4.matcher(upper).matches()) {
                 if (s.contains("欧洲") || upper.contains("EURO")) return "CCTV-4欧洲";
                 if (s.contains("美洲") || upper.contains("AMER")) return "CCTV-4美洲";
                 return "CCTV-4";
@@ -142,16 +154,16 @@ public final class LiveQualityPolicy {
 
         if (s.contains("卫视")) {
             boolean dedicated4k =
-                    s.matches("(?i).*卫视[-\\s]*4K.*")
-                            && !rawName.matches("(?i).*\\[\\s*4K\\s*\\].*");
+                    WEISHI_4K.matcher(s).matches()
+                            && !BRACKET_4K.matcher(rawName).matches();
             int idx = s.indexOf("卫视");
-            String prefix = s.substring(0, idx).replaceAll("[\\s\\-_·]+", "").trim();
+            String prefix = PREFIX_SEP.matcher(s.substring(0, idx)).replaceAll("").trim();
             if (!prefix.isEmpty() && prefix.length() <= 8) {
                 return dedicated4k ? prefix + "卫视4K" : prefix + "卫视";
             }
         }
 
-        return s.replaceAll("\\s{2,}", " ").trim();
+        return MULTI_SPACE.matcher(s).replaceAll(" ").trim();
     }
 
     public static String standardGroupForChannel(String canonicalName, String originalGroup) {
@@ -212,7 +224,7 @@ public final class LiveQualityPolicy {
             return null;
         }
         JSONArray keys = new JSONArray();
-        for (String entry : trimmed.split("[,;\\s]+")) {
+        for (String entry : CLEARKEY_DELIM.split(trimmed)) {
             int colon = entry.indexOf(':');
             if (colon <= 0 || colon >= entry.length() - 1) continue;
             byte[] kidBytes = decodeHex16(entry.substring(0, colon));
@@ -418,7 +430,7 @@ public final class LiveQualityPolicy {
         String combined =
                 ((url == null ? "" : url) + " " + (label == null ? "" : label))
                         .toUpperCase(Locale.ROOT);
-        return combined.contains("IPV6") || combined.matches(".*(?<![A-Z0-9])V6(?![A-Z0-9]).*");
+        return combined.contains("IPV6") || TOKEN_V6.matcher(combined).matches();
     }
 
     public static boolean hasGlobalIpv6Connectivity() {
@@ -524,14 +536,14 @@ public final class LiveQualityPolicy {
                         || combined.contains("60FPS")) {
                     score += 1300;
                 } else if (combined.contains("高清")
-                        || combined.matches(".*(?<![A-Z])HD(?![A-Z]).*")) {
+                        || TOKEN_HD.matcher(combined).matches()) {
                     score += 550;
                 }
             }
             if (combined.contains("720")
                     || combined.contains("标清")
                     || combined.contains("流畅")
-                    || combined.matches(".*(?<![A-Z])SD(?![A-Z]).*")) {
+                    || TOKEN_SD.matcher(combined).matches()) {
                 score -= 300;
             }
             if (hasIpv6 && isIpv6Stream(effectiveUrl, stream.label)) {
@@ -599,7 +611,7 @@ public final class LiveQualityPolicy {
             return "1080P";
         }
         if (s.contains("720")) return "720P";
-        if (s.contains("超清") || s.contains("高清") || s.matches(".*(?<![A-Z])HD(?![A-Z]).*")) {
+        if (s.contains("超清") || s.contains("高清") || TOKEN_HD.matcher(s).matches()) {
             return "HD";
         }
         return "";

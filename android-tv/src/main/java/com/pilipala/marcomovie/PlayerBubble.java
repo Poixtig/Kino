@@ -471,7 +471,7 @@ final class PlayerBubble {
                                     && a.playbackControls != null
                                     && a.playbackControls.dialogOpen;
                     TvDialogFocusCoordinator.onDismiss(
-                            a, dialog, focusToken, deferToSubDialog || !a.isTvDevice());
+                            a, dialog, focusToken, deferToSubDialog);
                 });
         Window window = dialog.getWindow();
         if (window != null) {
@@ -507,24 +507,6 @@ final class PlayerBubble {
         dialog.show();
         if (a.isTvDevice() && focusTarget != null) {
             focusTarget.requestFocus();
-        }
-        if (!a.reduced && !a.isTvDevice()) {
-            shell.post(
-                    () -> {
-                        shell.setPivotX(tip);
-                        shell.setPivotY(shell.getHeight());
-                        shell.setScaleX(.85f);
-                        shell.setScaleY(.75f);
-                        shell.setAlpha(0);
-                        shell.animate()
-                                .scaleX(1)
-                                .scaleY(1)
-                                .alpha(1)
-                                .setDuration(180)
-                                .setInterpolator(
-                                        new android.view.animation.DecelerateInterpolator())
-                                .start();
-                    });
         }
         return dialog;
     }

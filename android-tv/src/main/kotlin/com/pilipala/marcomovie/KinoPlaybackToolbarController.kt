@@ -66,7 +66,7 @@ object KinoPlaybackToolbarController {
     @JvmStatic
     fun rebuildTvToolbarFromPrefs(host: PlaybackControls) {
         val a = host.a
-        if (!a.isTvDevice() || host.dockOverlay == null) return
+        if (host.dockOverlay == null) return
         val live = "live" == host.site.key
         val savedToolbarOrder = if (a.prefs != null) TvPlayerToolbarOrder.saved(a.prefs, live) else ""
         hideButtonTooltip(host, true)
@@ -369,7 +369,7 @@ object KinoPlaybackToolbarController {
     @JvmStatic
     fun restoreToolbarFocusAfterSubmenu(host: PlaybackControls) {
         val a = host.a
-        if (!a.isTvDevice() || !a.controlsVisible) return
+        if (!a.controlsVisible) return
         val anchor = host.menuAnchor
         if (anchor is Button &&
             anchor.isAttachedToWindow &&
@@ -431,7 +431,6 @@ object KinoPlaybackToolbarController {
     @JvmStatic
     fun syncModernActionVisibility(host: PlaybackControls) {
         val a = host.a
-        if (!a.isTvDevice()) return
         val live = "live" == host.site.key
         val multiOrLive = live || (a.activeLine != null && a.activeLine.episodes != null && a.activeLine.episodes.size > 1)
         val prevFocused = a.currentFocus

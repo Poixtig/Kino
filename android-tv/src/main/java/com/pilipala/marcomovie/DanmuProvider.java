@@ -1454,10 +1454,15 @@ public interface DanmuProvider {
                 if (raw == null) continue;
                 String trimmed = trimRule(raw);
                 if (trimmed.isEmpty()) continue;
-                ValidationResult vr = validateRule(trimmed);
-                if (!vr.valid) continue;
                 if (trimmed.startsWith("re:")) {
-                    regexes.add(Pattern.compile(trimmed.substring(3), Pattern.CASE_INSENSITIVE));
+                    String expr = trimmed.substring(3);
+                    if (expr.isEmpty() || expr.length() > MAX_REGEX_LENGTH) continue;
+                    if (!new SafeRegexValidator(expr).validate().valid) continue;
+                    try {
+                        regexes.add(Pattern.compile(expr, Pattern.CASE_INSENSITIVE));
+                    } catch (PatternSyntaxException ignored) {
+                        continue;
+                    }
                 } else {
                     plains.add(trimmed.toLowerCase(Locale.ROOT));
                 }

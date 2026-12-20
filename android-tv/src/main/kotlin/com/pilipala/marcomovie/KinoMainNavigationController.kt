@@ -187,30 +187,6 @@ object KinoMainNavigationController {
         val posterRadiusPx = if (portal.posterBitmap != null) host.dp(16f).toFloat() else 0f
         val safeInsetsPx = Rect(0, host.statusBarHeight(), 0, host.navigationBarHeight())
 
-        if (Build.VERSION.SDK_INT >= 33 && !host.isTvDevice() && !host.reduced) {
-            val backdrop = PlayerTransitionHelper.captureDownsampledBackdrop(detailLayer)
-            if (backdrop != null) {
-                openScreenNow(host, targetScreen, history)
-                host.activeTransition =
-                    PlayerTransitionHelper.startDetailToPlayerTransition(
-                        host.root,
-                        null,
-                        null,
-                        backdrop,
-                        true,
-                        portal.posterBitmap,
-                        posterOriginPx,
-                        posterRadiusPx,
-                        safeInsetsPx,
-                        false,
-                        false,
-                        host.glassFreezeController,
-                        Runnable { host.activeTransition = null },
-                    )
-                return
-            }
-        }
-
         val serial = ++host.transitionSerial
         host.pendingPlayerTransition = true
         val handle =
@@ -267,7 +243,6 @@ object KinoMainNavigationController {
                     host.homeDock.syncScrollYImmediate(s.scroll)
                 }
             }
-            if (!host.isTvDevice()) return@post
             var target: View? =
                 if (s.focus == null) null else host.root.findViewWithTag(s.focus)
             if (target != null &&
@@ -408,7 +383,7 @@ object KinoMainNavigationController {
                     return true
                 }
                 if (host.controlsVisible) host.showControls(false)
-                else if (host.isLive() || host.isCast() || !host.isTvDevice()) host.leavePlayback()
+                else if (host.isLive() || host.isCast()) host.leavePlayback()
                 else host.minimizePlayback()
                 return true
             }
@@ -812,15 +787,6 @@ object KinoMainNavigationController {
                         if (home.jumpToLibraryFromAbove()) {
                             return true
                         }
-                    }
-                } else {
-                    host.homeKeys.reset()
-                }
-            } else if (!host.isTvDevice() && event.action == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_DPAD_UP) {
-                    if (host.homeKeys.up(event.eventTime, event.repeatCount)) {
-                        jumpHomeTop(host)
-                        return true
                     }
                 } else {
                     host.homeKeys.reset()

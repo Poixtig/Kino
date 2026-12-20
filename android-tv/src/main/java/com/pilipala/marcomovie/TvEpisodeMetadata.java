@@ -38,6 +38,18 @@ final class TvEpisodeMetadata {
             Pattern.compile("(?i)(?:E|第)\\s*[0-9]+\\s*(?:[-~～至/、+]\\s*(?:E|第)?|E)\\s*[0-9]+");
     private static final Pattern EMBY_ITEM = Pattern.compile("/Videos/([A-Za-z0-9_-]+)/stream$");
     private static final Pattern YEAR = Pattern.compile("(?:19|20)[0-9]{2}");
+    private static final Pattern HTML_TAG = Pattern.compile("<[^>]{1,512}>");
+    private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
+    private static final Pattern POSITIVE_ID = Pattern.compile("[1-9][0-9]{0,9}");
+    private static final Pattern ISO_DATE = Pattern.compile("[0-9]{4}-[01][0-9]-[0-3][0-9]");
+    private static final Pattern LOOKUP_NAME_BAD_CHARS = Pattern.compile(".*[/\\\\?#@=].*");
+    private static final Pattern LOOKUP_NAME_MEDIA_EXT =
+            Pattern.compile("(?i).*\\.(?:mkv|mp4|strm|m3u8|avi)$");
+    private static final Pattern BOUND_TMDB_ID =
+            Pattern.compile("(?i)(?:tmdb:(?:tv|movie):)?([1-9][0-9]{0,9})$");
+    private static final Pattern TMDB_IMAGE_PATH =
+            Pattern.compile("/[A-Za-z0-9_-]+\\.(?i:jpe?g|png|webp)");
+    private static final Pattern TITLE_NORM_SEP = Pattern.compile("[\\s·:：_-]+");
     private static final Map<String, Timed> CACHE =
             Collections.synchronizedMap(
                     new LinkedHashMap<String, Timed>(48, 0.75f, true) {
@@ -100,12 +112,12 @@ final class TvEpisodeMetadata {
     }
 
     private static String synopsis(String raw) {
-        String cleaned =
-                raw.replaceAll("<[^>]{1,512}>", " ")
+        String stripped =
+                HTML_TAG.matcher(raw)
+                        .replaceAll(" ")
                         .replace("&nbsp;", " ")
-                        .replace("&amp;", "&")
-                        .replaceAll("\\s+", " ")
-                        .trim();
+                        .replace("&amp;", "&");
+        String cleaned = WHITESPACE_RUN.matcher(stripped).replaceAll(" ").trim();
         return cleaned.length() > 1600 ? cleaned.substring(0, 1600) : cleaned;
     }
 
@@ -309,7 +321,7 @@ final class TvEpisodeMetadata {
                         source =
                                 TvEpisodeMaze.resolve(
                                         source, video, names, identity[0], identity[1], disk);
-                    } else if (bound.matches("[1-9][0-9]{0,9}")
+                    } else if (POSITIVE_ID.matcher(bound).matches()
                             && TvTmdbArtworkClient.hasValidApiKey(a)) {
                         JSONObject ids =
                                 cached(
@@ -359,7 +371,7 @@ final class TvEpisodeMetadata {
     TvEpisodeMetadata withBroadcastFacts(JSONObject row, String dateKey, String runtimeKey) {
         if (!broadcastFacts.isEmpty()) return this;
         String day = text(row, dateKey);
-        String facts = day.matches("[0-9]{4}-[01][0-9]-[0-3][0-9]") ? "首播 " + day : "";
+        String facts = ISO_DATE.matcher(day).matches() ? "首播 " + day : "";
         int minutes = row.optInt(runtimeKey, 0);
         if (minutes > 0 && minutes <= 600)
             facts += (facts.isEmpty() ? "" : " · ") + "片长 " + minutes + " 分钟";
@@ -394,8 +406,8 @@ final class TvEpisodeMetadata {
             String name = entry.trim();
             if (name.length() < 2
                     || name.length() > 96
-                    || name.matches(".*[/\\\\?#@=].*")
-                    || name.matches("(?i).*\\.(?:mkv|mp4|strm|m3u8|avi)$")) continue;
+                    || LOOKUP_NAME_BAD_CHARS.matcher(name).matches()
+                    || LOOKUP_NAME_MEDIA_EXT.matcher(name).matches()) continue;
             if (TvSeriesScraper.extractSeasonNumber(name) > 0)
                 name = TvTmdbArtworkClient.stripSeasonQualifier(name);
             if (!names.contains(name)) names.add(name);
@@ -419,10 +431,8 @@ final class TvEpisodeMetadata {
         if (bound == null || bound.subjectId == null) return "";
         String sid = bound.subjectId.trim();
         if (sid.isEmpty()) return "";
-        if (sid.matches("[1-9][0-9]{0,9}")) return sid;
-        java.util.regex.Matcher m =
-                java.util.regex.Pattern.compile("(?i)(?:tmdb:(?:tv|movie):)?([1-9][0-9]{0,9})$")
-                        .matcher(sid);
+        if (POSITIVE_ID.matcher(sid).matches()) return sid;
+        Matcher m = BOUND_TMDB_ID.matcher(sid);
         return m.find() ? m.group(1) : "";
     }
 
@@ -455,7 +465,7 @@ final class TvEpisodeMetadata {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
             String id = row.optString("id");
-            if (!id.matches("[1-9][0-9]{0,9}")) continue;
+            if (!POSITIVE_ID.matcher(id).matches()) continue;
             String n1 = norm(text(row, "title"));
             String n2 = norm(text(row, "original_title"));
             boolean yearMatch =
@@ -498,11 +508,11 @@ final class TvEpisodeMetadata {
         String backdropPath = text(movie, "backdrop_path");
         String posterPath = text(movie, "poster_path");
         String still = "";
-        if (backdropPath.matches("/[A-Za-z0-9_-]+\\.(?i:jpe?g|png|webp)")) {
+        if (TMDB_IMAGE_PATH.matcher(backdropPath).matches()) {
             still = imageBase + "/t/p/w780" + backdropPath;
         } else if (fallbackBackdrop != null && !fallbackBackdrop.trim().isEmpty()) {
             still = fallbackBackdrop.trim();
-        } else if (posterPath.matches("/[A-Za-z0-9_-]+\\.(?i:jpe?g|png|webp)")) {
+        } else if (TMDB_IMAGE_PATH.matcher(posterPath).matches()) {
             still = imageBase + "/t/p/w500" + posterPath;
         }
 
@@ -559,7 +569,7 @@ final class TvEpisodeMetadata {
                     if (!id.isEmpty()) break;
                 }
             }
-            if (!id.matches("[1-9][0-9]{0,9}")) {
+            if (!POSITIVE_ID.matcher(id).matches()) {
                 String fbTitle =
                         bound != null && !bound.matchedTitle.isEmpty()
                                 ? bound.matchedTitle
@@ -645,7 +655,7 @@ final class TvEpisodeMetadata {
                 if (!id.isEmpty()) break;
             }
         }
-        if (!id.matches("[1-9][0-9]{0,9}")) return source;
+        if (!POSITIVE_ID.matcher(id).matches()) return source;
         String showBackdrop = bound != null && bound.backdropUrl != null ? bound.backdropUrl.trim() : "";
         String images = TvTmdbArtworkClient.getImageBaseUrl(ctx);
         if (seasonNumber <= 0) {
@@ -653,7 +663,7 @@ final class TvEpisodeMetadata {
                 JSONObject series = tmdb(ctx, "/tv/" + id, "zh-CN");
                 if (showBackdrop.isEmpty()) {
                     String bp = text(series, "backdrop_path");
-                    if (bp.matches("/[A-Za-z0-9_-]+\\.(?i:jpe?g|png|webp)")) {
+                    if (TMDB_IMAGE_PATH.matcher(bp).matches()) {
                         showBackdrop = images + "/t/p/w780" + bp;
                     }
                 }
@@ -733,7 +743,7 @@ final class TvEpisodeMetadata {
     }
 
     static String norm(String title) {
-        return title.toLowerCase(Locale.ROOT).replaceAll("[\\s·:：_-]+", "");
+        return TITLE_NORM_SEP.matcher(title.toLowerCase(Locale.ROOT)).replaceAll("");
     }
 
     static String exactSeries(JSONObject json, String title, String year) {
@@ -750,7 +760,7 @@ final class TvEpisodeMetadata {
             if (!requiredYear.isEmpty()
                     && !text(row, "first_air_date").startsWith(requiredYear + "-")) continue;
             String id = row.optString("id");
-            if (!id.matches("[1-9][0-9]{0,9}")) continue;
+            if (!POSITIVE_ID.matcher(id).matches()) continue;
             if (found.isEmpty()) found = id;
             else if (!id.equals(found) && requiredYear.isEmpty()) return found;
         }
@@ -780,7 +790,7 @@ final class TvEpisodeMetadata {
         if (match == null) return source;
         String path = text(match, "still_path");
         String still =
-                path.matches("/[A-Za-z0-9_-]+\\.(?i:jpe?g|png|webp)")
+                TMDB_IMAGE_PATH.matcher(path).matches()
                         ? imageBase + "/t/p/w300" + path
                         : "";
         return source.fill(text(match, "name"), text(match, "overview"), still)

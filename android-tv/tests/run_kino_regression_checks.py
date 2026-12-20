@@ -544,6 +544,7 @@ def check_v166_full_audit_hardening() -> None:
     )
 
     chrome = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java")
+    chrome += "\n" + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlayerChromeErrorAndLoadingHelper.kt")
     pctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackController.java")
     controls = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackControls.java")
     hist = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvHistoryPage.java")
@@ -590,6 +591,7 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
 
     live = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17LiveScreen.java")
     chrome = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java")
+    chrome += "\n" + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlayerChromeErrorAndLoadingHelper.kt")
     pctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackController.java")
     search = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/GlobalSearchScreen.java")
     check(

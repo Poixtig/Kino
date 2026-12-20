@@ -249,7 +249,6 @@ internal object KinoDetailSourceSelectionAndRecovery {
         for (site in sites) {
             if (TvSourceCheck.eligible(a, site)) eligible.add(site)
         }
-        if (!a.isTvDevice()) return eligible
         val checker = a.tvSourceCheck ?: return eligible
         return checker.prioritizeSearch(
             a.config,

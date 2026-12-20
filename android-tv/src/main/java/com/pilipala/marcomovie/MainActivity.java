@@ -1830,8 +1830,6 @@ public final class MainActivity extends Activity {
             homeAmbient = new HomeAmbient(this);
             root.addView(homeAmbient, new FrameLayout.LayoutParams(-1, -1));
         }
-        if (!isTvDevice() && navigation)
-            root.addView(homeGradient(), new FrameLayout.LayoutParams(-1, -1));
         scroll = new TvScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipChildren(false);

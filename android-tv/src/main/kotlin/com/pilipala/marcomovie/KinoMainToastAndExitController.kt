@@ -19,7 +19,7 @@ internal object KinoMainToastAndExitController {
 
     @JvmStatic
     fun handleQuickExit(a: MainActivity?, event: KeyEvent?): Boolean {
-        if (a == null || event == null || !a.isTvDevice) return false
+        if (a == null || event == null) return false
         if (event.keyCode != KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 a.quickBackCount = 0

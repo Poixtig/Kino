@@ -397,53 +397,27 @@ final class TvEpisodeMetadata {
     }
 
     static List<String> lookupNames(Cms.Video video) {
-        List<String> names = new ArrayList<>();
-        List<String> raw = new ArrayList<>();
-        raw.add(video.title);
-        raw.addAll(video.aliases);
-        for (String entry : raw) {
-            if (entry == null) continue;
-            String name = entry.trim();
-            if (name.length() < 2
-                    || name.length() > 96
-                    || LOOKUP_NAME_BAD_CHARS.matcher(name).matches()
-                    || LOOKUP_NAME_MEDIA_EXT.matcher(name).matches()) continue;
-            if (TvSeriesScraper.extractSeasonNumber(name) > 0)
-                name = TvTmdbArtworkClient.stripSeasonQualifier(name);
-            if (!names.contains(name)) names.add(name);
-            if (names.size() == 3) break;
-        }
-        return names;
+        return KinoEpisodeMetadataMatchSupport.lookupNames(video);
     }
 
     static String yearOf(String raw) {
-        Matcher year = YEAR.matcher(raw == null ? "" : raw);
-        return year.find() ? year.group() : "";
+        return KinoEpisodeMetadataMatchSupport.yearOf(raw);
     }
 
     static String tmdbSearchPath(String name, int season, String year) throws Exception {
-        String path = "/search/tv?query=" + URLEncoder.encode(name, "UTF-8");
-        String y = yearOf(year);
-        return y.isEmpty() ? path : path + (season > 1 ? "&year=" : "&first_air_date_year=") + y;
+        return KinoEpisodeMetadataMatchSupport.tmdbSearchPath(name, season, year);
     }
 
     static String extractBoundTmdbId(SeriesScrapeStore.OverrideRecord bound) {
-        if (bound == null || bound.subjectId == null) return "";
-        String sid = bound.subjectId.trim();
-        if (sid.isEmpty()) return "";
-        if (POSITIVE_ID.matcher(sid).matches()) return sid;
-        Matcher m = BOUND_TMDB_ID.matcher(sid);
-        return m.find() ? m.group(1) : "";
+        return KinoEpisodeMetadataMatchSupport.extractBoundTmdbId(bound);
     }
 
     static boolean isBoundMovie(SeriesScrapeStore.OverrideRecord bound) {
-        if (bound == null || bound.subjectId == null) return false;
-        return bound.subjectId.trim().toLowerCase(Locale.ROOT).startsWith("tmdb:movie:");
+        return KinoEpisodeMetadataMatchSupport.isBoundMovie(bound);
     }
 
     static boolean isBoundTv(SeriesScrapeStore.OverrideRecord bound) {
-        if (bound == null || bound.subjectId == null) return false;
-        return bound.subjectId.trim().toLowerCase(Locale.ROOT).startsWith("tmdb:tv:");
+        return KinoEpisodeMetadataMatchSupport.isBoundTv(bound);
     }
 
     static boolean isMovieItem(
@@ -454,42 +428,9 @@ final class TvEpisodeMetadata {
         return !ImmersivePoster.likelySeries(video);
     }
 
+
     static String exactMovie(JSONObject json, String title, String year) {
-        JSONArray rows = json == null ? null : json.optJSONArray("results");
-        if (rows == null || rows.length() == 0) return "";
-        String query = norm(title);
-        String requiredYear = yearOf(year);
-        String exactFallback = "";
-        String fuzzyFallback = "";
-        for (int i = 0; i < Math.min(rows.length(), 10); i++) {
-            JSONObject row = rows.optJSONObject(i);
-            if (row == null) continue;
-            String id = row.optString("id");
-            if (!POSITIVE_ID.matcher(id).matches()) continue;
-            String n1 = norm(text(row, "title"));
-            String n2 = norm(text(row, "original_title"));
-            boolean yearMatch =
-                    !requiredYear.isEmpty()
-                            && text(row, "release_date").startsWith(requiredYear + "-");
-            boolean titleMatch = query.equals(n1) || query.equals(n2);
-            if (titleMatch) {
-                if (!requiredYear.isEmpty()) {
-                    if (yearMatch) return id;
-                    if (exactFallback.isEmpty()) exactFallback = id;
-                } else {
-                    return id;
-                }
-            } else if (fuzzyFallback.isEmpty() && !query.isEmpty()) {
-                boolean prefixOrContain =
-                        (!n1.isEmpty() && (n1.contains(query) || query.contains(n1)))
-                                || (!n2.isEmpty() && (n2.contains(query) || query.contains(n2)));
-                if (prefixOrContain && (requiredYear.isEmpty() || yearMatch)) {
-                    fuzzyFallback = id;
-                }
-            }
-        }
-        if (!exactFallback.isEmpty()) return exactFallback;
-        return fuzzyFallback;
+        return KinoEpisodeMetadataMatchSupport.exactMovie(json, title, year);
     }
 
     static TvEpisodeMetadata fromMovieJson(
@@ -743,28 +684,11 @@ final class TvEpisodeMetadata {
     }
 
     static String norm(String title) {
-        return TITLE_NORM_SEP.matcher(title.toLowerCase(Locale.ROOT)).replaceAll("");
+        return KinoEpisodeMetadataMatchSupport.norm(title);
     }
 
     static String exactSeries(JSONObject json, String title, String year) {
-        JSONArray rows = json == null ? null : json.optJSONArray("results");
-        if (rows == null || rows.length() == 0) return "";
-        String query = norm(title), found = "";
-        Matcher y = YEAR.matcher(year == null ? "" : year);
-        String requiredYear = y.find() ? y.group() : "";
-        for (int i = 0; i < Math.min(rows.length(), 15); i++) {
-            JSONObject row = rows.optJSONObject(i);
-            if (row == null
-                    || (!query.equals(norm(text(row, "name")))
-                            && !query.equals(norm(text(row, "original_name"))))) continue;
-            if (!requiredYear.isEmpty()
-                    && !text(row, "first_air_date").startsWith(requiredYear + "-")) continue;
-            String id = row.optString("id");
-            if (!POSITIVE_ID.matcher(id).matches()) continue;
-            if (found.isEmpty()) found = id;
-            else if (!id.equals(found) && requiredYear.isEmpty()) return found;
-        }
-        return found;
+        return KinoEpisodeMetadataMatchSupport.exactSeries(json, title, year);
     }
 
     static TvEpisodeMetadata fromSeason(

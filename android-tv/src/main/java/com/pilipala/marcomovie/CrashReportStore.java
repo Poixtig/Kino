@@ -180,68 +180,16 @@ final class CrashReportStore {
 
     /** Strips URLs, tokens, cookies, credentials, LAN IPs, and storage paths before writing. */
     static String sanitize(String raw) {
-        if (raw == null || raw.isEmpty()) return "";
-        String s = raw;
-        s = URL_PATTERN.matcher(s).replaceAll("[URL_REDACTED]");
-        s = GH_TOKEN_PATTERN.matcher(s).replaceAll("[TOKEN_REDACTED]");
-        s = BEARER_PATTERN.matcher(s).replaceAll("Bearer [REDACTED]");
-        s = SECRET_KV_PATTERN.matcher(s).replaceAll("$1=[REDACTED]");
-        s = LAN_IP_PATTERN.matcher(s).replaceAll("[LAN_IP]");
-        s = FILE_PATH_PATTERN.matcher(s).replaceAll("[PATH_REDACTED]");
-        return s;
+        return KinoCrashReportFormatAndRedactSupport.sanitize(raw);
     }
 
     static String computeFingerprint(String kind, String exceptionType, String stackTrace) {
-        String topFrame = "";
-        if (stackTrace != null && !stackTrace.isEmpty()) {
-            String[] lines = NEWLINE_PATTERN.split(stackTrace);
-            for (String line : lines) {
-                String t = line.trim();
-                if (t.startsWith("at com.pilipala.marcomovie.")) {
-                    topFrame = t;
-                    break;
-                }
-            }
-            if (topFrame.isEmpty()) {
-                for (String line : lines) {
-                    String t = line.trim();
-                    if (t.startsWith("at ")) {
-                        topFrame = t;
-                        break;
-                    }
-                }
-            }
-        }
-        String seed =
-                (kind == null ? "" : kind)
-                        + "|"
-                        + (exceptionType == null ? "" : exceptionType)
-                        + "|"
-                        + topFrame;
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest(seed.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(12);
-            for (int i = 0; i < 6 && i < digest.length; i++) {
-                hex.append(String.format(Locale.US, "%02x", digest[i] & 0xff));
-            }
-            return hex.toString();
-        } catch (Exception e) {
-            return String.format(Locale.US, "%08x", seed.hashCode());
-        }
+        return KinoCrashReportFormatAndRedactSupport.computeFingerprint(
+                kind, exceptionType, stackTrace);
     }
 
     static String formatStackTrace(Throwable error) {
-        if (error == null) return "";
-        StringWriter sw = new StringWriter(2048);
-        PrintWriter pw = new PrintWriter(sw);
-        error.printStackTrace(pw);
-        pw.flush();
-        String sanitized = sanitize(sw.toString());
-        if (sanitized.length() > MAX_STACK_CHARS) {
-            return sanitized.substring(0, MAX_STACK_CHARS) + "\n... [truncated]";
-        }
-        return sanitized;
+        return KinoCrashReportFormatAndRedactSupport.formatStackTrace(error, MAX_STACK_CHARS);
     }
 
     static String collectSanitizedAppLogs(int maxLines) {
@@ -677,112 +625,20 @@ final class CrashReportStore {
     }
 
     static String formatIssueTitle(List<CrashReport> reports) {
-        if (reports == null || reports.isEmpty()) {
-            return "[Crash] Kino 异常反馈";
-        }
-        CrashReport first = reports.get(0);
-        String ed = "android-mobile".equals(first.edition) ? "Mobile" : "TV";
-        String ver = first.appVersion.isEmpty() ? "unknown" : first.appVersion;
-        String sum =
-                first.summary == null || first.summary.isEmpty()
-                        ? first.kindLabel()
-                        : first.summary;
-        if (sum.length() > 72) sum = sum.substring(0, 72) + "…";
-        String suffix = reports.size() > 1 ? " (+" + (reports.size() - 1) + "条)" : "";
-        return "[Crash][" + ed + " " + ver + "] " + sum + suffix;
+        return KinoCrashReportFormatAndRedactSupport.formatIssueTitle(reports);
     }
 
     static String formatIssueMarkdown(List<CrashReport> reports) {
-        if (reports == null || reports.isEmpty()) return "";
-        CrashReport primary = reports.get(0);
-        StringBuilder sb = new StringBuilder(4096);
-        sb.append("<!-- crash-fingerprint: ").append(primary.fingerprint).append(" -->\n");
-        sb.append("### 设备与版本信息\n");
-        sb.append("| 字段 | 值 |\n| --- | --- |\n");
-        sb.append("| 应用版本 | `")
-                .append(primary.appVersion)
-                .append("` (code ")
-                .append(primary.appVersionCode)
-                .append(", ")
-                .append(primary.edition)
-                .append(") |\n");
-        sb.append("| 设备型号 | `")
-                .append(primary.manufacturer)
-                .append(' ')
-                .append(primary.deviceModel)
-                .append("` (board=`")
-                .append(primary.board)
-                .append("`, hw=`")
-                .append(primary.hardware)
-                .append("`, abi=`")
-                .append(primary.abi)
-                .append("`) |\n");
-        sb.append("| 系统版本 | Android ")
-                .append(primary.androidRelease)
-                .append(" (API ")
-                .append(primary.sdkInt)
-                .append(") · 堆内存上限 ")
-                .append(primary.memoryClassMb)
-                .append(" MB |\n");
-        if (!primary.playbackSnapshot.isEmpty()) {
-            sb.append("| 播放状态 | `").append(sanitize(primary.playbackSnapshot)).append("` |\n");
-        }
-        sb.append("| 崩溃指纹 | `").append(primary.fingerprint).append("` |\n\n");
-
-        for (int i = 0; i < reports.size(); i++) {
-            CrashReport r = reports.get(i);
-            sb.append("### 记录 #")
-                    .append(i + 1)
-                    .append(" · ")
-                    .append(r.displayTime())
-                    .append(" · ")
-                    .append(r.kindLabel())
-                    .append("\n");
-            sb.append("- **页面**：").append(r.screen).append('\n');
-            sb.append("- **摘要**：").append(sanitize(r.summary)).append("\n\n");
-            if (!r.stackTrace.isEmpty()) {
-                sb.append("<details>\n<summary>异常堆栈 / 进程退出信息（已脱敏）</summary>\n\n```text\n")
-                        .append(sanitize(r.stackTrace))
-                        .append("\n```\n</details>\n\n");
-            }
-            if (!r.recentLogs.isEmpty()) {
-                sb.append("<details>\n<summary>最近运行日志（已脱敏）</summary>\n\n```text\n")
-                        .append(sanitize(r.recentLogs))
-                        .append("\n```\n</details>\n\n");
-            }
-        }
-        sb.append("_由 Kino 客户端脱敏生成（不含片源链接、网盘凭证与个人隐私数据）。_\n");
-        return sb.toString();
+        return KinoCrashReportFormatAndRedactSupport.formatIssueMarkdown(reports);
     }
 
-    /**
-     * Builds a pre-filled GitHub New Issue URL within browser URL length limits so users on mobile
-     * can file a GitHub Issue with one tap when the automatic relay is unreachable.
-     */
     static String buildGithubNewIssueUrl(List<CrashReport> reports) {
-        String title = formatIssueTitle(reports);
-        String body = formatIssueMarkdown(reports);
-        if (body.length() > MAX_GITHUB_URL_BODY_CHARS) {
-            body =
-                    body.substring(0, MAX_GITHUB_URL_BODY_CHARS)
-                            + "\n\n...(完整日志已截断，请点击页面「一键复制完整日志」粘贴补充)";
-        }
-        try {
-            return GITHUB_ISSUES_NEW_URL
-                    + "?labels="
-                    + URLEncoder.encode("bug,crash-report", "UTF-8")
-                    + "&title="
-                    + URLEncoder.encode(title, "UTF-8")
-                    + "&body="
-                    + URLEncoder.encode(body, "UTF-8");
-        } catch (Exception e) {
-            return GITHUB_ISSUES_NEW_URL;
-        }
+        return KinoCrashReportFormatAndRedactSupport.buildGithubNewIssueUrl(
+                reports, GITHUB_ISSUES_NEW_URL, MAX_GITHUB_URL_BODY_CHARS);
     }
 
     private static String sanitizeFileName(String raw) {
-        if (raw == null || raw.isEmpty()) return "crash_" + System.currentTimeMillis();
-        return UNSAFE_FILENAME_PATTERN.matcher(raw).replaceAll("_");
+        return KinoCrashReportFormatAndRedactSupport.sanitizeFileName(raw);
     }
 
     private static String safeStr(String s) {
@@ -805,10 +661,6 @@ final class CrashReportStore {
     }
 
     static List<String> buildIssueLabels(CrashReport primary) {
-        String edition =
-                primary != null && "android-mobile".equals(primary.edition)
-                        ? "android-mobile"
-                        : "android-tv";
-        return Arrays.asList("bug", "crash-report", edition);
+        return KinoCrashReportFormatAndRedactSupport.buildIssueLabels(primary);
     }
 }

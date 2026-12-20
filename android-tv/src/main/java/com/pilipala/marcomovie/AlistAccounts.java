@@ -27,32 +27,11 @@ final class AlistAccounts {
     private AlistAccounts() {}
 
     static List<AlistEngine.MountConfig> parseMounts(String rawJson) {
-        List<AlistEngine.MountConfig> out = new ArrayList<>();
-        if (rawJson == null || rawJson.trim().isEmpty()) return out;
-        try {
-            JSONArray arr = new JSONArray(rawJson);
-            for (int i = 0; i < arr.length(); i++) {
-                AlistEngine.MountConfig cfg =
-                        AlistEngine.MountConfig.fromJson(arr.optJSONObject(i));
-                if (cfg != null) out.add(cfg);
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
+        return KinoAlistAccountsCodecSupport.parseMounts(rawJson);
     }
 
     static String serializeMounts(List<AlistEngine.MountConfig> mounts) {
-        JSONArray arr = new JSONArray();
-        if (mounts != null) {
-            for (AlistEngine.MountConfig cfg : mounts) {
-                if (cfg == null) continue;
-                try {
-                    arr.put(cfg.toJson());
-                } catch (Exception ignored) {
-                }
-            }
-        }
-        return arr.toString();
+        return KinoAlistAccountsCodecSupport.serializeMounts(mounts);
     }
 
     static List<AlistEngine.MountConfig> list(Context context) {
@@ -102,13 +81,7 @@ final class AlistAccounts {
     }
 
     static JSONObject toSiteJson(AlistEngine.MountConfig mount) throws Exception {
-        return new JSONObject()
-                .put("key", mount.siteKey())
-                .put("name", "AList · " + mount.name)
-                .put("type", 4)
-                .put("api", mount.apiUri())
-                .put("searchable", 1)
-                .put("quickSearch", 1);
+        return KinoAlistAccountsCodecSupport.toSiteJson(mount);
     }
 
     static String statusSummary(Context context) {

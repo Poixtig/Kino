@@ -608,7 +608,7 @@ object KinoCompanionServer {
                     else -> {
                         val subApi = req.path.removePrefix("/admin/api/")
                         200 to TvRemoteConfigServer.dispatchAdminApi(
-                            obtainAdminDelegate(act),
+                            obtainAdminDelegate(a),
                             req.method,
                             subApi,
                             req.body,

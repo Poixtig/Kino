@@ -427,19 +427,7 @@ final class TvEpisodeFocusCard extends LinearLayout {
     }
 
     static String mediaKind(Cms.Episode item) {
-        if (item == null || item.url == null) return "none";
-        try {
-            java.net.URI uri = java.net.URI.create(item.url);
-            String scheme = uri.getScheme();
-            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
-                return "indirect";
-            String path = uri.getPath().toLowerCase(java.util.Locale.ROOT);
-            if (path.endsWith(".m3u8")) return "hls";
-            if (path.endsWith(".mp4") || path.endsWith(".m4v")) return "file";
-            return "web";
-        } catch (RuntimeException invalid) {
-            return "indirect";
-        }
+        return KinoEpisodeFocusCardTextSupport.mediaKind(item);
     }
 
     private void presentText() {
@@ -470,22 +458,7 @@ final class TvEpisodeFocusCard extends LinearLayout {
     }
 
     static String synopsisText(TvEpisodeMetadata info, boolean loading, int attempts, boolean isMovie) {
-        if (!info.overview.isEmpty()) return info.overview;
-        if (!loading && !info.broadcastFacts.isEmpty()) {
-            String facts = info.broadcastFacts.replace(" · ", "\n");
-            return facts
-                    + (facts.contains("\n") ? " · " : "\n")
-                    + (info.temporarilyUnavailable ? "简介暂不可用" : (isMovie ? "暂无影片简介" : "暂无小结"));
-        }
-        if (loading) {
-            if (isMovie) return attempts > 1 ? "正在重试影片资料…" : "正在加载影片资料…";
-            return attempts > 1 ? "正在重试分集资料…" : "正在加载分集资料…";
-        }
-        if (info.temporarilyUnavailable) {
-            if (isMovie) return attempts < 2 ? "影片资料暂未加载，稍后重试" : "影片资料暂不可用，可重新进入重试";
-            return attempts < 2 ? "分集资料暂未加载，稍后重试" : "分集资料暂不可用，可重新进入重试";
-        }
-        return isMovie ? "暂无影片简介" : "暂无本集小结";
+        return KinoEpisodeFocusCardTextSupport.synopsisText(info, loading, attempts, isMovie);
     }
 
     private void updateArtHint() {
@@ -521,11 +494,8 @@ final class TvEpisodeFocusCard extends LinearLayout {
             TvEpisodeMetadata metadata,
             boolean frameSourcesFinished,
             boolean imageRequestInFlight) {
-        return resolved
-                && metadata != null
-                && metadata.overview.isEmpty()
-                && frameSourcesFinished
-                && !imageRequestInFlight;
+        return KinoEpisodeFocusCardTextSupport.collapseMissingArt(
+                resolved, metadata, frameSourcesFinished, imageRequestInFlight);
     }
 
     private void applyMissingLayout(boolean compact) {
@@ -548,80 +518,19 @@ final class TvEpisodeFocusCard extends LinearLayout {
 
     static String numberLabel(
             String label, Cms.Episode ep, TvSeriesScraper.ScrapedEpisode scraped) {
-        if (scraped != null
-                && !scraped.episodeTitle.isEmpty()
-                && label.equals(scraped.cleanDisplayLabel + " · " + scraped.episodeTitle)) {
-            return scraped.cleanDisplayLabel;
-        }
-        // Some structured sources put the episode title in the visible name and carry its number
-        // separately.
-        if (ep != null && ep.details != null && (scraped == null || scraped.episodeNumber <= 0)) {
-            int episode = ep.details.optInt("episode_number", -1);
-            int season = ep.details.optInt("season_number", -1);
-            if (episode > 0 && episode <= 9999 && season >= -1 && season <= 999) {
-                if (season == 0) return "特别篇 " + episode;
-                return (season > 1 ? "第" + season + "季 · " : "") + "第" + episode + "集";
-            }
-        }
-        return label;
-    }
-
-    private static final String ORDINAL = "([0-9]{1,4}|[零〇一二两三四五六七八九十百千]{1,7})";
-    private static final java.util.regex.Pattern NUMBER_ONLY =
-            java.util.regex.Pattern.compile(
-                    "(?i)^(?:(?:第"
-                            + ORDINAL
-                            + "季|s([0-9]{1,3}))[·:：.-]?)?"
-                            + "(?:第"
-                            + ORDINAL
-                            + "[集话話]|(?:episode|ep|e)?([0-9]{1,4}))$");
-
-    private static int ordinal(String raw) {
-        if (raw == null) return -1;
-        if (raw.charAt(0) >= '0' && raw.charAt(0) <= '9') return Integer.parseInt(raw);
-        return TvSeriesScraper.parseChineseNumeral(raw);
-    }
-
-    /** Match only a whole ordinal. A real title containing an episode number is retained. */
-    private static int[] bareNumber(String text) {
-        java.util.regex.Matcher found = NUMBER_ONLY.matcher(text.replaceAll("[\\s　]+", ""));
-        if (!found.matches()) return null;
-        int season = ordinal(found.group(1) != null ? found.group(1) : found.group(2));
-        int episode = ordinal(found.group(3) != null ? found.group(3) : found.group(4));
-        return episode > 0 ? new int[] {season, episode} : null;
+        return KinoEpisodeFocusCardTextSupport.numberLabel(label, ep, scraped);
     }
 
     static String distinctTitle(String label, String official) {
-        String extra = official == null ? "" : official.trim();
-        if (extra.isEmpty() || label.equals(extra)) return "";
-        int[] number = bareNumber(label), other = bareNumber(extra);
-        if (number != null && other != null) {
-            boolean same = number[1] == other[1] && (other[0] == -1 || number[0] == other[0]);
-            return same ? "" : extra;
-        }
-        return label.contains(extra) ? "" : extra;
+        return KinoEpisodeFocusCardTextSupport.distinctTitle(label, official);
     }
 
     static String episodeHeading(String label, String officialTitle) {
-        String name = label == null ? "" : label.trim();
-        String extra = distinctTitle(name, officialTitle);
-        return name.isEmpty() ? extra : extra.isEmpty() ? name : name + " · " + extra;
+        return KinoEpisodeFocusCardTextSupport.episodeHeading(label, officialTitle);
     }
 
-    /** Select a single picture. Extra URLs are fallback candidates only when a request fails. */
     static String nextStillUrl(TvEpisodeMetadata info, Set<String> failed) {
-        String primary = info.stillUrl;
-        if (!primary.isEmpty() && !failed.contains(primary)) return primary;
-        Set<String> alternatives = new LinkedHashSet<>();
-        for (String frame : info.frameUrls) {
-            if (frame == null
-                    || frame.isEmpty()
-                    || frame.equals(primary)
-                    || !alternatives.add(frame)) continue;
-            if (!failed.contains(frame)) return frame;
-            if (alternatives.size() == 2) break;
-        }
-        return "";
+        return KinoEpisodeFocusCardTextSupport.nextStillUrl(info, failed);
     }
 
     private void bindStill(int id) {

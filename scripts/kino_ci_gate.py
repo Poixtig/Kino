@@ -120,11 +120,12 @@ def check_embedded_web_js_and_security() -> None:
     kcs_path = os.path.join(SRC_MAIN, "kotlin/com/pilipala/marcomovie/KinoCompanionServer.kt")
     comp_html_path = os.path.join(SRC_MAIN, "assets/companion.html")
     rcs_path = os.path.join(SRC_MAIN, "java/com/pilipala/marcomovie/TvRemoteConfigServer.java")
+    rcs_kt_path = os.path.join(SRC_MAIN, "kotlin/com/pilipala/marcomovie/KinoRemoteConfigConsoleHtmlSupport.kt")
     rcd_path = os.path.join(SRC_MAIN, "java/com/pilipala/marcomovie/TvRemoteConfigDialog.java")
 
     kcs = open(kcs_path, "r", encoding="utf-8").read()
     comp_html = open(comp_html_path, "r", encoding="utf-8").read() if os.path.isfile(comp_html_path) else kcs
-    rcs = open(rcs_path, "r", encoding="utf-8").read()
+    rcs = open(rcs_kt_path, "r", encoding="utf-8").read() if os.path.isfile(rcs_kt_path) else open(rcs_path, "r", encoding="utf-8").read()
     rcd = open(rcd_path, "r", encoding="utf-8").read()
 
     # Security & lifecycle invariants
@@ -163,15 +164,15 @@ def check_embedded_web_js_and_security() -> None:
         js_kcs = comp_html[idx + 8 : idx2]
         run_node_check("assets/companion.html", js_kcs)
 
-    m = re.search(r"private static String buildConsoleJs\(\) \{(.*?)^\s*\}", rcs, re.S | re.M)
+    m = re.search(r"private (?:static String |fun )buildConsoleJs\(\)(?:: String)? \{(.*?)^\s*\}", rcs, re.S | re.M)
     if not m:
-        fail("JS_SYNTAX", "Could not locate buildConsoleJs() in TvRemoteConfigServer.java")
+        fail("JS_SYNTAX", "Could not locate buildConsoleJs() in TvRemoteConfigServer / KinoRemoteConfigConsoleHtmlSupport")
     else:
         chunks = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
         js_rcs = "const BASE='/admin';\n" + "".join(
-            c.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\") for c in chunks
+            c.replace("\\$", "$").replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\") for c in chunks
         )
-        run_node_check("TvRemoteConfigServer.java", js_rcs)
+        run_node_check("KinoRemoteConfigConsoleHtmlSupport.kt", js_rcs)
 
 
 def run_node_check(label: str, js_code: str) -> None:

@@ -28,6 +28,14 @@ import java.util.TreeMap;
  * without a separate focused-title bar.
  */
 final class DetailScreen {
+    private static final java.util.regex.Pattern RX_TAG_SPLIT =
+            java.util.regex.Pattern.compile("[/,，、\\s]+");
+    private static final java.util.regex.Pattern RX_PREFIX_SPLIT =
+            java.util.regex.Pattern.compile("[\\s:：·—\\-]+");
+    private static final java.util.regex.Pattern RX_TITLE_PUNCT =
+            java.util.regex.Pattern.compile("[\\s·:：\\-—_（）()【】\\[\\]《》〈〉\"“”'’!！?？,，.。]");
+    private static final java.util.regex.Pattern RX_LEADING_SEP =
+            java.util.regex.Pattern.compile("^[\\s:：·—\\-]+");
     private static long lastLineHorizontalDpadTime;
 
     private DetailScreen() {}
@@ -125,7 +133,7 @@ final class DetailScreen {
         if (v.year != null && !v.year.trim().isEmpty()) pills.add(v.year.trim());
         if (v.area != null && !v.area.trim().isEmpty()) pills.add(v.area.trim());
         if (v.tag != null && !v.tag.trim().isEmpty()) {
-            String[] parts = v.tag.split("[/,，、\\s]+");
+            String[] parts = RX_TAG_SPLIT.split(v.tag);
             int added = 0;
             for (String p : parts) {
                 String clean = p.trim();
@@ -979,7 +987,7 @@ final class DetailScreen {
         if (title == null) return "";
         String t = title.trim();
         if (t.isEmpty()) return "";
-        String[] parts = t.split("[\\s:：·—\\-]+", 2);
+        String[] parts = RX_PREFIX_SPLIT.split(t, 2);
         if (parts.length >= 2) {
             String p = parts[0].trim();
             if (p.length() >= 2) return p;
@@ -989,9 +997,7 @@ final class DetailScreen {
 
     private static String normalizeSeasonKey(String raw) {
         if (raw == null) return "";
-        return raw.toLowerCase(Locale.ROOT)
-                .replaceAll("[\\s·:：\\-—_（）()【】\\[\\]《》〈〉\"“”'’!！?？,，.。]", "")
-                .trim();
+        return RX_TITLE_PUNCT.matcher(raw.toLowerCase(Locale.ROOT)).replaceAll("").trim();
     }
 
     private static String extractArcSubtitle(String fullTitle, String prefix) {
@@ -999,7 +1005,7 @@ final class DetailScreen {
         String t = fullTitle.trim();
         if (prefix != null && !prefix.isEmpty() && t.startsWith(prefix)) {
             t = t.substring(prefix.length()).trim();
-            t = t.replaceFirst("^[\\s:：·—\\-]+", "").trim();
+            t = RX_LEADING_SEP.matcher(t).replaceFirst("").trim();
         }
         return t;
     }

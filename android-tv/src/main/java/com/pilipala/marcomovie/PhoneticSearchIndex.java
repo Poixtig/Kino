@@ -13,6 +13,7 @@ public final class PhoneticSearchIndex {
     private static final Pattern RX_HAS_CJK = Pattern.compile(".*[\\u3400-\\u9fff].*");
     private static final Pattern RX_QUERY_ALNUM = Pattern.compile("[a-zv0-9]+");
     private static final Pattern RX_QUERY_SEP = Pattern.compile("[\\s'’-]");
+    private static final Pattern RX_WHITESPACE = Pattern.compile("\\s+");
 
     static final class Entry {
         String text, full, initials;
@@ -210,7 +211,7 @@ public final class PhoneticSearchIndex {
                     if (cpCount == 1) {
                         addReading(e.text.codePointAt(0), e.full);
                     } else if (e.weight >= 50) {
-                        String[] syllables = parts[1].trim().split("\\s+");
+                        String[] syllables = RX_WHITESPACE.split(parts[1].trim());
                         if (syllables.length == cpCount) {
                             int offset = 0;
                             for (int si = 0; si < cpCount; si++) {

@@ -524,91 +524,24 @@ final class TvNavCustomizeDialog {
     }
 
     private static TvNavConfig.Module findModuleByKey(List<TvNavConfig.Module> mods, String key) {
-        if (mods == null || key == null) return null;
-        for (TvNavConfig.Module m : mods) {
-            if (m != null && key.equals(m.key)) return m;
-        }
-        return null;
+        return KinoNavCustomizeDialogUiSupport.findModuleByKey(mods, key);
     }
 
     private static String formatRowTitle(int idx, TvNavConfig.Module m, boolean isGrabbed) {
-        return (idx + 1)
-                + "  "
-                + m.label
-                + (m.isCustomizedName() ? "（" + m.defaultLabel + "）" : "")
-                + (isGrabbed ? "  · 排序中 ↑↓" : "");
+        return KinoNavCustomizeDialogUiSupport.formatRowTitle(idx, m, isGrabbed);
     }
 
     private static void showRenameDialog(
             MainActivity a, TvNavConfig.Module module, MainActivity.Done<String> onConfirm) {
-        LinearLayout box = a.vertical();
-        EditText input = new EditText(a);
-        input.setText(module.label);
-        input.setHint("默认：" + module.defaultLabel + "（最多 " + TvNavConfig.MAX_LABEL_LEN + " 字）");
-        input.setTextColor(MainActivity.WHITE);
-        input.setHintTextColor(0x88cbd5e1);
-        input.setSingleLine(true);
-        input.setFilters(
-                new InputFilter[] {new InputFilter.LengthFilter(TvNavConfig.MAX_LABEL_LEN)});
-        input.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x28ffffff);
-        bg.setCornerRadius(a.dp(12));
-        bg.setStroke(Math.max(1, a.dp(1)), 0x44ffffff);
-        input.setBackground(bg);
-        View wrapped = TvQrInputHelper.wrap(a, input, "修改「" + module.defaultLabel + "」显示名称");
-        box.addView(wrapped, new LinearLayout.LayoutParams(-1, -2));
-
-        new AppDialog.Builder(a)
-                .setTitle("修改「" + module.defaultLabel + "」名称")
-                .setMessage("留空将自动恢复为默认名称「" + module.defaultLabel + "」。")
-                .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton(
-                        "保存",
-                        (d, w) -> {
-                            String val = input.getText() != null ? input.getText().toString() : "";
-                            if (onConfirm != null) {
-                                try {
-                                    onConfirm.accept(val);
-                                } catch (Exception ignored) {
-                                }
-                            }
-                        })
-                .show();
+        KinoNavCustomizeDialogUiSupport.showRenameDialog(a, module, onConfirm);
     }
 
     private static void styleRowBtn(MainActivity a, Button btn, boolean focused, boolean grabbed) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(a.dp(10));
-        if (focused) {
-            bg.setColor(grabbed ? 0xFFF2F4F8 : TvV17Theme.FOCUS);
-            btn.setTextColor(TvV17Theme.FOCUS_TEXT);
-        } else if (grabbed) {
-            bg.setColor(0x40FFFFFF);
-            bg.setStroke(Math.max(1, a.dp(1.2f)), 0xAAFFFFFF);
-            btn.setTextColor(0xffffffff);
-        } else {
-            bg.setColor(0x4a1b222e);
-            btn.setTextColor(TvV17Theme.TEXT);
-        }
-        btn.setBackground(bg);
+        KinoNavCustomizeDialogUiSupport.styleRowBtn(a, btn, focused, grabbed);
     }
 
     private static void styleSwitchCapsule(MainActivity a, View wrap, boolean focused) {
-        if (focused) {
-            GradientDrawable ring = new GradientDrawable();
-            ring.setColor(0x28ffffff);
-            ring.setCornerRadius(a.dp(999));
-            ring.setStroke(Math.max(2, a.dp(1.6f)), 0xfff5f5f7);
-            wrap.setBackground(ring);
-            wrap.setScaleX(1.06f);
-            wrap.setScaleY(1.06f);
-        } else {
-            wrap.setBackground(null);
-            wrap.setScaleX(1f);
-            wrap.setScaleY(1f);
-        }
+        KinoNavCustomizeDialogUiSupport.styleSwitchCapsule(a, wrap, focused);
     }
 
     /** Compact rounded vector pencil icon button for editing a navigation module's label. */
@@ -643,46 +576,17 @@ final class TvNavCustomizeDialog {
 
         @Override
         protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float r = a.dp(10);
-            bounds.set(0, 0, w, h);
-
-            bgPaint.setStyle(Paint.Style.FILL);
-            bgPaint.setColor(focused ? TvV17Theme.FOCUS : 0x4a1b222e);
-            c.drawRoundRect(bounds, r, r, bgPaint);
-
-            if (!focused) {
-                strokePaint.setStrokeWidth(Math.max(1f, a.dp(0.9f)));
-                strokePaint.setColor(0x20ffffff);
-                float inset = strokePaint.getStrokeWidth() * 0.5f;
-                bounds.set(inset, inset, w - inset, h - inset);
-                c.drawRoundRect(bounds, r, r, strokePaint);
-            }
-
-            float side = Math.min(w, h);
-            float cx = w * 0.5f;
-            float cy = h * 0.5f;
-            float u = side * 0.25f;
-
-            iconPaint.setStrokeWidth(Math.max(1.8f, side * 0.062f));
-            iconPaint.setColor(focused ? TvV17Theme.FOCUS_TEXT : 0xdce2ebf7);
-
-            // Clean tilted pencil silhouette + writing baseline
-            pencilPath.reset();
-            pencilPath.moveTo(cx - u * 0.85f, cy + u * 0.82f);
-            pencilPath.lineTo(cx - u * 0.62f, cy + u * 0.16f);
-            pencilPath.lineTo(cx + u * 0.44f, cy - u * 0.90f);
-            pencilPath.lineTo(cx + u * 0.90f, cy - u * 0.44f);
-            pencilPath.lineTo(cx - u * 0.16f, cy + u * 0.62f);
-            pencilPath.close();
-            c.drawPath(pencilPath, iconPaint);
-
-            // Pencil collar detail line
-            c.drawLine(cx + u * 0.18f, cy - u * 0.64f, cx + u * 0.64f, cy - u * 0.18f, iconPaint);
-
-            // Subtle edit baseline under the nib
-            c.drawLine(cx + u * 0.12f, cy + u * 0.86f, cx + u * 0.92f, cy + u * 0.86f, iconPaint);
+            KinoNavCustomizeDialogUiSupport.drawEditIcon(
+                    a,
+                    c,
+                    getWidth(),
+                    getHeight(),
+                    focused,
+                    bgPaint,
+                    strokePaint,
+                    iconPaint,
+                    bounds,
+                    pencilPath);
         }
     }
 }

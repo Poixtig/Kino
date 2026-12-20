@@ -32,6 +32,8 @@ import java.util.Locale;
 
 /** Explicit local settings entry; the source owns its login and configuration UI. */
 final class CatPawSettings {
+    private static final java.util.regex.Pattern RX_CRLF =
+            java.util.regex.Pattern.compile("\r\n");
     private static final String TV_FOCUS_ASSIST_JS =
             "(function(){try{"
                     + "if(!document.getElementById('marco-tv-focus-css')){"
@@ -475,7 +477,7 @@ final class CatPawSettings {
             if (headerEnd < 0) return false;
             String hdrStr = new String(rawReq, 0, headerEnd, StandardCharsets.ISO_8859_1);
             String hostVal = null;
-            String[] lines = hdrStr.split("\r\n");
+            String[] lines = RX_CRLF.split(hdrStr);
             for (int i = 1; i < lines.length; i++) {
                 String line = lines[i];
                 if (line.toLowerCase(Locale.ROOT).startsWith("host:")) {
@@ -494,7 +496,7 @@ final class CatPawSettings {
             int headerEnd = findHeaderEnd(raw);
             if (headerEnd < 0) return raw;
             String hdrStr = new String(raw, 0, headerEnd, StandardCharsets.ISO_8859_1);
-            String[] lines = hdrStr.split("\r\n");
+            String[] lines = RX_CRLF.split(hdrStr);
             StringBuilder out = new StringBuilder();
             boolean hasHost = false;
             boolean hasOrigin = false;
@@ -574,7 +576,7 @@ final class CatPawSettings {
         }
 
         private static boolean isChunkedTransferEncoding(String lowerHdr) {
-            for (String line : lowerHdr.split("\r\n")) {
+            for (String line : RX_CRLF.split(lowerHdr)) {
                 if (line.startsWith("transfer-encoding:") && line.contains("chunked")) {
                     return true;
                 }
@@ -636,7 +638,7 @@ final class CatPawSettings {
         }
 
         private static String replaceContentLength(String headers, int newLen) {
-            String[] lines = headers.split("\r\n", -1);
+            String[] lines = RX_CRLF.split(headers, -1);
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < lines.length; i++) {
                 String line = lines[i];
@@ -663,7 +665,7 @@ final class CatPawSettings {
         }
 
         private static int parseContentLength(String hdrs) {
-            for (String line : hdrs.split("\r\n")) {
+            for (String line : RX_CRLF.split(hdrs)) {
                 if (line.toLowerCase(Locale.ROOT).startsWith("content-length:")) {
                     try {
                         return Integer.parseInt(line.substring("content-length:".length()).trim());

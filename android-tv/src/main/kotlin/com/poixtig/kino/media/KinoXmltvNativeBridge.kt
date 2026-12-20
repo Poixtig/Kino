@@ -16,7 +16,25 @@ import java.nio.charset.StandardCharsets
  */
 object KinoXmltvNativeBridge {
 
+    private const val LIB_NAME = "kino_stream_core"
     private const val MAGIC_XTV1 = 0x31565458 // "XTV1" little-endian
+
+    @Volatile private var loadAttempted = false
+    @Volatile private var nativeLoaded = false
+
+    @Synchronized
+    private fun ensureNativeLoaded(): Boolean {
+        if (nativeLoaded) return true
+        if (loadAttempted) return false
+        loadAttempted = true
+        nativeLoaded = try {
+            System.loadLibrary(LIB_NAME)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+        return nativeLoaded
+    }
 
     interface GuideSink {
         fun addAlias(channelId: String, alias: String)
@@ -37,7 +55,7 @@ object KinoXmltvNativeBridge {
         sink: GuideSink,
     ): Boolean {
         if (bytes == null || offset < 0 || length <= 0 || offset + length > bytes.size) return false
-        if (!KinoStreamNative.isLoaded()) return false
+        if (!ensureNativeLoaded()) return false
         val wire =
             try {
                 nativeParseXmltvUtf8(

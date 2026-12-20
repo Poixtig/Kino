@@ -23,9 +23,6 @@ import java.util.concurrent.*;
 
 /** Optional Android system backend. It owns no ExoPlayer instance or public files. */
 public final class SystemPlayer extends MoviePlayer {
-    private static final java.util.regex.Pattern SUB_DIGITS_PAT = java.util.regex.Pattern.compile("\\d+");
-    private static final java.util.regex.Pattern SUB_ASS_TAG_PAT = java.util.regex.Pattern.compile("\\{\\\\[^}]*\\}");
-    private static final java.util.regex.Pattern SUB_HTML_TAG_PAT = java.util.regex.Pattern.compile("<[^>]+>");
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AudioManager audio;
@@ -425,22 +422,8 @@ public final class SystemPlayer extends MoviePlayer {
         return onMain(
                 () -> {
                     if (released || width <= 0 || height <= 0) return "分辨率未知";
-                    int longEdge = Math.max(width, height);
-                    String tier =
-                            longEdge >= 3800
-                                    ? "4K "
-                                    : longEdge >= 2500
-                                            ? "2K "
-                                            : longEdge >= 1900
-                                                    ? "1080P "
-                                                    : longEdge >= 1200 ? "720P " : "";
-                    StringBuilder sb = new StringBuilder();
-                    sb.append(tier).append(width).append(" × ").append(height);
-                    String vTag = detectVideoRangeOrCodecLabel();
-                    if (!vTag.isEmpty()) sb.append(" · ").append(vTag);
-                    String aTag = detectAudioLabel();
-                    if (!aTag.isEmpty()) sb.append(" · ").append(aTag);
-                    return sb.toString();
+                    return KinoSystemPlayerMetadataAndBadgeSupport.formatVideoResolution(
+                            width, height, detectVideoRangeOrCodecLabel(), detectAudioLabel());
                 });
     }
 
@@ -504,31 +487,13 @@ public final class SystemPlayer extends MoviePlayer {
                     }
                     // Amlogic/OEM MediaPlayer often strips color keys from TrackInfo; infer HDR
                     // from episode/line metadata on HD/4K streams so TV HDR flicker guard engages.
-                    String meta = combinedMetadataLower();
-                    return (width >= 1920 || height >= 1080)
-                            && (meta.contains("hdr")
-                                    || meta.contains("dovi")
-                                    || meta.contains("dolby vision")
-                                    || meta.contains("dolby.vision")
-                                    || meta.contains("杜比视界")
-                                    || meta.contains("hlg")
-                                    || meta.contains("dv."));
+                    return KinoSystemPlayerMetadataAndBadgeSupport.isHdrFromMetadata(
+                            width, height, combinedMetadataLower());
                 });
     }
 
     private String combinedMetadataLower() {
-        StringBuilder sb = new StringBuilder();
-        if (options != null) {
-            String ep = options.optString("_episodeName", "");
-            String line = options.optString("_lineName", "");
-            if (!ep.isEmpty()) sb.append(ep).append(' ');
-            if (!line.isEmpty()) sb.append(line).append(' ');
-        }
-        if (mediaUri != null) {
-            String path = mediaUri.getPath();
-            if (path != null) sb.append(path);
-        }
-        return sb.toString().toLowerCase(Locale.ROOT);
+        return KinoSystemPlayerMetadataAndBadgeSupport.combinedMetadataLower(options, mediaUri);
     }
 
     private String detectVideoRangeOrCodecLabel() {
@@ -557,18 +522,8 @@ public final class SystemPlayer extends MoviePlayer {
             }
         } catch (Throwable ignored) {
         }
-        String meta = combinedMetadataLower();
-        if (meta.contains("dolby vision")
-                || meta.contains("dolby.vision")
-                || meta.contains("dovi")
-                || meta.contains("杜比视界")
-                || meta.contains("dv.")) {
-            return "DOLBY VISION";
-        }
-        if (meta.contains("hdr10+") || meta.contains("hdr10plus")) return "HDR10+";
-        if (meta.contains("hdr")) return "HDR10";
-        if (meta.contains("hlg")) return "HLG HDR";
-        return codecLabel;
+        return KinoSystemPlayerMetadataAndBadgeSupport.detectVideoRangeOrCodecFromMeta(
+                combinedMetadataLower(), codecLabel);
     }
 
     private String detectAudioLabel() {
@@ -596,23 +551,8 @@ public final class SystemPlayer extends MoviePlayer {
                             fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
                                     ? fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                                     : 0;
-                    String chTag =
-                            ch >= 8
-                                    ? " 7.1"
-                                    : ch == 6
-                                            ? " 5.1"
-                                            : ch == 2
-                                                    ? " 2.0"
-                                                    : ch == 1
-                                                            ? " 1.0"
-                                                            : (ch > 0 ? " " + ch + "CH" : "");
-                    if (ml.contains("eac3-joc")) return "DD+ ATMOS" + chTag;
-                    if (ml.contains("eac3")) return "DD+" + chTag;
-                    if (ml.contains("ac3")) return "DOLBY AUDIO" + chTag;
-                    if (ml.contains("truehd")) return "TRUEHD" + chTag;
-                    if (ml.contains("dts")) return "DTS" + chTag;
-                    if (ml.contains("flac")) return "FLAC" + chTag;
-                    if (ml.contains("mp4a") || ml.contains("aac")) return "AAC" + chTag;
+                    String label = KinoSystemPlayerMetadataAndBadgeSupport.formatAudioLabel(ml, ch);
+                    if (!label.isEmpty()) return label;
                 }
             }
         } catch (Throwable ignored) {
@@ -795,11 +735,7 @@ public final class SystemPlayer extends MoviePlayer {
     }
 
     private static boolean textMime(String mime) {
-        return mime != null
-                && (mime.startsWith("text/")
-                        || mime.equals("application/x-subrip")
-                        || mime.equals("application/ttml+xml")
-                        || mime.equals("application/x-quicktime-tx3g"));
+        return KinoSystemPlayerMetadataAndBadgeSupport.isTextMime(mime);
     }
 
     @Override
@@ -819,12 +755,14 @@ public final class SystemPlayer extends MoviePlayer {
                             trackType = track.getTrackType();
                         } catch (RuntimeException ignored) {
                         }
-                        if (language == null || language.equals("und"))
-                            language = type == 1 ? "音轨" : "字幕";
-                        String label = language + " " + (labels.size() + 1);
-                        if (externalTracks.contains(index)) label = "外挂SRT · " + language;
                         int selected = safeSelectedTrack(trackType);
-                        labels.add((selected == index ? "✓ " : "") + label);
+                        labels.add(
+                                KinoSystemPlayerMetadataAndBadgeSupport.formatTrackLabel(
+                                        language,
+                                        type,
+                                        labels.size() + 1,
+                                        externalTracks.contains(index),
+                                        selected == index));
                     }
                     return labels;
                 });
@@ -1007,18 +945,7 @@ public final class SystemPlayer extends MoviePlayer {
     }
 
     private static String plainCaption(String text) {
-        StringBuilder out = new StringBuilder();
-        for (String line : text.replace("\r", "").split("\n")) {
-            String value = line.trim();
-            if (value.isEmpty()
-                    || value.equals("WEBVTT")
-                    || SUB_DIGITS_PAT.matcher(value).matches()
-                    || value.contains("-->")
-                    || value.startsWith("X-TIMESTAMP-MAP")) continue;
-            if (out.length() > 0) out.append('\n');
-            out.append(SUB_HTML_TAG_PAT.matcher(SUB_ASS_TAG_PAT.matcher(value).replaceAll("")).replaceAll(""));
-        }
-        return out.toString();
+        return KinoSystemPlayerMetadataAndBadgeSupport.plainCaption(text);
     }
 
     private void caption(CharSequence text) {
@@ -1037,28 +964,9 @@ public final class SystemPlayer extends MoviePlayer {
     public List<String> mediaBadges() {
         return onMain(
                 () -> {
-                    List<String> out = new ArrayList<>(4);
-                    if (released) return out;
-                    int longEdge = Math.max(width, height);
-                    String tier =
-                            longEdge >= 3800
-                                    ? "4K"
-                                    : longEdge >= 2500
-                                            ? "2K"
-                                            : longEdge >= 1900
-                                                    ? "1080P"
-                                                    : longEdge >= 1200
-                                                            ? "720P"
-                                                            : (width > 0 && height > 0
-                                                                    ? height + "P"
-                                                                    : "");
-                    if (!tier.isEmpty()) out.add(tier);
-                    String vTag = detectVideoRangeOrCodecLabel();
-                    if (!vTag.isEmpty()) out.add(vTag);
-                    String aTag = detectAudioLabel();
-                    if (!aTag.isEmpty()) out.add(aTag);
-                    out.add("系统播放");
-                    return out;
+                    if (released) return new ArrayList<>(0);
+                    return KinoSystemPlayerMetadataAndBadgeSupport.buildMediaBadges(
+                            width, height, detectVideoRangeOrCodecLabel(), detectAudioLabel());
                 });
     }
 

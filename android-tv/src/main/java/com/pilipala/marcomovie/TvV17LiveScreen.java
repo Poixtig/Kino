@@ -122,14 +122,8 @@ final class TvV17LiveScreen {
 
     static int resolveActiveGroupIndex(
             List<LiveCatalog.Group> groups, String preferredGroupName, int fallbackIdx) {
-        if (groups == null || groups.isEmpty()) return 0;
-        if (preferredGroupName != null && !preferredGroupName.isEmpty()) {
-            for (int i = 0; i < groups.size(); i++) {
-                LiveCatalog.Group g = groups.get(i);
-                if (g != null && preferredGroupName.equals(g.name)) return i;
-            }
-        }
-        return Math.max(0, Math.min(fallbackIdx, groups.size() - 1));
+        return KinoLiveScreenStateAndEpgSupport.resolveActiveGroupIndex(
+                groups, preferredGroupName, fallbackIdx);
     }
 
     static void clearReturnFocus() {
@@ -769,30 +763,24 @@ final class TvV17LiveScreen {
         activeGroupIdx = resolveActiveGroupIndex(displayGroups, activeGroupName, activeGroupIdx);
         activeGroupName = displayGroups.isEmpty() ? "" : displayGroups.get(activeGroupIdx).name;
 
-        if (reorderMode) {
-            boolean validReorder =
-                    !displayGroups.isEmpty()
-                            && !LivePreferences.SEARCH_GROUP_NAME.equals(activeGroupName)
-                            && (prevGroupName.isEmpty() || prevGroupName.equals(activeGroupName))
-                            && !reorderChannelKey.isEmpty()
-                            && LivePreferences.assignGroupChannelKeys(
-                                            displayGroups.get(activeGroupIdx).channels)
-                                    .contains(reorderChannelKey);
-            if (!validReorder) {
-                reorderMode = false;
-                reorderChannelKey = "";
-            }
+        if (reorderMode
+                && !KinoLiveScreenStateAndEpgSupport.isReorderStillValid(
+                        displayGroups,
+                        activeGroupIdx,
+                        activeGroupName,
+                        prevGroupName,
+                        reorderChannelKey)) {
+            reorderMode = false;
+            reorderChannelKey = "";
         }
 
         if (!pendingFocusChannelKey.isEmpty() && !displayGroups.isEmpty()) {
-            List<LiveCatalog.Channel> curChs = displayGroups.get(activeGroupIdx).channels;
-            List<String> keys = LivePreferences.assignGroupChannelKeys(curChs);
-            for (int i = 0; i < keys.size(); i++) {
-                if (pendingFocusChannelKey.equals(keys.get(i))) {
-                    activePage = i / PAGE_SIZE;
-                    break;
-                }
-            }
+            int foundPage =
+                    KinoLiveScreenStateAndEpgSupport.findPageForChannelKey(
+                            displayGroups.get(activeGroupIdx).channels,
+                            pendingFocusChannelKey,
+                            PAGE_SIZE);
+            if (foundPage >= 0) activePage = foundPage;
         }
 
         updateHeaderStatus();
@@ -1448,29 +1436,21 @@ final class TvV17LiveScreen {
                             channel.name,
                             System.currentTimeMillis());
         }
-        String epgNow = channel.options.get("epg");
-        if (liveProg != null && !liveProg.title.isEmpty()) {
-            inspectorNowLabel.setText("正在播出 · " + liveProg.timeRangeLabel());
-            inspectorNowTitle.setText(liveProg.title);
-            float progress =
-                    LivePreferences.computeEpgProgress(
-                            liveProg.startMs, liveProg.stopMs, System.currentTimeMillis());
-            if (progress >= 0f) {
-                inspectorProgressTrack.setVisibility(View.VISIBLE);
-                int trackW = a.dp(226);
-                ViewGroup.LayoutParams flp = inspectorProgressFill.getLayoutParams();
-                flp.width = Math.max(a.dp(6), Math.round(trackW * progress));
-                inspectorProgressFill.setLayoutParams(flp);
-            } else {
-                inspectorProgressTrack.setVisibility(View.GONE);
-            }
-        } else if (epgNow != null && !epgNow.trim().isEmpty()) {
-            inspectorNowLabel.setText("正在播出");
-            inspectorNowTitle.setText(epgNow.trim());
-            inspectorProgressTrack.setVisibility(View.GONE);
+        KinoLiveScreenStateAndEpgSupport.InspectorEpgState epgState =
+                KinoLiveScreenStateAndEpgSupport.formatInspectorEpgState(
+                        liveProg,
+                        channel.options.get("epg"),
+                        System.currentTimeMillis(),
+                        a.dp(226),
+                        a.dp(6));
+        inspectorNowLabel.setText(epgState.nowLabel);
+        inspectorNowTitle.setText(epgState.nowTitle);
+        if (epgState.showProgress) {
+            inspectorProgressTrack.setVisibility(View.VISIBLE);
+            ViewGroup.LayoutParams flp = inspectorProgressFill.getLayoutParams();
+            flp.width = epgState.progressWidthPx;
+            inspectorProgressFill.setLayoutParams(flp);
         } else {
-            inspectorNowLabel.setText("当前状态");
-            inspectorNowTitle.setText("实时直播中");
             inspectorProgressTrack.setVisibility(View.GONE);
         }
 
@@ -1485,17 +1465,13 @@ final class TvV17LiveScreen {
                             1);
             if (!up.isEmpty()) nextXmltv = up.get(0);
         }
-        String nextEpg = channel.options.get("epg-next");
-        if (nextXmltv != null && !nextXmltv.title.isEmpty()) {
+        String nextText =
+                KinoLiveScreenStateAndEpgSupport.formatInspectorNextEpg(
+                        nextXmltv, channel.options.get("epg-next"));
+        if (!nextText.isEmpty()) {
             inspectorNextLabel.setVisibility(View.VISIBLE);
             inspectorNextTitle.setVisibility(View.VISIBLE);
-            String range = nextXmltv.timeRangeLabel();
-            inspectorNextTitle.setText(
-                    range.isEmpty() ? nextXmltv.title : (range + " " + nextXmltv.title));
-        } else if (nextEpg != null && !nextEpg.trim().isEmpty()) {
-            inspectorNextLabel.setVisibility(View.VISIBLE);
-            inspectorNextTitle.setVisibility(View.VISIBLE);
-            inspectorNextTitle.setText(nextEpg.trim());
+            inspectorNextTitle.setText(nextText);
         } else {
             inspectorNextLabel.setVisibility(View.GONE);
             inspectorNextTitle.setVisibility(View.GONE);
@@ -1921,9 +1897,7 @@ final class TvV17LiveScreen {
     }
 
     private static String truncateLabel(String text, int max) {
-        if (text == null) return "";
-        String t = text.trim();
-        return t.length() <= max ? t : t.substring(0, max - 1) + "…";
+        return KinoLiveScreenStateAndEpgSupport.truncateLabel(text, max);
     }
 
     /** Lightweight vector broadcast-signal emblem for the Live TV empty hero state. */

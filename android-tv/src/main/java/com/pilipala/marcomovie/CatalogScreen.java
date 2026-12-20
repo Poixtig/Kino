@@ -50,10 +50,8 @@ final class CatalogScreen {
 
     private static String listingCacheKey(
             MainActivity a, Cms.Site s, String cat, int page, String search) {
-        String sk = s != null && s.key != null ? s.key : "";
-        String ck = cat != null ? cat : "";
-        String qk = search != null ? search : "";
-        return a.engineEpoch + "|" + sk + "|" + ck + "|" + page + "|" + qk;
+        return KinoCatalogScreenPolicySupport.listingCacheKey(
+                a.engineEpoch, s, cat, page, search);
     }
 
     /** Modern 10-foot Chinese page header replacing legacy ASCII eyebrows and 82x32dp back buttons. */
@@ -535,21 +533,7 @@ final class CatalogScreen {
     }
 
     static String historyLabel(WatchHistory.Entry e) {
-        if (e == null) return "";
-        String ep = e.episode == null ? "" : e.episode.trim();
-        String prog;
-        if (e.complete()) {
-            prog = "已看完";
-        } else if (e.duration > 0 && e.position > 0 && e.duration > e.position) {
-            prog = TvHistoryPage.formatRemainingShort(e.duration - e.position);
-        } else {
-            prog =
-                    PlaybackController.formatTime(e.position)
-                            + (e.duration > 0
-                                    ? " / " + PlaybackController.formatTime(e.duration)
-                                    : "");
-        }
-        return ep.isEmpty() ? prog : ep + " · " + prog;
+        return KinoCatalogScreenPolicySupport.formatHistoryLabel(e);
     }
 
     static List<Cms.Site> collectAlternativeHistorySites(MainActivity a, String failedSiteKey) {
@@ -1097,9 +1081,11 @@ final class CatalogScreen {
                                             java.util.Collections.sort(hits, (x, y) -> Integer.compare(y.score, x.score));
                                             if (!detailChecking[0]) {
                                                 statusText.setText(
-                                                        "正在匹配《" + title + "》其他片源（"
-                                                        + finishedCount[0] + "/" + candidates.size()
-                                                        + "）…");
+                                                        KinoCatalogScreenPolicySupport
+                                                                .formatAlternativeSearchStatus(
+                                                                        title,
+                                                                        finishedCount[0],
+                                                                        candidates.size()));
                                                 tryNextHitRef[0].run();
                                             }
                                         }),
@@ -1120,11 +1106,8 @@ final class CatalogScreen {
         }
         WatchHistory.Entry forwarded = WatchHistory.cloneEntry(bookmark);
         if (forwarded != null && site != null && site.key != null && !site.key.isEmpty()) {
-            if (bookmark.site != null
-                    && !site.key.equals(bookmark.site)
-                    && bookmark.id != null
-                    && !bookmark.id.isEmpty()
-                    && a.pendingHistoryMigration == null) {
+            if (KinoCatalogScreenPolicySupport.shouldCreateHistoryMigration(
+                    bookmark, site.key, a.pendingHistoryMigration != null)) {
                 a.pendingHistoryMigration =
                         new WatchHistory.PendingMigration(bookmark.key(), site.key, bookmark.id);
             }

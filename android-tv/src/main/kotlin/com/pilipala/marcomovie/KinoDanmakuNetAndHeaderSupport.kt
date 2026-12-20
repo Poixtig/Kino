@@ -72,7 +72,7 @@ internal object KinoDanmakuNetAndHeaderSupport {
     }
 
     @JvmStatic
-    fun convertLegacyComments(values: List<DanmakuView.Comment>?): List<DanmuItem> {
+    fun convertLegacyComments(values: List<DanmakuData.Comment>?): List<DanmuItem> {
         if (values.isNullOrEmpty()) return emptyList()
         val items = ArrayList<DanmuItem>(values.size)
         for (i in values.indices) {

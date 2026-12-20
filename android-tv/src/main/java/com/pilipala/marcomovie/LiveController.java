@@ -53,7 +53,7 @@ final class LiveController {
                 a == null || a.prefs == null || a.prefs.getBoolean(Prefs.LIVE_HIGH_QUALITY, true);
         String epg = a != null && a.prefs != null ? a.prefs.getString(Prefs.LIVE_EPG_URL, "") : "";
         int epoch = a != null ? a.engineEpoch : 0;
-        return epoch + "|" + url + "|" + udpxy + "|" + preferHq + "|" + epg;
+        return KinoLiveControllerPolicySupport.catalogCacheKey(epoch, url, udpxy, preferHq, epg);
     }
 
     static LiveCatalog.Catalog peekCachedCatalog(MainActivity a, LiveCatalog.Source source) {
@@ -89,11 +89,7 @@ final class LiveController {
     }
 
     static String liveFeedId(LiveCatalog.Source source) {
-        String identity = source.origin + "\n" + source.name + "\n" + source.url;
-        return java.util
-                .UUID
-                .nameUUIDFromBytes(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8))
-                .toString();
+        return KinoLiveControllerPolicySupport.liveFeedId(source);
     }
 
     static List<LiveCatalog.Source> rawSourcesFor(MainActivity a) {
@@ -161,21 +157,11 @@ final class LiveController {
     }
 
     static String[] streamLabelsFor(MainActivity a, LiveCatalog.Channel channel) {
-        if (channel == null || channel.streams.isEmpty()) return new String[0];
         String udpxy =
                 a != null && a.prefs != null ? a.prefs.getString(Prefs.LIVE_UDPXY_URL, "") : "";
-        java.util.Map<String, LiveQualityPolicy.Metrics> metrics =
-                LiveQualityPolicy.parseMetrics(
-                        a != null && a.prefs != null
-                                ? a.prefs.getString(Prefs.LIVE_STREAM_METRICS, "")
-                                : "");
-        String[] names = new String[channel.streams.size()];
-        for (int n = 0; n < names.length; n++) {
-            names[n] =
-                    LiveQualityPolicy.formatStreamDisplayLabel(
-                            n, channel.streams.get(n), udpxy, metrics);
-        }
-        return names;
+        String metricsRaw =
+                a != null && a.prefs != null ? a.prefs.getString(Prefs.LIVE_STREAM_METRICS, "") : "";
+        return KinoLiveControllerPolicySupport.streamLabelsFor(udpxy, metricsRaw, channel);
     }
 
     static void liveSources(MainActivity a) {
@@ -534,44 +520,16 @@ final class LiveController {
     }
 
     private static boolean isPlayableLiveUrl(String rawUrl) {
-        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
-        String u = rawUrl.trim();
-        if (u.regionMatches(true, 0, "webview://", 0, 10)) return true;
-        if (LiveQualityPolicy.isEmbyLiveUrl(u)) return true;
-        return Cms.isMedia(LocalProxy.rewrite(u));
+        return KinoLiveControllerPolicySupport.isPlayableLiveUrl(rawUrl);
     }
 
     private static boolean isDirectExoLiveUrl(String rawUrl) {
-        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
-        if (LiveQualityPolicy.isEmbyLiveUrl(rawUrl)) return true;
-        String rewritten = LocalProxy.rewrite(rawUrl.trim());
-        if (rewritten == null) return false;
-        String lower = rewritten.trim().toLowerCase(java.util.Locale.ROOT);
-        return lower.startsWith("http://")
-                || lower.startsWith("https://")
-                || lower.startsWith("rtsp://")
-                || lower.startsWith("rtsps://")
-                || lower.startsWith("udp://")
-                || lower.startsWith("rtp://");
+        return KinoLiveControllerPolicySupport.isDirectExoLiveUrl(rawUrl);
     }
 
     private static int resolveLivePlayerType(
             LiveCatalog.Source source, LiveCatalog.Channel channel, LiveCatalog.Stream stream) {
-        String[] candidates =
-                new String[] {
-                    stream != null ? stream.options.get("playerType") : null,
-                    channel != null ? channel.options.get("playerType") : null,
-                    source != null ? source.options.get("playerType") : null
-                };
-        for (String val : candidates) {
-            if (val != null && !val.trim().isEmpty()) {
-                try {
-                    return Integer.parseInt(val.trim());
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        }
-        return 0;
+        return KinoLiveControllerPolicySupport.resolveLivePlayerType(source, channel, stream);
     }
 
     static void playFromCatalog(

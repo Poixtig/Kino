@@ -56,7 +56,7 @@ public final class SkipCountdownPill extends LinearLayout {
          * skips immediately and Back/D-pad cancel cleanly without conflicting with timeline focus.
          */
         public static boolean shouldTakeTvFocus(boolean isTv, boolean hasModalDialog) {
-            return isTv && !hasModalDialog;
+            return KinoSkipCountdownKeyPolicySupport.shouldTakeTvFocus(isTv, hasModalDialog);
         }
 
         public int getState() {
@@ -219,13 +219,11 @@ public final class SkipCountdownPill extends LinearLayout {
         }
 
         public static boolean isMediaPlaybackKey(int keyCode) {
-            return keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-                    || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY
-                    || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE;
+            return KinoSkipCountdownKeyPolicySupport.isMediaPlaybackKey(keyCode);
         }
 
         public static boolean isMenuKey(int keyCode) {
-            return keyCode == KeyEvent.KEYCODE_MENU;
+            return KinoSkipCountdownKeyPolicySupport.isMenuKey(keyCode);
         }
 
         public boolean skipNow() {
@@ -262,20 +260,7 @@ public final class SkipCountdownPill extends LinearLayout {
          * @return {@code 1} = confirm skip, {@code -1} = cancel countdown, {@code 0} = ignore
          */
         public static int classifyTvKey(int keyCode) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER
-                    || keyCode == KeyEvent.KEYCODE_ENTER
-                    || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                return 1;
-            }
-            if (keyCode == KeyEvent.KEYCODE_BACK
-                    || keyCode == KeyEvent.KEYCODE_ESCAPE
-                    || keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                    || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                    || keyCode == KeyEvent.KEYCODE_DPAD_UP
-                    || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                return -1;
-            }
-            return 0;
+            return KinoSkipCountdownKeyPolicySupport.classifyTvKey(keyCode);
         }
     }
 

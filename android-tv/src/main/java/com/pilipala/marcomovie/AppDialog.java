@@ -206,8 +206,8 @@ final class AppDialog extends TvRemoteDialog {
      * ever exceeding {@code winH - outerMarginY - chromeH}.
      */
     static int computeMaxContentHeight(int winH, int chromeH, int outerMarginY, int minH) {
-        int budget = Math.max(0, winH - Math.max(0, outerMarginY));
-        return Math.max(0, budget - Math.max(0, chromeH));
+        return KinoAppDialogLayoutMathSupport.computeMaxContentHeight(
+                winH, chromeH, outerMarginY, minH);
     }
 
     static final class DialogWindowBounds {
@@ -237,28 +237,15 @@ final class AppDialog extends TvRemoteDialog {
             int defaultMarginH,
             int defaultOuterMarginY,
             int defaultPadH) {
-        int safeVisW = Math.max(1, visibleW);
-        int safeVisH = Math.max(1, visibleH);
-        int marginH = Math.min(Math.max(0, defaultMarginH), Math.max(0, safeVisW / 12));
-        int availW = Math.max(1, safeVisW - marginH);
-        int width = Math.max(1, Math.min(Math.max(1, preferredMaxW), availW));
-        int padH = Math.min(Math.max(0, defaultPadH), Math.max(0, width / 10));
-        int innerW = Math.max(1, width - padH * 2);
-        int outerMarginY = Math.min(Math.max(0, defaultOuterMarginY), Math.max(0, safeVisH / 10));
-        int maxH = Math.max(1, safeVisH - outerMarginY);
-        return new DialogWindowBounds(width, maxH, innerW, padH, outerMarginY);
+        return KinoAppDialogLayoutMathSupport.computeDialogWindowBounds(
+                visibleW, visibleH, preferredMaxW, defaultMarginH, defaultOuterMarginY, defaultPadH);
     }
 
     /** Computes how many action buttons fit cleanly on one footer row without truncating labels. */
     static int computeFooterColumns(
             int innerWidthPx, int maxButtonNeededPx, int gapPx, int buttonCount) {
-        int count = Math.max(1, buttonCount);
-        int need = Math.max(1, maxButtonNeededPx);
-        int gap = Math.max(0, gapPx);
-        if (count <= 1) return 1;
-        if (count * need + (count - 1) * gap <= innerWidthPx) return count;
-        if (count >= 2 && (2 * need + gap) <= innerWidthPx) return 2;
-        return 1;
+        return KinoAppDialogLayoutMathSupport.computeFooterColumns(
+                innerWidthPx, maxButtonNeededPx, gapPx, buttonCount);
     }
 
     @Override

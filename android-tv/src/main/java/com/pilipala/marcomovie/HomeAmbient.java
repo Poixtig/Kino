@@ -74,14 +74,7 @@ final class HomeAmbient extends View {
     private float scrollReveal = 1f;
 
     static float computeScrollReveal(int scrollY, int heroHeightPx) {
-        if (heroHeightPx <= 0) return 1f;
-        float start = heroHeightPx * 0.12f;
-        float end = heroHeightPx * 0.82f;
-        if (scrollY <= start) return 0.68f;
-        if (scrollY >= end) return 1f;
-        float t = (scrollY - start) / (end - start);
-        float smooth = t * t * (3f - 2f * t);
-        return 0.68f + 0.32f * smooth;
+        return KinoHomeAmbientColorMathSupport.computeScrollReveal(scrollY, heroHeightPx);
     }
 
     void followHeroColors(int first, int second) {
@@ -240,37 +233,15 @@ final class HomeAmbient extends View {
     }
 
     static int softenAccentForGlow(int color) {
-        float[] hsv = new float[3];
-        Color.colorToHSV(color, hsv);
-        hsv[1] = Math.max(0.38f, Math.min(0.92f, hsv[1] * 1.12f));
-        hsv[2] = Math.max(0.52f, Math.min(0.84f, hsv[2] * 1.15f));
-        return Color.HSVToColor(hsv);
+        return KinoHomeAmbientColorMathSupport.softenAccentForGlow(color);
     }
 
     static int harmonizeSecondary(int primary, int secondary) {
-        float[] h1 = new float[3];
-        float[] h2 = new float[3];
-        Color.colorToHSV(primary, h1);
-        Color.colorToHSV(secondary, h2);
-        float diff = Math.abs(h1[0] - h2[0]);
-        if (diff > 180f) diff = 360f - diff;
-        if (diff < 26f) {
-            h2[0] = (h1[0] + 36f) % 360f;
-            h2[1] = Math.max(0.46f, Math.min(0.92f, h2[1]));
-            h2[2] = Math.max(0.54f, Math.min(0.82f, h1[2] * 0.94f));
-            return Color.HSVToColor(h2);
-        }
-        return secondary;
+        return KinoHomeAmbientColorMathSupport.harmonizeSecondary(primary, secondary);
     }
 
     static int deriveTertiary(int primary, int secondary) {
-        int blended = mix(primary, secondary, 0.5f);
-        float[] hsv = new float[3];
-        Color.colorToHSV(blended, hsv);
-        hsv[0] = (hsv[0] + 332f) % 360f;
-        hsv[1] = Math.max(0.48f, Math.min(0.94f, hsv[1] * 1.08f));
-        hsv[2] = Math.max(0.56f, Math.min(0.86f, hsv[2] * 1.04f));
-        return Color.HSVToColor(hsv);
+        return KinoHomeAmbientColorMathSupport.deriveTertiary(primary, secondary);
     }
 
     void follow(ImageView image) {
@@ -338,134 +309,24 @@ final class HomeAmbient extends View {
      */
     private static int sampleDominantBand(
             Bitmap bitmap, int side, float yStartFrac, float yEndFrac, int rows) {
-        int half = side == 0 ? 0 : 1;
-        int bw = bitmap.getWidth(), bh = bitmap.getHeight();
-        if (bw <= 0 || bh <= 0) return half == 0 ? 0xff1e4d7a : 0xff3b3268;
-        double[] binW = new double[12];
-        double[] binR = new double[12];
-        double[] binG = new double[12];
-        double[] binB = new double[12];
-        double neutralR = 0, neutralG = 0, neutralB = 0, neutralW = 0;
-        float[] hsv = new float[3];
-        int yStart = Math.max(0, Math.min(bh - 1, Math.round(bh * yStartFrac)));
-        int yEnd = Math.max(yStart + 1, Math.min(bh, Math.round(bh * yEndFrac)));
-        int bandH = Math.max(1, yEnd - yStart);
-        int xMargin = Math.max(0, bw / 24);
-        int xSpan = Math.max(1, bw / 2 - xMargin);
-        int xBase = half == 0 ? xMargin : bw / 2;
-        for (int y = 0; y < rows; y++) {
-            int py = Math.min(bh - 1, yStart + (y * 2 + 1) * bandH / (rows * 2));
-            for (int x = 0; x < 14; x++) {
-                int px = Math.min(bw - 1, xBase + (x * 2 + 1) * xSpan / 28);
-                int c = bitmap.getPixel(px, py);
-                if (Color.alpha(c) < 160) continue;
-                Color.colorToHSV(c, hsv);
-                float h = hsv[0];
-                float s = hsv[1];
-                float v = hsv[2];
-                // Skip near-black letterbox and blown-out pure white highlights
-                if (v < 0.09f || (v > 0.95f && s < 0.12f)) continue;
-                if (s < 0.14f) {
-                    double nw = 0.2 + (1.0 - Math.abs(v - 0.45)) * 0.4;
-                    neutralR += Color.red(c) * nw;
-                    neutralG += Color.green(c) * nw;
-                    neutralB += Color.blue(c) * nw;
-                    neutralW += nw;
-                    continue;
-                }
-                int bin = ((int) (h / 30f)) % 12;
-                if (bin < 0) bin += 12;
-                double midLum = Math.max(0.25, 1.0 - Math.abs(v - 0.52) * 0.85);
-                double w = (0.15 + s * s * 3.2) * midLum;
-                binW[bin] += w;
-                binR[bin] += Color.red(c) * w;
-                binG[bin] += Color.green(c) * w;
-                binB[bin] += Color.blue(c) * w;
-            }
-        }
-        int bestBin = -1;
-        double bestScore = 0;
-        for (int i = 0; i < 12; i++) {
-            double cluster =
-                    binW[i]
-                            + 0.35 * binW[(i + 11) % 12]
-                            + 0.35 * binW[(i + 1) % 12];
-            if (cluster > bestScore) {
-                bestScore = cluster;
-                bestBin = i;
-            }
-        }
-        double rSum = 0, gSum = 0, bSum = 0, wSum = 0;
-        if (bestBin >= 0 && binW[bestBin] > 0.05) {
-            int prev = (bestBin + 11) % 12;
-            int next = (bestBin + 1) % 12;
-            rSum = binR[bestBin] + binR[prev] * 0.45 + binR[next] * 0.45;
-            gSum = binG[bestBin] + binG[prev] * 0.45 + binG[next] * 0.45;
-            bSum = binB[bestBin] + binB[prev] * 0.45 + binB[next] * 0.45;
-            wSum = binW[bestBin] + binW[prev] * 0.45 + binW[next] * 0.45;
-        } else if (neutralW > 0) {
-            rSum = neutralR;
-            gSum = neutralG;
-            bSum = neutralB;
-            wSum = neutralW;
-        } else {
-            return half == 0 ? 0xff1e4d7a : 0xff3b3268;
-        }
-        Color.colorToHSV(
-                Color.rgb(
-                        Math.min(255, (int) (rSum / wSum)),
-                        Math.min(255, (int) (gSum / wSum)),
-                        Math.min(255, (int) (bSum / wSum))),
-                hsv);
-        // Preserve authentic poster hue with refined living-room saturation & luminance
-        if (hsv[1] > 0.08f) {
-            hsv[1] = Math.max(0.28f, Math.min(0.78f, hsv[1] * 1.08f));
-        }
-        float maxV = hsv[1] < 0.38f ? 0.44f : 0.54f;
-        hsv[2] = Math.max(0.30f, Math.min(maxV, 0.30f + hsv[2] * 0.28f));
-        return Color.HSVToColor(hsv);
+        return KinoHomeAmbientColorMathSupport.sampleDominantBand(
+                bitmap, side, yStartFrac, yEndFrac, rows);
     }
 
     static int sample(Bitmap bitmap, int side) {
-        if (bitmap == null || bitmap.isRecycled()) {
-            return side == 0 ? 0xff1e4d7a : 0xff3b3268;
-        }
-        try {
-            return sampleDominantBand(bitmap, side, 0.08f, 0.92f, 18);
-        } catch (Throwable ignored) {
-            return side == 0 ? 0xff1e4d7a : 0xff3b3268;
-        }
+        return KinoHomeAmbientColorMathSupport.sample(bitmap, side);
     }
 
-    /**
-     * Samples the dominant ambient color along the lower melting band (52%..96% height) of a
-     * widescreen hero still so the full-screen {@link HomeAmbient} canvas seamlessly continues the
-     * feathered bottom edge with unified hue continuity.
-     */
     static int sampleHeroBottomEdge(Bitmap bitmap, int side) {
-        int half = side == 0 ? 0 : 1;
-        if (bitmap == null || bitmap.isRecycled()) {
-            return half == 0 ? 0xff1e4d7a : 0xff3b3268;
-        }
-        try {
-            return sampleDominantBand(bitmap, half, 0.52f, 0.95f, 14);
-        } catch (Throwable ignored) {
-            return half == 0 ? 0xff1e4d7a : 0xff3b3268;
-        }
+        return KinoHomeAmbientColorMathSupport.sampleHeroBottomEdge(bitmap, side);
     }
 
     static int mix(int from, int to, float f) {
-        float t = Math.max(0f, Math.min(1f, f));
-        return Color.rgb(
-                Math.round(Color.red(from) + (Color.red(to) - Color.red(from)) * t),
-                Math.round(Color.green(from) + (Color.green(to) - Color.green(from)) * t),
-                Math.round(Color.blue(from) + (Color.blue(to) - Color.blue(from)) * t));
+        return KinoHomeAmbientColorMathSupport.mix(from, to, f);
     }
 
     private static float cubicEaseOut(float t) {
-        float x = Math.max(0f, Math.min(1f, t));
-        // Quintic smootherstep: gentle ease-in, silky glide, zero abrupt snap at ends
-        return x * x * x * (x * (x * 6f - 15f) + 10f);
+        return KinoHomeAmbientColorMathSupport.cubicEaseOut(t);
     }
 
     /** Called by the host when its persisted TV appearance setting changes. */

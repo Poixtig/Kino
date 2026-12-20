@@ -334,75 +334,21 @@ final class DanmakuView extends View implements AutoCloseable {
 
     static Map<String, String> sanitizeDanmakuHeaders(
             String danmakuUrl, String videoUrl, Map<String, String> videoHeaders) {
-        if (videoHeaders == null || videoHeaders.isEmpty()) return Collections.emptyMap();
-        boolean sameOrigin = sameHttpOrigin(danmakuUrl, videoUrl);
-        Map<String, String> clean = new LinkedHashMap<>();
-        for (Map.Entry<String, String> e : videoHeaders.entrySet()) {
-            String k = e.getKey();
-            String v = e.getValue();
-            if (k == null || v == null || v.isEmpty()) continue;
-            String lower = k.toLowerCase(Locale.ROOT);
-            if (lower.equals("range")
-                    || lower.equals("if-range")
-                    || lower.equals("host")
-                    || lower.equals("origin")
-                    || lower.equals("content-length")
-                    || lower.equals("accept-encoding")) {
-                continue;
-            }
-            // Never leak netdisk / video-CDN Cookie, Referer, Authorization, or client UA
-            // to a different danmaku server or loopback proxy route.
-            if (!sameOrigin
-                    && (lower.equals("cookie")
-                            || lower.equals("authorization")
-                            || lower.equals("referer")
-                            || lower.equals("user-agent"))) {
-                continue;
-            }
-            clean.put(k, v);
-        }
-        return clean;
+        return KinoDanmakuNetAndHeaderSupport.sanitizeDanmakuHeaders(
+                danmakuUrl, videoUrl, videoHeaders);
     }
 
     private static boolean sameHttpOrigin(String aUrl, String bUrl) {
-        if (aUrl == null || bUrl == null || aUrl.isEmpty() || bUrl.isEmpty()) return false;
-        try {
-            URL u1 = new URL(aUrl);
-            URL u2 = new URL(bUrl);
-            if (!u1.getProtocol().equalsIgnoreCase(u2.getProtocol())) return false;
-            if (!u1.getHost().equalsIgnoreCase(u2.getHost())) return false;
-            int p1 = u1.getPort() > 0 ? u1.getPort() : u1.getDefaultPort();
-            int p2 = u2.getPort() > 0 ? u2.getPort() : u2.getDefaultPort();
-            return p1 == p2;
-        } catch (Exception ignored) {
-            return false;
-        }
+        return KinoDanmakuNetAndHeaderSupport.sameHttpOrigin(aUrl, bUrl);
     }
 
     static String encodeDanmakuUrl(String raw) {
         return LocalProxy.encodeDanmakuUrl(raw);
     }
 
+
     private static String describeUrlForLog(String url) {
-        if (url == null || url.isEmpty()) return "<empty>";
-        try {
-            URL u = new URL(url);
-            String query = u.getQuery();
-            String qHint = "";
-            if (query != null && !query.isEmpty()) {
-                int amp = query.indexOf('&');
-                qHint = "?" + (amp > 0 ? query.substring(0, amp) : query);
-                if (qHint.length() > 48) qHint = qHint.substring(0, 48);
-            }
-            return u.getProtocol()
-                    + "://"
-                    + u.getHost()
-                    + (u.getPort() > 0 ? ":" + u.getPort() : "")
-                    + u.getPath()
-                    + qHint;
-        } catch (Exception ignored) {
-            return url.length() > 48 ? url.substring(0, 48) : url;
-        }
+        return KinoDanmakuNetAndHeaderSupport.describeUrlForLog(url);
     }
 
     static String fetchDanmaku(String candidate, Map<String, String> headers) throws Exception {
@@ -570,19 +516,7 @@ final class DanmakuView extends View implements AutoCloseable {
     }
 
     private static List<DanmuItem> convertLegacyComments(List<Comment> values) {
-        if (values == null || values.isEmpty()) return Collections.emptyList();
-        List<DanmuItem> items = new ArrayList<>(values.size());
-        for (int i = 0; i < values.size(); i++) {
-            Comment c = values.get(i);
-            items.add(
-                    new DanmuItem(
-                            "legacy_" + i + "_" + c.time,
-                            c.time,
-                            DandanplayProvider.normalizeMode(c.mode),
-                            c.color & 0xFFFFFF,
-                            c.text));
-        }
-        return items;
+        return KinoDanmakuNetAndHeaderSupport.convertLegacyComments(values);
     }
 
     void load(String url, Map<String, String> headers, Listener listener) {

@@ -12,7 +12,7 @@ internal object BlurayIsoProxy {
     fun installRouteHandler() {
         KinoIsoEngine.setLogSink { tag, msg -> AppLog.w(tag, msg, null) }
         LocalProxy.isoRouteHandler =
-            LocalProxy.IsoRouteHandler { path, method, _, headers, out ->
+            LocalProxy.RouteHandler { path, method, _, headers, out ->
                 KinoIsoEngine.handleRoute(path, method, headers, out)
             }
     }

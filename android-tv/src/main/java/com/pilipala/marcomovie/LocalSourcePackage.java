@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import java.io.*;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -11,6 +13,13 @@ import java.util.zip.*;
 
 /** Copies an imported package into its own immutable directory after validating its entry point. */
 final class LocalSourcePackage {
+    private static final Pattern RX_SAFE_FILENAME = Pattern.compile("[^\\p{L}\\p{N}._-]");
+    private static final Pattern RX_PY_REL_PATH = Pattern.compile("(?:[A-Za-z_]\\w*/)*[A-Za-z_]\\w*\\.py");
+    private static final Pattern RX_HEX_64 = Pattern.compile("[a-f0-9]{64}");
+    private static final Pattern RX_SCRIPT_EXT = Pattern.compile(".*\\.(js|mjs|py)");
+    private static final Pattern RX_LIVE_EXT = Pattern.compile(".*\\.(txt|m3u|m3u8)");
+    private static final Pattern RX_TRAILING_EXT = Pattern.compile("\\.[^.]+$");
+
     final Cms.Config config;
     final String origin;
     final int liveChannels;
@@ -134,7 +143,7 @@ final class LocalSourcePackage {
         if (python || Cms.looksLikeJsSpider(text, name)) {
             String suffix = python ? ".py" : ".js";
             if (!script(new File(name))) name += suffix;
-            String safe = name.replaceAll("[^\\p{L}\\p{N}._-]", "_");
+            String safe = RX_SAFE_FILENAME.matcher(name).replaceAll("_");
             if (safe.getBytes(StandardCharsets.UTF_8).length > 210) safe = "spider" + suffix;
             byte[] source = text.getBytes(StandardCharsets.UTF_8);
             File dir = new File(new File(filesDir, "local_spiders"), digest(source));
@@ -206,7 +215,7 @@ final class LocalSourcePackage {
             for (Map.Entry<String, byte[]> file : files.entrySet()) {
                 if (!file.getKey().startsWith(directory)) continue;
                 String relative = file.getKey().substring(directory.length());
-                if (relative.matches("(?:[A-Za-z_]\\w*/)*[A-Za-z_]\\w*\\.py"))
+                if (RX_PY_REL_PATH.matcher(relative).matches())
                     imported.put(relative, pythonText(file.getValue()));
             }
             modules = Collections.unmodifiableMap(imported);
@@ -226,7 +235,7 @@ final class LocalSourcePackage {
         }
         String relative = entry.getPath().substring(prefix.length());
         int separator = relative.indexOf(File.separatorChar);
-        if (separator < 0 || !relative.substring(0, separator).matches("[a-f0-9]{64}"))
+        if (separator < 0 || !RX_HEX_64.matcher(relative.substring(0, separator)).matches())
             throw new IOException("Python 本地包标识无效");
         File root = new File(store, relative.substring(0, separator)).getCanonicalFile();
         if (!root.getParentFile().equals(store)) throw new IOException("Python 本地包路径越界");
@@ -313,15 +322,15 @@ final class LocalSourcePackage {
     }
 
     private static boolean script(File file) {
-        return file.getName().toLowerCase(Locale.ROOT).matches(".*\\.(js|mjs|py)");
+        return RX_SCRIPT_EXT.matcher(file.getName().toLowerCase(Locale.ROOT)).matches();
     }
 
     private static boolean playlist(File file) {
-        return file.getName().toLowerCase(Locale.ROOT).matches(".*\\.(txt|m3u|m3u8)");
+        return RX_LIVE_EXT.matcher(file.getName().toLowerCase(Locale.ROOT)).matches();
     }
 
     private static int scriptRank(File file) {
-        String stem = file.getName().toLowerCase(Locale.ROOT).replaceFirst("\\.[^.]+$", "");
+        String stem = RX_TRAILING_EXT.matcher(file.getName().toLowerCase(Locale.ROOT)).replaceFirst("");
         int rank = Arrays.asList("main", "index", "spider").indexOf(stem);
         return rank < 0 ? 3 : rank;
     }

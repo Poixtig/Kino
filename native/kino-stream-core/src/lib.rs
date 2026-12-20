@@ -5,6 +5,7 @@ mod server;
 mod iso_ts;
 mod bluray_meta;
 mod iso_fs;
+mod xmltv_scan;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -14,7 +15,7 @@ use std::sync::{Arc, OnceLock};
 
 use dashmap::DashMap;
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jboolean, jbyte, jint, jlong, jlongArray, jsize, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jbyte, jbyteArray, jint, jlong, jlongArray, jsize, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use tokio::runtime::Runtime;
 
@@ -670,6 +671,52 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativePar
         };
         env.new_string(json)
             .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoXmltvNativeBridge_nativeParseXmltvUtf8(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+    offset: jint,
+    length: jint,
+    now_ms: jlong,
+    past_window_ms: jlong,
+    future_window_ms: jlong,
+    default_tz_offset_ms: jlong,
+    max_programs: jint,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_XMLTV_BYTES: usize = 20 * 1024 * 1024;
+        if buf.is_null() || offset < 0 || length <= 0 || max_programs <= 0 {
+            return std::ptr::null_mut();
+        }
+        let off = offset as usize;
+        let len = (length as usize).min(MAX_XMLTV_BYTES);
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return std::ptr::null_mut();
+        };
+        let Some(end) = off.checked_add(len) else {
+            return std::ptr::null_mut();
+        };
+        if end > raw.len() {
+            return std::ptr::null_mut();
+        }
+        let Some(wire) = xmltv_scan::parse_xmltv_utf8(
+            &raw[off..end],
+            now_ms,
+            past_window_ms,
+            future_window_ms,
+            default_tz_offset_ms,
+            max_programs as usize,
+        ) else {
+            return std::ptr::null_mut();
+        };
+        env.byte_array_from_slice(&wire)
+            .map(|a| a.into_raw())
             .unwrap_or(std::ptr::null_mut())
     }));
     result.unwrap_or(std::ptr::null_mut())

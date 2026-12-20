@@ -1,10 +1,19 @@
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import java.io.*;
 import java.util.*;
 
 /** Local phonetic matching over real learned titles plus a licensed phrase dictionary. */
 public final class PhoneticSearchIndex {
+    private static final Pattern RX_SYLLABLE = Pattern.compile("[a-zv]+");
+    private static final Pattern RX_TITLE_STRIP = Pattern.compile("[\\s\\p{Punct}，。！？·《》【】（）]");
+    private static final Pattern RX_ALNUM_CHAR = Pattern.compile("[a-z0-9]");
+    private static final Pattern RX_HAS_CJK = Pattern.compile(".*[\\u3400-\\u9fff].*");
+    private static final Pattern RX_QUERY_ALNUM = Pattern.compile("[a-zv0-9]+");
+    private static final Pattern RX_QUERY_SEP = Pattern.compile("[\\s'’-]");
+
     static final class Entry {
         String text, full, initials;
         int weight;
@@ -208,7 +217,7 @@ public final class PhoneticSearchIndex {
                                 int cp = e.text.codePointAt(offset);
                                 offset += Character.charCount(cp);
                                 String sy = normalize(syllables[si]);
-                                if (sy.matches("[a-zv]+")) {
+                                if (RX_SYLLABLE.matcher(sy).matches()) {
                                     addReading(cp, sy);
                                 }
                             }
@@ -291,7 +300,7 @@ public final class PhoneticSearchIndex {
     private List<Entry> titleEntries(String title) {
         List<String> variants = new ArrayList<>();
         variants.add("");
-        String text = title.replaceAll("[\\s\\p{Punct}，。！？·《》【】（）]", "").toLowerCase(Locale.ROOT);
+        String text = RX_TITLE_STRIP.matcher(title).replaceAll("").toLowerCase(Locale.ROOT);
         for (int at = 0; at < text.length(); ) {
             int cp = text.codePointAt(at);
             at += Character.charCount(cp);
@@ -340,7 +349,7 @@ public final class PhoneticSearchIndex {
                         new String(Character.toChars(cp))
                                 .toLowerCase(Locale.ROOT)
                                 .replace("ü", "v");
-                if (ch.matches("[a-z0-9]")) {
+                if (RX_ALNUM_CHAR.matcher(ch).matches()) {
                     sy = Collections.singletonList(ch);
                 } else {
                     continue;
@@ -453,7 +462,7 @@ public final class PhoneticSearchIndex {
     }
 
     public synchronized void prefer(String title) {
-        if (!learningAllowed || title == null || !title.matches(".*[\\u3400-\\u9fff].*")) return;
+        if (!learningAllowed || title == null || !RX_HAS_CJK.matcher(title).matches()) return;
         learn(title);
         preferred.remove(title);
         preferred.add(0, title);
@@ -516,7 +525,7 @@ public final class PhoneticSearchIndex {
     public synchronized List<String> expand(String query) {
         String q = normalize(query);
         LinkedHashSet<String> out = new LinkedHashSet<>();
-        if (!q.matches("[a-zv0-9]+") || q.length() < 2) {
+        if (!RX_QUERY_ALNUM.matcher(q).matches() || q.length() < 2) {
             out.add(query.trim());
             return new ArrayList<>(out);
         }
@@ -615,6 +624,6 @@ public final class PhoneticSearchIndex {
     }
 
     static String normalize(String query) {
-        return query.toLowerCase(Locale.ROOT).replace("ü", "v").replaceAll("[\\s'’-]", "");
+        return RX_QUERY_SEP.matcher(query.toLowerCase(Locale.ROOT).replace("ü", "v")).replaceAll("");
     }
 }

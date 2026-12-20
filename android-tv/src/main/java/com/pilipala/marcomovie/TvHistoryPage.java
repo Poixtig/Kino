@@ -38,50 +38,19 @@ final class TvHistoryPage {
     private TvHistoryPage() {}
 
     private static String formatHistoryDuration(int ms) {
-        int sec = Math.max(0, ms / 1000);
-        int h = sec / 3600;
-        int m = (sec / 60) % 60;
-        int s = sec % 60;
-        StringBuilder sb = new StringBuilder(8);
-        if (h > 0) {
-            sb.append(h).append(':');
-        }
-        if (m < 10) sb.append('0');
-        sb.append(m).append(':');
-        if (s < 10) sb.append('0');
-        sb.append(s);
-        return sb.toString();
+        return KinoHistoryTextAndFormatSupport.formatHistoryDuration(ms);
     }
 
     static String formatRemainingShort(int remainingMs) {
-        if (remainingMs < 60_000) return "即将看完";
-        int totalMin = Math.max(1, Math.round(remainingMs / 60_000f));
-        if (totalMin < 60) return "剩 " + totalMin + " 分钟";
-        int h = totalMin / 60;
-        int m = totalMin % 60;
-        return m > 0 ? ("剩 " + h + " 小时 " + m + " 分") : ("剩 " + h + " 小时");
+        return KinoHistoryTextAndFormatSupport.formatRemainingShort(remainingMs);
     }
 
     private static String historyProgressBadge(WatchHistory.Entry e) {
-        if (e.complete()) return "已看完";
-        if (e.duration > 0 && e.position > 0 && e.duration > e.position) {
-            return formatRemainingShort(e.duration - e.position);
-        }
-        if (e.duration > 0) {
-            int pct = Math.max(1, Math.min(99, Math.round(e.position * 100f / e.duration)));
-            return "已看 " + pct + "%";
-        }
-        if (e.position > 0) return "已看 " + formatHistoryDuration(e.position);
-        return "刚刚观看";
+        return KinoHistoryTextAndFormatSupport.historyProgressBadge(e);
     }
 
     private static String historyTimeSummary(WatchHistory.Entry e) {
-        String ep = e.episode == null ? "" : e.episode.trim();
-        if (e.complete()) return ep.isEmpty() ? "已看完" : ep + " · 已看完";
-        if (e.duration > 0)
-            return formatHistoryDuration(e.position) + " / " + formatHistoryDuration(e.duration);
-        if (e.position > 0) return "观看至 " + formatHistoryDuration(e.position);
-        return ep.isEmpty() ? "继续观看" : ep;
+        return KinoHistoryTextAndFormatSupport.historyTimeSummary(e);
     }
 
     private static void confirmClearHistory(MainActivity a) {
@@ -733,40 +702,8 @@ final class TvHistoryPage {
         return holder;
     }
 
-    private static void appendLengthPrefixed(StringBuilder sb, String value) {
-        if (value == null) {
-            sb.append("0:");
-            return;
-        }
-        sb.append(value.length()).append(':').append(value).append('\0');
-    }
-
     static String historyEntriesFingerprint(List<WatchHistory.Entry> entries) {
-        if (entries == null || entries.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder(entries.size() * 128);
-        sb.append(entries.size()).append('\0');
-        for (int i = 0; i < entries.size(); i++) {
-            WatchHistory.Entry e = entries.get(i);
-            if (e == null) {
-                sb.append("null\0");
-                continue;
-            }
-            appendLengthPrefixed(sb, e.site);
-            appendLengthPrefixed(sb, e.id);
-            appendLengthPrefixed(sb, e.title);
-            appendLengthPrefixed(sb, e.poster);
-            appendLengthPrefixed(sb, e.line);
-            appendLengthPrefixed(sb, e.episode);
-            sb.append(e.index)
-                    .append('\0')
-                    .append(e.position)
-                    .append('\0')
-                    .append(e.duration)
-                    .append('\0')
-                    .append(e.updated)
-                    .append('\n');
-        }
-        return sb.toString();
+        return KinoHistoryTextAndFormatSupport.historyEntriesFingerprint(entries);
     }
 
     /**

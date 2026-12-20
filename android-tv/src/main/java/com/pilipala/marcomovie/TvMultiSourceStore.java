@@ -609,49 +609,7 @@ public final class TvMultiSourceStore {
      * duplicate subscription IDs and malformed entries instead of silently dropping records.
      */
     static State validateBackupStateJson(JSONObject stateJson) throws IOException {
-        if (stateJson == null) throw new IOException("备份中的多源状态为空");
-        boolean initialized = stateJson.optBoolean("initialized", false);
-        State parsed = State.fromJson(stateJson);
-        if (!initialized) return parsed;
-        if (!stateJson.has("subscriptions") || stateJson.isNull("subscriptions")) {
-            throw new IOException("备份中的多源订阅列表缺失");
-        }
-        Object rawSubsObj = stateJson.opt("subscriptions");
-        if (!(rawSubsObj instanceof JSONArray)) {
-            throw new IOException("备份中的多源订阅列表格式无效");
-        }
-        JSONArray rawSubs = (JSONArray) rawSubsObj;
-        Set<String> seenIds = new HashSet<>();
-        for (int i = 0; i < rawSubs.length(); i++) {
-            JSONObject item = rawSubs.optJSONObject(i);
-            if (item == null) {
-                throw new IOException("备份中的第 " + (i + 1) + " 条订阅状态无效");
-            }
-            String id = item.optString("id", "").trim();
-            if (id.isEmpty()) {
-                throw new IOException("备份中的第 " + (i + 1) + " 条订阅状态缺少 ID");
-            }
-            if (!seenIds.add(id)) {
-                throw new IOException("备份中的订阅状态存在重复 ID：" + id);
-            }
-            if (item.has("disabledSiteKeys") && !item.isNull("disabledSiteKeys")) {
-                Object disabledObj = item.opt("disabledSiteKeys");
-                if (!(disabledObj instanceof JSONArray)) {
-                    throw new IOException("备份中的线路开关格式无效：" + id);
-                }
-                JSONArray disabledArr = (JSONArray) disabledObj;
-                for (int j = 0; j < disabledArr.length(); j++) {
-                    Object k = disabledArr.opt(j);
-                    if (!(k instanceof String) || ((String) k).trim().isEmpty()) {
-                        throw new IOException("备份中的线路开关包含无效项：" + id);
-                    }
-                }
-            }
-        }
-        if (parsed.subscriptions.size() != rawSubs.length()) {
-            throw new IOException("备份中的多源订阅记录不完整");
-        }
-        return parsed;
+        return KinoMultiSourceValidationAndIoSupport.validateBackupStateJson(stateJson);
     }
 
     /** Prepares validated restored state against staged library entries WITHOUT mutating disk. */
@@ -2634,59 +2592,18 @@ public final class TvMultiSourceStore {
     }
 
     private static String deriveFriendlyName(String origin, Cms.Config parsed, String fallback) {
-        String derived = SubscriptionManager.deriveGroupName("", origin, parsed, 1, null);
-        return (derived == null || derived.trim().isEmpty()) ? fallback : derived.trim();
+        return KinoMultiSourceValidationAndIoSupport.deriveFriendlyName(origin, parsed, fallback);
     }
 
     static JSONObject parseRootOrEmpty(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return new JSONObject();
-        try {
-            String clean = Cms.withoutComments(raw).trim();
-            if (clean.startsWith("{")) return new JSONObject(clean);
-        } catch (Throwable ignored) {
-        }
-        return new JSONObject();
+        return KinoMultiSourceValidationAndIoSupport.parseRootOrEmpty(raw);
     }
 
     private static String readText(File file, int limit) throws IOException {
-        if (file.length() > limit) throw new IOException("多源状态文件过大");
-        try (FileInputStream in = new FileInputStream(file);
-                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                if (out.size() + n > limit) throw new IOException("多源状态文件过大");
-                out.write(buf, 0, n);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        }
+        return KinoMultiSourceValidationAndIoSupport.readText(file, limit);
     }
 
     private void writeAtomic(File target, String raw) throws IOException {
-        if (!directory.exists() && !directory.mkdirs()) {
-            throw new IOException("无法创建多源配置目录");
-        }
-        File pending = File.createTempFile("tv-multisource-", ".tmp", directory);
-        try {
-            try (FileOutputStream out = new FileOutputStream(pending)) {
-                out.write(raw.getBytes(StandardCharsets.UTF_8));
-                out.getFD().sync();
-            }
-            if (!pending.renameTo(target)) {
-                File backup = new File(directory, target.getName() + ".bak");
-                if (!target.isFile()
-                        || (backup.exists() && !backup.delete())
-                        || !target.renameTo(backup)) {
-                    throw new IOException("无法保存多源配置，原文件已保留");
-                }
-                if (!pending.renameTo(target)) {
-                    backup.renameTo(target);
-                    throw new IOException("无法保存多源配置，原文件已保留");
-                }
-                backup.delete();
-            }
-        } finally {
-            pending.delete();
-        }
+        KinoMultiSourceValidationAndIoSupport.writeAtomic(directory, target, raw);
     }
 }

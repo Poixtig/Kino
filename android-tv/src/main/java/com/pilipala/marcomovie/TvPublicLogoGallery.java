@@ -18,6 +18,11 @@ import org.jsoup.nodes.Element;
 
 /** Read the language and region attached to each title logo in TMDB's public gallery. */
 final class TvPublicLogoGallery {
+    private static final Pattern RX_TMDB_ID = Pattern.compile("[1-9][0-9]{0,9}");
+    private static final Pattern RX_OUTER_PARENS = Pattern.compile("^\\(|\\)$");
+    private static final Pattern RX_WS_RUN = Pattern.compile("\\s+");
+    private static final Pattern RX_NUMERIC_KEY = Pattern.compile("[0-9][0-9 :./-]*");
+
     private static final String HOST = "www.themoviedb.org";
     private static final String CDN = "https://image.tmdb.org/t/p/";
     private static final Pattern ORIGINAL =
@@ -73,7 +78,7 @@ final class TvPublicLogoGallery {
     static String findSimplifiedLogoById(String mediaType, String tmdbId) {
         if (!("tv".equals(mediaType) || "movie".equals(mediaType))
                 || tmdbId == null
-                || !tmdbId.matches("[1-9][0-9]{0,9}")) return "";
+                || !RX_TMDB_ID.matcher(tmdbId).matches()) return "";
         try {
             Candidate result =
                     chinese(
@@ -145,7 +150,7 @@ final class TvPublicLogoGallery {
             String localized = localizedSpan == null ? heading.text() : localizedSpan.text();
             Element originalSpan = heading.selectFirst("span + span");
             String original =
-                    originalSpan == null ? "" : originalSpan.text().replaceAll("^\\(|\\)$", "");
+                    originalSpan == null ? "" : RX_OUTER_PARENS.matcher(originalSpan.text()).replaceAll("");
             if (!title.equals(titleKey(localized)) && !title.equals(titleKey(original))) continue;
             Element date = link.nextElementSibling();
             if (!wantedYear.isEmpty()
@@ -165,10 +170,11 @@ final class TvPublicLogoGallery {
 
     private static String titleKey(String raw) {
         if (raw == null) return "";
-        return Normalizer.normalize(raw, Normalizer.Form.NFKC)
-                .toLowerCase(Locale.ROOT)
-                .trim()
-                .replaceAll("\\s+", " ");
+        return RX_WS_RUN.matcher(
+                        Normalizer.normalize(raw, Normalizer.Form.NFKC)
+                                .toLowerCase(Locale.ROOT)
+                                .trim())
+                .replaceAll(" ");
     }
 
     private static String yearIn(String raw) {
@@ -177,7 +183,7 @@ final class TvPublicLogoGallery {
     }
 
     private static boolean englishName(String key) {
-        if (key.matches("[0-9][0-9 :./-]*")) return true;
+        if (RX_NUMERIC_KEY.matcher(key).matches()) return true;
         boolean latin = false;
         for (int offset = 0; offset < key.length(); ) {
             int c = key.codePointAt(offset);

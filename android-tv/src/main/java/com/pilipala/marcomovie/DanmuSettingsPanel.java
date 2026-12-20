@@ -236,146 +236,67 @@ public final class DanmuSettingsPanel {
     private DanmuSettingsPanel() {}
 
     public static int[] rowPresets(boolean isTv) {
-        int[] src = isTv ? TV_ROW_PRESETS : MOBILE_ROW_PRESETS;
-        int[] copy = new int[src.length];
-        System.arraycopy(src, 0, copy, 0, src.length);
-        return copy;
+        return KinoDanmuSettingsFormattingAndClamps.rowPresets(isTv);
     }
 
     public static float[] fontSizePresets(boolean isTv) {
-        float[] src = isTv ? TV_FONT_PRESETS : MOBILE_FONT_PRESETS;
-        float[] copy = new float[src.length];
-        System.arraycopy(src, 0, copy, 0, src.length);
-        return copy;
+        return KinoDanmuSettingsFormattingAndClamps.fontSizePresets(isTv);
     }
 
     public static float[] opacityPresets() {
-        float[] copy = new float[OPACITY_PRESETS.length];
-        System.arraycopy(OPACITY_PRESETS, 0, copy, 0, OPACITY_PRESETS.length);
-        return copy;
+        return KinoDanmuSettingsFormattingAndClamps.opacityPresets();
     }
 
     public static DanmuConfig resetDisplayDefaults(DanmuConfig current) {
-        if (current == null) return DanmuConfig.defaults(false);
-        DanmuConfig def = DanmuConfig.defaults(current.tvProfile);
-        DanmuConfig.Builder b = current.toBuilder();
-        b.opacity = def.opacity;
-        b.displayArea = def.displayArea;
-        b.fontSizeSp = def.fontSizeSp;
-        b.speedMultiplier = def.speedMultiplier;
-        b.timeOffsetMs = def.timeOffsetMs;
-        b.showScroll = def.showScroll;
-        b.showTop = def.showTop;
-        b.showBottom = def.showBottom;
-        b.maxRows = def.maxRows;
-        return b.build();
+        return KinoDanmuSettingsFormattingAndClamps.resetDisplayDefaults(current);
     }
 
     public static String formatAreaShort(float area) {
-        float snapped = snapArea(area);
-        for (int i = 0; i < AREA_OPTIONS.length && i < AREA_PRESET_LABELS.length; i++) {
-            if (Math.abs(snapped - AREA_OPTIONS[i]) < 0.01f) {
-                return AREA_PRESET_LABELS[i];
-            }
-        }
-        return Math.round(snapped * 100f) + "%";
+        return KinoDanmuSettingsFormattingAndClamps.formatAreaShort(area);
     }
 
     public static String formatSpeedShort(float mult) {
-        float snapped = snapSpeed(mult);
-        if (Math.abs(snapped - 1.0f) < 0.01f) return "1.0x";
-        if (Math.abs(snapped - 1.5f) < 0.01f) return "1.5x";
-        return String.format(Locale.US, "%.2fx", snapped);
+        return KinoDanmuSettingsFormattingAndClamps.formatSpeedShort(mult);
     }
 
     public static String formatOffsetShort(long offsetMs) {
-        if (offsetMs == 0L) return "0.0s";
-        return String.format(Locale.US, "%+.1fs", offsetMs / 1000.0);
+        return KinoDanmuSettingsFormattingAndClamps.formatOffsetShort(offsetMs);
     }
 
     public static String formatCompactStatus(DanmuConfig config) {
-        if (config == null) return "";
-        return config.maxRows
-                + "行 · "
-                + Math.round(config.fontSizeSp)
-                + "sp · "
-                + formatSpeedShort(config.speedMultiplier)
-                + " · "
-                + formatAreaShort(config.displayArea);
+        return KinoDanmuSettingsFormattingAndClamps.formatCompactStatus(config);
     }
 
     public static String formatConfigSummary(DanmuConfig config) {
-        if (config == null) return "已关闭";
-        int serverCount = config.createProvider().getConfiguredOrigins().size();
-        StringBuilder sb = new StringBuilder();
-        sb.append(config.enabled ? "已开启" : "已关闭");
-        sb.append(" · ").append(formatCompactStatus(config));
-        if (serverCount > 0) {
-            sb.append(" · ").append(serverCount).append("个源");
-        }
-        return sb.toString();
+        return KinoDanmuSettingsFormattingAndClamps.formatConfigSummary(config);
     }
 
     public static float clampOpacity(float value) {
-        float clamped = Math.max(0.20f, Math.min(1.00f, value));
-        return Math.round(clamped * 20f) / 20f;
+        return KinoDanmuSettingsFormattingAndClamps.clampOpacity(value);
     }
 
     public static float snapArea(float value) {
-        float best = AREA_OPTIONS[1];
-        float bestDiff = Float.MAX_VALUE;
-        for (float opt : AREA_OPTIONS) {
-            float diff = Math.abs(opt - value);
-            if (diff < bestDiff) {
-                bestDiff = diff;
-                best = opt;
-            }
-        }
-        return best;
+        return KinoDanmuSettingsFormattingAndClamps.snapArea(value);
     }
 
     public static float clampFontSize(float sp, boolean isTv) {
-        float min = isTv ? 18f : 14f;
-        float max = isTv ? 36f : 32f;
-        return Math.max(min, Math.min(max, Math.round(sp)));
+        return KinoDanmuSettingsFormattingAndClamps.clampFontSize(sp, isTv);
     }
 
     public static float snapSpeed(float value) {
-        float best = SPEED_OPTIONS[1];
-        float bestDiff = Float.MAX_VALUE;
-        for (float opt : SPEED_OPTIONS) {
-            float diff = Math.abs(opt - value);
-            if (diff < bestDiff) {
-                bestDiff = diff;
-                best = opt;
-            }
-        }
-        return best;
+        return KinoDanmuSettingsFormattingAndClamps.snapSpeed(value);
     }
 
     public static long clampTimeOffsetMs(long offsetMs) {
-        long clamped = Math.max(-30000L, Math.min(30000L, offsetMs));
-        return Math.round(clamped / 500.0) * 500L;
+        return KinoDanmuSettingsFormattingAndClamps.clampTimeOffsetMs(offsetMs);
     }
 
     public static int clampMaxRows(int rows, boolean isTv) {
-        int cap = isTv ? 8 : 14;
-        return Math.max(2, Math.min(cap, rows));
+        return KinoDanmuSettingsFormattingAndClamps.clampMaxRows(rows, isTv);
     }
 
     public static List<String> sanitizeBlockRules(List<String> rawRules) {
-        if (rawRules == null || rawRules.isEmpty()) return Collections.emptyList();
-        List<String> out = new ArrayList<>();
-        for (String rule : rawRules) {
-            if (out.size() >= BlockFilter.MAX_RULES) break;
-            if (rule == null) continue;
-            String trimmed = rule.trim();
-            if (trimmed.isEmpty()) continue;
-            if (BlockFilter.validateRule(trimmed).valid && !out.contains(trimmed)) {
-                out.add(trimmed);
-            }
-        }
-        return Collections.unmodifiableList(out);
+        return KinoDanmuSettingsFormattingAndClamps.sanitizeBlockRules(rawRules);
     }
 
     public static DanmuConfig loadConfig(Context context, boolean isTv) {
@@ -1573,17 +1494,7 @@ public final class DanmuSettingsPanel {
     }
 
     private static String formatRulesSummary(List<String> rules) {
-        if (rules.isEmpty()) return "暂无屏蔽规则，添加后即时过滤匹配弹幕";
-        StringBuilder sb = new StringBuilder("已生效：");
-        int shown = Math.min(6, rules.size());
-        for (int i = 0; i < shown; i++) {
-            if (i > 0) sb.append("、");
-            sb.append(rules.get(i));
-        }
-        if (rules.size() > shown) {
-            sb.append(" 等 ").append(rules.size()).append(" 条");
-        }
-        return sb.toString();
+        return KinoDanmuSettingsFormattingAndClamps.formatRulesSummary(rules);
     }
 
     private enum PillStyle {

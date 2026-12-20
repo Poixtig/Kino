@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -18,6 +20,13 @@ import org.json.*;
 
 /** Experimental ordinary CSP host. Never unwraps, patches, or bypasses plugin protection. */
 public final class CspEngine implements SourceEngine {
+    private static final Pattern RX_HTTP_URL = Pattern.compile("(?i)https?://\\S+");
+    private static final Pattern RX_ABI_TOKEN = Pattern.compile("[A-Za-z0-9_-]+");
+    private static final Pattern RX_SO_NAME = Pattern.compile("[A-Za-z0-9._+-]+\\.so");
+    private static final Pattern RX_CSP_API = Pattern.compile("[A-Za-z0-9_$.]+");
+    private static final Pattern RX_SHA256_HEX = Pattern.compile("[0-9a-f]{64}");
+    private static final Pattern RX_MD5_HEX = Pattern.compile("[0-9a-fA-F]{32}");
+
     static final int MAX_PLUGIN_BYTES = 64 * 1024 * 1024;
     private static final long MAX_NATIVE_EXTRACT_BYTES = 128L * 1024 * 1024;
     static final Map<String, DexClassLoader> LOADERS =
@@ -306,7 +315,7 @@ public final class CspEngine implements SourceEngine {
         if (cause == null || cause.getMessage() == null) return "";
         String msg = cause.getMessage().trim();
         if (msg.isEmpty()) return "";
-        msg = msg.replaceAll("(?i)https?://\\S+", "<url>");
+        msg = RX_HTTP_URL.matcher(msg).replaceAll("<url>");
         if (msg.length() > 80) msg = msg.substring(0, 80) + "…";
         return msg;
     }
@@ -404,7 +413,7 @@ public final class CspEngine implements SourceEngine {
         for (String raw : supportedAbis) {
             if (raw == null) continue;
             String abi = raw.trim();
-            if (abi.isEmpty() || !abi.matches("[A-Za-z0-9_-]+")) continue;
+            if (abi.isEmpty() || !RX_ABI_TOKEN.matcher(abi).matches()) continue;
             boolean abi64 = abi.contains("64");
             if (abi64 == is64Bit && !result.contains(abi)) {
                 result.add(abi);
@@ -439,8 +448,8 @@ public final class CspEngine implements SourceEngine {
                     throw new IOException("插件原生库路径越界");
                 }
                 if (soName.indexOf('/') >= 0
-                        || !abi.matches("[A-Za-z0-9_-]+")
-                        || !soName.matches("[A-Za-z0-9._+-]+\\.so")) {
+                        || !RX_ABI_TOKEN.matcher(abi).matches()
+                        || !RX_SO_NAME.matcher(soName).matches()) {
                     continue;
                 }
                 Map<String, ZipEntry> abiMap = byAbi.get(abi);
@@ -1063,7 +1072,7 @@ public final class CspEngine implements SourceEngine {
                 && s.type == 3
                 && s.api != null
                 && s.api.startsWith("csp_")
-                && s.api.substring(4).matches("[A-Za-z0-9_$.]+");
+                && RX_CSP_API.matcher(s.api.substring(4)).matches();
     }
 
     static void resetActiveProxy() {
@@ -1724,7 +1733,7 @@ public final class CspEngine implements SourceEngine {
             if (!choice.isFile() || choice.length() != 64) return null;
             try (InputStream input = new FileInputStream(choice)) {
                 String id = Cms.read(input, 64);
-                return id.matches("[0-9a-f]{64}") && new File(folder, id + ".jar").isFile()
+                return RX_SHA256_HEX.matcher(id).matches() && new File(folder, id + ".jar").isFile()
                         ? id
                         : null;
             }
@@ -1740,7 +1749,7 @@ public final class CspEngine implements SourceEngine {
         String address = parts[0].trim();
         String md5Token = parts.length == 2 ? parts[1].split(";", 2)[0].trim() : "";
         // An explicit checksum is mandatory when ;md5; is declared.
-        if (parts.length == 2 && !md5Token.matches("[0-9a-fA-F]{32}"))
+        if (parts.length == 2 && !RX_MD5_HEX.matcher(md5Token).matches())
             throw new IOException("插件 MD5 声明无效");
         String expected = parts.length == 2 ? md5Token.toLowerCase(Locale.ROOT) : "";
         if (address.startsWith("file:")) {
@@ -1796,7 +1805,7 @@ public final class CspEngine implements SourceEngine {
                 try (InputStream in = new FileInputStream(identity)) {
                     sha = Cms.read(in, 128).trim();
                 }
-                if (sha.matches("[0-9a-f]{64}")) {
+                if (RX_SHA256_HEX.matcher(sha).matches()) {
                     File cached = new File(folder, sha + ".jar");
                     if (verifyCachedArtifact(cached, sha, expected)) return cached;
                 }

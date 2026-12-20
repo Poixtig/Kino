@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
+import com.poixtig.kino.media.KinoIsoEngine.IsoDiscManifest
+import com.poixtig.kino.media.KinoIsoEngine.IsoPlaylistClipInfo
+import com.poixtig.kino.media.KinoIsoEngine.IsoPlaylistItem
+import com.poixtig.kino.media.KinoIsoEngine.IsoPlaylistRole
+import com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta
 import com.poixtig.kino.media.KinoIsoEngine.MountPlan
 import com.poixtig.kino.media.KinoIsoEngine.Segment
 import java.io.IOException
@@ -14,17 +19,334 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 
 /**
- * Blu-ray (BDMV) and DVD (VIDEO_TS) ISO mount-plan builder extracted from [KinoIsoEngine]
- * in Stage 7.
+ * Blu-ray (BDMV) and DVD (VIDEO_TS) ISO manifest scanner and mount-plan builder.
+ * Supports full multi-playlist enumeration, deduplication, non-feature filtering,
+ * Play-All vs. multi-episode clustering, and per-playlist virtual TS mounting.
  */
 internal object KinoIsoPlanBuilder {
+    private const val MAX_PLAYLIST_SCAN = 256
+    private const val MIN_FEATURE_DURATION_MS = 3L * 60L * 1000L // 3 minutes
+    private const val MIN_CLUSTER_EPISODE_MS = 12L * 60L * 1000L // 12 minutes for standard episodes
+    private const val MIN_SHORT_EPISODE_MS = 5L * 60L * 1000L // 5 minutes for short-form series
+    private const val MIN_FEATURE_BYTES = 16L * 1024L * 1024L // 16 MiB floor for non-tiny discs
 
-    internal fun parseIso(reader: IsoReader): MountPlan? {
+    private data class RawPlaylistCandidate(
+        val mplsName: String,
+        val mplsNumber: Int,
+        val info: MplsInfo,
+        val durationMs: Long,
+        val totalBytes: Long,
+        val signature: String,
+        val firstClipNumber: Int,
+        val clipNamesSet: Set<String>,
+    )
+
+    internal fun parseIso(reader: IsoReader, requestedPlaylistId: String? = null): MountPlan? {
         val fs = tryMountUdf(reader) ?: tryMountIso9660(reader) ?: return null
-        return buildBdmvPlan(reader, fs) ?: buildDvdPlan(fs)
+        return buildBdmvPlan(reader, fs, requestedPlaylistId) ?: buildDvdPlan(fs)
     }
 
-    private fun buildBdmvPlan(reader: IsoReader, fs: IsoFs): MountPlan? {
+    internal fun scanManifest(reader: IsoReader, avdpSig: String): IsoDiscManifest? {
+        val fs = tryMountUdf(reader) ?: tryMountIso9660(reader) ?: return null
+        return scanBdmvManifest(fs, avdpSig)
+    }
+
+    internal fun scanBdmvManifest(fs: IsoFs, avdpSig: String): IsoDiscManifest? {
+        val streams = fs.listDir("BDMV/STREAM") ?: return null
+        val streamMap = linkedMapOf<String, FsEntry>()
+        for (e in streams) {
+            if (!e.isDir && e.size > 0L) streamMap[e.name.uppercase(Locale.ROOT)] = e
+        }
+        if (streamMap.isEmpty()) return null
+
+        val allMplsEntries = runCatching { fs.listDir("BDMV/PLAYLIST").orEmpty() }
+            .getOrDefault(emptyList())
+            .filter {
+                !it.isDir &&
+                    it.name.uppercase(Locale.ROOT).endsWith(".MPLS") &&
+                    it.size in 58L..(4L * 1024L * 1024L)
+            }
+            .sortedBy { it.name.uppercase(Locale.ROOT) }
+        if (allMplsEntries.isEmpty()) return null
+
+        val toScan = if (allMplsEntries.size <= MAX_PLAYLIST_SCAN) {
+            allMplsEntries
+        } else {
+            // Safeguard for ScreenPass-obfuscated discs with 900+ fake playlists on 32-bit TVs
+            allMplsEntries
+                .sortedWith(compareByDescending<FsEntry> { it.size >= 128L }.thenBy { it.name.uppercase(Locale.ROOT) })
+                .take(MAX_PLAYLIST_SCAN)
+                .sortedBy { it.name.uppercase(Locale.ROOT) }
+        }
+
+        // 4-wide parallel fetch; raw bytes are discarded immediately after parseMpls to bound heap.
+        val parsedPairs = runBlocking(Dispatchers.IO) {
+            toScan.chunked(4).flatMap { group ->
+                group.map { entry ->
+                    async {
+                        val parsed = runCatching {
+                            val bytes = fs.readFile(entry)
+                            KinoBlurayMetadataParser.parseMpls(bytes)
+                        }.getOrNull()
+                        entry to parsed
+                    }
+                }.awaitAll()
+            }
+        }
+
+        val rawCandidates = ArrayList<RawPlaylistCandidate>(parsedPairs.size)
+        for ((entry, info) in parsedPairs) {
+            if (info == null || info.clips.isEmpty()) continue
+            if (!info.clips.all { streamMap.containsKey("${it.name}.M2TS") }) continue
+            val durationMs = if (info.durationTicks > 0L) (info.durationTicks * 1000L) / 45_000L else 0L
+            val totalBytes = info.clips.map { it.name }.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
+            if (totalBytes <= 0L) continue
+            val mplsName = entry.name.uppercase(Locale.ROOT)
+            val sig = info.clips.joinToString("|") { c ->
+                "${c.name}:${c.inTime45k / 45_000L}-${c.outTime45k / 45_000L}"
+            }
+            rawCandidates.add(
+                RawPlaylistCandidate(
+                    mplsName = mplsName,
+                    mplsNumber = parseLeadingDigits(mplsName),
+                    info = info,
+                    durationMs = durationMs,
+                    totalBytes = totalBytes,
+                    signature = sig,
+                    firstClipNumber = parseLeadingDigits(info.clips.first().name),
+                    clipNamesSet = info.clips.map { it.name }.toHashSet(),
+                )
+            )
+        }
+        if (rawCandidates.isEmpty()) return null
+
+        val largestStreamBytes = streamMap.values
+            .filter { it.name.uppercase(Locale.ROOT).endsWith(".M2TS") }
+            .maxOfOrNull { it.size } ?: 0L
+
+        // 1. Deduplicate identical clip-sequence + in/out playlists
+        val bySignature = LinkedHashMap<String, MutableList<RawPlaylistCandidate>>()
+        for (c in rawCandidates) {
+            bySignature.getOrPut(c.signature) { ArrayList(2) }.add(c)
+        }
+        val uniqueCandidates = ArrayList<RawPlaylistCandidate>(bySignature.size)
+        val duplicateCandidates = ArrayList<RawPlaylistCandidate>()
+        for (group in bySignature.values) {
+            group.sortWith(
+                compareByDescending<RawPlaylistCandidate> { it.info.audioStreams.size + it.info.pgsStreams.size }
+                    .thenBy { it.mplsNumber }
+                    .thenBy { it.mplsName }
+            )
+            uniqueCandidates.add(group.first())
+            for (i in 1 until group.size) {
+                duplicateCandidates.add(group[i])
+            }
+        }
+
+        // 2. Separate obvious short/menu clips from substantive candidates
+        val minBytesFloor = if (largestStreamBytes >= 128L * 1024L * 1024L) MIN_FEATURE_BYTES else 0L
+        val substantive = ArrayList<RawPlaylistCandidate>()
+        val extras = ArrayList<RawPlaylistCandidate>()
+        for (c in uniqueCandidates) {
+            if (c.durationMs >= MIN_FEATURE_DURATION_MS && c.totalBytes >= minBytesFloor) {
+                substantive.add(c)
+            } else {
+                extras.add(c)
+            }
+        }
+        if (substantive.isEmpty()) {
+            // Fallback: disc only has short clips, promote the longest one
+            val longest = uniqueCandidates.maxByOrNull { it.durationMs }
+            if (longest != null) {
+                extras.remove(longest)
+                substantive.add(longest)
+            }
+        }
+
+        // 3. Detect Play-All playlists (superset of >= 2 distinct substantive playlists)
+        val playAllSet = HashSet<String>()
+        for (p in substantive) {
+            if (p.info.clips.size < 2) continue
+            val contained = substantive.filter { other ->
+                other.mplsName != p.mplsName &&
+                    other.clipNamesSet.isNotEmpty() &&
+                    other.clipNamesSet.size < p.clipNamesSet.size &&
+                    p.clipNamesSet.containsAll(other.clipNamesSet)
+            }
+            if (contained.size >= 2) {
+                val sortedDur = contained.map { it.durationMs }.sorted()
+                val medianDur = sortedDur[sortedDur.size / 2]
+                if (medianDur > 0L && p.durationMs >= (medianDur * 17L) / 10L) {
+                    playAllSet.add(p.mplsName)
+                }
+            }
+        }
+
+        val nonPlayAll = substantive.filter { it.mplsName !in playAllSet }
+
+        // 4. Cluster similar-duration episodes on the same disc
+        val clusterPool = nonPlayAll.filter { it.durationMs >= MIN_CLUSTER_EPISODE_MS }
+            .ifEmpty { nonPlayAll.filter { it.durationMs >= MIN_SHORT_EPISODE_MS } }
+        var bestCluster: List<RawPlaylistCandidate> = emptyList()
+        if (clusterPool.size >= 2) {
+            var bestScore = -1L
+            for (anchor in clusterPool) {
+                val low = (anchor.durationMs * 65L) / 100L
+                val high = (anchor.durationMs * 135L) / 100L
+                val members = clusterPool.filter { it.durationMs in low..high }
+                if (members.size >= 2) {
+                    val totalDur = members.sumOf { it.durationMs }
+                    // Favor larger episode count first, then longer total duration
+                    val score = members.size.toLong() * 1_000_000_000L + (totalDur / 1000L)
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestCluster = members
+                    }
+                }
+            }
+        }
+
+        val items = ArrayList<IsoPlaylistItem>(rawCandidates.size)
+        val episodeNames = bestCluster.map { it.mplsName }.toHashSet()
+        var featureCount = 0
+        var hasMultipleEpisodes = false
+
+        if (bestCluster.size >= 2) {
+            hasMultipleEpisodes = true
+            val orderedEpisodes = bestCluster.sortedWith(
+                compareBy<RawPlaylistCandidate> { it.firstClipNumber }
+                    .thenBy { it.mplsNumber }
+                    .thenBy { it.mplsName }
+            )
+            orderedEpisodes.forEachIndexed { idx, c ->
+                items.add(toPlaylistItem(c, "第 ${idx + 1} 集", IsoPlaylistRole.EPISODE))
+            }
+            featureCount = orderedEpisodes.size
+
+            // Play-All playlists go right after episodes as an explicit option
+            val orderedPlayAll = substantive
+                .filter { it.mplsName in playAllSet }
+                .sortedWith(compareByDescending<RawPlaylistCandidate> { it.durationMs }.thenBy { it.mplsNumber })
+            for (p in orderedPlayAll) {
+                items.add(toPlaylistItem(p, "全碟连播 (Play All)", IsoPlaylistRole.PLAY_ALL))
+            }
+
+            // Remaining substantive items outside episode cluster become extras
+            val remaining = nonPlayAll
+                .filter { it.mplsName !in episodeNames }
+                .sortedByDescending { it.durationMs }
+            for (r in remaining) {
+                items.add(toPlaylistItem(r, "花絮 / 其他正片", IsoPlaylistRole.EXTRA))
+            }
+        } else {
+            // Single movie or multi-title feature disc
+            val orderedFeatures = nonPlayAll
+                .sortedWith(compareByDescending<RawPlaylistCandidate> { it.durationMs }.thenByDescending { it.totalBytes })
+            val primaryDur = orderedFeatures.firstOrNull()?.durationMs ?: 0L
+            val substantialFeatures = orderedFeatures.filter {
+                it.durationMs >= 20L * 60L * 1000L || (primaryDur > 0L && it.durationMs >= (primaryDur * 60L) / 100L)
+            }.ifEmpty { orderedFeatures.take(1) }
+
+            val featureIds = substantialFeatures.map { it.mplsName }.toHashSet()
+            hasMultipleEpisodes = substantialFeatures.size >= 2
+            featureCount = substantialFeatures.size
+            if (substantialFeatures.size == 1) {
+                items.add(toPlaylistItem(substantialFeatures[0], "主正片", IsoPlaylistRole.FEATURE))
+            } else {
+                val displayOrdered = substantialFeatures.sortedWith(
+                    compareBy<RawPlaylistCandidate> { it.firstClipNumber }.thenBy { it.mplsNumber }
+                )
+                displayOrdered.forEachIndexed { idx, c ->
+                    items.add(toPlaylistItem(c, "Title ${idx + 1}", IsoPlaylistRole.FEATURE))
+                }
+            }
+            for (p in substantive.filter { it.mplsName in playAllSet }.sortedByDescending { it.durationMs }) {
+                items.add(toPlaylistItem(p, "全碟连播 (Play All)", IsoPlaylistRole.PLAY_ALL))
+            }
+            for (r in orderedFeatures.filter { it.mplsName !in featureIds }) {
+                items.add(toPlaylistItem(r, "花絮 / 短片", IsoPlaylistRole.EXTRA))
+            }
+        }
+
+        for (e in extras.sortedByDescending { it.durationMs }) {
+            items.add(toPlaylistItem(e, "短片 / 菜单", IsoPlaylistRole.EXTRA))
+        }
+        for (d in duplicateCandidates.sortedBy { it.mplsNumber }) {
+            items.add(toPlaylistItem(d, "重复列表", IsoPlaylistRole.DUPLICATE))
+        }
+
+        val defaultId = items.firstOrNull { it.role == IsoPlaylistRole.EPISODE }?.mplsName
+            ?: items.firstOrNull { it.role == IsoPlaylistRole.FEATURE }?.mplsName
+            ?: items.firstOrNull { it.role == IsoPlaylistRole.PLAY_ALL }?.mplsName
+            ?: items.firstOrNull()?.mplsName
+            ?: ""
+
+        return IsoDiscManifest(
+            kind = "BDMV",
+            avdpSig = avdpSig,
+            defaultPlaylistId = defaultId,
+            playlists = items,
+            featureCount = featureCount,
+            hasMultipleEpisodes = hasMultipleEpisodes,
+        )
+    }
+
+    private fun toPlaylistItem(
+        c: RawPlaylistCandidate,
+        label: String,
+        role: IsoPlaylistRole
+    ): IsoPlaylistItem {
+        val clipInfos = c.info.clips.map { clip ->
+            IsoPlaylistClipInfo(
+                name = clip.name,
+                inTimeMs = (clip.inTime45k * 1000L) / 45_000L,
+                outTimeMs = (clip.outTime45k * 1000L) / 45_000L,
+            )
+        }
+        return IsoPlaylistItem(
+            mplsName = c.mplsName,
+            displayLabel = label,
+            role = role,
+            durationMs = c.durationMs,
+            totalBytes = c.totalBytes,
+            clips = clipInfos,
+            audioCount = c.info.audioStreams.size,
+            subtitleCount = c.info.pgsStreams.size,
+            videoSummary = c.info.videoSummary,
+            isMultiAngle = c.info.isMultiAngle,
+            numAngles = c.info.numAngles,
+            audioSummary = summarizeStreamLangs(c.info.audioStreams),
+            subtitleSummary = summarizeStreamLangs(c.info.pgsStreams),
+        )
+    }
+
+    private fun summarizeStreamLangs(streams: List<IsoStreamMeta>): String {
+        if (streams.isEmpty()) return ""
+        return streams.mapNotNull { it.languageCode.trim().takeIf { l -> l.isNotEmpty() } }
+            .distinct()
+            .take(4)
+            .joinToString("/")
+    }
+
+    private fun parseLeadingDigits(name: String): Int {
+        var acc = 0
+        var any = false
+        for (ch in name) {
+            if (ch in '0'..'9') {
+                acc = acc * 10 + (ch - '0')
+                any = true
+            } else if (any) {
+                break
+            }
+        }
+        return if (any) acc else Int.MAX_VALUE
+    }
+
+    private fun buildBdmvPlan(
+        reader: IsoReader,
+        fs: IsoFs,
+        requestedPlaylistId: String?
+    ): MountPlan? {
         val streams = fs.listDir("BDMV/STREAM") ?: return null
         val streamMap = linkedMapOf<String, FsEntry>()
         for (e in streams) {
@@ -37,82 +359,105 @@ internal object KinoIsoPlanBuilder {
             .maxByOrNull { it.size }
         val largestStreamBytes = largestStream?.size ?: 0L
         val halfLargestBytes = largestStreamBytes / 2L
-        val minFeatureTicks = 300L * 45_000L // 5 minutes at 45 kHz
-        val fastFeatureTicks = 2400L * 45_000L // 40 minutes at 45 kHz — instant early-exit threshold
-        val playlists = runCatching { fs.listDir("BDMV/PLAYLIST").orEmpty() }
-            .getOrDefault(emptyList())
-            .filter { !it.isDir && it.name.uppercase(Locale.ROOT).endsWith(".MPLS") && it.size in 58L..(4L * 1024L * 1024L) }
-            .sortedWith(compareByDescending<FsEntry> {
-                val upper = it.name.uppercase(Locale.ROOT)
-                upper == "00800.MPLS" || upper == "00000.MPLS" || upper == "00001.MPLS"
-            }.thenByDescending { it.size })
-            .take(24)
+
         var bestClips: List<MplsClip>? = null
         var bestMplsName = ""
-        var bestAudioStreams: List<KinoIsoEngine.IsoStreamMeta> = emptyList()
-        var bestPgsStreams: List<KinoIsoEngine.IsoStreamMeta> = emptyList()
+        var bestAudioStreams: List<IsoStreamMeta> = emptyList()
+        var bestPgsStreams: List<IsoStreamMeta> = emptyList()
         var bestBytes = -1L
         var bestTicks = -1L
 
-        fun considerPlaylist(p: FsEntry, info: MplsInfo) {
-            if (info.clips.isEmpty() || !info.clips.all { streamMap.containsKey("${it.name}.M2TS") }) return
-            val totalBytes = info.clips.map { it.name }.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
-            if (totalBytes <= 0L) return
-            if (info.durationTicks < minFeatureTicks && totalBytes < halfLargestBytes) return
-            if (largestStreamBytes >= 256L * 1024L * 1024L && totalBytes < halfLargestBytes) return
-            val better = when {
-                bestClips == null -> true
-                totalBytes != bestBytes -> totalBytes > bestBytes
-                else -> info.durationTicks > bestTicks
-            }
-            if (better) {
-                bestBytes = totalBytes
-                bestTicks = info.durationTicks
-                bestClips = info.clips
-                bestMplsName = p.name.uppercase(Locale.ROOT)
-                bestAudioStreams = info.audioStreams
-                bestPgsStreams = info.pgsStreams
+        val playlistDir = runCatching { fs.listDir("BDMV/PLAYLIST").orEmpty() }
+            .getOrDefault(emptyList())
+            .filter { !it.isDir && it.name.uppercase(Locale.ROOT).endsWith(".MPLS") && it.size in 58L..(4L * 1024L * 1024L) }
+
+        val normalizedReq = requestedPlaylistId?.trim()?.uppercase(Locale.ROOT).orEmpty()
+        if (normalizedReq.isNotEmpty()) {
+            val targetName = if (normalizedReq.endsWith(".MPLS")) normalizedReq else "$normalizedReq.MPLS"
+            val targetEntry = playlistDir.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
+            if (targetEntry != null) {
+                val info = runCatching { KinoBlurayMetadataParser.parseMpls(fs.readFile(targetEntry)) }.getOrNull()
+                if (info != null && info.clips.isNotEmpty() && info.clips.all { streamMap.containsKey("${it.name}.M2TS") }) {
+                    bestClips = info.clips
+                    bestMplsName = targetEntry.name.uppercase(Locale.ROOT)
+                    bestAudioStreams = info.audioStreams
+                    bestPgsStreams = info.pgsStreams
+                    bestTicks = info.durationTicks
+                    bestBytes = info.clips.map { it.name }.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
+                }
             }
         }
 
-        // Fast-path: probe canonical main-feature playlists first; exit immediately on a verified hit!
-        var fastHit = false
-        val remaining = mutableListOf<FsEntry>()
-        for (p in playlists) {
-            val up = p.name.uppercase(Locale.ROOT)
-            if (!fastHit && (up == "00800.MPLS" || up == "00000.MPLS" || up == "00001.MPLS")) {
-                val info = runCatching { KinoBlurayMetadataParser.parseMpls(fs.readFile(p)) }.getOrNull()
-                if (info != null) {
-                    considerPlaylist(p, info)
-                    if (bestClips != null && bestBytes >= largestStreamBytes && bestTicks >= fastFeatureTicks) {
-                        fastHit = true
-                        break
+        if (bestClips == null) {
+            val minFeatureTicks = 300L * 45_000L // 5 minutes at 45 kHz
+            val fastFeatureTicks = 2400L * 45_000L // 40 minutes at 45 kHz
+            val playlists = playlistDir
+                .sortedWith(compareByDescending<FsEntry> {
+                    val upper = it.name.uppercase(Locale.ROOT)
+                    upper == "00800.MPLS" || upper == "00000.MPLS" || upper == "00001.MPLS"
+                }.thenByDescending { it.size })
+                .take(24)
+
+            fun considerPlaylist(p: FsEntry, info: MplsInfo) {
+                if (info.clips.isEmpty() || !info.clips.all { streamMap.containsKey("${it.name}.M2TS") }) return
+                val totalBytes = info.clips.map { it.name }.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
+                if (totalBytes <= 0L) return
+                if (info.durationTicks < minFeatureTicks && totalBytes < halfLargestBytes) return
+                if (largestStreamBytes >= 256L * 1024L * 1024L && totalBytes < halfLargestBytes) return
+                val better = when {
+                    bestClips == null -> true
+                    totalBytes != bestBytes -> totalBytes > bestBytes
+                    else -> info.durationTicks > bestTicks
+                }
+                if (better) {
+                    bestBytes = totalBytes
+                    bestTicks = info.durationTicks
+                    bestClips = info.clips
+                    bestMplsName = p.name.uppercase(Locale.ROOT)
+                    bestAudioStreams = info.audioStreams
+                    bestPgsStreams = info.pgsStreams
+                }
+            }
+
+            var fastHit = false
+            val remaining = mutableListOf<FsEntry>()
+            for (p in playlists) {
+                val up = p.name.uppercase(Locale.ROOT)
+                if (!fastHit && (up == "00800.MPLS" || up == "00000.MPLS" || up == "00001.MPLS")) {
+                    val info = runCatching { KinoBlurayMetadataParser.parseMpls(fs.readFile(p)) }.getOrNull()
+                    if (info != null) {
+                        considerPlaylist(p, info)
+                        if (bestClips != null && bestBytes >= largestStreamBytes && bestTicks >= fastFeatureTicks) {
+                            fastHit = true
+                            break
+                        }
+                    }
+                } else {
+                    remaining.add(p)
+                }
+            }
+            if (!fastHit && remaining.isNotEmpty()) {
+                val parsedBatch = runBlocking(Dispatchers.IO) {
+                    remaining.chunked(4).flatMap { group ->
+                        group.map { p ->
+                            async {
+                                p to runCatching { KinoBlurayMetadataParser.parseMpls(fs.readFile(p)) }.getOrNull()
+                            }
+                        }.awaitAll()
                     }
                 }
-            } else {
-                remaining.add(p)
-            }
-        }
-        // Fallback: probe remaining top playlists in parallel (4-wide batches) instead of 256 serial HTTP calls.
-        if (!fastHit && remaining.isNotEmpty()) {
-            val parsedBatch = runBlocking(Dispatchers.IO) {
-                remaining.chunked(4).flatMap { group ->
-                    group.map { p ->
-                        async {
-                            p to runCatching { KinoBlurayMetadataParser.parseMpls(fs.readFile(p)) }.getOrNull()
-                        }
-                    }.awaitAll()
+                for ((p, info) in parsedBatch) {
+                    if (info != null) considerPlaylist(p, info)
                 }
             }
-            for ((p, info) in parsedBatch) {
-                if (info != null) considerPlaylist(p, info)
-            }
         }
+
         val durationMinutes = if (bestTicks > 0L) (bestTicks / (45_000L * 60L)).toInt() else 0
 
         val chosen = mutableListOf<FsEntry>()
         val chosenTimings = mutableListOf<MplsClip?>()
-        if (bestClips != null && bestBytes >= halfLargestBytes) {
+        val allowAnySize = normalizedReq.isNotEmpty()
+        if (bestClips != null && (allowAnySize || bestBytes >= halfLargestBytes)) {
             for (clip in bestClips!!) {
                 streamMap["${clip.name}.M2TS"]?.let {
                     chosen.add(it)
@@ -127,24 +472,50 @@ internal object KinoIsoPlanBuilder {
             chosen.add(largestStream)
             chosenTimings.add(null)
         }
-        // Only fetch CLIPINF when MPLS STN_table did not already provide audio/PGS metadata (saves HTTP round-trips).
-        if (bestAudioStreams.isEmpty() || bestPgsStreams.isEmpty()) {
-            val firstClipKey = chosen.firstOrNull()?.name?.uppercase(Locale.ROOT)?.removeSuffix(".M2TS").orEmpty()
-            if (firstClipKey.isNotEmpty()) {
-                val clpiEntry = runCatching { fs.listDir("BDMV/CLIPINF").orEmpty() }
-                    .getOrDefault(emptyList())
-                    .firstOrNull { !it.isDir && it.name.equals("$firstClipKey.CLPI", ignoreCase = true) && it.size in 40L..(4L * 1024L * 1024L) }
-                if (clpiEntry != null) {
-                    val clpiParsed = runCatching { KinoBlurayMetadataParser.parseClpiProgramInfo(fs.readFile(clpiEntry)) }.getOrNull()
-                    if (clpiParsed != null) {
-                        bestAudioStreams = KinoBlurayMetadataParser.mergeStreamMeta(bestAudioStreams, clpiParsed.first)
-                        bestPgsStreams = KinoBlurayMetadataParser.mergeStreamMeta(bestPgsStreams, clpiParsed.second)
-                    }
+
+        val clpiByName = HashMap<String, FsEntry>()
+        val clpiDir = runCatching { fs.listDir("BDMV/CLIPINF").orEmpty() }.getOrDefault(emptyList())
+        for (e in clpiDir) {
+            if (!e.isDir && e.size in 40L..(4L * 1024L * 1024L)) {
+                clpiByName[e.name.uppercase(Locale.ROOT)] = e
+            }
+        }
+
+        // Preload CLPI EP_maps (and ProgramInfo for clip 0 when needed) once to avoid duplicate HTTP reads.
+        val distinctClipKeys = chosen.map { it.name.uppercase(Locale.ROOT).removeSuffix(".M2TS") }.distinct()
+        val preloadedEpMaps = HashMap<String, List<Pair<Long, Long>>>(distinctClipKeys.size)
+        val needClpiProgram = bestAudioStreams.isEmpty() || bestPgsStreams.isEmpty()
+        val firstClipKey = distinctClipKeys.firstOrNull().orEmpty()
+        if (distinctClipKeys.size <= 64 && clpiByName.isNotEmpty()) {
+            val clpiLoaded = runBlocking(Dispatchers.IO) {
+                distinctClipKeys.chunked(4).flatMap { group ->
+                    group.map { key ->
+                        async {
+                            val entry = clpiByName["$key.CLPI"] ?: return@async Triple(key, emptyList<Pair<Long, Long>>(), null)
+                            val raw = runCatching { fs.readFile(entry) }.getOrNull() ?: return@async Triple(key, emptyList<Pair<Long, Long>>(), null)
+                            val ep = runCatching { KinoBlurayMetadataParser.parseClpiEpMap(raw) }.getOrDefault(emptyList())
+                            val prog = if (needClpiProgram && key == firstClipKey) {
+                                runCatching { KinoBlurayMetadataParser.parseClpiProgramInfo(raw) }.getOrNull()
+                            } else {
+                                null
+                            }
+                            Triple(key, ep, prog)
+                        }
+                    }.awaitAll()
+                }
+            }
+            for ((key, ep, prog) in clpiLoaded) {
+                if (ep.isNotEmpty()) preloadedEpMaps[key] = ep
+                if (prog != null) {
+                    bestAudioStreams = KinoBlurayMetadataParser.mergeStreamMeta(bestAudioStreams, prog.first)
+                    bestPgsStreams = KinoBlurayMetadataParser.mergeStreamMeta(bestPgsStreams, prog.second)
                 }
             }
         }
+
         if (chosen.isEmpty()) return null
-        val rawPlan = buildPlan("BDMV", "main.m2ts", "video/mp2t", chosen).copy(
+        val virtualBase = if (bestMplsName.isNotEmpty()) bestMplsName.removeSuffix(".MPLS").lowercase(Locale.ROOT) else "main"
+        val rawPlan = buildPlan("BDMV", "$virtualBase.m2ts", "video/mp2t", chosen).copy(
             mplsName = bestMplsName,
             durationMinutes = durationMinutes,
             audioStreams = bestAudioStreams,
@@ -165,21 +536,16 @@ internal object KinoIsoPlanBuilder {
         val firstInTime45k = chosenTimings.firstOrNull()?.inTime45k ?: 0L
         var accDuration45k = 0L
         var cursor = 0L
-        val clipMetaForEp = mutableListOf<Triple<String, Long, Pair<Long, Long>>>()
+        val clipMetaForEp = mutableListOf<ClipSeekMeta>()
         val m2tsPacketSize = KinoIsoEngine.M2TS_PACKET_SIZE
         val syncScanPackets = KinoIsoEngine.SYNC_SCAN_PACKETS
         for ((idx, entry) in chosen.withIndex()) {
             val timing = chosenTimings.getOrNull(idx)
+            val clipKey = entry.name.uppercase(Locale.ROOT).removeSuffix(".M2TS")
             val clipStartPacket = cursor / m2tsPacketSize.toLong()
             val clipStartAcc45k = accDuration45k
             val clipIn45k = timing?.inTime45k ?: 0L
-            clipMetaForEp.add(
-                Triple(
-                    entry.name.uppercase(Locale.ROOT).removeSuffix(".M2TS"),
-                    clipStartPacket,
-                    Pair(clipStartAcc45k, clipIn45k)
-                )
-            )
+            val clipOut45k = timing?.outTime45k ?: 0L
             val shift90k = if (timing != null && chosen.size > 1 && timing.inTime45k > 0L) {
                 ((accDuration45k + firstInTime45k) - timing.inTime45k) * 2L
             } else {
@@ -191,7 +557,6 @@ internal object KinoIsoPlanBuilder {
             val clipShift = if (idx == 0) {
                 syncProbe.syncOffset.toLong()
             } else if (syncProbe.syncOffset == 0) {
-                // Standard BDAV 192-byte clips all align at byte 0; skip redundant HTTP probes on seamless-branching discs!
                 0L
             } else {
                 val clipSegs = buildPlan("BDMV", entry.name, "video/mp2t", listOf(entry)).segments
@@ -204,8 +569,33 @@ internal object KinoIsoPlanBuilder {
                 }
                 found.toLong()
             }
-            var skip = clipShift
-            var left = KinoIsoEngine.align192(max(0L, entry.size - clipShift))
+            val fullAlignedBytes = KinoIsoEngine.align192(max(0L, entry.size - clipShift))
+            val totalPackets = fullAlignedBytes / m2tsPacketSize.toLong()
+            val trimRange = if (timing != null && timing.outTime45k > timing.inTime45k) {
+                KinoBlurayMetadataParser.resolveTrimmedSpnRange(
+                    epList = preloadedEpMaps[clipKey].orEmpty(),
+                    inTime45k = timing.inTime45k,
+                    outTime45k = timing.outTime45k,
+                    totalPackets = totalPackets,
+                )
+            } else {
+                null
+            }
+            val trimStartSpn = trimRange?.first ?: 0L
+            val trimEndSpn = trimRange?.second ?: totalPackets
+            clipMetaForEp.add(
+                ClipSeekMeta(
+                    clipKey = clipKey,
+                    startPacket = clipStartPacket,
+                    acc45k = clipStartAcc45k,
+                    in45k = clipIn45k,
+                    out45k = clipOut45k,
+                    trimStartSpn = trimStartSpn,
+                    trimEndSpn = trimEndSpn,
+                )
+            )
+            var skip = clipShift + trimStartSpn * m2tsPacketSize.toLong()
+            var left = (trimEndSpn - trimStartSpn) * m2tsPacketSize.toLong()
             for (ext in entry.extents) {
                 if (left <= 0L) break
                 if (skip >= ext.length) {
@@ -238,11 +628,17 @@ internal object KinoIsoPlanBuilder {
         if (packetCount <= 0L) return rawPlan
         val totalLen188 = packetCount * 188L
         val seekIndex = runCatching {
-            KinoBlurayMetadataParser.buildClpiSeekIndex(fs, clipMetaForEp, accDuration45k, totalLen188)
+            KinoBlurayMetadataParser.buildClpiSeekIndex(
+                fs = fs,
+                clipMeta = clipMetaForEp,
+                totalDuration45k = accDuration45k,
+                totalLen188 = totalLen188,
+                preloadedEpMaps = preloadedEpMaps,
+            )
         }.getOrNull()
         return MountPlan(
             kind = "BDMV-TS",
-            virtualName = "main.ts",
+            virtualName = "$virtualBase.ts",
             mimeType = "video/mp2t",
             segments = alignedSegments,
             totalLength = totalLen188,

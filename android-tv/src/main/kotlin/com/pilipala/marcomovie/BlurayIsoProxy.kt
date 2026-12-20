@@ -33,11 +33,47 @@ internal object BlurayIsoProxy {
     }
 
     @JvmStatic
+    fun inspectPlaylists(
+        uri: Uri?,
+        requestHeaders: Map<String, String>?,
+    ): KinoIsoEngine.IsoDiscManifest? {
+        if (uri == null) return null
+        return try {
+            val manifest = KinoIsoEngine.inspectPlaylists(uri, requestHeaders)
+            if (manifest != null) {
+                AppLog.i(
+                    "BlurayIsoProxy",
+                    "ISO manifest: features=${manifest.featureCount}, total=${manifest.playlists.size}, multiEp=${manifest.hasMultipleEpisodes}, default=${manifest.defaultPlaylistId}"
+                )
+            }
+            manifest
+        } catch (err: Exception) {
+            AppLog.w("BlurayIsoProxy", "ISO manifest scan error: ${err.message}", null)
+            null
+        }
+    }
+
+    @JvmStatic
     @Throws(IOException::class)
-    fun mount(uri: Uri, requestHeaders: Map<String, String>?): String {
+    fun mount(uri: Uri, requestHeaders: Map<String, String>?): String =
+        mount(uri, requestHeaders, null)
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun mount(
+        uri: Uri,
+        requestHeaders: Map<String, String>?,
+        playlistId: String?,
+    ): String {
         installRouteHandler()
         return try {
-            val url = KinoIsoEngine.mount(uri, requestHeaders, ProxyAddress.port, ProxyAddress.token)
+            val url = KinoIsoEngine.mount(
+                uri = uri,
+                requestHeaders = requestHeaders,
+                proxyPort = ProxyAddress.port,
+                proxyToken = ProxyAddress.token,
+                playlistId = playlistId,
+            )
             AppLog.i("BlurayIsoProxy", "Mounted ISO -> ${KinoIsoEngine.describeSession(url)}")
             url
         } catch (err: IOException) {
@@ -59,12 +95,20 @@ internal object BlurayIsoProxy {
                 return null
             }
             AppLog.i("BlurayIsoProxy", "Detected extensionless ISO via magic probe; mounting...")
-            mount(uri, requestHeaders)
+            mount(uri, requestHeaders, null)
         } catch (err: Exception) {
             AppLog.w("BlurayIsoProxy", "ISO magic probe/mount failed: ${err.message}", null)
             null
         }
     }
+
+    @JvmStatic
+    fun getManifestForMountedUrl(mountedUrl: String?): KinoIsoEngine.IsoDiscManifest? =
+        KinoIsoEngine.getManifestForMountedUrl(mountedUrl)
+
+    @JvmStatic
+    fun getActivePlaylistId(mountedUrl: String?): String =
+        KinoIsoEngine.getActivePlaylistId(mountedUrl)
 
     @JvmStatic
     fun diagnose(err: Throwable?): String = KinoIsoEngine.diagnoseFailureReason(err)

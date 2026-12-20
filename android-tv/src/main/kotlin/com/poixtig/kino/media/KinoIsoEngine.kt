@@ -273,9 +273,6 @@ object KinoIsoEngine {
     }
 
     @Volatile
-    private var planCacheDir: File? = null
-
-    @Volatile
     private var lastMountedPlan: MountPlan? = null
 
     private val isoWatchdogExec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
@@ -398,11 +395,38 @@ object KinoIsoEngine {
     private fun readIsoSignature(reader: IsoReader): String =
         KinoIsoPlanCache.readIsoSignature(reader)
 
-    private fun loadDiskPlan(uri: Uri, expectedSig: String): MountPlan? =
-        KinoIsoPlanCache.loadDiskPlan(uri, expectedSig)
+    private fun loadDiskPlan(uri: Uri, expectedSig: String, playlistId: String?): MountPlan? =
+        KinoIsoPlanCache.loadDiskPlan(uri, expectedSig, playlistId)
 
-    private fun saveDiskPlan(uri: Uri, avdpSig: String, plan: MountPlan) =
-        KinoIsoPlanCache.saveDiskPlan(uri, avdpSig, plan)
+    private fun saveDiskPlan(uri: Uri, avdpSig: String, plan: MountPlan, playlistId: String?) =
+        KinoIsoPlanCache.saveDiskPlan(uri, avdpSig, plan, playlistId)
+
+    @JvmStatic
+    fun inspectPlaylists(
+        uri: Uri,
+        requestHeaders: Map<String, String>?,
+    ): IsoDiscManifest? {
+        val baseKey = buildSessionKey(uri, requestHeaders, null)
+        KinoIsoPlanCache.peekManifestMemory(baseKey)?.let { return it }
+        val reader = openReader(uri, requestHeaders)
+        return try {
+            val avdpSig = readIsoSignature(reader)
+            if (KinoIsoPlanCache.hasPlanCacheDir() && avdpSig.isNotEmpty()) {
+                KinoIsoPlanCache.loadDiskManifest(uri, avdpSig)?.let { diskHit ->
+                    KinoIsoPlanCache.storeManifestMemory(baseKey, diskHit)
+                    return diskHit
+                }
+            }
+            val scanned = KinoIsoPlanBuilder.scanManifest(reader, avdpSig) ?: return null
+            KinoIsoPlanCache.storeManifestMemory(baseKey, scanned)
+            if (KinoIsoPlanCache.hasPlanCacheDir() && avdpSig.isNotEmpty()) {
+                KinoIsoPlanCache.saveDiskManifest(uri, avdpSig, scanned)
+            }
+            scanned
+        } finally {
+            runCatching { reader.close() }
+        }
+    }
 
     @JvmStatic
     @Throws(IOException::class)
@@ -411,10 +435,22 @@ object KinoIsoEngine {
         requestHeaders: Map<String, String>?,
         proxyPort: Int,
         proxyToken: String
+    ): String = mount(uri, requestHeaders, proxyPort, proxyToken, null)
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun mount(
+        uri: Uri,
+        requestHeaders: Map<String, String>?,
+        proxyPort: Int,
+        proxyToken: String,
+        playlistId: String?
     ): String {
         if (proxyPort <= 0) throw IOException("LocalProxy not running")
         startupFirstFrameDone = false
-        val cacheKey = buildSessionKey(uri, requestHeaders)
+        val normPlaylist = playlistId?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        val baseKey = buildSessionKey(uri, requestHeaders, null)
+        val cacheKey = buildSessionKey(uri, requestHeaders, normPlaylist)
         val cachedId = keyToSessionId[cacheKey]
         if (cachedId != null) {
             val existing = sessions[cachedId]
@@ -429,22 +465,23 @@ object KinoIsoEngine {
         try {
             var cachedPlan = peekCachedPlan(cacheKey)
             var avdpSig = ""
-            if (cachedPlan == null && planCacheDir != null) {
+            if (cachedPlan == null && KinoIsoPlanCache.hasPlanCacheDir()) {
                 avdpSig = readIsoSignature(reader)
-                cachedPlan = loadDiskPlan(uri, avdpSig)
+                cachedPlan = loadDiskPlan(uri, avdpSig, normPlaylist)
             }
-            val plan = cachedPlan ?: parseIso(reader)
+            val plan = cachedPlan ?: parseIso(reader, normPlaylist)
             if (plan == null || plan.segments.isEmpty() || plan.totalLength <= 0L) {
                 reader.close()
                 throw IOException("No playable BDMV or VIDEO_TS stream found in ISO")
             }
             if (cachedPlan == null) {
                 storeCachedPlan(cacheKey, plan)
-                if (planCacheDir != null) {
+                if (KinoIsoPlanCache.hasPlanCacheDir()) {
                     if (avdpSig.isEmpty()) avdpSig = readIsoSignature(reader)
-                    saveDiskPlan(uri, avdpSig, plan)
+                    saveDiskPlan(uri, avdpSig, plan, normPlaylist)
                 }
             }
+            val sessionManifest = KinoIsoPlanCache.peekManifestMemory(baseKey)
             lastMountedPlan = plan
             val planDurSec = if (plan.durationMinutes > 0) plan.durationMinutes.toLong() * 60L else 0L
             val planAvgBps = if (planDurSec > 0L && plan.totalLength > 0L) (plan.totalLength * 8L) / planDurSec else 0L
@@ -476,14 +513,21 @@ object KinoIsoEngine {
             if (rustUrl != null) {
                 // Rust off-heap engine owns the streaming data plane; release JVM ISO block cache immediately.
                 runCatching { reader.close() }
-                sessions[id] = IsoSession(id, reader, plan, rustSid = id, rustMountedUrl = rustUrl)
+                sessions[id] = IsoSession(
+                    id = id,
+                    reader = reader,
+                    plan = plan,
+                    manifest = sessionManifest,
+                    rustSid = id,
+                    rustMountedUrl = rustUrl,
+                )
                 keyToSessionId[cacheKey] = id
-                logWarn("BlurayIsoProxy", "ISO off-heap Rust stream armed: sid=$id bdav192=${plan.bdav192} segs=${plan.segments.size}")
+                logWarn("BlurayIsoProxy", "ISO off-heap Rust stream armed: sid=$id mpls=${plan.mplsName} bdav192=${plan.bdav192} segs=${plan.segments.size}")
                 return rustUrl
             }
             reader.setBitrateHintBps(planAvgBps)
             reader.enableStreamingMode()
-            sessions[id] = IsoSession(id, reader, plan)
+            sessions[id] = IsoSession(id = id, reader = reader, plan = plan, manifest = sessionManifest)
             keyToSessionId[cacheKey] = id
             return "http://127.0.0.1:$proxyPort/iso/$id/${plan.virtualName}?_mm_token=$proxyToken"
         } catch (e: Throwable) {
@@ -499,6 +543,45 @@ object KinoIsoEngine {
         @JvmField val codecName: String,
         @JvmField val channelLayout: String,
         @JvmField val role: String,
+    )
+
+    enum class IsoPlaylistRole {
+        EPISODE,
+        PLAY_ALL,
+        FEATURE,
+        EXTRA,
+        DUPLICATE,
+    }
+
+    class IsoPlaylistClipInfo(
+        @JvmField val name: String,
+        @JvmField val inTimeMs: Long,
+        @JvmField val outTimeMs: Long,
+    )
+
+    class IsoPlaylistItem(
+        @JvmField val mplsName: String,
+        @JvmField val displayLabel: String,
+        @JvmField val role: IsoPlaylistRole,
+        @JvmField val durationMs: Long,
+        @JvmField val totalBytes: Long,
+        @JvmField val clips: List<IsoPlaylistClipInfo>,
+        @JvmField val audioCount: Int,
+        @JvmField val subtitleCount: Int,
+        @JvmField val videoSummary: String,
+        @JvmField val isMultiAngle: Boolean,
+        @JvmField val numAngles: Int,
+        @JvmField val audioSummary: String,
+        @JvmField val subtitleSummary: String,
+    )
+
+    class IsoDiscManifest(
+        @JvmField val kind: String,
+        @JvmField val avdpSig: String,
+        @JvmField val defaultPlaylistId: String,
+        @JvmField val playlists: List<IsoPlaylistItem>,
+        @JvmField val featureCount: Int,
+        @JvmField val hasMultipleEpisodes: Boolean,
     )
 
     private fun extractSession(mountedUrl: String?): IsoSession? {
@@ -522,6 +605,14 @@ object KinoIsoEngine {
     @JvmStatic
     fun getSeekIndex(mountedUrl: String?): IsoSeekIndex? =
         extractSession(mountedUrl)?.plan?.seekIndex
+
+    @JvmStatic
+    fun getManifestForMountedUrl(mountedUrl: String?): IsoDiscManifest? =
+        extractSession(mountedUrl)?.manifest
+
+    @JvmStatic
+    fun getActivePlaylistId(mountedUrl: String?): String =
+        extractSession(mountedUrl)?.plan?.mplsName.orEmpty()
 
     private fun terminateSession(session: IsoSession) {
         session.aborted.set(true)
@@ -647,7 +738,7 @@ object KinoIsoEngine {
     private fun storeCachedPlan(cacheKey: String, plan: MountPlan) =
         KinoIsoPlanCache.storeMemory(cacheKey, plan)
 
-    private fun buildSessionKey(uri: Uri, headers: Map<String, String>?): String {
+    private fun buildSessionKey(uri: Uri, headers: Map<String, String>?, playlistId: String? = null): String {
         val sb = StringBuilder(uri.toString())
         if (!headers.isNullOrEmpty()) {
             val keys = headers.keys.sorted()
@@ -655,6 +746,9 @@ object KinoIsoEngine {
                 if (k.equals("range", ignoreCase = true)) continue
                 sb.append('|').append(k.lowercase(Locale.ROOT)).append('=').append(headers[k].orEmpty())
             }
+        }
+        if (!playlistId.isNullOrBlank()) {
+            sb.append("|mpls=").append(playlistId.trim().uppercase(Locale.ROOT))
         }
         return sb.toString()
     }
@@ -1002,7 +1096,8 @@ object KinoIsoEngine {
         throw IOException("Unsupported ISO scheme: $scheme")
     }
 
-    private fun parseIso(reader: IsoReader): MountPlan? = KinoIsoPlanBuilder.parseIso(reader)
+    private fun parseIso(reader: IsoReader, playlistId: String? = null): MountPlan? =
+        KinoIsoPlanBuilder.parseIso(reader, playlistId)
 
     internal fun readEntryBytesInternal(
         physicalReader: IsoReader,
@@ -1097,6 +1192,7 @@ object KinoIsoEngine {
         val id: String,
         val reader: IsoReader,
         val plan: MountPlan,
+        val manifest: IsoDiscManifest? = null,
         val rustSid: String? = null,
         val rustMountedUrl: String? = null,
         val createdAtMs: Long = System.currentTimeMillis(),

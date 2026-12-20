@@ -263,6 +263,11 @@ public final class MpvPlayer extends MoviePlayer {
     private volatile int cacheBufferingState = -1;
     private volatile long cacheSpeedBytesPerSec = -1L;
     private volatile String activeIsoMountedUrl;
+
+    @Override
+    String getActiveIsoMountedUrl() {
+        return activeIsoMountedUrl;
+    }
     private volatile long prepareStarted;
     private volatile long fileLoadedMs = -1L;
     private volatile long firstFrameMs = -1L;
@@ -1165,7 +1170,13 @@ public final class MpvPlayer extends MoviePlayer {
                                 () -> {
                                     String mountedUrl = null;
                                     try {
-                                        mountedUrl = BlurayIsoProxy.mount(sourceUri, sourceHeaders);
+                                        String requestedPlaylistId =
+                                                options.optString("_isoPlaylistId", "");
+                                        mountedUrl =
+                                                BlurayIsoProxy.mount(
+                                                        sourceUri,
+                                                        sourceHeaders,
+                                                        requestedPlaylistId);
                                         if (!released && requestedSeekSerial == isoTicket) {
                                             activeIsoMountedUrl = mountedUrl;
                                         } else if (mountedUrl != null && !mountedUrl.isEmpty()) {

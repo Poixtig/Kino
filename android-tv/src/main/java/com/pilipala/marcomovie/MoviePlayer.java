@@ -298,7 +298,12 @@ public class MoviePlayer {
     volatile String activeIsoMountedUrl;
 
     boolean isIsoMounted() {
-        return activeIsoMountedUrl != null && !activeIsoMountedUrl.isEmpty();
+        String u = getActiveIsoMountedUrl();
+        return u != null && !u.isEmpty();
+    }
+
+    String getActiveIsoMountedUrl() {
+        return activeIsoMountedUrl;
     }
     boolean explicitMediaMime;
     boolean ambiguousMediaName;
@@ -1199,9 +1204,13 @@ public class MoviePlayer {
                                             try {
                                                 com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
                                                         "正在解析蓝光原盘目录…");
+                                                String requestedPlaylistId =
+                                                        options.optString("_isoPlaylistId", "");
                                                 String mountedUrl =
                                                         BlurayIsoProxy.mount(
-                                                                address, requestHeaders);
+                                                                address,
+                                                                requestHeaders,
+                                                                requestedPlaylistId);
                                                 if (released
                                                         || scope.cancelled
                                                         || ticket != preparation) {

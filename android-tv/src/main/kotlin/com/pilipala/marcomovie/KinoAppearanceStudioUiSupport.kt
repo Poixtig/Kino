@@ -31,7 +31,7 @@ internal object KinoAppearanceStudioUiSupport {
         card.background =
             TvV17Surface.rounded(
                 if (reducedTrans) 0xee1c212b.toInt() else 0x991a1f29.toInt(),
-                a.dp(18f),
+                a.dp(18f).toFloat(),
                 0x24ffffff,
                 a.dp(1f),
             )
@@ -46,7 +46,7 @@ internal object KinoAppearanceStudioUiSupport {
         countBadge.setTypeface(null, Typeface.BOLD)
         countBadge.setSingleLine(true)
         countBadge.setPadding(a.dp(10f), a.dp(4f), a.dp(10f), a.dp(4f))
-        countBadge.background = TvV17Surface.rounded(0x24ffffff, a.dp(999f), 0x30ffffff, a.dp(1f))
+        countBadge.background = TvV17Surface.rounded(0x24ffffff, a.dp(999f).toFloat(), 0x30ffffff, a.dp(1f))
         head.addView(countBadge, LinearLayout.LayoutParams(-2, -2))
         card.addView(head, LinearLayout.LayoutParams(-1, -2))
 
@@ -103,7 +103,7 @@ internal object KinoAppearanceStudioUiSupport {
                 val capBg =
                     TvV17Surface.rounded(
                         if (enabled) 0x2a80c2ff else 0x16ffffff,
-                        a.dp(999f),
+                        a.dp(999f).toFloat(),
                         if (enabled) 0x5880c2ff else 0x22ffffff,
                         idleStrokePx,
                     )
@@ -228,7 +228,7 @@ internal object KinoAppearanceStudioUiSupport {
         val restStroke = if (selected) 0x9980c2ff.toInt() else 0x22ffffff
         val idleStrokePx = maxOf(1, a.dp(1f))
         val focusStrokePx = maxOf(2, a.dp(2f))
-        val cardBg = TvV17Surface.rounded(restBg, a.dp(14f), restStroke, idleStrokePx)
+        val cardBg = TvV17Surface.rounded(restBg, a.dp(14f).toFloat(), restStroke, idleStrokePx)
         card.background = cardBg
         val cardSpring =
             FocusMotion.bindCustomSpring(a, card, 1.032f) { p ->

@@ -301,57 +301,7 @@ final class PlayerChrome {
     }
 
     static CharSequence formatTvHudProgress(String elapsed, String total) {
-        if (elapsed == null || elapsed.isEmpty()) return "";
-        if (total == null || total.isEmpty()) return elapsed;
-        String raw = elapsed + "/" + total;
-        final int slash = elapsed.length();
-        android.text.SpannableString sp = new android.text.SpannableString(raw);
-        sp.setSpan(
-                new android.text.style.ForegroundColorSpan(0xe2eaf6ff),
-                0,
-                slash,
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sp.setSpan(
-                new android.text.style.ReplacementSpan() {
-                    @Override
-                    public int getSize(
-                            Paint paint,
-                            CharSequence text,
-                            int start,
-                            int end,
-                            Paint.FontMetricsInt fm) {
-                        return Math.round(paint.measureText("/") + paint.measureText("0") * 0.62f);
-                    }
-
-                    @Override
-                    public void draw(
-                            Canvas canvas,
-                            CharSequence text,
-                            int start,
-                            int end,
-                            float x,
-                            int top,
-                            int y,
-                            int bottom,
-                            Paint paint) {
-                        int prevColor = paint.getColor();
-                        paint.setColor(0x68c4d0e2);
-                        float totalW =
-                                Math.round(paint.measureText("/") + paint.measureText("0") * 0.62f);
-                        float sw = paint.measureText("/");
-                        canvas.drawText("/", x + (totalW - sw) * 0.5f, y, paint);
-                        paint.setColor(prevColor);
-                    }
-                },
-                slash,
-                slash + 1,
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sp.setSpan(
-                new android.text.style.ForegroundColorSpan(0xa0c8d4e6),
-                slash + 1,
-                raw.length(),
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        return sp;
+        return KinoPlayerChromeHudFormatters.formatTvHudProgress(elapsed, total);
     }
 
     private String activeSiteName() {
@@ -492,12 +442,8 @@ final class PlayerChrome {
             int topMargin,
             int measuredHeight,
             boolean headingVisible) {
-        if (!headingVisible) return Math.max(0, safeTop);
-        if (laidOutBottom > 0) return laidOutBottom;
-        if (measuredHeight > 0) {
-            return Math.max(0, safeTop) + Math.max(0, topMargin) + measuredHeight;
-        }
-        return Math.max(0, safeTop);
+        return KinoPlayerChromeHudFormatters.resolveHeadingBottomPx(
+                laidOutBottom, safeTop, topMargin, measuredHeight, headingVisible);
     }
 
     static java.util.List<String> buildHudBadgeLabels(
@@ -507,50 +453,8 @@ final class PlayerChrome {
             String lineName,
             String epName,
             boolean live) {
-        if (live && (trackBadges == null || trackBadges.isEmpty()) && videoW <= 0 && videoH <= 0) {
-            return java.util.Collections.singletonList("直播频道");
-        }
-        java.util.List<StartSpecBanner.Badge> fused =
-                StartSpecBanner.fuseSpecBadges(trackBadges, videoW, videoH, lineName, epName);
-        java.util.List<String> out = new java.util.ArrayList<>(6);
-        boolean hasAudioOrCombo = false;
-        for (int i = 0; i < fused.size(); i++) {
-            StartSpecBanner.Badge b = fused.get(i);
-            if (b == null || b.label == null || b.label.isEmpty()) continue;
-            String label = b.label;
-            if ("combo".equals(b.group)) {
-                hasAudioOrCombo = true;
-            } else if ("audio".equals(b.group)) {
-                hasAudioOrCombo = true;
-                String enriched = findChannelEnrichedAudio(trackBadges, label);
-                if (!enriched.isEmpty()) label = enriched;
-            }
-            addUniqueBadgeLabel(out, label);
-        }
-        if (trackBadges != null) {
-            if (!hasAudioOrCombo) {
-                for (String raw : trackBadges) {
-                    if (isExtraAudioBadge(raw)) {
-                        addUniqueBadgeLabel(out, raw.trim());
-                        hasAudioOrCombo = true;
-                        break;
-                    }
-                }
-            }
-            for (String raw : trackBadges) {
-                if (isEngineBadge(raw)) {
-                    addUniqueBadgeLabel(out, raw.trim());
-                    break;
-                }
-            }
-        }
-        if (out.isEmpty()) {
-            out.add(live ? "直播频道" : "准备播放");
-        }
-        if (out.size() > 6) {
-            return new java.util.ArrayList<>(out.subList(0, 6));
-        }
-        return out;
+        return KinoPlayerChromeHudFormatters.buildHudBadgeLabels(
+                trackBadges, videoW, videoH, lineName, epName, live);
     }
 
     private static void addUniqueBadgeLabel(java.util.List<String> out, String label) {

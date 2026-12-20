@@ -21,34 +21,7 @@ public final class MainActivity extends Activity {
     static final int WHITE = 0xfff5f5f7, MUTED = 0xffa1a1aa, DARK = 0xff101013;
 
     private static ThreadPoolExecutor boundedTvPool(int maxThreads, final String threadName) {
-        ThreadPoolExecutor pool =
-                new ThreadPoolExecutor(
-                        maxThreads,
-                        maxThreads,
-                        25L,
-                        TimeUnit.SECONDS,
-                        new LinkedBlockingQueue<Runnable>(),
-                        new ThreadFactory() {
-                            @Override
-                            public Thread newThread(final Runnable r) {
-                                Thread t =
-                                        new Thread(
-                                                () -> {
-                                                    try {
-                                                        android.os.Process.setThreadPriority(
-                                                                android.os.Process
-                                                                        .THREAD_PRIORITY_BACKGROUND);
-                                                    } catch (Throwable ignored) {
-                                                    }
-                                                    r.run();
-                                                },
-                                                threadName);
-                                t.setDaemon(true);
-                                return t;
-                            }
-                        });
-        pool.allowCoreThreadTimeOut(true);
-        return pool;
+        return KinoMainPoolAndFormFactorSupport.boundedTvPool(maxThreads, threadName);
     }
 
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -692,47 +665,8 @@ public final class MainActivity extends Activity {
     int formFactor = TvLayoutPolicy.FORM_TV;
 
     static int detectFormFactor(Context base, int widthPixels, int heightPixels, int densityDpi) {
-        int smallestDp =
-                densityDpi > 0
-                        ? Math.round(Math.min(widthPixels, heightPixels) * 160f / densityDpi)
-                        : 360;
-        try {
-            android.content.pm.ApplicationInfo appInfo =
-                    base.getPackageManager()
-                            .getApplicationInfo(
-                                    base.getPackageName(),
-                                    android.content.pm.PackageManager.GET_META_DATA);
-            if (appInfo != null && appInfo.metaData != null) {
-                String edition = appInfo.metaData.getString("com.pilipala.marcomovie.EDITION");
-                if ("mobile".equals(edition)) {
-                    return smallestDp >= 600
-                            ? TvLayoutPolicy.FORM_TABLET
-                            : TvLayoutPolicy.FORM_PHONE;
-                }
-                if ("tv".equals(edition)) {
-                    return TvLayoutPolicy.FORM_TV;
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        boolean tvMode = false;
-        try {
-            UiModeManager uiMode = (UiModeManager) base.getSystemService(Context.UI_MODE_SERVICE);
-            tvMode =
-                    uiMode != null
-                            && uiMode.getCurrentModeType()
-                                    == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
-        } catch (Exception ignored) {
-        }
-        boolean hasTouch = false;
-        try {
-            hasTouch =
-                    base.getPackageManager()
-                            .hasSystemFeature(
-                                    android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
-        } catch (Exception ignored) {
-        }
-        return TvLayoutPolicy.formFactor(tvMode, hasTouch, smallestDp);
+        return KinoMainPoolAndFormFactorSupport.detectFormFactor(
+                base, widthPixels, heightPixels, densityDpi);
     }
 
     private Boolean lowRamTvCached;

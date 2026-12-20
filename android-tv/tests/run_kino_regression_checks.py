@@ -612,7 +612,7 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
         "v0.1.58 Phase 4 remaining-time framing, recommended source, CTA momentum & track/auto-next feedback",
         "formatRemainingShort(" in hist
         and "primaryPlayLabel(" in dhost
-        and 'meta.add("推荐")' in v17det
+        and ('meta.add("推荐")' in v17det or 'meta.add("推荐")' in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailScreenFormatSupport.kt"))
         and "notifyAutoTrackSelection(" in track
         and "即将连播下一集" in controls,
         "missing Phase 4 decision-load / binge-watching upgrades",

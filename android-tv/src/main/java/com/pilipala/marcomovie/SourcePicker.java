@@ -212,29 +212,7 @@ public final class SourcePicker {
 
     /** Always captures a fresh top-level entry origin so later opens never reuse stale scroll Y. */
     static Origin captureFreshOrigin(MainActivity a) {
-        boolean fromRetainedHome =
-                a.current != null && a.current.home && a.current.retainedHome != null;
-        View trigger = a.getCurrentFocus();
-        String focusTag =
-                trigger != null && trigger.getTag() instanceof String
-                        ? (String) trigger.getTag()
-                        : (fromRetainedHome ? "source-switcher" : null);
-        int relTop = 0;
-        if (fromRetainedHome && a.current.retainedHome.source != null) {
-            relTop = a.current.retainedHome.measureAnchorRelTopPx(a.current.retainedHome.source);
-        }
-        int scrollY = a.scroll != null ? a.scroll.getScrollY() : 0;
-        Origin origin =
-                new Origin(
-                        a.current,
-                        a.generation,
-                        fromRetainedHome,
-                        focusTag,
-                        trigger,
-                        relTop,
-                        scrollY);
-        a.activePickerOrigin = origin;
-        return origin;
+        return KinoSourcePickerOriginAndCardSupport.captureFreshOrigin(a);
     }
 
     static int computePickerColumns(int innerWidthPx, float density, float fontScale, boolean tv) {
@@ -248,11 +226,8 @@ public final class SourcePicker {
             int minimumCardWidth,
             android.text.TextPaint paint,
             java.util.List<SiteRow> rows) {
-        float needed = minimumCardWidth;
-        for (SiteRow row : rows) {
-            needed = Math.max(needed, paint.measureText(row.name) + horizontalPadding);
-        }
-        return adaptiveTvSiteColumns(width, gap, minimumCardWidth, needed, rows.size());
+        return KinoSourcePickerOriginAndCardSupport.tvSiteColumns(
+                width, gap, horizontalPadding, minimumCardWidth, paint, rows);
     }
 
     static int adaptiveTvSiteColumns(
@@ -469,11 +444,8 @@ public final class SourcePicker {
 
     static GradientDrawable makeCardDrawable(
             MainActivity a, int fill, int stroke, int strokeDp, int radiusDp) {
-        GradientDrawable d = a.bg(fill, radiusDp);
-        if (strokeDp > 0 && stroke != 0) {
-            d.setStroke(Math.max(1, a.dp(strokeDp)), stroke);
-        }
-        return d;
+        return KinoSourcePickerOriginAndCardSupport.makeCardDrawable(
+                a, fill, stroke, strokeDp, radiusDp);
     }
 
     public static final class SiteViewHolder extends RecyclerView.ViewHolder {

@@ -73,6 +73,10 @@ object KinoHlsPlaylistRewriter {
     fun findTsSyncOffset(buf: ByteArray?, length: Int): Int {
         if (buf == null || length <= 0) return 0
         val limit = min(buf.size, min(length, PROBE_LIMIT))
+        if (limit >= TS_PACKET_SIZE + 1) {
+            val nativeOff = com.poixtig.kino.media.KinoHlsNativeBridge.tryFindTsSyncOffset(buf, limit)
+            if (nativeOff >= 0) return nativeOff
+        }
         if (limit >= TS_PACKET_SIZE * 2 + 1) {
             val maxStart = limit - TS_PACKET_SIZE * 2 - 1
             for (i in 0..maxStart) {
@@ -120,8 +124,14 @@ object KinoHlsPlaylistRewriter {
     ): String {
         if (content == null) return ""
         val parsedBase = parseBaseUrl(baseUrl)
-        var lines: List<String> = content.lineSequence().toList()
-        if (stripAds) {
+        val effectiveContent =
+            if (stripAds) {
+                com.poixtig.kino.media.KinoHlsNativeBridge.tryStripVodAds(content, baseUrl)
+            } else {
+                null
+            }
+        var lines: List<String> = (effectiveContent ?: content).lineSequence().toList()
+        if (stripAds && effectiveContent == null) {
             lines = stripDiscontinuityAdsInternal(lines, parsedBase)
         }
         val out = StringBuilder(content.length + 512)

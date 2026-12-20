@@ -154,7 +154,10 @@ internal object KinoOnlineSubtitleFormatSupport {
     fun shiftSubtitleTimestamps(text: String?, ext: String?, delayMs: Long): String {
         if (text == null || text.isEmpty() || delayMs == 0L) return text ?: ""
         val fmt = ext?.trim()?.lowercase(Locale.ROOT) ?: "srt"
-        if (fmt == "ass" || fmt == "ssa") {
+        val isAss = fmt == "ass" || fmt == "ssa"
+        com.poixtig.kino.media.KinoSubtitleNativeBridge.tryShiftSubtitleTimestamps(text, isAss, delayMs)
+            ?.let { return it }
+        if (isAss) {
             val m = ASS_CUE_PATTERN.matcher(text)
             val sb = StringBuffer()
             while (m.find()) {

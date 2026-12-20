@@ -1028,65 +1028,7 @@ final class TvCommunitySkipClient {
     }
 
     static SkipWindow parseAniSkipJson(String body, int durationSec, long now) {
-        if (body == null || !body.trim().startsWith("{")) return null;
-        try {
-            JSONObject root = new JSONObject(body);
-            if (!root.optBoolean("found", false)) return null;
-            JSONArray results = root.optJSONArray("results");
-            if (results == null || results.length() == 0) return null;
-            int introStartSec = 0;
-            int introEndSec = 0;
-            int outroLeadSec = 0;
-            int refDurSec = 0;
-            for (int i = 0; i < results.length(); i++) {
-                JSONObject item = results.optJSONObject(i);
-                if (item == null) continue;
-                String type = item.optString("skipType", "").toLowerCase(Locale.ROOT);
-                JSONObject interval = item.optJSONObject("interval");
-                if (interval == null) continue;
-                int start = (int) Math.round(interval.optDouble("startTime", 0));
-                int end = (int) Math.round(interval.optDouble("endTime", 0));
-                int itemEpLen = (int) Math.round(item.optDouble("episodeLength", 0));
-                if (itemEpLen > 60 && refDurSec <= 0) refDurSec = itemEpLen;
-                int epLen = itemEpLen > 120 ? itemEpLen : durationSec;
-                if (("op".equals(type) || "mixed-op".equals(type))
-                        && end > start + 5
-                        && end <= 900
-                        && (durationSec <= 60 || end < durationSec - 60)) {
-                    if (introEndSec == 0) {
-                        introStartSec = Math.max(0, start);
-                        introEndSec = end;
-                    }
-                } else if (("ed".equals(type) || "mixed-ed".equals(type))
-                        && epLen > 120
-                        && start > epLen / 2
-                        && start < epLen) {
-                    int lead = epLen - start;
-                    if (lead >= 15 && lead <= 360 && outroLeadSec == 0) {
-                        outroLeadSec = lead;
-                    }
-                }
-            }
-            if (introEndSec > 5 || outroLeadSec > 5) {
-                int conf = evaluateDurationConfidence(durationSec, refDurSec, false, false);
-                if (conf == CONFIDENCE_REJECTED) {
-                    return new SkipWindow(0, 0, 0, "AniSkip", now, CONFIDENCE_REJECTED, refDurSec, false, true, "");
-                }
-                return new SkipWindow(
-                        introStartSec,
-                        introEndSec,
-                        outroLeadSec,
-                        "AniSkip",
-                        now,
-                        conf,
-                        refDurSec,
-                        false,
-                        false,
-                        "");
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
+        return KinoAnimeSkipParserSupport.parseAniSkipJson(body, durationSec, now);
     }
 
     private static SkipWindow queryAnimeSkip(
@@ -1139,96 +1081,11 @@ final class TvCommunitySkipClient {
 
     static SkipWindow parseAnimeSkipEpisodesJson(
             String body, int absEpisode, int seasonEpisode, int durationSec, long now) {
-        if (body == null || !body.trim().startsWith("{")) return null;
-        try {
-            JSONObject data = new JSONObject(body).optJSONObject("data");
-            JSONArray eps = data != null ? data.optJSONArray("findEpisodesByShowId") : null;
-            if (eps == null || eps.length() == 0) return null;
-            JSONObject matched = null;
-            for (int i = 0; i < eps.length(); i++) {
-                JSONObject ep = eps.optJSONObject(i);
-                if (ep == null) continue;
-                int absN = parseIntSafe(ep.optString("absoluteNumber", ""));
-                int num = parseIntSafe(ep.optString("number", ""));
-                if ((absN > 0 && absN == absEpisode) || (num > 0 && num == absEpisode)) {
-                    matched = ep;
-                    break;
-                }
-                if (matched == null && seasonEpisode > 0 && num == seasonEpisode) {
-                    matched = ep;
-                }
-            }
-            if (matched == null) return null;
-            JSONArray ts = matched.optJSONArray("timestamps");
-            if (ts == null || ts.length() == 0) return null;
-            int introStartSec = 0;
-            int introEndSec = 0;
-            int outroLeadSec = 0;
-            for (int i = 0; i < ts.length(); i++) {
-                JSONObject t = ts.optJSONObject(i);
-                if (t == null) continue;
-                JSONObject typeObj = t.optJSONObject("type");
-                String typeName =
-                        typeObj != null
-                                ? typeObj.optString("name", "").toLowerCase(Locale.ROOT)
-                                : "";
-                int at = (int) Math.round(t.optDouble("at", -1));
-                if (at < 0) continue;
-                int nextAt =
-                        (i + 1 < ts.length() && ts.optJSONObject(i + 1) != null)
-                                ? (int) Math.round(ts.optJSONObject(i + 1).optDouble("at", -1))
-                                : durationSec;
-                boolean isIntro =
-                        typeName.contains("intro")
-                                || typeName.contains("opening");
-                boolean isOutro =
-                        typeName.contains("credits")
-                                || typeName.contains("ending")
-                                || typeName.contains("outro");
-                if (isIntro
-                        && introEndSec == 0
-                        && nextAt > at + 15
-                        && nextAt <= 900
-                        && (durationSec <= 60 || nextAt < durationSec - 60)) {
-                    introStartSec = at;
-                    introEndSec = nextAt;
-                } else if (isOutro
-                        && outroLeadSec == 0
-                        && durationSec > 180
-                        && at > durationSec / 2
-                        && at < durationSec - 5) {
-                    int lead = durationSec - at;
-                    if (lead >= 15 && lead <= 360) {
-                        outroLeadSec = lead;
-                    }
-                }
-            }
-            if (introEndSec > 5 || outroLeadSec > 5) {
-                return new SkipWindow(
-                        introStartSec,
-                        introEndSec,
-                        outroLeadSec,
-                        "Anime-Skip",
-                        now,
-                        CONFIDENCE_HIGH,
-                        0,
-                        false,
-                        false,
-                        "");
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
+        return KinoAnimeSkipParserSupport.parseAnimeSkipEpisodesJson(
+                body, absEpisode, seasonEpisode, durationSec, now);
     }
 
     private static int parseIntSafe(String raw) {
-        if (raw == null) return 0;
-        String t = raw.trim();
-        if (t.isEmpty()) return 0;
-        try {
-            return (int) Math.round(Double.parseDouble(t));
-        } catch (Throwable ignored) {
-            return 0;
-        }
+        return KinoAnimeSkipParserSupport.parseIntSafe(raw);
     }
 }

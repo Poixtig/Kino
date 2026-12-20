@@ -2252,93 +2252,35 @@ final class TvCloudShareResolver {
     }
 
     static Map<String, String> parseCookieMap(String cookie) {
-        Map<String, String> out = new LinkedHashMap<>();
-        if (cookie == null || cookie.trim().isEmpty()) return out;
-        for (String part : cookie.split(";")) {
-            String t = part.trim();
-            int eq = t.indexOf('=');
-            if (eq <= 0) continue;
-            String k = t.substring(0, eq).trim();
-            String v = t.substring(eq + 1).trim();
-            if (!k.isEmpty()) out.put(k, v);
-        }
-        return out;
+        return KinoCloudShareCookieAndUrlSupport.parseCookieMap(cookie);
     }
 
     static String formatCookieMap(Map<String, String> cookies) {
-        if (cookies == null || cookies.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> e : cookies.entrySet()) {
-            if (e.getKey() == null || e.getKey().isEmpty()) continue;
-            if (sb.length() > 0) sb.append("; ");
-            sb.append(e.getKey()).append('=').append(e.getValue() == null ? "" : e.getValue());
-        }
-        return sb.toString();
+        return KinoCloudShareCookieAndUrlSupport.formatCookieMap(cookies);
     }
 
     private static String cookieValueIgnoreCase(Map<String, String> cookies, String name) {
-        if (cookies == null || name == null) return "";
-        for (Map.Entry<String, String> e : cookies.entrySet()) {
-            if (name.equalsIgnoreCase(e.getKey())) {
-                return e.getValue() == null ? "" : e.getValue().trim();
-            }
-        }
-        return "";
+        return KinoCloudShareCookieAndUrlSupport.cookieValueIgnoreCase(cookies, name);
     }
 
     private static JSONObject parseJsonSafe(String raw) {
-        if (raw == null) return null;
-        String t = raw.trim();
-        if (!t.startsWith("{")) return null;
-        try {
-            return new JSONObject(t);
-        } catch (Exception ignored) {
-            return null;
-        }
+        return KinoCloudShareCookieAndUrlSupport.parseJsonSafe(raw);
     }
 
     private static String normalizeHttpsUrl(String address) {
-        if (address == null || address.trim().isEmpty()) return null;
-        String clean = address.trim();
-        try {
-            URI uri = URI.create(clean);
-            if (uri.getHost() == null || uri.getUserInfo() != null) return null;
-            if (uri.getPort() != -1 && uri.getPort() != 443 && uri.getPort() != 80) return null;
-            if ("http".equalsIgnoreCase(uri.getScheme())) {
-                return "https" + clean.substring(clean.indexOf(':'));
-            }
-            if (!"https".equalsIgnoreCase(uri.getScheme())) return null;
-            return clean;
-        } catch (IllegalArgumentException invalid) {
-            return null;
-        }
+        return KinoCloudShareCookieAndUrlSupport.normalizeHttpsUrl(address);
     }
 
     private static int quarkResolutionRank(String res) {
-        String r = res == null ? "" : res.trim().toLowerCase(Locale.ROOT);
-        if ("4k".equals(r)) return 6;
-        if ("2k".equals(r)) return 5;
-        if ("super".equals(r)) return 4;
-        if ("high".equals(r)) return 3;
-        if ("normal".equals(r)) return 2;
-        return 1;
+        return KinoCloudShareCookieAndUrlSupport.quarkResolutionRank(res);
     }
 
     private static String formatQuarkResLabel(String res) {
-        if ("4k".equalsIgnoreCase(res)) return "4K";
-        if ("2k".equalsIgnoreCase(res)) return "2K";
-        if ("super".equalsIgnoreCase(res)) return "超清 1080P";
-        if ("high".equalsIgnoreCase(res)) return "高清 720P";
-        if ("low".equalsIgnoreCase(res)) return "标清";
-        return res == null || res.isEmpty() ? "流畅" : res.toUpperCase(Locale.ROOT);
+        return KinoCloudShareCookieAndUrlSupport.formatQuarkResLabel(res);
     }
 
     private static String urlEncode(String s) {
-        try {
-            return URLEncoder.encode(s == null ? "" : s, "UTF-8");
-        } catch (Exception e) {
-            return "";
-        }
+        return KinoCloudShareCookieAndUrlSupport.urlEncode(s);
     }
 
     private static String optNonNullString(JSONObject obj, String... keys) {

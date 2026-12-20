@@ -10,7 +10,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.media.MediaDataSource;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -70,11 +69,7 @@ final class TvSeekFramePreview {
             TvSeekPerf.rejected("no_session");
             return null;
         }
-        if ("live".equals(site.key)
-                || episode.media.optBoolean("live")
-                || episode.media.has("drm")
-                || !episode.media.optString("drmLicenseUrl").isEmpty()
-                || !episode.media.optString("drmScheme").isEmpty()) {
+        if (KinoSeekFramePreviewPolicySupport.isProtectedOrLive(site.key, episode.media)) {
             TvSeekPerf.rejected("live_or_protected");
             return null;
         }
@@ -83,38 +78,14 @@ final class TvSeekFramePreview {
             TvSeekPerf.rejected("no_media");
             return null;
         }
-        Uri uri = Uri.parse(address);
-        boolean local =
-                "file".equalsIgnoreCase(uri.getScheme())
-                        || "content".equalsIgnoreCase(uri.getScheme())
-                        || (uri.getScheme() == null && address.startsWith("/"));
+        boolean local = KinoSeekFramePreviewPolicySupport.isLocalAddress(address);
         if (host.privateMode && !local) {
             TvSeekPerf.rejected("private_network");
             return null;
         }
-        String vtt = "";
-        org.json.JSONArray qualities = episode.media.optJSONArray("qualities");
-        if (qualities == null || qualities.length() <= 1) {
-            vtt = episode.media.optString("previewVtt", "");
-            if (vtt.isEmpty() && episode.media.optJSONObject("media") != null)
-                vtt = episode.media.optJSONObject("media").optString("previewVtt", "");
-        } else {
-            org.json.JSONObject q = qualities.optJSONObject(episode.media.optInt("_qualityIdx", 0));
-            if (q != null && address.equals(q.optString("url")))
-                vtt = q.optString("previewVtt", "");
-        }
-        if (vtt.isEmpty()
-                && episode.details != null
-                && address.equals(episode.details.optString("url", ""))) {
-            vtt = episode.details.optString("previewVtt", "");
-        }
-        Cms.Episode selected = host.activeEpisode;
-        if (vtt.isEmpty()
-                && selected != null
-                && address.equals(selected.url)
-                && selected.details != null) {
-            vtt = selected.details.optString("previewVtt", "");
-        }
+        String vtt =
+                KinoSeekFramePreviewPolicySupport.resolvePreviewVtt(
+                        address, episode, host.activeEpisode);
         TvSeekStoryboard track = TvSeekStoryboard.from(address, vtt);
         TvHlsFramePreview hls = null;
         Map<String, String> headers = java.util.Collections.emptyMap();
@@ -214,10 +185,8 @@ final class TvSeekFramePreview {
     }
 
     private int keyAt(int time) {
-        if (storyboard != null) return storyboard.ready() ? storyboard.find(time) : time;
-        if (hls != null) return hls.ready() ? hls.startAt(time, duration) : time;
-        int bucketMs = network ? 5000 : 2000;
-        return (time / bucketMs) * bucketMs;
+        return KinoSeekFramePreviewPolicySupport.computeKeyAt(
+                storyboard, hls, network, time, duration);
     }
 
     private int sampleTime(int key) {
@@ -528,29 +497,7 @@ final class TvSeekFramePreview {
     }
 
     static Bitmap decodeStill(MediaMetadataRetriever retriever, long micros) {
-        if (Build.VERSION.SDK_INT >= 27) {
-            return retriever.getScaledFrameAtTime(
-                    micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 144);
-        }
-        int w =
-                Integer.parseInt(
-                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
-        int h =
-                Integer.parseInt(
-                        retriever.extractMetadata(
-                                MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
-        if (w <= 0 || h <= 0 || (long) w * h > 1920L * 1080) return null;
-        Bitmap full = retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-        if (full == null) return null;
-        float scale = Math.min(1f, Math.min(256f / full.getWidth(), 144f / full.getHeight()));
-        Bitmap small =
-                Bitmap.createScaledBitmap(
-                        full,
-                        Math.max(1, Math.round(full.getWidth() * scale)),
-                        Math.max(1, Math.round(full.getHeight() * scale)),
-                        true);
-        if (small != full) full.recycle();
-        return small;
+        return KinoSeekFramePreviewPolicySupport.decodeStill(retriever, micros);
     }
 
     private void ensurePanel() {
@@ -624,8 +571,8 @@ final class TvSeekFramePreview {
         if (changed) {
             image.setImageBitmap(frame);
             caption.setText(
-                    (storyboard == null ? "约 " : "")
-                            + PlaybackController.formatTime(sampleTime(key)));
+                    KinoSeekFramePreviewPolicySupport.formatCaption(
+                            storyboard != null, sampleTime(key)));
         }
         shown = key;
         String placement = anchor.showPicture(panel);

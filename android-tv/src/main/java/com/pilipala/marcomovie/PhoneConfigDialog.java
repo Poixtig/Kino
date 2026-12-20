@@ -2,18 +2,13 @@ package com.pilipala.marcomovie;
 
 import android.content.DialogInterface;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
-import java.net.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
-import com.google.zxing.*;
-import com.google.zxing.common.BitMatrix;
-import com.google.zxing.qrcode.QRCodeWriter;
 
 /** App-owned QR pairing panel; no external QR service or persistent LAN listener. */
 final class PhoneConfigDialog {
@@ -36,27 +31,7 @@ final class PhoneConfigDialog {
     }
 
     static String lanAddress() throws Exception {
-        List<NetworkInterface> interfaces =
-                Collections.list(NetworkInterface.getNetworkInterfaces());
-        Collections.sort(
-                interfaces,
-                (a, b) -> {
-                    int pa =
-                            a.getName().startsWith("wlan")
-                                    ? 0
-                                    : a.getName().startsWith("eth") ? 1 : 2;
-                    int pb =
-                            b.getName().startsWith("wlan")
-                                    ? 0
-                                    : b.getName().startsWith("eth") ? 1 : 2;
-                    return pa < pb ? -1 : (pa > pb ? 1 : 0);
-                });
-        for (NetworkInterface network : interfaces)
-            if (network.isUp() && !network.isLoopback())
-                for (InetAddress ip : Collections.list(network.getInetAddresses()))
-                    if (ip instanceof Inet4Address && ip.isSiteLocalAddress())
-                        return ip.getHostAddress();
-        throw new java.io.IOException("No LAN address");
+        return KinoPhoneConfigLanAndQrSupport.lanAddress();
     }
 
     private void acquireKeepScreenOn() {
@@ -87,15 +62,7 @@ final class PhoneConfigDialog {
     }
 
     private static View wrapQrQuietZone(MainActivity a, ImageView qr, int qrSize) {
-        FrameLayout frame = new FrameLayout(a);
-        GradientDrawable quiet = new GradientDrawable();
-        quiet.setColor(Color.WHITE);
-        quiet.setCornerRadius(a.dp(12));
-        frame.setBackground(quiet);
-        int pad = a.dp(8);
-        frame.setPadding(pad, pad, pad, pad);
-        frame.addView(qr, new FrameLayout.LayoutParams(qrSize, qrSize));
-        return frame;
+        return KinoPhoneConfigLanAndQrSupport.wrapQrQuietZone(a, qr, qrSize);
     }
 
     private void importPhoneFile(String text) throws Exception {
@@ -198,19 +165,12 @@ final class PhoneConfigDialog {
                                                                     "Session closed");
                                                         a.saveConfig(merged.config, merged.origin);
                                                         a.toast(
-                                                                appendMerge
-                                                                        ? ("已导入 "
-                                                                                + merged.sourceCount
-                                                                                + " 个源并自动分组（共 "
-                                                                                + merged.config
-                                                                                        .sites
-                                                                                        .size()
-                                                                                + " 条线路）")
-                                                                        : ("已切换为新片源（共 "
-                                                                                + merged.config
-                                                                                        .sites
-                                                                                        .size()
-                                                                                + " 条线路，旧源已保留在管理订阅源）"));
+                                                                KinoPhoneConfigLanAndQrSupport
+                                                                        .formatMergeToast(
+                                                                                appendMerge,
+                                                                                merged.sourceCount,
+                                                                                merged.config.sites
+                                                                                        .size()));
                                                         finished = true;
                                                         if (dialog != null) dialog.dismiss();
                                                     } catch (Exception e) {
@@ -258,16 +218,10 @@ final class PhoneConfigDialog {
             String qrPayload = !companionUrl.isEmpty() ? companionUrl : server.bindQrAddress(ip);
             int qrSize =
                     Math.min(a.dp(156), Math.max(a.dp(118), Math.round(a.windowHeight() * 0.27f)));
-            BitMatrix matrix =
-                    new QRCodeWriter().encode(qrPayload, BarcodeFormat.QR_CODE, qrSize, qrSize);
-            int[] pixels = new int[qrSize * qrSize];
-            for (int y = 0; y < qrSize; y++)
-                for (int x = 0; x < qrSize; x++)
-                    pixels[y * qrSize + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
             ImageView qr = new ImageView(a);
             qr.setTag("config-qr");
             qr.setContentDescription("手机扫码配置二维码");
-            qr.setImageBitmap(Bitmap.createBitmap(pixels, qrSize, qrSize, Bitmap.Config.ARGB_8888));
+            qr.setImageBitmap(KinoPhoneConfigLanAndQrSupport.renderQrBitmap(qrPayload, qrSize));
 
             LinearLayout panel = a.row();
             panel.setClipChildren(false);
@@ -427,16 +381,10 @@ final class PhoneConfigDialog {
                             : Math.min(
                                     a.dp(172),
                                     Math.max(a.dp(132), Math.round(a.windowHeight() * 0.29f)));
-            BitMatrix matrix =
-                    new QRCodeWriter().encode(qrPayload, BarcodeFormat.QR_CODE, qrSize, qrSize);
-            int[] pixels = new int[qrSize * qrSize];
-            for (int y = 0; y < qrSize; y++)
-                for (int x = 0; x < qrSize; x++)
-                    pixels[y * qrSize + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
             ImageView qr = new ImageView(a);
             qr.setTag("lan-sync-qr");
             qr.setContentDescription("本机局域网同步接收二维码");
-            qr.setImageBitmap(Bitmap.createBitmap(pixels, qrSize, qrSize, Bitmap.Config.ARGB_8888));
+            qr.setImageBitmap(KinoPhoneConfigLanAndQrSupport.renderQrBitmap(qrPayload, qrSize));
 
             final LinearLayout panel;
             if (a.isTvDevice()) {

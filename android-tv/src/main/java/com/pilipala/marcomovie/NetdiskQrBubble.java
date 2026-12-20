@@ -38,6 +38,7 @@ import java.lang.ref.WeakReference;
  * button with a "扫码成功" notification upon success.
  */
 final class NetdiskQrBubble {
+    private static final java.util.regex.Pattern RX_WHITESPACE = java.util.regex.Pattern.compile("\\s+");
     static final int EDGE_LEFT = 0;
     static final int EDGE_RIGHT = 1;
     static final int EDGE_TOP = 2;
@@ -1360,7 +1361,7 @@ final class NetdiskQrBubble {
         if (v instanceof TextView && !(v instanceof Button) && v.getVisibility() == View.VISIBLE) {
             CharSequence cs = ((TextView) v).getText();
             if (cs != null) {
-                String t = cs.toString().replaceAll("\\s+", " ").trim();
+                String t = RX_WHITESPACE.matcher(cs.toString()).replaceAll(" ").trim();
                 if (!t.isEmpty() && !t.startsWith("http")) {
                     if (isSuccessStatusText(t) || isFailureStatusText(t)) {
                         out.setLength(0);

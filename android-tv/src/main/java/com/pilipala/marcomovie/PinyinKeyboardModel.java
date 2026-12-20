@@ -5,6 +5,7 @@ import java.util.*;
 
 /** Local, character-based pinyin input; no OS input method or online candidate service. */
 public final class PinyinKeyboardModel {
+    private static final java.util.regex.Pattern RX_LOWER_ALPHA = java.util.regex.Pattern.compile("[a-z]+");
     public enum Mode {
         PINYIN,
         LETTERS,
@@ -133,7 +134,7 @@ public final class PinyinKeyboardModel {
 
     public void input(String value) {
         if (query().length() + value.length() > 80) return;
-        if (mode == Mode.PINYIN && value.matches("[a-z]+")) composition += value;
+        if (mode == Mode.PINYIN && RX_LOWER_ALPHA.matcher(value).matches()) composition += value;
         else {
             if (!composition.isEmpty()) {
                 committed += composition;

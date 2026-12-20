@@ -33,6 +33,7 @@ import org.json.JSONObject;
  * subscription's site keys or corrupts WatchHistory / Favorites targets.
  */
 public final class TvMultiSourceStore {
+    private static final java.util.regex.Pattern RX_SHA256_HEX = java.util.regex.Pattern.compile("[0-9a-f]{64}");
     static final int SCHEMA_VERSION = 1;
     static final String STATE_FILENAME = "tv_multi_source_v1.json";
     static final String KEY_SEPARATOR = "::";
@@ -727,7 +728,7 @@ public final class TvMultiSourceStore {
                 String fn = f.getName();
                 if (!fn.startsWith(prefix) || !fn.endsWith(".json")) continue;
                 String expectedDigest = fn.substring(prefix.length(), fn.length() - 5);
-                if (!expectedDigest.matches("[0-9a-f]{64}")
+                if (!RX_SHA256_HEX.matcher(expectedDigest).matches()
                         || expectedDigest.equals(damagedDigest)) {
                     continue;
                 }

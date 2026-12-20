@@ -38,6 +38,7 @@ import java.util.regex.Pattern;
  * </ul>
  */
 final class TvSeriesScraper {
+    private static final Pattern RX_MIDDOT_SEP = Pattern.compile(" · ");
     private static final Pattern RX_EDGE_DELIMS =
             Pattern.compile("^[-·._\\s]+|[-·._\\s]+$");
     private static final Pattern RX_EP_TAIL_MARKER =
@@ -1649,7 +1650,7 @@ final class TvSeriesScraper {
         if (scrapedFormatted && !scraped.specSummary.isEmpty()) {
             String lowerBase = base.toLowerCase(Locale.ROOT);
             StringBuilder specSb = new StringBuilder();
-            for (String token : scraped.specSummary.split(" · ")) {
+            for (String token : RX_MIDDOT_SEP.split(scraped.specSummary)) {
                 String trimmed = token.trim();
                 if (!trimmed.isEmpty() && !lowerBase.contains(trimmed.toLowerCase(Locale.ROOT))) {
                     if (specSb.length() > 0) specSb.append(" · ");

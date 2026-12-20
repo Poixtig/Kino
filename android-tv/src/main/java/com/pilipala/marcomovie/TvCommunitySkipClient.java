@@ -32,6 +32,7 @@ import org.json.JSONObject;
  * 7. Same-season neighbor fallback (medium confidence, manual prompt only)
  */
 final class TvCommunitySkipClient {
+    private static final java.util.regex.Pattern RX_DIGITS = java.util.regex.Pattern.compile("\\d+");
     static final String PREF_FILE = "tv_community_skip";
     static final String KEY_ENABLED = "community_skip_enabled";
     private static final String TAG = "CommunitySkip";
@@ -360,7 +361,7 @@ final class TvCommunitySkipClient {
             if (ov != null
                     && "tmdb".equalsIgnoreCase(ov.metadataSource)
                     && ov.subjectId != null
-                    && ov.subjectId.trim().matches("\\d+")) {
+                    && RX_DIGITS.matcher(ov.subjectId.trim()).matches()) {
                 tmdbId = ov.subjectId.trim();
             } else if (art != null && !art.tmdbId.isEmpty()) {
                 tmdbId = art.tmdbId;
@@ -623,85 +624,7 @@ final class TvCommunitySkipClient {
     }
 
     static SkipWindow parseSkipDbJson(String body, int durationSec, long now) {
-        if (body == null || !body.trim().startsWith("{")) return null;
-        try {
-            JSONObject root = new JSONObject(body);
-            JSONObject segs = root.optJSONObject("segments");
-            if (segs == null) return null;
-            int introStartSec = 0;
-            int introEndSec = 0;
-            int outroLeadSec = 0;
-            boolean adjusted = false;
-            int refDurSec = 0;
-
-            JSONObject recap = segs.optJSONObject("recap");
-            int recapStart = -1;
-            int recapEnd = -1;
-            if (recap != null) {
-                int rs = (int) (recap.optLong("start_ms", 0L) / 1000L);
-                int re = (int) (recap.optLong("end_ms", 0L) / 1000L);
-                if (re > rs + 5 && re <= 600) {
-                    recapStart = Math.max(0, rs);
-                    recapEnd = re;
-                }
-            }
-
-            JSONObject intro = segs.optJSONObject("intro");
-            if (intro != null) {
-                long sMs = intro.optLong("start_ms", 0L);
-                long eMs = intro.optLong("end_ms", 0L);
-                if (eMs > 5_000L && eMs < 600_000L && eMs > sMs + 5_000L) {
-                    introStartSec = (int) (Math.max(0L, sMs) / 1000L);
-                    introEndSec = (int) (eMs / 1000L);
-                    if (intro.optBoolean("adjusted", false)
-                            || !"exact".equalsIgnoreCase(intro.optString("match", "exact"))) {
-                        adjusted = true;
-                    }
-                }
-            }
-            // Merge adjacent recap + intro (gap <= 15s)
-            if (introEndSec > 5 && recapEnd > 0 && introStartSec >= recapEnd && (introStartSec - recapEnd) <= 15) {
-                introStartSec = recapStart;
-            }
-
-            JSONObject outro = segs.optJSONObject("outro");
-            if (outro != null) {
-                int startSec = (int) (outro.optLong("start_ms", 0L) / 1000L);
-                int endSec = (int) (outro.optLong("end_ms", 0L) / 1000L);
-                if (endSec > 180) refDurSec = endSec;
-                int baseDur = refDurSec > 180 ? refDurSec : durationSec;
-                if (baseDur > 180 && startSec > 120 && startSec < baseDur - 5) {
-                    int lead = baseDur - startSec;
-                    if (lead >= 10 && lead <= 600) {
-                        outroLeadSec = lead;
-                        if (outro.optBoolean("adjusted", false)
-                                || !"exact".equalsIgnoreCase(outro.optString("match", "exact"))) {
-                            adjusted = true;
-                        }
-                    }
-                }
-            }
-
-            if (introEndSec > 5 || outroLeadSec > 5) {
-                int conf = evaluateDurationConfidence(durationSec, refDurSec, adjusted, false);
-                if (conf == CONFIDENCE_REJECTED) {
-                    return new SkipWindow(0, 0, 0, "SkipDB", now, CONFIDENCE_REJECTED, refDurSec, false, true, "");
-                }
-                return new SkipWindow(
-                        introStartSec,
-                        introEndSec,
-                        outroLeadSec,
-                        "SkipDB",
-                        now,
-                        conf,
-                        refDurSec,
-                        false,
-                        false,
-                        "");
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
+        return KinoCommunitySkipParserSupport.parseSkipDbJson(body, durationSec, now);
     }
 
     private static SkipWindow querySkipDb(
@@ -776,82 +699,7 @@ final class TvCommunitySkipClient {
     }
 
     static SkipWindow parseTheIntroDbJson(String body, int durationSec, long now) {
-        if (body == null || !body.trim().startsWith("{")) return null;
-        try {
-            JSONObject root = new JSONObject(body);
-            int introStartSec = 0;
-            int introEndSec = 0;
-            int outroLeadSec = 0;
-            int refDurSec = 0;
-            long groupDurMs = root.optLong("groupDurationMs", 0L);
-            if (groupDurMs <= 0L) groupDurMs = root.optLong("group_duration_ms", 0L);
-            if (groupDurMs > 60_000L) refDurSec = (int) (groupDurMs / 1000L);
-
-            int recapStart = -1;
-            int recapEnd = -1;
-            JSONArray recaps = root.optJSONArray("recap");
-            if (recaps != null && recaps.length() > 0) {
-                JSONObject seg = recaps.optJSONObject(0);
-                if (seg != null && !seg.isNull("end_ms")) {
-                    int rs = (int) (Math.max(0L, seg.isNull("start_ms") ? 0L : seg.optLong("start_ms", 0L)) / 1000L);
-                    int re = (int) (seg.optLong("end_ms", 0L) / 1000L);
-                    if (re > rs + 5 && re <= 600) {
-                        recapStart = rs;
-                        recapEnd = re;
-                    }
-                }
-            }
-
-            JSONArray intros = root.optJSONArray("intro");
-            if (intros != null && intros.length() > 0) {
-                JSONObject seg = intros.optJSONObject(0);
-                if (seg != null) {
-                    long startMs = seg.isNull("start_ms") ? 0L : seg.optLong("start_ms", 0L);
-                    long endMs = seg.isNull("end_ms") ? 0L : seg.optLong("end_ms", 0L);
-                    if (endMs > 5_000L && endMs < 600_000L) {
-                        introStartSec = (int) (Math.max(0L, startMs) / 1000L);
-                        introEndSec = (int) (endMs / 1000L);
-                    }
-                }
-            }
-            if (introEndSec > 5 && recapEnd > 0 && introStartSec >= recapEnd && (introStartSec - recapEnd) <= 15) {
-                introStartSec = recapStart;
-            }
-
-            JSONArray credits = root.optJSONArray("credits");
-            int baseDur = refDurSec > 180 ? refDurSec : durationSec;
-            if (credits != null && credits.length() > 0 && baseDur > 180) {
-                JSONObject seg = credits.optJSONObject(0);
-                if (seg != null && !seg.isNull("start_ms")) {
-                    int startSec = (int) (seg.optLong("start_ms", 0L) / 1000L);
-                    if (startSec > 120 && startSec < baseDur - 5) {
-                        int lead = baseDur - startSec;
-                        if (lead >= 10 && lead <= 600) {
-                            outroLeadSec = lead;
-                        }
-                    }
-                }
-            }
-            if (introEndSec > 5 || outroLeadSec > 5) {
-                int conf = evaluateDurationConfidence(durationSec, refDurSec, false, false);
-                if (conf == CONFIDENCE_REJECTED) {
-                    return new SkipWindow(0, 0, 0, "TheIntroDB", now, CONFIDENCE_REJECTED, refDurSec, false, true, "");
-                }
-                return new SkipWindow(
-                        introStartSec,
-                        introEndSec,
-                        outroLeadSec,
-                        "TheIntroDB",
-                        now,
-                        conf,
-                        refDurSec,
-                        false,
-                        false,
-                        "");
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
+        return KinoCommunitySkipParserSupport.parseTheIntroDbJson(body, durationSec, now);
     }
 
     private static ExternalIds fetchTmdbExternalIds(Context ctx, String tmdbId) {
@@ -1041,43 +889,15 @@ final class TvCommunitySkipClient {
     }
 
     static String formatSec(int sec) {
-        int s = Math.max(0, sec);
-        int m = s / 60;
-        int r = s % 60;
-        return String.format(Locale.US, "%02d:%02d", m, r);
+        return KinoCommunitySkipParserSupport.formatSec(sec);
     }
 
     static String formatRange(int startSec, int endSec) {
-        return formatSec(startSec) + "–" + formatSec(endSec);
+        return KinoCommunitySkipParserSupport.formatRange(startSec, endSec);
     }
 
     static SkipWindow mergeWindows(SkipWindow primary, SkipWindow secondary, long now) {
-        if (primary == null || !primary.valid()) return (secondary != null && secondary.valid()) ? secondary : null;
-        if (secondary == null || !secondary.valid()) return primary;
-        int iStart = primary.introEndSec > 5 ? primary.introStartSec : secondary.introStartSec;
-        int iEnd = primary.introEndSec > 5 ? primary.introEndSec : secondary.introEndSec;
-        int oLead = primary.outroLeadSec > 5 ? primary.outroLeadSec : secondary.outroLeadSec;
-        int conf = Math.min(primary.confidence, secondary.confidence);
-        int refDur = primary.referenceDurationSec > 0 ? primary.referenceDurationSec : secondary.referenceDurationSec;
-        String src = primary.source;
-        if ((primary.introEndSec <= 5 && secondary.introEndSec > 5)
-                || (primary.outroLeadSec <= 5 && secondary.outroLeadSec > 5)) {
-            src =
-                    primary.source.isEmpty()
-                            ? secondary.source
-                            : (primary.source + "+" + secondary.source);
-        }
-        return new SkipWindow(
-                iStart,
-                iEnd,
-                oLead,
-                src,
-                now,
-                conf,
-                refDur,
-                primary.seasonNeighborFallback && secondary.seasonNeighborFallback,
-                false,
-                !primary.checkedSources.isEmpty() ? primary.checkedSources : secondary.checkedSources);
+        return KinoCommunitySkipParserSupport.mergeWindows(primary, secondary, now);
     }
 
     private static int resolveMalId(

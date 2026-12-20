@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 
 /** The media source explicitly names this public, same-origin WebVTT image track. */
 final class TvSeekStoryboard {
+    private static final java.util.regex.Pattern RX_TIME_SEP = java.util.regex.Pattern.compile("[:.]");
     private static final java.util.regex.Pattern WEBVTT_HEADER_PAT = java.util.regex.Pattern.compile("(?s)^WEBVTT(?:[ \\t][^\\n]*)?\\n.*");
     private static final java.util.regex.Pattern VTT_BLOCK_SPLIT_PAT = java.util.regex.Pattern.compile("\\n[ \\t]*\\n+");
     private static final Pattern TIMING =
@@ -147,7 +148,7 @@ final class TvSeekStoryboard {
     }
 
     private static int timeMs(String timestamp) {
-        String[] parts = timestamp.split("[:.]");
+        String[] parts = RX_TIME_SEP.split(timestamp);
         long result = 0;
         for (int i = 0; i < parts.length - 1; i++) result = result * 60 + Long.parseLong(parts[i]);
         result = result * 1000 + Long.parseLong(parts[parts.length - 1]);

@@ -5,6 +5,8 @@ import java.util.List;
 
 /** Explicit defaults remain separate from a one-time manual source switch. */
 final class SourcePreferences {
+    private static final java.util.regex.Pattern RX_TRAILING_NUM = java.util.regex.Pattern.compile("[#\\-_\\s]*\\d+$");
+    private static final java.util.regex.Pattern RX_BRACKETS_SPACE = java.util.regex.Pattern.compile("[\\[\\]【】()（）\\s]");
     static String identity(Cms.Site site) {
         String baseApi =
                 site.originalApi != null && !site.originalApi.isEmpty()
@@ -63,8 +65,8 @@ final class SourcePreferences {
     private static String normalizeLineFamilyKey(String name) {
         if (name == null) return "";
         String trimmed = name.trim().toLowerCase(java.util.Locale.ROOT);
-        trimmed = trimmed.replaceAll("[#\\-_\\s]*\\d+$", "");
-        trimmed = trimmed.replaceAll("[\\[\\]【】()（）\\s]", "");
+        trimmed = RX_TRAILING_NUM.matcher(trimmed).replaceAll("");
+        trimmed = RX_BRACKETS_SPACE.matcher(trimmed).replaceAll("");
         return trimmed;
     }
 

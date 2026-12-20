@@ -6,6 +6,7 @@ import org.json.*;
 
 /** Schema 2 is a sidecar. Legacy intro/outro seconds are never rewritten by this class. */
 final class VideoMarkerStore {
+    private static final java.util.regex.Pattern RX_SHA256_HEX = java.util.regex.Pattern.compile("[a-f0-9]{64}");
     static final int MAX_RECORDS = 500;
     static final int INHERIT = 0, NODE = 1, DISABLED = 2;
 
@@ -22,7 +23,7 @@ final class VideoMarkerStore {
             if (!Arrays.asList("public", "private", "session").contains(scope))
                 throw new IllegalArgumentException("scope");
             for (String s : new String[] {config, site, video, episode, line})
-                if (s == null || !s.matches("[a-f0-9]{64}"))
+                if (s == null || !RX_SHA256_HEX.matcher(s).matches())
                     throw new IllegalArgumentException("identity");
             this.scope = scope;
             this.config = config;

@@ -39,18 +39,7 @@ final class TvDanmuSearchDialog {
     private TvDanmuSearchDialog() {}
 
     static int computePaneHeightPx(MainActivity a) {
-        Rect visibleRect = new Rect();
-        if (a.getWindow() != null && a.getWindow().getDecorView() != null) {
-            a.getWindow().getDecorView().getWindowVisibleDisplayFrame(visibleRect);
-        }
-        int visibleH =
-                visibleRect.height() > 0
-                        ? Math.min(a.windowHeight(), visibleRect.height())
-                        : a.windowHeight();
-        int outerMarginY = Math.min(a.dp(48), Math.max(0, visibleH / 10));
-        int avail = Math.max(0, visibleH - outerMarginY - a.dp(248));
-        int minPreferred = Math.min(a.dp(140), avail);
-        return Math.max(minPreferred, Math.min(a.dp(270), avail));
+        return KinoDanmuSearchDialogUiSupport.computePaneHeightPx(a);
     }
 
     static Dialog show(
@@ -482,53 +471,16 @@ final class TvDanmuSearchDialog {
     }
 
     private static void stylePaneScroll(MainActivity a, TvScrollView sv) {
-        sv.setBackground(
-                TvV17Surface.rounded(0x36141a24, a.dp(10), 0x28ffffff, Math.max(1, a.dp(1))));
-        sv.setPadding(a.dp(6), a.dp(6), a.dp(6), a.dp(6));
-        sv.setClipChildren(false);
-        sv.setClipToPadding(false);
-        sv.setVerticalScrollBarEnabled(false);
+        KinoDanmuSearchDialogUiSupport.stylePaneScroll(a, sv);
     }
 
     static void applyAnimeRowStyle(
             MainActivity a, TextView tv, boolean focused, boolean selected, String baseLabel) {
-        String prefix = selected ? "▸ " : "";
-        tv.setText(prefix + (baseLabel == null ? "" : baseLabel));
-        if (focused) {
-            tv.setBackground(
-                    TvV17Surface.rounded(0xfff5f5f7, a.dp(8), 0xffffffff, Math.max(1, a.dp(1.5f))));
-            tv.setTextColor(MainActivity.DARK);
-            tv.setTypeface(null, Typeface.BOLD);
-        } else if (selected) {
-            tv.setBackground(
-                    TvV17Surface.rounded(0x380a84ff, a.dp(8), 0xff5ac8fa, Math.max(1, a.dp(1.5f))));
-            tv.setTextColor(Color.WHITE);
-            tv.setTypeface(null, Typeface.BOLD);
-        } else {
-            tv.setBackground(TvV17Surface.rounded(0x12ffffff, a.dp(8), 0, 0));
-            tv.setTextColor(0xffd8e0ea);
-            tv.setTypeface(null, Typeface.NORMAL);
-        }
+        KinoDanmuSearchDialogUiSupport.applyAnimeRowStyle(a, tv, focused, selected, baseLabel);
     }
 
     private static void applyEpisodeRowStyle(
             MainActivity a, TextView tv, boolean focused, boolean isPreMatched, String baseLabel) {
-        String prefix = isPreMatched ? "✓ " : "";
-        tv.setText(prefix + (baseLabel == null ? "" : baseLabel));
-        if (focused) {
-            tv.setBackground(
-                    TvV17Surface.rounded(0xfff5f5f7, a.dp(8), 0xffffffff, Math.max(1, a.dp(1.5f))));
-            tv.setTextColor(MainActivity.DARK);
-            tv.setTypeface(null, Typeface.BOLD);
-        } else if (isPreMatched) {
-            tv.setBackground(
-                    TvV17Surface.rounded(0x2EFFFFFF, a.dp(8), 0x73FFFFFF, Math.max(1, a.dp(1))));
-            tv.setTextColor(0xffe8fff0);
-            tv.setTypeface(null, Typeface.BOLD);
-        } else {
-            tv.setBackground(TvV17Surface.rounded(0x12ffffff, a.dp(8), 0, 0));
-            tv.setTextColor(0xffd8e0ea);
-            tv.setTypeface(null, Typeface.NORMAL);
-        }
+        KinoDanmuSearchDialogUiSupport.applyEpisodeRowStyle(a, tv, focused, isPreMatched, baseLabel);
     }
 }

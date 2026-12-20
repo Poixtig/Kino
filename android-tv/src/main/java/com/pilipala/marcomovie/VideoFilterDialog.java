@@ -379,74 +379,21 @@ final class VideoFilterDialog {
             int[] selectedCols,
             int rowIdx,
             MainActivity a) {
-        if (rowIdx < 0 || rowIdx >= pillGrid.size()) return;
-        List<TextView> pills = pillGrid.get(rowIdx);
-        if (pills.isEmpty()) return;
-        int col = Math.max(0, Math.min(selectedCols[rowIdx], pills.size() - 1));
-        TextView target = pills.get(col);
-        target.requestFocus();
-        if (rowIdx < rowScrolls.size()) {
-            scrollPillIntoView(rowScrolls.get(rowIdx), target, a.dp(16));
-        }
+        KinoVideoFilterDialogUiSupport.focusSelectedInRow(
+                pillGrid, rowScrolls, selectedCols, rowIdx, a);
     }
 
     private static void scrollPillIntoView(HorizontalScrollView hsv, View pill, int marginPx) {
-        if (hsv == null || pill == null) return;
-        hsv.post(
-                () -> {
-                    int viewW = hsv.getWidth();
-                    if (viewW <= 0) return;
-                    int left = pill.getLeft();
-                    int right = pill.getRight();
-                    int sx = hsv.getScrollX();
-                    if (left - marginPx < sx) {
-                        hsv.smoothScrollTo(Math.max(0, left - marginPx), 0);
-                    } else if (right + marginPx > sx + viewW) {
-                        hsv.smoothScrollTo(Math.max(0, right + marginPx - viewW), 0);
-                    }
-                });
+        KinoVideoFilterDialogUiSupport.scrollPillIntoView(hsv, pill, marginPx);
     }
 
     private static void styleClearPill(
             MainActivity a, TextView tv, boolean focused, boolean hasActive) {
-        if (focused) {
-            tv.setBackground(
-                    TvV17Surface.rounded(
-                            MainActivity.WHITE, a.dp(999), 0xffffffff, Math.max(1, a.dp(1.5f))));
-            tv.setTextColor(MainActivity.DARK);
-        } else if (hasActive) {
-            tv.setBackground(
-                    TvV17Surface.rounded(0x38ff453a, a.dp(999), 0x70ff453a, Math.max(1, a.dp(1))));
-            tv.setTextColor(0xffff9b95);
-        } else {
-            tv.setBackground(
-                    TvV17Surface.rounded(0x18ffffff, a.dp(999), 0x28ffffff, Math.max(1, a.dp(1))));
-            tv.setTextColor(0xffb8c2d0);
-        }
-        tv.setScaleX(focused && !a.reduced ? 1.03f : 1f);
-        tv.setScaleY(focused && !a.reduced ? 1.03f : 1f);
+        KinoVideoFilterDialogUiSupport.styleClearPill(a, tv, focused, hasActive);
     }
 
     private static void styleOptionPill(
             MainActivity a, TextView pill, boolean focused, boolean selected) {
-        if (focused) {
-            pill.setBackground(
-                    TvV17Surface.rounded(
-                            MainActivity.WHITE, a.dp(999), 0xffffffff, Math.max(1, a.dp(1.5f))));
-            pill.setTextColor(MainActivity.DARK);
-            pill.setTypeface(null, Typeface.BOLD);
-        } else if (selected) {
-            pill.setBackground(
-                    TvV17Surface.rounded(0xdf0a84ff, a.dp(999), 0x66ffffff, Math.max(1, a.dp(1))));
-            pill.setTextColor(Color.WHITE);
-            pill.setTypeface(null, Typeface.BOLD);
-        } else {
-            pill.setBackground(
-                    TvV17Surface.rounded(0x18ffffff, a.dp(999), 0x24ffffff, Math.max(1, a.dp(1))));
-            pill.setTextColor(0xffdce3ed);
-            pill.setTypeface(null, Typeface.NORMAL);
-        }
-        pill.setScaleX(focused && !a.reduced ? 1.03f : 1f);
-        pill.setScaleY(focused && !a.reduced ? 1.03f : 1f);
+        KinoVideoFilterDialogUiSupport.styleOptionPill(a, pill, focused, selected);
     }
 }

@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link KinoHlsPlaylistRewriter}.
  */
 public final class HlsStreamProxy {
+    private static final java.util.regex.Pattern QUERY_OR_HASH_PAT = java.util.regex.Pattern.compile("[?#]");
     static final int PROBE_LIMIT = 64 * 1024;
     static final int TS_PACKET_SIZE = 188;
     private static final int MAX_SESSIONS = 64;
@@ -102,7 +103,7 @@ public final class HlsStreamProxy {
                 && (lower.contains("/hls?") || lower.contains("/seg?"))) {
             return false;
         }
-        String path = lower.split("[?#]", 2)[0];
+        String path = QUERY_OR_HASH_PAT.split(lower, 2)[0];
         return path.endsWith(".m3u8")
                 || path.endsWith(".m3u")
                 || lower.contains(".m3u8?")
@@ -229,7 +230,7 @@ public final class HlsStreamProxy {
     private static void scheduleNextSegmentPrefetch(Session session, int nextId) {
         String nextUrl = session.resolveId(nextId);
         if (nextUrl == null || !Cms.isHttp(nextUrl)) return;
-        String lower = nextUrl.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+        String lower = QUERY_OR_HASH_PAT.split(nextUrl, 2)[0].toLowerCase(Locale.ROOT);
         if (lower.endsWith(".m3u8") || lower.endsWith(".key") || lower.endsWith(".vtt")) return;
         com.poixtig.kino.media.KinoHlsPrefetcher.prefetch(
                 session.id,
@@ -249,7 +250,7 @@ public final class HlsStreamProxy {
                             return null;
                         }
                         String finalPath =
-                                up.response.request().url().toString().split("[?#]", 2)[0]
+                                QUERY_OR_HASH_PAT.split(up.response.request().url().toString(), 2)[0]
                                         .toLowerCase(Locale.ROOT);
                         boolean skipProbe =
                                 finalPath.endsWith(".m4s")

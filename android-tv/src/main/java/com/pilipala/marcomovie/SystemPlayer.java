@@ -23,6 +23,9 @@ import java.util.concurrent.*;
 
 /** Optional Android system backend. It owns no ExoPlayer instance or public files. */
 public final class SystemPlayer extends MoviePlayer {
+    private static final java.util.regex.Pattern SUB_DIGITS_PAT = java.util.regex.Pattern.compile("\\d+");
+    private static final java.util.regex.Pattern SUB_ASS_TAG_PAT = java.util.regex.Pattern.compile("\\{\\\\[^}]*\\}");
+    private static final java.util.regex.Pattern SUB_HTML_TAG_PAT = java.util.regex.Pattern.compile("<[^>]+>");
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AudioManager audio;
@@ -1009,11 +1012,11 @@ public final class SystemPlayer extends MoviePlayer {
             String value = line.trim();
             if (value.isEmpty()
                     || value.equals("WEBVTT")
-                    || value.matches("\\d+")
+                    || SUB_DIGITS_PAT.matcher(value).matches()
                     || value.contains("-->")
                     || value.startsWith("X-TIMESTAMP-MAP")) continue;
             if (out.length() > 0) out.append('\n');
-            out.append(value.replaceAll("\\{\\\\[^}]*\\}", "").replaceAll("<[^>]+>", ""));
+            out.append(SUB_HTML_TAG_PAT.matcher(SUB_ASS_TAG_PAT.matcher(value).replaceAll("")).replaceAll(""));
         }
         return out.toString();
     }

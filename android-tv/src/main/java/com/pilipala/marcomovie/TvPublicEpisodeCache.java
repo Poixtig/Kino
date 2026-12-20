@@ -15,6 +15,8 @@ import java.util.List;
 
 /** Positive, per-episode public provider records. Source/media URLs never enter this store. */
 final class TvPublicEpisodeCache {
+    private static final java.util.regex.Pattern IMDB_ID_PAT = java.util.regex.Pattern.compile("tt[0-9]{5,12}");
+    private static final java.util.regex.Pattern NUMERIC_ID_PAT = java.util.regex.Pattern.compile("[1-9][0-9]{0,9}");
     interface Access {
         boolean allowed();
     }
@@ -40,7 +42,7 @@ final class TvPublicEpisodeCache {
         tmdbId = id(video.tmdbSeriesId) ? video.tmdbSeriesId : "";
         mazeId = id(video.tvmazeSeriesId) ? video.tvmazeSeriesId : "";
         crossId =
-                video.imdbSeriesId != null && video.imdbSeriesId.matches("tt[0-9]{5,12}")
+                video.imdbSeriesId != null && IMDB_ID_PAT.matcher(video.imdbSeriesId).matches()
                         ? video.imdbSeriesId
                         : id(video.tvdbSeriesId) ? "tvdb-" + video.tvdbSeriesId : "";
         String year = TvEpisodeMetadata.yearOf(video.year);
@@ -56,7 +58,7 @@ final class TvPublicEpisodeCache {
     }
 
     private static boolean id(String text) {
-        return text != null && text.matches("[1-9][0-9]{0,9}");
+        return text != null && NUMERIC_ID_PAT.matcher(text).matches();
     }
 
     private File file(String provider, String lang) {

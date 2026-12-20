@@ -25,6 +25,9 @@ import org.json.JSONObject;
  * endpoint directly. Zero hardcoded credentials.
  */
 final class TvMdbListClient {
+    private static final java.util.regex.Pattern COUNTRY_SPLIT_PAT = java.util.regex.Pattern.compile("[/、,，\\s]+");
+    private static final java.util.regex.Pattern NON_DIGIT_PAT = java.util.regex.Pattern.compile("[^0-9]");
+    private static final java.util.regex.Pattern DIGITS_ONLY_PAT = java.util.regex.Pattern.compile("\\d+");
     static final String PREF_FILE = "tv_mdblist_ratings";
     static final String KEY_API_KEY = "mdblist_api_key";
 
@@ -201,7 +204,7 @@ final class TvMdbListClient {
         if (candCountry == null || candCountry.trim().isEmpty()) return true;
         String candCode = normalizeRegionCode(candCountry);
         if (candCode.isEmpty()) return true;
-        String[] parts = anchorCountries.split("[/、,，\\s]+");
+        String[] parts = COUNTRY_SPLIT_PAT.split(anchorCountries);
         boolean anyKnown = false;
         for (String part : parts) {
             String code = normalizeRegionCode(part);
@@ -342,7 +345,7 @@ final class TvMdbListClient {
         }
         String cleanTitle = TvSeriesScraper.cleanWorkTitle(effectiveTitle);
         if (cleanTitle.isEmpty()) cleanTitle = effectiveTitle.trim();
-        String cleanYear = effectiveYear == null ? "" : effectiveYear.replaceAll("[^0-9]", "");
+        String cleanYear = effectiveYear == null ? "" : NON_DIGIT_PAT.matcher(effectiveYear).replaceAll("");
         if (cleanYear.length() > 4) cleanYear = cleanYear.substring(0, 4);
         String ovTag =
                 override != null && override.subjectId != null && !override.subjectId.trim().isEmpty()
@@ -373,7 +376,7 @@ final class TvMdbListClient {
             if (override != null
                     && "tmdb".equalsIgnoreCase(override.metadataSource)
                     && override.subjectId != null
-                    && override.subjectId.trim().matches("\\d+")) {
+                    && DIGITS_ONLY_PAT.matcher(override.subjectId.trim()).matches()) {
                 String tid = override.subjectId.trim();
                 String primaryType = effectiveIsTv ? "show" : "movie";
                 String altType = effectiveIsTv ? "movie" : "show";

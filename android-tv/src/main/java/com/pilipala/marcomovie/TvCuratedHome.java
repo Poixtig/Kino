@@ -26,6 +26,8 @@ import org.json.JSONObject;
  * strictly from the user's own added sources.
  */
 final class TvCuratedHome {
+    private static final java.util.regex.Pattern SLASH_SEP_PAT = java.util.regex.Pattern.compile("\\s*/\\s*");
+    private static final java.util.regex.Pattern MULTI_DELIM_PAT = java.util.regex.Pattern.compile("[,，、/|;；\\s]+");
     private static final Pattern RX_DOUBAN_ID = Pattern.compile("^\\d{5,12}$");
     private static final Pattern RX_BRACKET_TAG = Pattern.compile("[\\[(（【][^\\])）】]{0,18}[\\])）】]");
     private static final Pattern RX_QUALITY_TAG = Pattern.compile("(?i)\\b(4k|2160p|1080p|720p|hdr|dv|web-dl|bluray|remux|hd|tc|ts)\\b");
@@ -619,7 +621,7 @@ final class TvCuratedHome {
                 v.year = year;
 
                 if (!cardSub.isEmpty()) {
-                    String[] parts = cardSub.split("\\s*/\\s*");
+                    String[] parts = SLASH_SEP_PAT.split(cardSub);
                     int offset = 0;
                     if (parts.length > 0 && YEAR_PATTERN.matcher(parts[0].trim()).matches()) {
                         offset = 1;
@@ -664,7 +666,7 @@ final class TvCuratedHome {
 
     static String deduplicateMetadataSegment(String raw, String sep, int maxItems) {
         if (raw == null || raw.trim().isEmpty()) return "";
-        String[] tokens = raw.trim().split("[,，、/|;；\\s]+");
+        String[] tokens = MULTI_DELIM_PAT.split(raw.trim());
         java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
         StringBuilder out = new StringBuilder();
         int count = 0;
@@ -687,7 +689,7 @@ final class TvCuratedHome {
         if (text == null) return false;
         String trimmed = text.trim();
         if (trimmed.isEmpty()) return false;
-        String[] slashes = trimmed.split("\\s*/\\s*");
+        String[] slashes = SLASH_SEP_PAT.split(trimmed);
         if (slashes.length >= 3 && trimmed.length() <= 140) {
             if (YEAR_PATTERN.matcher(slashes[0].trim()).matches()) {
                 return true;

@@ -70,7 +70,7 @@ internal object KinoMultiSourceValidationAndIoSupport {
     fun parseRootOrEmpty(raw: String?): JSONObject {
         if (raw == null || raw.trim().isEmpty()) return JSONObject()
         try {
-            val clean = Cms.withoutComments(raw).trim()
+            val clean = KinoConfigUnwrapper.withoutCommentsFast(raw).trim()
             if (clean.startsWith("{")) return JSONObject(clean)
         } catch (_: Throwable) {
         }

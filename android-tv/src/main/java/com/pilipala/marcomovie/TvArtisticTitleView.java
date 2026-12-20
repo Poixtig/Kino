@@ -32,14 +32,8 @@ import java.util.regex.Pattern;
  * cast shadow, and a stamp-locked year/English-subtitle seal.
  */
 final class TvArtisticTitleView extends FrameLayout {
-    private static final Pattern RX_FOUR_DIGIT_YEAR = Pattern.compile("((?:19|20)\\d{2})");
-    private static final Pattern RX_TECH_TOKEN = Pattern.compile("(?i)\\b(2160p|1080p|720p|4k|hdr|dv|h264|h265|hevc|mp4|mkv)\\b");
-    private static final Pattern RX_DIGITS_DASH = Pattern.compile("^[0-9\\s\\-]+$");
     static final int STYLE_GILDED = 0;
     static final int STYLE_WARM_JADE = 1;
-
-    private static final Pattern ENGLISH_SUBTITLE_PATTERN =
-            Pattern.compile("([A-Za-z][A-Za-z0-9'\":&\\-\\s]{2,42})");
 
     private final MainActivity host;
     private final CalligraphyTitleView calligraphyView;
@@ -160,31 +154,20 @@ final class TvArtisticTitleView extends FrameLayout {
 
     static int resolveLogoHeightCapPx(
             int explicitPx, boolean explicitCap, boolean compact, float density) {
-        if (compact) {
-            int compactLogoH = Math.round(54f * density);
-            return (!explicitCap || explicitPx <= 0)
-                    ? compactLogoH
-                    : Math.min(explicitPx, compactLogoH);
-        }
-        return (explicitCap && explicitPx > 0) ? explicitPx : Math.round(88f * density);
+        return KinoArtisticTitleLayoutSupport.resolveLogoHeightCapPx(
+                explicitPx, explicitCap, compact, density);
     }
 
     static int resolveTextHeightCapPx(
             int explicitPx, boolean explicitCap, boolean compact, float density) {
-        if (compact) {
-            int compactTextH = Math.round(64f * density);
-            return (!explicitCap || explicitPx <= 0)
-                    ? compactTextH
-                    : Math.min(explicitPx, compactTextH);
-        }
-        return (explicitCap && explicitPx > 0) ? explicitPx : 0;
+        return KinoArtisticTitleLayoutSupport.resolveTextHeightCapPx(
+                explicitPx, explicitCap, compact, density);
     }
 
     static int estimateMaxTitleHeightDp(
             int maxLogoHeightDp, int maxTextHeightDp, boolean compactMode) {
-        int logoCap = maxLogoHeightDp > 0 ? maxLogoHeightDp : (compactMode ? 56 : 88);
-        int textCap = maxTextHeightDp > 0 ? maxTextHeightDp : (compactMode ? 64 : 96);
-        return Math.max(logoCap, textCap);
+        return KinoArtisticTitleLayoutSupport.estimateMaxTitleHeightDp(
+                maxLogoHeightDp, maxTextHeightDp, compactMode);
     }
 
     void setStyleVariant(int variant) {
@@ -365,69 +348,17 @@ final class TvArtisticTitleView extends FrameLayout {
     }
 
     static String extractEnglishSubtitle(Cms.Video item) {
-        if (item == null) return "";
-        for (String alias : item.aliases) {
-            String candidate = pickEnglishCandidate(alias);
-            if (!candidate.isEmpty()) return candidate;
-        }
-        String fromTitle = pickEnglishCandidate(item.title);
-        if (!fromTitle.isEmpty()) return fromTitle;
-        return "";
-    }
-
-    private static String pickEnglishCandidate(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return "";
-        String cleaned =
-                RX_TECH_TOKEN.matcher(raw).replaceAll("")
-                        .trim();
-        Matcher m = ENGLISH_SUBTITLE_PATTERN.matcher(cleaned);
-        while (m.find()) {
-            String grp = m.group(1).trim();
-            if (grp.length() >= 3 && !RX_DIGITS_DASH.matcher(grp).matches()) {
-                return grp.length() > 26 ? grp.substring(0, 26).trim() : grp;
-            }
-        }
-        return "";
+        return KinoArtisticTitleLayoutSupport.extractEnglishSubtitle(item);
     }
 
     static String extractFourDigitYear(String raw) {
-        if (raw == null) return "";
-        Matcher m = RX_FOUR_DIGIT_YEAR.matcher(raw);
-        return m.find() ? m.group(1) : "";
+        return KinoArtisticTitleLayoutSupport.extractFourDigitYear(raw);
     }
 
     static String[] wrapCalligraphyLines(
             String text, TextPaint paint, float maxWidthPx, int maxLines) {
-        if (text == null || text.trim().isEmpty()) return new String[0];
-        String s = text.trim();
-        if (maxWidthPx <= 0f || paint.measureText(s) <= maxWidthPx) {
-            return new String[] {s};
-        }
-        List<String> lines = new ArrayList<>(maxLines);
-        int start = 0;
-        int len = s.length();
-        while (start < len && lines.size() < maxLines) {
-            if (lines.size() == maxLines - 1) {
-                CharSequence ell =
-                        TextUtils.ellipsize(
-                                s.substring(start), paint, maxWidthPx, TextUtils.TruncateAt.END);
-                lines.add(ell.toString());
-                break;
-            }
-            int count = paint.breakText(s, start, len, true, maxWidthPx, null);
-            if (count <= 0) count = 1;
-            int end = start + count;
-            if (end < len) {
-                int space = s.lastIndexOf(' ', end);
-                if (space > start + 2) {
-                    end = space;
-                }
-            }
-            lines.add(s.substring(start, end).trim());
-            start = end;
-            while (start < len && s.charAt(start) == ' ') start++;
-        }
-        return lines.toArray(new String[0]);
+        return KinoArtisticTitleLayoutSupport.wrapCalligraphyLines(
+                text, paint, maxWidthPx, maxLines);
     }
 
     private final class ClearLogoView extends View {

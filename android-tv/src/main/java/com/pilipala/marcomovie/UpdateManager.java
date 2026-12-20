@@ -370,19 +370,7 @@ final class UpdateManager {
     }
 
     static String summarizeFailure(Throwable e) {
-        if (e == null) return "所有镜像与 GitHub 线路均不可达";
-        if (e instanceof java.net.SocketTimeoutException) return "连接或读取超时";
-        if (e instanceof java.net.UnknownHostException) return "DNS 解析失败，请检查网络";
-        if (e instanceof java.net.ConnectException) return "无法连接到更新服务器";
-        if (e instanceof javax.net.ssl.SSLException) return "TLS/SSL 握手失败";
-        if (e instanceof org.json.JSONException) return "更新元数据解析异常";
-        String msg = e.getMessage();
-        if (msg != null && !msg.trim().isEmpty()) {
-            String clean = msg.trim();
-            if (clean.length() > 48) clean = clean.substring(0, 48) + "…";
-            return clean;
-        }
-        return e.getClass().getSimpleName();
+        return KinoUpdateVerifyAndErrorSupport.summarizeFailure(e);
     }
 
     synchronized void download() {
@@ -670,37 +658,12 @@ final class UpdateManager {
         if (a.isEmpty() || !a.equals(b)) throw new IOException("signer");
     }
 
-    @SuppressWarnings("deprecation")
     private static Set<String> packageSignatures(PackageInfo info) {
-        if (info == null) return Collections.emptySet();
-        if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
-            android.content.pm.Signature[] certs =
-                    info.signingInfo.hasMultipleSigners()
-                            ? info.signingInfo.getApkContentsSigners()
-                            : info.signingInfo.getSigningCertificateHistory();
-            Set<String> modern = signatures(certs);
-            if (!modern.isEmpty()) return modern;
-        }
-        return signatures(info.signatures);
-    }
-
-    private static Set<String> signatures(android.content.pm.Signature[] signatures) {
-        Set<String> result = new HashSet<>();
-        if (signatures != null)
-            for (android.content.pm.Signature s : signatures) result.add(s.toCharsString());
-        return result;
+        return KinoUpdateVerifyAndErrorSupport.packageSignatures(info);
     }
 
     static String sha(File file) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        try (InputStream in = new FileInputStream(file)) {
-            byte[] b = new byte[32768];
-            int n;
-            while ((n = in.read(b)) != -1) digest.update(b, 0, n);
-        }
-        StringBuilder out = new StringBuilder();
-        for (byte b : digest.digest()) out.append(String.format(Locale.ROOT, "%02x", b & 255));
-        return out.toString();
+        return KinoUpdateVerifyAndErrorSupport.sha256Hex(file);
     }
 
     static HttpURLConnection open(String address) throws Exception {
@@ -745,7 +708,7 @@ final class UpdateManager {
                 owner.activeConnections.remove(c);
                 if (owner.activeConnection == c) owner.activeConnection = null;
             }
-            if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+            if (KinoUpdateVerifyAndErrorSupport.isRedirectStatus(status)) {
                 String next = c.getHeaderField("Location");
                 c.disconnect();
                 if (next == null) throw new IOException("redirect");
@@ -781,7 +744,7 @@ final class UpdateManager {
                     if (raw.length > 32768) throw new IOException("feed limit");
                     return raw;
                 }
-                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                if (KinoUpdateVerifyAndErrorSupport.isRedirectStatus(code)) {
                     String next = resp.header("Location");
                     if (next == null) throw new IOException("redirect");
                     address = new URI(address).resolve(next).toString();

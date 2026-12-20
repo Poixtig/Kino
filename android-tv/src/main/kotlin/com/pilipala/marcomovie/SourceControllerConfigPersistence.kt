@@ -119,9 +119,8 @@ internal object SourceControllerConfigPersistence {
                 )
             }
 
-            override fun applyPointers(snapshot: ConfigStore.PointerSnapshot?) {
-                val prefs = a.prefs
-                if (snapshot == null || prefs == null) return
+            override fun applyPointers(snapshot: ConfigStore.PointerSnapshot) {
+                val prefs = a.prefs ?: return
                 val editor = prefs.edit()
                 if (snapshot.origin != null) {
                     editor.putString(Prefs.ORIGIN, snapshot.origin)

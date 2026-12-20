@@ -96,7 +96,7 @@ final class TvMultiSourceRecoveryAndAliasSupport {
                     continue;
                 }
                 try {
-                    String candidate = readText(f, ConfigLibrary.MAX_SUBSCRIPTION_BYTES);
+                    String candidate = TvMultiSourceStore.readText(f, ConfigLibrary.MAX_SUBSCRIPTION_BYTES);
                     if (!ConfigLibrary.hash(candidate).equals(expectedDigest)) continue;
                     if (TvMultiSourceStore.rawJsonHasDerivedRuntimeSiteKeys(candidate)) continue;
                     Cms.Config parsed = Cms.parseConfig(candidate, rec.origin);
@@ -331,12 +331,12 @@ final class TvMultiSourceRecoveryAndAliasSupport {
         }
     }
 
-    private static String mapGet(Map<String, String> map, String key, String fallback) {
+    static String mapGet(Map<String, String> map, String key, String fallback) {
         String v = map != null ? map.get(key) : null;
         return v != null ? v : fallback;
     }
 
-    private static boolean isPresentAndAvailable(
+    static boolean isPresentAndAvailable(
             Cms.Config cfg, String key, TvMultiSourceStore.SiteAvailability availability) {
         if (cfg == null || key == null || key.isEmpty()) return false;
         for (Cms.Site s : cfg.sites) {

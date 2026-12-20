@@ -34,7 +34,7 @@ internal object KinoDanmuSearchDialogUiSupport {
     @JvmStatic
     fun stylePaneScroll(a: MainActivity, sv: TvScrollView) {
         sv.background =
-            TvV17Surface.rounded(0x36141a24, a.dp(10f), 0x28ffffff, max(1, a.dp(1f)))
+            TvV17Surface.rounded(0x36141a24, a.dp(10f).toFloat(), 0x28ffffff, max(1, a.dp(1f)))
         val pad = a.dp(6f)
         sv.setPadding(pad, pad, pad, pad)
         sv.clipChildren = false
@@ -56,7 +56,7 @@ internal object KinoDanmuSearchDialogUiSupport {
             tv.background =
                 TvV17Surface.rounded(
                     0xfff5f5f7.toInt(),
-                    a.dp(8f),
+                    a.dp(8f).toFloat(),
                     0xffffffff.toInt(),
                     max(1, a.dp(1.5f)),
                 )
@@ -66,14 +66,14 @@ internal object KinoDanmuSearchDialogUiSupport {
             tv.background =
                 TvV17Surface.rounded(
                     0x380a84ff,
-                    a.dp(8f),
+                    a.dp(8f).toFloat(),
                     0xff5ac8fa.toInt(),
                     max(1, a.dp(1.5f)),
                 )
             tv.setTextColor(Color.WHITE)
             tv.setTypeface(null, Typeface.BOLD)
         } else {
-            tv.background = TvV17Surface.rounded(0x12ffffff, a.dp(8f), 0, 0)
+            tv.background = TvV17Surface.rounded(0x12ffffff, a.dp(8f).toFloat(), 0, 0)
             tv.setTextColor(0xffd8e0ea.toInt())
             tv.setTypeface(null, Typeface.NORMAL)
         }
@@ -93,7 +93,7 @@ internal object KinoDanmuSearchDialogUiSupport {
             tv.background =
                 TvV17Surface.rounded(
                     0xfff5f5f7.toInt(),
-                    a.dp(8f),
+                    a.dp(8f).toFloat(),
                     0xffffffff.toInt(),
                     max(1, a.dp(1.5f)),
                 )
@@ -101,11 +101,11 @@ internal object KinoDanmuSearchDialogUiSupport {
             tv.setTypeface(null, Typeface.BOLD)
         } else if (isPreMatched) {
             tv.background =
-                TvV17Surface.rounded(0x2EFFFFFF, a.dp(8f), 0x73FFFFFF, max(1, a.dp(1f)))
+                TvV17Surface.rounded(0x2EFFFFFF, a.dp(8f).toFloat(), 0x73FFFFFF, max(1, a.dp(1f)))
             tv.setTextColor(0xffe8fff0.toInt())
             tv.setTypeface(null, Typeface.BOLD)
         } else {
-            tv.background = TvV17Surface.rounded(0x12ffffff, a.dp(8f), 0, 0)
+            tv.background = TvV17Surface.rounded(0x12ffffff, a.dp(8f).toFloat(), 0, 0)
             tv.setTextColor(0xffd8e0ea.toInt())
             tv.setTypeface(null, Typeface.NORMAL)
         }

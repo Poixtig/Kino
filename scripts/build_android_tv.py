@@ -287,6 +287,7 @@ def main():
         kt_argfile.write_text('\n'.join('"' + str(p).replace('\\', '/') + '"' for p in kt_inputs) + '\n', encoding='utf-8')
         run(
             kotlinc,
+            '-J-Xmx2g',
             '-jvm-target', '1.8',
             '-no-stdlib',
             '-no-reflect',

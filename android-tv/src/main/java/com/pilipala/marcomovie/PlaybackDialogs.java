@@ -18,104 +18,7 @@ final class PlaybackDialogs {
 
     static void showSubtitleStyleDrawer(
             MainActivity a, int selectedIndex, PlayerBubble.IntAction onSelect) {
-        
-        final Dialog drawer = new TvRemoteDialog(a);
-        drawer.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        if (drawer.getWindow() != null) {
-            drawer.getWindow().getDecorView().setTag("app-dialog");
-            drawer.getWindow()
-                    .setBackgroundDrawable(
-                            new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-            drawer.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            drawer.getWindow()
-                    .setLayout(
-                            WindowManager.LayoutParams.MATCH_PARENT,
-                            WindowManager.LayoutParams.MATCH_PARENT);
-        }
-        FrameLayout root = new FrameLayout(a);
-        root.setBackgroundColor(0x55000000);
-        root.setOnClickListener(v -> drawer.dismiss());
-
-        LinearLayout sheet = a.vertical();
-        sheet.setPadding(a.dp(22), a.dp(24), a.dp(22), a.dp(24));
-        android.graphics.drawable.GradientDrawable bg = a.bg(0xf2151d1a, 24);
-        bg.setStroke(a.dp(1), 0x38ffffff);
-        sheet.setBackground(TvGlassTier.createLiquidPanel(a, a.dp(20), TvGlassTier.currentTier(a)));
-        sheet.setClickable(true);
-
-        TextView head = a.text("字幕颜色与样式（抽屉菜单）", 18, MainActivity.WHITE);
-        head.setTypeface(null, android.graphics.Typeface.BOLD);
-        sheet.addView(head);
-        a.gap(sheet, 4);
-        sheet.addView(a.text("上下移动实时预览，按确认键完成选择", 14, MainActivity.MUTED));
-        a.gap(sheet, 14);
-
-        ScrollView scroll = new ScrollView(a);
-        scroll.setVerticalScrollBarEnabled(false);
-        LinearLayout list = a.vertical();
-        Button initialFocus = null;
-        for (int i = 0; i < SubtitleOverlayView.STYLE_LABELS.length; i++) {
-            final int idx = i;
-            String label =
-                    (i == selectedIndex ? "✓  " : "    ") + SubtitleOverlayView.STYLE_LABELS[i];
-            Button item =
-                    a.button(
-                            label,
-                            "sub-style-" + i,
-                            () -> {
-                                onSelect.accept(idx);
-                                drawer.dismiss();
-                            });
-            item.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-            item.setTextSize(14);
-            item.setMinHeight(a.dp(44));
-            item.setMinimumHeight(a.dp(44));
-            item.setTextColor(SubtitleOverlayView.STYLE_COLORS[i]);
-            item.setOnFocusChangeListener(
-                    (v, focused) -> {
-                        FocusMotion.style(
-                                a,
-                                item,
-                                focused,
-                                0xff1a1d24,
-                                0xff2a303c,
-                                14,
-                                SubtitleOverlayView.STYLE_COLORS[idx],
-                                0xffe6e8ec,
-                                false,
-                                1.02f);
-                        if (focused) {
-                            onSelect.accept(idx);
-                        }
-                    });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(44));
-            lp.bottomMargin = a.dp(8);
-            list.addView(item, lp);
-            if (i == selectedIndex) initialFocus = item;
-        }
-        scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
-        sheet.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
-
-        FrameLayout.LayoutParams sheetLp =
-                new FrameLayout.LayoutParams(
-                        a.dp(360),
-                        WindowManager.LayoutParams.MATCH_PARENT,
-                        Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        sheetLp.setMargins(0, a.dp(20), a.dp(20), a.dp(20));
-        root.addView(sheet, sheetLp);
-        final TvDialogFocusCoordinator.Token focusToken =
-                TvDialogFocusCoordinator.captureAndRegister(a, drawer, null, null);
-        drawer.setOnDismissListener(
-                d -> TvDialogFocusCoordinator.onDismiss(a, drawer, focusToken, false));
-        drawer.setContentView(root, new ViewGroup.LayoutParams(a.windowWidth(), a.windowHeight()));
-        drawer.show();
-        if (drawer.getWindow() != null) {
-            drawer.getWindow()
-                    .setLayout(
-                            WindowManager.LayoutParams.MATCH_PARENT,
-                            WindowManager.LayoutParams.MATCH_PARENT);
-        }
-        TvDialogFocusCoordinator.ensureDialogInitialFocus(drawer, initialFocus);
+        KinoPlaybackSubtitleStyleDrawer.showSubtitleStyleDrawer(a, selectedIndex, onSelect);
     }
 
     static void showSubtitleAdjuster(
@@ -1054,31 +957,12 @@ final class PlaybackDialogs {
 
     private static TextView makeSkipDialogAction(
             MainActivity a, String label, String tag, int idleBg, int idleFg, Runnable onClick) {
-        final TextView b = a.text(label, 14f, idleFg);
-        b.setId(View.generateViewId());
-        b.setTag(tag);
-        b.setTypeface(null, android.graphics.Typeface.BOLD);
-        b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
-        b.setEllipsize(TextUtils.TruncateAt.END);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setPadding(a.dp(6), 0, a.dp(6), 0);
-        b.setFocusable(true);
-        b.setClickable(true);
-        UiCompat.setDefaultFocusHighlightEnabled(b, false);
-        styleSkipDialogPill(a, b, false, idleBg, idleFg);
-        b.setOnFocusChangeListener((v, f) -> styleSkipDialogPill(a, b, f, idleBg, idleFg));
-        b.setOnClickListener(v -> onClick.run());
-        return b;
+        return KinoPlaybackSubtitleStyleDrawer.makeSkipDialogAction(
+                a, label, tag, idleBg, idleFg, onClick);
     }
 
     private static void styleSkipDialogPill(
             MainActivity a, TextView b, boolean focused, int idleBg, int idleFg) {
-        android.graphics.drawable.GradientDrawable gd =
-                a.bg(focused ? MainActivity.WHITE : idleBg, 11);
-        gd.setStroke(Math.max(1, a.dp(focused ? 1.5f : 0.7f)), focused ? 0xFFE6E8EC : 0x24ffffff);
-        b.setBackground(gd);
-        b.setTextColor(focused ? 0xff101614 : idleFg);
+        KinoPlaybackSubtitleStyleDrawer.styleSkipDialogPill(a, b, focused, idleBg, idleFg);
     }
 }

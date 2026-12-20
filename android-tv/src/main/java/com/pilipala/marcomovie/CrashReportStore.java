@@ -53,6 +53,9 @@ final class CrashReportStore {
     static final String KIND_ANR = "anr";
     static final String KIND_DIAGNOSTIC = "manual_diagnostic";
 
+    private static final Pattern NEWLINE_PATTERN = Pattern.compile("\n");
+    private static final Pattern METHOD_NAME_PATTERN = Pattern.compile("[\\w.$<>]+");
+    private static final Pattern UNSAFE_FILENAME_PATTERN = Pattern.compile("[^A-Za-z0-9_.-]");
     private static final Pattern URL_PATTERN =
             Pattern.compile("(?i)(https?|rtsp|rtmp|magnet|davs?|ftp)://[^\\s\"'<>()\\]]+");
     private static final Pattern SECRET_KV_PATTERN =
@@ -191,7 +194,7 @@ final class CrashReportStore {
     static String computeFingerprint(String kind, String exceptionType, String stackTrace) {
         String topFrame = "";
         if (stackTrace != null && !stackTrace.isEmpty()) {
-            String[] lines = stackTrace.split("\n");
+            String[] lines = NEWLINE_PATTERN.split(stackTrace);
             for (String line : lines) {
                 String t = line.trim();
                 if (t.startsWith("at com.pilipala.marcomovie.")) {
@@ -433,7 +436,7 @@ final class CrashReportStore {
         StringBuilder frames = new StringBuilder();
         boolean main = false;
         int count = 0;
-        for (String raw : new String(buffer, 0, total, "UTF-8").split("\\n")) {
+        for (String raw : NEWLINE_PATTERN.split(new String(buffer, 0, total, "UTF-8"))) {
             String line = raw.trim();
             if (line.startsWith("\"")) {
                 if (main) break;
@@ -442,7 +445,7 @@ final class CrashReportStore {
                 int end = line.indexOf('(');
                 if (end > 3 && end <= 240) {
                     String method = line.substring(3, end);
-                    if (method.matches("[\\w.$<>]+")) {
+                    if (METHOD_NAME_PATTERN.matcher(method).matches()) {
                         frames.append("\n  at ").append(method);
                         if (++count == 16) break;
                     }
@@ -779,7 +782,7 @@ final class CrashReportStore {
 
     private static String sanitizeFileName(String raw) {
         if (raw == null || raw.isEmpty()) return "crash_" + System.currentTimeMillis();
-        return raw.replaceAll("[^A-Za-z0-9_.-]", "_");
+        return UNSAFE_FILENAME_PATTERN.matcher(raw).replaceAll("_");
     }
 
     private static String safeStr(String s) {

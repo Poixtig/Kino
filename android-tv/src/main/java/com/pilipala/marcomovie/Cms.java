@@ -13,6 +13,8 @@ import javax.net.ssl.*;
 
 /** A bounded, non-executing adapter for standard TVBox type-1 JSON CMS sites. */
 public final class Cms {
+    private static final java.util.regex.Pattern RX_QUERY_OR_HASH =
+            java.util.regex.Pattern.compile("[?#]");
     public static final int MAX_JSON = 16 * 1024 * 1024;
     public static final String USER_AGENT = "okhttp/3.15";
     public static final String OKHTTP_LEGACY_USER_AGENT = "okhttp/3.12.11";
@@ -846,7 +848,7 @@ public final class Cms {
         if (!isHttp(origin)) throw new IOException("这是采集接口返回的数据，请直接导入该接口的 HTTP(S) 地址");
         String address = normalizeHttp(origin);
         URI uri = new URI(address);
-        StringBuilder api = new StringBuilder(address.split("[?#]", 2)[0]);
+        StringBuilder api = new StringBuilder(RX_QUERY_OR_HASH.split(address, 2)[0]);
         String query = uri.getRawQuery();
         if (query != null) {
             boolean first = true;
@@ -881,7 +883,7 @@ public final class Cms {
 
     static boolean isScriptOrJarApi(String api) {
         if (api == null) return false;
-        String lower = api.trim().toLowerCase(Locale.ROOT).split("[?#]", 2)[0];
+        String lower = RX_QUERY_OR_HASH.split(api.trim().toLowerCase(Locale.ROOT), 2)[0];
         return lower.startsWith("csp_")
                 || lower.endsWith(".js")
                 || lower.endsWith(".mjs")
@@ -1005,7 +1007,7 @@ public final class Cms {
                 siteObj.put("name", title);
                 siteObj.put("type", 3);
                 if (origin != null
-                        && origin.split("[?#]", 2)[0].toLowerCase(Locale.ROOT).endsWith(".py")) {
+                        && RX_QUERY_OR_HASH.split(origin, 2)[0].toLowerCase(Locale.ROOT).endsWith(".py")) {
                     siteObj.put("api", origin);
                 } else {
                     siteObj.put("api", "csp_LocalPython");
@@ -2305,7 +2307,7 @@ public final class Cms {
                     URLEncoder.encode(pairs[i], "UTF-8")
                             + "="
                             + URLEncoder.encode(pairs[i + 1], "UTF-8"));
-        String base = address.split("[?#]", 2)[0];
+        String base = RX_QUERY_OR_HASH.split(address, 2)[0];
         StringBuilder joined = new StringBuilder();
         for (String part : p) {
             if (joined.length() > 0) joined.append('&');

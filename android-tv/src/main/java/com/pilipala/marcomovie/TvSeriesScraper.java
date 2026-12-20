@@ -38,6 +38,14 @@ import java.util.regex.Pattern;
  * </ul>
  */
 final class TvSeriesScraper {
+    private static final Pattern RX_EDGE_DELIMS =
+            Pattern.compile("^[-·._\\s]+|[-·._\\s]+$");
+    private static final Pattern RX_EP_TAIL_MARKER =
+            Pattern.compile("(?i)(?:S\\d{1,2}E\\d{1,4}.*|第\\s*\\d+\\s*[集话期].*)$");
+    private static final Pattern RX_CONTROL_CHARS =
+            Pattern.compile("[\\p{Cntrl}]+");
+    private static final Pattern RX_TRAILING_SEQUEL_SEP =
+            Pattern.compile("[\\s._\\-·•:：/]+$");
 
     enum WorkForm {
         REGULAR,
@@ -1234,7 +1242,7 @@ final class TvSeriesScraper {
                 cleanedRaw == null
                         ? ""
                         : VARIETY_DATE_PATTERN.matcher(cleanedRaw).replaceAll(" ").trim();
-        rest = rest.replaceAll("^[-·._\\s]+|[-·._\\s]+$", "").trim();
+        rest = RX_EDGE_DELIMS.matcher(rest).replaceAll("").trim();
         if (!rest.isEmpty() && rest.length() <= 10) {
             return dateLabel + "·" + rest;
         }
@@ -2130,7 +2138,7 @@ final class TvSeriesScraper {
         if ((candidate.isEmpty() || candidate.length() <= 1) && episodeName != null) {
             String epBase = stripTrailingNetdiskSuffix(episodeName, "");
             epBase = FILE_EXT_PATTERN.matcher(epBase).replaceAll(" ");
-            epBase = epBase.replaceAll("(?i)(?:S\\d{1,2}E\\d{1,4}.*|第\\s*\\d+\\s*[集话期].*)$", " ");
+            epBase = RX_EP_TAIL_MARKER.matcher(epBase).replaceAll(" ");
             String cleanedEp = stripCloudDriveWords(cleanWorkTitle(epBase));
             if (!cleanedEp.isEmpty()) candidate = cleanedEp;
         }
@@ -2233,6 +2241,8 @@ final class TvSeriesScraper {
             Pattern.compile("^([\\u4e00-\\u9fff][\\u4e00-\\u9fff0-9\\s·•:：\\-—]{0,32}[\\u4e00-\\u9fff0-9])[\\s/｜|·\\-—:：]+([A-Za-z][A-Za-z0-9'’:,&\\s\\-]{2,60})$");
     private static final Pattern BILINGUAL_EN_FIRST_PATTERN =
             Pattern.compile("^([A-Za-z][A-Za-z0-9'’:,&\\s\\-]{2,60})[\\s/｜|·\\-—:：]+([\\u4e00-\\u9fff][\\u4e00-\\u9fff0-9\\s·•:：\\-—]{0,32}[\\u4e00-\\u9fff0-9])$");
+    private static final Pattern RX_TRAILING_EN_SEP =
+            Pattern.compile("[\\s\\-:：/]+$");
     private static final String TRAD_CJK_CHARS =
             "國體戰記傳劍龍夢戀愛歲華風雲氣機開關門時間無雙絕殺滅號點電影視劇萬與為東車長馬鳥魚齊紅藍綠黃銀鐵鋼鏡錄園場島嶺峽灣漢滿歐亞蘇蘭羅薩爾瑪麗傑學術師醫俠盜賊聖靈屍淚聲響聽說話語讀寫畫圖書報紙網線絡極樂終結復聯護衛隊際進擊咒迴鍊魂偵慶餘瑯琊飆節權遊戲紙怪魷葬蓮藥宮飯籃監獄鏈鋸諜過輝讓職轉從異命運紀殼尋動幽貓懸穀豬螢蟲贖別艦這個單養鬧寶萊塢彈飛球哪津擲熱燙馳條娃足產逃賭縱橫倩傲邪樣洩墮專掃葉導區劃亮潛朝義滸樓寓兒驚殘燼陳蒼訣墨藏凡陸穹噬遮牧詭兇隱默端";
     private static final String SIMP_CJK_CHARS =
@@ -2341,7 +2351,7 @@ final class TvSeriesScraper {
         }
         Matcher enFirst = BILINGUAL_EN_FIRST_PATTERN.matcher(s);
         if (enFirst.find()) {
-            String en = enFirst.group(1).replaceAll("[\\s\\-:：/]+$", "").trim();
+            String en = RX_TRAILING_EN_SEP.matcher(enFirst.group(1)).replaceAll("").trim();
             String cn = enFirst.group(2).trim();
             if (cn.length() >= 2
                     && en.length() >= 3
@@ -2360,9 +2370,11 @@ final class TvSeriesScraper {
         String embeddedImdbId = extractEmbeddedImdbId(raw);
         String strippedIds = EMBEDDED_TMDB_ID_PATTERN.matcher(raw).replaceAll(" ");
         strippedIds = EMBEDDED_IMDB_ID_PATTERN.matcher(strippedIds).replaceAll(" ");
-        String s = normalizeSequelNumerals(stripTrailingNetdiskSuffix(strippedIds, ""))
-                .replaceAll("[\\p{Cntrl}]+", " ")
-                .trim();
+        String s =
+                RX_CONTROL_CHARS
+                        .matcher(normalizeSequelNumerals(stripTrailingNetdiskSuffix(strippedIds, "")))
+                        .replaceAll(" ")
+                        .trim();
         String year = "";
         Matcher ym = YEAR_PATTERN.matcher(s);
         while (ym.find()) {
@@ -2416,7 +2428,7 @@ final class TvSeriesScraper {
         if (season >= 2 && season <= 9) {
             Matcher trailStrip = SCRAPE_TRAILING_SEQUEL_DIGIT_PATTERN.matcher(base);
             if (trailStrip.find() && parsePositiveInt(trailStrip.group(2)) == season) {
-                String stripped = trailStrip.group(1).replaceAll("[\\s._\\-·•:：/]+$", "").trim();
+                String stripped = RX_TRAILING_SEQUEL_SEP.matcher(trailStrip.group(1)).replaceAll("").trim();
                 if (stripped.length() >= 2) {
                     base = stripped;
                 }

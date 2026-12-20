@@ -61,6 +61,12 @@ final class TvDetailAllSourceSearchDialog {
     private static final int TEXT_MUTED = 0x99aeb8c7;
     private static final int TEXT_ON_LIGHT = 0xff0b0e14;
 
+    private static final java.util.regex.Pattern RX_QUALITY_TAG =
+            java.util.regex.Pattern.compile(
+                    "(?i)\\s*[\\[【(（](?:4k|2160p|1080p|720p|hdr|dv|杜比|高清|国语|粤语|中字|完结|更新中)[^\\]】)）]*[\\]】)）]");
+    private static final java.util.regex.Pattern RX_MULTI_SPACE =
+            java.util.regex.Pattern.compile("\\s{2,}");
+
     private TvDetailAllSourceSearchDialog() {}
 
     static String cleanPopupSearchQuery(String rawTitle) {
@@ -68,10 +74,9 @@ final class TvDetailAllSourceSearchDialog {
         String trimmed = rawTitle.trim();
         if (trimmed.isEmpty()) return "";
         String cleaned =
-                trimmed.replaceAll(
-                                "(?i)\\s*[\\[【(（](?:4k|2160p|1080p|720p|hdr|dv|杜比|高清|国语|粤语|中字|完结|更新中)[^\\]】)）]*[\\]】)）]",
-                                "")
-                        .replaceAll("\\s{2,}", " ")
+                RX_MULTI_SPACE
+                        .matcher(RX_QUALITY_TAG.matcher(trimmed).replaceAll(""))
+                        .replaceAll(" ")
                         .trim();
         return cleaned.isEmpty() ? trimmed : cleaned;
     }

@@ -137,80 +137,21 @@ final class TvToolbarOrderDialog {
                         badgeView.setText(String.valueOf(i + 1));
                         nameView.setText(TvPlayerToolbarOrder.settingsLabel(key));
 
-                        String hintText;
-                        if (grabbed) {
-                            hintText = "● 移动中 · ▲▼◀▶ 调序 · 确认放下";
-                        } else if (focused) {
-                            if (i == 0) {
-                                hintText = "确认抓起 · 右移 ▶";
-                            } else if (i == n - 1) {
-                                hintText = "◀ 左移 · 确认抓起";
-                            } else {
-                                hintText = "◀ 左移 · 确认抓起 · 右移 ▶";
-                            }
-                        } else {
-                            hintText =
-                                    (i > 0 ? "◀ " : "   ")
-                                            + "第 "
-                                            + (i + 1)
-                                            + " 位"
-                                            + (i < n - 1 ? " ▶" : "   ");
-                        }
-                        hintView.setText(hintText);
-
-                        int nextRowState = grabbed ? 2 : (focused ? 1 : 0);
-                        if (nextRowState == 2) {
-                            rowView.setBackground(
-                                    TvV17Surface.rounded(
-                                            0xff0a84ff, a.dp(13), 0x9980c2ff, a.dp(1)));
-                            badgeView.setBackground(
-                                    TvV17Surface.rounded(0x38ffffff, a.dp(999), 0, 0));
-                            badgeView.setTextColor(MainActivity.WHITE);
-                            nameView.setTextColor(MainActivity.WHITE);
-                            hintView.setTextColor(0xeef5f7fb);
-                        } else if (nextRowState == 1) {
-                            rowView.setBackground(
-                                    TvV17Surface.rounded(
-                                            0xfff5f5f7, a.dp(13), 0xffffffff, a.dp(1)));
-                            badgeView.setBackground(
-                                    TvV17Surface.rounded(0x1f101013, a.dp(999), 0, 0));
-                            badgeView.setTextColor(0xff101013);
-                            nameView.setTextColor(0xff101013);
-                            hintView.setTextColor(0xff48484a);
-                        } else {
-                            rowView.setBackground(
-                                    TvV17Surface.rounded(
-                                            reducedTrans ? 0xee202632 : 0x8a202632,
-                                            a.dp(13),
-                                            0x20ffffff,
-                                            a.dp(1)));
-                            badgeView.setBackground(
-                                    TvV17Surface.rounded(0x24ffffff, a.dp(999), 0, 0));
-                            badgeView.setTextColor(0xdcebebf5);
-                            nameView.setTextColor(MainActivity.WHITE);
-                            hintView.setTextColor(0x99ebebf5);
-                        }
-
-                        chipView.setText((i + 1) + " " + TvPlayerToolbarOrder.shortChipLabel(key));
-                        if (nextRowState == 2) {
-                            chipView.setBackground(
-                                    TvV17Surface.rounded(
-                                            0xff0a84ff, a.dp(999), 0x9980c2ff, a.dp(1)));
-                            chipView.setTextColor(MainActivity.WHITE);
-                            chipView.setTypeface(null, Typeface.BOLD);
-                        } else if (nextRowState == 1) {
-                            chipView.setBackground(
-                                    TvV17Surface.rounded(
-                                            0xfff5f5f7, a.dp(999), 0xffffffff, a.dp(1)));
-                            chipView.setTextColor(0xff101013);
-                            chipView.setTypeface(null, Typeface.BOLD);
-                        } else {
-                            chipView.setBackground(
-                                    TvV17Surface.rounded(
-                                            0x26ffffff, a.dp(999), 0x1effffff, a.dp(1)));
-                            chipView.setTextColor(0xdcebebf5);
-                            chipView.setTypeface(null, Typeface.NORMAL);
-                        }
+                        hintView.setText(
+                                KinoToolbarOrderDialogUiSupport.buildRowHint(
+                                        i, n, focused, grabbed));
+                        KinoToolbarOrderDialogUiSupport.styleRowAndChip(
+                                a,
+                                rowView,
+                                badgeView,
+                                nameView,
+                                hintView,
+                                chipView,
+                                i,
+                                key,
+                                focused,
+                                grabbed,
+                                reducedTrans);
                     }
                     if (!previewChips.isEmpty()) {
                         int activeIdx =
@@ -464,17 +405,7 @@ final class TvToolbarOrderDialog {
                             grabbedKey[0] = null;
                             syncAll.run();
                         }
-                        FocusMotion.style(
-                                a,
-                                fb,
-                                f,
-                                0xff282832,
-                                MainActivity.WHITE,
-                                19,
-                                0xffe6e6ee,
-                                MainActivity.DARK,
-                                false,
-                                1.02f);
+                        KinoToolbarOrderDialogUiSupport.styleFooterButton(a, fb, f);
                     });
         }
         toggleActionsBtn.setNextFocusDownId(toggleActionsBtn.getId());
@@ -501,19 +432,7 @@ final class TvToolbarOrderDialog {
         scroller.addView(listContainer, new ScrollView.LayoutParams(-1, -2));
 
         FrameLayout viewport =
-                new FrameLayout(a) {
-                    @Override
-                    protected void dispatchDraw(Canvas c) {
-                        int save = c.save();
-                        c.clipRect(0, 0, getWidth(), getHeight());
-                        super.dispatchDraw(c);
-                        c.restoreToCount(save);
-                    }
-                };
-        viewport.setTag("scroll-viewport-clip");
-        viewport.setClipChildren(true);
-        viewport.setClipToPadding(true);
-        viewport.addView(scroller, new FrameLayout.LayoutParams(-1, -1));
+                KinoToolbarOrderDialogUiSupport.createClippedViewport(a, scroller);
 
         int screenW = a.root != null && a.root.getWidth() > 0 ? a.root.getWidth() : a.windowWidth();
         int screenH =
@@ -584,17 +503,8 @@ final class TvToolbarOrderDialog {
             dialog.setContentView(panel);
         }
         dialog.show();
-        android.view.Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawableResource(android.R.color.transparent);
-            w.setLayout(width, needOuterScroll ? maxDialogH : -2);
-            w.setGravity(Gravity.CENTER);
-            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            android.view.WindowManager.LayoutParams attrs = w.getAttributes();
-            attrs.dimAmount = 0.56f;
-            w.setAttributes(attrs);
-            w.getDecorView().setSystemUiVisibility(5894);
-        }
+        KinoToolbarOrderDialogUiSupport.applyDialogWindowChrome(
+                dialog, width, maxDialogH, needOuterScroll);
         if (!rowViews.isEmpty()) {
             rowViews.get(0).requestFocus();
             rowViews.get(0)

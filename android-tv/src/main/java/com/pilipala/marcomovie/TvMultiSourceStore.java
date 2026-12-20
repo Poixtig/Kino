@@ -112,7 +112,7 @@ public final class TvMultiSourceStore {
                         return true;
                     }
                 }
-            } catch (Throwable ignored) {
+            } catch (Exception ignored) {
             }
         }
         return false;
@@ -2044,7 +2044,7 @@ public final class TvMultiSourceStore {
                 out.add(s);
             }
             return out;
-        } catch (Throwable ignored) {
+        } catch (Exception ignored) {
             return Collections.emptyList();
         }
     }
@@ -2172,7 +2172,7 @@ public final class TvMultiSourceStore {
             for (Cms.Site s : parsed.sites) {
                 if (s != null && rawKey.equals(stripOwnStableSuffix(rec.id, s.key))) return s.name;
             }
-        } catch (Throwable ignored) {
+        } catch (Exception ignored) {
         }
         return null;
     }

@@ -185,9 +185,10 @@ def main():
             file.write_text(text, encoding="utf-8")
             paths.append(file)
         original_source = Path(sys.argv[2]).resolve() if ORIGINAL else SOURCES / "NetdiskCookieSync.java"
+        extra_sources = [] if ORIGINAL else [str(SOURCES / "NetdiskCookiePurgeAndCatPawSupport.java")]
         subprocess.run(
             [str(jdk / ("javac" + SUFFIX)), "-encoding", "UTF-8", "-source", "8", "-target", "8", "-classpath", str(json_jar),
-             "-d", str(work), str(original_source),
+             "-d", str(work), str(original_source), *extra_sources,
              str(Path(__file__).parent / "fixtures/netdisk-account-isolation/NetdiskAccountIsolationChecks.java"),
              *map(str, paths)],
             check=True,

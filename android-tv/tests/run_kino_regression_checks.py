@@ -288,9 +288,9 @@ def check_v122_upstream_sync() -> None:
 
 
 def check_v123_catpaw_and_uc_tv() -> None:
-    ncs = read(JAVA_SRC / "NetdiskCookieSync.java")
+    ncs = read(JAVA_SRC / "NetdiskCookieSync.java") + "\n" + read(JAVA_SRC / "NetdiskCookiePurgeAndCatPawSupport.java")
     nqb = read(JAVA_SRC / "NetdiskQrBubble.java")
-    ap = read(JAVA_SRC / "AccountPanel.java")
+    ap = read(JAVA_SRC / "AccountPanel.java") + "\n" + read(JAVA_SRC / "AccountPanelDriveRoutingSupport.java")
     uctv = read(JAVA_SRC / "TvUcTvOpenApi.java")
     csr = read(JAVA_SRC / "TvCloudShareResolver.java")
     build_tv = read(ROOT / "scripts/build_android_tv.py")

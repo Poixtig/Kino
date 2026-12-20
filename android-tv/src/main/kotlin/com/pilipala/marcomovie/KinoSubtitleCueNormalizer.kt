@@ -35,7 +35,12 @@ internal object KinoSubtitleCueNormalizer {
     @JvmStatic
     fun sanitizeCueText(raw: CharSequence?): String {
         if (raw == null || raw.isEmpty()) return ""
-        var s = raw.toString().replace("\r\n", "\n").replace('\r', '\n')
+        val rawStr = raw.toString()
+        if (rawStr.length >= 128 || rawStr.contains("{\\")) {
+            com.poixtig.kino.media.KinoSubtitleNativeBridge.trySanitizeCueText(rawStr)
+                ?.let { return it }
+        }
+        var s = rawStr.replace("\r\n", "\n").replace('\r', '\n')
         s = s.replace("\\N", "\n").replace("\\n", "\n")
         s = RESIDUAL_ASS_TAG.matcher(s).replaceAll("")
         val lines = s.split('\n')

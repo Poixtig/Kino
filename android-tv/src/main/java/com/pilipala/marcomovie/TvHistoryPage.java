@@ -54,57 +54,12 @@ final class TvHistoryPage {
     }
 
     private static void confirmClearHistory(MainActivity a) {
-        new AppDialog.Builder(a)
-                .setTitle("清空观看历史？")
-                .setMessage("仅清除本机观看记录，配置、片源与账号均不受影响。")
-                .setNegativeButton("取消", null)
-                .setDefaultFocusButton(android.content.DialogInterface.BUTTON_NEGATIVE)
-                .setPositiveButton(
-                        "清空",
-                        (d, n) -> {
-                            final boolean wasCorrupted =
-                                    WatchHistory.isCorrupted()
-                                            || a.prefs.getBoolean(
-                                                    WatchHistory.CORRUPTED_PREF, false);
-                            final List<WatchHistory.Entry> prev =
-                                    wasCorrupted
-                                            ? java.util.Collections.emptyList()
-                                            : a.watchHistory();
-                            a.clearWatchHistory(
-                                    () -> {
-                                        if (!wasCorrupted) {
-                                            CloudSyncDialog.onHistoryCleared(a, prev);
-                                        }
-                                        a.refresh();
-                                    });
-                        })
-                .show();
+        KinoHistoryDialogAndEllipsizeSupport.confirmClearHistory(
+                a, android.content.DialogInterface.BUTTON_NEGATIVE);
     }
 
     private static void manageHistoryEntry(MainActivity a, WatchHistory.Entry e) {
-        new AppDialog.Builder(a)
-                .setTitle(e.title == null || e.title.isEmpty() ? "观看记录" : e.title)
-                .setItems(
-                        new String[] {"继续观看", "移除此记录"},
-                        (d, n) -> {
-                            if (n == 0) CatalogScreen.resumeHistory(a, e);
-                            else {
-                                final String entryKey = e.key();
-                                final String removedTitle =
-                                        e.title == null || e.title.trim().isEmpty()
-                                                ? "该条"
-                                                : ("《" + e.title.trim() + "》");
-                                a.removeWatchHistory(
-                                        entryKey,
-                                        () -> {
-                                            CloudSyncDialog.onHistoryDeleted(a, entryKey);
-                                            a.toast("已移除" + removedTitle + "观看记录");
-                                            a.refresh();
-                                        });
-                            }
-                        })
-                .setNegativeButton("返回", null)
-                .show();
+        KinoHistoryDialogAndEllipsizeSupport.manageHistoryEntry(a, e);
     }
 
     /**
@@ -1599,19 +1554,8 @@ final class TvHistoryPage {
             float textSizePx,
             float maxWidthPx,
             float ellipsisWidthPx) {
-        if (text == null || text.isEmpty() || maxWidthPx <= 0f) return "";
-        int len = text.length();
-        // Always measure actual glyph advances via Paint.breakText (never assume an average ASCII
-        // width factor that underestimates wide glyphs like 'W'/'M' or enlarged font scales);
-        // callers reuse results through PREPARED_TEXT_CACHE.
-        int fit = paint.breakText(text, 0, len, true, maxWidthPx, null);
-        if (fit >= len) return text;
-        if (fit <= 1) return "…";
-        float avail = maxWidthPx - ellipsisWidthPx;
-        if (avail <= 1f) return "…";
-        int trim = paint.breakText(text, 0, fit, true, avail, null);
-        if (trim <= 0) return "…";
-        return text.substring(0, trim) + "…";
+        return KinoHistoryDialogAndEllipsizeSupport.fastEllipsize(
+                text, paint, maxWidthPx, ellipsisWidthPx);
     }
 
     private static String historyCardTextCacheKey(
@@ -1643,11 +1587,7 @@ final class TvHistoryPage {
     }
 
     private static boolean isStandardBmpString(String text) {
-        for (int i = 0, n = text.length(); i < n; i++) {
-            char c = text.charAt(i);
-            if (c < 0x20 || c > 0x9FFF) return false;
-        }
-        return true;
+        return KinoHistoryDialogAndEllipsizeSupport.isStandardBmpString(text);
     }
 
     private static String fastEllipsizeBounded(
@@ -1657,13 +1597,8 @@ final class TvHistoryPage {
             float maxWidthPx,
             float ellipsisWidthPx,
             float safeUpperCharW) {
-        if (text == null || text.isEmpty() || maxWidthPx <= 0f) return "";
-        if (safeUpperCharW > 0f
-                && text.length() * safeUpperCharW <= maxWidthPx
-                && isStandardBmpString(text)) {
-            return text;
-        }
-        return fastEllipsize(text, paint, textSizePx, maxWidthPx, ellipsisWidthPx);
+        return KinoHistoryDialogAndEllipsizeSupport.fastEllipsizeBounded(
+                text, paint, maxWidthPx, ellipsisWidthPx, safeUpperCharW);
     }
 
     private static PreparedHistoryText obtainPreparedText(

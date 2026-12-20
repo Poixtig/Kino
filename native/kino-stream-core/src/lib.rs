@@ -10,6 +10,7 @@ mod playlist_scan;
 mod danmaku_scan;
 mod hls_scan;
 mod config_scan;
+mod subtitle_scan;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -888,6 +889,58 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoConfigNativeBridge_native
             return std::ptr::null_mut();
         }
         let out = config_scan::strip_jsonc_utf8(&raw);
+        env.byte_array_from_slice(&out)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoSubtitleNativeBridge_nativeShiftSubtitleTimestamps(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+    is_ass: jboolean,
+    delay_ms: jlong,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_SUB_BYTES: usize = 16 * 1024 * 1024;
+        if buf.is_null() {
+            return std::ptr::null_mut();
+        }
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return std::ptr::null_mut();
+        };
+        if raw.is_empty() || raw.len() > MAX_SUB_BYTES {
+            return std::ptr::null_mut();
+        }
+        let out = subtitle_scan::shift_timestamps_utf8(&raw, is_ass == JNI_TRUE, delay_ms as i64);
+        env.byte_array_from_slice(&out)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoSubtitleNativeBridge_nativeSanitizeCueUtf8(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_CUE_BYTES: usize = 512 * 1024;
+        if buf.is_null() {
+            return std::ptr::null_mut();
+        }
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return std::ptr::null_mut();
+        };
+        if raw.is_empty() || raw.len() > MAX_CUE_BYTES {
+            return std::ptr::null_mut();
+        }
+        let out = subtitle_scan::sanitize_cue_utf8(&raw);
         env.byte_array_from_slice(&out)
             .map(|a| a.into_raw())
             .unwrap_or(std::ptr::null_mut())

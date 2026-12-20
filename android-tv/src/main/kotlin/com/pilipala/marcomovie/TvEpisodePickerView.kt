@@ -1,0 +1,76 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
+package com.pilipala.marcomovie
+
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+
+/** Scrollable per-episode card grid with a bounded height in the TV selection dialog. */
+internal class TvEpisodePickerView(private val host: MainActivity) : LinearLayout(host) {
+    internal class Grid(host: MainActivity) : LinearLayout(host) {
+        init {
+            orientation = VERTICAL
+        }
+    }
+
+    @JvmField val grid: Grid
+
+    init {
+        orientation = VERTICAL
+        val scroller = TvScrollView(host)
+        scroller.isVerticalScrollBarEnabled = false
+        grid = Grid(host)
+        scroller.addView(grid, ScrollView.LayoutParams(-1, -2))
+        addView(scroller, LayoutParams(-1, 0, 1f))
+    }
+
+    /** AppDialog applies its own window bounds and insets before this grid receives a width. */
+    fun whenGridMeasured(action: Runnable) {
+        if (grid.width > 0) {
+            action.run()
+            return
+        }
+        grid.addOnLayoutChangeListener(object : OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View,
+                left: Int,
+                top: Int,
+                right: Int,
+                bottom: Int,
+                oldLeft: Int,
+                oldTop: Int,
+                oldRight: Int,
+                oldBottom: Int,
+            ) {
+                if (right <= left) return
+                v.removeOnLayoutChangeListener(this)
+                v.post {
+                    if (v.isAttachedToWindow) action.run()
+                }
+            }
+        })
+    }
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val wanted = maxOf(host.dp(140), host.windowHeight() - host.dp(180))
+        val height = resolveSize(wanted, heightSpec)
+        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+    }
+
+    fun firstEpisodeButton(parent: ViewGroup): View? {
+        for (i in 0 until parent.childCount) {
+            val item = parent.getChildAt(i)
+            val tag = item.tag
+            if (item is TvEpisodeFocusCard && tag is String && tag.startsWith("episode:")) {
+                return item
+            }
+            if (item is ViewGroup) {
+                val found = firstEpisodeButton(item)
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+}

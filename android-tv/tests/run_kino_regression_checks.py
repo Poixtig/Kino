@@ -562,7 +562,7 @@ def check_v166_full_audit_hardening() -> None:
     )
 
 def check_v167_ui_ux_psychology_upgrade() -> None:
-    theme = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17Theme.java")
+    theme = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvV17Theme.kt")
     poster = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17PosterCard.java")
     shimmer = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/ui/KinoPosterShimmerDrawable.kt")
     detail_screen = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/DetailScreen.java")

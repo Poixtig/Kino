@@ -104,9 +104,6 @@ public final class LiveEpgService {
     private static final Pattern NUMERIC_ENTITY = Pattern.compile("&#(x?[0-9A-Fa-f]+);");
     private static final Pattern ATTR_PATTERN =
             Pattern.compile("([A-Za-z0-9_:-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')");
-    private static final Pattern CATCHUP_TOKEN = Pattern.compile("\\$\\{\\(([be])\\)([^}]+)\\}");
-    private static final Pattern PER_CHANNEL_TEMPLATE =
-            Pattern.compile("(?i)(?:\\{(?:name|channel|tvg[-_]?name|date|day)\\}|%7b(?:name|channel|tvg[-_]?name|date|day)%7d|/diyp(?:[/?]|$)|[?&]ch=)");
     private static final Pattern HHMM_PATTERN = Pattern.compile("^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$");
 
     static final class Request {
@@ -717,92 +714,11 @@ public final class LiveEpgService {
     }
 
     static String compactMatchKey(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return "";
-        String canon = LiveQualityPolicy.canonicalChannelName(raw);
-        if (canon == null || canon.isEmpty()) canon = raw.trim();
-        String simplified = normalizeTraditionalChannelChars(canon).toLowerCase(Locale.ROOT);
-        StringBuilder sb = new StringBuilder(simplified.length());
-        for (int i = 0; i < simplified.length(); i++) {
-            char c = simplified.charAt(i);
-            if (c == '+' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c >= 0x4e00) {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
+        return KinoLiveEpgKeyAndCatchupSupport.compactMatchKey(raw);
     }
 
     static String relaxedMatchKey(String raw) {
-        String key = compactMatchKey(raw);
-        if (key.isEmpty()) return "";
-        if (key.startsWith("cqtv") && key.length() > 4) {
-            key = "重庆" + key.substring(4);
-        } else if (key.startsWith("btv") && key.length() > 3) {
-            key = "北京" + key.substring(3);
-        } else if ("sdetv".equals(key) || "山东教育卫视".equals(key) || "山东教育台".equals(key)) {
-            return "山东教育";
-        } else if ("新疆兵团卫视".equals(key)) {
-            return "兵团卫视";
-        }
-        if ((key.endsWith("卫视4k") || key.endsWith("卫视8k")) && !key.startsWith("cctv")) {
-            key = key.substring(0, key.length() - 2);
-        }
-        if (key.endsWith("电视台") && key.length() > 4) {
-            key = key.substring(0, key.length() - 3);
-        } else if (key.endsWith("频道") && key.length() > 3) {
-            key = key.substring(0, key.length() - 2);
-        } else if (key.endsWith("台") && key.length() > 3 && !key.endsWith("卫视台")) {
-            key = key.substring(0, key.length() - 1);
-        } else if (key.endsWith("卫视台") && key.length() > 3) {
-            key = key.substring(0, key.length() - 1);
-        }
-        return key;
-    }
-
-    private static String normalizeTraditionalChannelChars(String s) {
-        if (s == null || s.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '衛': c = '卫'; break;
-                case '視': c = '视'; break;
-                case '臺': c = '台'; break;
-                case '鳳': c = '凤'; break;
-                case '凰': c = '凰'; break;
-                case '綜': c = '综'; break;
-                case '體': c = '体'; break;
-                case '聞': c = '闻'; break;
-                case '電': c = '电'; break;
-                case '紀': c = '纪'; break;
-                case '錄': c = '录'; break;
-                case '頻': c = '频'; break;
-                case '劇': c = '剧'; break;
-                case '國': c = '国'; break;
-                case '華': c = '华'; break;
-                case '東': c = '东'; break;
-                case '廣': c = '广'; break;
-                case '遼': c = '辽'; break;
-                case '寧': c = '宁'; break;
-                case '陝': c = '陕'; break;
-                case '蘇': c = '苏'; break;
-                case '雲': c = '云'; break;
-                case '貴': c = '贵'; break;
-                case '齊': c = '齐'; break;
-                case '魯': c = '鲁'; break;
-                case '樂': c = '乐'; break;
-                case '藝': c = '艺'; break;
-                case '戲': c = '戏'; break;
-                case '經': c = '经'; break;
-                case '財': c = '财'; break;
-                case '訊': c = '讯'; break;
-                case '資': c = '资'; break;
-                case '灣': c = '湾'; break;
-                case '線': c = '线'; break;
-                default: break;
-            }
-            sb.append(c);
-        }
-        return sb.toString();
+        return KinoLiveEpgKeyAndCatchupSupport.relaxedMatchKey(raw);
     }
 
     public static String firstEpgUrl(LiveCatalog.Catalog catalog, String userEpgUrl) {
@@ -811,51 +727,19 @@ public final class LiveEpgService {
     }
 
     static List<String> candidateEpgUrls(LiveCatalog.Catalog catalog, String userEpgUrl) {
-        if (userEpgUrl != null && !userEpgUrl.trim().isEmpty()) {
-            LinkedHashSet<String> out = new LinkedHashSet<>();
-            for (String part : KinoScraperTextNormalizer.URL_LIST_SPLIT_PAT.split(userEpgUrl.trim())) {
-                String candidate = part.trim();
-                if (Cms.isHttp(candidate)) out.add(candidate);
-            }
-            if (!out.isEmpty()) return new ArrayList<>(out);
-            return Collections.singletonList(userEpgUrl.trim());
-        }
-        return LiveCatalog.declaredEpgUrls(catalog);
+        return KinoLiveEpgKeyAndCatchupSupport.candidateEpgUrls(catalog, userEpgUrl);
     }
 
     static String joinEpgUrls(List<String> urls) {
-        if (urls == null || urls.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        for (String u : urls) {
-            if (u == null || u.trim().isEmpty()) continue;
-            if (sb.length() > 0) sb.append(',');
-            sb.append(u.trim());
-        }
-        return sb.toString();
+        return KinoLiveEpgKeyAndCatchupSupport.joinEpgUrls(urls);
     }
 
     static boolean isPerChannelEpgUrl(String url) {
-        return url != null && PER_CHANNEL_TEMPLATE.matcher(url.trim()).find();
+        return KinoLiveEpgKeyAndCatchupSupport.isPerChannelEpgUrl(url);
     }
 
     static String normalizeEpgUrlForStorage(String raw) throws Exception {
-        if (raw == null || raw.trim().isEmpty()) return "";
-        LinkedHashSet<String> normalized = new LinkedHashSet<>();
-        for (String part : KinoScraperTextNormalizer.URL_LIST_SPLIT_PAT.split(raw.trim())) {
-            String candidate = part.trim();
-            if (candidate.isEmpty()) continue;
-            if (!Cms.isHttp(candidate)) {
-                throw new IOException("EPG 地址须以 http:// 或 https:// 开头");
-            }
-            String safe = candidate.replace("{", "__LBRACE__").replace("}", "__RBRACE__");
-            String norm =
-                    Cms.normalizeHttp(safe)
-                            .replace("__LBRACE__", "{")
-                            .replace("__RBRACE__", "}");
-            normalized.add(norm);
-        }
-        if (normalized.isEmpty()) throw new IOException("EPG 地址无效");
-        return joinEpgUrls(new ArrayList<>(normalized));
+        return KinoLiveEpgKeyAndCatchupSupport.normalizeEpgUrlForStorage(raw);
     }
 
     public static Guide load(String epgUrl) throws Exception {
@@ -2009,27 +1893,13 @@ public final class LiveEpgService {
      * Checks whether a live channel declares IPTV catchup/replay support.
      */
     public static boolean supportsCatchup(LiveCatalog.Channel channel) {
-        if (channel == null) return false;
-        String mode = optionIgnoreCase(channel.options, "catchup");
-        String source = optionIgnoreCase(channel.options, "catchup-source");
-        return !mode.isEmpty() || !source.isEmpty();
+        return KinoLiveEpgKeyAndCatchupSupport.supportsCatchup(channel);
     }
 
     public static int catchupDays(LiveCatalog.Channel channel) {
-        if (channel == null) return 7;
-        String raw = optionIgnoreCase(channel.options, "catchup-days");
-        try {
-            int n = Integer.parseInt(raw.trim());
-            return Math.max(1, Math.min(14, n));
-        } catch (Exception ignored) {
-            return 7;
-        }
+        return KinoLiveEpgKeyAndCatchupSupport.catchupDays(channel);
     }
 
-    /**
-     * Builds a catchup / timeshift playback URL for a historical program according to Kodi/TiviMate
-     * M3U {@code catchup} / {@code catchup-source} attributes.
-     */
     public static String buildCatchupUrl(
             String liveStreamUrl,
             String catchupMode,
@@ -2037,104 +1907,12 @@ public final class LiveEpgService {
             long startMs,
             long stopMs,
             TimeZone tz) {
-        if (liveStreamUrl == null || liveStreamUrl.trim().isEmpty() || startMs <= 0) return "";
-        String baseUrl = liveStreamUrl.trim();
-        String mode = catchupMode == null ? "" : catchupMode.trim().toLowerCase(Locale.ROOT);
-        String src = catchupSource == null ? "" : catchupSource.trim();
-        long endMs = stopMs > startMs ? stopMs : startMs + 3600L * 1000L;
-        TimeZone zone = tz != null ? tz : TimeZone.getDefault();
-
-        if (src.isEmpty()) {
-            if ("shift".equals(mode)) {
-                src = "?utc=${start}&lutc=${end}";
-                mode = "append";
-            } else if ("flussonic".equals(mode)) {
-                String replaced =
-                        KinoScraperTextNormalizer.FLUSSONIC_PLAYLIST_PAT
-                                .matcher(baseUrl)
-                                .replaceFirst("/timeshift_abs-" + (startMs / 1000L) + ".m3u8");
-                if (!replaced.equals(baseUrl)) return replaced;
-                src = "?utc=${start}&lutc=${end}";
-                mode = "append";
-            } else {
-                return "";
-            }
-        }
-
-        String rendered = expandCatchupTemplate(src, startMs, endMs, zone);
-        if ("append".equals(mode)
-                || (mode.isEmpty() && (rendered.startsWith("?") || rendered.startsWith("&")))) {
-            if (rendered.startsWith("?") && baseUrl.contains("?")) {
-                return baseUrl + "&" + rendered.substring(1);
-            }
-            if (!rendered.startsWith("?") && !rendered.startsWith("&") && !baseUrl.endsWith("/")) {
-                return baseUrl + (baseUrl.contains("?") ? "&" : "?") + rendered;
-            }
-            return baseUrl + rendered;
-        }
-        if (rendered.regionMatches(true, 0, "http://", 0, 7)
-                || rendered.regionMatches(true, 0, "https://", 0, 8)) {
-            return rendered;
-        }
-        try {
-            return URI.create(baseUrl).resolve(rendered).toString();
-        } catch (Exception ignored) {
-            return baseUrl + rendered;
-        }
-    }
-
-    private static String expandCatchupTemplate(
-            String template, long startMs, long endMs, TimeZone zone) {
-        long startSec = startMs / 1000L;
-        long endSec = endMs / 1000L;
-        long durSec = Math.max(60L, endSec - startSec);
-        StringBuffer sb = new StringBuffer();
-        Matcher m = CATCHUP_TOKEN.matcher(template);
-        while (m.find()) {
-            boolean isEnd = "e".equals(m.group(1));
-            String spec = m.group(2);
-            long ts = isEnd ? endMs : startMs;
-            String val;
-            if ("timestamp".equalsIgnoreCase(spec)) {
-                val = Long.toString(ts / 1000L);
-            } else {
-                SimpleDateFormat fmt = new SimpleDateFormat(spec, Locale.ROOT);
-                fmt.setTimeZone(zone);
-                val = fmt.format(new Date(ts));
-            }
-            m.appendReplacement(sb, Matcher.quoteReplacement(val));
-        }
-        m.appendTail(sb);
-        String out = sb.toString();
-        out = out.replace("${start}", Long.toString(startSec));
-        out = out.replace("{start}", Long.toString(startSec));
-        out = out.replace("{utc}", Long.toString(startSec));
-        out = out.replace("${end}", Long.toString(endSec));
-        out = out.replace("{end}", Long.toString(endSec));
-        out = out.replace("{utcend}", Long.toString(endSec));
-        out = out.replace("${duration}", Long.toString(durSec));
-        out = out.replace("{duration}", Long.toString(durSec));
-        Calendar cal = Calendar.getInstance(zone, Locale.ROOT);
-        cal.setTimeInMillis(startMs);
-        out = out.replace("{Y}", String.format(Locale.ROOT, "%04d", cal.get(Calendar.YEAR)));
-        out = out.replace("{m}", String.format(Locale.ROOT, "%02d", cal.get(Calendar.MONTH) + 1));
-        out =
-                out.replace(
-                        "{d}", String.format(Locale.ROOT, "%02d", cal.get(Calendar.DAY_OF_MONTH)));
-        out = out.replace("{H}", String.format(Locale.ROOT, "%02d", cal.get(Calendar.HOUR_OF_DAY)));
-        out = out.replace("{M}", String.format(Locale.ROOT, "%02d", cal.get(Calendar.MINUTE)));
-        out = out.replace("{S}", String.format(Locale.ROOT, "%02d", cal.get(Calendar.SECOND)));
-        return out;
+        return KinoLiveEpgKeyAndCatchupSupport.buildCatchupUrl(
+                liveStreamUrl, catchupMode, catchupSource, startMs, stopMs, tz);
     }
 
     static String optionIgnoreCase(Map<String, String> map, String key) {
-        if (map == null || key == null) return "";
-        for (Map.Entry<String, String> e : map.entrySet()) {
-            if (e.getKey() != null && e.getKey().equalsIgnoreCase(key) && e.getValue() != null) {
-                return e.getValue().trim();
-            }
-        }
-        return "";
+        return KinoLiveEpgKeyAndCatchupSupport.optionIgnoreCase(map, key);
     }
 
     private static int indexOfTag(String xml, String tagPrefix, int from) {

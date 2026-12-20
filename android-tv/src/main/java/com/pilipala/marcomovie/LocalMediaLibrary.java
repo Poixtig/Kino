@@ -366,6 +366,21 @@ final class LocalMediaLibrary {
 
     static void parseNfoInto(LocalVideoItem item, String nfoXml) {
         if (item == null || nfoXml == null || nfoXml.trim().isEmpty()) return;
+        String[] nativeParsed =
+                com.poixtig.kino.media.KinoNfoNativeBridge.tryParseNfoMetadata(nfoXml);
+        if (nativeParsed != null && nativeParsed.length >= 4) {
+            if (!nativeParsed[0].isEmpty()) item.title = nativeParsed[0];
+            if (!nativeParsed[1].isEmpty()) item.year = nativeParsed[1];
+            if (!nativeParsed[2].isEmpty()) item.synopsis = nativeParsed[2];
+            if (!nativeParsed[3].isEmpty()) {
+                try {
+                    double r = Double.parseDouble(nativeParsed[3]);
+                    if (r > 0 && r <= 10.0) item.doubanScore = r;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            return;
+        }
         Matcher mt = NFO_TITLE.matcher(nfoXml);
         if (mt.find()) {
             String t = mt.group(1).trim();

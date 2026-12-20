@@ -160,12 +160,12 @@ internal class TvCompactEpisodeGrid private constructor(
             FocusMotion.unclipAncestors(b)
             val d = GradientDrawable()
             d.shape = GradientDrawable.RECTANGLE
-            d.cornerRadius = a.dp(13).toFloat()
+            d.cornerRadius = a.dp(13f).toFloat()
             val duration = if (a.reduced) 0L else 130L
             when {
                 focused -> {
                     d.setColor(0xfff5f5f7.toInt())
-                    d.setStroke(max(1, a.dp(1)), 0xffffffff.toInt())
+                    d.setStroke(max(1, a.dp(1f)), 0xffffffff.toInt())
                     b.setTextColor(0xff0b0e14.toInt())
                     b.setTypeface(null, Typeface.BOLD)
                     val scale = if (a.reduced) 1f else 1.03f
@@ -173,21 +173,21 @@ internal class TvCompactEpisodeGrid private constructor(
                 }
                 activeBookmark -> {
                     d.setColor(0x340a84ff)
-                    d.setStroke(max(1, a.dp(1)), 0x883898ff.toInt())
+                    d.setStroke(max(1, a.dp(1f)), 0x883898ff.toInt())
                     b.setTextColor(0xfff5f5f7.toInt())
                     b.setTypeface(null, Typeface.BOLD)
                     b.animate().scaleX(1f).scaleY(1f).setDuration(duration).start()
                 }
                 else -> {
                     d.setColor(0x1effffff)
-                    d.setStroke(max(1, a.dp(1)), 0x20ffffff)
+                    d.setStroke(max(1, a.dp(1f)), 0x20ffffff)
                     b.setTextColor(0xedf5f5f7.toInt())
                     b.setTypeface(null, Typeface.NORMAL)
                     b.animate().scaleX(1f).scaleY(1f).setDuration(duration).start()
                 }
             }
             b.background = d
-            b.setPadding(a.dp(13), a.dp(10), a.dp(13), a.dp(10))
+            b.setPadding(a.dp(13f), a.dp(10f), a.dp(13f), a.dp(10f))
         }
     }
 }

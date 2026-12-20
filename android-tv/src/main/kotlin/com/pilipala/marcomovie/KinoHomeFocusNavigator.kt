@@ -95,10 +95,9 @@ object KinoHomeFocusNavigator {
                         when {
                             home.earlier.isShown -> home.earlier.id
                             inlineExpanded ->
-                                home.inlineFilters
-                                    .nearest(home.inlineFilters.rows[lastInlineRow], card)
-                                    .id
-                            inlineSummary -> home.inlineFilters.expandButton.id
+                                (home.inlineFilters
+                                    .nearest(home.inlineFilters.rows[lastInlineRow], card)?.id ?: View.NO_ID)
+                            inlineSummary -> home.inlineFilters.expandButton?.id ?: home.selectedTab().id
                             else -> home.selectedTab().id
                         }
                     } else {
@@ -120,7 +119,7 @@ object KinoHomeFocusNavigator {
         val aboveGridId =
             when {
                 inlineExpanded -> home.inlineFilters.rows[lastInlineRow][0].id
-                inlineSummary -> home.inlineFilters.expandButton.id
+                inlineSummary -> home.inlineFilters.expandButton?.id ?: home.selectedTab().id
                 else -> home.selectedTab().id
             }
         home.earlier.nextFocusUpId = aboveGridId
@@ -376,7 +375,7 @@ object KinoHomeFocusNavigator {
                 var downId =
                     when {
                         firstFilterChip != null -> firstFilterChip.id
-                        inlineSummary -> home.inlineFilters.expandButton.id
+                        inlineSummary -> home.inlineFilters.expandButton?.id ?: home.selectedTab().id
                         contentDownId != -1 -> contentDownId
                         else -> tab.id
                     }
@@ -400,29 +399,31 @@ object KinoHomeFocusNavigator {
                         if (r == 0) {
                             (filterButton ?: home.selectedTab()).id
                         } else {
-                            home.inlineFilters.nearest(home.inlineFilters.rows[r - 1], option).id
+                            home.inlineFilters.nearest(home.inlineFilters.rows[r - 1], option)?.id ?: option.id
                         }
                     option.nextFocusDownId =
                         when {
                             r + 1 < home.inlineFilters.rows.size ->
-                                home.inlineFilters.nearest(home.inlineFilters.rows[r + 1], option).id
+                                home.inlineFilters.nearest(home.inlineFilters.rows[r + 1], option)?.id ?: option.id
                             home.rows.isNotEmpty() && !home.earlier.isShown ->
-                                home.inlineFilters.nearest(home.rows[0], option).id
+                                home.inlineFilters.nearest(home.rows[0], option)?.id ?: option.id
                             contentDownId == -1 -> option.id
                             else -> contentDownId
                         }
                 }
             }
         } else if (inlineSummary) {
-            val actions = listOf<View>(home.inlineFilters.expandButton, home.inlineFilters.resetButton)
-            horizontal(actions)
-            val summaryUpId = home.selectedTab().id
-            home.inlineFilters.expandButton.nextFocusUpId = summaryUpId
-            home.inlineFilters.expandButton.nextFocusDownId =
-                if (contentDownId != -1) contentDownId else home.inlineFilters.expandButton.id
-            home.inlineFilters.resetButton.nextFocusUpId = summaryUpId
-            home.inlineFilters.resetButton.nextFocusDownId =
-                if (contentDownId != -1) contentDownId else home.inlineFilters.resetButton.id
+            val expBtn = home.inlineFilters.expandButton
+            val rstBtn = home.inlineFilters.resetButton
+            if (expBtn != null && rstBtn != null) {
+                val actions = listOf<View>(expBtn, rstBtn)
+                horizontal(actions)
+                val summaryUpId = home.selectedTab().id
+                expBtn.nextFocusUpId = summaryUpId
+                expBtn.nextFocusDownId = if (contentDownId != -1) contentDownId else expBtn.id
+                rstBtn.nextFocusUpId = summaryUpId
+                rstBtn.nextFocusDownId = if (contentDownId != -1) contentDownId else rstBtn.id
+            }
         }
 
         wireGridRowsFrom(home, firstRow)

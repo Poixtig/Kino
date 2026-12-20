@@ -97,7 +97,7 @@ internal class WallpaperUploadDialog(
             }
             val panel = a.vertical()
             panel.gravity = Gravity.CENTER_HORIZONTAL
-            panel.setPadding(a.dp(8), a.dp(4), a.dp(8), a.dp(4))
+            panel.setPadding(a.dp(8f), a.dp(4f), a.dp(8f), a.dp(4f))
 
             val note =
                 a.text("请确保手机与电视连接同一 Wi-Fi，使用微信或相机扫码后从相册挑选高清图片上传。", 14f, MainActivity.MUTED)
@@ -106,7 +106,7 @@ internal class WallpaperUploadDialog(
             a.gap(panel, 14)
 
             val qrSize =
-                max(1, min(a.dp(176), max(a.dp(136), (a.windowHeight() * 0.30f).roundToInt())))
+                max(1, min(a.dp(176f), max(a.dp(136f), (a.windowHeight() * 0.30f).roundToInt())))
             val matrix = QRCodeWriter().encode(urlStr, BarcodeFormat.QR_CODE, qrSize, qrSize)
             val pixels = IntArray(qrSize * qrSize)
             for (y in 0 until qrSize) {
@@ -117,8 +117,8 @@ internal class WallpaperUploadDialog(
             }
             val qrCard = a.vertical()
             qrCard.gravity = Gravity.CENTER
-            qrCard.setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
-            qrCard.background = a.bg(Color.WHITE, 18)
+            qrCard.setPadding(a.dp(12f), a.dp(12f), a.dp(12f), a.dp(12f))
+            qrCard.background = a.bg(Color.WHITE, 18f)
             val qr = ImageView(a)
             qr.tag = "wallpaper-upload-qr"
             qr.contentDescription = "手机扫码上传壁纸二维码"
@@ -129,12 +129,12 @@ internal class WallpaperUploadDialog(
             val urlView = a.text(urlStr, 12f, MainActivity.WHITE)
             urlView.typeface = Typeface.MONOSPACE
             urlView.gravity = Gravity.CENTER
-            urlView.setPadding(0, a.dp(12), 0, 0)
+            urlView.setPadding(0, a.dp(12f), 0, 0)
             panel.addView(urlView)
 
             val tip = a.text("支持 JPG / PNG / WebP（≤ 16 MB）· 二维码 5 分钟内有效", 12f, MainActivity.MUTED)
             tip.gravity = Gravity.CENTER
-            tip.setPadding(0, a.dp(6), 0, 0)
+            tip.setPadding(0, a.dp(6f), 0, 0)
             panel.addView(tip)
 
             val created =

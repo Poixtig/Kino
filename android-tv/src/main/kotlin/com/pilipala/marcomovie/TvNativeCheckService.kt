@@ -18,6 +18,7 @@ import android.webkit.WebView
 import com.poixtig.kino.core.KinoExecutors
 import java.io.IOException
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.FutureTask
@@ -90,18 +91,18 @@ class TvNativeCheckService : Service() {
 
     private fun enqueuePage(owner: IBinder, data: Bundle) {
         val write: ParcelFileDescriptor = data.getParcelable("output") ?: return
-        val task = object : FutureTask<Void>({
+        val task = object : FutureTask<Void>(Callable<Void> {
             val until = data.getLong("until")
-            if (!TvNativeSearchPage.canRun(until, SystemClock.elapsedRealtime())) return@FutureTask null
+            if (!TvNativeSearchPage.canRun(until, SystemClock.elapsedRealtime())) return@Callable null
             val site = unpack(data)
-            if (!handles(site)) return@FutureTask null
+            if (!handles(site)) return@Callable null
             if (Log.isLoggable("MarcoSearchIPC", Log.DEBUG)) {
                 Log.d("MarcoSearchIPC", "page started in source_check")
             }
             val source = open(site, data)
             try {
                 ParcelFileDescriptor.AutoCloseOutputStream(write).use { stream ->
-                    if (!TvNativeSearchPage.canRun(until, SystemClock.elapsedRealtime())) return@FutureTask null
+                    if (!TvNativeSearchPage.canRun(until, SystemClock.elapsedRealtime())) return@Callable null
                     val raw = source.search(data.getString("term"), data.getInt("page"))
                     if (TvNativeSearchPage.canRun(until, SystemClock.elapsedRealtime())) {
                         TvNativeSearchPage.write(raw, stream)

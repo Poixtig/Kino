@@ -140,12 +140,12 @@ internal object GlobalSearchInputSupport {
         field.isCursorVisible = false
         field.ellipsize = if (tvStyle) TextUtils.TruncateAt.END else TextUtils.TruncateAt.START
         field.setPadding(
-            if (tvStyle) a.dp(2) else a.dp(12),
-            if (tvStyle) 0 else a.dp(6),
-            if (tvStyle) a.dp(2) else a.dp(10),
-            if (tvStyle) 0 else a.dp(6)
+            if (tvStyle) a.dp(2f) else a.dp(12f),
+            if (tvStyle) 0 else a.dp(6f),
+            if (tvStyle) a.dp(2f) else a.dp(10f),
+            if (tvStyle) 0 else a.dp(6f)
         )
-        field.background = if (tvStyle) null else a.bg(0xff29292e.toInt(), 10)
+        field.background = if (tvStyle) null else a.bg(0xff29292e.toInt(), 10f)
         UiCompat.setDefaultFocusHighlightEnabled(field, false)
         field.isFocusable = true
         field.isFocusableInTouchMode = true
@@ -272,9 +272,9 @@ internal object GlobalSearchInputSupport {
         b.minHeight = 0
         b.minimumHeight = 0
         b.textSize = 11.5f
-        b.setPadding(a.dp(4), 0, a.dp(4), 0)
+        b.setPadding(a.dp(4f), 0, a.dp(4f), 0)
         val bg = GradientDrawable()
-        bg.cornerRadius = a.dp(7).toFloat()
+        bg.cornerRadius = a.dp(7f).toFloat()
         b.background = bg
         UiCompat.setDefaultFocusHighlightEnabled(b, false)
         b.isFocusable = true

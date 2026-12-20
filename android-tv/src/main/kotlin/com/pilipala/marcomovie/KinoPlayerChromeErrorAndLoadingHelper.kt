@@ -217,19 +217,19 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
             }
         if (compactCorner) {
             lp.gravity = Gravity.TOP or Gravity.END
-            lp.topMargin = a.dp(22)
-            lp.rightMargin = a.dp(26)
+            lp.topMargin = a.dp(22f)
+            lp.rightMargin = a.dp(26f)
             loadingPill.orientation = LinearLayout.HORIZONTAL
             loadingPill.gravity = Gravity.CENTER_VERTICAL
-            loadingPill.setPadding(a.dp(14), a.dp(9), a.dp(16), a.dp(9))
+            loadingPill.setPadding(a.dp(14f), a.dp(9f), a.dp(16f), a.dp(9f))
             loadingPill.background = chrome.chromeSurface(0xd8121620.toInt(), 16f, 0x33ffffff)
             chrome.loadingIndicatorSlot?.let { slot ->
-                val s = a.dp(20)
+                val s = a.dp(20f)
                 slot.layoutParams = LinearLayout.LayoutParams(s, s)
             }
             chrome.loadingSpeedText?.let { spd ->
                 val spdLp = LinearLayout.LayoutParams(-2, -2)
-                spdLp.leftMargin = a.dp(8)
+                spdLp.leftMargin = a.dp(8f)
                 spdLp.topMargin = 0
                 spd.layoutParams = spdLp
             }
@@ -239,16 +239,16 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
             lp.rightMargin = 0
             loadingPill.orientation = LinearLayout.VERTICAL
             loadingPill.gravity = Gravity.CENTER_HORIZONTAL
-            loadingPill.setPadding(a.dp(28), a.dp(22), a.dp(28), a.dp(20))
+            loadingPill.setPadding(a.dp(28f), a.dp(22f), a.dp(28f), a.dp(20f))
             loadingPill.background = TvGlassTier.framelessLoadingScrim(a)
             chrome.loadingIndicatorSlot?.let { slot ->
-                val s = a.dp(42)
+                val s = a.dp(42f)
                 slot.layoutParams = LinearLayout.LayoutParams(s, s)
             }
             chrome.loadingSpeedText?.let { spd ->
                 val spdLp = LinearLayout.LayoutParams(-2, -2)
                 spdLp.leftMargin = 0
-                spdLp.topMargin = a.dp(10)
+                spdLp.topMargin = a.dp(10f)
                 spd.layoutParams = spdLp
             }
         }
@@ -263,11 +263,11 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
         val cardMax =
             KinoPlayerChromeSupport.resolveLoadingCardMaxWidthPx(
                 containerWidth,
-                a.dp(40),
-                a.dp(180),
-                a.dp(if (a.isTvDevice()) 640 else 320),
+                a.dp(40f),
+                a.dp(180f),
+                a.dp(if (a.isTvDevice()) 640f else 320f),
             )
-        val textMax = maxOf(a.dp(140), cardMax - a.dp(32))
+        val textMax = maxOf(a.dp(140f), cardMax - a.dp(32f))
         loadingText.maxWidth = textMax
         loadingSubText.maxWidth = textMax
         chrome.loadingSpeedText?.maxWidth = textMax

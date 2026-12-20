@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
+import com.poixtig.kino.media.KinoIsoEngine.MountPlan
+import com.poixtig.kino.media.KinoIsoEngine.Segment
 import java.io.IOException
 import java.util.Locale
 import kotlin.math.max

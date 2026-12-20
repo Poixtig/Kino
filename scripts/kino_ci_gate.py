@@ -333,7 +333,7 @@ def check_tv_ux_and_stability_invariants() -> None:
         ),
         (
             "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlayerChromeErrorAndLoadingHelper.kt",
-            "if (a.isTvDevice()) 640 else 320",
+            "if (a.isTvDevice()) 640f else 320f",
             "Widened 608dp TV loading speed banner preventing MB/s clipping",
         ),
         (

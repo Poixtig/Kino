@@ -67,6 +67,25 @@ final class DanmakuData {
             }
         }
         if (content.startsWith("<")) {
+            int nativeStatus =
+                    com.poixtig.kino.media.KinoDanmakuNativeBridge.tryParseDanmakuXmlUtf8(
+                            content,
+                            20000,
+                            (timeMs, mode, color, txt) -> {
+                                Comment c = new Comment();
+                                c.time = timeMs;
+                                c.mode = mode;
+                                c.color = color;
+                                c.text = txt;
+                                out.add(c);
+                            });
+            if (nativeStatus
+                    == com.poixtig.kino.media.KinoDanmakuNativeBridge.STATUS_EXTERNAL_ENTITY) {
+                throw new IOException("弹幕不能包含外部实体");
+            }
+            if (nativeStatus == com.poixtig.kino.media.KinoDanmakuNativeBridge.STATUS_OK) {
+                return out;
+            }
             if (content.toUpperCase(Locale.ROOT).contains("<!DOCTYPE")
                     || content.toUpperCase(Locale.ROOT).contains("<!ENTITY"))
                 throw new IOException("弹幕不能包含外部实体");

@@ -7,6 +7,7 @@ mod bluray_meta;
 mod iso_fs;
 mod xmltv_scan;
 mod playlist_scan;
+mod danmaku_scan;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -747,6 +748,34 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoPlaylistNativeBridge_nati
             max_lines as usize,
             max_channels as usize,
         ) else {
+            return std::ptr::null_mut();
+        };
+        env.byte_array_from_slice(&wire)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoDanmakuNativeBridge_nativeParseDanmakuXmlUtf8(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+    max_comments: jint,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_DANMAKU_BYTES: usize = 8 * 1024 * 1024;
+        if buf.is_null() || max_comments <= 0 {
+            return std::ptr::null_mut();
+        }
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return std::ptr::null_mut();
+        };
+        if raw.is_empty() || raw.len() > MAX_DANMAKU_BYTES {
+            return std::ptr::null_mut();
+        }
+        let Some(wire) = danmaku_scan::parse_danmaku_xml_utf8(&raw, max_comments as usize) else {
             return std::ptr::null_mut();
         };
         env.byte_array_from_slice(&wire)

@@ -226,11 +226,7 @@ final class TvSourceHealthTools {
     private TvSourceHealthTools() {}
 
     static String formatBytes(long bytes) {
-        if (bytes < 1024L) return bytes + " B";
-        if (bytes < 1024L * 1024L) {
-            return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
-        }
-        return String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0));
+        return KinoSourceHealthPolicySupport.formatBytes(bytes);
     }
 
     static VerifySnapshot snapshot() {
@@ -422,34 +418,8 @@ final class TvSourceHealthTools {
 
     static List<String> collectCleanableSiteKeys(
             MainActivity a, boolean includeEmpty, boolean includeUnsupported) {
-        List<String> keys = new ArrayList<>();
-        if (a == null || a.config == null || a.config.sites == null) return keys;
-        VerifySnapshot snap = snapshot();
-        boolean hasVerifyData = !snap.items.isEmpty() && snap.checked > 0;
-        Set<String> selected = new LinkedHashSet<>();
-        if (hasVerifyData) {
-            Map<String, VerifyItem> byKey = new LinkedHashMap<>();
-            for (VerifyItem it : snap.items) byKey.put(it.key, it);
-            for (Cms.Site s : a.config.sites) {
-                if (s == null) continue;
-                VerifyItem vi = byKey.get(s.key);
-                if (vi == null) continue;
-                if (STATUS_FAIL.equals(vi.status)
-                        || (includeEmpty && STATUS_EMPTY.equals(vi.status))
-                        || (includeUnsupported && STATUS_UNSUPPORTED.equals(vi.status))) {
-                    selected.add(s.key);
-                }
-            }
-        } else {
-            for (Cms.Site s : a.config.sites) {
-                if (s == null) continue;
-                if (!SourceController.available(a, a.config, s)) {
-                    selected.add(s.key);
-                }
-            }
-        }
-        keys.addAll(selected);
-        return keys;
+        return KinoSourceHealthPolicySupport.collectCleanableSiteKeys(
+                a, snapshot(), includeEmpty, includeUnsupported);
     }
 
     static CleanResult cleanFailedSites(

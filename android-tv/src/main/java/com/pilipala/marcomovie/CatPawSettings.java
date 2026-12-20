@@ -445,254 +445,29 @@ final class CatPawSettings {
         }
 
         private static byte[] readHttpRequest(InputStream in) throws IOException {
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            int headerEnd = -1;
-            int contentLength = 0;
-            byte[] chunk = new byte[1024];
-            while (buf.size() < MAX_REQUEST_BYTES) {
-                int read = in.read(chunk);
-                if (read < 0) break;
-                buf.write(chunk, 0, read);
-                byte[] cur = buf.toByteArray();
-                if (headerEnd < 0) {
-                    headerEnd = findHeaderEnd(cur);
-                    if (headerEnd >= 0) {
-                        String hdrs = new String(cur, 0, headerEnd, StandardCharsets.ISO_8859_1);
-                        contentLength = parseContentLength(hdrs);
-                        if (contentLength < 0 || headerEnd + contentLength > MAX_REQUEST_BYTES) {
-                            return null;
-                        }
-                    }
-                }
-                if (headerEnd >= 0 && cur.length >= headerEnd + contentLength) {
-                    return cur;
-                }
-            }
-            return buf.size() > 0 && buf.size() <= MAX_REQUEST_BYTES ? buf.toByteArray() : null;
+            return KinoCatPawRelayHttpSupport.readHttpRequest(in);
         }
 
         static boolean isAllowedRelayHost(byte[] rawReq, String lanIp, int relayPort) {
-            if (rawReq == null || lanIp == null) return false;
-            int headerEnd = findHeaderEnd(rawReq);
-            if (headerEnd < 0) return false;
-            String hdrStr = new String(rawReq, 0, headerEnd, StandardCharsets.ISO_8859_1);
-            String hostVal = null;
-            String[] lines = RX_CRLF.split(hdrStr);
-            for (int i = 1; i < lines.length; i++) {
-                String line = lines[i];
-                if (line.toLowerCase(Locale.ROOT).startsWith("host:")) {
-                    hostVal = line.substring("host:".length()).trim();
-                    break;
-                }
-            }
-            if (hostVal == null || hostVal.isEmpty()) return false;
-            return hostVal.equalsIgnoreCase(lanIp + ":" + relayPort)
-                    || hostVal.equalsIgnoreCase(lanIp)
-                    || hostVal.equalsIgnoreCase("127.0.0.1:" + relayPort)
-                    || hostVal.equalsIgnoreCase("localhost:" + relayPort);
+            return KinoCatPawRelayHttpSupport.isAllowedRelayHost(rawReq, lanIp, relayPort);
         }
 
         static byte[] rewriteRequestHeaders(byte[] raw, String targetHost, String targetOrigin) {
-            int headerEnd = findHeaderEnd(raw);
-            if (headerEnd < 0) return raw;
-            String hdrStr = new String(raw, 0, headerEnd, StandardCharsets.ISO_8859_1);
-            String[] lines = RX_CRLF.split(hdrStr);
-            StringBuilder out = new StringBuilder();
-            boolean hasHost = false;
-            boolean hasOrigin = false;
-            boolean hasConnection = false;
-            for (int i = 0; i < lines.length; i++) {
-                String line = lines[i];
-                if (line.isEmpty()) continue;
-                String lower = line.toLowerCase(Locale.ROOT);
-                if (i > 0 && lower.startsWith("host:")) {
-                    out.append("Host: ").append(targetHost).append("\r\n");
-                    hasHost = true;
-                } else if (i > 0 && lower.startsWith("origin:")) {
-                    out.append("Origin: ").append(targetOrigin).append("\r\n");
-                    hasOrigin = true;
-                } else if (i > 0 && lower.startsWith("connection:")) {
-                    out.append("Connection: close\r\n");
-                    hasConnection = true;
-                } else {
-                    out.append(line).append("\r\n");
-                }
-            }
-            if (!hasHost) out.append("Host: ").append(targetHost).append("\r\n");
-            if (!hasOrigin) out.append("Origin: ").append(targetOrigin).append("\r\n");
-            if (!hasConnection) out.append("Connection: close\r\n");
-            out.append("\r\n");
-            byte[] newHdr = out.toString().getBytes(StandardCharsets.ISO_8859_1);
-            int bodyLen = raw.length - headerEnd;
-            byte[] result = new byte[newHdr.length + bodyLen];
-            System.arraycopy(newHdr, 0, result, 0, newHdr.length);
-            if (bodyLen > 0) {
-                System.arraycopy(raw, headerEnd, result, newHdr.length, bodyLen);
-            }
-            return result;
+            return KinoCatPawRelayHttpSupport.rewriteRequestHeaders(raw, targetHost, targetOrigin);
         }
 
         static byte[] rewriteResponseHost(
                 byte[] rawResp, String localHostPort, String lanHostPort) {
-            int headerEnd = findHeaderEnd(rawResp);
-            if (headerEnd < 0) return rawResp;
-            String hdrStr = new String(rawResp, 0, headerEnd, StandardCharsets.ISO_8859_1);
-            String rewrittenHdr = hdrStr.replace(localHostPort, lanHostPort);
-            String lowerHdr = rewrittenHdr.toLowerCase(Locale.ROOT);
-            boolean isText =
-                    lowerHdr.contains("content-type: text/")
-                            || lowerHdr.contains("application/json")
-                            || lowerHdr.contains("application/javascript");
-            boolean chunked = isChunkedTransferEncoding(lowerHdr);
-            byte[] bodyBytes = new byte[rawResp.length - headerEnd];
-            System.arraycopy(rawResp, headerEnd, bodyBytes, 0, bodyBytes.length);
-            if (isText && bodyBytes.length > 0 && !lowerHdr.contains("content-encoding:")) {
-                if (chunked) {
-                    byte[] decoded = decodeChunkedBody(bodyBytes);
-                    if (decoded != null) {
-                        String bodyStr = new String(decoded, StandardCharsets.UTF_8);
-                        if (bodyStr.contains(localHostPort)) {
-                            byte[] updated =
-                                    bodyStr.replace(localHostPort, lanHostPort)
-                                            .getBytes(StandardCharsets.UTF_8);
-                            bodyBytes = encodeChunkedBody(updated);
-                        }
-                    }
-                } else {
-                    String bodyStr = new String(bodyBytes, StandardCharsets.UTF_8);
-                    if (bodyStr.contains(localHostPort)) {
-                        bodyBytes =
-                                bodyStr.replace(localHostPort, lanHostPort)
-                                        .getBytes(StandardCharsets.UTF_8);
-                        rewrittenHdr = replaceContentLength(rewrittenHdr, bodyBytes.length);
-                    }
-                }
-            }
-            byte[] hdrBytes = rewrittenHdr.getBytes(StandardCharsets.ISO_8859_1);
-            byte[] out = new byte[hdrBytes.length + bodyBytes.length];
-            System.arraycopy(hdrBytes, 0, out, 0, hdrBytes.length);
-            System.arraycopy(bodyBytes, 0, out, hdrBytes.length, bodyBytes.length);
-            return out;
-        }
-
-        private static boolean isChunkedTransferEncoding(String lowerHdr) {
-            for (String line : RX_CRLF.split(lowerHdr)) {
-                if (line.startsWith("transfer-encoding:") && line.contains("chunked")) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private static byte[] decodeChunkedBody(byte[] raw) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            int pos = 0;
-            while (pos < raw.length) {
-                int lineEnd = -1;
-                for (int i = pos; i + 1 < raw.length; i++) {
-                    if (raw[i] == '\r' && raw[i + 1] == '\n') {
-                        lineEnd = i;
-                        break;
-                    }
-                }
-                if (lineEnd < 0) return null;
-                String sizeLine =
-                        new String(raw, pos, lineEnd - pos, StandardCharsets.ISO_8859_1).trim();
-                int semi = sizeLine.indexOf(';');
-                if (semi >= 0) sizeLine = sizeLine.substring(0, semi).trim();
-                if (sizeLine.isEmpty()) return null;
-                int chunkSize;
-                try {
-                    chunkSize = Integer.parseInt(sizeLine, 16);
-                } catch (NumberFormatException e) {
-                    return null;
-                }
-                pos = lineEnd + 2;
-                if (chunkSize < 0) return null;
-                if (chunkSize == 0) {
-                    return out.toByteArray();
-                }
-                if (pos + chunkSize + 2 > raw.length) return null;
-                out.write(raw, pos, chunkSize);
-                pos += chunkSize;
-                if (raw[pos] != '\r' || raw[pos + 1] != '\n') return null;
-                pos += 2;
-            }
-            return null;
-        }
-
-        private static byte[] encodeChunkedBody(byte[] body) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            try {
-                if (body.length > 0) {
-                    out.write(
-                            (Integer.toHexString(body.length) + "\r\n")
-                                    .getBytes(StandardCharsets.ISO_8859_1));
-                    out.write(body);
-                    out.write("\r\n".getBytes(StandardCharsets.ISO_8859_1));
-                }
-                out.write("0\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
-            } catch (IOException ignored) {
-            }
-            return out.toByteArray();
-        }
-
-        private static String replaceContentLength(String headers, int newLen) {
-            String[] lines = RX_CRLF.split(headers, -1);
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < lines.length; i++) {
-                String line = lines[i];
-                if (line.toLowerCase(Locale.ROOT).startsWith("content-length:")) {
-                    sb.append("Content-Length: ").append(newLen);
-                } else {
-                    sb.append(line);
-                }
-                if (i + 1 < lines.length) sb.append("\r\n");
-            }
-            return sb.toString();
-        }
-
-        private static int findHeaderEnd(byte[] data) {
-            for (int i = 0; i <= data.length - 4; i++) {
-                if (data[i] == '\r'
-                        && data[i + 1] == '\n'
-                        && data[i + 2] == '\r'
-                        && data[i + 3] == '\n') {
-                    return i + 4;
-                }
-            }
-            return -1;
-        }
-
-        private static int parseContentLength(String hdrs) {
-            for (String line : RX_CRLF.split(hdrs)) {
-                if (line.toLowerCase(Locale.ROOT).startsWith("content-length:")) {
-                    try {
-                        return Integer.parseInt(line.substring("content-length:".length()).trim());
-                    } catch (NumberFormatException ignored) {
-                        return -1;
-                    }
-                }
-            }
-            return 0;
+            return KinoCatPawRelayHttpSupport.rewriteResponseHost(
+                    rawResp, localHostPort, lanHostPort);
         }
 
         private static byte[] readAllBounded(InputStream in, int maxBytes) throws IOException {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while (out.size() < maxBytes && (n = in.read(buf)) >= 0) {
-                out.write(buf, 0, Math.min(n, maxBytes - out.size()));
-            }
-            return out.toByteArray();
+            return KinoCatPawRelayHttpSupport.readAllBounded(in, maxBytes);
         }
 
         private static void safeClose(Closeable c) {
-            if (c == null) return;
-            try {
-                c.close();
-            } catch (Throwable ignored) {
-            }
+            KinoCatPawRelayHttpSupport.safeClose(c);
         }
 
         @Override

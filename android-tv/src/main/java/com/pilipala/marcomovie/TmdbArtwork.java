@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.io.ByteArrayOutputStream;
@@ -19,6 +21,9 @@ import org.json.JSONObject;
 
 /** TV-only, optional TMDB artwork lookup. Credentials are never attached to image requests. */
 final class TmdbArtwork {
+    private static final Pattern RX_HEX32 = Pattern.compile("(?i)[a-f0-9]{32}");
+    private static final Pattern RX_JWT = Pattern.compile("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+");
+    private static final Pattern RX_IMG_PATH = Pattern.compile("/[a-zA-Z0-9_-]{1,100}\\.(jpg|png|webp)");
     private static final String KEY = "tmdb_read_credential";
     private static final String API_PRIMARY = "https://api.themoviedb.org/3";
     private static final String API_ALTERNATE = "https://api.tmdb.org/3";
@@ -56,8 +61,8 @@ final class TmdbArtwork {
         SharedPreferences.Editor e = storage(c).edit();
         if (value.isEmpty()) e.remove(KEY);
         else {
-            if (!value.matches("(?i)[a-f0-9]{32}")
-                    && !value.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))
+            if (!RX_HEX32.matcher(value).matches()
+                    && !RX_JWT.matcher(value).matches())
                 throw new IllegalArgumentException("请输入有效的 TMDB API Key 或 API Read Access Token");
             e.putString(KEY, SecureStorage.encrypt(value));
         }
@@ -116,8 +121,7 @@ final class TmdbArtwork {
                     || h < 480
                     || w < h * 1.35
                     || w > h * 2.45
-                    || !img.optString("file_path")
-                            .matches("/[a-zA-Z0-9_-]{1,100}\\.(jpg|png|webp)")) continue;
+                    || !RX_IMG_PATH.matcher(img.optString("file_path")).matches()) continue;
             choices.add(img);
         }
         Collections.sort(choices, (x, y) -> Integer.compare(score(y), score(x)));
@@ -177,7 +181,7 @@ final class TmdbArtwork {
                         "/" + item.getString("media_type") + "/" + item.getLong("id") + "/images";
                 if (needBackdrops) images = rank(api(a, route, token).optJSONArray("backdrops"));
                 String path = item.optString("poster_path");
-                if (path.matches("/[a-zA-Z0-9_-]{1,100}\\.(jpg|png|webp)")) {
+                if (RX_IMG_PATH.matcher(path).matches()) {
                     images.portrait = "https://image.tmdb.org/t/p/w500" + path;
                 }
             }
@@ -221,7 +225,7 @@ final class TmdbArtwork {
     }
 
     private static JSONObject request(String endpoint, String path, String token) throws Exception {
-        boolean key = token.matches("(?i)[a-f0-9]{32}");
+        boolean key = RX_HEX32.matcher(token).matches();
         String query = key ? (path.contains("?") ? "&" : "?") + "api_key=" + token : "";
         HttpURLConnection c = (HttpURLConnection) new URL(endpoint + path + query).openConnection();
         try {

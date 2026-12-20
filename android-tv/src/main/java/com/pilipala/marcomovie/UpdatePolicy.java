@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import java.net.URI;
 
 /** Public update metadata policy for Kino (Poixtig/Kino), with multi-mirror GitHub acceleration. */
 final class UpdatePolicy {
+    private static final Pattern RX_SEMVER = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.]+)?");
+    private static final Pattern RX_SHA256 = Pattern.compile("[a-f0-9]{64}");
     static final long MAX_APK = 128L * 1024 * 1024;
     static final String REPO = "Poixtig/Kino";
     static final String RELEASE_BASE = "https://github.com/" + REPO + "/releases/download/";
@@ -139,7 +143,7 @@ final class UpdatePolicy {
 
     static String[] downloads(String version, boolean mobile) {
         if (version == null
-                || !version.matches("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.]+)?")
+                || !RX_SEMVER.matcher(version).matches()
                 || version.length() > 48) throw new IllegalArgumentException("version");
         String canonical =
                 RELEASE_BASE + "v" + version + "/Kino-v" + version + "-armeabi-v7a-tv.apk";
@@ -221,14 +225,14 @@ final class UpdatePolicy {
             boolean mobile) {
         if (code <= 0
                 || version == null
-                || !version.matches("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.]+)?")
+                || !RX_SEMVER.matcher(version).matches()
                 || version.length() > 48
                 || minSdk < 23
                 || minSdk > 100
                 || size < 1
                 || size > MAX_APK
                 || sha == null
-                || !sha.matches("[a-f0-9]{64}")
+                || !RX_SHA256.matcher(sha).matches()
                 || !apkUrl(url)
                 || !editionUrl(url, version, mobile)
                 || (!"stable".equals(channel) && !"preview".equals(channel))

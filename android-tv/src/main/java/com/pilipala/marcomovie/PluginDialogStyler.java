@@ -741,101 +741,36 @@ final class PluginDialogStyler {
     }
 
     private static boolean isAppOwnedTagValue(Object tag) {
-        return "app-dialog".equals(tag)
-                || "source-picker".equals(tag)
-                || "detail-all-source-search-dialog".equals(tag)
-                || "tv-live-channel-drawer".equals(tag)
-                || "player-bubble".equals(tag)
-                || "player-button-tooltip".equals(tag)
-                || "mobile-drawer".equals(tag)
-                || "account-panel".equals(tag)
-                || "netdisk-qr-bubble".equals(tag)
-                || TvQrInputHelper.TAG_QR_BUBBLE.equals(tag);
+        return KinoPluginDialogWindowHelpers.isAppOwnedTagValue(tag);
     }
 
     static boolean isInjectedHelperClass(String className, Object tag) {
-        if (TvQrInputHelper.TAG_WRAPPED_INPUT.equals(tag)
-                || TvQrInputHelper.TAG_QR_BUTTON.equals(tag)) {
-            return true;
-        }
-        return className != null && className.startsWith("com.pilipala.marcomovie.TvQrInputHelper");
+        return KinoPluginDialogWindowHelpers.isInjectedHelperClass(className, tag);
     }
 
     private static boolean containsAppOwnedMarker(View v, int depth) {
-        if (v == null || depth > 8) return false;
-        Object tag = v.getTag();
-        if (isAppOwnedTagValue(tag)) {
-            return true;
-        }
-        String className = v.getClass().getName();
-        if (isInjectedHelperClass(className, tag)) {
-            // Do not treat our own injected QR input button inside a plugin dialog as an app
-            // window!
-            return false;
-        }
-        if (className.startsWith("com.pilipala.")) {
-            return true;
-        }
-        if (v instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) v;
-            int n = vg.getChildCount();
-            for (int i = 0; i < n; i++) {
-                if (containsAppOwnedMarker(vg.getChildAt(i), depth + 1)) return true;
-            }
-        }
-        return false;
+        return KinoPluginDialogWindowHelpers.containsAppOwnedMarker(v, depth);
     }
 
-    @SuppressWarnings("unchecked")
     private static List<View> getGlobalWindowViews() {
-        if (Build.VERSION.SDK_INT >= 29) {
-            try {
-                Method m =
-                        Class.forName("android.view.inspector.WindowInspector")
-                                .getMethod("getGlobalWindowViews");
-                Object res = m.invoke(null);
-                if (res instanceof List) {
-                    return new ArrayList<>((List<View>) res);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        try {
-            Class<?> wmgClass = Class.forName("android.view.WindowManagerGlobal");
-            Object wmg = wmgClass.getMethod("getInstance").invoke(null);
-            Field viewsField = wmgClass.getDeclaredField("mViews");
-            viewsField.setAccessible(true);
-            Object raw = viewsField.get(wmg);
-            if (raw instanceof List) {
-                return new ArrayList<>((List<View>) raw);
-            }
-        } catch (Throwable ignored) {
-        }
-        return Collections.emptyList();
+        return KinoPluginDialogWindowHelpers.getGlobalWindowViews();
     }
 
     static int resolveDialogWidthPx(int winW, int marginH, int maxCap) {
-        int safeWin = Math.max(240, winW);
-        int bounded = safeWin - Math.max(0, marginH);
-        return Math.max(200, Math.min(bounded, maxCap));
+        return KinoPluginDialogWindowHelpers.resolveDialogWidthPx(winW, marginH, maxCap);
     }
 
     static int resolveMaxDialogHeightPx(int winH, boolean tv) {
-        return Math.max(220, Math.round(Math.max(240, winH) * (tv ? 0.86f : 0.84f)));
+        return KinoPluginDialogWindowHelpers.resolveMaxDialogHeightPx(winH, tv);
     }
 
     static int resolveMaxQrSizePx(int winH, int dpMin, int dpMax, boolean tv) {
-        int ratio = Math.round(Math.max(1, winH) * (tv ? 0.27f : 0.30f));
-        return Math.min(dpMax, Math.max(dpMin, ratio));
+        return KinoPluginDialogWindowHelpers.resolveMaxQrSizePx(winH, dpMin, dpMax, tv);
     }
 
     static void applyHorizontalMargins(
             ViewGroup.MarginLayoutParams mlp, int left, int top, int right, int bottom) {
-        if (mlp == null) return;
-        zeroRelativeMargins(mlp);
-        mlp.setMargins(left, top, right, bottom);
-        mlp.setMarginStart(left);
-        mlp.setMarginEnd(right);
+        KinoPluginDialogWindowHelpers.applyHorizontalMargins(mlp, left, top, right, bottom);
     }
 
     private static void stylePluginDecor(

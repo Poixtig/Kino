@@ -20,6 +20,9 @@ import org.json.JSONObject;
  * SharedPreferences} ({@value #ORDER_PREF_FILE}) for ordering so {@link Prefs#KEYS} stays invariant.
  */
 final class LivePreferences {
+    private static final Pattern RX_EMPTY_BRACKETS = Pattern.compile("[\\[【(（]\\s*[\\]】)）]");
+    private static final Pattern RX_TRAIL_SEP = Pattern.compile("\\s*[-_|/·]+\\s*$");
+    private static final Pattern RX_MULTI_WS = Pattern.compile("\\s{2,}");
     static final String FAVORITES_GROUP_NAME = "★ 收藏频道";
     static final String SEARCH_GROUP_NAME = "搜索结果";
     static final String ORDER_PREF_FILE = "live_channel_order";
@@ -37,13 +40,10 @@ final class LivePreferences {
 
     static String stripChannelSpecTags(String rawName) {
         if (rawName == null) return "";
-        String cleaned =
-                CHANNEL_SPEC_TAG_PATTERN
-                        .matcher(rawName)
-                        .replaceAll(" ")
-                        .replaceAll("[\\[【(（]\\s*[\\]】)）]", "")
-                        .replaceAll("\\s*[-_|/·]+\\s*$", "")
-                        .replaceAll("\\s{2,}", " ")
+        String cleaned = CHANNEL_SPEC_TAG_PATTERN.matcher(rawName).replaceAll(" ");
+        cleaned = RX_EMPTY_BRACKETS.matcher(cleaned).replaceAll("");
+        cleaned = RX_TRAIL_SEP.matcher(cleaned).replaceAll("");
+        cleaned = RX_MULTI_WS.matcher(cleaned).replaceAll(" ")
                         .trim();
         return cleaned.isEmpty() ? rawName.trim() : cleaned;
     }

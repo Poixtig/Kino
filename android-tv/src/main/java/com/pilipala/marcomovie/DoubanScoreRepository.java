@@ -44,10 +44,7 @@ final class DoubanScoreRepository {
     private static final int TAG_SCOPE_TOKEN = 0x5f444255; // "DBU"
     private static final AtomicInteger NEXT_BIND_TOKEN = new AtomicInteger(1);
 
-    private static final Pattern YEAR_PATTERN = Pattern.compile("(19[4-9]\\d|20[0-3]\\d)");
     private static final Pattern NUMERIC_ID_PATTERN = Pattern.compile("^\\d{5,12}$");
-    private static final Pattern INLINE_SCORE_PATTERN =
-            Pattern.compile("(?:豆瓣(?:评分)?|评分|Douban)\\s*[:：]?\\s*([2-9]\\.\\d)");
 
     static final class CacheEntry {
         final double score; // 0.0 means negative miss
@@ -115,39 +112,19 @@ final class DoubanScoreRepository {
     private DoubanScoreRepository() {}
 
     static String normalizeLookupKey(String rawTitle, String rawYear) {
-        String clean = TvSeriesScraper.cleanWorkTitle(rawTitle == null ? "" : rawTitle);
-        String core = TvSeriesScraper.normalizeCoreKey(clean);
-        if (core.isEmpty()) return "";
-        String year = extractYear(rawYear);
-        if (year.isEmpty()) year = extractYear(rawTitle);
-        return year.isEmpty() ? core : (core + "#" + year);
+        return KinoDoubanScoreParseAndCacheSupport.normalizeLookupKey(rawTitle, rawYear);
     }
 
     static String extractYear(String raw) {
-        if (raw == null || raw.isEmpty()) return "";
-        Matcher m = YEAR_PATTERN.matcher(raw);
-        return m.find() ? m.group(1) : "";
+        return KinoDoubanScoreParseAndCacheSupport.extractYear(raw);
     }
 
     static double extractImmediateScore(Cms.Video v) {
-        if (v == null) return 0.0;
-        double direct = Cms.parseValidDoubanScore(v.doubanScore);
-        if (direct >= 2.0) return direct;
-        String blob =
-                (v.remarks == null ? "" : v.remarks)
-                        + " "
-                        + (v.description == null ? "" : v.description);
-        Matcher m = INLINE_SCORE_PATTERN.matcher(blob);
-        if (m.find()) {
-            double parsed = Cms.parseValidDoubanScore(m.group(1));
-            if (parsed >= 2.0) return parsed;
-        }
-        return 0.0;
+        return KinoDoubanScoreParseAndCacheSupport.extractImmediateScore(v);
     }
 
     static String formatBadgeText(double score) {
-        if (score < 2.0 || score > 9.9) return "";
-        return String.format(Locale.US, "豆 %.1f", score);
+        return KinoDoubanScoreParseAndCacheSupport.formatBadgeText(score);
     }
 
     static void seedScore(Context context, String rawTitle, String rawYear, double score) {
@@ -233,13 +210,17 @@ final class DoubanScoreRepository {
             Object viewLookupKey,
             String expectedKey,
             Object viewBindToken) {
-        if (activityFinishing || privateMode) return false;
-        if (currentActivityGeneration != waiterActivityGeneration) return false;
-        if (scopeCancelled) return false;
-        if (!viewAttached) return false;
-        if (expectedKey == null || !expectedKey.equals(viewLookupKey)) return false;
-        return viewBindToken instanceof Integer
-                && ((Integer) viewBindToken).intValue() == waiterBindToken;
+        return KinoDoubanScoreParseAndCacheSupport.shouldDeliverToWaiter(
+                activityFinishing,
+                privateMode,
+                currentActivityGeneration,
+                waiterActivityGeneration,
+                waiterBindToken,
+                scopeCancelled,
+                viewAttached,
+                viewLookupKey,
+                expectedKey,
+                viewBindToken);
     }
 
     /**
@@ -469,58 +450,8 @@ final class DoubanScoreRepository {
     }
 
     static double parseRexxarSearchBestScore(String jsonBody, String targetCore, String year) {
-        if (jsonBody == null
-                || jsonBody.trim().isEmpty()
-                || targetCore == null
-                || targetCore.isEmpty()) {
-            return 0.0;
-        }
-        try {
-            JSONObject root = new JSONObject(jsonBody);
-            JSONObject subjects = root.optJSONObject("subjects");
-            JSONArray items =
-                    subjects != null ? subjects.optJSONArray("items") : root.optJSONArray("items");
-            if (items == null) return 0.0;
-            double bestScore = 0.0;
-            int bestRank = -1;
-            for (int i = 0; i < items.length(); i++) {
-                JSONObject entry = items.optJSONObject(i);
-                if (entry == null) continue;
-                JSONObject target = entry.optJSONObject("target");
-                if (target == null) target = entry;
-                String title = target.optString("title", "");
-                JSONObject rating = target.optJSONObject("rating");
-                double val = rating != null ? rating.optDouble("value", 0.0) : 0.0;
-                if (val < 2.0 || val > 9.9) continue;
-                String candCore = TvSeriesScraper.normalizeCoreKey(title);
-                if (candCore.isEmpty()) continue;
-                int rank = 0;
-                if (candCore.equals(targetCore)) {
-                    rank = 100;
-                } else if (candCore.contains(targetCore) || targetCore.contains(candCore)) {
-                    int minLen = Math.min(candCore.length(), targetCore.length());
-                    int maxLen = Math.max(candCore.length(), targetCore.length());
-                    if (minLen * 2 < maxLen) continue;
-                    rank = 68 - Math.min(30, (maxLen - minLen) * 4);
-                } else {
-                    continue;
-                }
-                String candYear =
-                        extractYear(
-                                target.optString("year", target.optString("card_subtitle", "")));
-                if (year != null && !year.isEmpty() && !candYear.isEmpty()) {
-                    if (year.equals(candYear)) rank += 25;
-                    else rank -= 25;
-                }
-                if (rank > bestRank) {
-                    bestRank = rank;
-                    bestScore = val;
-                }
-            }
-            return bestRank >= 60 ? bestScore : 0.0;
-        } catch (Exception ignored) {
-            return 0.0;
-        }
+        return KinoDoubanScoreParseAndCacheSupport.parseRexxarSearchBestScore(
+                jsonBody, targetCore, year);
     }
 
     private static double fetchScoreBySubjectId(String subjectId) {
@@ -596,42 +527,11 @@ final class DoubanScoreRepository {
     }
 
     static void parseCacheJsonInto(String raw, Map<String, CacheEntry> target) {
-        if (raw == null || raw.trim().isEmpty() || target == null) return;
-        try {
-            JSONObject obj = new JSONObject(raw);
-            long now = System.currentTimeMillis();
-            Iterator<String> it = obj.keys();
-            while (it.hasNext()) {
-                String k = it.next();
-                JSONObject e = obj.optJSONObject(k);
-                if (e == null) continue;
-                double sc = e.optDouble("s", 0.0);
-                long ts = e.optLong("t", 0L);
-                CacheEntry entry = new CacheEntry(sc, ts);
-                if (!entry.isExpired(now)) {
-                    target.put(k, entry);
-                }
-            }
-        } catch (Exception ignored) {
-        }
+        KinoDoubanScoreParseAndCacheSupport.parseCacheJsonInto(raw, target);
     }
 
     static String serializeCacheJson(Map<String, CacheEntry> source) {
-        JSONObject root = new JSONObject();
-        if (source != null) {
-            long now = System.currentTimeMillis();
-            for (Map.Entry<String, CacheEntry> e : source.entrySet()) {
-                CacheEntry ce = e.getValue();
-                if (ce == null || ce.isExpired(now)) continue;
-                try {
-                    root.put(
-                            e.getKey(),
-                            new JSONObject().put("s", ce.score).put("t", ce.updatedAtMs));
-                } catch (Exception ignored) {
-                }
-            }
-        }
-        return root.toString();
+        return KinoDoubanScoreParseAndCacheSupport.serializeCacheJson(source);
     }
 
     private static void scheduleDiskSave(final Context context) {

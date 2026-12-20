@@ -5,7 +5,7 @@ package com.pilipala.marcomovie
 /**
  * Live-screen return-focus channel matching helpers extracted from [TvV17LiveScreen].
  */
-object KinoLiveReturnFocusSupport {
+internal object KinoLiveReturnFocusSupport {
 
     @JvmStatic
     fun findChannelGroupAndOrderKey(

@@ -152,17 +152,7 @@ final class SourceController {
     }
 
     static String siteSupportSummary(MainActivity a, Cms.Config cfg, Cms.Site s) {
-        if (s == null) return "该线路当前不可用";
-        if (!a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
-                && (CspEngine.eligible(s)
-                        || NativePythonEngine.eligible(s)
-                        || JsEngine.eligible(s))) {
-            return "该线路依赖扩展插件支持，请先在设置中开启“启用来源扩展”。";
-        }
-        if (CspEngine.eligible(s) && s.primaryJar(cfg).isEmpty()) {
-            return "该线路缺少独立 JAR 或配置级 spider，暂时无法加载。";
-        }
-        return "该线路类型暂不支持或缺少运行依赖，可点击“编辑线路”检查配置。";
+        return KinoSourceFormatAndActionSupport.siteSupportSummary(a, cfg, s);
     }
 
     /**
@@ -773,27 +763,7 @@ final class SourceController {
     }
 
     static String message(Throwable e) {
-        if (e == null) return "连接超时、来源不可达或数据格式不受支持。请检查配置与网络后重试。";
-        String s = e.getMessage();
-        if (e instanceof CspEngine.EngineException) return s;
-        if (e instanceof OutOfMemoryError) return "设备运行内存不足，已保护性中止加载。建议切换轻量片源。";
-        if (e instanceof LinkageError) return "此片源扩展与当前电视系统版本不兼容，请切换其他片源。";
-        if (e instanceof java.net.UnknownHostException) return "无法解析来源域名，请检查网络或切换其他来源。";
-        if (e instanceof javax.net.ssl.SSLException) return "与来源建立安全连接失败，请检查设备时间或切换其他来源。";
-        if (e instanceof java.net.SocketTimeoutException) return "来源响应超时，请重试或切换其他来源。";
-        if (e instanceof java.net.ConnectException) return "无法连接来源服务，请重试或切换其他来源。";
-        if (s != null
-                && (s.startsWith("直播列表")
-                        || s.startsWith("配置")
-                        || s.startsWith("来源返回 HTTP")
-                        || s.startsWith("来源没有")
-                        || s.startsWith("来源重定向")
-                        || s.startsWith("单页超过")
-                        || s.startsWith("响应超过")
-                        || s.startsWith("剧集返回")
-                        || s.startsWith("媒体地址返回")
-                        || s.startsWith("此剧集"))) return s;
-        return "连接超时、来源不可达或数据格式不受支持。请检查配置与网络后重试。";
+        return KinoSourceFormatAndActionSupport.message(e);
     }
 
     static void learnTitles(MainActivity a, List<Cms.Video> videos) {
@@ -1140,26 +1110,7 @@ final class SourceController {
      * instead of dumping raw JSON text.
      */
     static boolean isStructuredActionJson(org.json.JSONObject result) {
-        if (result == null) return false;
-        String type = result.optString("type", "").trim().toLowerCase(java.util.Locale.ROOT);
-        if ("input".equals(type)
-                || "edit".equals(type)
-                || "multiinput".equals(type)
-                || "multiinputx".equals(type)
-                || "menu".equals(type)
-                || "msg".equals(type)
-                || "help".equals(type)
-                || "qrcode".equals(type)
-                || "webview".equals(type)
-                || "url".equals(type)) {
-            return true;
-        }
-        String rawUrl = result.optString("url", "").trim();
-        if (!rawUrl.isEmpty() && rawUrl.contains("/proxy")) {
-            return true;
-        }
-        return result.has("actionId")
-                && (result.has("option") || result.has("initValue") || result.has("imageUrl"));
+        return KinoSourceFormatAndActionSupport.isStructuredActionJson(result);
     }
 
     static boolean handleStructuredActionJson(
@@ -1168,12 +1119,7 @@ final class SourceController {
     }
 
     static boolean isStubDocumentPicker(String packageName, String className) {
-        if (packageName == null || packageName.trim().isEmpty()) return true;
-        String pkg = packageName.trim().toLowerCase(java.util.Locale.ROOT);
-        String cls = className == null ? "" : className.trim().toLowerCase(java.util.Locale.ROOT);
-        if (pkg.contains("frameworkpackagestubs")) return true;
-        if (cls.contains("documentsstub") || cls.contains("stubactivity")) return true;
-        return pkg.contains("stub") && cls.contains("stub");
+        return KinoSourceFormatAndActionSupport.isStubDocumentPicker(packageName, className);
     }
 
     private static boolean tryLaunchSystemDocumentPicker(
@@ -1359,38 +1305,7 @@ final class SourceController {
     }
 
     static String extractGroupRawJson(Cms.Config cfg, String groupName) {
-        if (cfg == null || cfg.sites == null || cfg.sites.isEmpty()) return "";
-        String target = groupName == null ? "" : groupName.trim();
-        try {
-            org.json.JSONArray arr = new org.json.JSONArray();
-            for (Cms.Site s : cfg.sites) {
-                if (s == null) continue;
-                String g = SourcePicker.siteGroup(s);
-                if (!target.isEmpty() && !target.equals(g)) continue;
-                org.json.JSONObject obj =
-                        new org.json.JSONObject()
-                                .put("key", s.key)
-                                .put("name", s.name)
-                                .put("group", g)
-                                .put("type", s.type)
-                                .put("api", s.api)
-                                .put("searchable", s.searchable ? 1 : 0);
-                String jar =
-                        s.jar != null && !s.jar.isEmpty()
-                                ? s.jar
-                                : (cfg.spider == null ? "" : cfg.spider);
-                if (!jar.isEmpty()) obj.put("jar", jar);
-                if (s.playUrl != null && !s.playUrl.isEmpty()) obj.put("playUrl", s.playUrl);
-                if (s.ext != null) obj.put("ext", s.ext);
-                arr.put(obj);
-            }
-            if (arr.length() == 0) return "";
-            org.json.JSONObject root = new org.json.JSONObject().put("sites", arr);
-            if (cfg.spider != null && !cfg.spider.isEmpty()) root.put("spider", cfg.spider);
-            return root.toString();
-        } catch (Exception ignored) {
-            return "";
-        }
+        return KinoSourceFormatAndActionSupport.extractGroupRawJson(cfg, groupName);
     }
 
     /**
@@ -1721,24 +1636,11 @@ final class SourceController {
     }
 
     static String subscriptionAutoUpdateSummary(MainActivity a) {
-        if (a == null || a.prefs == null) return "每天自动检查并更新导入的 HTTP 订阅源";
-        String lastStatus = a.prefs.getString(Prefs.SUBSCRIPTION_LAST_AUTO_STATUS, "");
-        if (!lastStatus.isEmpty()) return lastStatus;
-        long lastTs = a.prefs.getLong(Prefs.SUBSCRIPTION_LAST_AUTO_UPDATE, 0L);
-        if (lastTs > 0L) {
-            return "上次检查：" + formatShortTimestamp(lastTs) + " · 点击立即刷新全部订阅";
-        }
-        return "每天自动更新已导入的订阅源 · 点击立即刷新";
+        return KinoSourceFormatAndActionSupport.subscriptionAutoUpdateSummary(a);
     }
 
     static String formatShortTimestamp(long epochMs) {
-        if (epochMs <= 1L) return "";
-        try {
-            return new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.ROOT)
-                    .format(new java.util.Date(epochMs));
-        } catch (Throwable ignored) {
-            return "";
-        }
+        return KinoSourceFormatAndActionSupport.formatShortTimestamp(epochMs);
     }
 
     /**

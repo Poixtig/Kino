@@ -218,12 +218,8 @@ public final class MpvPlayer extends MoviePlayer {
     }
 
     static long effectiveHeapBudgetBytes(int memoryClassMb, long runtimeMaxHeapBytes) {
-        long safeMax = runtimeMaxHeapBytes > 0L ? runtimeMaxHeapBytes : 256L * 1024L * 1024L;
-        if (memoryClassMb > 0) {
-            long stdBytes = memoryClassMb * 1024L * 1024L;
-            return Math.min(safeMax, stdBytes);
-        }
-        return safeMax;
+        return KinoMpvPolicyAndCodecSupport.effectiveHeapBudgetBytes(
+                memoryClassMb, runtimeMaxHeapBytes);
     }
 
     private static long readEffectiveHeapBudgetBytes(Context ctx) {
@@ -264,26 +260,11 @@ public final class MpvPlayer extends MoviePlayer {
     }
 
     static Set<String> loadUnsafeCodecs(String csv) {
-        Set<String> out = new LinkedHashSet<>();
-        if (csv == null || csv.trim().isEmpty()) return out;
-        for (String part : csv.split(",")) {
-            String clean = part.trim().toLowerCase(Locale.ROOT);
-            if (!clean.isEmpty()) out.add(clean);
-        }
-        return out;
+        return KinoMpvPolicyAndCodecSupport.loadUnsafeCodecs(csv);
     }
 
     static String addUnsafeCodec(String csv, String codec) {
-        Set<String> set = loadUnsafeCodecs(csv);
-        if (codec != null && !codec.trim().isEmpty()) {
-            set.add(codec.trim().toLowerCase(Locale.ROOT));
-        }
-        StringBuilder sb = new StringBuilder();
-        for (String item : set) {
-            if (sb.length() > 0) sb.append(',');
-            sb.append(item);
-        }
-        return sb.toString();
+        return KinoMpvPolicyAndCodecSupport.addUnsafeCodec(csv, codec);
     }
 
     static String selectHwdecMode(
@@ -293,15 +274,8 @@ public final class MpvPlayer extends MoviePlayer {
             boolean displaySupportsHdr,
             String unsafeCsv,
             String knownCodec) {
-        if (decoderMode == 2) return "no";
-        if (anime4k) return "mediacodec-copy";
-        if (knownCodec != null
-                && !knownCodec.trim().isEmpty()
-                && loadUnsafeCodecs(unsafeCsv)
-                        .contains(knownCodec.trim().toLowerCase(Locale.ROOT))) {
-            return "mediacodec-copy";
-        }
-        return "mediacodec";
+        return KinoMpvPolicyAndCodecSupport.selectHwdecMode(
+                decoderMode, anime4k, unsafeCsv, knownCodec);
     }
 
     static String selectVo(boolean hdrToneMapping, boolean anime4k) {
@@ -309,9 +283,8 @@ public final class MpvPlayer extends MoviePlayer {
     }
 
     static int mpvBufferBytes(long maxHeapBytes, boolean is64Bit) {
-        int base = safeBufferBytes(maxHeapBytes);
-        if (is64Bit) return Math.max(base, 120 * 1024 * 1024);
-        return maxHeapBytes <= 256L * 1024L * 1024L ? 32 * 1024 * 1024 : 120 * 1024 * 1024;
+        return KinoMpvPolicyAndCodecSupport.mpvBufferBytes(
+                maxHeapBytes, is64Bit, safeBufferBytes(maxHeapBytes));
     }
 
     private static boolean is64BitProcess() {
@@ -326,33 +299,11 @@ public final class MpvPlayer extends MoviePlayer {
     }
 
     static boolean isHdrGammaOrCodec(String videoGamma, String videoCodec) {
-        String g = videoGamma == null ? "" : videoGamma.trim().toLowerCase(Locale.ROOT);
-        if (g.contains("pq")
-                || g.contains("smpte2084")
-                || g.contains("st2084")
-                || g.contains("hlg")
-                || g.contains("arib-std-b67")) {
-            return true;
-        }
-        String vc = videoCodec == null ? "" : videoCodec.trim().toLowerCase(Locale.ROOT);
-        return vc.contains("dolby")
-                || vc.contains("dovi")
-                || vc.contains("dvhe")
-                || vc.contains("dvh1");
+        return KinoMpvPolicyAndCodecSupport.isHdrGammaOrCodec(videoGamma, videoCodec);
     }
 
     static String normalizeVideoMime(String videoCodec) {
-        if (videoCodec == null || videoCodec.trim().isEmpty()) return "";
-        String c = videoCodec.trim().toLowerCase(Locale.ROOT);
-        if (c.contains("dolby") || c.contains("dovi") || c.contains("dvhe") || c.contains("dvh1")) {
-            return "video/dolby-vision";
-        }
-        if (c.contains("hevc") || c.contains("h.265") || c.contains("h265")) return "video/hevc";
-        if (c.contains("h.264") || c.contains("h264") || c.contains("avc")) return "video/avc";
-        if (c.contains("av1") || c.contains("av01")) return "video/av01";
-        if (c.contains("vp9")) return "video/x-vnd.on2.vp9";
-        if (c.contains("mpeg4") || c.contains("mp4v")) return "video/mp4v-es";
-        return "";
+        return KinoMpvPolicyAndCodecSupport.normalizeVideoMime(videoCodec);
     }
 
     static List<String> buildMediaBadges(

@@ -11,6 +11,7 @@ mod danmaku_scan;
 mod hls_scan;
 mod config_scan;
 mod subtitle_scan;
+mod nfo_scan;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -941,6 +942,33 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoSubtitleNativeBridge_nati
             return std::ptr::null_mut();
         }
         let out = subtitle_scan::sanitize_cue_utf8(&raw);
+        env.byte_array_from_slice(&out)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoNfoNativeBridge_nativeParseNfoMetadata(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if buf.is_null() {
+            return std::ptr::null_mut();
+        }
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return std::ptr::null_mut();
+        };
+        if raw.is_empty() || raw.len() > nfo_scan::MAX_NFO_BYTES {
+            return std::ptr::null_mut();
+        }
+        let out = nfo_scan::parse_nfo_metadata_utf8(&raw);
+        if out.is_empty() {
+            return std::ptr::null_mut();
+        }
         env.byte_array_from_slice(&out)
             .map(|a| a.into_raw())
             .unwrap_or(std::ptr::null_mut())

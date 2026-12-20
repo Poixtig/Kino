@@ -379,31 +379,26 @@ final class TvSearchPages {
                 boolean sameSignatureAsPrev =
                         !currentSig.isEmpty() && currentSig.equals(cursor.lastPageSignature);
                 boolean allAlreadyDelivered = !emptyPage && ids.containsAll(currentPageIds);
-                int nextRepeats;
-                if (added > 0) {
-                    nextRepeats = 0;
-                } else if (emptyPage) {
-                    nextRepeats = MAX_CONSECUTIVE_REPEAT_PAGES;
-                } else if (sameSignatureAsPrev || (allAlreadyDelivered && !rewinding)) {
-                    nextRepeats = cursor.consecutiveRepeats + 1;
-                } else {
-                    nextRepeats = 0;
-                }
-
+                int nextRepeats =
+                        KinoSearchPagesHelperSupport.computeNextRepeats(
+                                added,
+                                emptyPage,
+                                sameSignatureAsPrev,
+                                allAlreadyDelivered,
+                                rewinding,
+                                cursor.consecutiveRepeats,
+                                MAX_CONSECUTIVE_REPEAT_PAGES);
                 boolean stuckRepeating = emptyPage || nextRepeats >= MAX_CONSECUTIVE_REPEAT_PAGES;
-                int nextPages;
-                if (cursor.pageHasRemainder || rewinding) {
-                    nextPages =
-                            (emptyPage
-                                            || (sameSignatureAsPrev
-                                                    && nextRepeats >= MAX_CONSECUTIVE_REPEAT_PAGES))
-                                    ? requested
-                                    : Math.max(requested, page.pageCount);
-                } else {
-                    // Allow skipping a pinned/duplicated intermediate page when the source
-                    // advertises further pages, while stopping boundedly on repeated loops.
-                    nextPages = stuckRepeating ? requested : Math.max(requested, page.pageCount);
-                }
+                int nextPages =
+                        KinoSearchPagesHelperSupport.computeNextPages(
+                                cursor.pageHasRemainder,
+                                rewinding,
+                                emptyPage,
+                                sameSignatureAsPrev,
+                                nextRepeats,
+                                MAX_CONSECUTIVE_REPEAT_PAGES,
+                                requested,
+                                page.pageCount);
                 int nextWatermark =
                         moreLeftOnPage || requested < cursor.rewindWatermark
                                 ? cursor.rewindWatermark
@@ -448,52 +443,19 @@ final class TvSearchPages {
                 safeKeep == 0
                         ? Collections.emptyList()
                         : new ArrayList<>(videos.subList(0, safeKeep));
-        Set<String> keptIds = new HashSet<>();
-        for (Cms.Video v : kept) keptIds.add(v.id);
-
-        List<Cursor> trimmedCursors = new ArrayList<>(cursors.size());
-        for (Cursor c : cursors) {
-            Set<String> retainedSeen = new HashSet<>();
-            for (String id : c.seen) {
-                if (keptIds.contains(id)) retainedSeen.add(id);
-            }
-            // Reset cursor to page 1 with pageHasRemainder=true and remember the highest page
-            // previously reached so re-fetching skips retained pages (even across multi-page
-            // trims) and recovers every evicted item without retaining Cms.Video refs.
-            int watermark = Math.max(1, Math.max(c.page, c.rewindWatermark));
-            trimmedCursors.add(
-                    new Cursor(c.term, 1, Math.max(1, c.pages), true, watermark, retainedSeen));
-        }
+        List<Cursor> trimmedCursors = KinoSearchPagesHelperSupport.trimCursors(cursors, kept);
         return new TvSearchPages(query, kept, trimmedCursors, false, true);
     }
 
-    private static boolean isDirectTerm(String query, String term) {
-        return term.equalsIgnoreCase(query) || SearchVariants.sequelVariants(query).contains(term);
-    }
-
     private static void requirePage(Cms.Listing page, int requested) throws IOException {
-        if (page == null || page.page != requested)
-            throw new IOException("来源返回的搜索页码与请求不符，请重试或更换来源");
-        if (page.videos.size() > 500) throw new IOException("单页超过 500 项限制");
+        KinoSearchPagesHelperSupport.requirePage(page, requested);
     }
 
     private static boolean isBlankQuery(String raw) {
-        if (raw == null || raw.isEmpty()) return true;
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            if (!Character.isWhitespace(c)
-                    && !Character.isSpaceChar(c)
-                    && c != '\u00a0'
-                    && c != '\u3000'
-                    && c != '\ufeff'
-                    && c != '\u200b') {
-                return false;
-            }
-        }
-        return true;
+        return KinoSearchPagesHelperSupport.isBlankQuery(raw);
     }
 
     private static boolean playable(Cms.Video v) {
-        return v != null && v.id != null && !v.id.isEmpty() && !v.id.startsWith("msearch:");
+        return KinoSearchPagesHelperSupport.playable(v);
     }
 }

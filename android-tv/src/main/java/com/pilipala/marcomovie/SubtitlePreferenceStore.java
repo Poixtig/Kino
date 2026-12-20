@@ -5,7 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -32,11 +31,6 @@ final class SubtitlePreferenceStore {
 
     private static final Map<String, Selection> PRIVATE_RECORDS = new LinkedHashMap<>();
     private static final Map<String, Selection> PRIVATE_AUDIO_RECORDS = new LinkedHashMap<>();
-
-    private static final Pattern EPISODE_TOKEN_PATTERN =
-            Pattern.compile(
-                    "(?i)(?:s\\d{1,3}e\\d{1,4}|ep?\\.?\\d{1,4}|第\\s*\\d{1,4}\\s*[集话話回期]|\\b\\d{2,4}\\b)");
-    private static final Pattern SPACE_COLLAPSE_PATTERN = Pattern.compile("[\\s._-]+");
 
     static final class Selection {
         final boolean disabled;
@@ -231,47 +225,8 @@ final class SubtitlePreferenceStore {
         return -1;
     }
 
-    private static int findBestMandarinOnlyAudio(List<String> trackLabels) {
-        int best = -1;
-        int bestScore = Integer.MIN_VALUE;
-        for (int i = 0; i < trackLabels.size(); i++) {
-            String clean = cleanLabel(trackLabels.get(i));
-            if (isCommentaryOrAdTrack(clean)) continue;
-            String bucket = detectLangBucket(clean);
-            int score = 0;
-            if ("zh".equals(bucket) || "zh-hans".equals(bucket)) score = 100;
-            else if ("zh-hant".equals(bucket)) score = 88;
-            if (score > 0) {
-                score += audioQualityTieBreaker(clean);
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = i;
-                }
-            }
-        }
-        return best;
-    }
-
     private static int findBestMandarinOrChineseAudio(List<String> trackLabels) {
-        int best = -1;
-        int bestScore = Integer.MIN_VALUE;
-        for (int i = 0; i < trackLabels.size(); i++) {
-            String clean = cleanLabel(trackLabels.get(i));
-            if (isCommentaryOrAdTrack(clean)) continue;
-            String bucket = detectLangBucket(clean);
-            int score = 0;
-            if ("zh".equals(bucket) || "zh-hans".equals(bucket)) score = 100;
-            else if ("zh-hant".equals(bucket)) score = 88;
-            else if ("zh-yue".equals(bucket)) score = 78;
-            if (score > 0) {
-                score += audioQualityTieBreaker(clean);
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = i;
-                }
-            }
-        }
-        return best;
+        return KinoSubtitleTrackAndBindingSupport.findBestMandarinOrChineseAudio(trackLabels);
     }
 
     private static int findFirstCleanAudio(List<String> trackLabels) {
@@ -281,14 +236,6 @@ final class SubtitlePreferenceStore {
         return trackLabels.isEmpty() ? -1 : 0;
     }
 
-    private static int audioQualityTieBreaker(String clean) {
-        return KinoSubtitleTrackPolicy.audioQualityTieBreaker(clean);
-    }
-
-    private static boolean hasWord(String lower, String word) {
-        return KinoSubtitleTrackPolicy.hasWord(lower, word);
-    }
-
     /**
      * Resolves the track index to select on the next episode.
      *
@@ -296,119 +243,15 @@ final class SubtitlePreferenceStore {
      *     when no preference applies.
      */
     static int matchTrackIndex(Selection saved, List<String> trackLabels) {
-        if (saved == null) return -1;
-        if (saved.disabled) return -2;
-        if (trackLabels == null || trackLabels.isEmpty()) return -1;
-
-        int n = trackLabels.size();
-        String[] cleaned = new String[n];
-        for (int i = 0; i < n; i++) {
-            cleaned[i] = cleanLabel(trackLabels.get(i));
-        }
-
-        // 1. Exact label match (case-insensitive), preferring closest to saved track index.
-        if (!saved.label.isEmpty()) {
-            int best = -1;
-            int bestDist = Integer.MAX_VALUE;
-            for (int i = 0; i < n; i++) {
-                if (saved.label.equalsIgnoreCase(cleaned[i])) {
-                    int dist = Math.abs(i - saved.trackIndex);
-                    if (dist < bestDist) {
-                        bestDist = dist;
-                        best = i;
-                    }
-                }
-            }
-            if (best >= 0) return best;
-        }
-
-        // 2. Episode-number-invariant template match (e.g., S01E01.chs.ass -> S01E02.chs.ass).
-        if (!saved.template.isEmpty()) {
-            int best = -1;
-            int bestDist = Integer.MAX_VALUE;
-            for (int i = 0; i < n; i++) {
-                String tpl = normalizeTemplate(cleaned[i]);
-                if (!tpl.isEmpty() && saved.template.equals(tpl)) {
-                    int dist = Math.abs(i - saved.trackIndex);
-                    if (dist < bestDist) {
-                        bestDist = dist;
-                        best = i;
-                    }
-                }
-            }
-            if (best >= 0) return best;
-        }
-
-        // 3. Language/script bucket match (exact bucket first, then compatible zh family).
-        if (!saved.langBucket.isEmpty()) {
-            int best = -1;
-            int bestDist = Integer.MAX_VALUE;
-            for (int i = 0; i < n; i++) {
-                if (saved.langBucket.equals(detectLangBucket(cleaned[i]))) {
-                    int dist = Math.abs(i - saved.trackIndex);
-                    if (dist < bestDist) {
-                        bestDist = dist;
-                        best = i;
-                    }
-                }
-            }
-            if (best >= 0) return best;
-
-            if (saved.langBucket.startsWith("zh") && !"zh-yue".equals(saved.langBucket)) {
-                for (int i = 0; i < n; i++) {
-                    String b = detectLangBucket(cleaned[i]);
-                    if (b.startsWith("zh") && !"zh-yue".equals(b)) {
-                        int dist = Math.abs(i - saved.trackIndex);
-                        if (dist < bestDist) {
-                            bestDist = dist;
-                            best = i;
-                        }
-                    }
-                }
-                if (best >= 0) return best;
-            }
-        }
-
-        // 4. Same-position index fallback when track ordering stays consistent across episodes.
-        if (saved.trackIndex >= 0 && saved.trackIndex < n) {
-            return saved.trackIndex;
-        }
-        return -1;
+        return KinoSubtitleTrackAndBindingSupport.matchTrackIndex(saved, trackLabels);
     }
 
     private static Map<String, Selection> parseMap(String rawJson) {
-        Map<String, Selection> out = new LinkedHashMap<>();
-        if (rawJson == null || rawJson.trim().isEmpty()) return out;
-        try {
-            JSONArray arr = new JSONArray(rawJson);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                String k = o.optString("k", "");
-                if (k.isEmpty()) continue;
-                Selection sel = Selection.fromJson(o);
-                if (sel != null) out.put(k, sel);
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
+        return KinoSubtitleTrackAndBindingSupport.parseMap(rawJson);
     }
 
     private static String serializeMap(Map<String, Selection> map) {
-        while (map.size() > MAX_ENTRIES) {
-            Iterator<String> it = map.keySet().iterator();
-            if (!it.hasNext()) break;
-            it.next();
-            it.remove();
-        }
-        JSONArray arr = new JSONArray();
-        for (Map.Entry<String, Selection> e : map.entrySet()) {
-            try {
-                arr.put(e.getValue().toJson(e.getKey()));
-            } catch (Exception ignored) {
-            }
-        }
-        return arr.toString();
+        return KinoSubtitleTrackAndBindingSupport.serializeMap(map);
     }
 
     static Selection read(String rawJson, String siteKey, String videoKey) {
@@ -580,112 +423,27 @@ final class SubtitlePreferenceStore {
         PRIVATE_EXTERNAL_BINDINGS.clear();
     }
 
-    private static LinkedHashMap<String, ExternalBinding> parseExternalMap(String json) {
-        LinkedHashMap<String, ExternalBinding> map = new LinkedHashMap<>();
-        if (json == null || json.trim().isEmpty()) return map;
-        try {
-            JSONArray arr = new JSONArray(json);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                String k = o.optString("k", "").trim();
-                if (k.isEmpty()) continue;
-                ExternalBinding b = ExternalBinding.fromJson(o);
-                if (b != null) map.put(k, b);
-            }
-        } catch (Throwable ignored) {
-        }
-        return map;
-    }
-
-    private static String serializeExternalMap(
-            LinkedHashMap<String, ExternalBinding> map, boolean includeLocalPath) {
-        JSONArray arr = new JSONArray();
-        int count = 0;
-        for (Map.Entry<String, ExternalBinding> e : map.entrySet()) {
-            if (count >= MAX_EXTERNAL_BINDINGS) break;
-            try {
-                arr.put(e.getValue().toJson(e.getKey(), includeLocalPath));
-                count++;
-            } catch (Throwable ignored) {
-            }
-        }
-        return arr.toString();
-    }
-
     static ExternalBinding getExternalBinding(String json, String siteKey, String videoKey) {
         String k = recordKey(siteKey, videoKey);
         if (k.isEmpty()) return null;
-        return parseExternalMap(json).get(k);
+        return KinoSubtitleTrackAndBindingSupport.parseExternalMap(json).get(k);
     }
 
     static String putExternalBinding(
             String json, String siteKey, String videoKey, ExternalBinding b) {
-        String k = recordKey(siteKey, videoKey);
-        if (k.isEmpty() || b == null) return json == null ? "[]" : json;
-        LinkedHashMap<String, ExternalBinding> oldMap = parseExternalMap(json);
-        oldMap.remove(k);
-        LinkedHashMap<String, ExternalBinding> out = new LinkedHashMap<>();
-        out.put(k, b);
-        out.putAll(oldMap);
-        return serializeExternalMap(out, true);
+        return KinoSubtitleTrackAndBindingSupport.putExternalBinding(json, siteKey, videoKey, b);
     }
 
     static String removeExternalBinding(String json, String siteKey, String videoKey) {
-        String k = recordKey(siteKey, videoKey);
-        if (k.isEmpty()) return json == null ? "[]" : json;
-        LinkedHashMap<String, ExternalBinding> map = parseExternalMap(json);
-        map.remove(k);
-        return serializeExternalMap(map, true);
+        return KinoSubtitleTrackAndBindingSupport.removeExternalBinding(json, siteKey, videoKey);
     }
 
     static JSONArray exportSyncableExternalBindings(String localJson) {
-        LinkedHashMap<String, ExternalBinding> map = parseExternalMap(localJson);
-        JSONArray arr = new JSONArray();
-        int count = 0;
-        for (Map.Entry<String, ExternalBinding> e : map.entrySet()) {
-            if (count >= MAX_EXTERNAL_BINDINGS) break;
-            ExternalBinding b = e.getValue();
-            // Only cloud-sync bindings that have an online URL (local phone uploads stay on device)
-            if (b == null || b.url.isEmpty()) continue;
-            try {
-                arr.put(b.toJson(e.getKey(), false));
-                count++;
-            } catch (Throwable ignored) {
-            }
-        }
-        return arr;
+        return KinoSubtitleTrackAndBindingSupport.exportSyncableExternalBindings(localJson);
     }
 
     static String mergeExternalBindingsJson(String localJson, JSONArray remoteArr) {
-        LinkedHashMap<String, ExternalBinding> merged = parseExternalMap(localJson);
-        if (remoteArr != null) {
-            for (int i = 0; i < remoteArr.length(); i++) {
-                JSONObject o = remoteArr.optJSONObject(i);
-                if (o == null) continue;
-                String k = o.optString("k", "").trim();
-                if (k.isEmpty()) continue;
-                ExternalBinding remote = ExternalBinding.fromJson(o);
-                if (remote == null || remote.url.isEmpty()) continue;
-                ExternalBinding local = merged.get(k);
-                if (local == null || remote.updatedAt > local.updatedAt) {
-                    String preservedPath =
-                            (local != null && remote.url.equals(local.url)) ? local.localPath : "";
-                    merged.put(
-                            k,
-                            new ExternalBinding(
-                                    remote.title,
-                                    remote.provider,
-                                    remote.url,
-                                    remote.format,
-                                    remote.langLabel,
-                                    preservedPath,
-                                    remote.delayMs,
-                                    remote.updatedAt));
-                }
-            }
-        }
-        return serializeExternalMap(merged, true);
+        return KinoSubtitleTrackAndBindingSupport.mergeExternalBindingsJson(localJson, remoteArr);
     }
 
 }

@@ -2,13 +2,6 @@
 package com.pilipala.marcomovie;
 
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.ColorFilter;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.PixelFormat;
-import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -32,10 +25,6 @@ import java.util.List;
 final class MediaBadgeView {
     static final int LINE_PICKER_MAX_BADGES = 3;
     static final int HERO_MAX_BADGES = 5;
-
-    private static final int FOCUSED_FILL_ARGB = 0xfff5f5f7;
-    private static final int FOCUSED_STROKE_ARGB = 0xfff5f5f7;
-    private static final int FOCUSED_TEXT_ARGB = 0xff101013;
 
     private static volatile boolean assetAttempted;
 
@@ -282,41 +271,8 @@ final class MediaBadgeView {
         return tv;
     }
 
-    private static boolean isDolbyBadge(MediaBadges.Badge badge) {
-        if (badge == null) return false;
-        String id = badge.id == null ? "" : badge.id.toLowerCase(java.util.Locale.ROOT);
-        String label = badge.label == null ? "" : badge.label.toLowerCase(java.util.Locale.ROOT);
-        return id.contains("dolby")
-                || id.contains("dv")
-                || id.contains("atmos")
-                || id.contains("truehd")
-                || id.contains("ddp")
-                || id.contains("eac3")
-                || label.contains("dolby")
-                || label.contains("杜比")
-                || label.contains("atmos")
-                || label.contains("truehd")
-                || label.contains("dv");
-    }
-
-    private static boolean isChannelBadge(MediaBadges.Badge badge) {
-        if (badge == null || badge.label == null) return false;
-        String l = badge.label.trim();
-        return "5.1".equals(l)
-                || "7.1".equals(l)
-                || "2.0".equals(l)
-                || "5.1ch".equalsIgnoreCase(l)
-                || "7.1ch".equalsIgnoreCase(l)
-                || "channels".equals(badge.group);
-    }
-
     private static String formatBadgeDisplayLabel(MediaBadges.Badge badge) {
-        if (badge == null || badge.label == null) return "";
-        String raw = badge.label.trim();
-        if ("杜比视界".equals(raw)) return "Dolby VISION";
-        if ("杜比全景声".equals(raw)) return "Dolby ATMOS";
-        if ("DV · ATMOS".equalsIgnoreCase(raw)) return "Dolby VISION · ATMOS";
-        return raw;
+        return KinoMediaBadgeLayoutSupport.formatBadgeDisplayLabel(badge);
     }
 
     private static Drawable createVectorGlyphForBadge(
@@ -325,172 +281,21 @@ final class MediaBadgeView {
             int tintColor,
             boolean compact,
             boolean tvStyle) {
-        if (isDolbyBadge(badge)) {
-            int h = a.dp(compact ? 10f : (tvStyle ? 12.5f : 11f));
-            int w = Math.round(h * 1.42f);
-            Drawable d = new DoubleDGlyphDrawable(tintColor);
-            d.setBounds(0, 0, w, h);
-            return d;
-        }
-        if (isChannelBadge(badge)) {
-            int h = a.dp(compact ? 10f : (tvStyle ? 12.5f : 11f));
-            int w = Math.round(h * 1.15f);
-            Drawable d = new SpeakerGlyphDrawable(tintColor);
-            d.setBounds(0, 0, w, h);
-            return d;
-        }
-        return null;
-    }
-
-    /** Crisp monochrome Double-D vector glyph matching Infuse / Apple TV dark spec badges. */
-    private static final class DoubleDGlyphDrawable extends Drawable {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path leftD = new Path();
-        private final Path rightD = new Path();
-        private final RectF oval = new RectF();
-
-        DoubleDGlyphDrawable(int color) {
-            paint.setColor(color);
-            paint.setStyle(Paint.Style.FILL);
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            Rect b = getBounds();
-            float w = b.width();
-            float h = b.height();
-            if (w <= 0 || h <= 0) return;
-            float gap = Math.max(1f, w * 0.08f);
-            float halfW = (w - gap) * 0.5f;
-            float r = h * 0.48f;
-
-            leftD.reset();
-            leftD.moveTo(b.left, b.top);
-            leftD.lineTo(b.left + halfW - r * 0.45f, b.top);
-            oval.set(b.left + halfW - r * 1.05f, b.top, b.left + halfW, b.bottom);
-            leftD.arcTo(oval, -90f, 180f, false);
-            leftD.lineTo(b.left, b.bottom);
-            leftD.close();
-
-            float rx = b.left + halfW + gap;
-            rightD.reset();
-            rightD.moveTo(b.right, b.top);
-            rightD.lineTo(rx + r * 0.45f, b.top);
-            oval.set(rx, b.top, rx + r * 1.05f, b.bottom);
-            rightD.arcTo(oval, -90f, -180f, false);
-            rightD.lineTo(b.right, b.bottom);
-            rightD.close();
-
-            canvas.drawPath(leftD, paint);
-            canvas.drawPath(rightD, paint);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            paint.setAlpha(alpha);
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter colorFilter) {
-            paint.setColorFilter(colorFilter);
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
-    }
-
-    /** Crisp monochrome speaker + sound-wave glyph for 5.1 / 7.1 channel badges. */
-    private static final class SpeakerGlyphDrawable extends Drawable {
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path cone = new Path();
-        private final RectF arcBox = new RectF();
-
-        SpeakerGlyphDrawable(int color) {
-            fillPaint.setColor(color);
-            fillPaint.setStyle(Paint.Style.FILL);
-            strokePaint.setColor(color);
-            strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setStrokeCap(Paint.Cap.ROUND);
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            Rect b = getBounds();
-            float w = b.width();
-            float h = b.height();
-            if (w <= 0 || h <= 0) return;
-            cone.reset();
-            cone.moveTo(b.left + w * 0.04f, b.top + h * 0.34f);
-            cone.lineTo(b.left + w * 0.28f, b.top + h * 0.34f);
-            cone.lineTo(b.left + w * 0.56f, b.top + h * 0.14f);
-            cone.lineTo(b.left + w * 0.56f, b.bottom - h * 0.14f);
-            cone.lineTo(b.left + w * 0.28f, b.bottom - h * 0.34f);
-            cone.lineTo(b.left + w * 0.04f, b.bottom - h * 0.34f);
-            cone.close();
-            canvas.drawPath(cone, fillPaint);
-
-            strokePaint.setStrokeWidth(Math.max(1f, h * 0.11f));
-            float cx = b.left + w * 0.58f;
-            float cy = b.top + h * 0.5f;
-            float r1 = h * 0.22f;
-            arcBox.set(cx - r1, cy - r1, cx + r1, cy + r1);
-            canvas.drawArc(arcBox, -42f, 84f, false, strokePaint);
-            float r2 = h * 0.38f;
-            arcBox.set(cx - r2, cy - r2, cx + r2, cy + r2);
-            canvas.drawArc(arcBox, -45f, 90f, false, strokePaint);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            fillPaint.setAlpha(alpha);
-            strokePaint.setAlpha(alpha);
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter colorFilter) {
-            fillPaint.setColorFilter(colorFilter);
-            strokePaint.setColorFilter(colorFilter);
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
+        return KinoMediaBadgeLayoutSupport.createVectorGlyphForBadge(
+                a, badge, tintColor, compact, tvStyle);
     }
 
     private static GradientDrawable pillDrawable(
             MainActivity a, int fillColor, int strokeColor, float radiusDp, float strokeDp) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(fillColor);
-        gd.setCornerRadius(a.dp(radiusDp));
-        gd.setStroke(Math.max(1, a.dp(strokeDp)), strokeColor);
-        return gd;
+        return KinoMediaBadgeLayoutSupport.pillDrawable(
+                a, fillColor, strokeColor, radiusDp, strokeDp);
     }
 
     private static int ensureMinAlpha(int argb, int minAlpha) {
-        int alpha = Math.max((argb >>> 24) & 0xff, minAlpha);
-        return (alpha << 24) | (argb & 0x00ffffff);
+        return KinoMediaBadgeLayoutSupport.ensureMinAlpha(argb, minAlpha);
     }
 
-    /**
-     * Returns {@code {textArgb, fillArgb, strokeArgb, solidFillArgb}} locked 1:1 with {@code
-     * shared/ui-spec/motion-tokens.json#badgeStyles}.
-     */
     static int[] colorsForStyle(String style) {
-        // Unified monochrome Infuse / Apple TV charcoal-frosted spec badges (zero garish neon)
-        if ("uhdGold".equals(style)
-                || "premiumCombo".equals(style)
-                || "visionPurple".equals(style)
-                || "hdrBlue".equals(style)
-                || "spatialAudio".equals(style)) {
-            return new int[] {0xfff5f5f7, 0xd42c2d33, 0x30ffffff, 0xf224252a};
-        }
-        if ("platformTag".equals(style)) {
-            return new int[] {0xffe8e8ed, 0xc826272d, 0x28ffffff, 0xee202126};
-        }
-        return new int[] {0xffededf2, 0xcc292a30, 0x28ffffff, 0xf0222328};
+        return KinoMediaBadgeLayoutSupport.colorsForStyle(style);
     }
 }

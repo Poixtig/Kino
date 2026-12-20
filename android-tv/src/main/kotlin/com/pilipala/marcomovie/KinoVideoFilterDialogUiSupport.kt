@@ -58,18 +58,18 @@ internal object KinoVideoFilterDialogUiSupport {
             tv.background =
                 TvV17Surface.rounded(
                     MainActivity.WHITE,
-                    a.dp(999f),
+                    a.dp(999f).toFloat(),
                     0xffffffff.toInt(),
                     max(1, a.dp(1.5f)),
                 )
             tv.setTextColor(MainActivity.DARK)
         } else if (hasActive) {
             tv.background =
-                TvV17Surface.rounded(0x38ff453a, a.dp(999f), 0x70ff453a, max(1, a.dp(1f)))
+                TvV17Surface.rounded(0x38ff453a, a.dp(999f).toFloat(), 0x70ff453a, max(1, a.dp(1f)))
             tv.setTextColor(0xffff9b95.toInt())
         } else {
             tv.background =
-                TvV17Surface.rounded(0x18ffffff, a.dp(999f), 0x28ffffff, max(1, a.dp(1f)))
+                TvV17Surface.rounded(0x18ffffff, a.dp(999f).toFloat(), 0x28ffffff, max(1, a.dp(1f)))
             tv.setTextColor(0xffb8c2d0.toInt())
         }
         val s = if (focused && !a.reduced) 1.03f else 1f
@@ -83,7 +83,7 @@ internal object KinoVideoFilterDialogUiSupport {
             pill.background =
                 TvV17Surface.rounded(
                     MainActivity.WHITE,
-                    a.dp(999f),
+                    a.dp(999f).toFloat(),
                     0xffffffff.toInt(),
                     max(1, a.dp(1.5f)),
                 )
@@ -93,7 +93,7 @@ internal object KinoVideoFilterDialogUiSupport {
             pill.background =
                 TvV17Surface.rounded(
                     0xdf0a84ff.toInt(),
-                    a.dp(999f),
+                    a.dp(999f).toFloat(),
                     0x66ffffff,
                     max(1, a.dp(1f)),
                 )
@@ -101,7 +101,7 @@ internal object KinoVideoFilterDialogUiSupport {
             pill.setTypeface(null, Typeface.BOLD)
         } else {
             pill.background =
-                TvV17Surface.rounded(0x18ffffff, a.dp(999f), 0x24ffffff, max(1, a.dp(1f)))
+                TvV17Surface.rounded(0x18ffffff, a.dp(999f).toFloat(), 0x24ffffff, max(1, a.dp(1f)))
             pill.setTextColor(0xffdce3ed.toInt())
             pill.setTypeface(null, Typeface.NORMAL)
         }

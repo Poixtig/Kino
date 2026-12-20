@@ -1695,7 +1695,7 @@ public final class ImmersivePoster extends FrameLayout {
                                         }
                                     });
                         }
-                    } catch (Throwable ignored) {
+                    } catch (OutOfMemoryError | Exception ignored) {
                     }
                 });
     }
@@ -1719,7 +1719,7 @@ public final class ImmersivePoster extends FrameLayout {
                                     }
                                     backdrop.invalidate();
                                 });
-                    } catch (Throwable ignored) {
+                    } catch (OutOfMemoryError | Exception ignored) {
                     }
                 });
         backdrop.invalidate();

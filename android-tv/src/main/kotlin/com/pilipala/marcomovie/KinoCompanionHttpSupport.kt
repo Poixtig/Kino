@@ -22,7 +22,7 @@ import org.json.JSONObject
  */
 internal object KinoCompanionHttpSupport {
 
-    internal data class HttpRequest(
+    internal class HttpRequest(
         val method: String,
         val path: String,
         val rawPath: String,
@@ -89,7 +89,7 @@ internal object KinoCompanionHttpSupport {
                 preferredPrefix.isNotEmpty() -> preferredPrefix
                 else -> fallback
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             return ""
         }
     }
@@ -117,7 +117,7 @@ internal object KinoCompanionHttpSupport {
             if (eq > 0 && part.substring(0, eq) == key) {
                 return try {
                     URLDecoder.decode(part.substring(eq + 1), "UTF-8").trim()
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     part.substring(eq + 1).trim()
                 }
             }
@@ -271,6 +271,22 @@ internal object KinoCompanionHttpSupport {
         )
     }
 
+    private const val MAX_PROXY_RESPONSE_BYTES = 16 * 1024 * 1024
+
+    private fun readBoundedBytes(stream: InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16384)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     internal fun proxyToLocalServer(
         output: OutputStream,
         targetPort: Int,
@@ -301,12 +317,19 @@ internal object KinoCompanionHttpSupport {
             val code = conn.responseCode
             val respType = conn.contentType ?: "text/html; charset=utf-8"
             val stream = if (code >= 400) conn.errorStream ?: conn.inputStream else conn.inputStream
-            val respBytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+            val respBytes = if (stream == null) {
+                ByteArray(0)
+            } else {
+                stream.use { readBoundedBytes(it, MAX_PROXY_RESPONSE_BYTES) } ?: run {
+                    writeJson(output, 502, JSONObject().put("ok", false).put("error", "proxy_response_too_large"))
+                    return
+                }
+            }
             writeResponse(output, code, respType, respBytes)
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             writeJson(output, 502, JSONObject().put("ok", false).put("error", "proxy_failed"))
         } finally {
-            try { conn?.disconnect() } catch (_: Throwable) {}
+            try { conn?.disconnect() } catch (_: Exception) {}
         }
     }
 

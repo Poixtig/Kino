@@ -127,17 +127,11 @@ final class TvNetdiskDirectQr {
     }
 
     static boolean supports(String driveKey) {
-        if (driveKey == null) return false;
-        String k = driveKey.trim().toLowerCase(Locale.ROOT);
-        return "quark".equals(k) || "uc".equals(k) || "baidu".equals(k) || "ali".equals(k);
+        return KinoNetdiskDirectQrSupport.supports(driveKey);
     }
 
     static String scanPromptHint(String driveKey) {
-        if ("quark".equalsIgnoreCase(driveKey)) return "夸克 App 扫码 · 支持全源同步";
-        if ("uc".equalsIgnoreCase(driveKey)) return "UC App 扫码① · 网页分享凭据";
-        if ("baidu".equalsIgnoreCase(driveKey)) return "百度网盘 App 扫码 · 支持全源同步";
-        if ("ali".equalsIgnoreCase(driveKey)) return "阿里云盘 App 扫码 · 支持全源同步";
-        return "请使用手机 App 扫码登录";
+        return KinoNetdiskDirectQrSupport.scanPromptHint(driveKey);
     }
 
     QrSession startSession(String driveKey) throws IOException {
@@ -678,38 +672,7 @@ final class TvNetdiskDirectQr {
     }
 
     static String parseAliRefreshTokenFromBizExt(String base64) {
-        if (base64 == null || base64.trim().isEmpty()) return "";
-        byte[] raw = decodeBase64(base64.trim());
-        if (raw.length == 0) return "";
-        for (String csName : new String[] {"GBK", "UTF-8", "ISO-8859-1"}) {
-            try {
-                if (!Charset.isSupported(csName)) continue;
-                JSONObject root = new JSONObject(new String(raw, Charset.forName(csName)));
-                JSONObject pds = root.optJSONObject("pds_login_result");
-                if (pds == null) pds = root;
-                String rt = pds.optString("refreshToken", "").trim();
-                if (rt.isEmpty()) rt = pds.optString("refresh_token", "").trim();
-                if (!rt.isEmpty()) return rt;
-            } catch (Exception ignored) {
-            }
-        }
-        String ascii = new String(raw, StandardCharsets.ISO_8859_1);
-        String rt = extractJsonStringField(ascii, "refreshToken");
-        if (rt.isEmpty()) rt = extractJsonStringField(ascii, "refresh_token");
-        return rt;
-    }
-
-    private static String extractJsonStringField(String text, String key) {
-        String marker = "\"" + key + "\"";
-        int idx = text.indexOf(marker);
-        if (idx < 0) return "";
-        int colon = text.indexOf(':', idx + marker.length());
-        if (colon < 0) return "";
-        int q1 = text.indexOf('"', colon + 1);
-        if (q1 < 0) return "";
-        int q2 = text.indexOf('"', q1 + 1);
-        if (q2 <= q1) return "";
-        return text.substring(q1 + 1, q2).trim();
+        return KinoNetdiskDirectQrSupport.parseAliRefreshTokenFromBizExt(base64);
     }
 
     // ---- HTTP & Cookie utilities ----
@@ -780,26 +743,7 @@ final class TvNetdiskDirectQr {
     }
 
     private static void collectSetCookies(HttpURLConnection conn, Map<String, String> jar) {
-        if (conn == null || jar == null) return;
-        Map<String, List<String>> hdrs = conn.getHeaderFields();
-        if (hdrs == null) return;
-        for (Map.Entry<String, List<String>> e : hdrs.entrySet()) {
-            if (e.getKey() != null
-                    && "Set-Cookie".equalsIgnoreCase(e.getKey())
-                    && e.getValue() != null) {
-                for (String raw : e.getValue()) {
-                    if (raw == null) continue;
-                    int semi = raw.indexOf(';');
-                    String pair = semi >= 0 ? raw.substring(0, semi).trim() : raw.trim();
-                    int eq = pair.indexOf('=');
-                    if (eq > 0) {
-                        String k = pair.substring(0, eq).trim();
-                        String v = pair.substring(eq + 1).trim();
-                        if (!k.isEmpty() && !v.isEmpty()) jar.put(k, v);
-                    }
-                }
-            }
-        }
+        KinoNetdiskDirectQrSupport.collectSetCookies(conn, jar);
     }
 
     private static boolean hasCookie(Map<String, String> jar, String key) {
@@ -807,32 +751,15 @@ final class TvNetdiskDirectQr {
     }
 
     private static String cookieIgnoreCase(Map<String, String> jar, String key) {
-        if (jar == null || key == null) return "";
-        for (Map.Entry<String, String> e : jar.entrySet()) {
-            if (key.equalsIgnoreCase(e.getKey())
-                    && e.getValue() != null
-                    && !e.getValue().isEmpty()) {
-                return e.getValue().trim();
-            }
-        }
-        return "";
+        return KinoNetdiskDirectQrSupport.cookieIgnoreCase(jar, key);
     }
 
     private static boolean hasUsableQuarkOrUcCookie(String cookie) {
-        if (cookie == null || cookie.trim().length() < 12) return false;
-        String lower = cookie.toLowerCase(Locale.ROOT);
-        return lower.contains("__pus=") || lower.contains("__puus=");
+        return KinoNetdiskDirectQrSupport.hasUsableQuarkOrUcCookie(cookie);
     }
 
     private static String formatCookieMap(Map<String, String> jar) {
-        if (jar == null || jar.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> e : jar.entrySet()) {
-            if (e.getKey() == null || e.getValue() == null || e.getValue().isEmpty()) continue;
-            if (sb.length() > 0) sb.append("; ");
-            sb.append(e.getKey()).append('=').append(e.getValue());
-        }
-        return sb.toString();
+        return KinoNetdiskDirectQrSupport.formatCookieMap(jar);
     }
 
     private static void putIfNonEmpty(Map<String, String> map, String key, String val) {
@@ -855,67 +782,23 @@ final class TvNetdiskDirectQr {
     }
 
     private static JSONObject parseJson(String body) throws IOException {
-        try {
-            return new JSONObject(body == null ? "" : body.trim());
-        } catch (Exception e) {
-            throw new IOException("响应不是有效 JSON");
-        }
+        return KinoNetdiskDirectQrSupport.parseJson(body);
     }
 
     private static JSONObject parseJsonSafe(String body) {
-        if (body == null || body.trim().isEmpty()) return null;
-        try {
-            return new JSONObject(body.trim());
-        } catch (Exception ignored) {
-            return null;
-        }
+        return KinoNetdiskDirectQrSupport.parseJsonSafe(body);
     }
 
     static JSONObject parseJsonpOrJson(String body) throws IOException {
-        if (body == null) throw new IOException("空响应");
-        String t = body.trim();
-        if (t.startsWith("{")) return parseJson(t);
-        int open = t.indexOf('(');
-        int close = t.lastIndexOf(')');
-        if (open >= 0 && close > open) {
-            return parseJson(t.substring(open + 1, close));
-        }
-        throw new IOException("无法解析 JSONP 响应");
+        return KinoNetdiskDirectQrSupport.parseJsonpOrJson(body);
     }
 
     private static String urlEncode(String s) {
-        try {
-            return URLEncoder.encode(s == null ? "" : s, "UTF-8");
-        } catch (Exception e) {
-            return s == null ? "" : s;
-        }
+        return KinoNetdiskDirectQrSupport.urlEncode(s);
     }
 
     static byte[] decodeBase64(String input) {
-        String clean = RX_WHITESPACE.matcher(input).replaceAll("");
-        int len = clean.length();
-        if (len == 0) return new byte[0];
-        ByteArrayOutputStream out = new ByteArrayOutputStream((len * 3) / 4);
-        int buf = 0;
-        int bits = 0;
-        for (int i = 0; i < len; i++) {
-            char c = clean.charAt(i);
-            if (c == '=') break;
-            int v;
-            if (c >= 'A' && c <= 'Z') v = c - 'A';
-            else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
-            else if (c >= '0' && c <= '9') v = c - '0' + 52;
-            else if (c == '+' || c == '-') v = 62;
-            else if (c == '/' || c == '_') v = 63;
-            else continue;
-            buf = (buf << 6) | v;
-            bits += 6;
-            if (bits >= 8) {
-                bits -= 8;
-                out.write((buf >> bits) & 0xff);
-            }
-        }
-        return out.toByteArray();
+        return KinoNetdiskDirectQrSupport.decodeBase64(input);
     }
 
     /** Refreshes a UC cookie header via official {@code pc-api.uc.cn/1/clouddrive/config}. */

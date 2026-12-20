@@ -185,11 +185,8 @@ final class HomeCuratedRenderer {
     }
 
     static int initialDramaCards(int count, boolean initialHero, int viewportWidth, int cardWidth) {
-        if (!initialHero || viewportWidth <= 0 || cardWidth <= 0) return count;
-        // The full display width overestimates a split shelf; artwork alone underestimates
-        // its card pitch. One extra real card keeps even a partially exposed edge populated.
-        int visible = (viewportWidth + cardWidth - 1) / cardWidth;
-        return Math.min(count, visible + 1);
+        return KinoHomeCuratedLayoutAndMetaSupport.initialDramaCards(
+                count, initialHero, viewportWidth, cardWidth);
     }
 
     private interface ShelfCardBuilder {
@@ -202,11 +199,8 @@ final class HomeCuratedRenderer {
             int abovePx,
             int viewportHeight,
             String savedFocus) {
-        return cold
-                && firstRowPresent
-                && viewportHeight > 0
-                && abovePx >= viewportHeight
-                && (savedFocus == null || savedFocus.equals("home-curated-hero-play"));
+        return KinoHomeCuratedLayoutAndMetaSupport.deferStartupMovieShelf(
+                cold, firstRowPresent, abovePx, viewportHeight, savedFocus);
     }
 
     private int heroItemHeightPx() {
@@ -231,57 +225,16 @@ final class HomeCuratedRenderer {
 
     static List<WatchHistory.Entry> selectCuratedRecentHistory(
             List<WatchHistory.Entry> all, boolean privateMode, int maxCount) {
-        if (privateMode || all == null || all.isEmpty() || maxCount <= 0) {
-            return java.util.Collections.emptyList();
-        }
-        int cap = Math.min(TvHomeSections.FULL_ROW_CONTINUE_WATCHING_LIMIT, maxCount);
-        List<WatchHistory.Entry> picked = new ArrayList<>(Math.min(cap, all.size()));
-        for (WatchHistory.Entry e : all) {
-            if (e == null || e.title == null || e.title.trim().isEmpty()) continue;
-            picked.add(e);
-            if (picked.size() >= cap) break;
-        }
-        return picked;
+        return KinoHomeCuratedLayoutAndMetaSupport.selectCuratedRecentHistory(
+                all, privateMode, maxCount);
     }
 
     static String formatCuratedHistoryBadge(WatchHistory.Entry e) {
-        if (e == null) return "";
-        String ep = e.episode == null ? "" : e.episode.trim();
-        if (!ep.isEmpty() && !ep.equalsIgnoreCase(e.title == null ? "" : e.title.trim())) {
-            if (ep.length() > 10) {
-                int epNum = TvSeriesScraper.extractEpisodeNumber(ep);
-                if (epNum > 0) {
-                    return "▶ 第" + (epNum < 10 ? "0" + epNum : String.valueOf(epNum)) + "集";
-                }
-            }
-            return "▶ " + ep;
-        }
-        if (e.complete()) return "▶ 已看完";
-        if (e.position > 0) return "▶ " + PlaybackController.formatTime(e.position);
-        return "▶ 续播";
+        return KinoHomeCuratedLayoutAndMetaSupport.formatCuratedHistoryBadge(e);
     }
 
     static String buildCuratedHistorySignature(List<WatchHistory.Entry> entries) {
-        if (entries == null || entries.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        int limit = Math.min(TvHomeSections.FULL_ROW_CONTINUE_WATCHING_LIMIT, entries.size());
-        for (int i = 0; i < limit; i++) {
-            WatchHistory.Entry e = entries.get(i);
-            if (e == null) continue;
-            sb.append(e.site == null ? "" : e.site)
-                    .append('|')
-                    .append(e.id == null ? "" : e.id)
-                    .append('|')
-                    .append(e.episode == null ? "" : e.episode)
-                    .append('|')
-                    .append(e.position)
-                    .append('|')
-                    .append(e.duration)
-                    .append('|')
-                    .append(e.poster == null ? "" : e.poster)
-                    .append(';');
-        }
-        return sb.toString();
+        return KinoHomeCuratedLayoutAndMetaSupport.buildCuratedHistorySignature(entries);
     }
 
     void renderCuratedFirstShelfRow(List<Cms.Video> hotDramas) {
@@ -623,9 +576,8 @@ final class HomeCuratedRenderer {
     }
 
     static int computeCuratedHeroHeightDp(int winHDp, boolean fullBleedTvHero, boolean tvTopBar) {
-        if (!fullBleedTvHero) return 256;
-        int minFloor = tvTopBar ? 334 : 316;
-        return Math.max(minFloor, Math.min(460, Math.round(winHDp * 0.72f)));
+        return KinoHomeCuratedLayoutAndMetaSupport.computeCuratedHeroHeightDp(
+                winHDp, fullBleedTvHero, tvTopBar);
     }
 
     /**
@@ -634,11 +586,7 @@ final class HomeCuratedRenderer {
      * lowered top shelf floats seamlessly over the melting lower half of the 16:9 still.
      */
     static int computeImmersiveBackdropStageHeightDp(int winHDp) {
-        if (winHDp <= 0) return 0;
-        int minH = (int) Math.ceil(winHDp * 0.88f);
-        int maxH = (int) Math.floor(winHDp * 0.92f);
-        int targetH = Math.round(winHDp * 0.915f);
-        return Math.max(minH, Math.min(maxH, targetH));
+        return KinoHomeCuratedLayoutAndMetaSupport.computeImmersiveBackdropStageHeightDp(winHDp);
     }
 
     static float computeBottomFeatherAlpha(float yNorm) {
@@ -651,41 +599,30 @@ final class HomeCuratedRenderer {
      */
     static boolean shouldAllowCardAmbientFollow(
             boolean fullBleedTvHero, int scrollY, int stageHeightPx) {
-        if (!fullBleedTvHero || stageHeightPx <= 0) return true;
-        return scrollY >= Math.round(stageHeightPx * 0.72f);
+        return KinoHomeCuratedLayoutAndMetaSupport.shouldAllowCardAmbientFollow(
+                fullBleedTvHero, scrollY, stageHeightPx);
     }
 
     /** Smoothly eases backdrop stage alpha from 1.0 to 0.0 across scrollY in [0, 0.72 * stageH]. */
     static float computeBackdropScrollAlpha(int scrollY, int stageHeightPx) {
-        if (stageHeightPx <= 0) return 0f;
-        if (scrollY <= 0) return 1f;
-        float fadeSpan = stageHeightPx * 0.72f;
-        if (scrollY >= fadeSpan) return 0f;
-        float t = scrollY / fadeSpan;
-        float smooth = t * t * (3f - 2f * t);
-        return Math.max(0f, Math.min(1f, 1f - smooth));
+        return KinoHomeCuratedLayoutAndMetaSupport.computeBackdropScrollAlpha(
+                scrollY, stageHeightPx);
     }
 
     /** Computes damped 0.35x upward parallax offset for the decoupled backdrop stage. */
     static float computeBackdropParallaxY(int scrollY, int stageHeightPx) {
-        if (stageHeightPx <= 0 || scrollY <= 0) return 0f;
-        return -Math.max(0, scrollY) * 0.35f;
+        return KinoHomeCuratedLayoutAndMetaSupport.computeBackdropParallaxY(
+                scrollY, stageHeightPx);
     }
 
     static int estimateCuratedHeroMaxInfoHeightDp(int winHDp, boolean fullBleedTvHero) {
-        boolean compactHero = fullBleedTvHero && winHDp <= 470;
-        int logoMaxH = fullBleedTvHero ? (compactHero ? 54 : 96) : 54;
-        int textMaxH = fullBleedTvHero ? (compactHero ? 64 : 96) : 64;
-        int titleMaxH =
-                TvArtisticTitleView.estimateMaxTitleHeightDp(logoMaxH, textMaxH, compactHero);
-        // eyebrow(17) + gap(4) + titleMaxH + gap(5) + metaRow(23) + gap(6) + desc(40) + gap(12) +
-        // playBtn(44)
-        return 17 + 4 + titleMaxH + 5 + 23 + 6 + 40 + 12 + 44;
+        return KinoHomeCuratedLayoutAndMetaSupport.estimateCuratedHeroMaxInfoHeightDp(
+                winHDp, fullBleedTvHero);
     }
 
     static boolean heroVisibleForArtwork(int scrollY, int height, boolean topLibraryRow) {
-        return computeBackdropScrollAlpha(scrollY, height) > 0.005f
-                && (!topLibraryRow || scrollY < height * 0.55f);
+        return KinoHomeCuratedLayoutAndMetaSupport.heroVisibleForArtwork(
+                scrollY, height, topLibraryRow);
     }
 
     private boolean heroVisibleForArtwork(boolean topLibraryRow) {
@@ -1485,62 +1422,18 @@ final class HomeCuratedRenderer {
      * navigation dock is active, and wraps to the last card in top-dock mode.
      */
     static int resolveCuratedHeroLeftIndex(boolean tvLeftDock, int currentIndex, int heroCount) {
-        if (heroCount <= 1) return tvLeftDock ? -1 : 0;
-        if (currentIndex > 0) return currentIndex - 1;
-        return tvLeftDock ? -1 : (heroCount - 1);
+        return KinoHomeCuratedLayoutAndMetaSupport.resolveCuratedHeroLeftIndex(
+                tvLeftDock, currentIndex, heroCount);
     }
 
     /** Formats Hero metadata line (Year · Region · Genre) without duplicate region/genre tokens. */
     static String formatCuratedHeroMeta(Cms.Video item) {
-        if (item == null) return "";
-        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
-        StringBuilder meta = new StringBuilder();
-        String year = item.year == null ? "" : item.year.trim();
-        if (!year.isEmpty() && seen.add(ImmersivePoster.normalizeFactTokenKey(year))) {
-            meta.append(year);
-        }
-        String area = dedupMetaField(item.area, " / ", 2, seen);
-        if (!area.isEmpty()) {
-            if (meta.length() > 0) meta.append(" · ");
-            meta.append(area);
-        }
-        String genre = dedupMetaField(item.genre, " ", 3, seen);
-        if (!genre.isEmpty()) {
-            if (meta.length() > 0) meta.append(" · ");
-            meta.append(genre);
-        }
-        return meta.toString();
-    }
-
-    private static String dedupMetaField(
-            String raw, String sep, int maxItems, java.util.Set<String> seen) {
-        if (raw == null || raw.trim().isEmpty()) return "";
-        String[] tokens = RX_TAG_TOKENS.split(raw.trim());
-        StringBuilder out = new StringBuilder();
-        int added = 0;
-        for (String token : tokens) {
-            String clean = token.trim();
-            if (clean.isEmpty()) continue;
-            if (!seen.add(ImmersivePoster.normalizeFactTokenKey(clean))) continue;
-            if (out.length() > 0) out.append(sep);
-            out.append(clean);
-            if (++added >= maxItems) break;
-        }
-        return out.toString();
+        return KinoHomeCuratedLayoutAndMetaSupport.formatCuratedHeroMeta(item);
     }
 
     /** Formats Hero subtitle without repeating year/country/genre from Douban card_subtitle. */
     static String formatCuratedHeroSummary(Cms.Video item) {
-        if (item == null) return "点击即可从你已添加的片源自动匹配高清线路播放";
-        String d = item.description == null ? "" : item.description.trim();
-        if (!d.isEmpty() && !TvCuratedHome.looksLikeMetadataSubtitle(d)) {
-            return d;
-        }
-        String actor = item.actor == null ? "" : item.actor.trim();
-        if (!actor.isEmpty()) {
-            return "主演：" + actor;
-        }
-        return "点击即可从你已添加的片源自动匹配高清线路播放";
+        return KinoHomeCuratedLayoutAndMetaSupport.formatCuratedHeroSummary(item);
     }
 
     /**
@@ -1550,18 +1443,8 @@ final class HomeCuratedRenderer {
      */
     static int computeShelfScrollX(
             int currentScrollX, int cardLeft, int slotStepPx, int leftMarginPx, int maxScrollX) {
-        int clampedMax = Math.max(0, maxScrollX);
-        int baseScroll = Math.max(0, Math.min(clampedMax, currentScrollX));
-        int step = Math.max(1, slotStepPx);
-        int minComfort = baseScroll + leftMarginPx;
-        int maxComfort = baseScroll + leftMarginPx + step * 2;
-        if (cardLeft > maxComfort) {
-            return Math.max(0, Math.min(clampedMax, cardLeft - (leftMarginPx + step * 2)));
-        }
-        if (cardLeft < minComfort) {
-            return Math.max(0, Math.min(clampedMax, cardLeft - leftMarginPx));
-        }
-        return baseScroll;
+        return KinoHomeCuratedLayoutAndMetaSupport.computeShelfScrollX(
+                currentScrollX, cardLeft, slotStepPx, leftMarginPx, maxScrollX);
     }
 
     static long curatedCatalogRefreshDelayMs(boolean live, boolean stale) {
@@ -1569,20 +1452,18 @@ final class HomeCuratedRenderer {
     }
 
     static boolean acceptHeroRepeat(int repeatCount, long elapsedMs) {
-        return repeatCount == 0 || elapsedMs >= 140L;
+        return KinoHomeCuratedLayoutAndMetaSupport.acceptHeroRepeat(repeatCount, elapsedMs);
     }
 
     static boolean carouselHandlesKey(int key, int count, int index, boolean leftDock) {
-        if (count <= 1) return false;
-        return key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
-                || (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT
-                        && resolveCuratedHeroLeftIndex(leftDock, index, count) >= 0);
+        return KinoHomeCuratedLayoutAndMetaSupport.carouselHandlesKey(
+                key, count, index, leftDock);
     }
 
     static boolean shouldEagerLoadCuratedCard(
             boolean tvDevice, int scrollY, boolean firstShelf, int cardIndex) {
-        if (!tvDevice || scrollY > 0) return true;
-        return firstShelf && cardIndex >= 0 && cardIndex < 7;
+        return KinoHomeCuratedLayoutAndMetaSupport.shouldEagerLoadCuratedCard(
+                tvDevice, scrollY, firstShelf, cardIndex);
     }
 
     static long curatedShelfHydrateDelayMs(boolean firstShelf) {

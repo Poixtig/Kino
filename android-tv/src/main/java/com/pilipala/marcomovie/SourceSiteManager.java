@@ -20,44 +20,15 @@ final class SourceSiteManager {
     private static final String GLOBAL_REMOVED_KEY = "source-picker:global-removed";
 
     private static String profile(String origin) {
-        return "source-picker:" + (origin == null ? "" : origin);
+        return KinoSourceSiteOverrideSupport.profileKey(origin);
     }
 
     static java.util.LinkedHashMap<String, String> loadGlobalRemoved(MainActivity a) {
-        java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
-        if (a == null || a.prefs == null) return out;
-        String raw = a.prefs.getString(GLOBAL_REMOVED_KEY, "");
-        if (raw == null || raw.trim().isEmpty()) return out;
-        try {
-            org.json.JSONObject obj = new org.json.JSONObject(raw);
-            java.util.Iterator<String> it = obj.keys();
-            while (it.hasNext()) {
-                String id = it.next();
-                if (id == null || id.trim().isEmpty()) continue;
-                String name = obj.optString(id, "").trim();
-                out.put(id.trim(), name.isEmpty() ? id.trim() : name);
-            }
-        } catch (org.json.JSONException ignored) {
-        }
-        return out;
+        return KinoSourceSiteOverrideSupport.loadGlobalRemoved(a, GLOBAL_REMOVED_KEY);
     }
 
     private static void saveGlobalRemoved(MainActivity a, java.util.Map<String, String> map) {
-        if (a == null || a.prefs == null) return;
-        org.json.JSONObject obj = new org.json.JSONObject();
-        if (map != null) {
-            for (java.util.Map.Entry<String, String> e : map.entrySet()) {
-                if (e.getKey() == null || e.getKey().trim().isEmpty()) continue;
-                try {
-                    String title = e.getValue() == null || e.getValue().trim().isEmpty()
-                            ? e.getKey().trim()
-                            : e.getValue().trim();
-                    obj.put(e.getKey().trim(), title);
-                } catch (org.json.JSONException ignored) {
-                }
-            }
-        }
-        a.prefs.edit().putString(GLOBAL_REMOVED_KEY, obj.toString()).apply();
+        KinoSourceSiteOverrideSupport.saveGlobalRemoved(a, GLOBAL_REMOVED_KEY, map);
     }
 
     private static void recordRemovedSites(MainActivity a, java.util.Collection<Cms.Site> sites) {
@@ -163,60 +134,11 @@ final class SourceSiteManager {
     }
 
     static String siteGroup(Cms.Site site) {
-        if (site == null || site.group == null || site.group.trim().isEmpty()) {
-            return DEFAULT_GROUP;
-        }
-        return site.group.trim();
+        return KinoSourceSiteOverrideSupport.siteGroup(site, DEFAULT_GROUP);
     }
 
     static void applySiteOverride(Cms.Site site, org.json.JSONObject ov) {
-        if (site == null || ov == null) return;
-        if (ov.has("name")) {
-            String n = ov.optString("name", "").trim();
-            if (!n.isEmpty()) site.name = n;
-        }
-        if (ov.has("group")) {
-            String g = ov.optString("group", "").trim();
-            if (!g.isEmpty()) site.group = g;
-        }
-        if (ov.has("api")) {
-            String nextApi = ov.optString("api", "").trim();
-            if (!nextApi.isEmpty()) {
-                site.api = nextApi;
-                String lower = nextApi.toLowerCase(java.util.Locale.ROOT);
-                if ((lower.startsWith("http://") || lower.startsWith("https://"))
-                        && !lower.endsWith(".js")
-                        && !lower.endsWith(".mjs")
-                        && !lower.endsWith(".py")
-                        && !lower.endsWith(".jar")
-                        && site.type != 0
-                        && site.type != 1
-                        && site.type != 4) {
-                    site.type = lower.contains("xml") ? 0 : 1;
-                }
-            }
-        }
-        if (ov.has("playUrl")) {
-            site.playUrl = ov.optString("playUrl", "").trim();
-            site.requiresParser = !site.playUrl.isEmpty();
-        }
-        if (ov.has("ext")) {
-            String extStr = ov.optString("ext", "");
-            String trimmed = extStr.trim();
-            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-                try {
-                    site.ext = new org.json.JSONObject(trimmed);
-                } catch (org.json.JSONException ignored) {
-                    site.ext = extStr;
-                }
-            } else {
-                site.ext = extStr;
-            }
-            site.extTooLarge = extStr.length() > Cms.Site.MAX_EXT_SIZE;
-        }
-        if (ov.has("searchable")) {
-            site.searchable = ov.optBoolean("searchable", site.searchable);
-        }
+        KinoSourceSiteOverrideSupport.applySiteOverride(site, ov);
     }
 
     static void applyEditsToConfig(Cms.Config config, org.json.JSONObject saved) {
@@ -227,44 +149,7 @@ final class SourceSiteManager {
             Cms.Config config,
             org.json.JSONObject saved,
             java.util.Set<String> globalRemovedIds) {
-        if (config == null || config.sites == null) return;
-        org.json.JSONArray removed = saved != null ? saved.optJSONArray("removed") : null;
-        org.json.JSONArray order = saved != null ? saved.optJSONArray("order") : null;
-        org.json.JSONObject overrides = saved != null ? saved.optJSONObject("overrides") : null;
-        java.util.Set<String> allRemoved = new java.util.LinkedHashSet<>();
-        if (removed != null) {
-            for (int i = 0; i < removed.length(); i++) {
-                String id = removed.optString(i, "").trim();
-                if (!id.isEmpty()) allRemoved.add(id);
-            }
-        }
-        if (globalRemovedIds != null) {
-            for (String id : globalRemovedIds) {
-                if (id != null && !id.trim().isEmpty()) allRemoved.add(id.trim());
-            }
-        }
-        java.util.Map<String, Cms.Site> byKey = new java.util.LinkedHashMap<>();
-        for (Cms.Site site : config.sites) {
-            String id = site.siteId();
-            if (allRemoved.contains(id)
-                    || (site.key != null && !site.key.isEmpty() && allRemoved.contains(site.key))) {
-                continue;
-            }
-            if (overrides != null) {
-                org.json.JSONObject ov = overrides.optJSONObject(id);
-                if (ov == null && !id.equals(site.key)) ov = overrides.optJSONObject(site.key);
-                if (ov != null) applySiteOverride(site, ov);
-            }
-            byKey.put(id, site);
-        }
-        config.sites.clear();
-        if (order != null) {
-            for (int i = 0; i < order.length(); i++) {
-                Cms.Site site = byKey.remove(order.optString(i));
-                if (site != null) config.sites.add(site);
-            }
-        }
-        config.sites.addAll(byKey.values());
+        KinoSourceSiteOverrideSupport.applyEditsToConfig(config, saved, globalRemovedIds);
     }
 
     static void applyEdits(MainActivity a, Cms.Config config, String origin) {
@@ -324,20 +209,7 @@ final class SourceSiteManager {
     }
 
     private static java.util.List<String> collectGroups(Cms.Config config, boolean includePresets) {
-        java.util.List<String> groups = new java.util.ArrayList<>();
-        groups.add(DEFAULT_GROUP);
-        if (config != null) {
-            for (Cms.Site s : config.sites) {
-                String g = siteGroup(s);
-                if (!groups.contains(g)) groups.add(g);
-            }
-        }
-        if (includePresets) {
-            for (String preset : new String[] {"常用秒播", "4K网盘", "备用线路"}) {
-                if (!groups.contains(preset)) groups.add(preset);
-            }
-        }
-        return groups;
+        return KinoSourceSiteOverrideSupport.collectGroups(config, includePresets, DEFAULT_GROUP);
     }
 
     private static void reloadAndReopen(MainActivity a, Cms.Config config, String reopenGroup) {

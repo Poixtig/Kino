@@ -93,45 +93,25 @@ final class CloudSyncDialog {
     private CloudSyncDialog() {}
 
     static boolean isConfigured(MainActivity a) {
-        if (a == null || a.prefs == null) return false;
-        String url = a.prefs.getString(Prefs.WEBDAV_URL, "").trim();
-        return !url.isEmpty();
+        return KinoCloudSyncDialogSupport.isConfigured(a);
     }
 
     static boolean isAutoEnabled(MainActivity a) {
-        return a != null && a.prefs != null && a.prefs.getBoolean(Prefs.WEBDAV_AUTO, true);
+        return KinoCloudSyncDialogSupport.isAutoEnabled(a);
     }
 
     static final String PREF_WEBDAV_SYNC_HISTORY = "webdav_sync_history";
 
     static boolean isSyncSubscriptionsEnabled(MainActivity a) {
-        return a != null && a.prefs != null && a.prefs.getBoolean(Prefs.WEBDAV_SYNC_SUBS, true);
+        return KinoCloudSyncDialogSupport.isSyncSubscriptionsEnabled(a);
     }
 
     static boolean isSyncHistoryEnabled(MainActivity a) {
-        return a == null || a.prefs == null || a.prefs.getBoolean(PREF_WEBDAV_SYNC_HISTORY, true);
+        return KinoCloudSyncDialogSupport.isSyncHistoryEnabled(a, PREF_WEBDAV_SYNC_HISTORY);
     }
 
     static String statusSummary(MainActivity a) {
-        if (a == null || a.prefs == null) return "未配置";
-        if (a.privateMode) return "隐私空间已隔离（不参与云同步）";
-        if (!isConfigured(a)) return "支持坚果云 / Nextcloud / Alist / 群晖 WebDAV 与局域网互传";
-        boolean auto = a.prefs.getBoolean(Prefs.WEBDAV_AUTO, true);
-        boolean subs = a.prefs.getBoolean(Prefs.WEBDAV_SYNC_SUBS, true);
-        boolean hist = a.prefs.getBoolean(PREF_WEBDAV_SYNC_HISTORY, true);
-        long lastTs = a.prefs.getLong(Prefs.SYNC_LAST_TIME, 0L);
-        String lastStatus = a.prefs.getString(Prefs.SYNC_LAST_STATUS, "");
-        String scope = (subs && hist) ? " · 含订阅源" : (subs ? " · 仅同步源" : " · 仅进度收藏");
-        String mode = (auto ? "自动云同步" : "手动云同步") + scope;
-        if (lastTs > 0L) {
-            String timeStr =
-                    new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(lastTs));
-            return mode
-                    + " · 上次 "
-                    + timeStr
-                    + (lastStatus.isEmpty() ? "" : " (" + lastStatus + ")");
-        }
-        return mode + (lastStatus.isEmpty() ? "" : " · " + lastStatus);
+        return KinoCloudSyncDialogSupport.statusSummary(a, PREF_WEBDAV_SYNC_HISTORY);
     }
 
     /** Records a local watch-history deletion tombstone and schedules an auto-push. */
@@ -858,18 +838,7 @@ final class CloudSyncDialog {
     }
 
     private static boolean isValidHttpUrl(String rawUrl) {
-        if (rawUrl == null) return false;
-        String trimmed = rawUrl.trim();
-        if (trimmed.isEmpty()) return false;
-        try {
-            URI uri = URI.create(trimmed);
-            String scheme = uri.getScheme();
-            return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
-                    && uri.getHost() != null
-                    && !uri.getHost().trim().isEmpty();
-        } catch (Exception ignored) {
-            return false;
-        }
+        return KinoCloudSyncDialogSupport.isValidHttpUrl(rawUrl);
     }
 
     private static void applyBoundWebdavPrefs(
@@ -1070,8 +1039,7 @@ final class CloudSyncDialog {
 
     private static String formatCounts(
             String prefix, CloudSync.MergeResult r, boolean includeSubs) {
-        String base = prefix + " · 历史 " + r.historyCount + " / 收藏 " + r.favoriteCount;
-        return includeSubs ? base + " / 订阅 " + r.subscriptionCount : base;
+        return KinoCloudSyncDialogSupport.formatCounts(prefix, r, includeSubs);
     }
 
     static void runWebdavSync(
@@ -1658,10 +1626,7 @@ final class CloudSyncDialog {
     }
 
     static boolean isCleartextHttpWithPassword(String url, String password) {
-        return url != null
-                && url.trim().toLowerCase(Locale.ROOT).startsWith("http://")
-                && password != null
-                && !password.isEmpty();
+        return KinoCloudSyncDialogSupport.isCleartextHttpWithPassword(url, password);
     }
 
     private static void confirmCleartextHttpWarning(MainActivity a, Runnable onConfirm) {

@@ -67,9 +67,9 @@ internal object KinoSourcePickerOriginAndCardSupport {
         strokeDp: Int,
         radiusDp: Int,
     ): GradientDrawable {
-        val d = a.bg(fill, radiusDp)
+        val d = a.bg(fill, radiusDp.toFloat())
         if (strokeDp > 0 && stroke != 0) {
-            d.setStroke(max(1, a.dp(strokeDp)), stroke)
+            d.setStroke(max(1, a.dp(strokeDp.toFloat())), stroke)
         }
         return d
     }

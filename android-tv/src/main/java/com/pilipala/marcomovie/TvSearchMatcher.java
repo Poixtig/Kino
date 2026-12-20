@@ -185,6 +185,7 @@ public final class TvSearchMatcher {
         return KinoSearchMatcherScoringSupport.matchTier(rawTitle, rawQuery, exactMode);
     }
 
+    /**
      * Filters and stably ranks hits according to {@code exactMode}.
      * Within each relevance tier, original source arrival order is strictly preserved.
      */

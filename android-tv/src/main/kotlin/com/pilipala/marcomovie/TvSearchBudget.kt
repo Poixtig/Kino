@@ -1,4 +1,6 @@
-// SPDX-License-Identifier: GPL-3.0-only
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
 package com.pilipala.marcomovie
 
 import kotlin.math.max
@@ -8,7 +10,7 @@ import kotlin.math.min
  * Pure-JVM unified memory budget for Android TV global search across initial search, single-source
  * retry, and pagination.
  */
-object TvSearchBudget {
+internal object TvSearchBudget {
     const val LOW_RAM_TV_GLOBAL_CAP: Int = 900
     const val STANDARD_TV_GLOBAL_CAP: Int = 2000
     const val NON_TV_GLOBAL_CAP: Int = 2400
@@ -116,14 +118,18 @@ object TvSearchBudget {
     private fun computeMinKeepByItems(
         results: Map<String, GlobalSearchScreen.SourceResult>?,
         protectedItems: Collection<ProtectedItem>?
-    ): Map<String, Int> =
-        KinoSearchBudgetEvictionSupport.computeMinKeepByItems(results, protectedItems)
+    ): Map<String, Int> {
+        if (results.isNullOrEmpty()) return emptyMap()
+        return KinoSearchBudgetEvictionSupport.computeMinKeepByItems(results, protectedItems)
+    }
 
     private fun computeMinKeepBySite(
         results: Map<String, GlobalSearchScreen.SourceResult>?,
         protectedVisibleKeys: Collection<String>?
-    ): Map<String, Int> =
-        KinoSearchBudgetEvictionSupport.computeMinKeepBySite(results, protectedVisibleKeys)
+    ): Map<String, Int> {
+        if (results.isNullOrEmpty()) return emptyMap()
+        return KinoSearchBudgetEvictionSupport.computeMinKeepBySite(results, protectedVisibleKeys)
+    }
 
     /**
      * Thread-safe one-shot handoff table for initial/retry [TvSearchPages] batches.

@@ -440,7 +440,7 @@ final class SettingsScreen {
         }
     }
 
-    private void tvSectionHeader(String title) {
+    void tvSectionHeader(String title) {
         TextView head = a.text(title, 14f, 0x99d6dff0);
         head.setTag("settings-section:" + title);
         head.setTypeface(null, Typeface.BOLD);
@@ -1397,94 +1397,7 @@ final class SettingsScreen {
     }
 
     private void tvDataSyncRows() {
-        link("观看历史", "查看、继续播放或删除本机观看记录", "settings-history", () -> open(a::historyPage));
-        if (!a.privateMode) {
-            link(
-                    "多端网络同步",
-                    CloudSyncDialog.statusSummary(a),
-                    "settings-cloud-sync",
-                    () -> CloudSyncDialog.show(a, a::refresh));
-        }
-        link(
-                "备份配置与偏好",
-                "导出配置与偏好，请妥善保管；不含插件单独保存的登录状态",
-                "settings-backup",
-                () -> pick(45, "application/json", true));
-        link(
-                "还原配置与偏好",
-                "从 Kino 备份文件还原",
-                "settings-restore",
-                () -> pick(46, "application/json", false));
-        File localSafe = SettingsBackupEngine.lastSafeBackupFile(a);
-        if (!a.privateMode && localSafe != null && localSafe.isFile() && localSafe.length() > 0) {
-            link(
-                    "从本机安全备份副本还原",
-                    "读取上次有效导出的保护副本（" + SettingsBackupEngine.formatBackupSize(localSafe.length()) + "），防止覆盖写坏后丢数据",
-                    "settings-restore-safe-copy",
-                    () -> SettingsBackupEngine.restoreFromLocalSafeCopy(a));
-        }
-
-        tvSectionHeader("缓存与重置");
-        link(
-                "缓存管理（自动清理 / 上限 / 手动清理）",
-                TvCacheManager.summaryText(a),
-                "settings-cache-manager",
-                () -> TvCacheManager.showDialog(a, a::refresh));
-        link(
-                "清除搜索记录",
-                "清除最近搜索，保留网盘登录",
-                "settings-clear-history",
-                () ->
-                        confirm(
-                                "清除搜索记录？",
-                                () -> {
-                                    a.prefs.edit().remove(Prefs.GLOBAL_SEARCH_HISTORY).apply();
-                                    a.refresh();
-                                }));
-        link(
-                "重置观看历史（保留损坏备份）",
-                "清空本机观看记录并解除损坏锁定，已生成的本地备份继续保留",
-                "settings-reset-history",
-                () ->
-                        confirm(
-                                "重置观看历史（保留损坏备份）？",
-                                () -> {
-                                    final boolean wasCorrupted =
-                                            WatchHistory.isCorrupted()
-                                                    || a.prefs.getBoolean(
-                                                            WatchHistory.CORRUPTED_PREF, false);
-                                    final java.util.List<WatchHistory.Entry> prev =
-                                            wasCorrupted
-                                                    ? java.util.Collections.emptyList()
-                                                    : a.watchHistory();
-                                    a.clearWatchHistory(
-                                            () -> {
-                                                if (!wasCorrupted) {
-                                                    CloudSyncDialog.onHistoryCleared(a, prev);
-                                                }
-                                                a.toast("已重置观看历史");
-                                                a.refresh();
-                                            });
-                                }));
-        link(
-                "恢复播放与外观默认设置",
-                "保留来源配置和网盘登录",
-                "settings-reset",
-                () ->
-                        confirm(
-                                "恢复默认设置？",
-                                () -> {
-                                    android.content.SharedPreferences.Editor edit = a.prefs.edit();
-                                    for (String key : KEYS) edit.remove(key);
-                                    edit.remove(Prefs.TV_PLAYER_TOOLBAR_ORDER);
-                                    edit.remove(Prefs.TV_SETTINGS_LAST_CATEGORY);
-                                    edit.apply();
-                                    resetTvNavigationMemory();
-                                    TvNavConfig.reset(a);
-                                    TvHomeSections.reset(a);
-                                    a.reduced = false;
-                                    a.recreate();
-                                }));
+        SettingsScreenDriveAndWallpaperSupport.tvDataSyncRows(this);
     }
 
     void decoders() {
@@ -1521,111 +1434,8 @@ final class SettingsScreen {
 
     void openDirectDriveConfigAction(
             Cms.Site targetSite, String driveKey, boolean toggleEnableOnly) {
-        final int ticket = a.generation;
-        a.worker.execute(
-                () -> {
-                    try {
-                        CspEngine.syncAllPluginActivities(a);
-                        SourceEngine eng = a.engine(targetSite);
-                        String homeRaw = eng.home();
-                        java.util.List<Cms.Category> cats = Cms.categories(homeRaw);
-                        Cms.Listing homeList = null;
-                        try {
-                            homeList = Cms.listing(homeRaw);
-                        } catch (Throwable ignored) {
-                        }
-                        Cms.Video matched =
-                                findDirectDriveCard(
-                                        homeList != null ? homeList.videos : null, driveKey);
-                        if (matched == null && cats != null) {
-                            for (Cms.Category c : cats) {
-                                String cname = c.name == null ? "" : c.name;
-                                String cid =
-                                        c.id == null ? "" : c.id.toLowerCase(java.util.Locale.ROOT);
-                                if (driveKey.equals(
-                                                PluginDialogStyler.detectDriveKeyFromLabel(cname))
-                                        || cname.contains("网盘")
-                                        || cname.contains("云盘")
-                                        || cname.contains("扫码")
-                                        || cname.contains("登录")
-                                        || cid.contains("pan")
-                                        || cid.contains("config")) {
-                                    try {
-                                        Cms.Listing cl = Cms.listing(eng.category(c.id, 1));
-                                        matched = findDirectDriveCard(cl.videos, driveKey);
-                                        if (matched != null) break;
-                                    } catch (Throwable ignored) {
-                                    }
-                                }
-                            }
-                        }
-                        if (matched != null) {
-                            final Cms.Video card = matched;
-                            a.ui.post(
-                                    () -> {
-                                        if (a.isFinishing() || ticket != a.generation) return;
-                                        PluginDialogStyler.watch(a);
-                                        a.openListing(targetSite, card);
-                                    });
-                            return;
-                        }
-                        String targetApi =
-                                targetSite.api == null
-                                        ? ""
-                                        : targetSite.api.toLowerCase(java.util.Locale.ROOT);
-                        String targetKey =
-                                targetSite.key == null
-                                        ? ""
-                                        : targetSite.key.toLowerCase(java.util.Locale.ROOT);
-                        final boolean isMyDriveSpider =
-                                targetApi.contains("mydrive") || targetKey.contains("mydrive");
-                        a.ui.post(
-                                () -> {
-                                    if (a.isFinishing() || ticket != a.generation) return;
-                                    if (!toggleEnableOnly && NetdiskQrBubble.isArmedOrShowing()) {
-                                        PluginDialogStyler.clearDirectDriveForward();
-                                        NetdiskQrBubble.fallbackActiveToLanCookieBubble(a);
-                                        return;
-                                    }
-                                    if (isMyDriveSpider) {
-                                        PluginDialogStyler.armDirectDriveForward(
-                                                a, driveKey, toggleEnableOnly);
-                                        a.sourceAction(targetSite, "LoginShow");
-                                    } else {
-                                        PluginDialogStyler.clearDirectDriveForward();
-                                        openDynamicConfigSiteAction(targetSite, "LoginShow");
-                                    }
-                                });
-                    } catch (Throwable error) {
-                        String targetApi =
-                                targetSite.api == null
-                                        ? ""
-                                        : targetSite.api.toLowerCase(java.util.Locale.ROOT);
-                        String targetKey =
-                                targetSite.key == null
-                                        ? ""
-                                        : targetSite.key.toLowerCase(java.util.Locale.ROOT);
-                        final boolean isMyDriveSpider =
-                                targetApi.contains("mydrive") || targetKey.contains("mydrive");
-                        a.ui.post(
-                                () -> {
-                                    if (a.isFinishing() || ticket != a.generation) return;
-                                    if (!toggleEnableOnly && NetdiskQrBubble.isArmedOrShowing()) {
-                                        PluginDialogStyler.clearDirectDriveForward();
-                                        NetdiskQrBubble.fallbackActiveToLanCookieBubble(a);
-                                        return;
-                                    }
-                                    if (isMyDriveSpider) {
-                                        PluginDialogStyler.armDirectDriveForward(
-                                                a, driveKey, toggleEnableOnly);
-                                        a.sourceAction(targetSite, "LoginShow");
-                                    } else {
-                                        PluginDialogStyler.clearDirectDriveForward();
-                                        openConfigSiteHome(targetSite);
-                                    }
-                                });
-                    }
-                });
+        SettingsScreenDriveAndWallpaperSupport.openDirectDriveConfigAction(
+                this, targetSite, driveKey, toggleEnableOnly);
     }
 
     void showDynamicVideoPicker(
@@ -2164,125 +1974,7 @@ final class SettingsScreen {
     }
 
     void backupRows() {
-        if (!a.privateMode) {
-            link(
-                    "多端网络同步",
-                    CloudSyncDialog.statusSummary(a),
-                    "settings-cloud-sync",
-                    () -> CloudSyncDialog.show(a, a::refresh));
-        }
-        link(
-                "备份配置与偏好",
-                "导出配置与偏好，请妥善保管；不含插件单独保存的登录状态",
-                "settings-backup",
-                () -> pick(45, "application/json", true));
-        link(
-                "还原配置与偏好",
-                "从 Kino 备份文件还原",
-                "settings-restore",
-                () -> pick(46, "application/json", false));
-        File localSafe = SettingsBackupEngine.lastSafeBackupFile(a);
-        if (!a.privateMode && localSafe != null && localSafe.isFile() && localSafe.length() > 0) {
-            link(
-                    "从本机安全备份副本还原",
-                    "读取上次有效导出的保护副本（" + SettingsBackupEngine.formatBackupSize(localSafe.length()) + "），防止覆盖写坏后丢数据",
-                    "settings-restore-safe-copy",
-                    () -> SettingsBackupEngine.restoreFromLocalSafeCopy(a));
-        }
-        link("观看历史", "查看、继续播放或删除本机观看记录", "settings-history", () -> open(a::historyPage));
-        link(
-                "重置观看历史（保留损坏备份）",
-                "清空本机观看记录并解除损坏锁定，已生成的本地备份继续保留",
-                "settings-reset-history",
-                () ->
-                        confirm(
-                                "重置观看历史（保留损坏备份）？",
-                                () -> {
-                                    final boolean wasCorrupted =
-                                            WatchHistory.isCorrupted()
-                                                    || a.prefs.getBoolean(
-                                                            WatchHistory.CORRUPTED_PREF, false);
-                                    final java.util.List<WatchHistory.Entry> prev =
-                                            wasCorrupted
-                                                    ? java.util.Collections.emptyList()
-                                                    : a.watchHistory();
-                                    a.clearWatchHistory(
-                                            () -> {
-                                                if (!wasCorrupted) {
-                                                    CloudSyncDialog.onHistoryCleared(a, prev);
-                                                }
-                                                a.toast("已重置观看历史");
-                                                a.refresh();
-                                            });
-                                }));
-        link(
-                "清除搜索记录",
-                "清除最近搜索，保留网盘登录",
-                "settings-clear-history",
-                () ->
-                        confirm(
-                                "清除搜索记录？",
-                                () -> {
-                                    a.prefs.edit().remove(Prefs.GLOBAL_SEARCH_HISTORY).apply();
-                                    a.refresh();
-                                }));
-        link(
-                "缓存管理（自动清理 / 上限 / 手动清理）",
-                TvCacheManager.summaryText(a),
-                "settings-cache-manager",
-                () -> TvCacheManager.showDialog(a, a::refresh));
-        link(
-                "一键清理全部缓存",
-                "立即释放封面、高清剧照、艺术字、片单快照与播放临时缓存",
-                "settings-clear-images",
-                () ->
-                        a.worker.execute(
-                                () -> {
-                                    TvCacheManager.CleanOutcome res =
-                                            TvCacheManager.cleanManual(
-                                                    a, TvCacheManager.CATEGORY_ALL);
-                                    a.ui.post(
-                                            () -> {
-                                                if (a.isFinishing()) return;
-                                                a.toast(res.message);
-                                                a.refresh();
-                                            });
-                                }));
-        link("运行日志", "查看本机最近异常与诊断记录", "settings-logs", this::diagnostics);
-        if (!a.privateMode) {
-            int pendingCrashes = CrashReportStore.loadUnsubmittedReports(a.getFilesDir()).size();
-            String crashSub =
-                    pendingCrashes > 0
-                            ? ("待提交 " + pendingCrashes + " 条崩溃日志 · 自动提交 GitHub Issue / 扫码导出")
-                            : "闪退自动留痕，支持一键提交 GitHub Issue 或扫码导出脱敏日志";
-            link(
-                    "崩溃日志与问题反馈",
-                    crashSub,
-                    "settings-crash-feedback",
-                    () -> CrashReportDialog.show(a, true));
-        }
-
-        link(
-                "恢复播放与外观默认设置",
-                "保留来源配置和网盘登录",
-                "settings-reset",
-                () ->
-                        confirm(
-                                "恢复默认设置？",
-                                () -> {
-                                    android.content.SharedPreferences.Editor edit = a.prefs.edit();
-                                    for (String key : KEYS) edit.remove(key);
-                                    edit.remove(Prefs.TV_PLAYER_TOOLBAR_ORDER);
-                                    edit.apply();
-                                    TvNavConfig.reset(a);
-                                    TvHomeSections.reset(a);
-                                    a.reduced = false;
-                                    a.recreate();
-                                }));
-        a.paragraph(
-                "Kino "
-                        + UpdateManager.installedVersion(a)
-                        + " · github.com/Poixtig/Kino。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。");
+        SettingsScreenDriveAndWallpaperSupport.backupRows(this);
     }
 
     void confirm(String title, Runnable action) {
@@ -2509,89 +2201,11 @@ final class SettingsScreen {
     }
 
     void wallpaperUrl() {
-        AddressInput input = new AddressInput(a, "https://…/wallpaper.jpg", "");
-        new AppDialog.Builder(a)
-                .setTitle("壁纸图片地址")
-                .setView(input)
-                .setNegativeButton("取消", null)
-                .setPositiveButton(
-                        "导入",
-                        (d, i) -> {
-                            String address = input.value();
-                            if (!Cms.isHttp(address)) {
-                                a.notice("请输入 HTTP 或 HTTPS 图片地址。");
-                                return;
-                            }
-                            a.worker.execute(
-                                    () -> {
-                                        try {
-                                            java.net.HttpURLConnection connection =
-                                                    (java.net.HttpURLConnection)
-                                                            new java.net.URL(
-                                                                            Cms.normalizeHttp(
-                                                                                    address))
-                                                                    .openConnection();
-                                            connection.setConnectTimeout(15000);
-                                            connection.setReadTimeout(15000);
-                                            try (InputStream stream = connection.getInputStream()) {
-                                                saveWallpaper(a, stream);
-                                            } finally {
-                                                connection.disconnect();
-                                            }
-                                            a.ui.post(
-                                                    () -> {
-                                                        if (a.isFinishing() || a.isDestroyed()) return;
-                                                        a.refresh();
-                                                        a.toast("壁纸已更新");
-                                                    });
-                                        } catch (Exception error) {
-                                            a.ui.post(
-                                                    () -> {
-                                                        if (a.isFinishing() || a.isDestroyed()) return;
-                                                        a.notice("图片无法读取，请检查图片地址和格式。");
-                                                    });
-                                        }
-                                    });
-                        })
-                .show();
+        SettingsScreenDriveAndWallpaperSupport.wallpaperUrl(this);
     }
 
     static void saveWallpaper(MainActivity a, InputStream stream) throws Exception {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        byte[] chunk = new byte[8192];
-        int length;
-        while ((length = stream.read(chunk)) != -1) {
-            if (bytes.size() + length > 16 * 1024 * 1024) throw new IOException("Image too large");
-            bytes.write(chunk, 0, length);
-        }
-        byte[] data = bytes.toByteArray();
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inJustDecodeBounds = true;
-        BitmapFactory.decodeByteArray(data, 0, data.length, options);
-        if (options.outWidth <= 0 || options.outHeight <= 0) throw new IOException("Invalid image");
-        options.inSampleSize = 1;
-        while (options.outWidth / options.inSampleSize > 1920
-                || options.outHeight / options.inSampleSize > 1080) options.inSampleSize *= 2;
-        options.inJustDecodeBounds = false;
-        Bitmap image = BitmapFactory.decodeByteArray(data, 0, data.length, options);
-        if (image == null) throw new IOException("Invalid image");
-        File temporary = new File(a.getFilesDir(), "wallpaper.tmp");
-        try {
-            try (OutputStream output = new FileOutputStream(temporary)) {
-                if (!image.compress(Bitmap.CompressFormat.JPEG, 90, output))
-                    throw new IOException("Encoding failed");
-            }
-            if (!temporary.renameTo(new File(a.getFilesDir(), "wallpaper.jpg")))
-                throw new IOException("Unable to save wallpaper");
-        } finally {
-            image.recycle();
-            temporary.delete();
-        }
-        a.prefs
-                .edit()
-                .putInt(Prefs.TV_BG_MODE, Prefs.BG_MODE_WALLPAPER)
-                .putBoolean(Prefs.WALLPAPER_ENABLED, true)
-                .apply();
+        SettingsScreenDriveAndWallpaperSupport.saveWallpaper(a, stream);
     }
 
     static final String[] KEYS = Prefs.KEYS;
@@ -2613,51 +2227,10 @@ final class SettingsScreen {
     }
 
     private String buildSkipSettingsSummary() {
-        boolean cloudOn = TvCommunitySkipClient.isEnabled(a);
-        boolean countdownOn = PlayerHudPrefs.isSkipCountdownEnabled(a);
-        String head =
-                cloudOn
-                        ? ("云端自动跳过：开启 · " + PlayerHudPrefs.skipAutoModeLabel(countdownOn))
-                        : "云端自动跳过：关闭 · 仅使用本地片头片尾记录";
-        return head + " · 点击展开菜单";
+        return SettingsScreenDriveAndWallpaperSupport.buildSkipSettingsSummary(this);
     }
 
     private void showUnifiedSkipSettingsMenu() {
-        boolean cloudOn = TvCommunitySkipClient.isEnabled(a);
-        boolean countdownOn = PlayerHudPrefs.isSkipCountdownEnabled(a);
-        int skipRecordCount = PlaybackControls.countVideoSkipRecords(a);
-        int v2MarkerCount = a.isTvDevice() ? VideoMarkerRepository.count(a) : 0;
-        String recordSummary =
-                a.isTvDevice()
-                        ? ("本剧规则 "
-                                + skipRecordCount
-                                + " 条 · 本集打点 "
-                                + (v2MarkerCount < 0 ? "读取异常" : v2MarkerCount + " 条"))
-                        : ("已记录 " + skipRecordCount + " 部影片");
-        String[] items =
-                new String[] {
-                    "云端自动跳过片头片尾：" + (cloudOn ? "开启（默认）" : "关闭"),
-                    "自动跳过方式：" + PlayerHudPrefs.skipAutoModeLabel(countdownOn),
-                    "管理本地片头片尾记录（" + recordSummary + "）"
-                };
-        new AppDialog.Builder(a)
-                .setTitle("跳过片头片尾")
-                .setItems(
-                        items,
-                        (d, which) -> {
-                            if (which == 0) {
-                                TvCommunitySkipClient.setEnabled(a, !cloudOn);
-                                a.refresh();
-                                showUnifiedSkipSettingsMenu();
-                            } else if (which == 1) {
-                                PlayerHudPrefs.setSkipCountdownEnabled(a, !countdownOn);
-                                a.refresh();
-                                showUnifiedSkipSettingsMenu();
-                            } else if (which == 2) {
-                                PlaybackControls.showVideoSkipRecordsDialog(a, a::refresh);
-                            }
-                        })
-                .setNegativeButton("关闭", null)
-                .show();
+        SettingsScreenDriveAndWallpaperSupport.showUnifiedSkipSettingsMenu(this);
     }
 }

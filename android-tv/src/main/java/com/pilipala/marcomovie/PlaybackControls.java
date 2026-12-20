@@ -92,10 +92,10 @@ public final class PlaybackControls {
     static final int SKIP_TAP_SCHEDULE_SINGLE = 1;
     static final int SKIP_TAP_TRIGGER_DOUBLE = 2;
     static final int SKIP_TAP_FLUSH_OTHER_AND_SCHEDULE = 3;
-    private boolean pendingSkipTapActive;
-    private boolean pendingSkipTapIntro;
-    private long pendingSkipTapAtMs;
-    private Runnable pendingSkipTapRunnable;
+    boolean pendingSkipTapActive;
+    boolean pendingSkipTapIntro;
+    long pendingSkipTapAtMs;
+    Runnable pendingSkipTapRunnable;
 
     // Session-scoped sleep timer (cold-start default OFF; persists across in-place episode
     // transitions within the same playback session, cleared on exit/destroy/new playback session).
@@ -160,29 +160,29 @@ public final class PlaybackControls {
 
     final SkipCountdownPill skipCountdownPill;
     final SleepTimerSheet.WarningPill sleepWarningPill;
-    private static final long INTRO_SKIP_UNDO_WINDOW_MS = 3000L;
+    static final long INTRO_SKIP_UNDO_WINDOW_MS = 3000L;
     boolean introAutoSkipCancelledForEpisode;
     boolean outroSkipCancelledForEpisode;
-    private int pendingIntroSkipMs;
-    private long introSkipUndoUntilUptimeMs;
-    private LinearLayout introSkipUndoPill;
-    private TextView introSkipUndoLabel;
-    private final Runnable hideIntroSkipUndoRunnable = this::hideIntroSkipUndoBanner;
+    int pendingIntroSkipMs;
+    long introSkipUndoUntilUptimeMs;
+    LinearLayout introSkipUndoPill;
+    TextView introSkipUndoLabel;
+    final Runnable hideIntroSkipUndoRunnable = this::hideIntroSkipUndoBanner;
     private boolean lastControlsVisibleForSkip;
-    private volatile int communityIntroStartSec;
-    private volatile int communityIntroSec;
-    private volatile int communityOutroSec;
-    private volatile String communitySkipSource = "";
-    private volatile int communitySkipConfidence = TvCommunitySkipClient.CONFIDENCE_HIGH;
-    private volatile boolean communitySkipManualOnly;
-    private volatile boolean communitySkipDurationRejected;
-    private volatile boolean communitySkipQuerying;
-    private volatile boolean communitySkipQueryCompleted;
-    private volatile String communitySkipCheckedSources = "";
-    private volatile int communitySkipResolvedDurSec;
-    private boolean communityIntroTriggeredForEpisode;
-    private int introSkipUndoReturnMs;
-    private int communitySkipSerial;
+    volatile int communityIntroStartSec;
+    volatile int communityIntroSec;
+    volatile int communityOutroSec;
+    volatile String communitySkipSource = "";
+    volatile int communitySkipConfidence = TvCommunitySkipClient.CONFIDENCE_HIGH;
+    volatile boolean communitySkipManualOnly;
+    volatile boolean communitySkipDurationRejected;
+    volatile boolean communitySkipQuerying;
+    volatile boolean communitySkipQueryCompleted;
+    volatile String communitySkipCheckedSources = "";
+    volatile int communitySkipResolvedDurSec;
+    boolean communityIntroTriggeredForEpisode;
+    int introSkipUndoReturnMs;
+    int communitySkipSerial;
 
     static void markSleepTimerInPlaceSwitch() {
         preserveSleepTimerForInPlaceSwitch = true;
@@ -428,7 +428,7 @@ public final class PlaybackControls {
         hideFirstPlayGestureHint();
     }
 
-    private void cancelPendingSkipTap() {
+    void cancelPendingSkipTap() {
         if (pendingSkipTapRunnable != null && a != null && a.ui != null) {
             a.ui.removeCallbacks(pendingSkipTapRunnable);
         }
@@ -501,7 +501,7 @@ public final class PlaybackControls {
         return a.resumeAt < 0 || introPosition(0) == 0;
     }
 
-    private int introPosition(int duration) {
+    int introPosition(int duration) {
         if (!PlayerHudPrefs.isSkipIntroEnabled(a)) return 0;
         int manual = getVideoIntro(a, site, video);
         int autoSec = (manual > 0) ? manual : (!communitySkipManualOnly && communityIntroStartSec <= 3 ? communityIntroSec : 0);
@@ -511,7 +511,7 @@ public final class PlaybackControls {
                 : legacy;
     }
 
-    private long outroPosition(int duration) {
+    long outroPosition(int duration) {
         if (!PlayerHudPrefs.isSkipOutroEnabled(a)) return 0;
         long effectiveDur =
                 duration > 0 ? duration : (a.player == null ? 0 : a.player.getDuration());
@@ -528,121 +528,7 @@ public final class PlaybackControls {
     }
 
     private void resolveCommunitySkipIfNeeded(final int durationMs) {
-        if (a == null || video == null || a.isLive() || a.isCast()) return;
-        if (!TvCommunitySkipClient.isEnabled(a)) return;
-        if (getVideoIntro(a, site, video) > 0 && getVideoOutro(a, site, video) > 0) return;
-        final int epIdx = episodeIndex();
-        int parsedEp =
-                (a.activeEpisode != null && a.activeEpisode.name != null)
-                        ? TvSeriesScraper.extractEpisodeNumber(a.activeEpisode.name)
-                        : 0;
-        if (parsedEp <= 0) parsedEp = epIdx >= 0 ? (epIdx + 1) : 1;
-        // Note: TvCommunitySkipClient.resolve() applies SeriesScrapeStore.episodeOffset once.
-        final int epNumber = parsedEp;
-        final int seq = ++communitySkipSerial;
-        final MoviePlayer owner = a.player;
-        final String title = video.title == null ? "" : video.title;
-        final String year = video.year == null ? "" : video.year;
-        final int durSec = durationMs > 0 ? (durationMs / 1000) : 0;
-        final String siteKey = site != null && site.key != null ? site.key : "";
-        final Cms.Episode activeEpSnap = a.activeEpisode;
-        final TvCommunitySkipClient.SkipWindow chapterWin =
-                owner != null
-                        ? TvCommunitySkipClient.resolveFromChapters(owner.getChapters(), durSec)
-                        : null;
-        communitySkipQuerying = true;
-        communitySkipResolvedDurSec = durSec;
-        a.worker.execute(
-                () -> {
-                    int seasonNum = resolveEffectiveSeasonForPlayback(video, activeEpSnap, title);
-                    final TvCommunitySkipClient.SkipWindow win =
-                            TvCommunitySkipClient.resolve(
-                                    a, siteKey, video, title, year, seasonNum, epNumber, durSec, chapterWin);
-                    a.ui.post(
-                            () -> {
-                                if (a.isFinishing()
-                                        || a.playbackControls != this
-                                        || a.player != owner
-                                        || !a.prepared
-                                        || seq != communitySkipSerial) {
-                                    return;
-                                }
-                                communitySkipQuerying = false;
-                                communitySkipQueryCompleted = true;
-                                if (win != null && !win.checkedSources.isEmpty()) {
-                                    communitySkipCheckedSources = win.checkedSources;
-                                }
-                                if (win == null || !win.valid()) {
-                                    communitySkipDurationRejected =
-                                            win != null && win.durationRejected;
-                                    return;
-                                }
-                                boolean firstMatchToast = communitySkipSource.isEmpty();
-                                communitySkipDurationRejected = false;
-                                communitySkipSource = win.source == null ? "" : win.source;
-                                communitySkipConfidence = win.confidence;
-                                communitySkipManualOnly = win.isManualPromptOnly();
-                                if (win.introEndSec > 5 && win.introEndSec > win.introStartSec + 3) {
-                                    communityIntroStartSec = Math.max(0, win.introStartSec);
-                                    communityIntroSec = win.introEndSec;
-                                }
-                                if (firstMatchToast && !a.miniMode) {
-                                    StringBuilder toastMsg = new StringBuilder("云端跳过已就绪 · ")
-                                            .append(communitySkipSource);
-                                    if (communityIntroSec > 5) {
-                                        toastMsg.append(" · 片头 ")
-                                                .append(TvCommunitySkipClient.formatRange(
-                                                        communityIntroStartSec, communityIntroSec));
-                                    }
-                                    if (communitySkipManualOnly) {
-                                        toastMsg.append("（轻度偏差，仅手动提示）");
-                                    }
-                                    a.toast(toastMsg.toString());
-                                }
-                                if (PlayerHudPrefs.isSkipIntroEnabled(a)
-                                        && !introAutoSkipCancelledForEpisode
-                                        && !communityIntroTriggeredForEpisode
-                                        && getVideoIntro(a, site, video) <= 0
-                                        && communityIntroSec > 5
-                                        && communityIntroSec > communityIntroStartSec + 3) {
-                                    int curPos = a.player.getCurrentPosition();
-                                    int startMs = communityIntroStartSec * 1000;
-                                    int targetMs = communityIntroSec * 1000;
-                                    // Trigger whenever playback is inside the intro window with >=5s left
-                                    boolean inSkipWindowNow =
-                                            communityIntroStartSec <= 3
-                                                    ? (curPos >= 0 && curPos < targetMs - 5000)
-                                                    : (curPos >= startMs && curPos < targetMs - 2000);
-                                    if (inSkipWindowNow
-                                            && (durationMs <= 0 || targetMs < durationMs - 5000)) {
-                                        communityIntroTriggeredForEpisode = true;
-                                        introSkipUndoReturnMs =
-                                                communityIntroStartSec > 3 ? startMs : 0;
-                                        boolean useCountdown =
-                                                communitySkipManualOnly
-                                                        || PlayerHudPrefs.isSkipCountdownEnabled(a);
-                                        if (!a.miniMode
-                                                && skipCountdownPill != null
-                                                && useCountdown
-                                                && canRunSkipCountdown()) {
-                                            pendingIntroSkipMs = targetMs;
-                                            boolean hasModalDialog =
-                                                    activeDialog != null && activeDialog.isShowing();
-                                            skipCountdownPill.start(
-                                                    true, targetMs, !a.controlsVisible, hasModalDialog);
-                                        } else if (!communitySkipManualOnly) {
-                                            recordUserSeek(targetMs);
-                                            a.player.seekTo(targetMs);
-                                            showIntroSkipUndoBanner();
-                                        }
-                                    }
-                                }
-                                if (getVideoOutro(a, site, video) <= 0 && win.outroLeadSec > 5) {
-                                    communityOutroSec = win.outroLeadSec;
-                                    refreshMarkerPlaybackMode();
-                                }
-                            });
-                });
+        PlaybackSkipCoordinator.resolveCommunitySkipIfNeeded(this, durationMs);
     }
 
     boolean touchSeeking, sliderSeeking;
@@ -656,47 +542,8 @@ public final class PlaybackControls {
         return touchSeeking || sliderSeeking;
     }
 
-    private static final int MAX_INTRO_LEARN_CANDIDATES = 64;
-    private static final java.util.Map<String, int[]> INTRO_LEARN_CANDIDATES =
-            new java.util.LinkedHashMap<String, int[]>(32, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(java.util.Map.Entry<String, int[]> eldest) {
-                    return size() > MAX_INTRO_LEARN_CANDIDATES;
-                }
-            };
-
     private void maybeLearnSeriesIntroFromSeek(int fromMs, int toMs) {
-        if (a == null || site == null || video == null || a.isLive() || a.isCast()) return;
-        if (a.activeLine == null || a.activeLine.episodes == null || a.activeLine.episodes.size() < 2) return;
-        if (getVideoIntro(a, site, video) > 0) return;
-        int deltaMs = toMs - fromMs;
-        boolean startIntro = fromMs >= 0 && fromMs <= 35_000 && toMs >= 45_000 && toMs <= 240_000;
-        boolean coldOpenIntro = fromMs > 35_000 && fromMs <= 600_000 && deltaMs >= 50_000 && deltaMs <= 180_000;
-        if (!startIntro && !coldOpenIntro) return;
-        int epIdx = a.activeEpisode != null ? a.activeLine.episodes.indexOf(a.activeEpisode) : -1;
-        if (epIdx < 0) return;
-        int targetSec = toMs / 1000;
-        String key = (site.key == null ? "" : site.key) + "|" + (video.id == null ? "" : video.id);
-        int learnedSec = -1;
-        synchronized (INTRO_LEARN_CANDIDATES) {
-            int[] prev = INTRO_LEARN_CANDIDATES.get(key);
-            if (prev != null && prev.length == 2 && prev[0] != epIdx) {
-                int diff = Math.abs(prev[1] - targetSec);
-                if (diff <= 15) {
-                    learnedSec = VideoSkipStore.clampSkipSeconds((prev[1] + targetSec) / 2);
-                    INTRO_LEARN_CANDIDATES.remove(key);
-                }
-            }
-            if (learnedSec < 0) {
-                INTRO_LEARN_CANDIDATES.put(key, new int[] {epIdx, targetSec});
-            }
-        }
-        if (learnedSec >= 0) {
-            setVideoSkip(a, site, video, true, learnedSec);
-            refreshMarkerPlaybackMode();
-            updateLabels();
-            a.toast("已智能记忆本剧片头 " + PlaybackController.formatTime(learnedSec * 1000) + "，后续剧集将自动跳过");
-        }
+        PlaybackSkipCoordinator.maybeLearnSeriesIntroFromSeek(this, fromMs, toMs);
     }
 
     void recordUserSeek(int targetMs) {
@@ -1575,74 +1422,23 @@ public final class PlaybackControls {
     }
 
     private void showIntroSkipUndoBanner() {
-        if (a == null || a.miniMode || introSkipUndoPill == null || introSkipUndoLabel == null) {
-            return;
-        }
-        if (a.ui != null) {
-            a.ui.removeCallbacks(hideIntroSkipUndoRunnable);
-        }
-        boolean returnToColdOpenEnd = introSkipUndoReturnMs > 0;
-        String rangeSuffix =
-                (communityIntroSec > communityIntroStartSec + 3 && getVideoIntro(a, site, video) <= 0)
-                        ? (" " + TvCommunitySkipClient.formatRange(communityIntroStartSec, communityIntroSec))
-                        : "";
-        introSkipUndoLabel.setText(
-                a.isTvDevice()
-                        ? (returnToColdOpenEnd
-                                ? ("已跳过片头" + rangeSuffix + " · 3 秒内按 OK 返回")
-                                : ("已跳过片头" + rangeSuffix + " · 3 秒内按 OK 从头看"))
-                        : (returnToColdOpenEnd
-                                ? ("已跳过片头" + rangeSuffix + " · 点此返回")
-                                : ("已跳过片头" + rangeSuffix + " · 点此从头看")));
-        introSkipUndoPill.setVisibility(View.VISIBLE);
-        introSkipUndoPill.bringToFront();
-        introSkipUndoUntilUptimeMs =
-                android.os.SystemClock.uptimeMillis() + INTRO_SKIP_UNDO_WINDOW_MS;
-        if (a.ui != null) {
-            a.ui.postDelayed(hideIntroSkipUndoRunnable, INTRO_SKIP_UNDO_WINDOW_MS);
-        }
+        PlaybackSkipCoordinator.showIntroSkipUndoBanner(this);
     }
 
     void hideIntroSkipUndoBanner() {
-        introSkipUndoUntilUptimeMs = 0L;
-        if (a != null && a.ui != null) {
-            a.ui.removeCallbacks(hideIntroSkipUndoRunnable);
-        }
-        if (introSkipUndoPill != null) {
-            introSkipUndoPill.setVisibility(View.GONE);
-        }
+        PlaybackSkipCoordinator.hideIntroSkipUndoBanner(this);
     }
 
     boolean isIntroSkipUndoActive() {
-        return introSkipUndoPill != null
-                && introSkipUndoPill.getVisibility() == View.VISIBLE
-                && introSkipUndoUntilUptimeMs > 0L
-                && android.os.SystemClock.uptimeMillis() <= introSkipUndoUntilUptimeMs
-                && a != null
-                && a.prepared
-                && a.player != null;
+        return PlaybackSkipCoordinator.isIntroSkipUndoActive(this);
     }
 
     boolean tryUndoAutoIntroSkipOnOk() {
-        if (!isIntroSkipUndoActive()) return false;
-        undoAutoIntroSkipToStart();
-        return true;
+        return PlaybackSkipCoordinator.tryUndoAutoIntroSkipOnOk(this);
     }
 
     private void undoAutoIntroSkipToStart() {
-        hideIntroSkipUndoBanner();
-        introAutoSkipCancelledForEpisode = true;
-        pendingIntroSkipMs = 0;
-        if (a == null || a.player == null || !a.prepared) return;
-        int returnMs = Math.max(0, introSkipUndoReturnMs);
-        introSkipUndoReturnMs = 0;
-        recordUserSeek(returnMs);
-        a.player.seekTo(returnMs);
-        if (!a.player.isPlaying()) {
-            a.player.start();
-            a.playing = true;
-        }
-        a.toast(returnMs > 0 ? "已返回片头起点" : "已从头播放片头");
+        PlaybackSkipCoordinator.undoAutoIntroSkipToStart(this);
     }
 
     private boolean hasNextEpisode() {
@@ -1660,7 +1456,7 @@ public final class PlaybackControls {
         return step(direction, false);
     }
 
-    private boolean step(int direction, boolean automatic) {
+    boolean step(int direction, boolean automatic) {
         int i = episodeIndex(), l = lineIndex();
         if (l < 0 || i < 0) return false;
         Cms.Line line = video.lines.get(l);
@@ -2000,90 +1796,11 @@ public final class PlaybackControls {
     }
 
     void skip(boolean intro) {
-        if (!a.isLive() && !a.isCast()) {
-            long now = android.os.SystemClock.uptimeMillis();
-            int decision =
-                    decideSkipTap(
-                            pendingSkipTapActive,
-                            pendingSkipTapIntro,
-                            pendingSkipTapAtMs,
-                            intro,
-                            now);
-            if (decision == SKIP_TAP_TRIGGER_DOUBLE) {
-                cancelPendingSkipTap();
-                openSkipEditDialog(intro);
-                return;
-            }
-            if (decision == SKIP_TAP_FLUSH_OTHER_AND_SCHEDULE) {
-                boolean prevIntro = pendingSkipTapIntro;
-                cancelPendingSkipTap();
-                applyDirectSkipCurrentTime(prevIntro);
-            } else {
-                cancelPendingSkipTap();
-            }
-            pendingSkipTapActive = true;
-            pendingSkipTapIntro = intro;
-            pendingSkipTapAtMs = now;
-            final boolean targetIntro = intro;
-            pendingSkipTapRunnable =
-                    () -> {
-                        pendingSkipTapRunnable = null;
-                        pendingSkipTapActive = false;
-                        if (a.isFinishing() || a.playbackControls != this) return;
-                        applyDirectSkipCurrentTime(targetIntro);
-                    };
-            a.ui.postDelayed(pendingSkipTapRunnable, SKIP_DOUBLE_CLICK_MS);
-            return;
-        }
-        openSkipEditDialog(intro);
-    }
-
-    private void applyDirectSkipCurrentTime(boolean intro) {
-        if (site == null || video == null || a.player == null || !a.prepared) {
-            a.toast("播放尚未就绪，双击" + (intro ? "片头" : "片尾") + "可手动编辑");
-            return;
-        }
-        int curPos = a.player.getCurrentPosition();
-        int curDur = a.player.getDuration();
-        if (curPos <= 0) {
-            a.toast("当前播放时间无效，双击" + (intro ? "片头" : "片尾") + "可手动编辑");
-            return;
-        }
-        int sec = captureSkipSecondsFromPlayback(intro, curPos, curDur);
-        if (sec < 0) {
-            a.toast("当前距片尾超过 20 分钟，请临近片尾再单击，或双击手动编辑");
-            return;
-        }
-        setVideoSkip(a, site, video, intro, sec);
-        if (!a.isLive() && !a.isCast()) {
-            markers().inheritLegacy(intro);
-        }
-        refreshMarkerPlaybackMode();
-        updateLabels();
-        if (intro) {
-            a.toast("已设本剧片头为 " + PlaybackController.formatTime(sec * 1000) + "（后续剧集自动延续，双击可编辑）");
-        } else {
-            a.toast("已设本剧片尾为结束前 " + PlaybackController.formatTime(sec * 1000) + "（后续剧集自动延续，双击可编辑）");
-        }
+        PlaybackSkipCoordinator.skip(this, intro);
     }
 
     private void openSkipEditDialog(boolean intro) {
-        int curPos = a.player != null && a.prepared ? a.player.getCurrentPosition() : 0;
-        int curDur = a.player != null && a.prepared ? a.player.getDuration() : 0;
-        showSkipAdjuster(
-                a,
-                site,
-                video,
-                intro,
-                curPos,
-                curDur,
-                () -> {
-                    if (!a.isLive() && !a.isCast()) {
-                        markers().inheritLegacy(intro);
-                    }
-                    refreshMarkerPlaybackMode();
-                    updateLabels();
-                });
+        PlaybackSkipCoordinator.openSkipEditDialog(this, intro);
     }
 
     static void showSkipAdjuster(
@@ -2116,160 +1833,15 @@ public final class PlaybackControls {
     }
 
     String skipMenuSummary() {
-        boolean cloudOn = TvCommunitySkipClient.isEnabled(a);
-        boolean countdownOn = PlayerHudPrefs.isSkipCountdownEnabled(a);
-        if (!cloudOn) return "云端自动跳过已关闭";
-        return countdownOn ? "云端开启 · 3 秒倒计时" : "云端开启 · 静默跳过";
+        return PlaybackSkipCoordinator.skipMenuSummary(this);
     }
 
     private String buildCloudRecognitionHeader() {
-        if (!TvCommunitySkipClient.isEnabled(a)) {
-            return "云端跳过已关闭（可在下方开启）";
-        }
-        boolean hasIntro = communityIntroSec > 5 && communityIntroSec > communityIntroStartSec + 3;
-        boolean hasOutro = communityOutroSec > 5;
-        if (hasIntro || hasOutro) {
-            StringBuilder sb = new StringBuilder("云端已命中");
-            if (communitySkipSource != null && !communitySkipSource.isEmpty()) {
-                sb.append("（").append(communitySkipSource);
-                if (communitySkipManualOnly) {
-                    sb.append(" · 轻度时长偏差，仅手动提示");
-                } else {
-                    sb.append(" · 时长校验通过");
-                }
-                sb.append("）");
-            }
-            if (hasIntro) {
-                sb.append(" · 片头 ")
-                        .append(TvCommunitySkipClient.formatRange(communityIntroStartSec, communityIntroSec));
-            }
-            if (hasOutro) {
-                sb.append(" · 片尾结束前 ").append(TvCommunitySkipClient.formatSec(communityOutroSec));
-            }
-            return sb.toString();
-        }
-        if (communitySkipQuerying) {
-            return "云端跳过 · 正在并发查询 SkipDB / IntroDB / TheIntroDB...";
-        }
-        if (communitySkipDurationRejected) {
-            return "云端版本时长不匹配，已自动拦截（防误跳）";
-        }
-        if (communitySkipQueryCompleted) {
-            String checked =
-                    communitySkipCheckedSources != null && !communitySkipCheckedSources.isEmpty()
-                            ? communitySkipCheckedSources
-                            : "SkipDB · IntroDB · TheIntroDB";
-            return "云端暂未收录（已查 " + checked + "）· 可下方手动打点";
-        }
-        return "云端跳过已开启 · 等待本集片源信息就绪";
+        return PlaybackSkipCoordinator.buildCloudRecognitionHeader(this);
     }
 
     void openMergedSkipPanel(Runnable onCancelBack) {
-        List<PlayerBubble.Row> rows = new ArrayList<>();
-        int idx = 0;
-        final boolean introOn = PlayerHudPrefs.isSkipIntroEnabled(a);
-        final boolean outroOn = PlayerHudPrefs.isSkipOutroEnabled(a);
-        final boolean cloudOn = TvCommunitySkipClient.isEnabled(a);
-        // Only show cloud recognition timeline inside this panel when matched; hide when unmatched
-        String cloudHeader = buildCloudRecognitionHeader();
-        if (!cloudHeader.isEmpty()) {
-            rows.add(PlayerBubble.Row.header(cloudHeader));
-        }
-        rows.add(PlayerBubble.Row.header("跳过开关（静默跳过 · 3 秒内按 OK 返回）"));
-        final int introToggleIdx = idx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        introToggleIdx,
-                        "跳过片头 · " + (introOn ? "已开启" : "已关闭"),
-                        introOn));
-        final int outroToggleIdx = idx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        outroToggleIdx,
-                        "跳过片尾 · " + (outroOn ? "已开启" : "已关闭"),
-                        outroOn));
-        final int cloudIdx = idx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        cloudIdx,
-                        "云端跳过 · " + (cloudOn ? "已开启" : "已关闭"),
-                        cloudOn));
-        rows.add(PlayerBubble.Row.header("手动时间编辑（按剧记忆，各集自动延续）"));
-        final int introIdx = idx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        introIdx,
-                        "编辑片头时间 · " + skipLabel(getVideoIntro(a, site, video)),
-                        getVideoIntro(a, site, video) > 0));
-        final int outroIdx = idx++;
-        rows.add(
-                PlayerBubble.Row.item(
-                        outroIdx,
-                        "编辑片尾时间 · " + skipLabel(getVideoOutro(a, site, video)),
-                        getVideoOutro(a, site, video) > 0));
-        final int markerIdx;
-        if (!a.isLive() && !a.isCast()) {
-            rows.add(PlayerBubble.Row.header("本集本线路精准打点"));
-            markerIdx = idx++;
-            rows.add(PlayerBubble.Row.item(markerIdx, "打开本集精准片头 / 片尾打点", false));
-        } else {
-            markerIdx = -1;
-        }
-        showStructuredBubble(
-                "跳过片头",
-                "",
-                rows,
-                0,
-                i -> {
-                    if (i == introToggleIdx) {
-                        boolean next = !introOn;
-                        PlayerHudPrefs.setSkipIntroEnabled(a, next);
-                        refreshMarkerPlaybackMode();
-                        updateLabels();
-                        openMergedSkipPanel(onCancelBack);
-                    } else if (i == outroToggleIdx) {
-                        boolean next = !outroOn;
-                        PlayerHudPrefs.setSkipOutroEnabled(a, next);
-                        refreshMarkerPlaybackMode();
-                        updateLabels();
-                        openMergedSkipPanel(onCancelBack);
-                    } else if (i == cloudIdx) {
-                        boolean next = !cloudOn;
-                        TvCommunitySkipClient.setEnabled(a, next);
-                        if (next && a.prepared && a.player != null) {
-                            resolveCommunitySkipIfNeeded(a.player.getDuration());
-                        }
-                        openMergedSkipPanel(onCancelBack);
-                    } else if (i == introIdx) {
-                        openSkipEditDialog(true);
-                    } else if (i == outroIdx) {
-                        openSkipEditDialog(false);
-                    } else if (markerIdx >= 0 && i == markerIdx) {
-                        if (!a.prepared || a.player == null) {
-                            a.toast("请等待视频开始播放后再打点");
-                            return;
-                        }
-                        a.showControls(false);
-                        a.ui.post(
-                                () -> {
-                                    if (a.isFinishing() || a.playbackControls != this) return;
-                                    long now = android.os.SystemClock.uptimeMillis();
-                                    KeyEvent syntheticDown =
-                                            new KeyEvent(
-                                                    now,
-                                                    now,
-                                                    KeyEvent.ACTION_DOWN,
-                                                    KeyEvent.KEYCODE_DPAD_UP,
-                                                    0);
-                                    if (!markers().open(syntheticDown)) {
-                                        a.toast("当前暂无法打开精准打点");
-                                    }
-                                });
-                    }
-                },
-                "",
-                true,
-                onCancelBack);
+        PlaybackSkipCoordinator.openMergedSkipPanel(this, onCancelBack);
     }
 
     void repeat() {
@@ -2321,7 +1893,7 @@ public final class PlaybackControls {
                 onCancelBack);
     }
 
-    private void triggerSleepExpiry() {
+    void triggerSleepExpiry() {
         if (sleepWarningPill != null) sleepWarningPill.hide();
         if (skipCountdownPill != null) skipCountdownPill.dismissSilently();
         if (a.player != null && a.prepared) {
@@ -2343,38 +1915,8 @@ public final class PlaybackControls {
     }
 
     private void executeSkipAction(boolean intro, int targetPositionMs) {
-        if (a.player == null || !a.prepared || transitioning || !canRunSkipCountdown()) return;
-        if (intro) {
-            int duration = a.player.getDuration();
-            if (duration > 0 && targetPositionMs > 0 && targetPositionMs < duration - 1000) {
-                recordUserSeek(targetPositionMs);
-                a.player.seekTo(targetPositionMs);
-                a.toast("已跳过片头");
-            }
-            return;
-        }
-        if (SESSION_SLEEP_TIMER.onEpisodeCompleted()) {
-            triggerSleepExpiry();
-            return;
-        }
-        int duration = a.player.getDuration();
-        long tailNode = outroPosition(duration);
-        if (a.prefs.getInt(Prefs.REPEAT_MODE, 0) == 1) {
-            int target = introPosition(duration);
-            if (tailNode > 0 && target >= tailNode) {
-                target = 0;
-            }
-            recordUserSeek(target);
-            a.player.seekTo(target);
-        } else if (!step(1, true)) {
-            transitioning = true;
-            a.player.pause();
-            a.playing = false;
-            a.playStatus.setText("已跳过片尾");
-            a.showControls(true);
-        }
+        PlaybackSkipCoordinator.executeSkipAction(this, intro, targetPositionMs);
     }
-
 
     void openEpisodesMenu() {
         if (a == null || a.isLive()) return;

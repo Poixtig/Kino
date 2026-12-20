@@ -49,7 +49,7 @@ final class PlayerChrome {
     final BrandLogoLoaderView brandLoader;
     final TextView sleepHudPill;
     final TextView hudProgressView;
-    private String lastSleepHudText = "";
+    String lastSleepHudText = "";
     final View hudDivider;
     final Button backBtn;
     final FrameLayout lockBtn;
@@ -67,8 +67,8 @@ final class PlayerChrome {
             modernEpisodeLabel,
             style1ResolutionSubline;
     final TvArtisticTitleView persistentTitleLogo;
-    private final String artworkSiteKey;
-    private boolean persistentLogoEnabled;
+    final String artworkSiteKey;
+    boolean persistentLogoEnabled;
     final boolean automaticEpisode;
     boolean quietStartup;
     static final String[] LOGO_MODES = {"关闭", "自适应（非铺满常显）", "始终常显"};
@@ -90,7 +90,7 @@ final class PlayerChrome {
     final TextView resolution;
     final Cms.Video chromeVideo;
     final NetworkSpeedMonitor loadingSpeedMonitor;
-    private int hudLogoSerial;
+    int hudLogoSerial;
 
     /**
      * Pure-JVM state holder separating initial loading, first-frame waiting, mid-playback
@@ -248,12 +248,12 @@ final class PlayerChrome {
         return d;
     }
 
-    private String formatWallTime() {
+    String formatWallTime() {
         return String.valueOf(
                 android.text.format.DateFormat.format("HH:mm", System.currentTimeMillis()));
     }
 
-    private CharSequence styledWallTime(String raw) {
+    CharSequence styledWallTime(String raw) {
         if (raw == null) return "";
         int colon = raw.indexOf(':');
         if (colon < 0) return raw;
@@ -313,35 +313,11 @@ final class PlayerChrome {
     }
 
     private String formatCardTitle(Cms.Video video, Cms.Episode episode) {
-        String base = video != null && video.title != null ? video.title.trim() : "";
-        String ep = episode != null && episode.name != null ? episode.name.trim() : "";
-        boolean multi =
-                a.activeLine != null
-                        && a.activeLine.episodes != null
-                        && a.activeLine.episodes.size() > 1;
-        if (!ep.isEmpty() && !ep.equalsIgnoreCase(base)) {
-            if (multi
-                    || (!"正片".equals(ep)
-                            && !"HD".equalsIgnoreCase(ep)
-                            && !"4K".equalsIgnoreCase(ep)
-                            && !"1080P".equalsIgnoreCase(ep)
-                            && !"超清".equals(ep))) {
-                return base.isEmpty() ? ep : base + " · " + ep;
-            }
-        }
-        return base.isEmpty() ? ep : base;
+        return PlayerChromeHudAndLogoSupport.formatCardTitle(this, video, episode);
     }
 
     private String formatEpisodeTagOnly(Cms.Video video, Cms.Episode episode) {
-        String base = video != null && video.title != null ? video.title.trim() : "";
-        String ep = episode != null && episode.name != null ? episode.name.trim() : "";
-        if (ep.isEmpty() || ep.equalsIgnoreCase(base)) return "";
-        boolean multi =
-                a.activeLine != null
-                        && a.activeLine.episodes != null
-                        && a.activeLine.episodes.size() > 1;
-        if (!multi && isGenericSingleEpisodeLabel(ep)) return "";
-        return ep;
+        return PlayerChromeHudAndLogoSupport.formatEpisodeTagOnly(this, video, episode);
     }
 
     private static boolean isGenericSingleEpisodeLabel(String ep) {
@@ -355,85 +331,7 @@ final class PlayerChrome {
     }
 
     private void bindPlaybackArtisticTitle(Cms.Video video, Cms.Episode episode) {
-        final int serial = ++hudLogoSerial;
-        TvArtisticTitleView target = persistentTitleLogo;
-        String base = video != null && video.title != null ? video.title.trim() : "";
-        String epTag = formatEpisodeTagOnly(video, episode);
-        String rawDisplayTitle = decodeDisplayEntities(!base.isEmpty() ? base : epTag);
-        String cleanedDisplayTitle =
-                !isLiveStream ? TvTitleNormalizer.cleanDisplayTitle(rawDisplayTitle) : rawDisplayTitle;
-        String displayTitle =
-                cleanedDisplayTitle != null && !cleanedDisplayTitle.trim().isEmpty()
-                        ? cleanedDisplayTitle.trim()
-                        : rawDisplayTitle;
-        epTag = decodeDisplayEntities(epTag);
-        String cleanedEp =
-                !isLiveStream ? TvTitleNormalizer.cleanDisplayTitle(epTag) : epTag;
-        if (modernEpisodeLabel != null) {
-            boolean duplicateMovieName =
-                    !isLiveStream
-                            && cleanedEp != null
-                            && cleanedEp.trim().equalsIgnoreCase(displayTitle);
-            boolean showEp =
-                    !epTag.isEmpty()
-                            && !epTag.equalsIgnoreCase(displayTitle)
-                            && !epTag.equalsIgnoreCase(rawDisplayTitle)
-                            && !duplicateMovieName;
-            modernEpisodeLabel.setSingleLine(true);
-            modernEpisodeLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            modernEpisodeLabel.setText(showEp ? epTag : "");
-            modernEpisodeLabel.setVisibility(showEp ? View.VISIBLE : View.GONE);
-        }
-        if (target == null) return;
-        String yearStr = video != null && video.year != null ? video.year : "";
-        String cleanYear = TvArtisticTitleView.extractFourDigitYear(yearStr);
-        String cleanTitle = ImmersivePoster.normalizeTitleForBackdrop(displayTitle);
-        String cachedLogo =
-                (!isLiveStream && !cleanTitle.isEmpty())
-                        ? ImmersivePoster.peekResolvedLogoUrl(a, artworkSiteKey, video)
-                        : "";
-        target.setTitleContent(displayTitle, "", cleanYear, cachedLogo);
-        if (!isLiveStream && cachedLogo.isEmpty() && !cleanTitle.isEmpty()) {
-            final int ticket = a.generation;
-            final Cms.Video itemSnap = video;
-            final boolean likelySeries =
-                    (a.activeLine != null
-                                    && a.activeLine.episodes != null
-                                    && a.activeLine.episodes.size() > 1)
-                            || (video != null
-                                    && video.lines != null
-                                    && !video.lines.isEmpty()
-                                    && video.lines.get(0) != null
-                                    && video.lines.get(0).episodes != null
-                                    && video.lines.get(0).episodes.size() > 1);
-            TvClearLogoResolver.LOGO_POOL.execute(
-                    () -> {
-                        String resolved = "";
-                        try {
-                            resolved =
-                                    TvClearLogoResolver.resolveClearLogoSync(
-                                            a.getApplicationContext(),
-                                            artworkSiteKey,
-                                            itemSnap,
-                                            cleanTitle,
-                                            cleanYear,
-                                            likelySeries);
-                        } catch (Throwable ignored) {
-                        }
-                        if (resolved == null || resolved.isEmpty()) return;
-                        final String finalLogo = resolved;
-                        a.ui.post(
-                                () -> {
-                                    if (serial != hudLogoSerial
-                                            || ticket != a.generation
-                                            || a.isFinishing()
-                                            || a.playerChrome != this) {
-                                        return;
-                                    }
-                                    target.updateLogoUrl(finalLogo);
-                                });
-                    });
-        }
+        PlayerChromeHudAndLogoSupport.bindPlaybackArtisticTitle(this, video, episode);
     }
 
     static int resolveHeadingBottomPx(
@@ -479,42 +377,7 @@ final class PlayerChrome {
     }
 
     private void renderBadgePills(java.util.List<String> badges) {
-        if (badgeRow == null) return;
-        float u = modernUnit(a);
-        StringBuilder sig = new StringBuilder();
-        sig.append(Math.round(u * 100)).append(':').append(modernTv ? '0' : '1').append(':');
-        for (int i = 0; i < badges.size(); i++) {
-            if (i > 0) sig.append('|');
-            sig.append(badges.get(i));
-        }
-        String nextSig = sig.toString();
-        if (nextSig.equals(lastBadgeSignature)) return;
-        lastBadgeSignature = nextSig;
-        badgeRow.removeAllViews();
-        float badgeUnit = u * (modernTv ? 0.96f : 1.12f);
-        int gapPx = Math.round(u * (modernTv ? 9.5f : 12.0f));
-        int obsidianH = Math.round(badgeUnit * 22f);
-        java.util.LinkedHashSet<String> expanded = new java.util.LinkedHashSet<>();
-        for (int i = 0; i < badges.size(); i++) {
-            String label = badges.get(i);
-            if (label == null || label.isEmpty()) continue;
-            for (String token : KinoObsidianBadges.expandBadgeTokens(label)) {
-                if (token != null && !token.isEmpty()) expanded.add(token);
-            }
-        }
-        int addedIdx = 0;
-        for (String token : expanded) {
-            View badge = KinoObsidianBadges.createBadgeView(a, token, obsidianH);
-            if (badge == null) {
-                badge = new TvSpecBadgeView(a, token, badgeUnit);
-            }
-            LinearLayout.LayoutParams lp =
-                    new LinearLayout.LayoutParams(
-                            -2, badge instanceof android.widget.ImageView ? obsidianH : -2);
-            if (addedIdx > 0) lp.leftMargin = gapPx;
-            badgeRow.addView(badge, lp);
-            addedIdx++;
-        }
+        PlayerChromeHudAndLogoSupport.renderBadgePills(this, badges);
     }
 
     PlayerChrome(MainActivity host, Cms.Video video, Cms.Episode episode, boolean live) {
@@ -1824,30 +1687,7 @@ final class PlayerChrome {
     }
 
     private void renderMobileInlineSpecBadges(java.util.List<StartSpecBanner.Badge> badges) {
-        if (mobileSpecBadgeRow == null) return;
-        mobileSpecBadgeRow.removeAllViews();
-        if (badges == null || badges.isEmpty()) {
-            mobileSpecBadgeRow.setVisibility(View.GONE);
-            return;
-        }
-        boolean solid = a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false);
-        int limit = Math.min(3, badges.size());
-        for (int i = 0; i < limit; i++) {
-            StartSpecBanner.Badge b = badges.get(i);
-            TextView pill = a.text(b.label, 10.5f, b.textArgb);
-            pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            pill.setSingleLine(true);
-            pill.setIncludeFontPadding(false);
-            pill.setGravity(Gravity.CENTER);
-            pill.setPadding(a.dp(6), a.dp(2), a.dp(6), a.dp(2));
-            GradientDrawable bg = a.bg(solid ? b.solidFillArgb : b.fillArgb, 5);
-            bg.setStroke(Math.max(1, a.dp(1)), b.strokeArgb);
-            pill.setBackground(bg);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            if (i > 0) lp.leftMargin = a.dp(4);
-            mobileSpecBadgeRow.addView(pill, lp);
-        }
-        mobileSpecBadgeRow.setVisibility(View.VISIBLE);
+        PlayerChromeHudAndLogoSupport.renderMobileInlineSpecBadges(this, badges);
     }
 
     void resolution(int width, int height) {
@@ -2197,17 +2037,15 @@ final class PlayerChrome {
         return KinoPlayerChromeSupport.logoGravity(position);
     }
 
-    private int persistentLogoMode;
-    private boolean videoFillsScreen = true;
-    private int lastVideoScreenW;
-    private int lastVideoScreenH;
-    private int lastVideoRenderedW;
-    private int lastVideoRenderedH;
+    int persistentLogoMode;
+    boolean videoFillsScreen = true;
+    int lastVideoScreenW;
+    int lastVideoScreenH;
+    int lastVideoRenderedW;
+    int lastVideoRenderedH;
 
     private boolean isEffectivePersistentLogo() {
-        if (persistentLogoMode == 2) return true;
-        if (persistentLogoMode == 1) return !videoFillsScreen;
-        return false;
+        return PlayerChromeHudAndLogoSupport.isEffectivePersistentLogo(this);
     }
 
     void updateVideoScreenCoverage(boolean fillsScreen) {
@@ -2233,41 +2071,12 @@ final class PlayerChrome {
     }
 
     void applyPersistentLogoSettings() {
-        if (persistentTitleLogo == null) return;
-        boolean wasEnabled = persistentLogoEnabled;
-        persistentLogoMode = resolvePersistentLogoMode(a.prefs);
-        int position = logoOption(a.prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_POSITION, 0), 0);
-        int size = logoOption(a.prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_SIZE, 1), 1);
-        float density = Math.max(1f, a.getResources().getDisplayMetrics().density);
-        KinoPlayerChromeSupport.ArtisticTitleBarLayout barLayout =
-                KinoPlayerChromeSupport.computeArtisticTitleBarLayout(
-                        lastVideoScreenW,
-                        lastVideoScreenH,
-                        lastVideoRenderedW,
-                        lastVideoRenderedH,
-                        size,
-                        density);
-        if (lastVideoScreenW > 0 && lastVideoScreenH > 0) {
-            this.videoFillsScreen = !barLayout.getHasUsableBar();
-        }
-        persistentLogoEnabled = isEffectivePersistentLogo();
-        persistentTitleLogo.setMaxLogoBoundsPx(
-                barLayout.getMaxLogoWidthPx(), barLayout.getMaxLogoHeightPx());
-        persistentTitleLogo.setMaxTextWidthPx(barLayout.getMaxTextWidthPx());
-        persistentTitleLogo.setMaxTextHeightPx(barLayout.getMaxTextHeightPx());
-        FrameLayout.LayoutParams params =
-                new FrameLayout.LayoutParams(-2, -2, logoGravity(position));
-        int mx = barLayout.getMarginHorizontalPx();
-        int my = barLayout.getMarginVerticalPx();
-        params.setMargins(mx, my, mx, my);
-        persistentTitleLogo.setLayoutParams(params);
-        if (persistentLogoEnabled != wasEnabled) cornerEligible = false;
-        syncPersistentLogoVisibility();
+        PlayerChromeHudAndLogoSupport.applyPersistentLogoSettings(this);
     }
 
-    private boolean cornerEligible;
-    private boolean manualHudShown;
-    private final Runnable fadeCorner = () -> fadeCornerTitle();
+    boolean cornerEligible;
+    boolean manualHudShown;
+    final Runnable fadeCorner = () -> fadeCornerTitle();
 
     void close() {
         if (pendingBufferingShow != null && a != null && a.ui != null) {
@@ -2289,162 +2098,19 @@ final class PlayerChrome {
     }
 
     private void fadeCornerTitle() {
-        if (a == null || a.playerChrome != this || persistentTitleLogo == null) return;
-        if (!cornerEligible || isEffectivePersistentLogo()) return;
-        if (a.reduced) persistentTitleLogo.setVisibility(View.GONE);
-        else {
-            persistentTitleLogo
-                    .animate()
-                    .alpha(0f)
-                    .setDuration(250)
-                    .withEndAction(
-                            () -> {
-                                if (persistentTitleLogo != null && !isEffectivePersistentLogo()) {
-                                    persistentTitleLogo.setVisibility(View.GONE);
-                                }
-                            })
-                    .start();
-        }
+        PlayerChromeHudAndLogoSupport.fadeCornerTitle(this);
     }
 
     private void syncPersistentLogoVisibility() {
-        if (persistentTitleLogo == null) return;
-        if (a.controlsVisible && a.playerChrome == this) manualHudShown = true;
-        boolean effectivePersist = isEffectivePersistentLogo();
-        persistentLogoEnabled = effectivePersist;
-        boolean eligible =
-                effectivePersist
-                        && !a.controlsVisible
-                        && a.prepared
-                        && !quietStartup
-                        && !a.miniMode
-                        && (android.os.Build.VERSION.SDK_INT < 24
-                                || !a.isInPictureInPictureMode());
-        if (eligible == cornerEligible) {
-            if (!eligible && persistentTitleLogo.getVisibility() != View.GONE) {
-                persistentTitleLogo.removeCallbacks(fadeCorner);
-                persistentTitleLogo.animate().cancel();
-                persistentTitleLogo.setVisibility(View.GONE);
-            } else if (eligible
-                    && (persistentTitleLogo.getVisibility() != View.VISIBLE
-                            || persistentTitleLogo.getAlpha() < 0.99f)) {
-                persistentTitleLogo.removeCallbacks(fadeCorner);
-                persistentTitleLogo.animate().cancel();
-                persistentTitleLogo.setVisibility(View.VISIBLE);
-                persistentTitleLogo.setAlpha(1f);
-            }
-            return;
-        }
-        cornerEligible = eligible;
-        persistentTitleLogo.removeCallbacks(fadeCorner);
-        persistentTitleLogo.animate().cancel();
-        persistentTitleLogo.setVisibility(eligible ? View.VISIBLE : View.GONE);
-        if (!eligible) return;
-        persistentTitleLogo.setAlpha(a.reduced ? 1f : 0f);
-        if (!a.reduced) persistentTitleLogo.animate().alpha(1f).setDuration(250).start();
+        PlayerChromeHudAndLogoSupport.syncPersistentLogoVisibility(this);
     }
 
     void syncClockViews() {
-        syncPersistentLogoVisibility();
-        String now = formatWallTime();
-        boolean timeChanged = !now.equals(lastWallClock);
-        if (timeChanged) {
-            lastWallClock = now;
-        }
-        if (a.isTvDevice()) {
-            boolean hudEnabled = a.prefs.getBoolean(Prefs.TV_PLAYER_TOP_RIGHT_HUD, true);
-            boolean showHud =
-                    shouldShowTvTopRightHud(true, hudEnabled, a.miniMode, a.controlsVisible);
-            boolean suppressLiveHud =
-                    shouldSuppressLiveHudRedraws(true, hdrSurfaceActive, a.controlsVisible);
-            if (tvTopRightHud != null) {
-                int targetVis = showHud ? View.VISIBLE : View.GONE;
-                boolean wasHudHidden = tvTopRightHud.getVisibility() != View.VISIBLE;
-                if (tvTopRightHud.getVisibility() != targetVis) {
-                    tvTopRightHud.setVisibility(targetVis);
-                }
-                if (showHud) {
-                    boolean isTopMost =
-                            a.playbackLayer != null
-                                    && a.playbackLayer.getChildCount() > 0
-                                    && a.playbackLayer.getChildAt(
-                                                    a.playbackLayer.getChildCount() - 1)
-                                            == tvTopRightHud;
-                    if (shouldBringTopRightHudToFront(
-                            showHud, wasHudHidden, suppressLiveHud, isTopMost)) {
-                        tvTopRightHud.bringToFront();
-                    }
-                    boolean needsInitialProgress =
-                            wasHudHidden
-                                    || (hudProgressView != null && hudProgressView.length() == 0);
-                    if (a.player != null && a.prepared && needsInitialProgress) {
-                        int rawPos = a.player.getCurrentPosition();
-                        int displayPos =
-                                a.playbackControls != null
-                                        ? a.playbackControls.displayPosition(rawPos)
-                                        : rawPos;
-                        updatePlaybackHud(displayPos, a.player.getDuration(), isLiveStream);
-                    }
-                }
-            }
-            if (showHud
-                    && persistentClock != null
-                    && shouldRefreshHudText(
-                            lastPersistentClockText, now, persistentClock.length() > 0)) {
-                lastPersistentClockText = now;
-                persistentClock.setText(styledWallTime(now));
-            }
-            if (showHud && !suppressLiveHud) {
-                syncSleepHudPill(android.os.SystemClock.elapsedRealtime());
-            }
-            if (wallClock != null) {
-                if (a.controlsVisible && hudEnabled) {
-                    if (!now.equals(lastWallClockText) || wallClock.getText().length() == 0) {
-                        lastWallClockText = now;
-                        wallClock.setText(styledWallTime(now));
-                    }
-                    if (wallClock.getVisibility() != View.VISIBLE) {
-                        wallClock.setVisibility(View.VISIBLE);
-                    }
-                } else if (wallClock.getVisibility() != View.GONE) {
-                    wallClock.setVisibility(View.GONE);
-                }
-            }
-            return;
-        }
-        boolean alwaysShow =
-                !a.miniMode && a.prefs.getBoolean(Prefs.PLAYER_ALWAYS_SHOW_CLOCK, false);
-        if (persistentClock != null) {
-            if (timeChanged || persistentClock.getText().length() == 0) {
-                persistentClock.setText(styledWallTime(now));
-            }
-            persistentClock.setVisibility(alwaysShow ? View.VISIBLE : View.GONE);
-        }
-        if (wallClock != null) {
-            if (timeChanged) {
-                wallClock.setText(styledWallTime(now));
-            }
-            wallClock.setVisibility(alwaysShow ? View.GONE : View.VISIBLE);
-        }
+        PlayerChromeHudAndLogoSupport.syncClockViews(this);
     }
 
     void syncSleepHudPill(long elapsedMs) {
-        if (sleepHudPill == null) return;
-        String label = PlaybackControls.SESSION_SLEEP_TIMER.formatLivePillLabel(elapsedMs);
-        if (label.isEmpty()) {
-            lastSleepHudText = "";
-            if (sleepHudPill.getVisibility() != View.GONE) {
-                sleepHudPill.setVisibility(View.GONE);
-            }
-            return;
-        }
-        if (!label.equals(lastSleepHudText)) {
-            lastSleepHudText = label;
-            sleepHudPill.setText(label);
-        }
-        if (sleepHudPill.getVisibility() != View.VISIBLE) {
-            sleepHudPill.setVisibility(View.VISIBLE);
-        }
+        PlayerChromeHudAndLogoSupport.syncSleepHudPill(this, elapsedMs);
     }
 
     void update() {

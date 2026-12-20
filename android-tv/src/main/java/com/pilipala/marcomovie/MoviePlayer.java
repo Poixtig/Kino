@@ -20,7 +20,6 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
-import okhttp3.ConnectionPool;
 import okhttp3.OkHttpClient;
 
 import java.net.URL;
@@ -38,7 +37,6 @@ import java.util.concurrent.TimeUnit;
  * main looper, including reads made by device instrumentation.
  */
 public class MoviePlayer {
-    private static final java.util.regex.Pattern RX_CODEC_COMPONENT = java.util.regex.Pattern.compile("(?i)(omx|c2)(\\.[a-z0-9_-]+){2,}");
     public interface OnPreparedListener {
         void onPrepared(MoviePlayer player);
     }
@@ -176,128 +174,28 @@ public class MoviePlayer {
                 });
     }
 
-    private static volatile String sDefaultUserAgent = null;
-    private static volatile OkHttpClient sharedMediaHttp;
-
     static OkHttpClient mediaHttpClient() {
-        OkHttpClient existing = sharedMediaHttp;
-        if (existing != null) return existing;
-        synchronized (MoviePlayer.class) {
-            if (sharedMediaHttp == null) {
-                com.poixtig.kino.core.KinoNetworkDns.setLogSink(AppLog::i);
-                com.poixtig.kino.media.NetdiskRangeReadAhead.setLogSink(AppLog::i);
-                okhttp3.Dispatcher disp = createSafeDispatcher("kino-media-ok", 80, 32);
-                sharedMediaHttp =
-                        new OkHttpClient.Builder()
-                                .dispatcher(disp)
-                                .connectTimeout(15, TimeUnit.SECONDS)
-                                .readTimeout(30, TimeUnit.SECONDS)
-                                .followRedirects(true)
-                                .followSslRedirects(true)
-                                .retryOnConnectionFailure(true)
-                                .dns(com.poixtig.kino.core.KinoNetworkDns.INSTANCE)
-                                .connectionPool(new ConnectionPool(24, 5, TimeUnit.MINUTES))
-                                .build();
-            }
-            return sharedMediaHttp;
-        }
+        return MoviePlayerSupport.mediaHttpClient();
     }
-
-    private static final java.util.concurrent.atomic.AtomicInteger SAFE_DISP_SEQ =
-            new java.util.concurrent.atomic.AtomicInteger(1);
 
     static okhttp3.Dispatcher createSafeDispatcher(String poolName, int maxReq, int maxPerHost) {
-        java.util.concurrent.ThreadFactory factory =
-                r -> {
-                    Thread t =
-                            new Thread(
-                                    () -> {
-                                        try {
-                                            r.run();
-                                        } catch (RuntimeException err) {
-                                            AppLog.w(
-                                                    "OkHttpGuard",
-                                                    "caught runtime error on "
-                                                            + poolName
-                                                            + ": "
-                                                            + err);
-                                        }
-                                    },
-                                    poolName + "-" + SAFE_DISP_SEQ.getAndIncrement());
-                    t.setDaemon(true);
-                    t.setUncaughtExceptionHandler(
-                            (th, ex) ->
-                                    AppLog.w(
-                                            "OkHttpGuard",
-                                            "uncaught on " + th.getName() + ": " + ex));
-                    return t;
-                };
-        java.util.concurrent.ExecutorService exec =
-                new java.util.concurrent.ThreadPoolExecutor(
-                        0,
-                        Integer.MAX_VALUE,
-                        60L,
-                        TimeUnit.SECONDS,
-                        new java.util.concurrent.SynchronousQueue<Runnable>(),
-                        factory);
-        okhttp3.Dispatcher disp = new okhttp3.Dispatcher(exec);
-        disp.setMaxRequests(maxReq);
-        disp.setMaxRequestsPerHost(maxPerHost);
-        return disp;
+        return MoviePlayerSupport.createSafeDispatcher(poolName, maxReq, maxPerHost);
     }
 
-    private static volatile OkHttpClient sharedLoopbackMediaHttp;
-
     static OkHttpClient loopbackMediaHttpClient() {
-        OkHttpClient existing = sharedLoopbackMediaHttp;
-        if (existing != null) return existing;
-        synchronized (MoviePlayer.class) {
-            if (sharedLoopbackMediaHttp == null) {
-                sharedLoopbackMediaHttp =
-                        mediaHttpClient()
-                                .newBuilder()
-                                .connectTimeout(5, TimeUnit.SECONDS)
-                                .readTimeout(45, TimeUnit.SECONDS)
-                                .build();
-            }
-            return sharedLoopbackMediaHttp;
-        }
+        return MoviePlayerSupport.loopbackMediaHttpClient();
     }
 
     static int safeBufferBytes(long maxHeapBytes) {
-        long minBytes = 48L * 1024L * 1024L;
-        long maxBytes = 256L * 1024L * 1024L;
-        long scaled = (maxHeapBytes * 45L) / 100L;
-        return (int) Math.max(minBytes, Math.min(maxBytes, scaled));
+        return MoviePlayerSupport.safeBufferBytes(maxHeapBytes);
     }
 
     static boolean isPlatformSoftwareDecoder(String decoderName) {
-        if (decoderName == null || decoderName.isEmpty()) return false;
-        String lower = decoderName.toLowerCase(Locale.ROOT);
-        return lower.startsWith("c2.android.")
-                || lower.startsWith("omx.google.")
-                || lower.contains("ffmpeg")
-                || lower.contains("libvpx")
-                || lower.contains("dav1d");
+        return MoviePlayerSupport.isPlatformSoftwareDecoder(decoderName);
     }
 
     static String defaultUserAgent(Context context) {
-        if (sDefaultUserAgent != null) return sDefaultUserAgent;
-        String version = null;
-        if (context != null) {
-            try {
-                version =
-                        context.getPackageManager()
-                                .getPackageInfo(context.getPackageName(), 0)
-                                .versionName;
-            } catch (Exception ignored) {
-            }
-        }
-        if (version == null || version.isEmpty() || "未知".equals(version)) {
-            version = "0.5.22";
-        }
-        sDefaultUserAgent = Cms.MOBILE_USER_AGENT;
-        return sDefaultUserAgent;
+        return MoviePlayerSupport.defaultUserAgent(context);
     }
 
     final Handler main = new Handler(Looper.getMainLooper());
@@ -343,7 +241,7 @@ public class MoviePlayer {
     String lastError = "";
     String videoDecoder = "", audioDecoder = "";
     volatile long totalDroppedVideoFrames = 0L;
-    private final VideoDecoderInitFailure videoInitFailure = new VideoDecoderInitFailure();
+    private final MoviePlayerSupport.VideoDecoderInitFailure videoInitFailure = new MoviePlayerSupport.VideoDecoderInitFailure();
     final DecoderStartupStall decoderStartupStall = new DecoderStartupStall();
     final Runnable checkDecoderStartup = this::checkDecoderStartup;
     final Runnable checkDvBlackScreen = this::checkDvBlackScreen;
@@ -352,35 +250,6 @@ public class MoviePlayer {
         KinoMovieBufferingAndDecoderMonitor.checkDvBlackScreen(this);
     }
     boolean hardwareInitFailed;
-
-    /** Keep only the last failed candidate in this preparation. No exception text or media data. */
-    static final class VideoDecoderInitFailure {
-        String name = "", code = "";
-
-        void clear() {
-            name = code = "";
-        }
-
-        void record(String decoderName, String diagnostic, Throwable cause) {
-            name =
-                    decoderName != null
-                                    && decoderName.length() <= 128
-                                    && RX_CODEC_COMPONENT.matcher(decoderName).matches()
-                            ? decoderName
-                            : "unknown";
-            if (diagnostic != null
-                    && diagnostic.length() <= 48
-                    && diagnostic.matches(
-                            "android\\.media\\.MediaCodec\\.error_(neg_)?[0-9]{1,10}"))
-                code = diagnostic;
-            else if (cause instanceof android.media.MediaCodec.CodecException) code = "codec_error";
-            else if (cause instanceof IllegalArgumentException) code = "invalid_argument";
-            else if (cause instanceof IllegalStateException) code = "invalid_state";
-            else if (cause instanceof SecurityException) code = "security_error";
-            else if (cause instanceof java.io.IOException) code = "io_error";
-            else code = "init_failed";
-        }
-    }
 
     static final class DecoderStartupStall {
         private long stalledSince = -1;
@@ -1527,11 +1396,7 @@ public class MoviePlayer {
             }
             OkHttpClient client =
                     ijkMode
-                            ? mediaHttpClient()
-                                    .newBuilder()
-                                    .connectTimeout(20, TimeUnit.SECONDS)
-                                    .readTimeout(45, TimeUnit.SECONDS)
-                                    .build()
+                            ? MoviePlayerSupport.ijkMediaHttpClient()
                             : (isLoopbackAddr ? loopbackMediaHttpClient() : mediaHttpClient());
             if (options.has("embySession") && requestHeaders.containsKey("X-Emby-Token")) {
                 okhttp3.HttpUrl server = okhttp3.HttpUrl.get(address.toString());
@@ -1557,7 +1422,7 @@ public class MoviePlayer {
                                     && !ProxyAddress.isSourceProxy(address.toString())
                             ? new StartupTransferRate()
                             : null;
-            loadControl.startupRate = startupRate;
+            if (loadControl != null) loadControl.startupRate = startupRate;
             androidx.media3.datasource.TransferListener speedTransferListener =
                     new androidx.media3.datasource.TransferListener() {
                         @Override
@@ -2114,8 +1979,8 @@ public class MoviePlayer {
     public boolean didAutoSwitch32BitAudio() {
         return autoSwitched32BitAudio;
     }
-    private int isoUnderSpeedTicks = 0;
-    private boolean isoUnderSpeedWarned = false;
+    int isoUnderSpeedTicks = 0;
+    boolean isoUnderSpeedWarned = false;
     volatile long lastAudioTrackSwitchMs = 0L;
 
     static boolean isTrackSwitchMicroRebuffer(long nowMs, long lastAudioSwitchMs, long bufMs) {
@@ -2164,139 +2029,12 @@ public class MoviePlayer {
         }
     }
 
-    private boolean netdiagTickerRunning = false;
+    boolean netdiagTickerRunning = false;
     private final Runnable netdiagTicker =
             new Runnable() {
                 @Override
                 public void run() {
-                    if (released || !netdiagTickerRunning || exo == null) {
-                        netdiagTickerRunning = false;
-                        return;
-                    }
-                    try {
-                        long posMs = Math.max(0L, exo.getCurrentPosition());
-                        long bufMs = Math.max(0L, exo.getBufferedPosition() - posMs);
-                        boolean isBufferingState = exo.getPlaybackState() == Player.STATE_BUFFERING;
-                        com.poixtig.kino.media.NetdiskAheadPrefetcher pf = aheadPrefetcher;
-                        if (pf != null) {
-                            pf.onPlayhead(posMs);
-                            pf.onPlaybackState(isBufferingState, bufMs);
-                        }
-                        int allocMiB =
-                                loadControl != null
-                                        ? loadControl.allocatedBytes() / (1024 * 1024)
-                                        : 0;
-                        int targetMiB =
-                                loadControl != null
-                                        ? loadControl.targetBufferBytes() / (1024 * 1024)
-                                        : 0;
-                        long liveRate = Math.max(0L, networkSpeedBytesPerSec());
-                        MediaDiskCache.SessionDiagSnapshot snap = null;
-                        com.poixtig.kino.media.KinoRustStreamEngine.RustDiagSnapshot rustSnap = null;
-                        if (activeRustStreamUrl != null) {
-                            String rsid =
-                                    com.poixtig.kino.media.KinoRustStreamEngine.extractSid(
-                                            activeRustStreamUrl);
-                            if (rsid != null) {
-                                rustSnap =
-                                        com.poixtig.kino.media.KinoRustStreamEngine
-                                                .snapshotSessionDiag(rsid);
-                                if (rustSnap != null && rustSnap.getBitrateKbps() <= 0L) {
-                                    long rTotal = rustSnap.getContentLength();
-                                    long rDurMs = exo.getDuration();
-                                    if (rTotal > 0L && rDurMs > 0L && rDurMs != C.TIME_UNSET) {
-                                        long rFallbackBps = (rTotal * 8_000L) / rDurMs;
-                                        com.poixtig.kino.media.KinoRustStreamEngine
-                                                .updateBitrateByUrl(
-                                                        activeRustStreamUrl, rFallbackBps);
-                                    }
-                                }
-                            }
-                        }
-                        if (activeKcacheUrl != null) {
-                            MediaDiskCache dc = MediaDiskCache.currentInstance();
-                            String sid = MediaDiskCache.extractSid(activeKcacheUrl);
-                            if (dc != null && sid != null) {
-                                snap = dc.snapshotSessionDiag(sid);
-                            }
-                        }
-                        com.poixtig.kino.media.KinoPlaybackDiagFormatter.NetdiagResult ndRes =
-                                com.poixtig.kino.media.KinoPlaybackDiagFormatter
-                                        .formatUnifiedNetdiag(
-                                                rustSnap,
-                                                snap != null ? snap.sid : null,
-                                                snap != null ? snap.provider : null,
-                                                snap != null ? snap.modeCode : null,
-                                                snap != null ? snap.bitrateKbps : 0L,
-                                                snap != null ? snap.rateBytesPerSec : 0L,
-                                                snap != null ? snap.host : null,
-                                                snap != null ? snap.sliceBytes : 0,
-                                                snap != null ? snap.lanes : 0,
-                                                snap != null ? snap.ttfbMs : 0L,
-                                                snap != null ? snap.retries : 0,
-                                                snap != null ? snap.cacheHitPercent : 0,
-                                                activeIsoMountedUrl,
-                                                liveRate,
-                                                bufMs,
-                                                allocMiB,
-                                                targetMiB);
-                        String line = ndRes.getLine();
-                        long isoBitrateKbps = ndRes.getIsoBitrateKbps();
-                        if (rustSnap == null && snap == null) {
-                            if (activeIsoMountedUrl != null && isoBitrateKbps > 0L) {
-                                long requiredBytesPerSec = (isoBitrateKbps * 1000L) / 8L;
-                                long ewmaBytesPerSec =
-                                        com.poixtig.kino.media.KinoNetdiag.updateEwma(0L);
-                                long sinceSeekMs =
-                                        lastSeekElapsedMs > 0L
-                                                ? android.os.SystemClock.elapsedRealtime()
-                                                        - lastSeekElapsedMs
-                                                : Long.MAX_VALUE;
-                                boolean inPostSeekWarmup =
-                                        sinceSeekMs >= 0L && sinceSeekMs < 15_000L;
-                                if (!inPostSeekWarmup
-                                        && shouldWarnIsoUnderSpeed(
-                                                ewmaBytesPerSec,
-                                                liveRate,
-                                                requiredBytesPerSec,
-                                                bufMs,
-                                                allocMiB,
-                                                targetMiB)) {
-                                    if (++isoUnderSpeedTicks >= 3 && !isoUnderSpeedWarned) {
-                                        isoUnderSpeedWarned = true;
-                                        String warnMsg =
-                                                String.format(
-                                                        java.util.Locale.US,
-                                                        "当前网速 %.1f MB/s，低于本片原盘所需 %.1f MB/s，建议换线或切 1080p",
-                                                        ewmaBytesPerSec / (1024.0 * 1024.0),
-                                                        requiredBytesPerSec / (1024.0 * 1024.0));
-                                        com.poixtig.kino.media.KinoPlaybackStageTracker.setStage(
-                                                warnMsg);
-                                        AppLog.w("PlaybackRoute", "isoUnderSpeed " + warnMsg);
-                                    }
-                                } else {
-                                    isoUnderSpeedTicks = 0;
-                                }
-                            }
-                        }
-                        AppLog.i("Netdiag", line);
-                    } catch (Throwable ignored) {
-                    }
-                    if (!released && netdiagTickerRunning) {
-                        boolean steadyHealthy =
-                                readySent
-                                        && exo != null
-                                        && exo.getPlaybackState() == Player.STATE_READY
-                                        && lastRebufferStartMs == 0L
-                                        && Math.max(
-                                                        0L,
-                                                        exo.getBufferedPosition()
-                                                                - Math.max(
-                                                                        0L,
-                                                                        exo.getCurrentPosition()))
-                                                >= 6_000L;
-                        main.postDelayed(this, steadyHealthy ? 15_000L : 5_000L);
-                    }
+                    MoviePlayerSupport.runNetdiagTick(MoviePlayer.this, this);
                 }
             };
 

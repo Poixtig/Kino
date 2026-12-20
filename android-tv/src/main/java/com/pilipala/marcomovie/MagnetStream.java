@@ -15,8 +15,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** A single, cancellable torrent playback session. HTTP never serves unverified pieces. */
 public final class MagnetStream implements Closeable {
-    private static final java.util.regex.Pattern RX_DRIVE_PREFIX = java.util.regex.Pattern.compile("^[A-Za-z]:.*");
-    private static final java.util.regex.Pattern RX_VIDEO_EXT = java.util.regex.Pattern.compile(".*\\.(mp4|mkv|webm|avi|mov|m4v|ts|m2ts|mpg|mpeg|flv|iso)$");
     public interface Selection {
         void select(int listIndex);
     }
@@ -487,84 +485,28 @@ public final class MagnetStream implements Closeable {
     }
 
     static String readLine(InputStream input, int limit) throws IOException {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        int value;
-        while ((value = input.read()) != -1) {
-            if (value == '\n') break;
-            if (value != '\r') bytes.write(value);
-            if (bytes.size() > limit) throw new IOException("HTTP line exceeds limit");
-        }
-        return bytes.toString("ISO-8859-1");
+        return KinoMagnetHttpAndPathSupport.readLine(input, limit);
     }
 
     static void reply(OutputStream output, int code, String reason, String extra)
             throws IOException {
-        output.write(
-                ("HTTP/1.1 "
-                                + code
-                                + " "
-                                + reason
-                                + "\r\nConnection: close\r\nContent-Length: 0\r\n"
-                                + extra
-                                + "\r\n")
-                        .getBytes("US-ASCII"));
-        output.flush();
+        KinoMagnetHttpAndPathSupport.reply(output, code, reason, extra);
     }
 
     static long[] parseRange(String header, long size) {
-        if (size <= 0) return null;
-        if (header == null) return new long[] {0, size - 1};
-        if (!header.startsWith("bytes=") || header.indexOf(',') >= 0) return null;
-        String[] parts = header.substring(6).split("-", -1);
-        if (parts.length != 2) return null;
-        try {
-            long start, end;
-            if (parts[0].isEmpty()) {
-                long suffix = Long.parseLong(parts[1]);
-                if (suffix <= 0) return null;
-                start = Math.max(0, size - suffix);
-                end = size - 1;
-            } else {
-                start = Long.parseLong(parts[0]);
-                end = parts[1].isEmpty() ? size - 1 : Long.parseLong(parts[1]);
-                if (start < 0 || start >= size || end < start) return null;
-                end = Math.min(end, size - 1);
-            }
-            return new long[] {start, end};
-        } catch (NumberFormatException error) {
-            return null;
-        }
+        return KinoMagnetHttpAndPathSupport.parseRange(header, size);
     }
 
     static File validateRelativePath(File root, String path) throws IOException {
-        if (path == null
-                || path.isEmpty()
-                || path.indexOf('\0') >= 0
-                || path.startsWith("/")
-                || path.startsWith("\\")
-                || RX_DRIVE_PREFIX.matcher(path).matches()) throw new IOException("磁力文件路径不受支持");
-        String normalized = path.replace('\\', '/');
-        for (String part : normalized.split("/"))
-            if (part.equals("..")) throw new IOException("磁力文件路径越界");
-        File file = new File(root, normalized).getCanonicalFile();
-        String prefix = root.getCanonicalPath() + File.separator;
-        if (!file.getPath().startsWith(prefix)) throw new IOException("磁力文件路径越界");
-        return file;
+        return KinoMagnetHttpAndPathSupport.validateRelativePath(root, path);
     }
 
     static boolean videoName(String name) {
-        return RX_VIDEO_EXT.matcher(name.toLowerCase(Locale.ROOT)).matches();
+        return KinoMagnetHttpAndPathSupport.videoName(name);
     }
 
     static String mime(String name) {
-        String lower = name.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".iso")) return "application/octet-stream";
-        if (lower.endsWith(".mkv")) return "video/x-matroska";
-        if (lower.endsWith(".webm")) return "video/webm";
-        if (lower.endsWith(".ts") || lower.endsWith(".m2ts")) return "video/mp2t";
-        if (lower.endsWith(".avi")) return "video/x-msvideo";
-        if (lower.endsWith(".flv")) return "video/x-flv";
-        return "video/mp4";
+        return KinoMagnetHttpAndPathSupport.mime(name);
     }
 
     void fail(String message) {
@@ -635,31 +577,6 @@ public final class MagnetStream implements Closeable {
     }
 
     static void deleteOwned(File file, String prefix) throws IOException {
-        String absolute = file.getAbsolutePath();
-        if (!absolute.equals(prefix.substring(0, prefix.length() - 1))
-                && !absolute.startsWith(prefix)) return;
-        if (isSymlink(file)) {
-            file.delete();
-            return;
-        }
-        String resolved = file.getCanonicalPath();
-        if (!resolved.equals(prefix.substring(0, prefix.length() - 1))
-                && !resolved.startsWith(prefix)) return;
-        if (file.isDirectory()) {
-            File[] children = file.listFiles();
-            if (children != null) for (File child : children) deleteOwned(child, prefix);
-        }
-        file.delete();
-    }
-
-    private static boolean isSymlink(File file) throws IOException {
-        File canon;
-        if (file.getParent() == null) {
-            canon = file;
-        } else {
-            File canonDir = file.getParentFile().getCanonicalFile();
-            canon = new File(canonDir, file.getName());
-        }
-        return !canon.getCanonicalFile().equals(canon.getAbsoluteFile());
+        KinoMagnetHttpAndPathSupport.deleteOwned(file, prefix);
     }
 }

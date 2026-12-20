@@ -234,15 +234,11 @@ public final class SeriesScrapeStore {
     private SeriesScrapeStore() {}
 
     static String primaryKey(String siteKey, String videoId) {
-        String s = siteKey == null ? "" : siteKey.trim();
-        String v = videoId == null ? "" : videoId.trim();
-        if (s.isEmpty() || v.isEmpty()) return "";
-        return "item:" + s + "::" + v;
+        return KinoSeriesScrapeStoreCodecSupport.primaryKey(siteKey, videoId);
     }
 
     static String titleKey(String title) {
-        String core = TvSeriesScraper.normalizeCoreKey(title);
-        return core.isEmpty() ? "" : ("title:" + core);
+        return KinoSeriesScrapeStoreCodecSupport.titleKey(title);
     }
 
     static OverrideRecord load(Context context, String siteKey, String videoId, String title) {
@@ -606,35 +602,11 @@ public final class SeriesScrapeStore {
     }
 
     static Map<String, OverrideRecord> parseMapJson(String raw) {
-        LinkedHashMap<String, OverrideRecord> map = new LinkedHashMap<>();
-        if (raw == null || raw.trim().isEmpty()) return map;
-        try {
-            JSONObject root = new JSONObject(raw);
-            Iterator<String> it = root.keys();
-            while (it.hasNext()) {
-                String k = it.next();
-                OverrideRecord r = OverrideRecord.fromJson(k, root.optJSONObject(k));
-                if (r != null && !r.isEmpty()) {
-                    map.put(k, r);
-                }
-            }
-        } catch (JSONException ignored) {
-        }
-        return map;
+        return KinoSeriesScrapeStoreCodecSupport.parseMapJson(raw);
     }
 
     static String serializeMapJson(Map<String, OverrideRecord> map) {
-        JSONObject root = new JSONObject();
-        if (map != null) {
-            for (Map.Entry<String, OverrideRecord> e : map.entrySet()) {
-                if (e.getKey() == null || e.getValue() == null || e.getValue().isEmpty()) continue;
-                try {
-                    root.put(e.getKey(), e.getValue().toJson());
-                } catch (JSONException ignored) {
-                }
-            }
-        }
-        return root.toString();
+        return KinoSeriesScrapeStoreCodecSupport.serializeMapJson(map);
     }
 
     private static void ensureLoadedLocked(Context context) {
@@ -649,8 +621,6 @@ public final class SeriesScrapeStore {
     }
 
     private static String safeStr(JSONObject obj, String key, String fallback) {
-        if (obj == null || !obj.has(key) || obj.isNull(key)) return fallback;
-        String v = obj.optString(key, fallback);
-        return (v == null || "null".equalsIgnoreCase(v.trim())) ? fallback : v.trim();
+        return KinoSeriesScrapeStoreCodecSupport.safeStr(obj, key, fallback);
     }
 }

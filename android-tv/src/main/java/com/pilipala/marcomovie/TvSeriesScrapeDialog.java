@@ -661,45 +661,8 @@ final class TvSeriesScrapeDialog {
             List<Cms.Episode> episodes,
             TvSeriesScraper.ScrapedLine scraped,
             SeriesScrapeStore.OverrideRecord record) {
-        StringBuilder msg = new StringBuilder();
-        msg.append("作品：")
-                .append(
-                        record.matchedTitle.isEmpty()
-                                ? TvSeriesScraper.cleanWorkTitle(rawTitle)
-                                : record.matchedTitle);
-        if (!record.metadataSource.isEmpty()) {
-            msg.append("（已刮削：")
-                    .append("bangumi".equals(record.metadataSource) ? "Bangumi" : "豆瓣")
-                    .append("）");
-        }
-        msg.append("\n当前线路：共 ")
-                .append(episodes.size())
-                .append(" 项（识别正片 ")
-                .append(scraped.regularCount)
-                .append(scraped.isVarietyLine ? " 期" : " 集");
-        if (scraped.specialCount > 0) {
-            msg.append("，特辑/预告 ").append(scraped.specialCount).append(" 项");
-        }
-        msg.append("）");
-        if (scraped.isVarietyLine) {
-            msg.append(" · 综艺/分期模式");
-        }
-        if (scraped.sourceOrderScrambled) {
-            msg.append(" · 检测到片源乱序");
-        }
-        if (record.episodeOffset != 0) {
-            msg.append("\n集数偏移：")
-                    .append(record.episodeOffset > 0 ? "+" : "")
-                    .append(record.episodeOffset);
-        }
-        if (!record.danmuAnimeId.isEmpty()) {
-            msg.append("\n已绑定弹幕番剧：")
-                    .append(
-                            record.danmuTitleOverride.isEmpty()
-                                    ? record.danmuAnimeId
-                                    : record.danmuTitleOverride);
-        }
-        return msg.toString();
+        return KinoSeriesScrapeDialogSupport.buildStatusSummary(
+                rawTitle, episodes, scraped, record);
     }
 
     private static void styleScrapeRow(
@@ -1450,13 +1413,7 @@ final class TvSeriesScrapeDialog {
     }
 
     static void applyOverrideToVideo(Cms.Video video, SeriesScrapeStore.OverrideRecord record) {
-        if (video == null || record == null) return;
-        if (!record.posterUrl.isEmpty()) video.poster = record.posterUrl;
-        if (!record.synopsis.isEmpty()) video.description = record.synopsis;
-        if (!record.year.isEmpty()) video.year = record.year;
-        if (record.doubanScore > 0.1) {
-            video.doubanScore = String.format(Locale.US, "%.1f", record.doubanScore);
-        }
+        KinoSeriesScrapeDialogSupport.applyOverrideToVideo(video, record);
     }
 
     private static void showDanmuAnimeBinder(
@@ -1595,23 +1552,7 @@ final class TvSeriesScrapeDialog {
     }
 
     static boolean isAnimeHint(Cms.Site site, Cms.Video video) {
-        StringBuilder sb = new StringBuilder();
-        if (site != null && site.name != null) sb.append(site.name).append(' ');
-        if (video != null) {
-            if (video.genre != null) sb.append(video.genre).append(' ');
-            if (video.tag != null) sb.append(video.tag).append(' ');
-            if (video.remarks != null) sb.append(video.remarks).append(' ');
-            if (video.title != null) sb.append(video.title);
-        }
-        String text = sb.toString().toLowerCase(java.util.Locale.ROOT);
-        return text.contains("动漫")
-                || text.contains("番剧")
-                || text.contains("动画")
-                || text.contains("日漫")
-                || text.contains("国漫")
-                || text.contains("anime")
-                || text.contains("bangumi")
-                || text.contains("ova");
+        return KinoSeriesScrapeDialogSupport.isAnimeHint(site, video);
     }
 
     private static void showVisualCandidatePicker(
@@ -1799,37 +1740,8 @@ final class TvSeriesScrapeDialog {
             String targetYear,
             boolean preferAnime,
             MediaCandidate c) {
-        int s =
-                TvSeriesScraper.scoreMetadataCandidate(
-                        "tmdb".equals(c.source) ? baseTitle : scoringQuery,
-                        targetYear,
-                        true,
-                        0,
-                        c.title,
-                        c.year,
-                        c.kind,
-                        c.totalEpisodes,
-                        c.posterUrl,
-                        c.score);
-        if (targetSeason >= 2) {
-            if ("douban".equals(c.source)
-                    && TvSeriesScraper.isSameWorkSeasonMatch(baseTitle, targetSeason, c.title)) {
-                // Direct season entry on Douban (e.g. "庆余年 第二季") wins top slot for 1-click apply
-                s += 45;
-            } else if ("tmdb".equals(c.source)
-                    && !"movie".equals(c.kind)
-                    && TvSeriesScraper.normalizeCoreKey(baseTitle)
-                            .equals(TvSeriesScraper.normalizeCoreKey(c.title))) {
-                // TMDB parent series (auto-jumps to targetSeason on click) stays right at the top
-                s += 30;
-            }
-        }
-        if (preferAnime) {
-            if ("bangumi".equals(c.source) || "anime".equals(c.kind)) s += 35;
-        }
-        if ("tmdb".equals(c.source) && !c.posterUrl.isEmpty()) s += 8;
-        if ("douban".equals(c.source) && c.score >= 2.0) s += 8;
-        return s;
+        return KinoSeriesScrapeDialogSupport.scoreCandidateWithSeason(
+                scoringQuery, baseTitle, targetSeason, targetYear, preferAnime, c);
     }
 
     private static List<MediaCandidate> searchTmdb(MainActivity a, String query) {
@@ -1910,13 +1822,7 @@ final class TvSeriesScrapeDialog {
     }
 
     private static String extractOptionalYear(String raw) {
-        if (raw == null) return "";
-        java.util.regex.Matcher m = RX_SCRAPE_YEAR.matcher(raw);
-        String found = "";
-        while (m.find()) {
-            found = m.group(1);
-        }
-        return found;
+        return KinoSeriesScrapeDialogSupport.extractOptionalYear(raw);
     }
 
     static JSONObject fetchDoubanDetail(String kind, String subjectId) {

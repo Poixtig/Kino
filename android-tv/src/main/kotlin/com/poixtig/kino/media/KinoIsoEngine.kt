@@ -461,7 +461,7 @@ object KinoIsoEngine {
                     url = uri.toString(),
                     headers = requestHeaders,
                     extentsJson = extentsJson,
-                    rawIsoLength = reader.length(),
+                    rawIsoLength = 0L,
                     totalLength = plan.totalLength,
                     bdav192 = plan.bdav192,
                     injectPat = plan.videoCodecSummary.contains("/NOPAT"),
@@ -1082,11 +1082,11 @@ object KinoIsoEngine {
         for (i in segments.indices) {
             if (i > 0) sb.append(',')
             val s = segments[i]
-            sb.append("{"vs":").append(s.virtualStart)
-                .append(","ve":").append(s.virtualEnd)
-                .append(","off":").append(s.isoOffset)
-                .append(","len":").append(s.length)
-                .append(","sh":").append(s.shift90k)
+            sb.append("{\"vs\":").append(s.virtualStart)
+                .append(",\"ve\":").append(s.virtualEnd)
+                .append(",\"off\":").append(s.isoOffset)
+                .append(",\"len\":").append(s.length)
+                .append(",\"sh\":").append(s.shift90k)
                 .append('}')
         }
         sb.append(']')

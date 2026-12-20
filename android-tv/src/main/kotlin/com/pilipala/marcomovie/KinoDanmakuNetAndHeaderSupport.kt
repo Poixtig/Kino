@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie
 
+import com.pilipala.marcomovie.DanmuProvider.DanmuItem
 import java.net.URL
 import java.util.Locale
 

@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import java.io.File;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -89,7 +91,7 @@ final class TvMultiSourceRecoveryAndAliasSupport {
                 String fn = f.getName();
                 if (!fn.startsWith(prefix) || !fn.endsWith(".json")) continue;
                 String expectedDigest = fn.substring(prefix.length(), fn.length() - 5);
-                if (!RX_SHA256_HEX.matcher(expectedDigest).matches()
+                if (!TvMultiSourceStore.RX_SHA256_HEX.matcher(expectedDigest).matches()
                         || expectedDigest.equals(damagedDigest)) {
                     continue;
                 }
@@ -252,7 +254,7 @@ final class TvMultiSourceRecoveryAndAliasSupport {
             Map<String, String> keyToSub,
             Map<String, String> keyToRaw,
             Map<String, Set<String>> loadedRawKeysBySubId,
-            VerifiedBodies verified) {
+            TvMultiSourceStore.VerifiedBodies verified) {
         if (built == null || built.sites == null || built.sites.isEmpty()) return;
         Map<String, Set<String>> subAliasByStableKey = new HashMap<>();
         for (Map.Entry<String, TvMultiSourceStore.AliasTarget> entry : st.legacyAliases.entrySet()) {
@@ -362,7 +364,7 @@ final class TvMultiSourceRecoveryAndAliasSupport {
         if (activeConfig != null) {
             for (Cms.Site s : activeConfig.sites) {
                 if (s != null && key.equals(s.key)) {
-                    String subId = findSubIdForStableKey(st, key);
+                    String subId = TvMultiSourceStore.findSubIdForStableKey(st, key);
                     TvMultiSourceStore.SubscriptionRecord rec = st.findById(subId);
                     return new TvMultiSourceStore.SiteResolution(
                             TvMultiSourceStore.SiteResolution.STATUS_ENABLED,
@@ -381,8 +383,8 @@ final class TvMultiSourceRecoveryAndAliasSupport {
             String rawKey = TvMultiSourceStore.extractRawKeyFromStable(key);
             String shortId = TvMultiSourceStore.extractShortSubIdFromStable(key);
             for (TvMultiSourceStore.SubscriptionRecord rec : st.subscriptions) {
-                if (stableShortId(rec.id).equals(shortId)) {
-                    String siteName = lookupSiteNameInLibrary(library, rec, rawKey);
+                if (TvMultiSourceStore.stableShortId(rec.id).equals(shortId)) {
+                    String siteName = TvMultiSourceStore.lookupSiteNameInLibrary(library, rec, rawKey);
                     if (siteName == null) siteName = rawKey;
                     if (!rec.enabled) {
                         return new TvMultiSourceStore.SiteResolution(
@@ -421,7 +423,7 @@ final class TvMultiSourceRecoveryAndAliasSupport {
         // 3. Check persisted legacy alias table (from upgrade migration)
         TvMultiSourceStore.AliasTarget alias = st.legacyAliases.get(key);
         if (alias != null) {
-            return resolveStoredSiteKey(alias.stableSiteKey, activeConfig, library);
+            return resolveStoredSiteKey(store, alias.stableSiteKey, activeConfig, library);
         }
 
         // 4. Unscoped legacy key not in alias table: scan all subscriptions; ONLY resolve if
@@ -460,7 +462,7 @@ final class TvMultiSourceRecoveryAndAliasSupport {
             }
         }
         if (matches.size() == 1) {
-            return resolveStoredSiteKey(matches.get(0).stableSiteKey, activeConfig, library);
+            return resolveStoredSiteKey(store, matches.get(0).stableSiteKey, activeConfig, library);
         }
         if (matches.size() > 1) {
             return new TvMultiSourceStore.SiteResolution(

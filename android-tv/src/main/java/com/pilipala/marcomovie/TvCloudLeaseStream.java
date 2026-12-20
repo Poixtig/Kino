@@ -1,5 +1,8 @@
 package com.pilipala.marcomovie;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;

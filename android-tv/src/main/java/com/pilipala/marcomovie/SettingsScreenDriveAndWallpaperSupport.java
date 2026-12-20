@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import com.pilipala.marcomovie.hud.PlayerHudPrefs;
+
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;

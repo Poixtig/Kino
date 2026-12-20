@@ -332,7 +332,7 @@ final class TvSeriesQueryParser {
         strippedIds = EMBEDDED_IMDB_ID_PATTERN.matcher(strippedIds).replaceAll(" ");
         String s =
                 TvSeriesScraper.RX_CONTROL_CHARS
-                        .matcher(TvSeriesScraper.normalizeSequelNumerals(stripTrailingNetdiskSuffix(strippedIds, "")))
+                        .matcher(TvSeriesScraper.normalizeSequelNumerals(TvSeriesScraper.stripTrailingNetdiskSuffix(strippedIds, "")))
                         .replaceAll(" ")
                         .trim();
         String year = "";
@@ -394,7 +394,7 @@ final class TvSeriesQueryParser {
                 }
             }
         }
-        base = stripCloudDriveWords(base);
+        base = TvSeriesScraper.stripCloudDriveWords(base);
         base = KinoScraperTextNormalizer.stripEdgeBaseSeparators(base);
         String[] split = splitBilingualTitle(base);
         base = split[0];

@@ -1413,7 +1413,7 @@ final class PluginDialogStyler {
                                 || (v instanceof LinearLayout
                                         && ((LinearLayout) v).getOrientation()
                                                 == LinearLayout.VERTICAL)
-                                || isFrameworkPanelName(resName);
+                                || PluginDialogRowLayoutSupport.isFrameworkPanelName(resName);
                 if (shouldFillWidth && lp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
                     lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
                     changed = true;
@@ -1430,7 +1430,7 @@ final class PluginDialogStyler {
                 if (changed) v.setLayoutParams(lp);
             }
             v.setMinimumWidth(0);
-            if (isFrameworkPanelName(resName)) {
+            if (PluginDialogRowLayoutSupport.isFrameworkPanelName(resName)) {
                 v.setMinimumHeight(0);
             }
             if (!(v instanceof ListView)) {

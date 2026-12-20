@@ -1,5 +1,9 @@
 package com.pilipala.marcomovie;
 
+import android.os.Build;
+import java.util.Map;
+import org.json.JSONException;
+
 import android.content.Context;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -179,7 +183,7 @@ final class TvTmdbHttpSupport {
     /** Relative paths are produced by the TV episode metadata resolver, never by a source. */
     static JSONObject requestEpisodeMetadata(Context ctx, String relativePath, String language)
             throws Exception {
-        String key = getApiKey(ctx);
+        String key = TvTmdbArtworkClient.getApiKey(ctx);
         if (key.length() < 16) return null;
         boolean bearer = TvTmdbArtworkClient.isBearerToken(key);
         String address =

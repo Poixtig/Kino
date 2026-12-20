@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import com.pilipala.marcomovie.hud.PlayerHudPrefs;
+
 import android.view.KeyEvent;
 import android.view.View;
 

@@ -397,7 +397,7 @@ final class CmsTlsAndCookieSupport {
                         (aEq < 0 ? attr : attr.substring(0, aEq)).trim().toLowerCase(Locale.ROOT);
                 String aVal = aEq < 0 ? "" : attr.substring(aEq + 1).trim();
                 if ("domain".equals(aKey) && !aVal.isEmpty()) {
-                    String clean = stripLeadingDots(aVal).toLowerCase(Locale.ROOT);
+                    String clean = Cms.stripLeadingDots(aVal).toLowerCase(Locale.ROOT);
                     if (clean.contains(".")
                             && (reqHost.equals(clean) || reqHost.endsWith("." + clean))) {
                         domain = clean;

@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import com.pilipala.marcomovie.hud.StartSpecBanner;
+
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;

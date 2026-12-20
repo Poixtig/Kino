@@ -420,7 +420,7 @@ final class CmsTlsAndCookieSupport {
         return result;
     }
 
-    static void mergeCms.RedirectCookies(
+    static void mergeRedirectCookies(
             Map<String, String> headers, Collection<Cms.RedirectCookie> cookies, URL target) {
         Map<String, String> map = new LinkedHashMap<>();
         String existing = null;

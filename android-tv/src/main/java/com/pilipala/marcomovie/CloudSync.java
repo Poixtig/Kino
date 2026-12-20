@@ -45,6 +45,7 @@ import org.json.JSONObject;
  * Emby credentials.
  */
 final class CloudSync {
+    private static final java.util.regex.Pattern RX_SHA256_HEX = java.util.regex.Pattern.compile("[0-9a-f]{64}");
     static final String SCHEMA = "marco-movie-sync";
     static final int VERSION = 2;
     static final String DEFAULT_FILE = "marco-movie-sync.json";
@@ -430,7 +431,7 @@ final class CloudSync {
                                 .toLowerCase(Locale.ROOT);
                 if (!cleanUrl.isEmpty() || !rawCfg.isEmpty()) {
                     canonicalKey = ConfigLibrary.identity(cleanUrl, rawCfg);
-                } else if (providedKey.matches("[0-9a-f]{64}")) {
+                } else if (RX_SHA256_HEX.matcher(providedKey).matches()) {
                     canonicalKey = providedKey;
                 } else {
                     return null;

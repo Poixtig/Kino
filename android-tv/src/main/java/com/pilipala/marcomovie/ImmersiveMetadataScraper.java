@@ -36,6 +36,7 @@ import static com.pilipala.marcomovie.ImmersivePoster.normalizeTitleForBackdrop;
  * scraper extracted from {@link ImmersivePoster} (Phase F3).
  */
 final class ImmersiveMetadataScraper {
+    private static final java.util.regex.Pattern RX_LATIN_WORD = java.util.regex.Pattern.compile(".*[A-Za-z]{3,}.*");
 
     private ImmersiveMetadataScraper() {}
 
@@ -790,7 +791,7 @@ final class ImmersiveMetadataScraper {
                                         if (aka != null) {
                                             for (int k = 0; k < aka.length(); k++) {
                                                 String ak = aka.optString(k, "").trim();
-                                                if (ak.matches(".*[A-Za-z]{3,}.*")) {
+                                                if (RX_LATIN_WORD.matcher(ak).matches()) {
                                                     englishTitle = ak;
                                                     break;
                                                 }
@@ -1039,7 +1040,7 @@ final class ImmersiveMetadataScraper {
                     if (aka != null) {
                         for (int k = 0; k < aka.length(); k++) {
                             String ak = aka.optString(k, "").trim();
-                            if (ak.matches(".*[A-Za-z]{3,}.*")) {
+                            if (RX_LATIN_WORD.matcher(ak).matches()) {
                                 originalTitle = ak;
                                 break;
                             }

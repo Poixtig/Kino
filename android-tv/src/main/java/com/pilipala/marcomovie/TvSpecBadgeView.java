@@ -17,6 +17,7 @@ import java.util.Locale;
  * icon), and restrained typographic hierarchy without neon glow or rainbow underlines.
  */
 final class TvSpecBadgeView extends View {
+    private static final java.util.regex.Pattern RX_CHANNEL_LAYOUT = java.util.regex.Pattern.compile("^[0-9]+\\.[0-9]+(CH)?$");
     private static final int STYLE_PLAIN = 0;
     private static final int STYLE_DOLBY_STACKED = 1;
     private static final int STYLE_CHANNEL = 2;
@@ -93,7 +94,7 @@ final class TvSpecBadgeView extends View {
             resolvedStyle = STYLE_DOLBY_STACKED;
             top = "Dolby";
             sub = "DIGITAL";
-        } else if (upper.matches("^[0-9]+\\.[0-9]+(CH)?$")) {
+        } else if (RX_CHANNEL_LAYOUT.matcher(upper).matches()) {
             resolvedStyle = STYLE_CHANNEL;
             top = upper.replace("CH", "");
         } else if (upper.contains("BLURAY") || upper.contains("BLU-RAY")) {

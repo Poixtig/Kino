@@ -38,6 +38,7 @@ import java.util.concurrent.TimeUnit;
  * main looper, including reads made by device instrumentation.
  */
 public class MoviePlayer {
+    private static final java.util.regex.Pattern RX_CODEC_COMPONENT = java.util.regex.Pattern.compile("(?i)(omx|c2)(\\.[a-z0-9_-]+){2,}");
     public interface OnPreparedListener {
         void onPrepared(MoviePlayer player);
     }
@@ -364,7 +365,7 @@ public class MoviePlayer {
             name =
                     decoderName != null
                                     && decoderName.length() <= 128
-                                    && decoderName.matches("(?i)(omx|c2)(\\.[a-z0-9_-]+){2,}")
+                                    && RX_CODEC_COMPONENT.matcher(decoderName).matches()
                             ? decoderName
                             : "unknown";
             if (diagnostic != null

@@ -21,6 +21,7 @@ import org.json.JSONObject;
  * collections so initials/pinyin search immediately suggests up-to-date selectable Chinese titles.
  */
 final class HotTitleCatalog {
+    private static final java.util.regex.Pattern RX_WHITESPACE = java.util.regex.Pattern.compile("\\s+");
     private static final long CACHE_TTL_MS = 12L * 60L * 60L * 1000L;
     private static final long STALE_CACHE_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L;
     private static final String CACHE_FILE = "hot_titles_v1.json";
@@ -68,7 +69,7 @@ final class HotTitleCatalog {
 
     static String cleanHotTitle(String raw) {
         if (raw == null) return "";
-        String t = raw.trim().replaceAll("\\s+", " ");
+        String t = RX_WHITESPACE.matcher(raw.trim()).replaceAll(" ");
         if (t.length() < 2 || t.length() > 40) return "";
         return t;
     }

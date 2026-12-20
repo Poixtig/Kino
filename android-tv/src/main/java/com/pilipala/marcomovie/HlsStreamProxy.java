@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link KinoHlsPlaylistRewriter}.
  */
 public final class HlsStreamProxy {
+    private static final java.util.regex.Pattern RX_QUERY_OR_HASH = java.util.regex.Pattern.compile("[?#]");
     private static final java.util.regex.Pattern QUERY_OR_HASH_PAT = java.util.regex.Pattern.compile("[?#]");
     static final int PROBE_LIMIT = 64 * 1024;
     static final int TS_PACKET_SIZE = 188;
@@ -405,7 +406,7 @@ public final class HlsStreamProxy {
                 }
 
                 String finalUrl = up.response.request().url().toString();
-                String lowerPath = finalUrl.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+                String lowerPath = RX_QUERY_OR_HASH.split(finalUrl, 2)[0].toLowerCase(Locale.ROOT);
                 boolean skipProbe =
                         raw
                                 || range != null

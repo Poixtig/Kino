@@ -36,6 +36,7 @@ import org.json.JSONArray;
  * persisted tree URIs.
  */
 final class LocalDriveScanner {
+    private static final java.util.regex.Pattern RX_WHITESPACE = java.util.regex.Pattern.compile("\\s+");
     static final int REQ_LOCAL_DRIVE_TREE = 48;
     private static final String PREF_FILE = "local_drive_library";
     private static final String PREF_CUSTOM_TREES = "custom_tree_uris_v1";
@@ -229,7 +230,7 @@ final class LocalDriveScanner {
         String[] lines = mountsContent.split("\n");
         for (String line : lines) {
             if (line == null || line.trim().isEmpty()) continue;
-            String[] parts = line.trim().split("\\s+");
+            String[] parts = RX_WHITESPACE.split(line.trim());
             if (parts.length < 3) continue;
             String mountPoint = parts[1].replace("\\040", " ").trim();
             String fsType = parts[2].trim().toLowerCase(Locale.ROOT);

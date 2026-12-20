@@ -27,6 +27,7 @@ import org.json.JSONObject;
  * measured-resolution stream ranking.
  */
 public final class LiveQualityPolicy {
+    private static final java.util.regex.Pattern RX_PIPE = java.util.regex.Pattern.compile("\\|");
     private LiveQualityPolicy() {}
 
     public static final String MERGED_SOURCE_URL = "marcomovie://live-merged";
@@ -329,7 +330,7 @@ public final class LiveQualityPolicy {
                 }
             }
             // Kodi license_key format: url|Header1=Val1&Header2=Val2|post|resp
-            String[] sections = licenseKey.split("\\|");
+            String[] sections = RX_PIPE.split(licenseKey);
             String urlPart = sections[0].trim();
             if (urlPart.regionMatches(true, 0, "http://", 0, 7)
                     || urlPart.regionMatches(true, 0, "https://", 0, 8)) {

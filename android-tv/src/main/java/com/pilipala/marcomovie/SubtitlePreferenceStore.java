@@ -95,203 +95,28 @@ final class SubtitlePreferenceStore {
     }
 
     static String cleanLabel(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim();
-        if (s.startsWith("✓")) {
-            s = s.substring(1).trim();
-        }
-        return s;
+        return KinoSubtitleTrackPolicy.cleanLabel(raw);
     }
 
     /** Removes episode numbers so e.g. {@code Show.S01E01.chs.ass} matches {@code Show.S01E02.chs.ass}. */
     static String normalizeTemplate(String rawLabel) {
-        String s = cleanLabel(rawLabel).toLowerCase(Locale.ROOT);
-        if (s.isEmpty()) return "";
-        s = EPISODE_TOKEN_PATTERN.matcher(s).replaceAll(" ");
-        s = SPACE_COLLAPSE_PATTERN.matcher(s).replaceAll(" ").trim();
-        return s;
+        return KinoSubtitleTrackPolicy.normalizeTemplate(rawLabel);
     }
 
     static String detectLangBucket(String rawLabel) {
-        String s = cleanLabel(rawLabel).toLowerCase(Locale.ROOT);
-        if (s.isEmpty()) return "";
-        if (s.contains("粤语")
-                || s.contains("粵語")
-                || s.contains("粤")
-                || s.contains("粵")
-                || s.contains("cantonese")
-                || hasWord(s, "yue")) {
-            return "zh-yue";
-        }
-        boolean hasBilingual =
-                s.contains("双语")
-                        || s.contains("雙語")
-                        || s.contains("中外")
-                        || s.contains("中英")
-                        || s.contains("英中")
-                        || s.contains("简英")
-                        || s.contains("英简")
-                        || s.contains("繁英")
-                        || s.contains("英繁")
-                        || s.contains("简日")
-                        || s.contains("日中")
-                        || s.contains("中日")
-                        || s.contains("简韩")
-                        || s.contains("中韩")
-                        || s.contains("韩中")
-                        || s.contains("简法")
-                        || s.contains("中法")
-                        || s.contains("双字")
-                        || s.contains("雙字")
-                        || s.contains("bilingual")
-                        || s.contains("chs&eng")
-                        || s.contains("cht&eng")
-                        || s.contains("chs+eng")
-                        || s.contains("chs.eng")
-                        || s.contains("chs_eng")
-                        || s.contains("sc+en")
-                        || s.contains("sc&en")
-                        || s.contains("sc_en")
-                        || s.contains("zh+en")
-                        || s.contains("chi+eng");
-        boolean hasSimp =
-                s.contains("简")
-                        || s.contains("簡")
-                        || s.contains("simplified")
-                        || s.contains("zh-cn")
-                        || s.contains("zh_cn")
-                        || s.contains("zh-hans")
-                        || s.contains("hans")
-                        || hasWord(s, "chs")
-                        || hasWord(s, "sc")
-                        || hasWord(s, "gb");
-        boolean hasTrad =
-                s.contains("繁")
-                        || s.contains("traditional")
-                        || s.contains("zh-tw")
-                        || s.contains("zh_tw")
-                        || s.contains("zh-hk")
-                        || s.contains("zh-hant")
-                        || s.contains("hant")
-                        || hasWord(s, "cht")
-                        || hasWord(s, "tc")
-                        || hasWord(s, "big5");
-        if (hasBilingual && hasTrad) return "zh-hant-bi";
-        if (hasBilingual) return "zh-hans-bi";
-        if (hasSimp) return "zh-hans";
-        if (hasTrad) return "zh-hant";
-        if (s.contains("中文")
-                || s.contains("中字")
-                || s.contains("国语")
-                || s.contains("國語")
-                || s.contains("普通话")
-                || s.contains("華語")
-                || s.contains("华语")
-                || s.contains("mandarin")
-                || s.contains("chinese")
-                || hasWord(s, "zh")
-                || hasWord(s, "chi")
-                || hasWord(s, "zho")
-                || hasWord(s, "cmn")) {
-            return "zh";
-        }
-        if (s.contains("英文")
-                || s.contains("英语")
-                || s.contains("英語")
-                || s.contains("english")
-                || hasWord(s, "en")
-                || hasWord(s, "eng")) {
-            return "en";
-        }
-        if (s.contains("日文")
-                || s.contains("日语")
-                || s.contains("日語")
-                || s.contains("japanese")
-                || hasWord(s, "ja")
-                || hasWord(s, "jpn")
-                || hasWord(s, "jp")) {
-            return "ja";
-        }
-        if (s.contains("韩文")
-                || s.contains("韩语")
-                || s.contains("韓語")
-                || s.contains("korean")
-                || hasWord(s, "ko")
-                || hasWord(s, "kor")) {
-            return "ko";
-        }
-        if (s.contains("法语")
-                || s.contains("french")
-                || hasWord(s, "fr")
-                || hasWord(s, "fre")
-                || hasWord(s, "fra")) {
-            return "fr";
-        }
-        if (s.contains("德语")
-                || s.contains("german")
-                || hasWord(s, "de")
-                || hasWord(s, "ger")
-                || hasWord(s, "deu")) {
-            return "de";
-        }
-        if (s.contains("西班牙") || s.contains("spanish") || hasWord(s, "es") || hasWord(s, "spa")) {
-            return "es";
-        }
-        if (s.contains("俄语") || s.contains("russian") || hasWord(s, "ru") || hasWord(s, "rus")) {
-            return "ru";
-        }
-        if (s.contains("阿拉伯") || s.contains("arabic") || hasWord(s, "ar") || hasWord(s, "ara")) {
-            return "ar";
-        }
-        if (s.contains("泰语") || s.contains("thai") || hasWord(s, "th") || hasWord(s, "tha")) {
-            return "th";
-        }
-        if (s.contains("越南") || s.contains("vietnamese") || hasWord(s, "vi") || hasWord(s, "vie")) {
-            return "vi";
-        }
-        return "";
+        return KinoSubtitleTrackPolicy.detectLangBucket(rawLabel);
     }
 
     static boolean isCommentaryOrAdTrack(String rawLabel) {
-        String s = cleanLabel(rawLabel).toLowerCase(Locale.ROOT);
-        if (s.isEmpty()) return false;
-        return s.contains("commentary")
-                || s.contains("director")
-                || s.contains("评论")
-                || s.contains("評論")
-                || s.contains("导评")
-                || s.contains("導評")
-                || s.contains("解说")
-                || s.contains("解說")
-                || s.contains("旁白")
-                || s.contains("口述")
-                || s.contains("audio description")
-                || s.contains("descriptive")
-                || s.contains("视觉描述")
-                || s.contains("视觉辅助")
-                || s.contains("盲人")
-                || hasWord(s, "ad");
+        return KinoSubtitleTrackPolicy.isCommentaryOrAdTrack(rawLabel);
     }
 
     static boolean isForcedSubtitle(String rawLabel) {
-        String s = cleanLabel(rawLabel).toLowerCase(Locale.ROOT);
-        if (s.isEmpty()) return false;
-        return s.contains("forced")
-                || s.contains("强制")
-                || s.contains("強制")
-                || s.contains("signs")
-                || s.contains("songs");
+        return KinoSubtitleTrackPolicy.isForcedSubtitle(rawLabel);
     }
 
     static boolean isSdhSubtitle(String rawLabel) {
-        String s = cleanLabel(rawLabel).toLowerCase(Locale.ROOT);
-        if (s.isEmpty()) return false;
-        return hasWord(s, "sdh")
-                || hasWord(s, "cc")
-                || s.contains("hearing")
-                || s.contains("听障")
-                || s.contains("聽障")
-                || s.contains("closed caption");
+        return KinoSubtitleTrackPolicy.isSdhSubtitle(rawLabel);
     }
 
     /**
@@ -457,28 +282,11 @@ final class SubtitlePreferenceStore {
     }
 
     private static int audioQualityTieBreaker(String clean) {
-        String lower = clean.toLowerCase(Locale.ROOT);
-        int bonus = 0;
-        if (lower.contains("国语") || lower.contains("國語") || lower.contains("普通话")) bonus += 8;
-        if (lower.contains("5.1") || lower.contains("6 声道")) bonus += 4;
-        else if (lower.contains("7.1") || lower.contains("8 声道")) bonus += 3;
-        return bonus;
+        return KinoSubtitleTrackPolicy.audioQualityTieBreaker(clean);
     }
 
     private static boolean hasWord(String lower, String word) {
-        int idx = lower.indexOf(word);
-        while (idx >= 0) {
-            boolean leftOk = idx == 0 || !isAsciiLetterOrDigit(lower.charAt(idx - 1));
-            int end = idx + word.length();
-            boolean rightOk = end >= lower.length() || !isAsciiLetterOrDigit(lower.charAt(end));
-            if (leftOk && rightOk) return true;
-            idx = lower.indexOf(word, idx + 1);
-        }
-        return false;
-    }
-
-    private static boolean isAsciiLetterOrDigit(char c) {
-        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+        return KinoSubtitleTrackPolicy.hasWord(lower, word);
     }
 
     /**

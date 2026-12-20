@@ -10,6 +10,7 @@ import org.json.*;
  * resolution for MacCMS sources, remote-filter honoring verification, and local metadata fallback.
  */
 final class VideoFilters {
+    private static final java.util.regex.Pattern RX_FILTER_TOKENS = java.util.regex.Pattern.compile("[ /、,，;；|]+");
     private static final Pattern RX_GENRE_TAIL = Pattern.compile("[片剧漫]$");
     private static final Pattern RX_DELIM_STRIP = Pattern.compile("[ /、,，;；|]+");
     static final String[] DIMENSIONS = {"class", "area", "year"};
@@ -295,7 +296,7 @@ final class VideoFilters {
                                     ? video.genre
                                     : dim.equals("area") ? video.area : video.year;
                     if (raw != null)
-                        for (String value : raw.split("[ /、,，;；|]+")) {
+                        for (String value : RX_FILTER_TOKENS.split(raw)) {
                             value = value.trim();
                             if (!value.isEmpty() && value.length() <= 24 && values.size() < 256)
                                 values.add(value);

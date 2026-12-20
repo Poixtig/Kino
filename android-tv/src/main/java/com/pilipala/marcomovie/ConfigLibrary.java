@@ -8,6 +8,7 @@ import org.json.*;
 
 /** Independent saved subscriptions; each retains its own base URL, spider and account settings. */
 public final class ConfigLibrary {
+    private static final java.util.regex.Pattern RX_SHA256_HEX = java.util.regex.Pattern.compile("[0-9a-f]{64}");
     /** Unified single-subscription UTF-8 byte cap shared by download, parse, storage & readback. */
     static final int MAX_SUBSCRIPTION_BYTES = 16 * 1024 * 1024;
 
@@ -559,14 +560,14 @@ public final class ConfigLibrary {
             selected = value.optString("selected");
             digest = value.getString("digest");
             updated = Math.max(1L, value.optLong("updated", 1L));
-            if (!id.matches("[0-9a-f]{64}") || !digest.matches("[0-9a-f]{64}"))
+            if (!RX_SHA256_HEX.matcher(id).matches() || !RX_SHA256_HEX.matcher(digest).matches())
                 throw new IOException("保存的订阅索引损坏，原文件已保留");
             List<String> hist = new ArrayList<>();
             JSONArray histArr = value.optJSONArray("cleanHistory");
             if (histArr != null) {
                 for (int i = 0; i < histArr.length(); i++) {
                     String d = histArr.optString(i, "").trim();
-                    if (d.matches("[0-9a-f]{64}") && !hist.contains(d)) {
+                    if (RX_SHA256_HEX.matcher(d).matches() && !hist.contains(d)) {
                         hist.add(d);
                     }
                 }

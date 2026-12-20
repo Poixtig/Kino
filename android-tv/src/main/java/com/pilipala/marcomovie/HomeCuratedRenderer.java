@@ -24,6 +24,7 @@ import java.util.*;
  * extracted from {@link HomeScreen}.
  */
 final class HomeCuratedRenderer {
+    private static final java.util.regex.Pattern RX_TAG_TOKENS = java.util.regex.Pattern.compile("[,，、/|;；\\s]+");
     private final HomeScreen host;
     private final MainActivity a;
 
@@ -1514,7 +1515,7 @@ final class HomeCuratedRenderer {
     private static String dedupMetaField(
             String raw, String sep, int maxItems, java.util.Set<String> seen) {
         if (raw == null || raw.trim().isEmpty()) return "";
-        String[] tokens = raw.trim().split("[,，、/|;；\\s]+");
+        String[] tokens = RX_TAG_TOKENS.split(raw.trim());
         StringBuilder out = new StringBuilder();
         int added = 0;
         for (String token : tokens) {

@@ -2185,7 +2185,7 @@ public final class TvMultiSourceStore {
         return KinoMultiSourceValidationAndIoSupport.parseRootOrEmpty(raw);
     }
 
-    private static String readText(File file, int limit) throws IOException {
+    static String readText(File file, int limit) throws IOException {
         return KinoMultiSourceValidationAndIoSupport.readText(file, limit);
     }
 

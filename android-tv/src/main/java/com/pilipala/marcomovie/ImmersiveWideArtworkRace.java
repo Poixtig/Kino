@@ -14,7 +14,7 @@ final class ImmersiveWideArtworkRace {
 
     private ImmersiveWideArtworkRace() {}
 
-    private static java.util.List<String> mergeArtworkAltTitles(
+    static java.util.List<String> mergeArtworkAltTitles(
             Cms.Video item, java.util.List<String> explicitAlts) {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();
         if (explicitAlts != null) {

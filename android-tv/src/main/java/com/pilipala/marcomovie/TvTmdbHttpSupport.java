@@ -37,7 +37,7 @@ final class TvTmdbHttpSupport {
                 + (ip == null ? "sys" : ip.getHostAddress());
     }
 
-    private static boolean isBadIp(String host, InetAddress ip, long now) {
+    static boolean isBadIp(String host, InetAddress ip, long now) {
         if (host == null || ip == null) return false;
         Long until = TvTmdbArtworkClient.BAD_HOST_IP_UNTIL.get(badIpKey(host, ip));
         if (until == null) return false;

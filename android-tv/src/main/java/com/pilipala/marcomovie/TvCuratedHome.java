@@ -26,6 +26,10 @@ import org.json.JSONObject;
  * strictly from the user's own added sources.
  */
 final class TvCuratedHome {
+    private static final Pattern RX_DOUBAN_ID = Pattern.compile("^\\d{5,12}$");
+    private static final Pattern RX_BRACKET_TAG = Pattern.compile("[\\[(（【][^\\])）】]{0,18}[\\])）】]");
+    private static final Pattern RX_QUALITY_TAG = Pattern.compile("(?i)\\b(4k|2160p|1080p|720p|hdr|dv|web-dl|bluray|remux|hd|tc|ts)\\b");
+    private static final Pattern RX_NORM_PUNCT = Pattern.compile("[\\s·・:：\\-_—~!！?？,，.。'\"《》<>]+");
     static final String CURATED_SITE_KEY = "__tv_curated_home__";
     static final String TAG_MOVIE = "电影";
     static final String TAG_DRAMA = "剧集";
@@ -551,7 +555,7 @@ final class TvCuratedHome {
                 Cms.Video v = new Cms.Video();
                 String id = item.optString("id", "").trim();
                 v.id = id.isEmpty() ? ("curated:" + idPrefix + i) : ("curated:" + id);
-                v.doubanId = id.matches("^\\d{5,12}$") ? id : "";
+                v.doubanId = RX_DOUBAN_ID.matcher(id).matches() ? id : "";
                 v.title = title;
 
                 JSONObject pic = item.optJSONObject("pic");
@@ -779,11 +783,9 @@ final class TvCuratedHome {
     static String normalizeTitleForMatch(String raw) {
         if (raw == null) return "";
         String s = raw.trim().toLowerCase(Locale.ROOT);
-        s = s.replaceAll("[\\[(（【][^\\])）】]{0,18}[\\])）】]", " ");
-        s =
-                s.replaceAll(
-                        "(?i)\\b(4k|2160p|1080p|720p|hdr|dv|web-dl|bluray|remux|hd|tc|ts)\\b", " ");
-        s = s.replaceAll("[\\s·・:：\\-_—~!！?？,，.。'\"《》<>]+", "");
+        s = RX_BRACKET_TAG.matcher(s).replaceAll(" ");
+        s = RX_QUALITY_TAG.matcher(s).replaceAll(" ");
+        s = RX_NORM_PUNCT.matcher(s).replaceAll("");
         return s;
     }
 

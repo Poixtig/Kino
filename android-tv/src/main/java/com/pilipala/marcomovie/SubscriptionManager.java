@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import java.io.IOException;
 import java.net.URL;
 import java.util.ArrayList;
@@ -26,6 +28,10 @@ import org.json.JSONObject;
  * safety.
  */
 final class SubscriptionManager {
+    private static final Pattern RX_SUB_INDEX_SUFFIX = Pattern.compile("\\s*（订阅\\s*\\d+）$");
+    private static final Pattern RX_SOURCE_COUNT_SUFFIX = Pattern.compile("\\s*·\\s*\\d+\\s*个片源$");
+    private static final Pattern RX_IPV4 = Pattern.compile("\\d+\\.\\d+\\.\\d+\\.\\d+");
+    private static final Pattern RX_CONFIG_EXT = Pattern.compile("\\.(?:json|txt|js|py|m3u8?)$");
     static final long AUTO_UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
     static final String META_MULTI_SOURCES = "_marco_multi_sources";
     static final String MULTI_ORIGIN_PREFIX = "marco-multi://";
@@ -317,8 +323,8 @@ final class SubscriptionManager {
     static String cleanSubscriptionLabel(String raw) {
         if (raw == null) return "";
         String s = raw.trim();
-        s = s.replaceFirst("\\s*（订阅\\s*\\d+）$", "");
-        s = s.replaceFirst("\\s*·\\s*\\d+\\s*个片源$", "");
+        s = RX_SUB_INDEX_SUFFIX.matcher(s).replaceFirst("");
+        s = RX_SOURCE_COUNT_SUFFIX.matcher(s).replaceFirst("");
         s = s.trim();
         if (s.length() > 24) s = s.substring(0, 24).trim();
         return s;
@@ -368,7 +374,7 @@ final class SubscriptionManager {
             boolean genericHost =
                     host.isEmpty()
                             || GENERIC_HOSTS.contains(host)
-                            || host.matches("\\d+\\.\\d+\\.\\d+\\.\\d+");
+                            || RX_IPV4.matcher(host).matches();
             if (!genericHost) {
                 if (!pathLabel.isEmpty() && pathLabel.length() <= 14) {
                     return host + "/" + pathLabel;
@@ -388,7 +394,7 @@ final class SubscriptionManager {
         for (int i = segs.length - 1; i >= 0; i--) {
             String seg = segs[i].trim();
             if (seg.isEmpty()) continue;
-            String stem = seg.replaceFirst("\\.(?:json|txt|js|py|m3u8?)$", "");
+            String stem = RX_CONFIG_EXT.matcher(seg).replaceFirst("");
             String lower = stem.toLowerCase(Locale.ROOT);
             if (lower.isEmpty()
                     || "api".equals(lower)

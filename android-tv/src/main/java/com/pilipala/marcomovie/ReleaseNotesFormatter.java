@@ -17,6 +17,9 @@ import java.util.regex.Pattern;
  * user-friendly Chinese sections without build-record or checksum clutter.
  */
 public final class ReleaseNotesFormatter {
+    private static final Pattern RX_DEDUP_PUNCT = Pattern.compile("[\\s·•:：,，.。!！?？;；()（）\\[\\]【】「」]");
+    private static final Pattern RX_VERSION_HEADING = Pattern.compile("^v?\\d+\\.\\d+\\.\\d+.*");
+    private static final Pattern RX_WS_RUN = Pattern.compile("\\s+");
     public static final class Section {
         public final String title;
         public final List<String> items;
@@ -209,7 +212,7 @@ public final class ReleaseNotesFormatter {
     private static void addUnique(
             Map<String, List<String>> buckets, Set<String> seen, String cat, String item) {
         String norm =
-                item.toLowerCase(Locale.ROOT).replaceAll("[\\s·•:：,，.。!！?？;；()（）\\[\\]【】「」]", "");
+                RX_DEDUP_PUNCT.matcher(item.toLowerCase(Locale.ROOT)).replaceAll("");
         if (norm.isEmpty() || !seen.add(norm)) return;
         buckets.get(cat).add(item);
     }
@@ -217,7 +220,7 @@ public final class ReleaseNotesFormatter {
     private static boolean isTopVersionHeading(String h) {
         String lower = h.toLowerCase(Locale.ROOT);
         return lower.startsWith("marco movie") || lower.startsWith("kino")
-                || lower.matches("^v?\\d+\\.\\d+\\.\\d+.*")
+                || RX_VERSION_HEADING.matcher(lower).matches()
                 || h.equals("更新内容")
                 || h.equals("核心修复与优化")
                 || lower.equals("changes");
@@ -273,7 +276,7 @@ public final class ReleaseNotesFormatter {
         String s = TECH_PAREN_RE.matcher(raw).replaceAll("");
         s = MD_LINK_RE.matcher(s).replaceAll("$1");
         s = s.replace("**", "").replace("__", "").replace("`", "");
-        s = s.replaceAll("\\s+", " ").trim();
+        s = RX_WS_RUN.matcher(s).replaceAll(" ").trim();
         return s;
     }
 

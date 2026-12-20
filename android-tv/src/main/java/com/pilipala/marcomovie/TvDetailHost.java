@@ -514,58 +514,16 @@ public final class TvDetailHost {
 
     static String formatHistoryCaption(
             MainActivity a, WatchHistory.Entry bookmark, String episodeFileCaption) {
-        if (bookmark == null) return "";
-        String progress =
-                bookmark.complete()
-                        ? "已看完"
-                        : PlaybackController.formatTime(bookmark.position)
-                                + (bookmark.duration > 0
-                                        ? " / " + PlaybackController.formatTime(bookmark.duration)
-                                        : "");
-        String ep = bookmark.episode == null ? "" : bookmark.episode.trim();
-        if (!ep.isEmpty() && episodeFileCaption != null && episodeFileCaption.contains(ep)) {
-            return "上次观看进度 · " + progress;
-        }
-        return "上次观看 · " + a.historyLabel(bookmark);
+        return KinoDetailMetadataAndPlaybackLabelSupport.formatHistoryCaption(
+                a, bookmark, episodeFileCaption);
     }
 
     static String primaryPlayLabel(WatchHistory.Entry bm) {
-        if (bm == null) return "► 开始播放";
-        String ep = bm.episode == null ? "" : bm.episode.trim();
-        if (ep.length() > 10) ep = ep.substring(0, 9) + "…";
-        if (bm.complete()) {
-            return ep.isEmpty() ? "► 重新播放" : ("► 重播 · " + ep);
-        }
-        return ep.isEmpty() ? "► 继续播放" : ("► 继续 · " + ep);
+        return KinoDetailMetadataAndPlaybackLabelSupport.primaryPlayLabel(bm);
     }
 
     static Cms.Episode resolveActiveEpisode(Cms.Line line, WatchHistory.Entry bookmark) {
-        if (line == null || line.episodes == null || line.episodes.isEmpty()) return null;
-        if (bookmark != null
-                && Objects.equals(line.name, bookmark.line)
-                && bookmark.episode != null) {
-            for (Cms.Episode ep : line.episodes) {
-                if (ep != null
-                        && !Cms.pendingLinkNotice(ep.name)
-                        && Cms.hasEpisodeTarget(ep.url)
-                        && bookmark.episode.equals(ep.name)) return ep;
-            }
-            int bmNum = TvSeriesScraper.extractEpisodeNumber(bookmark.episode);
-            if (bmNum > 0) {
-                for (Cms.Episode ep : line.episodes) {
-                    if (ep != null
-                            && !Cms.pendingLinkNotice(ep.name)
-                            && Cms.hasEpisodeTarget(ep.url)
-                            && TvSeriesScraper.extractEpisodeNumber(ep.name) == bmNum) {
-                        return ep;
-                    }
-                }
-            }
-        }
-        for (Cms.Episode ep : line.episodes)
-            if (ep != null && !Cms.pendingLinkNotice(ep.name) && Cms.hasEpisodeTarget(ep.url))
-                return ep;
-        return line.episodes.get(0);
+        return KinoDetailMetadataAndPlaybackLabelSupport.resolveActiveEpisode(line, bookmark);
     }
 
     static WatchHistory.Entry resolveHistoryFallbackBookmark(
@@ -573,13 +531,8 @@ public final class TvDetailHost {
             WatchHistory.Entry pendingFallback,
             Cms.Site site,
             Cms.Video video) {
-        if (PlaybackController.matchesHistoryFallbackBookmark(matchedBookmark, site, video)) {
-            return matchedBookmark;
-        }
-        if (PlaybackController.matchesHistoryFallbackBookmark(pendingFallback, site, video)) {
-            return pendingFallback;
-        }
-        return null;
+        return KinoDetailMetadataAndPlaybackLabelSupport.resolveHistoryFallbackBookmark(
+                matchedBookmark, pendingFallback, site, video);
     }
 
     private static WatchHistory.Entry findBookmark(MainActivity a, Cms.Site site, Cms.Video video) {
@@ -600,23 +553,11 @@ public final class TvDetailHost {
     }
 
     static boolean isGenericPlaceholderVodId(String id) {
-        if (id == null) return true;
-        String trimmed = id.trim();
-        return trimmed.isEmpty() || "0".equals(trimmed) || "1".equals(trimmed);
+        return KinoDetailMetadataAndPlaybackLabelSupport.isGenericPlaceholderVodId(id);
     }
 
     private static boolean looksLikeNetdiskShareId(String id) {
-        if (id == null) return false;
-        String lower = id.trim().toLowerCase(Locale.ROOT);
-        return lower.startsWith("push://")
-                || lower.contains("pan.quark.cn")
-                || lower.contains("aliyundrive.com")
-                || lower.contains("alipan.com")
-                || lower.contains("pan.baidu.com")
-                || lower.contains("uc.cn")
-                || lower.contains("cloud.189.cn")
-                || lower.contains("123pan.com")
-                || lower.contains("pan.xunlei.com");
+        return KinoDetailMetadataAndPlaybackLabelSupport.looksLikeNetdiskShareId(id);
     }
 
     static void mergeListingFallback(Cms.Video target, Cms.Video fallback) {
@@ -624,37 +565,8 @@ public final class TvDetailHost {
     }
 
     static void mergeListingFallback(Cms.Video target, Cms.Video fallback, boolean sameSourceItem) {
-        if (target == null || fallback == null) return;
-        String fallbackId = fallback.id == null ? "" : fallback.id.trim();
-        if (sameSourceItem
-                && !fallbackId.isEmpty()
-                && (isGenericPlaceholderVodId(target.id)
-                        || (looksLikeNetdiskShareId(fallbackId)
-                                && !looksLikeNetdiskShareId(target.id)))) {
-            target.id = fallbackId;
-        }
-        if (target.title == null || target.title.isEmpty()) target.title = fallback.title;
-        if (target.poster == null || target.poster.isEmpty()) target.poster = fallback.poster;
-        if (target.year == null || target.year.isEmpty()) target.year = fallback.year;
-        if (target.area == null || target.area.isEmpty()) target.area = fallback.area;
-        if (target.tag == null || target.tag.isEmpty()) target.tag = fallback.tag;
-        if (target.remarks == null || target.remarks.isEmpty()) target.remarks = fallback.remarks;
-        if (target.doubanScore == null || target.doubanScore.isEmpty()) {
-            target.doubanScore = fallback.doubanScore;
-        }
-        if (target.description == null || target.description.trim().isEmpty()) {
-            target.description = fallback.description;
-        }
-        if (target.actor == null || target.actor.trim().isEmpty()) target.actor = fallback.actor;
-        if (target.director == null || target.director.trim().isEmpty()) {
-            target.director = fallback.director;
-        }
-        if (target.lines != null) {
-            for (Iterator<Cms.Line> it = target.lines.iterator(); it.hasNext(); ) {
-                Cms.Line line = it.next();
-                if (line == null || line.episodes == null || line.episodes.isEmpty()) it.remove();
-            }
-        }
+        KinoDetailMetadataAndPlaybackLabelSupport.mergeListingFallback(
+                target, fallback, sameSourceItem);
     }
 
     static boolean hasPlayableLines(Cms.Video video) {
@@ -662,14 +574,7 @@ public final class TvDetailHost {
     }
 
     static String buildEpisodesButtonLabel(Cms.Video video, int lineIdx) {
-        if (video == null || video.lines == null || video.lines.isEmpty()) return "☰ 选集";
-        Cms.Line line = video.lines.get(Math.max(0, Math.min(lineIdx, video.lines.size() - 1)));
-        int epCount = line == null || line.episodes == null ? 0 : line.episodes.size();
-        int lineCount = video.lines.size();
-        if (epCount <= 1 && lineCount > 1) return "☰ 选线路 (" + lineCount + ")";
-        if (epCount > 1 && lineCount > 1) return "☰ 选集与线路 · " + epCount + " 集";
-        if (epCount > 1) return "☰ 选集 · " + epCount + " 集";
-        return "☰ 线路与片源";
+        return KinoDetailMetadataAndPlaybackLabelSupport.buildEpisodesButtonLabel(video, lineIdx);
     }
 
     static void showEpisodesDialog(

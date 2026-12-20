@@ -6,6 +6,7 @@ mod iso_ts;
 mod bluray_meta;
 mod iso_fs;
 mod xmltv_scan;
+mod playlist_scan;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -712,6 +713,39 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoXmltvNativeBridge_nativeP
             future_window_ms,
             default_tz_offset_ms,
             max_programs as usize,
+        ) else {
+            return std::ptr::null_mut();
+        };
+        env.byte_array_from_slice(&wire)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoPlaylistNativeBridge_nativeParsePlaylistUtf8(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+    max_lines: jint,
+    max_channels: jint,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_PLAYLIST_BYTES: usize = 8 * 1024 * 1024;
+        if buf.is_null() || max_lines <= 0 || max_channels <= 0 {
+            return std::ptr::null_mut();
+        }
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return std::ptr::null_mut();
+        };
+        if raw.is_empty() || raw.len() > MAX_PLAYLIST_BYTES {
+            return std::ptr::null_mut();
+        }
+        let Some(wire) = playlist_scan::parse_playlist_utf8(
+            &raw,
+            max_lines as usize,
+            max_channels as usize,
         ) else {
             return std::ptr::null_mut();
         };

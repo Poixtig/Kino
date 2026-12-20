@@ -1108,68 +1108,12 @@ final class SettingsBackupEngine {
     }
 
     static org.json.JSONObject readBackupJson(InputStream input) throws Exception {
-        if (input == null) throw new IOException("无法打开备份文件");
-        // Spool to a temp file first so reading large 37–64 MiB archives avoids
-        // ByteArrayOutputStream 2x doubling inside low-memory Android TV heaps.
-        File tmpDir = new File(System.getProperty("java.io.tmpdir", "."));
-        if (!tmpDir.exists()) tmpDir.mkdirs();
-        File spooled = File.createTempFile("marco-backup-in-", ".tmp", tmpDir);
-        try {
-            long total = 0L;
-            byte[] buf = new byte[65536];
-            try (FileOutputStream out = new FileOutputStream(spooled)) {
-                int n;
-                while ((n = input.read(buf)) >= 0) {
-                    if (n > 0) {
-                        total += n;
-                        if (total > MAX_BACKUP_BYTES) {
-                            throw new IOException("响应超过大小限制");
-                        }
-                        out.write(buf, 0, n);
-                    }
-                }
-            }
-            if (total <= 0L) throw new IOException("备份文件为空");
-            byte[] exact = new byte[(int) total];
-            int offset = 0;
-            try (FileInputStream in = new FileInputStream(spooled)) {
-                while (offset < exact.length) {
-                    int n = in.read(exact, offset, Math.min(65536, exact.length - offset));
-                    if (n < 0) break;
-                    offset += n;
-                }
-            }
-            String text = new String(exact, 0, offset, java.nio.charset.StandardCharsets.UTF_8);
-            exact = null;
-            String clean = Cms.withoutComments(text).trim();
-            text = null;
-            if (!clean.startsWith("{")) throw new IOException("备份文件格式无效");
-            return new org.json.JSONObject(clean);
-        } finally {
-            spooled.delete();
-        }
+        return KinoBackupJsonAndValidationSupport.readBackupJson(input, MAX_BACKUP_BYTES);
     }
 
     private static void validateSavedSubscriptionPayload(String rawSub, String origin, String label)
             throws Exception {
-        String trimmed = rawSub == null ? "" : rawSub.trim();
-        if (trimmed.isEmpty()) {
-            throw new IOException("订阅正文为空：" + label);
-        }
-        if (Cms.utf8ByteLength(rawSub) > ConfigLibrary.MAX_SUBSCRIPTION_BYTES) {
-            throw new IOException("订阅正文超过 16 MB 限制：" + label);
-        }
-        try {
-            Cms.parseConfig(rawSub, origin);
-        } catch (IOException parseErr) {
-            // Allow legitimate pure-live raw subscription JSON that has a valid non-empty lives
-            // array.
-            org.json.JSONObject subRoot = new org.json.JSONObject(Cms.withoutComments(trimmed));
-            org.json.JSONArray lvs = subRoot.optJSONArray("lives");
-            if (lvs == null || lvs.length() == 0) {
-                throw parseErr;
-            }
-        }
+        KinoBackupJsonAndValidationSupport.validateSavedSubscriptionPayload(rawSub, origin, label);
     }
 
     static final class SpooledSubscription {

@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import java.util.*;
 import org.json.*;
 
@@ -8,6 +10,8 @@ import org.json.*;
  * resolution for MacCMS sources, remote-filter honoring verification, and local metadata fallback.
  */
 final class VideoFilters {
+    private static final Pattern RX_GENRE_TAIL = Pattern.compile("[片剧漫]$");
+    private static final Pattern RX_DELIM_STRIP = Pattern.compile("[ /、,，;；|]+");
     static final String[] DIMENSIONS = {"class", "area", "year"};
     static final String[] LABELS = {"类型", "国家 / 地区", "年份"};
     private static final int MAX_REMOTE_GROUPS = 8;
@@ -436,7 +440,7 @@ final class VideoFilters {
             return 0;
         }
         if ("class".equals(dim)) {
-            String stem = label.length() > 2 ? label.replaceAll("[片剧漫]$", "") : label;
+            String stem = label.length() > 2 ? RX_GENRE_TAIL.matcher(label).replaceAll("") : label;
             if (stem.length() < 2) return 0;
             if (candidateName.equals(label)) return 100;
             if ("movie".equals(parentFamily)
@@ -607,9 +611,8 @@ final class VideoFilters {
                         .replace("剧集", "")
                         .replace("综艺", "")
                         .replace("动漫", "")
-                        .replace("影视", "")
-                        .replaceAll("[ /、,，;；|]+", "")
-                        .trim();
+                        .replace("影视", "");
+        cleaned = RX_DELIM_STRIP.matcher(cleaned).replaceAll("").trim();
         return !cleaned.isEmpty();
     }
 
@@ -689,7 +692,7 @@ final class VideoFilters {
         String lowerVal = value.toLowerCase(Locale.ROOT);
         if (lowerRaw.contains(lowerVal)) return true;
         if (dimension.equals("class") && lowerVal.length() > 2) {
-            String stem = lowerVal.replaceAll("[片剧漫]$", "");
+            String stem = RX_GENRE_TAIL.matcher(lowerVal).replaceAll("");
             if (stem.length() >= 2 && lowerRaw.contains(stem)) return true;
         }
         return false;

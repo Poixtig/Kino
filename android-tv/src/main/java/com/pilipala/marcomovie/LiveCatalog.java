@@ -617,6 +617,88 @@ public final class LiveCatalog {
 
     private static void parseText(String text, Catalog out, Map<String, String> inherited)
             throws Exception {
+        final Map<String, Group> groupIndex = new HashMap<>();
+        for (Group g : out.groups) {
+            if (g.name != null) groupIndex.put(g.name, g);
+        }
+        final int[] channelTotal = {out.channelCount()};
+        final IOException[] sinkErr = {null};
+        int nativeStatus =
+                com.poixtig.kino.media.KinoPlaylistNativeBridge.tryParsePlaylistUtf8(
+                        text,
+                        MAX_LINES,
+                        MAX_CHANNELS,
+                        new com.poixtig.kino.media.KinoPlaylistNativeBridge.PlaylistSink() {
+                            @Override
+                            public void onCatalogOption(String key, String value) {
+                                out.options.put(key, value);
+                            }
+
+                            @Override
+                            public void onEntry(
+                                    boolean isM3u,
+                                    String group,
+                                    String name,
+                                    String id,
+                                    String logo,
+                                    String rawUrlLine,
+                                    Map<String, String> attrs,
+                                    Map<String, String> localHeaders,
+                                    Map<String, String> opts) {
+                                if (sinkErr[0] != null) return;
+                                Channel ch = new Channel();
+                                ch.name = name;
+                                ch.id = id;
+                                ch.logo = isM3u ? resolve(out.origin, logo) : "";
+                                if (!attrs.isEmpty()) ch.options.putAll(attrs);
+                                Map<String, String> hs = new LinkedHashMap<>();
+                                if (inherited != null) hs.putAll(inherited);
+                                if (isM3u) {
+                                    header(hs, "User-Agent", ch.options.get("http-user-agent"));
+                                    header(hs, "Referer", ch.options.get("http-referrer"));
+                                }
+                                if (!localHeaders.isEmpty()) {
+                                    for (Map.Entry<String, String> e : localHeaders.entrySet()) {
+                                        header(hs, e.getKey(), e.getValue());
+                                    }
+                                }
+                                ch.streams.addAll(streams(rawUrlLine, out.origin, hs));
+                                if (!opts.isEmpty()) {
+                                    for (Stream st : ch.streams) st.options.putAll(opts);
+                                }
+                                if (ch.streams.isEmpty()) return;
+                                if (channelTotal[0] >= MAX_CHANNELS) {
+                                    sinkErr[0] = new IOException("直播频道超过 12000 个");
+                                    return;
+                                }
+                                String gName = (group == null || group.isEmpty()) ? "默认" : group;
+                                Group target = groupIndex.get(gName);
+                                if (target == null) {
+                                    target = new Group();
+                                    target.name = gName;
+                                    out.groups.add(target);
+                                    groupIndex.put(gName, target);
+                                }
+                                target.channels.add(ch);
+                                channelTotal[0]++;
+                            }
+
+                            @Override
+                            public void onTrailingPendingWarning() {
+                                out.warnings.add("末尾频道缺少播放地址");
+                            }
+                        });
+        if (nativeStatus == com.poixtig.kino.media.KinoPlaylistNativeBridge.STATUS_TOO_MANY_LINES) {
+            throw new IOException("直播列表行数过多");
+        }
+        if (nativeStatus
+                == com.poixtig.kino.media.KinoPlaylistNativeBridge.STATUS_TOO_MANY_CHANNELS) {
+            throw new IOException("直播频道超过 12000 个");
+        }
+        if (sinkErr[0] != null) throw sinkErr[0];
+        if (nativeStatus == com.poixtig.kino.media.KinoPlaylistNativeBridge.STATUS_OK) {
+            return;
+        }
         String[] lines = LINE_BREAK.split(text);
         if (lines.length > MAX_LINES) throw new IOException("直播列表行数过多");
         boolean m3u = text.startsWith("#EXTM3U") || text.contains("#EXTINF:");

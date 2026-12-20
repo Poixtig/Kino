@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import org.json.*;
 import java.io.*;
 import java.util.*;
@@ -8,6 +10,8 @@ import org.w3c.dom.*;
 
 /** Source-only comment decoding, independent of the screen and network. */
 final class DanmakuData {
+    private static final Pattern RX_CDATA = Pattern.compile("<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>");
+    private static final Pattern RX_CNTRL = Pattern.compile("[\\p{Cntrl}]");
     static final class Comment {
         long time;
         int mode = 1, color = 0xffffff;
@@ -37,7 +41,7 @@ final class DanmakuData {
         if (s.startsWith("<![CDATA[") && s.endsWith("]]>")) {
             s = s.substring(9, s.length() - 3);
         } else {
-            s = s.replaceAll("<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>", "$1");
+            s = RX_CDATA.matcher(s).replaceAll("$1");
         }
         return s.replace("&amp;", "&")
                 .replace("&lt;", "<")
@@ -51,7 +55,8 @@ final class DanmakuData {
         if (text == null) throw new IOException("弹幕返回内容为空");
         if (text.length() > 8 * 1024 * 1024) throw new IOException("弹幕文件过大");
         List<Comment> out = new ArrayList<>();
-        String content = text.trim().replaceFirst("^\\uFEFF", "");
+        String trimmedText = text.trim();
+        String content = trimmedText.startsWith("\uFEFF") ? trimmedText.substring(1) : trimmedText;
         if (content.isEmpty()) throw new IOException("弹幕返回内容为空");
         if (!content.startsWith("<") && !content.startsWith("{") && !content.startsWith("[")) {
             int xmlStart = content.indexOf("<?xml");
@@ -255,7 +260,7 @@ final class DanmakuData {
 
     static void add(List<Comment> out, Comment c) {
         if (c.time < 0 || c.text == null || c.text.trim().isEmpty()) return;
-        c.text = c.text.replaceAll("[\\p{Cntrl}]", " ");
+        c.text = RX_CNTRL.matcher(c.text).replaceAll(" ");
         if (c.text.length() > 180) c.text = c.text.substring(0, 180);
         out.add(c);
     }

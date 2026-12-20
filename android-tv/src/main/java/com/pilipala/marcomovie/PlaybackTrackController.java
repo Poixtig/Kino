@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import android.view.*;
 import android.widget.*;
 
@@ -10,6 +12,8 @@ import java.util.*;
  * {@link PlaybackControls}.
  */
 final class PlaybackTrackController {
+    private static final Pattern RX_CHECK_PREFIX = Pattern.compile("^✓\\s*");
+    private static final Pattern RX_IMDB_ID = Pattern.compile("tt[0-9]{5,12}");
     private String autoMountedExternalKey = "";
     private final PlaybackControls host;
     private final MainActivity a;
@@ -31,7 +35,7 @@ final class PlaybackTrackController {
             String raw = rawTracks.get(k);
             if (raw != null && raw.startsWith("✓")) {
                 selectedIdx = 1 + k;
-                raw = raw.replaceFirst("^✓\\s*", "");
+                raw = RX_CHECK_PREFIX.matcher(raw).replaceFirst("");
             }
             labels.add(raw);
         }
@@ -103,7 +107,7 @@ final class PlaybackTrackController {
         final boolean singleAudioOnly = type == 1 && tracks.size() == 1;
         if (singleAudioOnly) {
             String clean =
-                    tracks.get(0) == null ? "默认音轨" : tracks.get(0).replaceFirst("^✓\\s*", "");
+                    tracks.get(0) == null ? "默认音轨" : RX_CHECK_PREFIX.matcher(tracks.get(0)).replaceFirst("");
             labels.add("当前音轨 · " + clean);
             selectedIdx = 0;
         } else {
@@ -112,7 +116,7 @@ final class PlaybackTrackController {
                 String raw = tracks.get(k);
                 if (raw != null && raw.startsWith("✓")) {
                     selectedIdx = 1 + k;
-                    raw = raw.replaceFirst("^✓\\s*", "");
+                    raw = RX_CHECK_PREFIX.matcher(raw).replaceFirst("");
                 }
                 labels.add(raw);
             }
@@ -327,7 +331,7 @@ final class PlaybackTrackController {
 
     private void notifyAutoTrackSelection(String kind, String rawLabel) {
         if (a == null || a.isFinishing() || a.isDestroyed()) return;
-        String clean = rawLabel == null ? "" : rawLabel.replaceFirst("^✓\\s*", "").trim();
+        String clean = rawLabel == null ? "" : RX_CHECK_PREFIX.matcher(rawLabel).replaceFirst("").trim();
         if (clean.length() > 24) clean = clean.substring(0, 23) + "…";
         String msg = clean.isEmpty() ? ("已自动匹配" + kind) : ("已自动匹配" + kind + " · " + clean);
         a.toast(msg);
@@ -404,7 +408,7 @@ final class PlaybackTrackController {
                 // SeriesScrapeStore.OverrideRecord stores matchedTitle; imdbSeriesId lives on Cms.Video
             }
             if (host.video != null) {
-                if (host.video.imdbSeriesId != null && host.video.imdbSeriesId.matches("tt[0-9]{5,12}")) {
+                if (host.video.imdbSeriesId != null && RX_IMDB_ID.matcher(host.video.imdbSeriesId).matches()) {
                     imdbId = host.video.imdbSeriesId.trim();
                 }
                 TvSeriesScraper.ParsedScrapeQuery parsed = TvSeriesScraper.parseScrapeQuery(rawTitle);

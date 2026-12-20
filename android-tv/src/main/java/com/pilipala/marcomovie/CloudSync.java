@@ -111,9 +111,8 @@ final class CloudSync {
         private int consecutiveFailures;
 
         static long backoffMsForFailures(int failures) {
-            if (failures <= 0) return 0L;
-            int shift = Math.min(failures - 1, 4);
-            return Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS << shift);
+            return KinoCloudSyncUrlAndCodecSupport.backoffMsForFailures(
+                    failures, BASE_BACKOFF_MS, MAX_BACKOFF_MS);
         }
 
         synchronized void onAttemptStart(long nowMs) {
@@ -455,11 +454,7 @@ final class CloudSync {
     }
 
     static boolean isTruthyPrivateFlag(Object flag) {
-        if (flag == null) return false;
-        if (flag instanceof Boolean) return (Boolean) flag;
-        if (flag instanceof Number) return ((Number) flag).intValue() == 1;
-        String s = String.valueOf(flag).trim().toLowerCase(Locale.ROOT);
-        return "true".equals(s) || "1".equals(s);
+        return KinoCloudSyncUrlAndCodecSupport.isTruthyPrivateFlag(flag);
     }
 
     private static boolean isPrivateJsonEntry(Object entry) {
@@ -1245,75 +1240,19 @@ final class CloudSync {
 
     /** Normalizes a WebDAV folder or file URL to the exact JSON sync file endpoint. */
     static String resolveWebdavFileUrl(String rawUrl) {
-        if (rawUrl == null) throw new IllegalArgumentException("请填写 WebDAV 服务器地址");
-        String trimmed = rawUrl.trim();
-        if (trimmed.isEmpty()) throw new IllegalArgumentException("请填写 WebDAV 服务器地址");
-        if (!trimmed.regionMatches(true, 0, "http://", 0, 7)
-                && !trimmed.regionMatches(true, 0, "https://", 0, 8)) {
-            trimmed = "https://" + trimmed;
-        }
-        trimmed = trimmed.replace(" ", "%20");
-        URI uri = URI.create(trimmed);
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        if (!"http".equals(scheme) && !"https".equals(scheme)) {
-            throw new IllegalArgumentException("仅支持 HTTP 或 HTTPS WebDAV 地址");
-        }
-        String path =
-                uri.getPath() == null
-                        ? (uri.getRawPath() == null ? "" : uri.getRawPath())
-                        : uri.getPath();
-        if (path.toLowerCase(Locale.ROOT).endsWith(".json")) {
-            return trimmed;
-        }
-        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
-        boolean isJianguoyun = isJianguoyunHost(host);
-        String folderPrefix = "";
-        if (isJianguoyun) {
-            if (path.isEmpty() || "/".equals(path)) {
-                folderPrefix = "dav/Kino/";
-            } else if ("/dav".equals(path) || "/dav/".equals(path)) {
-                folderPrefix = "Kino/";
-            }
-        }
-        if (trimmed.endsWith("/")) {
-            return trimmed + folderPrefix + DEFAULT_FILE;
-        } else {
-            return trimmed + "/" + folderPrefix + DEFAULT_FILE;
-        }
+        return KinoCloudSyncUrlAndCodecSupport.resolveWebdavFileUrl(rawUrl, DEFAULT_FILE);
     }
 
     static boolean isJianguoyunHost(String host) {
-        if (host == null) return false;
-        String h = host.toLowerCase(Locale.ROOT);
-        return "jianguoyun.com".equals(h) || h.endsWith(".jianguoyun.com");
+        return KinoCloudSyncUrlAndCodecSupport.isJianguoyunHost(host);
     }
 
     static boolean isWeakEtag(String etag) {
-        if (etag == null) return false;
-        String t = etag.trim();
-        return t.startsWith("W/") || t.startsWith("w/");
+        return KinoCloudSyncUrlAndCodecSupport.isWeakEtag(etag);
     }
 
     static String extractHostKey(String rawOrFileUrl) {
-        if (rawOrFileUrl == null) return "";
-        String t = rawOrFileUrl.trim().replace(" ", "%20");
-        if (t.isEmpty()) return "";
-        if (!t.regionMatches(true, 0, "http://", 0, 7)
-                && !t.regionMatches(true, 0, "https://", 0, 8)) {
-            t = "https://" + t;
-        }
-        try {
-            URI u = URI.create(t);
-            String host = u.getHost();
-            if (host == null || host.isEmpty()) return "";
-            int port = u.getPort();
-            return port > 0
-                    ? host.toLowerCase(Locale.ROOT) + ":" + port
-                    : host.toLowerCase(Locale.ROOT);
-        } catch (Exception e) {
-            AppLog.w("CloudSync", "Failed to extract WebDAV host key from URL", e);
-            return "";
-        }
+        return KinoCloudSyncUrlAndCodecSupport.extractHostKey(rawOrFileUrl);
     }
 
     static boolean isHostMarkedNoConditionalWrite(String rawOrFileUrl) {
@@ -1337,49 +1276,11 @@ final class CloudSync {
 
     /** Normalizes a LAN QR pairing URL or sync URL to the {@code /sync} JSON endpoint. */
     static String resolveLanSyncEndpoint(String rawInput) {
-        if (rawInput == null) throw new IllegalArgumentException("请输入对方设备的局域网同步地址");
-        String trimmed = rawInput.trim();
-        if (trimmed.isEmpty()) throw new IllegalArgumentException("请输入对方设备的局域网同步地址");
-        if (!trimmed.regionMatches(true, 0, "http://", 0, 7)
-                && !trimmed.regionMatches(true, 0, "https://", 0, 8)) {
-            trimmed = "http://" + trimmed;
-        }
-        trimmed = trimmed.replace(" ", "%20");
-        while (trimmed.endsWith("/")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
-        }
-        URI uri = URI.create(trimmed);
-        String host = uri.getHost();
-        if (host == null || host.isEmpty()) {
-            throw new IllegalArgumentException("局域网同步地址缺少主机 IP");
-        }
-        if (trimmed.endsWith("/sync")) return trimmed;
-        return trimmed + "/sync";
+        return KinoCloudSyncUrlAndCodecSupport.resolveLanSyncEndpoint(rawInput);
     }
 
     static String base64EncodeUtf8(String value) {
-        byte[] data = value.getBytes(StandardCharsets.UTF_8);
-        StringBuilder sb = new StringBuilder(((data.length + 2) / 3) * 4);
-        int i = 0;
-        while (i < data.length) {
-            int b0 = data[i++] & 0xff;
-            int b1 = i < data.length ? data[i++] & 0xff : -1;
-            int b2 = i < data.length ? data[i++] & 0xff : -1;
-            sb.append(BASE64_ALPHABET[b0 >>> 2]);
-            if (b1 < 0) {
-                sb.append(BASE64_ALPHABET[(b0 & 0x03) << 4]);
-                sb.append("==");
-            } else if (b2 < 0) {
-                sb.append(BASE64_ALPHABET[((b0 & 0x03) << 4) | (b1 >>> 4)]);
-                sb.append(BASE64_ALPHABET[(b1 & 0x0f) << 2]);
-                sb.append('=');
-            } else {
-                sb.append(BASE64_ALPHABET[((b0 & 0x03) << 4) | (b1 >>> 4)]);
-                sb.append(BASE64_ALPHABET[((b1 & 0x0f) << 2) | (b2 >>> 6)]);
-                sb.append(BASE64_ALPHABET[b2 & 0x3f]);
-            }
-        }
-        return sb.toString();
+        return KinoCloudSyncUrlAndCodecSupport.base64EncodeUtf8(value);
     }
 
     private static String basicAuthHeader(String user, String pass) {
@@ -1395,33 +1296,7 @@ final class CloudSync {
      * number literals in opaque account IDs as well as nested arrays, objects and explicit nulls.
      */
     static String webdavWritePayload(String remote, String merged) {
-        if (remote == null || remote.trim().isEmpty()) return merged;
-        JsonObject original = JsonParser.parseString(remote).getAsJsonObject();
-        JsonObject result = JsonParser.parseString(merged).getAsJsonObject();
-        if (!result.has("schema") || !SCHEMA.equals(result.get("schema").getAsString())) {
-            throw new IllegalArgumentException("无法生成有效的同步文件");
-        }
-        JsonElement schema =
-                original.has("schema") ? original.get("schema") : original.get("format");
-        // Full backups (including old schema-less exports) may contain private preferences
-        // and drive credentials. Only a sync envelope can opt arbitrary sections into sharing.
-        boolean syncDocument =
-                schema != null && schema.isJsonPrimitive() && SCHEMA.equals(schema.getAsString());
-        for (Map.Entry<String, JsonElement> field : original.entrySet()) {
-            String name = field.getKey();
-            if (result.has(name) || (!syncDocument && !"emby_accounts".equals(name))) continue;
-            result.add(name, field.getValue());
-        }
-        JsonElement originalTombs = original.get("tombstones");
-        if (syncDocument && originalTombs != null && originalTombs.isJsonObject()) {
-            JsonObject resultTombs = result.getAsJsonObject("tombstones");
-            for (Map.Entry<String, JsonElement> field :
-                    originalTombs.getAsJsonObject().entrySet()) {
-                if (!Tombstones.owns(field.getKey()))
-                    resultTombs.add(field.getKey(), field.getValue());
-            }
-        }
-        return result.toString();
+        return KinoCloudSyncUrlAndCodecSupport.webdavWritePayload(remote, merged, SCHEMA);
     }
 
     /** Executes a bidirectional WebDAV GET -> merge -> PUT sync cycle. */
@@ -1548,24 +1423,7 @@ final class CloudSync {
     }
 
     static String formatWebdavWriteError(int code) {
-        if (code == 412) {
-            return "WebDAV 写入冲突 (HTTP 412)：文件已被其他设备修改，重试后仍冲突";
-        }
-        if (code == 404 || code == 409) {
-            return "WebDAV 写入失败 (HTTP "
-                    + code
-                    + ")：目标文件夹不存在或不可写。坚果云请在地址后加一个文件夹名，例如 https://dav.jianguoyun.com/dav/Kino/";
-        }
-        if (code == 405) {
-            return "WebDAV 写入失败 (HTTP 405)：服务器不允许写入";
-        }
-        if (code == 423) {
-            return "WebDAV 写入失败 (HTTP 423)：文件被锁定";
-        }
-        if (code == 507) {
-            return "WebDAV 写入失败 (HTTP 507)：空间不足";
-        }
-        return "WebDAV 写入失败 (HTTP " + code + ")";
+        return KinoCloudSyncUrlAndCodecSupport.formatWebdavWriteError(code);
     }
 
     /**
@@ -1640,105 +1498,11 @@ final class CloudSync {
     }
 
     static int baseCollectionDepth(String rawBaseUrl, URI fileUri) {
-        if (fileUri == null) return 0;
-        List<String> parentSegs = extractParentSegments(fileUri);
-        if (parentSegs.isEmpty()) return 0;
-
-        String host = fileUri.getHost() == null ? "" : fileUri.getHost().toLowerCase(Locale.ROOT);
-        if (isJianguoyunHost(host) && "dav".equalsIgnoreCase(parentSegs.get(0))) {
-            int skip = 1;
-            List<String> baseSegs = extractDirectorySegmentsFromRawBase(rawBaseUrl);
-            if (!baseSegs.isEmpty()
-                    && baseSegs.size() < parentSegs.size()
-                    && isSegmentPrefix(baseSegs, parentSegs)) {
-                skip = Math.max(skip, baseSegs.size());
-            }
-            return skip;
-        }
-        if (parentSegs.size() >= 4
-                && "remote.php".equalsIgnoreCase(parentSegs.get(0))
-                && "dav".equalsIgnoreCase(parentSegs.get(1))
-                && "files".equalsIgnoreCase(parentSegs.get(2))) {
-            int skip = 4;
-            List<String> baseSegs = extractDirectorySegmentsFromRawBase(rawBaseUrl);
-            if (!baseSegs.isEmpty()
-                    && baseSegs.size() < parentSegs.size()
-                    && isSegmentPrefix(baseSegs, parentSegs)) {
-                skip = Math.max(skip, baseSegs.size());
-            }
-            return skip;
-        }
-        if (parentSegs.size() >= 2
-                && "remote.php".equalsIgnoreCase(parentSegs.get(0))
-                && "webdav".equalsIgnoreCase(parentSegs.get(1))) {
-            int skip = 2;
-            List<String> baseSegs = extractDirectorySegmentsFromRawBase(rawBaseUrl);
-            if (!baseSegs.isEmpty()
-                    && baseSegs.size() < parentSegs.size()
-                    && isSegmentPrefix(baseSegs, parentSegs)) {
-                skip = Math.max(skip, baseSegs.size());
-            }
-            return skip;
-        }
-
-        List<String> baseSegs = extractDirectorySegmentsFromRawBase(rawBaseUrl);
-        if (!baseSegs.isEmpty()
-                && baseSegs.size() < parentSegs.size()
-                && isSegmentPrefix(baseSegs, parentSegs)) {
-            return baseSegs.size();
-        }
-        return 0;
+        return KinoCloudSyncUrlAndCodecSupport.baseCollectionDepth(rawBaseUrl, fileUri);
     }
 
     private static List<String> extractParentSegments(URI fileUri) {
-        List<String> out = new ArrayList<>();
-        String rawPath = fileUri.getRawPath();
-        if (rawPath == null || rawPath.isEmpty()) return out;
-        int lastSlash = rawPath.lastIndexOf('/');
-        if (lastSlash <= 0) return out;
-        String parentPath = rawPath.substring(0, lastSlash + 1);
-        for (String part : parentPath.split("/")) {
-            if (part != null && !part.isEmpty()) {
-                out.add(part);
-            }
-        }
-        return out;
-    }
-
-    private static List<String> extractDirectorySegmentsFromRawBase(String rawBaseUrl) {
-        List<String> out = new ArrayList<>();
-        if (rawBaseUrl == null) return out;
-        String t = rawBaseUrl.trim();
-        if (t.isEmpty()) return out;
-        if (!t.regionMatches(true, 0, "http://", 0, 7)
-                && !t.regionMatches(true, 0, "https://", 0, 8)) {
-            t = "https://" + t;
-        }
-        t = t.replace(" ", "%20");
-        try {
-            URI u = URI.create(URI.create(t).toASCIIString());
-            String rawPath = u.getRawPath();
-            if (rawPath == null || rawPath.isEmpty()) return out;
-            if (rawPath.toLowerCase(Locale.ROOT).endsWith(".json")) return out;
-            for (String part : rawPath.split("/")) {
-                if (part != null && !part.isEmpty()) {
-                    out.add(part);
-                }
-            }
-        } catch (Exception e) {
-            AppLog.w("CloudSync", "Failed to parse base URL segments", e);
-        }
-        return out;
-    }
-
-    private static boolean isSegmentPrefix(List<String> prefix, List<String> full) {
-        if (prefix.size() > full.size()) return false;
-        for (int i = 0; i < prefix.size(); i++) {
-            if (!prefix.get(i).equalsIgnoreCase(full.get(i))) {
-                return false;
-            }
-        }
-        return true;
+        return KinoCloudSyncUrlAndCodecSupport.extractParentSegments(fileUri);
     }
 
     /**
@@ -1816,27 +1580,7 @@ final class CloudSync {
     }
 
     static String toAsciiRequestUrl(String targetUrl) {
-        if (targetUrl == null) return "";
-        String normalized = targetUrl.trim().replace(" ", "%20");
-        try {
-            return URI.create(normalized).toASCIIString();
-        } catch (Exception ignored) {
-            try {
-                URL raw = new URL(normalized);
-                URI rebuilt =
-                        new URI(
-                                raw.getProtocol(),
-                                raw.getUserInfo(),
-                                raw.getHost(),
-                                raw.getPort(),
-                                raw.getPath(),
-                                raw.getQuery(),
-                                raw.getRef());
-                return rebuilt.toASCIIString();
-            } catch (Exception ignored2) {
-                return normalized;
-            }
-        }
+        return KinoCloudSyncUrlAndCodecSupport.toAsciiRequestUrl(targetUrl);
     }
 
     private static HttpURLConnection openConnection(

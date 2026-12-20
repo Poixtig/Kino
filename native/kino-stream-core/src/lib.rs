@@ -12,6 +12,7 @@ mod hls_scan;
 mod config_scan;
 mod subtitle_scan;
 mod nfo_scan;
+mod html_scan;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -969,6 +970,30 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoNfoNativeBridge_nativePar
         if out.is_empty() {
             return std::ptr::null_mut();
         }
+        env.byte_array_from_slice(&out)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoHtmlNativeBridge_nativeStripHtmlSnippetUtf8(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if buf.is_null() {
+            return std::ptr::null_mut();
+        }
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return std::ptr::null_mut();
+        };
+        if raw.len() > html_scan::MAX_HTML_BYTES {
+            return std::ptr::null_mut();
+        }
+        let out = html_scan::strip_html_snippet_utf8(&raw);
         env.byte_array_from_slice(&out)
             .map(|a| a.into_raw())
             .unwrap_or(std::ptr::null_mut())

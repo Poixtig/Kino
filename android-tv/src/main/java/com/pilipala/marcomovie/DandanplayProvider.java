@@ -141,88 +141,25 @@ public final class DandanplayProvider implements DanmuProvider {
     // -------------------------------------------------------------------------
 
     public static String base64UrlEncodeNoPad(byte[] input) {
-        return encodeBase64(input, B64_URL, false);
+        return KinoDandanplayCodecAndUrlSupport.base64UrlEncodeNoPad(input);
     }
 
     public static String base64Encode(byte[] input) {
-        return encodeBase64(input, B64_STD, true);
-    }
-
-    private static String encodeBase64(byte[] input, char[] alphabet, boolean pad) {
-        if (input == null || input.length == 0) return "";
-        StringBuilder out = new StringBuilder(((input.length + 2) / 3) * 4);
-        int i = 0;
-        while (i < input.length) {
-            int b0 = input[i++] & 0xFF;
-            boolean hasB1 = i < input.length;
-            int b1 = hasB1 ? (input[i++] & 0xFF) : 0;
-            boolean hasB2 = i < input.length;
-            int b2 = hasB2 ? (input[i++] & 0xFF) : 0;
-            int triple = (b0 << 16) | (b1 << 8) | b2;
-            out.append(alphabet[(triple >>> 18) & 0x3F]);
-            out.append(alphabet[(triple >>> 12) & 0x3F]);
-            if (hasB1) {
-                out.append(alphabet[(triple >>> 6) & 0x3F]);
-            } else if (pad) {
-                out.append('=');
-            }
-            if (hasB2) {
-                out.append(alphabet[triple & 0x3F]);
-            } else if (pad) {
-                out.append('=');
-            }
-        }
-        return out.toString();
+        return KinoDandanplayCodecAndUrlSupport.base64Encode(input);
     }
 
     public static byte[] base64UrlDecode(String encoded) throws IOException {
-        if (encoded == null || encoded.isEmpty()) return new byte[0];
-        int len = encoded.length();
-        int rem = len % 4;
-        if (rem == 1) {
-            throw new IOException("Invalid base64url length");
-        }
-        int outLen = (len / 4) * 3 + (rem == 2 ? 1 : (rem == 3 ? 2 : 0));
-        byte[] out = new byte[outLen];
-        int outPos = 0;
-        int i = 0;
-        while (i < len) {
-            int c0 = decodeB64UrlChar(encoded.charAt(i++));
-            int c1 = decodeB64UrlChar(encoded.charAt(i++));
-            int c2 = (i < len) ? decodeB64UrlChar(encoded.charAt(i++)) : -1;
-            int c3 = (i < len) ? decodeB64UrlChar(encoded.charAt(i++)) : -1;
-            out[outPos++] = (byte) ((c0 << 2) | (c1 >>> 4));
-            if (c2 >= 0 && outPos < outLen) {
-                out[outPos++] = (byte) (((c1 & 0x0F) << 4) | (c2 >>> 2));
-            }
-            if (c3 >= 0 && outPos < outLen) {
-                out[outPos++] = (byte) (((c2 & 0x03) << 6) | c3);
-            }
-        }
-        return out;
-    }
-
-    private static int decodeB64UrlChar(char ch) throws IOException {
-        if (ch >= 128 || B64_URL_DEC[ch] < 0) {
-            throw new IOException("Invalid base64url character: " + ch);
-        }
-        return B64_URL_DEC[ch];
+        return KinoDandanplayCodecAndUrlSupport.base64UrlDecode(encoded);
     }
 
     public static byte[] sha256(byte[] input) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return digest.digest(input == null ? new byte[0] : input);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
+        return KinoDandanplayCodecAndUrlSupport.sha256(input);
     }
 
     public static String computeOpenApiSignature(
             String appId, long timestampSec, String urlPath, String appSecret) {
-        String path = (urlPath == null || urlPath.isEmpty()) ? "/" : urlPath;
-        String payload = appId + timestampSec + path + appSecret;
-        return base64Encode(sha256(payload.getBytes(UTF_8)));
+        return KinoDandanplayCodecAndUrlSupport.computeOpenApiSignature(
+                appId, timestampSec, urlPath, appSecret);
     }
 
     // -------------------------------------------------------------------------
@@ -230,102 +167,19 @@ public final class DandanplayProvider implements DanmuProvider {
     // -------------------------------------------------------------------------
 
     public static List<String> parseConfiguredOrigins(String multilineUrls) {
-        if (multilineUrls == null || multilineUrls.trim().isEmpty()) {
-            return Collections.emptyList();
-        }
-        LinkedHashSet<String> set = new LinkedHashSet<>();
-        String[] lines = KinoScraperTextNormalizer.LINE_SPLIT_PAT.split(multilineUrls);
-        for (String line : lines) {
-            if (set.size() >= MAX_SERVERS) break;
-            String normalized = normalizeOriginOrNull(line);
-            if (normalized != null) {
-                set.add(normalized);
-            }
-        }
-        return Collections.unmodifiableList(new ArrayList<>(set));
+        return KinoDandanplayCodecAndUrlSupport.parseConfiguredOrigins(multilineUrls, MAX_SERVERS);
     }
 
     public static String normalizeOriginOrNull(String raw) {
-        if (raw == null) return null;
-        String trimmed = raw.trim();
-        if (trimmed.isEmpty()) return null;
-        while (trimmed.endsWith("/")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
-        }
-        try {
-            URI uri = URI.create(trimmed);
-            String scheme = uri.getScheme();
-            if (scheme == null) return null;
-            String lowerScheme = scheme.toLowerCase(Locale.ROOT);
-            if (!"http".equals(lowerScheme) && !"https".equals(lowerScheme)) {
-                return null;
-            }
-            if (uri.getRawUserInfo() != null) return null;
-            if (uri.getRawQuery() != null || uri.getRawFragment() != null) return null;
-            String host = uri.getHost();
-            if (host == null || host.isEmpty()) return null;
-            int port = uri.getPort();
-            String path = uri.getRawPath();
-            if (path == null) path = "";
-            while (path.endsWith("/")) {
-                path = path.substring(0, path.length() - 1);
-            }
-            StringBuilder sb = new StringBuilder();
-            sb.append(lowerScheme).append("://").append(host.toLowerCase(Locale.ROOT));
-            if (port != -1
-                    && !(("http".equals(lowerScheme) && port == 80)
-                            || ("https".equals(lowerScheme) && port == 443))) {
-                sb.append(':').append(port);
-            }
-            sb.append(path);
-            return sb.toString();
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+        return KinoDandanplayCodecAndUrlSupport.normalizeOriginOrNull(raw);
     }
 
     public static String percentEncode(String value) {
-        if (value == null || value.isEmpty()) return "";
-        byte[] bytes = value.getBytes(UTF_8);
-        StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) {
-            int v = b & 0xFF;
-            if ((v >= 'A' && v <= 'Z')
-                    || (v >= 'a' && v <= 'z')
-                    || (v >= '0' && v <= '9')
-                    || v == '-'
-                    || v == '_'
-                    || v == '.'
-                    || v == '~') {
-                sb.append((char) v);
-            } else {
-                sb.append('%');
-                sb.append(Character.toUpperCase(Character.forDigit((v >>> 4) & 0xF, 16)));
-                sb.append(Character.toUpperCase(Character.forDigit(v & 0xF, 16)));
-            }
-        }
-        return sb.toString();
+        return KinoDandanplayCodecAndUrlSupport.percentEncode(value);
     }
 
     public static String percentDecode(String encoded) throws IOException {
-        if (encoded == null || encoded.isEmpty()) return "";
-        ByteArrayOutputStream out = new ByteArrayOutputStream(encoded.length());
-        int len = encoded.length();
-        for (int i = 0; i < len; i++) {
-            char ch = encoded.charAt(i);
-            if (ch == '%') {
-                if (i + 2 >= len) throw new IOException("Truncated percent escape");
-                int hi = Character.digit(encoded.charAt(i + 1), 16);
-                int lo = Character.digit(encoded.charAt(i + 2), 16);
-                if (hi < 0 || lo < 0) throw new IOException("Invalid percent escape");
-                out.write((hi << 4) | lo);
-                i += 2;
-            } else {
-                byte[] utf8 = String.valueOf(ch).getBytes(UTF_8);
-                out.write(utf8, 0, utf8.length);
-            }
-        }
-        return new String(out.toByteArray(), UTF_8);
+        return KinoDandanplayCodecAndUrlSupport.percentDecode(encoded);
     }
 
     public static String encodeBoundEpisodeId(String origin, String rawEpisodeId)
@@ -1169,17 +1023,8 @@ public final class DandanplayProvider implements DanmuProvider {
     }
 
     public static long parseRetryAfterMs(String headerValue) {
-        if (headerValue == null || headerValue.trim().isEmpty()) {
-            return DEFAULT_RETRY_AFTER_MS;
-        }
-        try {
-            long sec = Long.parseLong(headerValue.trim());
-            if (sec > 0) {
-                return Math.min(60000L, sec * 1000L);
-            }
-        } catch (NumberFormatException ignored) {
-        }
-        return DEFAULT_RETRY_AFTER_MS;
+        return KinoDandanplayCodecAndUrlSupport.parseRetryAfterMs(
+                headerValue, DEFAULT_RETRY_AFTER_MS);
     }
 
     private static String readDecodedBody(
@@ -1429,8 +1274,7 @@ public final class DandanplayProvider implements DanmuProvider {
     }
 
     public static int normalizeMode(int mode) {
-        if (mode == 4 || mode == 5) return mode;
-        return 1;
+        return KinoDandanplayCodecAndUrlSupport.normalizeMode(mode);
     }
 
     public static List<DanmuItem> sortDedupAndCap(List<DanmuItem> items, int maxItems) {
@@ -1851,31 +1695,10 @@ public final class DandanplayProvider implements DanmuProvider {
     }
 
     private static String stripIllegalXmlChars(String s) {
-        StringBuilder sb = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char ch = s.charAt(i);
-            if (ch == 0x9
-                    || ch == 0xA
-                    || ch == 0xD
-                    || (ch >= 0x20 && ch <= 0xD7FF)
-                    || (ch >= 0xE000 && ch <= 0xFFFD)) {
-                sb.append(ch);
-            }
-        }
-        return sb.toString();
+        return KinoDandanplayCodecAndUrlSupport.stripIllegalXmlChars(s);
     }
 
     private static String unescapeXml(String raw) {
-        if (raw == null || raw.isEmpty()) return "";
-        String s = raw.trim();
-        if (s.startsWith("<![CDATA[") && s.endsWith("]]>")) {
-            s = s.substring(9, s.length() - 3);
-        }
-        return s.replace("&amp;", "&")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&quot;", "\"")
-                .replace("&apos;", "'")
-                .replace("&#39;", "'");
+        return KinoDandanplayCodecAndUrlSupport.unescapeXml(raw);
     }
 }

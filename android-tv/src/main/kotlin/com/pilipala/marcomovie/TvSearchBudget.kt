@@ -10,7 +10,7 @@ import kotlin.math.min
  * Pure-JVM unified memory budget for Android TV global search across initial search, single-source
  * retry, and pagination.
  */
-internal object TvSearchBudget {
+object TvSearchBudget {
     const val LOW_RAM_TV_GLOBAL_CAP: Int = 900
     const val STANDARD_TV_GLOBAL_CAP: Int = 2000
     const val NON_TV_GLOBAL_CAP: Int = 2400
@@ -41,7 +41,7 @@ internal object TvSearchBudget {
     }
 
     @JvmStatic
-    fun enforceGlobalPagesCap(
+    internal fun enforceGlobalPagesCap(
         pagesBySite: MutableMap<String, TvSearchPages>?,
         protectedSiteKey: String?,
         globalCap: Int

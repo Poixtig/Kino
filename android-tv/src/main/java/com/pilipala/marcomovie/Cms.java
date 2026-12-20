@@ -598,7 +598,7 @@ public final class Cms {
         return cut < 0 ? url : url.substring(0, cut);
     }
 
-    private static String stripLeadingDots(String value) {
+    static String stripLeadingDots(String value) {
         if (value == null || value.isEmpty()) return "";
         int i = 0;
         int len = value.length();

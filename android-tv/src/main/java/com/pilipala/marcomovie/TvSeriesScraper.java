@@ -2041,7 +2041,7 @@ final class TvSeriesScraper {
         return KinoScraperTextNormalizer.collapseSpaces(candidate);
     }
 
-    private static String stripCloudDriveWords(String text) {
+    static String stripCloudDriveWords(String text) {
         return KinoScraperTextNormalizer.stripCloudDriveWords(text);
     }
 

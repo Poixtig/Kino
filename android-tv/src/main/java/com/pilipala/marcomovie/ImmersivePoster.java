@@ -1143,7 +1143,7 @@ public final class ImmersivePoster extends FrameLayout {
             boolean likelyTvSeries,
             LogoListener earlyLogoListener,
             java.util.List<String> altTitles) {
-        final java.util.List<String> mergedAlts = mergeArtworkAltTitles(item, altTitles);
+        final java.util.List<String> mergedAlts = ImmersiveWideArtworkRace.mergeArtworkAltTitles(item, altTitles);
         final String cacheKey = wideCacheKey(cleanTitle, cleanYear);
         final String fileName = wideDiskFileName(cacheKey);
         final File diskFile = new File(a.getCacheDir(), fileName);

@@ -38,7 +38,7 @@ final class SettingsBackupJsonCodec {
             }
         }
 
-        private void writeByte(int b) throws IOException {
+        void writeByte(int b) throws IOException {
             if (totalBytes + 1L > maxBytes) {
                 throw new IOException("备份文件超过 64 MB 上限，无法导出，原备份文件已保留");
             }
@@ -267,7 +267,7 @@ final class SettingsBackupJsonCodec {
             return rlen > 0;
         }
 
-        private int readRawChar() throws IOException {
+        int readRawChar() throws IOException {
             if (rpos >= rlen && !refill()) return -1;
             return rbuf[rpos++];
         }

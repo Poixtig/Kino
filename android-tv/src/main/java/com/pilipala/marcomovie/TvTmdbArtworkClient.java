@@ -246,13 +246,13 @@ final class TvTmdbArtworkClient {
                                 long now = System.currentTimeMillis();
                                 InetAddress good = GOOD_HOST_IP.get(lower);
                                 if (good != null
-                                        && !isBadIp(lower, good, now)
+                                        && !TvTmdbHttpSupport.isBadIp(lower, good, now)
                                         && seen.add(good.getHostAddress())) {
                                     ordered.add(good);
                                 }
                                 for (InetAddress ip : doh) {
                                     if (ip != null
-                                            && !isBadIp(lower, ip, now)
+                                            && !TvTmdbHttpSupport.isBadIp(lower, ip, now)
                                             && seen.add(ip.getHostAddress())) {
                                         ordered.add(ip);
                                     }
@@ -1964,8 +1964,8 @@ final class TvTmdbArtworkClient {
     }
 
     static HttpURLConnection openDohConnection(
-            URL url, int connectMs, int readMs, String accept, String ua) throws IOException {
-        return TvTmdbHttpSupport.openDohConnection(url, connectMs, readMs, accept, ua);
+            URL url, boolean preferDohFirst, int connectMs, int readMs) throws IOException {
+        return TvTmdbHttpSupport.openDohConnection(url, preferDohFirst, connectMs, readMs);
     }
 
     static boolean shouldUseDohForHost(String host) {

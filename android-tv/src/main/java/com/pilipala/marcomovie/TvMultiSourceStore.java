@@ -33,7 +33,7 @@ import org.json.JSONObject;
  * subscription's site keys or corrupts WatchHistory / Favorites targets.
  */
 public final class TvMultiSourceStore {
-    private static final java.util.regex.Pattern RX_SHA256_HEX = java.util.regex.Pattern.compile("[0-9a-f]{64}");
+    static final java.util.regex.Pattern RX_SHA256_HEX = java.util.regex.Pattern.compile("[0-9a-f]{64}");
     static final int SCHEMA_VERSION = 1;
     static final String STATE_FILENAME = "tv_multi_source_v1.json";
     static final String KEY_SEPARATOR = "::";
@@ -1446,7 +1446,7 @@ public final class TvMultiSourceStore {
     // Keep verification scoped to a single build. Reuse a body only when both the file identity
     // and its expected digest still match the newly captured library index. Cap retained raw text
     // so large subscriptions continue to be loaded one at a time on 32-bit televisions.
-    private static final class VerifiedBodies {
+    static final class VerifiedBodies {
         final Map<String, String> texts = new HashMap<>();
         int characters;
 
@@ -1825,30 +1825,30 @@ public final class TvMultiSourceStore {
         String chosenKey = "";
         String chosenSub = "";
         if (!st.currentStableSiteKey.isEmpty()
-                && isPresentAndAvailable(built, st.currentStableSiteKey, availability)) {
+                && TvMultiSourceRecoveryAndAliasSupport.isPresentAndAvailable(built, st.currentStableSiteKey, availability)) {
             chosenKey = st.currentStableSiteKey;
-            chosenSub = mapGet(keyToSub, chosenKey, st.currentSubscriptionId);
+            chosenSub = TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToSub, chosenKey, st.currentSubscriptionId);
         }
         if (chosenKey.isEmpty() && preferredSiteKey != null && !preferredSiteKey.trim().isEmpty()) {
             String pref = preferredSiteKey.trim();
             int nl = pref.indexOf('\n');
             if (nl > 0) pref = pref.substring(0, nl).trim();
             String prefCandidate = pref;
-            if (!isPresentAndAvailable(built, prefCandidate, availability)) {
+            if (!TvMultiSourceRecoveryAndAliasSupport.isPresentAndAvailable(built, prefCandidate, availability)) {
                 AliasTarget at = st.legacyAliases.get(pref);
-                if (at != null && isPresentAndAvailable(built, at.stableSiteKey, availability)) {
+                if (at != null && TvMultiSourceRecoveryAndAliasSupport.isPresentAndAvailable(built, at.stableSiteKey, availability)) {
                     prefCandidate = at.stableSiteKey;
                 }
             }
-            if (isPresentAndAvailable(built, prefCandidate, availability)) {
+            if (TvMultiSourceRecoveryAndAliasSupport.isPresentAndAvailable(built, prefCandidate, availability)) {
                 chosenKey = prefCandidate;
-                chosenSub = mapGet(keyToSub, chosenKey, "");
+                chosenSub = TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToSub, chosenKey, "");
             }
         }
         if (chosenKey.isEmpty() && !st.currentSubscriptionId.isEmpty()) {
             for (Cms.Site s : built.sites) {
                 if (s != null
-                        && st.currentSubscriptionId.equals(mapGet(keyToSub, s.key, ""))
+                        && st.currentSubscriptionId.equals(TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToSub, s.key, ""))
                         && (availability == null || availability.isAvailable(built, s))) {
                     chosenKey = s.key;
                     chosenSub = st.currentSubscriptionId;
@@ -1860,7 +1860,7 @@ public final class TvMultiSourceStore {
             for (Cms.Site s : built.sites) {
                 if (s != null && (availability == null || availability.isAvailable(built, s))) {
                     chosenKey = s.key;
-                    chosenSub = mapGet(keyToSub, chosenKey, "");
+                    chosenSub = TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToSub, chosenKey, "");
                     break;
                 }
             }
@@ -1914,7 +1914,7 @@ public final class TvMultiSourceStore {
                     String persistedRawKey =
                             persistedStableKey.isEmpty()
                                     ? ""
-                                    : mapGet(keyToRaw, persistedStableKey, "");
+                                    : TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToRaw, persistedStableKey, "");
                     boolean selectionChanged =
                             !persistedStableKey.equals(latest.currentStableSiteKey)
                                     || !persistedRawKey.equals(latest.currentRawSiteKey)
@@ -1959,7 +1959,7 @@ public final class TvMultiSourceStore {
             st.currentStableSiteKey = persistedStableKey;
             st.currentSubscriptionId = effectiveReturnedSub;
             st.currentRawSiteKey =
-                    persistedStableKey.isEmpty() ? "" : mapGet(keyToRaw, persistedStableKey, "");
+                    persistedStableKey.isEmpty() ? "" : TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToRaw, persistedStableKey, "");
         }
 
         return new EffectiveBuild(
@@ -1983,8 +1983,7 @@ public final class TvMultiSourceStore {
             Map<String, String> keyToSub,
             Map<String, String> keyToRaw,
             Map<String, Set<String>> loadedRawKeysBySubId,
-            Map<String, Set<String>> loadedStableKeysBySubId,
-            Map<String, Cms.Site> builtByStableKey) {
+            VerifiedBodies verified) {
         TvMultiSourceRecoveryAndAliasSupport.attachBuiltSiteAliases(
                 st,
                 library,
@@ -1993,25 +1992,13 @@ public final class TvMultiSourceStore {
                 keyToSub,
                 keyToRaw,
                 loadedRawKeysBySubId,
-                loadedStableKeysBySubId,
-                builtByStableKey);
+                verified);
     }
 
     SiteResolution resolveStoredSiteKey(
-            String storedSiteKey,
-            String storedSubId,
-            String storedRawKey,
-            Cms.Config activeConfig,
-            ConfigLibrary library,
-            SiteAvailability availability) {
+            String storedSiteKey, Cms.Config activeConfig, ConfigLibrary library) {
         return TvMultiSourceRecoveryAndAliasSupport.resolveStoredSiteKey(
-                this,
-                storedSiteKey,
-                storedSubId,
-                storedRawKey,
-                activeConfig,
-                library,
-                availability);
+                this, storedSiteKey, activeConfig, library);
     }
 
     /** Returns true if the given stable site key belongs to a currently enabled subscription & site. */
@@ -2138,7 +2125,7 @@ public final class TvMultiSourceStore {
         for (Cms.Site s : built.sites) {
             if (s != null
                     && s.key != null
-                    && subId.equals(mapGet(keyToSub, s.key, ""))
+                    && subId.equals(TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToSub, s.key, ""))
                     && (availability == null || availability.isAvailable(built, s))) {
                 return true;
             }
@@ -2166,7 +2153,7 @@ public final class TvMultiSourceStore {
                 updatedAt);
     }
 
-    private static String findSubIdForStableKey(State st, String stableKey) {
+    static String findSubIdForStableKey(State st, String stableKey) {
         if (!isStableScopedKey(stableKey)) return st.currentSubscriptionId;
         String shortId = extractShortSubIdFromStable(stableKey);
         for (SubscriptionRecord r : st.subscriptions) {
@@ -2175,7 +2162,7 @@ public final class TvMultiSourceStore {
         return "";
     }
 
-    private static String lookupSiteNameInLibrary(
+    static String lookupSiteNameInLibrary(
             ConfigLibrary library, SubscriptionRecord rec, String rawKey) {
         if (library == null || rec == null || rawKey == null) return null;
         try {

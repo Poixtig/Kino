@@ -39,17 +39,17 @@ final class ImmersiveWideArtworkRace {
             String[] embyUrls,
             String overrideBackdrop,
             String overrideLogo,
-            LogoListener earlyLogoListener,
+            ImmersivePoster.LogoListener earlyLogoListener,
             java.util.List<String> altTitles) {
         String resolvedLogo = overrideLogo == null ? "" : overrideLogo;
         String resolvedBackdrop = overrideBackdrop == null ? "" : overrideBackdrop;
 
-        ImmersivePoster.ArtworkBundle recheckBundle = ARTWORK_BUNDLE_CACHE.get(cacheKey);
+        ImmersivePoster.ArtworkBundle recheckBundle = ImmersivePoster.ARTWORK_BUNDLE_CACHE.get(cacheKey);
         boolean recheckAllowed =
                 resolvedBackdrop.isEmpty()
                         || (recheckBundle != null
                                 && resolvedBackdrop.equals(recheckBundle.backdropUrl));
-        Bitmap memRecheck = recheckAllowed ? WIDE_MEM_CACHE.get(cacheKey) : null;
+        Bitmap memRecheck = recheckAllowed ? ImmersivePoster.WIDE_MEM_CACHE.get(cacheKey) : null;
         if (memRecheck != null && !memRecheck.isRecycled()) {
             if (recheckBundle != null) {
                 String effLogo =
@@ -82,11 +82,11 @@ final class ImmersiveWideArtworkRace {
                         embyUrls,
                         url -> ImmersiveMetadataScraper.downloadImageBytes(a, url, 2400),
                         url -> TvTmdbArtworkClient.fetchImageBytes(a, url, 2000, 2400),
-                        ImmersivePoster::ImmersivePoster.decodeWideBytes);
+                        ImmersivePoster::decodeWideBytes);
         if (directHit != null && directHit.wide != null && !directHit.wide.isRecycled()) {
             ImmersivePoster.writeFileBytesAtomically(diskFile, directHit.bytes);
-            WIDE_DISK_INDEX.put(fileName, Boolean.TRUE);
-            WIDE_MEM_CACHE.put(cacheKey, directHit.wide);
+            ImmersivePoster.WIDE_DISK_INDEX.put(fileName, Boolean.TRUE);
+            ImmersivePoster.WIDE_MEM_CACHE.put(cacheKey, directHit.wide);
             resolvedBackdrop = directHit.backdropUrl;
             resolvedLogo = directHit.logoUrl;
             if (resolvedLogo.isEmpty()) {
@@ -406,8 +406,8 @@ final class ImmersiveWideArtworkRace {
 
         if (bestWideHit != null && bestWideHit.wide != null && !bestWideHit.wide.isRecycled()) {
             ImmersivePoster.writeFileBytesAtomically(diskFile, bestWideHit.bytes);
-            WIDE_DISK_INDEX.put(fileName, Boolean.TRUE);
-            WIDE_MEM_CACHE.put(cacheKey, bestWideHit.wide);
+            ImmersivePoster.WIDE_DISK_INDEX.put(fileName, Boolean.TRUE);
+            ImmersivePoster.WIDE_MEM_CACHE.put(cacheKey, bestWideHit.wide);
             resolvedBackdrop = bestWideHit.backdropUrl;
             int c0 = HomeAmbient.sample(bestWideHit.wide, 0);
             int c1 = HomeAmbient.harmonizeSecondary(c0, HomeAmbient.sample(bestWideHit.wide, 1));

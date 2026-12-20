@@ -394,7 +394,7 @@ def run_transport_contract_tests() -> None:
         and "withTimeoutOrNull(10_000L)" in iso_src,
     )
     rust_kt = read(KOTLIN_MEDIA / "KinoRustStreamEngine.kt")
-    rust_lib = read(ROOT / "native/kino-stream-core/src/lib.rs")
+    rust_lib = read(ROOT / "native/kino-stream-core/src/lib.rs") + "\n" + read(ROOT / "native/kino-stream-core/src/jni_iso.rs")
     rust_cargo = read(ROOT / "native/kino-stream-core/Cargo.toml")
     pc_src = read(JAVA_SRC / "PlaybackController.java")
     check(
@@ -767,7 +767,7 @@ def main() -> int:
     )
 
     # Stage 1 Batch 1: Rust zero-GC data-plane hardening + KinoHlsPlaylistRewriter modularization + log-driven ISO MPV fallback fixes
-    rust_lib_s1 = read(ROOT / "native/kino-stream-core/src/lib.rs")
+    rust_lib_s1 = read(ROOT / "native/kino-stream-core/src/lib.rs") + "\n" + read(ROOT / "native/kino-stream-core/src/jni_iso.rs")
     rust_sess_s1 = read(ROOT / "native/kino-stream-core/src/session.rs")
     rust_fetch_s1 = read(ROOT / "native/kino-stream-core/src/fetcher.rs")
     rust_ring_s1 = read(ROOT / "native/kino-stream-core/src/ring_cache.rs")

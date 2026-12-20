@@ -67,12 +67,16 @@ impl RingBlockCache {
             let Some((evict_sid, evict_idx)) = guard.order.pop_front() else {
                 break;
             };
+            let mut evicted_len = 0usize;
             let mut remove_session = false;
             if let Some(blocks) = guard.map.get_mut(evict_sid.as_ref()) {
                 if let Some(evicted) = blocks.remove(&evict_idx) {
-                    guard.current_bytes = guard.current_bytes.saturating_sub(evicted.len());
+                    evicted_len = evicted.len();
                 }
                 remove_session = blocks.is_empty();
+            }
+            if evicted_len > 0 {
+                guard.current_bytes = guard.current_bytes.saturating_sub(evicted_len);
             }
             if remove_session {
                 guard.map.remove(evict_sid.as_ref());

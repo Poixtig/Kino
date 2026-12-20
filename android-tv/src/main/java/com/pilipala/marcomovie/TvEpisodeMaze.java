@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -14,6 +16,11 @@ import java.util.concurrent.TimeUnit;
 
 /** TVmaze public API. Cache compact search/season documents, never fetch a page per card. */
 final class TvEpisodeMaze {
+    private static final Pattern RX_POS_ID = Pattern.compile("[1-9][0-9]{0,9}");
+    private static final Pattern RX_IMDB_ID = Pattern.compile("tt[0-9]{5,12}");
+    private static final Pattern RX_GENERIC_EP_TITLE = Pattern.compile("(?i)Episode\\s+[0-9]+");
+    private static final Pattern RX_SHOW_PATH = Pattern.compile("/shows/[1-9][0-9]{0,9}");
+
     private static final String ORIGIN = "https://api.tvmaze.com";
     static final String IMAGE_ORIGIN = "https://static.tvmaze.com";
     private static volatile long pauseUntil;
@@ -74,7 +81,7 @@ final class TvEpisodeMaze {
                                     TvEpisodeMetadata.yearOf(row.optString("first_air_date"))))
                 continue;
             String id = row.optString("id");
-            if (!id.matches("[1-9][0-9]{0,9}")) continue;
+            if (!RX_POS_ID.matcher(id).matches()) continue;
             JSONArray items = aliases.of(id);
             for (int j = 0; items != null && j < items.length(); j++) {
                 if (TvEpisodeMetadata.norm(name)
@@ -105,8 +112,8 @@ final class TvEpisodeMaze {
         if (!bound.equals(ids.optString("id"))) return "";
         String imdb = TvEpisodeMetadata.text(ids, "imdb_id");
         String tvdb = ids.optString("tvdb_id");
-        if (imdb.matches("tt[0-9]{5,12}")) return "/lookup/shows?imdb=" + imdb;
-        if (tvdb.matches("[1-9][0-9]{0,9}")) return "/lookup/shows?thetvdb=" + tvdb;
+        if (RX_IMDB_ID.matcher(imdb).matches()) return "/lookup/shows?imdb=" + imdb;
+        if (RX_POS_ID.matcher(tvdb).matches()) return "/lookup/shows?thetvdb=" + tvdb;
         return "";
     }
 
@@ -118,7 +125,7 @@ final class TvEpisodeMaze {
             String year,
             TvPublicEpisodeCache disk)
             throws Exception {
-        if (!id.matches("[1-9][0-9]{0,9}")) return original;
+        if (!RX_POS_ID.matcher(id).matches()) return original;
         JSONObject meta = document("/shows/" + id + "/seasons");
         JSONArray seasons = meta.optJSONArray("rows");
         String seasonId = seasonId(seasons, season, year);
@@ -147,7 +154,7 @@ final class TvEpisodeMaze {
                     && !TvEpisodeMetadata.yearOf(TvEpisodeMetadata.text(row, "premiereDate"))
                             .equals(year)) return "";
             String id = row.optString("id");
-            if (!result.isEmpty() || !id.matches("[1-9][0-9]{0,9}")) return "";
+            if (!result.isEmpty() || !RX_POS_ID.matcher(id).matches()) return "";
             result = id;
         }
         return result;
@@ -170,7 +177,7 @@ final class TvEpisodeMaze {
         if (found == null) return source;
         String plot = TvEpisodeMetadata.text(found, "summary");
         String title = TvEpisodeMetadata.text(found, "name");
-        if (title.matches("(?i)Episode\\s+[0-9]+")) title = "";
+        if (RX_GENERIC_EP_TITLE.matcher(title).matches()) title = "";
         return source.fill(
                         title,
                         plot.isEmpty() ? "" : "英文简介 · " + plot,
@@ -203,7 +210,7 @@ final class TvEpisodeMaze {
                 if (location != null && location.startsWith(ORIGIN + "/")) {
                     location = location.substring(ORIGIN.length());
                 }
-                if (location != null && location.matches("/shows/[1-9][0-9]{0,9}"))
+                if (location != null && RX_SHOW_PATH.matcher(location).matches())
                     return new JSONObject()
                             .put("showId", location.substring(location.lastIndexOf('/') + 1));
                 return new JSONObject();
@@ -259,7 +266,7 @@ final class TvEpisodeMaze {
                 JSONObject show = links == null ? null : links.optJSONObject("show");
                 String href = TvEpisodeMetadata.text(show, "href");
                 if (!href.startsWith(ORIGIN + "/")
-                        || !href.substring(ORIGIN.length()).matches("/shows/[1-9][0-9]{0,9}"))
+                        || !RX_SHOW_PATH.matcher(href.substring(ORIGIN.length())).matches())
                     continue;
                 JSONObject image = obj.optJSONObject("image");
                 String pic = TvEpisodeMetadata.text(image, "medium");

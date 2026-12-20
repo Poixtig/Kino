@@ -1,5 +1,7 @@
 package com.pilipala.marcomovie;
 
+import java.util.regex.Pattern;
+
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -10,6 +12,12 @@ import java.util.concurrent.TimeUnit;
 
 /** Optional, bounded format hint. The real loader keeps ownership of transport and errors. */
 final class MediaContentProbe {
+    private static final Pattern RX_LEADING_WS = Pattern.compile("^\\s+");
+    private static final Pattern RX_HLS_HEADER = Pattern.compile("(?s)^#EXTM3U[\\t ]*(?:\\r\\n|\\n|\\r).*");
+    private static final Pattern RX_DASH_MPD = Pattern.compile("(?s)^(?:<\\?xml[^>]*\\?>\\s*)?(?:<!--.*?-->\\s*)*<MPD(?:\\s|>).*");
+    private static final Pattern RX_CONTENT_RANGE_0 = Pattern.compile("(?i)bytes 0-[0-9]+/(?:[0-9]+|\\*)");
+    private static final Pattern RX_REQ_RANGE_0 = Pattern.compile("(?i)bytes=0-[0-9]*");
+
     static final String HLS = "application/x-mpegURL", DASH = "application/dash+xml";
     static final String BINARY = "application/octet-stream";
     static final int MAX_BYTES = 512, BUDGET_MS = 3000;
@@ -67,12 +75,12 @@ final class MediaContentProbe {
         if (at(b, n, 0, "ID3"))
             return BINARY; // ID3 is also legal before other media, not proof of MP3.
         if (n >= 377 && b[0] == 0x47 && b[188] == 0x47 && b[376] == 0x47) return "video/mp2t";
-        String text = new String(b, 0, n, StandardCharsets.UTF_8).replaceFirst("^\\s+", "");
-        if (text.startsWith("\ufeff")) text = text.substring(1).replaceFirst("^\\s+", "");
+        String text = RX_LEADING_WS.matcher(new String(b, 0, n, StandardCharsets.UTF_8)).replaceFirst("");
+        if (text.startsWith("\ufeff")) text = RX_LEADING_WS.matcher(text.substring(1)).replaceFirst("");
         // The prefix can end midway through the first line. Wait for its delimiter so
         // '#EXTM3U' followed by 'X' in a later network read cannot be accepted early.
-        if (text.matches("(?s)^#EXTM3U[\\t ]*(?:\\r\\n|\\n|\\r).*")) return HLS;
-        if (text.matches("(?s)^(?:<\\?xml[^>]*\\?>\\s*)?(?:<!--.*?-->\\s*)*<MPD(?:\\s|>).*"))
+        if (RX_HLS_HEADER.matcher(text).matches()) return HLS;
+        if (RX_DASH_MPD.matcher(text).matches())
             return DASH;
         // contentType is deliberately insufficient on its own. Proxies may label a login/error
         // body, a single '#' chunk or real audio as mpegurl. Keep the original loader in charge.
@@ -81,7 +89,7 @@ final class MediaContentProbe {
 
     /** Positive response span, or -1 for a nonzero, impossible or unrepresentable byte range. */
     static long initialRangeLength(String value) {
-        if (value == null || !value.matches("(?i)bytes 0-[0-9]+/(?:[0-9]+|\\*)")) return -1;
+        if (value == null || !RX_CONTENT_RANGE_0.matcher(value).matches()) return -1;
         try {
             int slash = value.indexOf('/');
             long end = Long.parseLong(value.substring(8, slash));
@@ -109,7 +117,7 @@ final class MediaContentProbe {
         for (Map.Entry<String, String> h : headers.entrySet())
             if (h.getKey().equalsIgnoreCase("Range")) requestedRange = h.getValue();
         // Do not alter a signed range or sniff a non-zero byte offset as a container header.
-        if (requestedRange != null && !requestedRange.matches("(?i)bytes=0-[0-9]*")) return null;
+        if (requestedRange != null && !RX_REQ_RANGE_0.matcher(requestedRange).matches()) return null;
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(BUDGET_MS);
         URL target = address;
         for (int redirect = 0; redirect <= 3; redirect++) {

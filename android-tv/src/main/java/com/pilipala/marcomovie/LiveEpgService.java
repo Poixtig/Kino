@@ -1347,18 +1347,90 @@ public final class LiveEpgService {
         }
         boolean truncated = payload.length > MAX_XML_BYTES;
         int usableLen = Math.min(payload.length, MAX_XML_BYTES);
-        String text = decodeXmlBytes(payload, usableLen);
-        char firstChar = KinoScraperTextNormalizer.firstNonWhitespaceChar(text);
-        Guide guide;
-        if (firstChar == '{' || firstChar == '[') {
-            guide = parseMultiChannelJson(text.trim(), nowMs);
-        } else {
-            guide = parseXmltvString(text, nowMs);
+        Guide guide = tryParseXmltvNativeUtf8(payload, usableLen, nowMs);
+        if (guide == null) {
+            String text = decodeXmlBytes(payload, usableLen);
+            char firstChar = KinoScraperTextNormalizer.firstNonWhitespaceChar(text);
+            if (firstChar == '{' || firstChar == '[') {
+                guide = parseMultiChannelJson(text.trim(), nowMs);
+            } else {
+                guide = parseXmltvString(text, nowMs);
+            }
         }
         guide.truncated = truncated;
         if (truncated) {
             LOGGER.warning("XMLTV programme guide exceeded 20 MiB and was truncated");
         }
+        return guide;
+    }
+
+    private static Guide tryParseXmltvNativeUtf8(byte[] bytes, int length, long nowMs) {
+        if (bytes == null || length <= 4) return null;
+        if (length >= 2) {
+            int b0 = bytes[0] & 0xff;
+            int b1 = bytes[1] & 0xff;
+            if ((b0 == 0xff && b1 == 0xfe) || (b0 == 0xfe && b1 == 0xff)) return null;
+        }
+        int offset = 0;
+        if (length >= 3
+                && (bytes[0] & 0xff) == 0xef
+                && (bytes[1] & 0xff) == 0xbb
+                && (bytes[2] & 0xff) == 0xbf) {
+            offset = 3;
+        }
+        int bodyLen = length - offset;
+        if (bodyLen <= 4) return null;
+        int p = offset;
+        while (p < length && (bytes[p] & 0xff) <= ' ') p++;
+        if (p >= length || bytes[p] == '{' || bytes[p] == '[') return null;
+        int headLen = Math.min(bodyLen, 256);
+        String prolog = new String(bytes, offset, headLen, StandardCharsets.ISO_8859_1);
+        Matcher em = XML_ENCODING_PATTERN.matcher(prolog);
+        if (em.find()) {
+            String declared = em.group(1).trim();
+            if (!"utf-8".equalsIgnoreCase(declared) && !"utf8".equalsIgnoreCase(declared)) {
+                return null;
+            }
+        }
+        if (!KinoScraperTextNormalizer.isValidUtf8Prefix(bytes, offset, bodyLen, 65536)) {
+            return null;
+        }
+        final Guide guide = new Guide();
+        long defaultTzOffsetMs = TimeZone.getDefault().getOffset(nowMs);
+        boolean ok =
+                com.poixtig.kino.media.KinoXmltvNativeBridge.tryParseXmltvUtf8(
+                        bytes,
+                        offset,
+                        bodyLen,
+                        nowMs,
+                        PAST_WINDOW_MS,
+                        FUTURE_WINDOW_MS,
+                        defaultTzOffsetMs,
+                        MAX_PROGRAMS,
+                        new com.poixtig.kino.media.KinoXmltvNativeBridge.GuideSink() {
+                            @Override
+                            public void addAlias(String channelId, String alias) {
+                                guide.addAlias(channelId, alias);
+                            }
+
+                            @Override
+                            public void addDisplayName(String channelId, String displayName) {
+                                guide.addDisplayName(channelId, displayName);
+                            }
+
+                            @Override
+                            public void addProgram(
+                                    String channelId,
+                                    String title,
+                                    String desc,
+                                    long startMs,
+                                    long stopMs) {
+                                guide.addProgram(
+                                        channelId, new Program(title, desc, startMs, stopMs));
+                            }
+                        });
+        if (!ok) return null;
+        guide.finalizeSort(nowMs);
         return guide;
     }
 

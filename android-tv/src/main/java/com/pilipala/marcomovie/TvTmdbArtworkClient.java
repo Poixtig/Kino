@@ -45,6 +45,11 @@ import org.json.JSONObject;
  * Cms#ensureApi23RootTrust()}.
  */
 final class TvTmdbArtworkClient {
+    private static final Pattern RX_EPISODE_COUNT_META = Pattern.compile(".*第\\s*\\d+\\s*[集话期].*");
+    private static final Pattern RX_IMDB_TT = Pattern.compile("(?i)tt\\d{7,9}");
+    private static final Pattern RX_DIGITS_ONLY = Pattern.compile("\\d+");
+    private static final Pattern RX_YEAR_4 = Pattern.compile("\\d{4}");
+
     static final String PREF_FILE = "tv_tmdb_artwork";
     static final String KEY_API_KEY = "tmdb_api_key";
     static final String KEY_API_PROXY = "tmdb_api_proxy";
@@ -528,7 +533,7 @@ final class TvTmdbArtworkClient {
                         || metaText.contains("国产剧") || metaText.contains("英剧") || metaText.contains("泰剧")
                         || metaText.contains("港剧") || metaText.contains("台剧") || metaText.contains("番剧")
                         || metaText.contains("综艺") || metaText.contains("更新至") || metaText.contains("全集")
-                        || metaText.matches(".*第\\s*\\d+\\s*[集话期].*");
+                        || RX_EPISODE_COUNT_META.matcher(metaText).matches();
         int kind = KIND_UNKNOWN;
         if (epCount > 1 || inferredSeason > 0) {
             kind = KIND_TV;
@@ -673,7 +678,7 @@ final class TvTmdbArtworkClient {
             int explicitKind,
             String displayedTitle,
             int targetSeason) {
-        if (ctx == null || imdbId == null || !imdbId.trim().matches("(?i)tt\\d{7,9}")) return null;
+        if (ctx == null || imdbId == null || !RX_IMDB_TT.matcher(imdbId.trim()).matches()) return null;
         String apiKey = getApiKey(ctx);
         if (apiKey.length() < 16) return null;
         String cleanApiBase = normalizeProxyBase(getApiBaseUrl(ctx));
@@ -800,7 +805,7 @@ final class TvTmdbArtworkClient {
         if (apiKey.length() < 16) return null;
         String cleanType = "movie".equalsIgnoreCase(mediaType) ? "movie" : "tv";
         String cleanId = tmdbId.trim();
-        if (!cleanId.matches("\\d+")) return null;
+        if (!RX_DIGITS_ONLY.matcher(cleanId).matches()) return null;
         String cleanApiBase = normalizeProxyBase(getApiBaseUrl(ctx));
         String apiBase = cleanApiBase.isEmpty() ? DEFAULT_API_BASE : cleanApiBase;
         String cleanImageBase = normalizeProxyBase(getImageBaseUrl(ctx));
@@ -1970,7 +1975,7 @@ final class TvTmdbArtworkClient {
                         if (so == null) continue;
                         int sNum = so.optInt("season_number", -1);
                         String airDate = so.optString("air_date", "").trim();
-                        String sAirYear = (airDate.length() >= 4 && airDate.substring(0, 4).matches("\\d{4}"))
+                        String sAirYear = (airDate.length() >= 4 && RX_YEAR_4.matcher(airDate.substring(0, 4)).matches())
                                 ? airDate.substring(0, 4)
                                 : "";
                         double sv = so.optDouble("vote_average", 0.0);
@@ -2000,7 +2005,7 @@ final class TvTmdbArtworkClient {
                                 if (so == null || so.optInt("season_number", -1) != arcSeason) continue;
                                 matchedSeasonNum = arcSeason;
                                 String airDate = so.optString("air_date", "").trim();
-                                if (airDate.length() >= 4 && airDate.substring(0, 4).matches("\\d{4}")) {
+                                if (airDate.length() >= 4 && RX_YEAR_4.matcher(airDate.substring(0, 4)).matches()) {
                                     seasonYear = airDate.substring(0, 4);
                                 }
                                 double sv = so.optDouble("vote_average", 0.0);

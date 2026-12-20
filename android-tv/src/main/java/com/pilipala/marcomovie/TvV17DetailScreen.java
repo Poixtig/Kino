@@ -1552,10 +1552,7 @@ public final class TvV17DetailScreen {
     }
 
     private static String extractTitleSubtitle(Cms.Video video) {
-        if (video == null) return "";
-        String sub = video.remarks == null ? "" : video.remarks.trim();
-        if (sub.length() > 36) sub = "";
-        return sub;
+        return KinoDetailScreenFormatSupport.extractTitleSubtitle(video);
     }
 
     void setWarehouseControl(String warehouseLabel, Runnable onWarehouseSwitch) {
@@ -1680,37 +1677,7 @@ public final class TvV17DetailScreen {
 
     static String formatSourcePillLabel(
             TvDetailHost.SourceCandidate cand, boolean isActive, boolean isRecommended) {
-        if (cand == null || cand.site == null) return "";
-        StringBuilder sb = new StringBuilder();
-        if (isActive) sb.append("● ");
-        String cleanName = SourceDisplayName.format(cand.site.name);
-        sb.append(cleanName.isEmpty() ? cand.site.key : cleanName);
-        List<String> meta = new ArrayList<>();
-        if (isRecommended) meta.add("推荐");
-        if (cand.qualityTag != null && !cand.qualityTag.isEmpty()) meta.add(cand.qualityTag);
-        if (cand.deliveryTag != null && !cand.deliveryTag.isEmpty()) meta.add(cand.deliveryTag);
-        Cms.Video eff = cand.effectiveVideo();
-        int epCount = cand.episodeCount();
-        if (cand.detailLoading) {
-            meta.add("加载中…");
-        } else if (epCount > 0) {
-            meta.add(epCount + "集");
-        } else if (eff != null && eff.remarks != null && !eff.remarks.trim().isEmpty()) {
-            String rm = eff.remarks.trim();
-            if (rm.length() > 14) rm = rm.substring(0, 14);
-            meta.add(rm);
-        }
-        if (cand.latencyMs > 0) {
-            meta.add(cand.latencyMs + "ms");
-        }
-        if (!meta.isEmpty()) {
-            sb.append(" · ");
-            for (int i = 0; i < meta.size(); i++) {
-                if (i > 0) sb.append(" · ");
-                sb.append(meta.get(i));
-            }
-        }
-        return sb.toString();
+        return KinoDetailScreenFormatSupport.formatSourcePillLabel(cand, isActive, isRecommended);
     }
 
     private void rebuildInlineLineAndEpisodeTiers(String focusTag) {
@@ -2468,27 +2435,8 @@ public final class TvV17DetailScreen {
 
     static String formatContinuePlaySubtitle(
             WatchHistory.Entry bookmark, String episodeFileCaption, String historyCaption) {
-        if (bookmark == null) return "";
-        String resource = episodeFileCaption == null ? "" : episodeFileCaption.trim();
-        if (resource.isEmpty()) {
-            String line = bookmark.line == null ? "" : bookmark.line.trim();
-            String ep = bookmark.episode == null ? "" : bookmark.episode.trim();
-            if (!line.isEmpty() && !ep.isEmpty()) resource = line + "  ·  " + ep;
-            else if (!ep.isEmpty()) resource = ep;
-            else resource = line;
-        }
-        if (resource.isEmpty()) return historyCaption == null ? "" : historyCaption.trim();
-        String progress =
-                bookmark.complete()
-                        ? "已看完"
-                        : PlaybackController.formatTime(bookmark.position)
-                                + (bookmark.duration > 0
-                                        ? " / " + PlaybackController.formatTime(bookmark.duration)
-                                        : "");
-        if (!progress.isEmpty()) {
-            return "上次播放：" + resource + "  ·  " + progress;
-        }
-        return "上次播放：" + resource;
+        return KinoDetailScreenFormatSupport.formatContinuePlaySubtitle(
+                bookmark, episodeFileCaption, historyCaption);
     }
 
     static String formatEpisodeFileCaption(Cms.Line line, Cms.Episode episode) {
@@ -2557,11 +2505,11 @@ public final class TvV17DetailScreen {
     }
 
     static int heroSidePaddingDp(float screenWidthDp) {
-        return screenWidthDp < 640f ? Math.max(20, Math.round(screenWidthDp * 0.048f)) : 56;
+        return KinoDetailScreenFormatSupport.heroSidePaddingDp(screenWidthDp);
     }
 
     static int heroBreathingDp(float screenHeightDp) {
-        return Math.max(72, Math.min(220, Math.round(screenHeightDp * 0.36f) - 58));
+        return KinoDetailScreenFormatSupport.heroBreathingDp(screenHeightDp);
     }
 
     private void applyRatings(double dbScore, int rtPercent) {

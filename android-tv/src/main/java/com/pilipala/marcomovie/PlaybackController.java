@@ -65,76 +65,11 @@ final class PlaybackController {
 
     static void resolveWebPage(
             MainActivity a, Cms.Site s, Cms.Video v, Cms.Episode ep, String prefix) {
-        String address = (prefix == null ? "" : prefix) + ep.url;
-        if (!Cms.isHttp(address)) {
-            a.changingMiniEpisode = false;
-            clearPlaybackLoading(a);
-            failInPlaceSwitch(a, "解析页面地址不受支持。");
-            return;
-        }
-        final int ticket = a.generation;
-        final int serial = a.playbackResolveSerial;
-        try {
-            List<Cms.SniffRule> sniffRules =
-                    a.config != null ? a.config.rules : java.util.Collections.emptyList();
-            List<String> adHosts =
-                    a.config != null ? a.config.ads : java.util.Collections.emptyList();
-            String clickJs = ep.media != null ? ep.media.optString("click", "") : "";
-            a.webResolver =
-                    new WebResolver(
-                            a,
-                            address,
-                            ep.headers,
-                            sniffRules,
-                            adHosts,
-                            clickJs,
-                            new WebResolver.Listener() {
-                                public void media(String url, Map<String, String> headers) {
-                                    if (ticket != a.generation || serial != a.playbackResolveSerial)
-                                        return;
-                                    a.webResolver = null;
-                                    clearPlaybackLoading(a);
-                                    Cms.Episode resolved = new Cms.Episode();
-                                    resolved.name = ep.name;
-                                    resolved.url = url;
-                                    resolved.headers.putAll(headers);
-                                    resolved.media = ep.media;
-                                    openPlayer(a, s, v, resolved);
-                                }
-
-                                public void failed(String reason) {
-                                    if (ticket == a.generation
-                                            && serial == a.playbackResolveSerial) {
-                                        a.changingMiniEpisode = false;
-                                        clearPlaybackLoading(a);
-                                        stopWeb(a);
-                                        failInPlaceSwitch(a, reason);
-                                    }
-                                }
-                            });
-            if (a.webResolver.view() != null) {
-                a.playbackLoading.addView(a.webResolver.view(), new FrameLayout.LayoutParams(1, 1));
-            }
-        } catch (Exception error) {
-            AppLog.w("PlaybackController", "WebResolver init failed", error);
-            a.changingMiniEpisode = false;
-            clearPlaybackLoading(a);
-            failInPlaceSwitch(a, "这台设备无法打开网页播放组件。");
-        }
+        KinoPlaybackWebAndDecoderSupport.resolveWebPage(a, s, v, ep, prefix);
     }
 
     static void failInPlaceSwitch(MainActivity a, String message) {
-        a.quietResolveGeneration = -1;
-        clearPendingHistoryMigration(a);
-        if (a.playerChrome != null) a.playerChrome.setLoading(false);
-        if (a.current != null && a.current.player) {
-            if (a.playerChrome != null && (!a.prepared || a.player == null)) {
-                a.playerChrome.setTerminalError(message);
-            }
-            if (a.playStatus != null) a.playStatus.setText(message);
-            showControls(a, true);
-        }
-        a.toast(message);
+        KinoPlaybackWebAndDecoderSupport.failInPlaceSwitch(a, message);
     }
 
     static void clearPendingHistoryMigration(MainActivity a) {
@@ -359,7 +294,8 @@ final class PlaybackController {
     }
 
     static boolean useAutomaticDecoderFallback(int decoderPreference, boolean fallbackRequested) {
-        return decoderPreference == 0 && fallbackRequested;
+        return KinoPlaybackWebAndDecoderSupport.useAutomaticDecoderFallback(
+                decoderPreference, fallbackRequested);
     }
 
     static final class StoppedPlayback {

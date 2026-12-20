@@ -8,6 +8,7 @@ mod iso_fs;
 mod xmltv_scan;
 mod playlist_scan;
 mod danmaku_scan;
+mod hls_scan;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -779,6 +780,56 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoDanmakuNativeBridge_nativ
             return std::ptr::null_mut();
         };
         env.byte_array_from_slice(&wire)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoHlsNativeBridge_nativeFindTsSyncOffset(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+    length: jint,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_TS_PROBE: usize = 64 * 1024;
+        if buf.is_null() || length <= 0 {
+            return 0;
+        }
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return -1;
+        };
+        let lim = (length as usize).min(raw.len()).min(MAX_TS_PROBE);
+        hls_scan::find_ts_sync_offset(&raw[..lim]) as jint
+    }));
+    result.unwrap_or(-1)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoHlsNativeBridge_nativeStripVodAdsUtf8(
+    mut env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+    base_url: JString,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_HLS_BYTES: usize = 8 * 1024 * 1024;
+        if buf.is_null() {
+            return std::ptr::null_mut();
+        }
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return std::ptr::null_mut();
+        };
+        if raw.is_empty() || raw.len() > MAX_HLS_BYTES {
+            return std::ptr::null_mut();
+        }
+        let base = read_jstring(&mut env, base_url).unwrap_or_default();
+        let Some(out) = hls_scan::strip_vod_ads_utf8(&raw, &base) else {
+            return std::ptr::null_mut();
+        };
+        env.byte_array_from_slice(&out)
             .map(|a| a.into_raw())
             .unwrap_or(std::ptr::null_mut())
     }));

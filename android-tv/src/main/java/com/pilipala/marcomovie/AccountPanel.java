@@ -742,100 +742,15 @@ final class AccountPanel {
     }
 
     private static String readSmallTextFile(File file, int maxBytes) {
-        try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
-            byte[] buf = new byte[(int) Math.min(file.length(), maxBytes)];
-            int read = in.read(buf);
-            if (read <= 0) return "";
-            return new String(buf, 0, read, java.nio.charset.StandardCharsets.UTF_8);
-        } catch (Throwable ignored) {
-            return "";
-        }
+        return KinoAccountCredentialScanner.readSmallTextFile(file, maxBytes);
     }
 
     private static boolean isPlausibleCredentialString(String raw) {
-        if (raw == null) return false;
-        String val = raw.trim();
-        if (val.length() < 8) return false;
-        String lower = val.toLowerCase(Locale.ROOT);
-        if ("null".equals(lower)
-                || "undefined".equals(lower)
-                || "{}".equals(val)
-                || "[]".equals(val)
-                || "none".equals(lower)
-                || "<none>".equals(lower)) {
-            return false;
-        }
-        if (lower.startsWith("http://") || lower.startsWith("https://")) return false;
-        if (lower.contains("<html")
-                || lower.contains("<!doctype")
-                || lower.contains("404 not found")
-                || lower.contains("502 bad gateway")
-                || lower.contains("nginx/")
-                || lower.startsWith("basic <html")) {
-            return false;
-        }
-        if (val.startsWith("./") || val.startsWith("/")) return false;
-        if (val.contains("未登录") || val.contains("未绑定") || val.contains("请扫码")) return false;
-        return true;
+        return KinoAccountCredentialScanner.isPlausibleCredentialString(raw);
     }
 
     static boolean textHasDriveCredentialValue(String raw, String[] keywords) {
-        if (raw == null || raw.isEmpty() || keywords == null) return false;
-        String lower = raw.toLowerCase(Locale.ROOT);
-        for (String kw : keywords) {
-            if (kw == null || kw.isEmpty()) continue;
-            String kwLower = kw.toLowerCase(Locale.ROOT);
-            int idx = lower.indexOf(kwLower);
-            while (idx >= 0) {
-                char prev = idx > 0 ? raw.charAt(idx - 1) : '{';
-                boolean boundaryOk =
-                        idx == 0
-                                || kwLower.charAt(0) == '"'
-                                || prev == '"'
-                                || prev == '\''
-                                || prev == '_'
-                                || prev == ','
-                                || prev == '{'
-                                || Character.isWhitespace(prev);
-                int colon = boundaryOk ? raw.indexOf(':', idx) : -1;
-                if (boundaryOk && colon > idx && colon - idx < 36) {
-                    boolean cleanKeySpan = true;
-                    int closingQuotes = 0;
-                    for (int p = idx + kwLower.length(); p < colon; p++) {
-                        char c = raw.charAt(p);
-                        if (c == '"') {
-                            closingQuotes++;
-                            if (closingQuotes > 1) {
-                                cleanKeySpan = false;
-                                break;
-                            }
-                        } else if (c == ',' || c == '{' || c == '}' || c == '[' || c == ']'
-                                || c == ';' || c == '=' || c == ':') {
-                            cleanKeySpan = false;
-                            break;
-                        }
-                    }
-                    if (cleanKeySpan) {
-                        int q1 = raw.indexOf('"', colon + 1);
-                        int nextComma = raw.indexOf(',', colon + 1);
-                        int nextBrace = raw.indexOf('}', colon + 1);
-                        if (q1 > colon
-                                && (nextComma < 0 || q1 < nextComma)
-                                && (nextBrace < 0 || q1 < nextBrace)) {
-                            int q2 = raw.indexOf('"', q1 + 1);
-                            if (q2 > q1) {
-                                String val = raw.substring(q1 + 1, q2).trim();
-                                if (isPlausibleCredentialString(val)) {
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                }
-                idx = lower.indexOf(kwLower, idx + kwLower.length());
-            }
-        }
-        return false;
+        return KinoAccountCredentialScanner.textHasDriveCredentialValue(raw, keywords);
     }
 
     static void show(MainActivity a) {

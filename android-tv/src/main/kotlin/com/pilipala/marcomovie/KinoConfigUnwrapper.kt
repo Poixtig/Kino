@@ -263,8 +263,23 @@ object KinoConfigUnwrapper {
             || status == 503
     }
 
+    @JvmStatic
+    @Throws(IOException::class)
+    fun withoutCommentsFast(source: String?): String {
+        if (source.isNullOrEmpty()) return source ?: ""
+        val nativeClean =
+            com.poixtig.kino.media.KinoConfigNativeBridge.tryStripJsonComments(source)
+        if (nativeClean != null) return nativeClean
+        return Cms.withoutComments(source)
+    }
+
     @Throws(IOException::class)
     private fun decodeBase64Range(bytes: ByteArray, start: Int, end: Int): String {
+        val nativeDecoded =
+            com.poixtig.kino.media.KinoConfigNativeBridge.tryDecodeBase64Range(
+                bytes, start, end, Cms.MAX_JSON
+            )
+        if (nativeDecoded != null) return nativeDecoded
         val decoded = ByteArrayOutputStream()
         var bits = 0
         var count = 0

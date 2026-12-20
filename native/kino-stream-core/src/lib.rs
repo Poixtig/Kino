@@ -9,6 +9,7 @@ mod xmltv_scan;
 mod playlist_scan;
 mod danmaku_scan;
 mod hls_scan;
+mod config_scan;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -829,6 +830,64 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoHlsNativeBridge_nativeStr
         let Some(out) = hls_scan::strip_vod_ads_utf8(&raw, &base) else {
             return std::ptr::null_mut();
         };
+        env.byte_array_from_slice(&out)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoConfigNativeBridge_nativeDecodeBase64Range(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+    start: jint,
+    end: jint,
+    max_out: jint,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_INPUT_BYTES: usize = 32 * 1024 * 1024;
+        if buf.is_null() || start < 0 || end < start || max_out <= 0 {
+            return std::ptr::null_mut();
+        }
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return std::ptr::null_mut();
+        };
+        if raw.len() > MAX_INPUT_BYTES {
+            return std::ptr::null_mut();
+        }
+        let out = config_scan::decode_base64_range(
+            &raw,
+            start as usize,
+            end as usize,
+            max_out as usize,
+        );
+        env.byte_array_from_slice(&out)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoConfigNativeBridge_nativeStripJsoncUtf8(
+    env: JNIEnv,
+    _class: JClass,
+    buf: JByteArray,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_JSONC_BYTES: usize = 16 * 1024 * 1024;
+        if buf.is_null() {
+            return std::ptr::null_mut();
+        }
+        let Ok(raw) = env.convert_byte_array(&buf) else {
+            return std::ptr::null_mut();
+        };
+        if raw.is_empty() || raw.len() > MAX_JSONC_BYTES {
+            return std::ptr::null_mut();
+        }
+        let out = config_scan::strip_jsonc_utf8(&raw);
         env.byte_array_from_slice(&out)
             .map(|a| a.into_raw())
             .unwrap_or(std::ptr::null_mut())

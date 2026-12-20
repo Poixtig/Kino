@@ -53,7 +53,7 @@ object KinoBackupJsonAndValidationSupport {
             }
             var text: String? = String(exact ?: ByteArray(0), 0, offset, StandardCharsets.UTF_8)
             exact = null
-            val clean = Cms.withoutComments(text).trim()
+            val clean = KinoConfigUnwrapper.withoutCommentsFast(text).trim()
             text = null
             if (!clean.startsWith("{")) throw IOException("备份文件格式无效")
             return JSONObject(clean)
@@ -75,7 +75,7 @@ object KinoBackupJsonAndValidationSupport {
         try {
             Cms.parseConfig(rawSub, origin)
         } catch (parseErr: IOException) {
-            val subRoot = JSONObject(Cms.withoutComments(trimmed))
+            val subRoot = JSONObject(KinoConfigUnwrapper.withoutCommentsFast(trimmed))
             val lvs = subRoot.optJSONArray("lives")
             if (lvs == null || lvs.length() == 0) {
                 throw parseErr

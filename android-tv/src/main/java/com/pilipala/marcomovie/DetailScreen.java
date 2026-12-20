@@ -40,121 +40,28 @@ final class DetailScreen {
     }
 
     static boolean toggleFavorite(MainActivity a, Cms.Site site, Cms.Video video) {
-        a.prefs
-                .edit()
-                .putString(
-                        Prefs.FAVORITES,
-                        Favorites.toggle(a.prefs.getString(Prefs.FAVORITES, "[]"), site.key, video))
-                .apply();
-        boolean selected =
-                Favorites.contains(a.prefs.getString(Prefs.FAVORITES, "[]"), site.key, video.id);
-        CloudSyncDialog.onFavoriteToggled(a, site.key, video.id, selected);
-        return selected;
+        return KinoDetailGlassButtonSupport.toggleFavorite(a, site, video);
     }
 
     static void bindFavoriteAction(MainActivity a, Cms.Site s, Cms.Video v, Button favorite) {
-        boolean isFav = Favorites.contains(a.prefs.getString(Prefs.FAVORITES, "[]"), s.key, v.id);
-        favorite.setText(isFav ? "♥ 已收藏" : "♡ 加入收藏");
-        styleGlassButton(a, favorite, favorite.hasFocus(), isFav);
-        favorite.setOnClickListener(
-                view -> {
-                    boolean nowFav = toggleFavorite(a, s, v);
-                    favorite.setText(nowFav ? "♥ 已收藏" : "♡ 加入收藏");
-                    styleGlassButton(a, favorite, favorite.hasFocus(), nowFav);
-                });
-        favorite.setOnFocusChangeListener(
-                (view, focus) -> {
-                    boolean nowFav =
-                            Favorites.contains(
-                                    a.prefs.getString(Prefs.FAVORITES, "[]"), s.key, v.id);
-                    styleGlassButton(a, favorite, focus, nowFav);
-                });
+        KinoDetailGlassButtonSupport.bindFavoriteAction(a, s, v, favorite);
     }
 
     static Button glassNavButton(
             MainActivity a, String label, String tag, final boolean activeAccent, Runnable action) {
-        final Button b = a.button(label, tag, action);
-        b.setSingleLine(true);
-        b.setEllipsize(TextUtils.TruncateAt.END);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        b.setMinHeight(a.dp(36));
-        b.setMinimumHeight(a.dp(36));
-        b.setPadding(a.dp(16), a.dp(6), a.dp(16), a.dp(6));
-        b.setClipToOutline(false);
-        b.setOutlineProvider(null);
-        styleGlassButton(a, b, false, activeAccent);
-        b.setOnFocusChangeListener((view, focus) -> styleGlassButton(a, b, focus, activeAccent));
-        b.addOnLayoutChangeListener(
-                (v, l, t, r, bot, ol, ot, or, ob) -> {
-                    int h = bot - t;
-                    if (h > 0 && b.getBackground() instanceof GradientDrawable) {
-                        ((GradientDrawable) b.getBackground()).setCornerRadius(h / 2f);
-                    }
-                });
-        return b;
+        return KinoDetailGlassButtonSupport.glassNavButton(a, label, tag, activeAccent, action);
     }
 
     static GradientDrawable reuseOrCreatePillDrawable(View b, float cornerRadius) {
-        android.graphics.drawable.Drawable existing = b.getBackground();
-        if (existing instanceof GradientDrawable) {
-            GradientDrawable gd = (GradientDrawable) existing;
-            gd.setCornerRadius(cornerRadius);
-            return gd;
-        }
-        FocusMotion.unclipAncestors(b);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.RECTANGLE);
-        gd.setCornerRadius(cornerRadius);
-        b.setBackground(gd);
-        return gd;
+        return KinoDetailGlassButtonSupport.reuseOrCreatePillDrawable(b, cornerRadius);
     }
 
     static void applyButtonFocusScale(MainActivity a, View b, float targetScale, int durationMs) {
-        boolean instant =
-                a.reduced
-                        || durationMs <= 0
-                        || FocusMotion.isRapidKeyRepeatActive()
-                        || TvGlassTier.isWeakTvGpu();
-        if (instant) {
-            b.animate().cancel();
-            if (Math.abs(b.getScaleX() - targetScale) > 0.001f) b.setScaleX(targetScale);
-            if (Math.abs(b.getScaleY() - targetScale) > 0.001f) b.setScaleY(targetScale);
-        } else {
-            b.animate().scaleX(targetScale).scaleY(targetScale).setDuration(durationMs).start();
-        }
+        KinoDetailGlassButtonSupport.applyButtonFocusScale(a, b, targetScale, durationMs);
     }
 
     static void styleGlassButton(MainActivity a, Button b, boolean focused, boolean activeAccent) {
-        boolean hadBg = b.getBackground() instanceof GradientDrawable;
-        int pl = b.getPaddingLeft() > 0 ? b.getPaddingLeft() : a.dp(16);
-        int pt = b.getPaddingTop() > 0 ? b.getPaddingTop() : a.dp(6);
-        int pr = b.getPaddingRight() > 0 ? b.getPaddingRight() : a.dp(16);
-        int pb = b.getPaddingBottom() > 0 ? b.getPaddingBottom() : a.dp(6);
-        int h = b.getHeight() > 0 ? b.getHeight() : b.getMinimumHeight();
-        GradientDrawable d = reuseOrCreatePillDrawable(b, h > 0 ? h / 2f : a.dp(19));
-        if (focused) {
-            d.setColor(MainActivity.WHITE);
-            d.setStroke(Math.max(2, a.dp(2)), 0xffe6e8ec);
-            b.setTextColor(0xff090c14);
-            float scale = a.reduced ? 1f : 1.05f;
-            applyButtonFocusScale(a, b, scale, 130);
-            if (android.os.Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
-                b.setElevation(a.dp(6));
-            }
-        } else {
-            d.setColor(activeAccent ? 0xcc3a4e68 : 0x781c202c);
-            d.setStroke(Math.max(1, a.dp(1)), activeAccent ? 0x8082b4ff : 0x38ffffff);
-            b.setTextColor(MainActivity.WHITE);
-            applyButtonFocusScale(a, b, 1f, 130);
-            if (android.os.Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
-                b.setElevation(0f);
-            }
-        }
-        if (!hadBg) {
-            b.setPadding(pl, pt, pr, pb);
-        }
+        KinoDetailGlassButtonSupport.styleGlassButton(a, b, focused, activeAccent);
     }
 
     static Button heroPlayButton(MainActivity a, String label, String tag, Runnable action) {

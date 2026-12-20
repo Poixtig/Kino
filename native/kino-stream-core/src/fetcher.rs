@@ -399,7 +399,7 @@ pub fn spawn_sliding_stream(
                     _ = wait_cancelled(&mut cancel_rx) => {
                         break;
                     }
-                    res = tx.reserve() => {
+                    res = tx.clone().reserve_owned() => {
                         if res.is_err() {
                             break;
                         }

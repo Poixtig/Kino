@@ -56,13 +56,12 @@ impl RingBlockCache {
             .entry(Arc::clone(&sid_key))
             .or_default()
             .insert(block_idx, data);
+        let key = (sid_key, block_idx);
         if let Some(old) = replaced {
             guard.current_bytes = guard.current_bytes.saturating_sub(old.len());
-            guard
-                .order
-                .retain(|(s, idx)| !(*idx == block_idx && s.as_ref() == sid));
+            guard.order.retain(|k| k != &key);
         }
-        guard.order.push_back((sid_key, block_idx));
+        guard.order.push_back(key);
         guard.current_bytes = guard.current_bytes.saturating_add(data_len);
         while guard.current_bytes > self.max_bytes {
             let Some((evict_sid, evict_idx)) = guard.order.pop_front() else {

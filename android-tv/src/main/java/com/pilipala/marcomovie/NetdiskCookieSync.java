@@ -190,8 +190,8 @@ final class NetdiskCookieSync {
                     Object value = fields.opt(key);
                     if (!(value instanceof String)
                             || ((String) value).isEmpty()
-                            || !KinoProtocolPatterns.isCookieKeyValid(key)
-                            || KinoProtocolPatterns.containsCookieBreak((String) value)) continue;
+                            || !isCookieKeyValid(key)
+                            || containsCookieBreak((String) value)) continue;
                     if (header.length() > 0) header.append("; ");
                     header.append(key).append('=').append(value);
                 }
@@ -1270,14 +1270,66 @@ final class NetdiskCookieSync {
         }
     }
 
+
+    private static final java.util.regex.Pattern PAT_COOKIE_PUS =
+            java.util.regex.Pattern.compile("(?:^|;\\s*)__pus=[^;\\s]+");
+    private static final java.util.regex.Pattern PAT_COOKIE_BDUSS =
+            java.util.regex.Pattern.compile("(?:^|;\\s*)BDUSS=[^;\\s]+");
+    private static final java.util.regex.Pattern PAT_COOKIE_STOKEN =
+            java.util.regex.Pattern.compile("(?:^|;\\s*)STOKEN=[^;\\s]+");
+
+    private static boolean isCookieKeyValid(String key) {
+        if (key == null || key.isEmpty()) return false;
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            boolean ok =
+                    (c >= 'A' && c <= 'Z')
+                            || (c >= 'a' && c <= 'z')
+                            || (c >= '0' && c <= '9')
+                            || c == '_'
+                            || c == '-';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    private static boolean containsCookieBreak(String value) {
+        if (value == null || value.isEmpty()) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == ';' || c == '\r' || c == '\n') return true;
+        }
+        return false;
+    }
+
+    private static boolean containsStandaloneAsciiWord(String haystackLower, String wordLower) {
+        if (haystackLower == null || wordLower == null || wordLower.isEmpty()) return false;
+        int hLen = haystackLower.length();
+        int wLen = wordLower.length();
+        if (wLen > hLen) return false;
+        int idx = haystackLower.indexOf(wordLower, 0);
+        while (idx >= 0) {
+            boolean beforeOk = idx == 0 || !isAsciiLowerAlnum(haystackLower.charAt(idx - 1));
+            int end = idx + wLen;
+            boolean afterOk = end == hLen || !isAsciiLowerAlnum(haystackLower.charAt(end));
+            if (beforeOk && afterOk) return true;
+            idx = haystackLower.indexOf(wordLower, idx + 1);
+        }
+        return false;
+    }
+
+    private static boolean isAsciiLowerAlnum(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    }
+
     private static boolean acceptsPanLogin(String drive, String value) {
         if (value == null || value.isEmpty()) return false;
         if ("quark".equals(drive) || "uc".equals(drive)) {
-            return KinoProtocolPatterns.COOKIE_PUS.matcher(value).find();
+            return PAT_COOKIE_PUS.matcher(value).find();
         }
         if ("baidu".equals(drive)) {
-            return KinoProtocolPatterns.COOKIE_BDUSS.matcher(value).find()
-                    && KinoProtocolPatterns.COOKIE_STOKEN.matcher(value).find();
+            return PAT_COOKIE_BDUSS.matcher(value).find()
+                    && PAT_COOKIE_STOKEN.matcher(value).find();
         }
         try {
             JSONObject login = new JSONObject(value);
@@ -1339,7 +1391,7 @@ final class NetdiskCookieSync {
         String found = null;
         for (String[] names : aliases) {
             boolean matches =
-                    KinoProtocolPatterns.containsStandaloneAsciiWord(lower, names[0]);
+                    containsStandaloneAsciiWord(lower, names[0]);
             for (int i = 1; !matches && i < names.length; i++) matches = lower.contains(names[i]);
             if (!matches) continue;
             if (found != null) return null;

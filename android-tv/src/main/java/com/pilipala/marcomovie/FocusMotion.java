@@ -33,71 +33,22 @@ final class FocusMotion {
     private static int lastBoundaryViewHash;
 
     static boolean isDpadDirectionKey(int keyCode) {
-        return keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                || keyCode == KeyEvent.KEYCODE_DPAD_UP
-                || keyCode == KeyEvent.KEYCODE_DPAD_DOWN;
+        return KinoFocusMotionPolicySupport.isDpadDirectionKey(keyCode);
     }
 
     static boolean isBoundaryFeedbackEligible(MainActivity a, View focused) {
-        if (a == null || focused == null || !focused.isAttachedToWindow()) {
-            return false;
-        }
-        if (a.current != null && a.current.player && !a.miniMode && !a.controlsVisible) {
-            return false;
-        }
-        if (focused instanceof android.widget.EditText
-                || focused instanceof android.widget.SeekBar
-                || focused instanceof android.webkit.WebView) {
-            return false;
-        }
-        return true;
+        return KinoFocusMotionPolicySupport.isBoundaryFeedbackEligible(a, focused);
     }
 
     static View findScrollableAncestor(View view) {
-        if (view == null) return null;
-        ViewParent p = view.getParent();
-        while (p instanceof View) {
-            View v = (View) p;
-            if (v instanceof android.widget.ScrollView
-                    || v instanceof android.widget.HorizontalScrollView
-                    || v instanceof android.widget.AbsListView
-                    || v.canScrollVertically(1)
-                    || v.canScrollVertically(-1)
-                    || v.canScrollHorizontally(1)
-                    || v.canScrollHorizontally(-1)) {
-                return v;
-            }
-            p = v.getParent();
-        }
-        return null;
+        return KinoFocusMotionPolicySupport.findScrollableAncestor(view);
     }
+
     private static DecelerateInterpolator tvDecelCache;
     private static android.view.animation.Interpolator tvSpringCurveCache;
-    private static Object tvZeroShadowOutline;
 
     static void applyZeroShadowOutline(View view) {
-        if (view == null) return;
-        try {
-            if (tvZeroShadowOutline == null) {
-                tvZeroShadowOutline =
-                        new ViewOutlineProvider() {
-                            @Override
-                            public void getOutline(View v, android.graphics.Outline outline) {
-                                outline.setRect(0, 0, v.getWidth(), v.getHeight());
-                                outline.setAlpha(0f);
-                            }
-                        };
-            }
-            ViewOutlineProvider provider = (ViewOutlineProvider) tvZeroShadowOutline;
-            if (view.getOutlineProvider() != provider) {
-                view.setOutlineProvider(provider);
-            }
-            if (view.getElevation() != 0f) {
-                view.setElevation(0f);
-            }
-        } catch (Throwable ignored) {
-        }
+        KinoFocusMotionPolicySupport.applyZeroShadowOutline(view);
     }
 
     interface ProgressCallback {
@@ -233,60 +184,15 @@ final class FocusMotion {
     }
 
     static int lerpColor(int start, int end, float fraction) {
-        if (start == end || fraction <= 0f) return start;
-        if (fraction >= 1f) return end;
-        int a0 = (start >>> 24) & 0xff,
-                r0 = (start >>> 16) & 0xff,
-                g0 = (start >>> 8) & 0xff,
-                b0 = start & 0xff;
-        int a1 = (end >>> 24) & 0xff,
-                r1 = (end >>> 16) & 0xff,
-                g1 = (end >>> 8) & 0xff,
-                b1 = end & 0xff;
-        return ((a0 + Math.round((a1 - a0) * fraction)) << 24)
-                | ((r0 + Math.round((r1 - r0) * fraction)) << 16)
-                | ((g0 + Math.round((g1 - g0) * fraction)) << 8)
-                | (b0 + Math.round((b1 - b0) * fraction));
+        return KinoFocusMotionPolicySupport.lerpColor(start, end, fraction);
     }
 
     static boolean hasDirectScrollChild(ViewGroup g) {
-        for (int i = 0, n = g.getChildCount(); i < n; i++) {
-            View c = g.getChildAt(i);
-            if (c instanceof android.widget.ScrollView
-                    || c instanceof android.widget.HorizontalScrollView
-                    || "scroll-viewport-clip".equals(c.getTag())) {
-                return true;
-            }
-        }
-        return false;
+        return KinoFocusMotionPolicySupport.hasDirectScrollChild(g);
     }
 
     static void unclipAncestors(View view) {
-        if (view == null) return;
-        ViewParent p = view.getParent();
-        while (p instanceof ViewGroup) {
-            ViewGroup g = (ViewGroup) p;
-            Object tag = g.getTag();
-            if (g instanceof android.widget.ScrollView
-                    || g instanceof android.widget.HorizontalScrollView
-                    || g.getClipToOutline()
-                    || "scroll-viewport-clip".equals(tag)
-                    || "player-dock".equals(tag)
-                    || "app-dialog".equals(tag)
-                    || "source-picker".equals(tag)
-                    || "account-panel".equals(tag)
-                    || "plugin-dialog-card".equals(tag)
-                    || "netdisk-qr-bubble".equals(tag)
-                    || "search-right-panel".equals(tag)
-                    || "search-keyboard-scroll".equals(tag)) {
-                break;
-            }
-            if (!hasDirectScrollChild(g)) {
-                if (g.getClipChildren()) g.setClipChildren(false);
-                if (g.getClipToPadding()) g.setClipToPadding(false);
-            }
-            p = g.getParent();
-        }
+        KinoFocusMotionPolicySupport.unclipAncestors(view);
     }
 
     static State state(View view) {
@@ -360,7 +266,10 @@ final class FocusMotion {
         state.gain = gain;
         state.tvMode = a != null && a.isTvDevice();
         if (state.tvMode) applyZeroShadowOutline(view);
-        state.radiusPx = a.dp(radius);
+        state.radiusPx =
+                a != null
+                        ? a.dp(radius)
+                        : Math.round(radius * view.getResources().getDisplayMetrics().density);
         if (state.appliedRadiusPx != state.radiusPx && view.getWidth() == 0) {
             state.appliedRadiusPx = state.radiusPx;
             state.background.setCornerRadius(state.radiusPx);
@@ -380,20 +289,11 @@ final class FocusMotion {
     }
 
     static float resolveScale(float gain, float emphasis, float compression, boolean reduced) {
-        if (reduced) {
-            return MotionTokens.TV_FOCUS_REDUCED_SCALE;
-        }
-        float f = Math.max(0f, Math.min(1f, emphasis));
-        float p = Math.max(0f, Math.min(1f, compression));
-        return (1f + (gain - 1f) * f) * (1f - 0.03f * p);
+        return KinoFocusMotionPolicySupport.resolveScale(gain, emphasis, compression, reduced);
     }
 
     static int resolveStrokeColor(boolean border, float emphasis, boolean reduced) {
-        float f = Math.max(0f, Math.min(1f, emphasis));
-        if (reduced) {
-            return f >= 0.5f ? MotionTokens.TV_FOCUS_STROKE_ARGB : 0x00f5f5f7;
-        }
-        return border ? lerpColor(0x00f5f5f7, MotionTokens.TV_FOCUS_STROKE_ARGB, f) : 0x00f5f5f7;
+        return KinoFocusMotionPolicySupport.resolveStrokeColor(border, emphasis, reduced);
     }
 
     static void transition(MainActivity a, View view, State state) {
@@ -437,47 +337,6 @@ final class FocusMotion {
         MotionLoop.add(state.animator);
     }
 
-    private static boolean hasScrollFocusFrame(View view) {
-        return false;
-    }
-
-    private static float resolveEffectiveGain(MainActivity a, View view, State state) {
-        if (a == null) {
-            return state.gain;
-        }
-        if (state.gain <= 1.001f) {
-            return 1f;
-        }
-        if ("home-curated-hero-play".equals(view.getTag())) {
-            return Math.min(state.gain, 1.032f);
-        }
-        int w = view.getWidth();
-        if (w >= a.dp(360)) {
-            return Math.min(state.gain, 1.022f);
-        }
-        if (w >= a.dp(160)) {
-            return Math.min(Math.max(state.gain, 1.028f), 1.038f);
-        }
-        return Math.min(Math.max(state.gain, 1.036f), 1.052f);
-    }
-
-    private static int resolveActiveTextColor(View view, State state) {
-        int activeResolved = state.activeText;
-        if (view instanceof TextView && Color.alpha(state.active) > 220) {
-            float light =
-                    (Color.red(state.active) * .299f
-                            + Color.green(state.active) * .587f
-                            + Color.blue(state.active) * .114f);
-            activeResolved =
-                    light > 150
-                            ? MainActivity.DARK
-                            : state.activeText == MainActivity.DARK
-                                    ? MainActivity.WHITE
-                                    : state.activeText;
-        }
-        return activeResolved;
-    }
-
     static void paint(View view, State state, boolean reduced) {
         paint(null, view, state, reduced);
     }
@@ -486,14 +345,16 @@ final class FocusMotion {
         float f = Math.max(0, Math.min(1, state.emphasis.value)),
                 p = Math.max(0, Math.min(1, state.compression.value));
         int color = lerpColor(state.normal, state.active, f);
-        boolean suppressRing = a != null && a.isTvDevice() && hasScrollFocusFrame(view);
-        int outline = suppressRing ? 0x00f5f5f7 : resolveStrokeColor(state.border, f, reduced);
-        int activeResolved = resolveActiveTextColor(view, state);
+        int outline = resolveStrokeColor(state.border, f, reduced);
+        int activeResolved =
+                KinoFocusMotionPolicySupport.resolveActiveTextColor(
+                        view, state.active, state.activeText);
         int text =
                 reduced
                         ? (f < .5f ? state.idleText : activeResolved)
                         : lerpColor(state.idleText, activeResolved, f);
-        float effectiveGain = resolveEffectiveGain(a, view, state);
+        float effectiveGain =
+                KinoFocusMotionPolicySupport.resolveEffectiveGain(a, view, state.gain);
         if (a != null) {
             applyZeroShadowOutline(view);
             float tz = (!reduced && effectiveGain > 1.001f) ? f * a.dp(2) : 0f;

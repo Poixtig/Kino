@@ -6,10 +6,8 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -78,7 +76,8 @@ final class TvFirstPlayGuideOverlay extends FrameLayout {
     private final MotionSpring spotB = new MotionSpring(0f, 22f, 0.5f);
     private boolean spotPositioned;
     private MotionLoop.Step spotAnimator;
-    private final Rect tempRect = new Rect();
+    private final int[] selfLoc = new int[2];
+    private final int[] btnLoc = new int[2];
     private final RectF spotDrawRect = new RectF();
     private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint clearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -170,7 +169,7 @@ final class TvFirstPlayGuideOverlay extends FrameLayout {
         footer.setClipChildren(false);
         footer.setClipToPadding(false);
 
-        prevBtn = makeButton(zh ? "‹ 上一项" : "‹ Prev", false);
+        prevBtn = KinoFirstPlayGuideUiSupport.makeButton(a, zh ? "‹ 上一项" : "‹ Prev", false);
         prevBtn.setId(UiCompat.generateViewId());
         prevBtn.setOnClickListener(
                 v -> {
@@ -184,7 +183,7 @@ final class TvFirstPlayGuideOverlay extends FrameLayout {
         dotsRow.setGravity(Gravity.CENTER);
         footer.addView(dotsRow, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        nextBtn = makeButton(zh ? "下一项 ›" : "Next ›", false);
+        nextBtn = KinoFirstPlayGuideUiSupport.makeButton(a, zh ? "下一项 ›" : "Next ›", false);
         nextBtn.setId(UiCompat.generateViewId());
         nextBtn.setOnClickListener(
                 v -> {
@@ -199,7 +198,7 @@ final class TvFirstPlayGuideOverlay extends FrameLayout {
         nextLp.rightMargin = a.dp(10);
         footer.addView(nextBtn, nextLp);
 
-        doneBtn = makeButton(zh ? "开始观影" : "Start Watching", true);
+        doneBtn = KinoFirstPlayGuideUiSupport.makeButton(a, zh ? "开始观影" : "Start Watching", true);
         doneBtn.setId(UiCompat.generateViewId());
         doneBtn.setOnClickListener(v -> dismissAnimated());
         footer.addView(doneBtn);
@@ -348,56 +347,22 @@ final class TvFirstPlayGuideOverlay extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         stopSpotlightAnim();
+        animate().cancel();
+        card.animate().cancel();
         super.onDetachedFromWindow();
     }
 
     private void syncChapterUi(TvAppleGuideStageView.ChapterInfo info) {
-        eyebrowView.setText(
-                (zh ? "首次播放导览 · " : "Playback Guide · ")
-                        + (info.index + 1)
-                        + "/"
-                        + TvAppleGuideStageView.PLAYER_CHAPTER_COUNT);
-        titleView.setText(info.headline);
-        detailView.setText(info.detail);
-        renderDots(info.index);
-        nextBtn.setText(
-                info.index >= TvAppleGuideStageView.PLAYER_CHAPTER_COUNT - 1
-                        ? (zh ? "完成 ›" : "Done ›")
-                        : (zh ? "下一项 ›" : "Next ›"));
-    }
-
-    private void renderDots(int active) {
-        dotsRow.removeAllViews();
-        for (int i = 0; i < TvAppleGuideStageView.PLAYER_CHAPTER_COUNT; i++) {
-            View dot = new View(a);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(a.dp(4));
-            bg.setColor(i == active ? 0xff0a84ff : 0x48ffffff);
-            UiCompat.setBackground(dot, bg);
-            LinearLayout.LayoutParams lp =
-                    new LinearLayout.LayoutParams(a.dp(i == active ? 18 : 6), a.dp(6));
-            lp.leftMargin = a.dp(3);
-            lp.rightMargin = a.dp(3);
-            dotsRow.addView(dot, lp);
-        }
+        KinoFirstPlayGuideUiSupport.syncChapterUi(
+                a, zh, info, eyebrowView, titleView, detailView, dotsRow, nextBtn);
     }
 
     private void updateSpotlightTarget() {
         if (buttonLookup == null || !isAttachedToWindow()) return;
         TvAppleGuideStageView.ChapterInfo info =
                 TvAppleGuideStageView.getPlayerChapter(stageView.getChapter(), zh);
-        View btn = buttonLookup.findToolbarButton(info.buttonKey);
-        if (btn == null || !btn.isShown()) {
-            btn = buttonLookup.findToolbarButton(TvPlayerToolbarOrder.KEY_MORE);
-        }
-        if (btn == null || !btn.isShown()) {
-            btn = buttonLookup.findToolbarButton(TvPlayerToolbarOrder.KEY_PLAY_PAUSE);
-        }
-        if (btn == null || !btn.isShown() || btn.getWidth() <= 0 || btn.getHeight() <= 0) {
-            return;
-        }
-        int[] selfLoc = new int[2];
-        int[] btnLoc = new int[2];
+        View btn = KinoFirstPlayGuideUiSupport.findSpotlightTarget(buttonLookup, info.buttonKey);
+        if (btn == null) return;
         getLocationInWindow(selfLoc);
         btn.getLocationInWindow(btnLoc);
         float pad = a.dp(5);
@@ -458,54 +423,5 @@ final class TvFirstPlayGuideOverlay extends FrameLayout {
             canvas.drawRoundRect(spotDrawRect, radius, radius, ringPaint);
         }
         super.onDraw(canvas);
-    }
-
-    private TextView makeButton(String label, final boolean primary) {
-        final TextView btn = a.text(label, 13.5f, primary ? 0xff101218 : 0xfff5f5f7);
-        btn.setTypeface(null, Typeface.BOLD);
-        btn.setGravity(android.view.Gravity.CENTER);
-        btn.setFocusable(true);
-        btn.setClickable(true);
-        btn.setSingleLine(true);
-        btn.setPadding(a.dp(16), a.dp(8), a.dp(16), a.dp(8));
-        UiCompat.setDefaultFocusHighlightEnabled(btn, false);
-        styleBtn(btn, primary, false);
-        btn.setOnFocusChangeListener(
-                (v, focused) -> {
-                    styleBtn(btn, primary, focused);
-                    btn.animate().cancel();
-                    if (a.reduced) {
-                        btn.setScaleX(1f);
-                        btn.setScaleY(1f);
-                    } else {
-                        float sc = focused ? 1.055f : 1f;
-                        btn.animate()
-                                .scaleX(sc)
-                                .scaleY(sc)
-                                .setDuration(140L)
-                                .setInterpolator(FocusMotion.tvSpringCurve())
-                                .start();
-                    }
-                });
-        return btn;
-    }
-
-    private void styleBtn(TextView btn, boolean primary, boolean focused) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(a.dp(999));
-        if (focused) {
-            bg.setColor(0xfff5f5f7);
-            bg.setStroke(a.dp(2), 0xffffffff);
-            btn.setTextColor(0xff101218);
-        } else if (primary) {
-            bg.setColor(0xff0a84ff);
-            bg.setStroke(a.dp(1), 0x55ffffff);
-            btn.setTextColor(0xffffffff);
-        } else {
-            bg.setColor(0x28ffffff);
-            bg.setStroke(a.dp(1), 0x38ffffff);
-            btn.setTextColor(0xfff5f5f7);
-        }
-        UiCompat.setBackground(btn, bg);
     }
 }

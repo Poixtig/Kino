@@ -74,7 +74,7 @@ internal object KinoSeekFramePreviewPolicySupport {
         duration: Int,
     ): Int {
         if (storyboard != null) return if (storyboard.ready()) storyboard.find(time) else time
-        if (hls != null) return if (hls.ready()) hls.startAt(time, duration) else time
+        if (hls != null) return if (hls.ready()) hls.startAt(time.toLong(), duration) else time
         val bucketMs = if (network) 5000 else 2000
         return (time / bucketMs) * bucketMs
     }

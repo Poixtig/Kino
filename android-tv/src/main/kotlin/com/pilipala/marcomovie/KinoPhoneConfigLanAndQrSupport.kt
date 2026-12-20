@@ -61,9 +61,9 @@ internal object KinoPhoneConfigLanAndQrSupport {
         val frame = FrameLayout(a)
         val quiet = GradientDrawable()
         quiet.setColor(Color.WHITE)
-        quiet.cornerRadius = a.dp(12).toFloat()
+        quiet.cornerRadius = a.dp(12f).toFloat()
         frame.background = quiet
-        val pad = a.dp(8)
+        val pad = a.dp(8f)
         frame.setPadding(pad, pad, pad, pad)
         frame.addView(qr, FrameLayout.LayoutParams(qrSize, qrSize))
         return frame

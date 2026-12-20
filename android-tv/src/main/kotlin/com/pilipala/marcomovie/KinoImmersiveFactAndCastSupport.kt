@@ -134,7 +134,7 @@ internal object KinoImmersiveFactAndCastSupport {
     fun appendDoubanPeopleArray(
         arr: JSONArray?,
         isDirector: Boolean,
-        out: MutableList<ImmersiveMetadataScraper.CastMember>,
+        out: MutableList<ImmersivePoster.CastMember>,
         seen: MutableSet<String>,
     ) {
         if (arr == null) return
@@ -152,7 +152,7 @@ internal object KinoImmersiveFactAndCastSupport {
     fun parseDoubanPersonObject(
         p: JSONObject,
         isDirector: Boolean,
-    ): ImmersiveMetadataScraper.CastMember? {
+    ): ImmersivePoster.CastMember? {
         val name = p.optString("name", "").trim()
         if (name.isEmpty()) return null
         var role = p.optString("character", "").trim()
@@ -181,15 +181,15 @@ internal object KinoImmersiveFactAndCastSupport {
             avatarUrl = ""
         }
         avatarUrl = normalizeCoverUrl(avatarUrl)
-        return ImmersiveMetadataScraper.CastMember(name, role, avatarUrl, isDirector)
+        return ImmersivePoster.CastMember(name, role, avatarUrl, isDirector)
     }
 
     @JvmStatic
     fun parseCastNamesFallback(
         director: String?,
         actor: String?,
-    ): MutableList<ImmersiveMetadataScraper.CastMember> {
-        val out = ArrayList<ImmersiveMetadataScraper.CastMember>()
+    ): MutableList<ImmersivePoster.CastMember> {
+        val out = ArrayList<ImmersivePoster.CastMember>()
         val seen = LinkedHashSet<String>()
         addSplitCast(director, "导演", true, out, seen, 3)
         addSplitCast(actor, "主演", false, out, seen, 12)
@@ -201,7 +201,7 @@ internal object KinoImmersiveFactAndCastSupport {
         raw: String?,
         role: String,
         isDirector: Boolean,
-        out: MutableList<ImmersiveMetadataScraper.CastMember>,
+        out: MutableList<ImmersivePoster.CastMember>,
         seen: MutableSet<String>,
         maxAdd: Int,
     ) {
@@ -214,7 +214,7 @@ internal object KinoImmersiveFactAndCastSupport {
                 continue
             }
             if (seen.add(name)) {
-                out.add(ImmersiveMetadataScraper.CastMember(name, role, "", isDirector))
+                out.add(ImmersivePoster.CastMember(name, role, "", isDirector))
                 if (++added >= maxAdd) break
             }
         }
@@ -240,7 +240,7 @@ internal object KinoImmersiveFactAndCastSupport {
     @JvmStatic
     fun buildOfficialFactBadges(
         v: Cms.Video?,
-        official: ImmersiveMetadataScraper.SubjectDetails?,
+        official: ImmersivePoster.SubjectDetails?,
         detectedSeasons: Int,
     ): MutableList<String> {
         val parts = ArrayList<String>()
@@ -350,7 +350,7 @@ internal object KinoImmersiveFactAndCastSupport {
     @JvmStatic
     fun formatOfficialFactLine(
         v: Cms.Video?,
-        official: ImmersiveMetadataScraper.SubjectDetails?,
+        official: ImmersivePoster.SubjectDetails?,
     ): String {
         val parts = buildOfficialFactBadges(v, official, 0)
         val joined = StringBuilder()

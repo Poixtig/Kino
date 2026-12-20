@@ -2276,7 +2276,17 @@ final class TvSeriesScraper {
         if (m.find()) {
             int cut = m.start();
             if (cut >= 2) {
-                String left = KinoScraperTextNormalizer.stripTrailingCutSeparators(raw.substring(0, cut));
+                int end = cut;
+                while (end > 0) {
+                    char ch = raw.charAt(end - 1);
+                    if (Character.isWhitespace(ch)
+                            || "._-·•:：/[【(（".indexOf(ch) >= 0) {
+                        end--;
+                    } else {
+                        break;
+                    }
+                }
+                String left = raw.substring(0, end).trim();
                 if (left.length() >= 2) {
                     return left;
                 }
@@ -2287,7 +2297,23 @@ final class TvSeriesScraper {
 
     static String[] splitBilingualTitle(String raw) {
         if (raw == null || raw.trim().isEmpty()) return new String[] {"", ""};
-        String s = KinoScraperTextNormalizer.collapseSpaces(KinoScraperTextNormalizer.replaceDotsAndUnderscores(raw));
+        StringBuilder norm = new StringBuilder(raw.length());
+        boolean prevSp = true;
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch == '.' || ch == '_' || Character.isWhitespace(ch)) {
+                if (!prevSp) {
+                    norm.append(' ');
+                    prevSp = true;
+                }
+            } else {
+                norm.append(ch);
+                prevSp = false;
+            }
+        }
+        int nLen = norm.length();
+        if (nLen > 0 && norm.charAt(nLen - 1) == ' ') norm.setLength(nLen - 1);
+        String s = norm.toString();
         boolean hasCjk = false;
         boolean hasLatin = false;
         for (int i = 0; i < s.length(); i++) {
@@ -2299,7 +2325,14 @@ final class TvSeriesScraper {
         Matcher cjkFirst = BILINGUAL_CJK_FIRST_PATTERN.matcher(s);
         if (cjkFirst.find()) {
             String cn = cjkFirst.group(1).trim();
-            String en = KinoScraperTextNormalizer.stripTrailingBilingualDelim(cjkFirst.group(2));
+            String enRaw = cjkFirst.group(2);
+            int enEnd = enRaw.length();
+            while (enEnd > 0) {
+                char ch = enRaw.charAt(enEnd - 1);
+                if (Character.isWhitespace(ch) || "-:：/".indexOf(ch) >= 0) enEnd--;
+                else break;
+            }
+            String en = enRaw.substring(0, enEnd).trim();
             if (cn.length() >= 2
                     && en.length() >= 3
                     && !BILINGUAL_NOISE_LATIN_PATTERN.matcher(en).matches()) {

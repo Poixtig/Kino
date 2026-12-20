@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import okhttp3.MediaType;
@@ -136,13 +135,7 @@ final class TvCommunitySkipClient {
     private static final long RACE_BUDGET_MS = 4200L;
 
     private static final ExecutorService SKIP_POOL =
-            Executors.newFixedThreadPool(
-                    4,
-                    r -> {
-                        Thread t = new Thread(r, "kino-skip-race");
-                        t.setDaemon(true);
-                        return t;
-                    });
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-skip-race", 4, 30L);
 
     private static volatile OkHttpClient skipHttpClient;
 
@@ -729,8 +722,9 @@ final class TvCommunitySkipClient {
                             .header("User-Agent", "Kino-TV/1.0");
             if (bearer) rb.header("Authorization", "Bearer " + key);
             try (Response resp = getSkipHttpClient().newCall(rb.build()).execute()) {
-                if (resp.isSuccessful() && resp.body() != null) {
-                    JSONObject obj = new JSONObject(resp.body().string());
+                String raw = resp.isSuccessful() ? readBoundedUtf8(resp.body(), MAX_SKIP_BODY_BYTES) : null;
+                if (raw != null && !raw.isEmpty()) {
+                    JSONObject obj = new JSONObject(raw);
                     String rawImdb = obj.optString("imdb_id", "").trim();
                     if (rawImdb.startsWith("tt")) imdb = rawImdb;
                     long tvdbNum = obj.optLong("tvdb_id", 0L);
@@ -860,8 +854,8 @@ final class TvCommunitySkipClient {
                             .header("User-Agent", "Kino-TV/1.0")
                             .build();
             try (Response resp = getSkipHttpClient().newCall(req).execute()) {
-                if (!resp.isSuccessful() || resp.body() == null) return null;
-                return resp.body().string();
+                if (!resp.isSuccessful()) return null;
+                return readBoundedUtf8(resp.body(), MAX_SKIP_BODY_BYTES);
             }
         } catch (Throwable ignored) {
             return null;
@@ -880,11 +874,29 @@ final class TvCommunitySkipClient {
                 rb.header("X-Client-ID", clientIdHeader);
             }
             try (Response resp = getSkipHttpClient().newCall(rb.build()).execute()) {
-                if (!resp.isSuccessful() || resp.body() == null) return null;
-                return resp.body().string();
+                if (!resp.isSuccessful()) return null;
+                return readBoundedUtf8(resp.body(), MAX_SKIP_BODY_BYTES);
             }
         } catch (Throwable ignored) {
             return null;
+        }
+    }
+
+    private static final int MAX_SKIP_BODY_BYTES = 512 * 1024;
+
+    private static String readBoundedUtf8(okhttp3.ResponseBody body, int maxBytes)
+            throws java.io.IOException {
+        if (body == null || maxBytes <= 0) return null;
+        if (body.contentLength() > maxBytes) return null;
+        try (java.io.InputStream in = body.byteStream();
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                if (out.size() + n > maxBytes) return null;
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
         }
     }
 

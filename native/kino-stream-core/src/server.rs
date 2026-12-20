@@ -17,6 +17,8 @@ use reqwest::Client;
 use tokio::net::TcpListener;
 
 use crate::fetcher::{probe_session, spawn_sliding_stream};
+use crate::iso_stream::{spawn_iso_virtual_stream, IsoSessionMeta};
+use crate::iso_ts::M2TS_PACKET_SIZE;
 use crate::ring_cache::RingBlockCache;
 use crate::session::StreamSession;
 
@@ -24,6 +26,7 @@ pub struct ServerState {
     pub auth_token: String,
     pub client: Client,
     pub sessions: DashMap<String, Arc<StreamSession>>,
+    pub iso_sessions: DashMap<String, Arc<IsoSessionMeta>>,
     pub cache: Arc<RingBlockCache>,
     pub global_bytes: Arc<AtomicU64>,
 }
@@ -128,6 +131,10 @@ async fn handle_request(
         return Ok(text_response(StatusCode::FORBIDDEN, "Invalid token"));
     }
 
+    if let Some(iso_rest) = path.strip_prefix("/iso/") {
+        return Ok(handle_iso_request(method, iso_rest, &req, state).await);
+    }
+
     let Some(sid) = path.strip_prefix("/rstream/") else {
         return Ok(text_response(StatusCode::NOT_FOUND, "Not Found"));
     };
@@ -212,4 +219,98 @@ async fn handle_request(
     Ok(builder
         .body(StreamBody::new(stream).boxed_unsync())
         .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "Stream response error")))
+}
+
+async fn handle_iso_request(
+    method: Method,
+    iso_rest: &str,
+    req: &Request<hyper::body::Incoming>,
+    state: Arc<ServerState>,
+) -> Response<UnsyncBoxBody<Bytes, Infallible>> {
+    let sid = match iso_rest.split_once('/') {
+        Some((id, _)) => id,
+        None => iso_rest,
+    };
+    if sid.is_empty() {
+        return text_response(StatusCode::BAD_REQUEST, "Invalid iso sid");
+    }
+
+    let Some(meta_ref) = state.iso_sessions.get(sid) else {
+        return text_response(StatusCode::NOT_FOUND, "ISO session not found");
+    };
+    let meta = meta_ref.value().clone();
+    drop(meta_ref);
+
+    if meta.stream.is_cancelled() {
+        return text_response(StatusCode::GONE, "ISO session cancelled");
+    }
+
+    let total_len = meta.total_length;
+    if total_len == 0 {
+        return text_response(StatusCode::BAD_GATEWAY, "ISO total length is zero");
+    }
+
+    let range_header = req.headers().get(RANGE).and_then(|v| v.to_str().ok());
+    let (status, mut start, mut end) = if let Some(rh) = range_header {
+        match parse_client_range(Some(rh), total_len) {
+            Some((s, e)) => (StatusCode::PARTIAL_CONTENT, s, e),
+            None => {
+                return Response::builder()
+                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header(CONTENT_RANGE, format!("bytes */{total_len}"))
+                    .body(Empty::<Bytes>::new().boxed_unsync())
+                    .unwrap_or_else(|_| {
+                        text_response(StatusCode::RANGE_NOT_SATISFIABLE, "Range Not Satisfiable")
+                    });
+            }
+        }
+    } else {
+        (StatusCode::OK, 0, total_len - 1)
+    };
+
+    if status == StatusCode::PARTIAL_CONTENT && meta.is_bdmv && !meta.bdav192 && start > 0 {
+        let pkt = M2TS_PACKET_SIZE as u64;
+        start = start - (start % pkt);
+        if end < start {
+            end = (start.saturating_add(pkt).saturating_sub(1)).min(total_len - 1);
+        }
+    }
+
+    let content_len = end.saturating_sub(start).saturating_add(1);
+    let safe_ct = HeaderValue::from_str(&meta.mime_type)
+        .unwrap_or_else(|_| HeaderValue::from_static("video/mp2t"));
+    let mut builder = Response::builder()
+        .status(status)
+        .header(CONTENT_TYPE, safe_ct)
+        .header(ACCEPT_RANGES, "bytes")
+        .header(CONTENT_LENGTH, content_len.to_string());
+    if status == StatusCode::PARTIAL_CONTENT {
+        builder = builder.header(CONTENT_RANGE, format!("bytes {start}-{end}/{total_len}"));
+    }
+
+    if method == Method::HEAD {
+        return builder
+            .body(Empty::<Bytes>::new().boxed_unsync())
+            .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "HEAD response error"));
+    }
+
+    let rx = spawn_iso_virtual_stream(
+        state.client.clone(),
+        meta,
+        state.cache.clone(),
+        state.global_bytes.clone(),
+        start,
+        end,
+    );
+
+    let stream = futures_util::stream::unfold(rx, |mut r| async move {
+        match r.recv().await {
+            Some(Ok(bytes)) => Some((Ok::<Frame<Bytes>, Infallible>(Frame::data(bytes)), r)),
+            _ => None,
+        }
+    });
+
+    builder
+        .body(StreamBody::new(stream).boxed_unsync())
+        .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "ISO stream error"))
 }

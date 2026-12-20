@@ -10,13 +10,7 @@ import java.util.concurrent.*;
 final class RequestScope {
     private static final ThreadLocal<RequestScope> CURRENT = new ThreadLocal<>();
     private static final ExecutorService CLOSER =
-            Executors.newFixedThreadPool(
-                    2,
-                    r -> {
-                        Thread t = new Thread(r, "movie-request-close");
-                        t.setDaemon(true);
-                        return t;
-                    });
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("movie-request-close", 2, 30L);
     final Set<HttpURLConnection> connections =
             java.util.Collections.newSetFromMap(
                     new ConcurrentHashMap<HttpURLConnection, Boolean>());

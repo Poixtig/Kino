@@ -12,11 +12,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
@@ -37,17 +35,9 @@ public class SpiderApi {
     private static final Pattern CHARSET_PATTERN =
             Pattern.compile("charset\\s*=\\s*[\"']?([^;\"'\\s]+)", Pattern.CASE_INSENSITIVE);
 
-    private static final AtomicInteger WORKER_ID = new AtomicInteger(1);
     private static final ExecutorService MULTI_REQ_EXECUTOR =
-            Executors.newFixedThreadPool(
-                    MAX_CONCURRENCY,
-                    r -> {
-                        Thread t =
-                                new Thread(
-                                        r, "marco-spider-multireq-" + WORKER_ID.getAndIncrement());
-                        t.setDaemon(true);
-                        return t;
-                    });
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool(
+                    "marco-spider-multireq", MAX_CONCURRENCY, 30L);
 
     public SpiderApi() {}
 

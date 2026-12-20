@@ -67,6 +67,10 @@ public final class SearchCoordinator implements AutoCloseable {
                         t.setDaemon(true);
                         return t;
                     });
+    static {
+        NETWORK.allowCoreThreadTimeOut(true);
+        HTTP_NETWORK.allowCoreThreadTimeOut(true);
+    }
     private final List<Job> jobs = new ArrayList<>();
     private final long requestMs, sessionMs;
     private final Runner runner;

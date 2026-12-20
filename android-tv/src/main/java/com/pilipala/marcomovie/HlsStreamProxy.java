@@ -28,11 +28,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link KinoHlsPlaylistRewriter}.
  */
 public final class HlsStreamProxy {
-    private static final java.util.regex.Pattern RX_QUERY_OR_HASH = java.util.regex.Pattern.compile("[?#]");
     private static final java.util.regex.Pattern QUERY_OR_HASH_PAT = java.util.regex.Pattern.compile("[?#]");
     static final int PROBE_LIMIT = 64 * 1024;
     static final int TS_PACKET_SIZE = 188;
     private static final int MAX_SESSIONS = 64;
+    private static final int MAX_SESSION_URLS = 4096;
     private static final int SINGLE_FLIGHT_MAX_BYTES = 6 * 1024 * 1024;
     private static final byte[] CRLF = new byte[] {13, 10};
     private static final byte[] CHUNKED_EOF = "0\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
@@ -61,6 +61,18 @@ public final class HlsStreamProxy {
             Integer raced = urlToId.putIfAbsent(url, assigned);
             if (raced != null) return raced;
             idToUrl.put(assigned, url);
+            // Bound Live HLS segment URL maps so 24/7 IPTV sessions never leak memory.
+            if (idToUrl.size() > MAX_SESSION_URLS) {
+                int cutoff = assigned - (MAX_SESSION_URLS / 2);
+                for (Map.Entry<Integer, String> e : idToUrl.entrySet()) {
+                    Integer key = e.getKey();
+                    if (key != null && key < cutoff) {
+                        if (idToUrl.remove(key, e.getValue())) {
+                            urlToId.remove(e.getValue(), key);
+                        }
+                    }
+                }
+            }
             return assigned;
         }
 
@@ -83,6 +95,7 @@ public final class HlsStreamProxy {
 
     private static final class SegmentFlight {
         final CountDownLatch done = new CountDownLatch(1);
+        final AtomicInteger waiters = new AtomicInteger(0);
         volatile byte[] payload;
         volatile String contentType;
         volatile int statusCode;
@@ -343,6 +356,7 @@ public final class HlsStreamProxy {
             SegmentFlight candidate = new SegmentFlight();
             SegmentFlight existing = IN_FLIGHT_SEGMENTS.putIfAbsent(flightKey, candidate);
             if (existing != null) {
+                existing.waiters.incrementAndGet();
                 joinedFlight = existing;
             } else {
                 ownFlight = candidate;
@@ -406,7 +420,7 @@ public final class HlsStreamProxy {
                 }
 
                 String finalUrl = up.response.request().url().toString();
-                String lowerPath = RX_QUERY_OR_HASH.split(finalUrl, 2)[0].toLowerCase(Locale.ROOT);
+                String lowerPath = QUERY_OR_HASH_PAT.split(finalUrl, 2)[0].toLowerCase(Locale.ROOT);
                 boolean skipProbe =
                         raw
                                 || range != null
@@ -516,7 +530,10 @@ public final class HlsStreamProxy {
                         out.write(CHUNKED_EOF);
                     }
                     out.flush();
-                    if (ownFlight != null && flightCapture != null && completedFullBody) {
+                    if (ownFlight != null
+                            && flightCapture != null
+                            && completedFullBody
+                            && ownFlight.waiters.get() > 0) {
                         ownFlight.statusCode = code;
                         ownFlight.contentType = responseMime;
                         ownFlight.payload = flightCapture.toByteArray();

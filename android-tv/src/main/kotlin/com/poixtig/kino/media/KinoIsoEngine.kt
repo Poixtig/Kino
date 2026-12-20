@@ -420,7 +420,8 @@ object KinoIsoEngine {
             val existing = sessions[cachedId]
             if (existing != null && !existing.aborted.get() && (System.currentTimeMillis() - existing.createdAtMs) < SESSION_CACHE_TTL_MS) {
                 lastMountedPlan = existing.plan
-                return "http://127.0.0.1:$proxyPort/iso/$cachedId/${existing.plan.virtualName}?_mm_token=$proxyToken"
+                return existing.rustMountedUrl
+                    ?: "http://127.0.0.1:$proxyPort/iso/$cachedId/${existing.plan.virtualName}?_mm_token=$proxyToken"
             }
             keyToSessionId.remove(cacheKey, cachedId)
         }
@@ -447,10 +448,41 @@ object KinoIsoEngine {
             lastMountedPlan = plan
             val planDurSec = if (plan.durationMinutes > 0) plan.durationMinutes.toLong() * 60L else 0L
             val planAvgBps = if (planDurSec > 0L && plan.totalLength > 0L) (plan.totalLength * 8L) / planDurSec else 0L
-            reader.setBitrateHintBps(planAvgBps)
-            reader.enableStreamingMode()
             evictOldSessions()
             val id = UUID.randomUUID().toString().replace("-", "")
+            val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+            val rustEligible =
+                (scheme == "http" || (scheme == "https" && !isPrivateLanHost(uri.host))) &&
+                    KinoRustStreamEngine.isAvailable()
+            val rustUrl = if (rustEligible) {
+                val extentsJson = buildExtentsJson(plan.segments)
+                KinoRustStreamEngine.registerIsoSession(
+                    sid = id,
+                    url = uri.toString(),
+                    headers = requestHeaders,
+                    extentsJson = extentsJson,
+                    rawIsoLength = reader.length(),
+                    totalLength = plan.totalLength,
+                    bdav192 = plan.bdav192,
+                    injectPat = plan.videoCodecSummary.contains("/NOPAT"),
+                    isBdmv = plan.kind.startsWith("BDMV"),
+                    mimeType = plan.mimeType,
+                    virtualName = plan.virtualName,
+                    bitrateBps = planAvgBps,
+                )
+            } else {
+                null
+            }
+            if (rustUrl != null) {
+                // Rust off-heap engine owns the streaming data plane; release JVM ISO block cache immediately.
+                runCatching { reader.close() }
+                sessions[id] = IsoSession(id, reader, plan, rustSid = id, rustMountedUrl = rustUrl)
+                keyToSessionId[cacheKey] = id
+                logWarn("BlurayIsoProxy", "ISO off-heap Rust stream armed: sid=$id bdav192=${plan.bdav192} segs=${plan.segments.size}")
+                return rustUrl
+            }
+            reader.setBitrateHintBps(planAvgBps)
+            reader.enableStreamingMode()
             sessions[id] = IsoSession(id, reader, plan)
             keyToSessionId[cacheKey] = id
             return "http://127.0.0.1:$proxyPort/iso/$id/${plan.virtualName}?_mm_token=$proxyToken"
@@ -493,6 +525,7 @@ object KinoIsoEngine {
 
     private fun terminateSession(session: IsoSession) {
         session.aborted.set(true)
+        session.rustSid?.let { KinoRustStreamEngine.cancelSessionById(it) }
         for (stream in session.activeStreams) {
             runCatching { stream.close() }
         }
@@ -534,6 +567,18 @@ object KinoIsoEngine {
                 0L
             }
         val tier = NetdiskRangeReadAhead.resolveTierForMedia(s.plan.totalLength, avgBps)
+        val rustDiag = s.rustSid?.let { KinoRustStreamEngine.snapshotSessionDiag(it) }
+        if (rustDiag != null) {
+            return IsoRuntimeSnapshot(
+                avgBitrateBps = avgBps,
+                activeThreads = if (rustDiag.lanes > 0) rustDiag.lanes else tier.lanes,
+                upstreamHost = rustDiag.host.ifEmpty { "-" },
+                lastTtfbMs = rustDiag.ttfbMs,
+                segmentCount = s.plan.segments.size,
+                lastSliceBytes = rustDiag.sliceBytes,
+                totalRetries = rustDiag.retries,
+            )
+        }
         val host =
             runCatching {
                 val u = s.reader.upstreamHostHint()
@@ -856,6 +901,21 @@ object KinoIsoEngine {
                                 shift90k = shift90k,
                             )
                             val donePkts = if (strippedPkts > 0) strippedPkts else fullPkts
+                            if (session.plan.videoCodecSummary.contains("/NOPAT") && donePkts > 0) {
+                                val synPat = KinoIsoNativeBridge.buildSynthesizedPatPacket(0x0100)
+                                var injected = 0
+                                for (pi in 0 until donePkts) {
+                                    val po = pi * TS_PACKET_SIZE
+                                    if ((tsBuf[po].toInt() and 0xFF) == 0x47) {
+                                        val pid = ((tsBuf[po + 1].toInt() and 0x1F) shl 8) or (tsBuf[po + 2].toInt() and 0xFF)
+                                        if (pid == 0x1FFF) {
+                                            System.arraycopy(synPat, 0, tsBuf, po, TS_PACKET_SIZE)
+                                            injected++
+                                            if (injected >= 2) break
+                                        }
+                                    }
+                                }
+                            }
                             val consumed = donePkts * M2TS_PACKET_SIZE
                             carryLen = totalRaw - consumed
                             if (carryLen > 0) {
@@ -1001,10 +1061,44 @@ object KinoIsoEngine {
         val preferMpv: Boolean = false
     )
 
+    private fun isPrivateLanHost(host: String?): Boolean {
+        val h = host?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (h.isEmpty()) return false
+        if (h == "localhost" || h.endsWith(".local") || h.endsWith(".lan")) return true
+        if (h.startsWith("127.") || h.startsWith("10.") || h.startsWith("192.168.")) return true
+        if (h.startsWith("172.")) {
+            val dot = h.indexOf('.', 4)
+            if (dot > 4) {
+                val second = h.substring(4, dot).toIntOrNull() ?: -1
+                if (second in 16..31) return true
+            }
+        }
+        return false
+    }
+
+    private fun buildExtentsJson(segments: List<Segment>): String {
+        val sb = StringBuilder(segments.size * 64 + 8)
+        sb.append('[')
+        for (i in segments.indices) {
+            if (i > 0) sb.append(',')
+            val s = segments[i]
+            sb.append("{"vs":").append(s.virtualStart)
+                .append(","ve":").append(s.virtualEnd)
+                .append(","off":").append(s.isoOffset)
+                .append(","len":").append(s.length)
+                .append(","sh":").append(s.shift90k)
+                .append('}')
+        }
+        sb.append(']')
+        return sb.toString()
+    }
+
     private class IsoSession(
         val id: String,
         val reader: IsoReader,
         val plan: MountPlan,
+        val rustSid: String? = null,
+        val rustMountedUrl: String? = null,
         val createdAtMs: Long = System.currentTimeMillis(),
         val aborted: AtomicBoolean = AtomicBoolean(false),
         val activeStreams: MutableSet<Closeable> = Collections.newSetFromMap(ConcurrentHashMap<Closeable, Boolean>())

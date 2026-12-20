@@ -130,6 +130,30 @@ final class TvArtisticTitleView extends FrameLayout {
         calligraphyView.invalidate();
     }
 
+    void setMaxLogoBoundsPx(int maxWidthPx, int maxHeightPx) {
+        float density = Math.max(1f, getResources().getDisplayMetrics().density);
+        if (maxWidthPx > 0) this.maxLogoWidthPx = maxWidthPx;
+        if (maxHeightPx > 0) {
+            explicitMaxLogoHeightPx = maxHeightPx;
+            explicitMaxLogoHeight = true;
+            this.maxLogoHeightPx =
+                    resolveLogoHeightCapPx(explicitMaxLogoHeightPx, true, compactMode, density);
+        }
+        logoView.requestLayout();
+        logoView.invalidate();
+    }
+
+    void setMaxTextHeightPx(int maxHeightPx) {
+        float density = Math.max(1f, getResources().getDisplayMetrics().density);
+        explicitMaxTextHeightPx = Math.max(0, maxHeightPx);
+        explicitMaxTextHeight = maxHeightPx > 0;
+        this.maxTextHeightPx =
+                resolveTextHeightCapPx(
+                        explicitMaxTextHeightPx, explicitMaxTextHeight, compactMode, density);
+        calligraphyView.requestLayout();
+        calligraphyView.invalidate();
+    }
+
     void setCompactMode(boolean compact) {
         this.compactMode = compact;
         float density = Math.max(1f, getResources().getDisplayMetrics().density);

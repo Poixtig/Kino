@@ -2783,9 +2783,24 @@ public final class PlaybackControls {
         videoWidth = width;
         videoHeight = height;
         if (a.playerChrome != null) a.playerChrome.resolution(width, height);
-        if (width <= 0 || height <= 0 || a.playbackLayer.getWidth() == 0) return;
-        int w = a.playbackLayer.getWidth(),
-                h = a.playbackLayer.getHeight(),
+        if (width <= 0 || height <= 0) return;
+        int screenW = a.playbackLayer.getWidth();
+        int screenH = a.playbackLayer.getHeight();
+        if (screenW <= 0 || screenH <= 0) {
+            a.playbackLayer.post(
+                    () -> {
+                        if (a.playbackControls == this
+                                && videoWidth > 0
+                                && videoHeight > 0
+                                && a.playbackLayer.getWidth() > 0
+                                && a.playbackLayer.getHeight() > 0) {
+                            resize(videoWidth, videoHeight);
+                        }
+                    });
+            return;
+        }
+        int w = screenW,
+                h = screenH,
                 mode = a.prefs.getInt(Prefs.ASPECT, 0);
         float ratio = mode == 2 ? 16f / 9 : mode == 3 ? 4f / 3 : (float) width / height;
         if (mode != 1) {
@@ -2797,11 +2812,7 @@ public final class PlaybackControls {
         }
         surface.setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
         if (a.playerChrome != null) {
-            int screenW = a.playbackLayer.getWidth();
-            int screenH = a.playbackLayer.getHeight();
-            int tol = Math.max(8, Math.round(Math.min(screenW, screenH) * 0.04f));
-            boolean fillsScreen = (w >= screenW - tol) && (h >= screenH - tol);
-            a.playerChrome.updateVideoScreenCoverage(fillsScreen);
+            a.playerChrome.updateVideoLayoutMetrics(screenW, screenH, w, h);
         }
     }
 

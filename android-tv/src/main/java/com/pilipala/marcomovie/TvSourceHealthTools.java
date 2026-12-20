@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -207,13 +206,8 @@ final class TvSourceHealthTools {
     private static final Map<String, VerifyItem> LAST_BY_KEY = new ConcurrentHashMap<>();
 
     private static ExecutorService newDaemonPool(int threads, final String prefix) {
-        return Executors.newFixedThreadPool(
-                Math.max(1, threads),
-                r -> {
-                    Thread t = new Thread(r, prefix);
-                    t.setDaemon(true);
-                    return t;
-                });
+        return com.poixtig.kino.core.KinoExecutors.newBoundedPool(
+                prefix, Math.max(1, threads), 30L);
     }
 
     private static final ExecutorService VERIFY_COORDINATOR =

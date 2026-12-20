@@ -69,6 +69,22 @@ object KinoRustStreamEngine {
     @JvmStatic
     private external fun nativeSnapshotSessionJson(sid: String): String?
 
+    @JvmStatic
+    private external fun nativeRegisterIsoSession(
+        sid: String,
+        url: String,
+        headersJson: String,
+        extentsJson: String,
+        rawIsoLength: Long,
+        totalLength: Long,
+        bdav192: Boolean,
+        injectPat: Boolean,
+        isBdmv: Boolean,
+        mimeType: String,
+        bitrateBps: Long,
+        is32Bit: Boolean,
+    ): Boolean
+
     private fun is32BitProcess(): Boolean {
         return try {
             !android.os.Process.is64Bit()
@@ -125,18 +141,36 @@ object KinoRustStreamEngine {
 
     @JvmStatic
     fun isRustStreamUrl(url: String?): Boolean {
-        return url != null && url.contains(PATH_PREFIX) && url.contains("127.0.0.1")
+        if (url == null || !url.contains("127.0.0.1")) return false
+        if (url.contains(PATH_PREFIX)) return true
+        return url.contains("/iso/") && url.contains("$TOKEN_PARAM=")
     }
 
     @JvmStatic
     fun extractSid(url: String?): String? {
         if (url == null) return null
-        val idx = url.indexOf(PATH_PREFIX)
-        if (idx < 0) return null
-        val start = idx + PATH_PREFIX.length
-        val qIdx = url.indexOf('?', start)
-        val sid = if (qIdx > start) url.substring(start, qIdx) else url.substring(start)
-        return sid.takeIf { it.isNotEmpty() && !it.contains('/') }
+        val rIdx = url.indexOf(PATH_PREFIX)
+        if (rIdx >= 0) {
+            val start = rIdx + PATH_PREFIX.length
+            val qIdx = url.indexOf('?', start)
+            val sid = if (qIdx > start) url.substring(start, qIdx) else url.substring(start)
+            return sid.takeIf { it.isNotEmpty() && !it.contains('/') }
+        }
+        val isoIdx = url.indexOf("/iso/")
+        if (isoIdx >= 0 && url.contains("$TOKEN_PARAM=")) {
+            val start = isoIdx + 5
+            val slash = url.indexOf('/', start)
+            val qIdx = url.indexOf('?', start)
+            val end = when {
+                slash > start && qIdx > start -> minOf(slash, qIdx)
+                slash > start -> slash
+                qIdx > start -> qIdx
+                else -> url.length
+            }
+            val sid = url.substring(start, end)
+            return sid.takeIf { it.isNotEmpty() }
+        }
+        return null
     }
 
     private fun headersToJson(headers: Map<String, String>?): String {
@@ -185,10 +219,57 @@ object KinoRustStreamEngine {
     }
 
     @JvmStatic
+    fun registerIsoSession(
+        sid: String,
+        url: String,
+        headers: Map<String, String>?,
+        extentsJson: String,
+        rawIsoLength: Long,
+        totalLength: Long,
+        bdav192: Boolean,
+        injectPat: Boolean,
+        isBdmv: Boolean,
+        mimeType: String,
+        virtualName: String,
+        bitrateBps: Long = 0L,
+    ): String? {
+        if (sid.isEmpty() || totalLength <= 0L || extentsJson.isEmpty()) return null
+        if (!ensureStarted()) return null
+        return try {
+            val ok = nativeRegisterIsoSession(
+                sid,
+                url,
+                headersToJson(headers),
+                extentsJson,
+                rawIsoLength.coerceAtLeast(0L),
+                totalLength,
+                bdav192,
+                injectPat,
+                isBdmv,
+                mimeType.ifEmpty { "video/mp2t" },
+                bitrateBps.coerceAtLeast(0L),
+                is32BitProcess(),
+            )
+            if (ok && serverPort > 0) {
+                "http://127.0.0.1:$serverPort/iso/$sid/$virtualName?$TOKEN_PARAM=$bootToken"
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun cancelSessionById(sid: String?) {
+        if (sid.isNullOrEmpty() || !nativeLoaded || serverPort <= 0) return
+        runCatching { nativeCancelSession(sid) }
+    }
+
+    @JvmStatic
     fun cancelSessionByUrl(url: String?) {
         val sid = extractSid(url) ?: return
-        if (!nativeLoaded || serverPort <= 0) return
-        runCatching { nativeCancelSession(sid) }
+        cancelSessionById(sid)
     }
 
     @JvmStatic

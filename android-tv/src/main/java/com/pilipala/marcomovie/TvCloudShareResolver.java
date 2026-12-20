@@ -27,7 +27,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -72,13 +71,7 @@ final class TvCloudShareResolver {
     private static final ConcurrentHashMap<String, StreamLease> LEASES = new ConcurrentHashMap<>();
     private static final ThreadPoolExecutor PREFETCH_POOL = createPrefetchPool();
     private static final ExecutorService DISCONNECT_POOL =
-            Executors.newFixedThreadPool(
-                    2,
-                    r -> {
-                        Thread t = new Thread(r, "tv-cloud-disconnect");
-                        t.setDaemon(true);
-                        return t;
-                    });
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("tv-cloud-disconnect", 2, 30L);
 
     private static ThreadPoolExecutor createPrefetchPool() {
         ThreadPoolExecutor pool =

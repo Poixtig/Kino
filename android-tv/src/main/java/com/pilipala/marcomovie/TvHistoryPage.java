@@ -126,6 +126,8 @@ final class TvHistoryPage {
             new android.util.LruCache<>(160);
 
     private static final Object THEME_LOCK = new Object();
+    private static final java.util.concurrent.atomic.AtomicBoolean PREWARM_IN_FLIGHT =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     /**
      * Single lightweight leaf view for TV History header (replaces 3 TextViews + 2-pass
@@ -299,13 +301,19 @@ final class TvHistoryPage {
                 Math.min(Math.min(8, Math.max(4, preferred)), available / Math.max(1, a.dp(132))));
     }
 
-    static void prewarmTvHistoryThemeAsync(final MainActivity a) {
-        if (a == null || a.privateMode) return;
+    static void prewarmTvHistoryThemeAsync(final MainActivity activity) {
+        if (activity == null || activity.privateMode || activity.isFinishing()) return;
+        if (!PREWARM_IN_FLIGHT.compareAndSet(false, true)) return;
+        final WeakReference<MainActivity> activityRef = new WeakReference<>(activity);
         try {
             Thread t =
                     new Thread(
                             () -> {
                                 try {
+                                    final MainActivity a = activityRef.get();
+                                    if (a == null || a.isFinishing() || a.isDestroyed() || a.privateMode) {
+                                        return;
+                                    }
                                     Class.forName(RecyclerView.class.getName());
                                     Class.forName(GridLayoutManager.class.getName());
                                     Class.forName(TvHistoryPageHost.class.getName());
@@ -443,6 +451,8 @@ final class TvHistoryPage {
                                         a.ui.postDelayed(warmShell, 50L);
                                     }
                                 } catch (Throwable ignored) {
+                                } finally {
+                                    PREWARM_IN_FLIGHT.set(false);
                                 }
                             },
                             "tv-history-prewarm");
@@ -450,6 +460,7 @@ final class TvHistoryPage {
             t.setPriority(Thread.NORM_PRIORITY - 1);
             t.start();
         } catch (Throwable ignored) {
+            PREWARM_IN_FLIGHT.set(false);
         }
     }
 

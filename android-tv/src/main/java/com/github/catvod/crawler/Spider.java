@@ -442,8 +442,11 @@ public class Spider {
     }
 
     static byte[] buildDnsWireQuery(String asciiHost, int qtype) throws IOException {
-        String[] labels = asciiHost.split("\\.");
-        if (labels.length == 0) throw new IOException("Empty DNS host");
+        int hostLen = asciiHost != null ? asciiHost.length() : 0;
+        while (hostLen > 0 && asciiHost.charAt(hostLen - 1) == '.') {
+            hostLen--;
+        }
+        if (hostLen == 0) throw new IOException("Empty DNS host");
         ByteArrayOutputStream out = new ByteArrayOutputStream(64);
         // Header: ID=0 (RFC 8484 S4.1), Flags=0x0100 (RD=1), QDCOUNT=1
         out.write(0x00);
@@ -458,13 +461,21 @@ public class Spider {
         out.write(0x00);
         out.write(0x00);
         out.write(0x00);
-        for (String label : labels) {
-            if (label.isEmpty() || label.length() > 63) {
+        int start = 0;
+        while (start < hostLen) {
+            int dot = asciiHost.indexOf('.', start);
+            int end = (dot < 0 || dot > hostLen) ? hostLen : dot;
+            int labelLen = end - start;
+            if (labelLen <= 0 || labelLen > 63) {
                 throw new IOException("Invalid DNS label");
             }
-            byte[] bytes = label.getBytes("US-ASCII");
-            out.write(bytes.length & 0xff);
-            out.write(bytes);
+            out.write(labelLen & 0xff);
+            for (int i = start; i < end; i++) {
+                char ch = asciiHost.charAt(i);
+                out.write(ch <= 0x7f ? ch : '?');
+            }
+            if (dot < 0 || dot >= hostLen) break;
+            start = dot + 1;
         }
         out.write(0x00);
         out.write((qtype >> 8) & 0xff);
@@ -585,20 +596,27 @@ public class Spider {
     }
 
     private static boolean isIpLiteral(String host) {
-        if (host.contains(":")) return true;
-        String[] parts = host.split("\\.", -1);
-        if (parts.length != 4) return false;
-        for (String part : parts) {
-            if (part.isEmpty() || part.length() > 3) return false;
+        if (host.indexOf(':') >= 0) return true;
+        int len = host.length();
+        int octets = 0;
+        int start = 0;
+        while (true) {
+            int dot = host.indexOf('.', start);
+            int end = dot < 0 ? len : dot;
+            int partLen = end - start;
+            if (partLen <= 0 || partLen > 3) return false;
             int val = 0;
-            for (int i = 0; i < part.length(); i++) {
-                char c = part.charAt(i);
+            for (int i = start; i < end; i++) {
+                char c = host.charAt(i);
                 if (c < '0' || c > '9') return false;
                 val = val * 10 + (c - '0');
             }
             if (val > 255) return false;
+            octets++;
+            if (dot < 0) break;
+            start = dot + 1;
         }
-        return true;
+        return octets == 4;
     }
 
     static String base64UrlEncodeNoPad(byte[] input) {

@@ -13,7 +13,6 @@ import java.util.ArrayList
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
@@ -46,12 +45,8 @@ object KinoNetworkDns : Dns {
     private val refreshing = ConcurrentHashMap<String, Boolean>()
     private val racing = ConcurrentHashMap<String, Boolean>()
     private val failedIps = ConcurrentHashMap<String, Long>()
-    private val refreshExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "kino-dns-swr").apply { isDaemon = true }
-    }
-    private val raceExecutor = Executors.newFixedThreadPool(2) { r ->
-        Thread(r, "kino-dns-race").apply { isDaemon = true }
-    }
+    private val refreshExecutor = KinoExecutors.newBoundedPool("kino-dns-swr", 1, 30L)
+    private val raceExecutor = KinoExecutors.newBoundedPool("kino-dns-race", 2, 30L)
 
     @Volatile
     private var logSink: LogSink? = null

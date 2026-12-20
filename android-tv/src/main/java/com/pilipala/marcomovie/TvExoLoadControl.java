@@ -216,6 +216,12 @@ final class TvExoLoadControl extends DefaultLoadControl {
                     return false;
                 }
             }
+        } else if (isoSource && p.playbackPositionUs > 0L && p.bufferedDurationUs < 2_500_000L) {
+            // Post-seek cushion for high-bitrate Blu-ray ISOs: accumulate 2.5s before resuming
+            // so a single 1s+ netdisk CDN TTFB spike does not trigger an immediate Rebuffer #1.
+            if (limit <= 0 || allocated < (limit * 85L / 100L)) {
+                return false;
+            }
         }
         if (!super.shouldStartPlayback(p)) return false;
         StartupTransferRate rate = startupRate;

@@ -638,29 +638,49 @@ final class KinoOnlineSubtitleClient {
         }
     }
 
+    private static final int MAX_SUBTITLE_ZIP_ENTRIES = 128;
+
     private static ExtractedSub extractSubtitleFromZip(byte[] zipBytes) throws Exception {
         ExtractedSub best = null;
+        int seenEntries = 0;
+        byte[] buf = new byte[8192];
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
-                if (entry.isDirectory()) continue;
-                String name = entry.getName() == null ? "" : entry.getName().toLowerCase(Locale.ROOT);
-                String ext = inferFormatFromUrl(name);
-                if (!("srt".equals(ext) || "ass".equals(ext) || "ssa".equals(ext) || "vtt".equals(ext))) {
-                    continue;
+                if (++seenEntries > MAX_SUBTITLE_ZIP_ENTRIES) {
+                    zis.closeEntry();
+                    break;
                 }
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int n;
-                int total = 0;
-                while ((n = zis.read(buf)) > 0) {
-                    total += n;
-                    if (total > MAX_SUBTITLE_BYTES) break;
-                    bos.write(buf, 0, n);
-                }
-                byte[] data = bos.toByteArray();
-                if (best == null || data.length > best.bytes.length) {
-                    best = new ExtractedSub(data, ext);
+                try {
+                    if (entry.isDirectory()) continue;
+                    String name =
+                            entry.getName() == null ? "" : entry.getName().toLowerCase(Locale.ROOT);
+                    String ext = inferFormatFromUrl(name);
+                    if (!("srt".equals(ext)
+                            || "ass".equals(ext)
+                            || "ssa".equals(ext)
+                            || "vtt".equals(ext))) {
+                        continue;
+                    }
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    int n;
+                    int total = 0;
+                    boolean oversized = false;
+                    while ((n = zis.read(buf)) > 0) {
+                        total += n;
+                        if (total > MAX_SUBTITLE_BYTES) {
+                            oversized = true;
+                            break;
+                        }
+                        bos.write(buf, 0, n);
+                    }
+                    if (oversized || total == 0) continue;
+                    byte[] data = bos.toByteArray();
+                    if (best == null || data.length > best.bytes.length) {
+                        best = new ExtractedSub(data, ext);
+                    }
+                } finally {
+                    zis.closeEntry();
                 }
             }
         }

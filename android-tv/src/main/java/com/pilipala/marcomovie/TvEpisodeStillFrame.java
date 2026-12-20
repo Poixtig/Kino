@@ -258,18 +258,18 @@ final class TvEpisodeStillFrame {
                                             MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)))
                 return null;
             int w =
-                    Integer.parseInt(
+                    parseMetadataInt(
                             retriever.extractMetadata(
                                     MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
             int h =
-                    Integer.parseInt(
+                    parseMetadataInt(
                             retriever.extractMetadata(
                                     MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
-            long ms =
-                    sampleMs(
-                            Long.parseLong(
-                                    retriever.extractMetadata(
-                                            MediaMetadataRetriever.METADATA_KEY_DURATION)));
+            long durationMs =
+                    parseMetadataLong(
+                            retriever.extractMetadata(
+                                    MediaMetadataRetriever.METADATA_KEY_DURATION));
+            long ms = durationMs > 0L ? sampleMs(durationMs) : -1L;
             if (ms < 0 || w <= 0 || h <= 0) return null;
             Bitmap frame;
             if (Build.VERSION.SDK_INT >= 27) {
@@ -289,6 +289,24 @@ final class TvEpisodeStillFrame {
             } finally {
                 if (data != null) data.close();
             }
+        }
+    }
+
+    private static int parseMetadataInt(String raw) {
+        if (raw == null || raw.isEmpty()) return 0;
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private static long parseMetadataLong(String raw) {
+        if (raw == null || raw.isEmpty()) return 0L;
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException ignored) {
+            return 0L;
         }
     }
 

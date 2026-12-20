@@ -427,6 +427,10 @@ public class MoviePlayer {
     final boolean televisionSubtitles;
     String mediaMime;
     volatile String activeIsoMountedUrl;
+
+    boolean isIsoMounted() {
+        return activeIsoMountedUrl != null && !activeIsoMountedUrl.isEmpty();
+    }
     boolean explicitMediaMime;
     boolean ambiguousMediaName;
     boolean hlsFallbackAttempted;
@@ -2243,14 +2247,22 @@ public class MoviePlayer {
                                 long requiredBytesPerSec = (isoBitrateKbps * 1000L) / 8L;
                                 long ewmaBytesPerSec =
                                         com.poixtig.kino.media.KinoNetdiag.updateEwma(0L);
-                                if (shouldWarnIsoUnderSpeed(
-                                        ewmaBytesPerSec,
-                                        liveRate,
-                                        requiredBytesPerSec,
-                                        bufMs,
-                                        allocMiB,
-                                        targetMiB)) {
-                                    if (++isoUnderSpeedTicks >= 2 && !isoUnderSpeedWarned) {
+                                long sinceSeekMs =
+                                        lastSeekElapsedMs > 0L
+                                                ? android.os.SystemClock.elapsedRealtime()
+                                                        - lastSeekElapsedMs
+                                                : Long.MAX_VALUE;
+                                boolean inPostSeekWarmup =
+                                        sinceSeekMs >= 0L && sinceSeekMs < 15_000L;
+                                if (!inPostSeekWarmup
+                                        && shouldWarnIsoUnderSpeed(
+                                                ewmaBytesPerSec,
+                                                liveRate,
+                                                requiredBytesPerSec,
+                                                bufMs,
+                                                allocMiB,
+                                                targetMiB)) {
+                                    if (++isoUnderSpeedTicks >= 3 && !isoUnderSpeedWarned) {
                                         isoUnderSpeedWarned = true;
                                         String warnMsg =
                                                 String.format(

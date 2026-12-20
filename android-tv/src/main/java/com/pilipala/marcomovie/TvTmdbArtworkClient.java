@@ -265,15 +265,17 @@ final class TvTmdbArtworkClient {
                         }
                         return okhttp3.Dns.SYSTEM.lookup(hostname);
                     };
+            final java.util.concurrent.atomic.AtomicInteger okSeq =
+                    new java.util.concurrent.atomic.AtomicInteger(1);
             java.util.concurrent.ThreadPoolExecutor okExec =
                     new java.util.concurrent.ThreadPoolExecutor(
                             0,
-                            8,
+                            16,
                             30L,
                             java.util.concurrent.TimeUnit.SECONDS,
                             new java.util.concurrent.SynchronousQueue<Runnable>(),
                             r -> {
-                                Thread t = new Thread(r, "tmdb-okhttp");
+                                Thread t = new Thread(r, "tmdb-okhttp-" + okSeq.getAndIncrement());
                                 t.setDaemon(true);
                                 return t;
                             });
@@ -2274,11 +2276,12 @@ final class TvTmdbArtworkClient {
                                 .header("User-Agent", Cms.USER_AGENT)
                                 .build();
                 try (okhttp3.Response resp = client.newCall(req).execute()) {
-                    if (!resp.isSuccessful() || resp.body() == null) return null;
-                    byte[] data = resp.body().bytes();
-                    return (data != null && data.length > 0 && data.length <= 8 * 1024 * 1024)
-                            ? data
-                            : null;
+                    okhttp3.ResponseBody rb = resp.body();
+                    if (!resp.isSuccessful() || rb == null) return null;
+                    final int maxImageBytes = 8 * 1024 * 1024;
+                    if (rb.contentLength() > maxImageBytes) return null;
+                    byte[] data = readBoundedBytes(rb.byteStream(), maxImageBytes);
+                    return (data != null && data.length > 0) ? data : null;
                 }
             }
         } catch (Exception ignored) {
@@ -2310,15 +2313,8 @@ final class TvTmdbArtworkClient {
                     continue;
                 }
                 if (code < 200 || code >= 300) return null;
-                try (InputStream in = conn.getInputStream();
-                        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = in.read(buf)) != -1) {
-                        if (out.size() + n > 8 * 1024 * 1024) return null;
-                        out.write(buf, 0, n);
-                    }
-                    return out.toByteArray();
+                try (InputStream in = conn.getInputStream()) {
+                    return readBoundedBytes(in, 8 * 1024 * 1024);
                 }
             } catch (Exception ignored) {
                 return null;
@@ -2350,6 +2346,19 @@ final class TvTmdbArtworkClient {
 
     static void showSettingsDialog(final MainActivity a, final Runnable onSaved) {
         KinoTmdbSettingsDialog.showSettingsDialog(a, onSaved);
+    }
+
+    private static byte[] readBoundedBytes(InputStream in, int maxBytes) throws IOException {
+        if (in == null || maxBytes <= 0) return null;
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                if (out.size() + n > maxBytes) return null;
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        }
     }
 
     static String safeUrlEncode(String s) {

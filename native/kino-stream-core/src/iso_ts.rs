@@ -111,6 +111,84 @@ pub fn find_bdav_192_sync_offset(buf: &[u8], max_scan_bytes: usize) -> i32 {
     -1
 }
 
+/// Standard ISO/IEC 13818-1 MPEG-2 PSI CRC32 (polynomial 0x04C11DB7, init 0xFFFFFFFF, no final XOR).
+pub fn crc32_mpeg2(data: &[u8]) -> u32 {
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for &b in data {
+        crc ^= (b as u32) << 24;
+        for _ in 0..8 {
+            if (crc & 0x8000_0000) != 0 {
+                crc = (crc << 1) ^ 0x04C1_1DB7;
+            } else {
+                crc <<= 1;
+            }
+        }
+    }
+    crc
+}
+
+/// Repairs a broken MPEG-2 PSI CRC32 in-place on single-packet PAT (PID 0x0000, table_id 0x00)
+/// or Blu-ray BDAV PMT (PID 0x0100, table_id 0x02) TS packets. DIY/fan-muxed Blu-ray ISOs
+/// frequently patch PAT/PMT tracks without updating the trailing CRC32; Media3's SectionReader
+/// strictly rejects bad CRCs and stalls at 0 MiB with no PMT, while FFmpeg/MPV ignores them.
+pub fn repair_psi_crc32_if_needed(pkt: &mut [u8]) -> bool {
+    if pkt.len() < TS_PACKET_SIZE || pkt[0] != TS_SYNC_BYTE {
+        return false;
+    }
+    let pusi = (pkt[1] & 0x40) != 0;
+    if !pusi {
+        return false;
+    }
+    let pid = (((pkt[1] & 0x1F) as u16) << 8) | (pkt[2] as u16);
+    let expected_table_id: u8 = match pid {
+        0x0000 => 0x00,
+        0x0100 => 0x02,
+        _ => return false,
+    };
+    if ((pkt[3] >> 6) & 0x03) != 0 {
+        return false;
+    }
+    let afc = (pkt[3] >> 4) & 0x03;
+    if (afc & 0x01) == 0 {
+        return false;
+    }
+    let mut off: usize = 4;
+    if (afc & 0x02) != 0 {
+        if off >= TS_PACKET_SIZE {
+            return false;
+        }
+        let af_len = pkt[off] as usize;
+        off = off.saturating_add(1 + af_len);
+    }
+    if off >= TS_PACKET_SIZE {
+        return false;
+    }
+    let ptr = pkt[off] as usize;
+    off = off.saturating_add(1 + ptr);
+    if off + 12 > TS_PACKET_SIZE || pkt[off] != expected_table_id {
+        return false;
+    }
+    if (pkt[off + 1] & 0x80) == 0 {
+        return false;
+    }
+    let sec_len = (((pkt[off + 1] & 0x0F) as usize) << 8) | (pkt[off + 2] as usize);
+    let total_len = 3usize.saturating_add(sec_len);
+    if sec_len < 9 || off.saturating_add(total_len) > TS_PACKET_SIZE {
+        return false;
+    }
+    let sec_end = off + total_len;
+    if crc32_mpeg2(&pkt[off..sec_end]) == 0 {
+        return false;
+    }
+    let crc = crc32_mpeg2(&pkt[off..sec_end - 4]);
+    let crc_off = sec_end - 4;
+    pkt[crc_off] = ((crc >> 24) & 0xFF) as u8;
+    pkt[crc_off + 1] = ((crc >> 16) & 0xFF) as u8;
+    pkt[crc_off + 2] = ((crc >> 8) & 0xFF) as u8;
+    pkt[crc_off + 3] = (crc & 0xFF) as u8;
+    true
+}
+
 /// Strips 4-byte BDAV arrival timestamps from full 192-byte M2TS packets in `raw` directly into
 /// pre-allocated `out`, nullifying UHD Blu-ray Dolby Vision Enhancement Layer packets (PID 0x1015)
 /// to MPEG-TS Null Packets (PID 0x1FFF) and optionally rebasing 90 kHz PCR/PTS/DTS timestamps.
@@ -134,8 +212,13 @@ pub fn strip_bdav_192_to_188_into(raw: &[u8], out: &mut [u8], shift_90k: i64) ->
                 dst_pkt[1] = 0x1F;
                 dst_pkt[2] = 0xFF;
                 dst_pkt[3] = 0x10;
-            } else if shift_90k != 0 {
-                shift_ts_packet(dst_pkt, shift_90k);
+            } else {
+                if pid == 0x0000 || pid == 0x0100 {
+                    repair_psi_crc32_if_needed(dst_pkt);
+                }
+                if shift_90k != 0 {
+                    shift_ts_packet(dst_pkt, shift_90k);
+                }
             }
         }
     }
@@ -312,7 +395,8 @@ pub fn scan_ts_pat_pmt_and_codec(
         }
         pos += stride;
     }
-    if pmt_pids.is_empty() {
+    let pat_found = !pmt_pids.is_empty();
+    if !pat_found {
         pmt_pids.push(0x0100);
     }
 
@@ -403,8 +487,9 @@ pub fn scan_ts_pat_pmt_and_codec(
     }
     let has_exo = codecs.contains(&"H264") || codecs.contains(&"HEVC") || codecs.contains(&"MPEG2");
     let prefer_mpv = !has_exo && (codecs.contains(&"VC1") || codecs.contains(&"MVC"));
+    let pat_suffix = if !pat_found { "/NOPAT" } else { "" };
     TsCodecScanResult {
-        codec_summary: format!("{}{}", codecs.join("+"), enc_suffix),
+        codec_summary: format!("{}{}{}", codecs.join("+"), pat_suffix, enc_suffix),
         prefer_mpv,
         pmt_pid: found_pmt,
         aacs_packets,
@@ -493,5 +578,53 @@ mod tests {
         assert_eq!(scan.aacs_packets, 6);
         assert_eq!(scan.codec_summary, "NO_PMT/AACS");
         assert!(!scan.prefer_mpv);
+    }
+
+    #[test]
+    fn repairs_corrupt_pmt_crc32_in_strip_bdav_192() {
+        let mut raw = vec![0xFFu8; M2TS_PACKET_SIZE];
+        // 4-byte BDAV header = 0
+        raw[0] = 0;
+        raw[1] = 0;
+        raw[2] = 0;
+        raw[3] = 0;
+        // TS header: sync 0x47, PUSI=1, PID=0x0100, payload only (afc=1)
+        let p = 4;
+        raw[p] = TS_SYNC_BYTE;
+        raw[p + 1] = 0x41;
+        raw[p + 2] = 0x00;
+        raw[p + 3] = 0x10;
+        raw[p + 4] = 0x00; // pointer_field = 0
+        // Minimal PMT section (table_id=0x02, section_syntax_indicator=1, sec_len=18)
+        let s = p + 5;
+        raw[s] = 0x02;
+        raw[s + 1] = 0xB0;
+        raw[s + 2] = 18; // 9 bytes header after len + 5 bytes ES + 4 bytes CRC = 18
+        raw[s + 3] = 0x00;
+        raw[s + 4] = 0x01; // program_number = 1
+        raw[s + 5] = 0xC1;
+        raw[s + 6] = 0x00;
+        raw[s + 7] = 0x00;
+        raw[s + 8] = 0xF0;
+        raw[s + 9] = 0x01; // PCR_PID = 0x1001
+        raw[s + 10] = 0xF0;
+        raw[s + 11] = 0x00; // program_info_length = 0
+        // ES: H264 (0x1B), PID 0x1011, es_info_len = 0
+        raw[s + 12] = 0x1B;
+        raw[s + 13] = 0xF0;
+        raw[s + 14] = 0x11;
+        raw[s + 15] = 0xF0;
+        raw[s + 16] = 0x00;
+        // Deliberately bogus CRC32
+        raw[s + 17] = 0xDE;
+        raw[s + 18] = 0xAD;
+        raw[s + 19] = 0xBE;
+        raw[s + 20] = 0xEF;
+
+        let mut out = vec![0u8; TS_PACKET_SIZE];
+        let count = strip_bdav_192_to_188_into(&raw, &mut out, 0);
+        assert_eq!(count, 1);
+        // Repaired section must satisfy MPEG-2 CRC32 residue == 0
+        assert_eq!(crc32_mpeg2(&out[5..5 + 3 + 18]), 0);
     }
 }

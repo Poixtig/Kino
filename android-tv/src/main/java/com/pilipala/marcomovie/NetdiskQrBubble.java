@@ -516,6 +516,7 @@ final class NetdiskQrBubble {
                             try {
                                 Thread.sleep(2_000L);
                             } catch (InterruptedException ie) {
+                                Thread.currentThread().interrupt();
                                 break;
                             }
                             if (active != session) break;
@@ -650,6 +651,7 @@ final class NetdiskQrBubble {
                             try {
                                 Thread.sleep(2_000L);
                             } catch (InterruptedException ie) {
+                                Thread.currentThread().interrupt();
                                 break;
                             }
                             if (active != session) break;

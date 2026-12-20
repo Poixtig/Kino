@@ -251,6 +251,9 @@ async fn fetch_slice_once(
                 return None;
             }
         }
+        if !session.direct_verified.load(Ordering::Relaxed) {
+            session.mark_direct_verified(Some(resp.url().as_str()));
+        }
         let before = buf.len();
         let mut stream = resp.bytes_stream();
         loop {

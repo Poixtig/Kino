@@ -40,7 +40,7 @@ internal object TvAppearanceStudioSupport {
         studioCard.clipChildren = false
         studioCard.clipToPadding = false
         studioCard.setPadding(a.dp(18f), a.dp(16f), a.dp(18f), a.dp(16f))
-        studioCard.background = TvV17Surface.rounded(0x991a1f29.toInt(), a.dp(18f), 0x24ffffff, a.dp(1f))
+        studioCard.background = TvV17Surface.rounded(0x991a1f29.toInt(), a.dp(18f).toFloat(), 0x24ffffff, a.dp(1f))
 
         val modeHeader = a.text("背景渲染模式", 15f, MainActivity.WHITE)
         modeHeader.setTypeface(null, Typeface.BOLD)
@@ -119,7 +119,7 @@ internal object TvAppearanceStudioSupport {
             themeCard.clipToPadding = false
             themeCard.setPadding(a.dp(22f), a.dp(20f), a.dp(22f), a.dp(20f))
             themeCard.background =
-                TvV17Surface.rounded(0x991a1f29.toInt(), a.dp(18f), 0x24ffffff, a.dp(1f))
+                TvV17Surface.rounded(0x991a1f29.toInt(), a.dp(18f).toFloat(), 0x24ffffff, a.dp(1f))
 
             val themeHead = a.row()
             themeHead.gravity = Gravity.CENTER_VERTICAL

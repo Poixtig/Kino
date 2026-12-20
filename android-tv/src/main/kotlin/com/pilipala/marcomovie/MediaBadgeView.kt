@@ -212,7 +212,7 @@ internal object MediaBadgeView {
         }
         val gapDp = if (compact) 4 else if (tvStyle) 8 else 6
         if (container is BadgeFlowLayout) {
-            container.setGapPx(a.dp(gapDp))
+            container.setGapPx(a.dp(gapDp.toFloat()))
         }
         val limit = if (maxBadges > 0) min(maxBadges, badges.size) else badges.size
         for (i in 0 until limit) {

@@ -55,8 +55,8 @@ internal class TvCompactEpisodeGrid private constructor(
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (columns <= 3) 13.5f else 14f)
         button.setLineSpacing(host.dp(2.5f).toFloat(), 1.06f)
         button.gravity = gravity
-        button.minHeight = host.dp(minHeightDp)
-        button.minimumHeight = host.dp(minHeightDp)
+        button.minHeight = host.dp(minHeightDp.toFloat())
+        button.minimumHeight = host.dp(minHeightDp.toFloat())
         style(host, button, parts, false, bookmarked)
         return button
     }

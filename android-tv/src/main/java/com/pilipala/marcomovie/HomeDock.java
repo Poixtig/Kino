@@ -101,39 +101,8 @@ final class HomeDock {
             float fontScale,
             float requestedNavScale,
             int itemCount) {
-        float safeDensity = Math.max(0.5f, density);
-        float widthDp = Math.max(360f, windowWidthPx / safeDensity);
-        float heightDp = Math.max(240f, windowHeightPx / safeDensity);
-        int count = Math.max(1, itemCount);
-        float safeReq = Math.max(0.75f, Math.min(1.25f, requestedNavScale));
-        float safeFont = Math.max(0.85f, Math.min(1.35f, fontScale));
-
-        // Proportional viewport factor against standard 960x540 TV logical canvas.
-        float screenFactor = Math.min(widthDp / 960f, heightDp / 540f);
-        float clampedScreen = Math.max(0.74f, Math.min(1.18f, screenFactor));
-        int sideMargin = Math.max(20, Math.min(52, Math.round(widthDp * 0.045f)));
-        int topMargin = Math.max(10, Math.min(22, Math.round(heightDp * 0.029f)));
-
-        // Conservative width budget at scale=1.0: official horizontal brand asset + labeled items +
-        // gap.
-        float brandAtOneDp = 158f;
-        float itemAtOneDp = 22f + 15f + 4f + 27f * Math.max(1f, safeFont * 0.96f) + 4f;
-        float railAtOneDp = 16f + count * itemAtOneDp;
-        float minGapDp = Math.max(18f, Math.min(32f, widthDp * 0.025f));
-        float availableWidthDp = Math.max(220f, widthDp - sideMargin * 2f - minGapDp);
-        float maxScaleByWidth = availableWidthDp / (brandAtOneDp + railAtOneDp);
-
-        // Keep top bar height sleek (<= 10.5% of viewport height).
-        float maxScaleByHeight = (heightDp * 0.105f) / 46f;
-
-        float desired = safeReq * clampedScreen;
-        float fit = Math.min(desired, Math.min(maxScaleByWidth, maxScaleByHeight));
-        fit = Math.max(0.60f, Math.min(1.22f, fit));
-
-        int cross = Math.max(32, Math.round(46f * fit));
-        int cell = Math.max(26, Math.round(38f * fit));
-        int safeTopInset = topMargin + cross + Math.max(20, Math.round(22f * fit));
-        return new AdaptiveTopMetrics(fit, sideMargin, topMargin, cross, cell, safeTopInset);
+        return KinoHomeDockMetricsSupport.computeAdaptiveTopMetrics(
+                windowWidthPx, windowHeightPx, density, fontScale, requestedNavScale, itemCount);
     }
 
     int topSafeInsetPx() {
@@ -174,31 +143,19 @@ final class HomeDock {
     }
 
     static String[] tvNavLabels() {
-        return new String[] {"首页", "片源", "搜索", "历史", "直播", "收藏", "网盘", "设置"};
+        return KinoHomeDockMetricsSupport.tvNavLabels();
     }
 
     static String[] tvNavKeys() {
-        return new String[] {
-            "nav-home",
-            "nav-sources",
-            "nav-search",
-            "nav-history",
-            "nav-live",
-            "nav-favorites",
-            "nav-accounts",
-            "nav-settings"
-        };
+        return KinoHomeDockMetricsSupport.tvNavKeys();
     }
 
     static float computeTopShrinkProgress(int scrollY, int rangePx) {
-        if (scrollY <= 0 || rangePx <= 0) return 0f;
-        float raw = scrollY / (float) rangePx;
-        return Math.max(0f, Math.min(1f, raw));
+        return KinoHomeDockMetricsSupport.computeTopShrinkProgress(scrollY, rangePx);
     }
 
     static float computeTopScrimAlpha(float progress) {
-        float p = Math.max(0f, Math.min(1f, progress));
-        return 0.18f + 0.76f * p;
+        return KinoHomeDockMetricsSupport.computeTopScrimAlpha(progress);
     }
 
     /**
@@ -211,33 +168,24 @@ final class HomeDock {
             int collapseThresholdPx,
             int expandThresholdPx,
             boolean topFocused) {
-        if (topFocused) return false;
-        int collapsePx = Math.max(1, collapseThresholdPx);
-        int expandPx = Math.max(0, Math.min(collapsePx - 1, expandThresholdPx));
-        if (currentlyCompact) {
-            return scrollY > expandPx;
-        }
-        return scrollY >= collapsePx;
+        return KinoHomeDockMetricsSupport.resolveTopCompactTarget(
+                currentlyCompact, scrollY, collapseThresholdPx, expandThresholdPx, topFocused);
     }
 
     static float computeTopScale(float progress, float overflowScale) {
-        float p = Math.max(0f, Math.min(1f, progress));
-        return Math.max(0.5f, overflowScale) * (1f - TOP_COMPACT_SCALE_DELTA * p);
+        return KinoHomeDockMetricsSupport.computeTopScale(
+                progress, overflowScale, TOP_COMPACT_SCALE_DELTA);
     }
 
     static long computeLinearTransitionDurationMs(
             float fromProgress, float toProgress, long fullDurationMs, boolean reduced) {
-        if (reduced || fullDurationMs <= 0L) return 0L;
-        float dist = Math.abs(toProgress - fromProgress);
-        if (dist < 0.001f) return 0L;
-        return Math.max(16L, Math.round(fullDurationMs * dist));
+        return KinoHomeDockMetricsSupport.computeLinearTransitionDurationMs(
+                fromProgress, toProgress, fullDurationMs, reduced);
     }
 
     /** Wraps horizontal navigation index continuously with no left/right dead-ends. */
     static int wrapHorizontalIndex(int current, int count, boolean left) {
-        if (count <= 0) return 0;
-        int cur = ((current % count) + count) % count;
-        return left ? ((cur - 1 + count) % count) : ((cur + 1) % count);
+        return KinoHomeDockMetricsSupport.wrapHorizontalIndex(current, count, left);
     }
 
     /** A distinct press may wrap. A held key traverses the remaining items at a readable pace. */

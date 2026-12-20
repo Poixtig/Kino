@@ -155,46 +155,20 @@ public final class PlayerTransitionHelper {
             boolean reducedMotion,
             boolean agslAvailable,
             boolean hasBackdrop) {
-        if (reducedMotion) return Mode.REDUCED_FADE;
-        if (isTvDevice) return Mode.TV_LIGHTWEIGHT;
-        if (sdkInt >= 33 && agslAvailable && hasBackdrop) return Mode.API33_AGSL_SHADER;
-        return Mode.API23_HARDWARE_RENDERNODE;
+        return KinoPlayerTransitionMathSupport.resolveMode(
+                sdkInt, isTvDevice, reducedMotion, agslAvailable, hasBackdrop);
     }
 
     /** Resolves transition duration in milliseconds from {@link MotionTokens}. */
     public static int resolveDurationMs(Mode mode, boolean entering) {
-        switch (mode) {
-            case REDUCED_FADE:
-                return MotionTokens.DURATION_FAST_MS;
-            case TV_LIGHTWEIGHT:
-                return MotionTokens.DURATION_TV_PLAY_EXIT_MS;
-            case API33_AGSL_SHADER:
-                return entering
-                        ? MotionTokens.DURATION_TRANSITION_ENTER_MS
-                        : MotionTokens.DURATION_TRANSITION_EXIT_MS;
-            case API23_HARDWARE_RENDERNODE:
-            default:
-                return entering
-                        ? MotionTokens.DURATION_EMPHASIZED_MS
-                        : MotionTokens.DURATION_TRANSITION_EXIT_MS;
-        }
+        return KinoPlayerTransitionMathSupport.resolveDurationMs(mode, entering);
     }
 
     /** Computes aspect-preserving downsampled capture dimensions capped at {@code maxEdgePx}. */
     public static void computeDownsampleSize(
             int srcWidth, int srcHeight, int maxEdgePx, int[] outWidthHeight) {
-        int w = Math.max(1, srcWidth);
-        int h = Math.max(1, srcHeight);
-        int cap = Math.max(1, maxEdgePx);
-        int longest = Math.max(w, h);
-        if (longest <= cap) {
-            outWidthHeight[0] = w;
-            outWidthHeight[1] = h;
-            return;
-        }
-        float scale = (float) cap / (float) longest;
-        outWidthHeight[0] = Math.max(1, Math.round(w * scale));
-        outWidthHeight[1] = Math.max(1, Math.round(h * scale));
+        KinoPlayerTransitionMathSupport.computeDownsampleSize(
+                srcWidth, srcHeight, maxEdgePx, outWidthHeight);
     }
 
     /** Resolved Cinema Portal parameters passed to the API 33+ AGSL shader. */
@@ -236,31 +210,14 @@ public final class PlayerTransitionHelper {
      */
     public static boolean isBoundedPosterCardBounds(
             float cardWidth, float cardHeight, float viewportWidth, float viewportHeight) {
-        if (viewportWidth <= 1f || viewportHeight <= 1f) {
-            return false;
-        }
-        if (cardWidth <= 1f || cardHeight <= 1f) {
-            return false;
-        }
-        float widthRatio = cardWidth / viewportWidth;
-        float heightRatio = cardHeight / viewportHeight;
-        float areaRatio = (cardWidth * cardHeight) / (viewportWidth * viewportHeight);
-        if (widthRatio >= 0.85f && heightRatio >= 0.60f) {
-            return false;
-        }
-        if (areaRatio >= 0.65f) {
-            return false;
-        }
-        return true;
+        return KinoPlayerTransitionMathSupport.isBoundedPosterCardBounds(
+                cardWidth, cardHeight, viewportWidth, viewportHeight);
     }
 
     public static boolean isBoundedPosterCardRect(
             RectF candidateRect, float viewportWidth, float viewportHeight) {
-        if (candidateRect == null) {
-            return false;
-        }
-        return isBoundedPosterCardBounds(
-                candidateRect.width(), candidateRect.height(), viewportWidth, viewportHeight);
+        return KinoPlayerTransitionMathSupport.isBoundedPosterCardRect(
+                candidateRect, viewportWidth, viewportHeight);
     }
 
     /**
@@ -276,23 +233,14 @@ public final class PlayerTransitionHelper {
             boolean posterReady,
             int posterBitmapWidth,
             int posterBitmapHeight) {
-        if (!posterReady
-                || !isBoundedPosterCardRect(candidateOriginPx, viewportWidth, viewportHeight)) {
-            return new PortalParams(0f, 0f, 0f, 0f, 0f, 0f, 2f / 3f, false);
-        }
-        float aspect =
-                posterBitmapWidth > 0 && posterBitmapHeight > 0
-                        ? (float) posterBitmapWidth / (float) posterBitmapHeight
-                        : (2f / 3f);
-        return new PortalParams(
-                candidateOriginPx.left,
-                candidateOriginPx.top,
-                candidateOriginPx.width(),
-                candidateOriginPx.height(),
-                Math.max(0f, candidateRadiusPx),
-                1f,
-                aspect,
-                true);
+        return KinoPlayerTransitionMathSupport.resolvePortalParams(
+                candidateOriginPx,
+                candidateRadiusPx,
+                viewportWidth,
+                viewportHeight,
+                posterReady,
+                posterBitmapWidth,
+                posterBitmapHeight);
     }
 
     /**
@@ -308,33 +256,13 @@ public final class PlayerTransitionHelper {
             float rectHeight,
             float posterAspect,
             float[] outUv2) {
-        float safeW = Math.max(1f, rectWidth);
-        float safeH = Math.max(1f, rectHeight);
-        float localU = (fragX - rectLeft) / safeW;
-        float localV = (fragY - rectTop) / safeH;
-        float rectAspect = safeW / safeH;
-        float safePosterAspect = Math.max(posterAspect, 0.0001f);
-        float coverScaleX = rectAspect > safePosterAspect ? 1f : (rectAspect / safePosterAspect);
-        float coverScaleY = rectAspect > safePosterAspect ? (safePosterAspect / rectAspect) : 1f;
-        float u = (localU - 0.5f) * coverScaleX + 0.5f;
-        float v = (localV - 0.5f) * coverScaleY + 0.5f;
-        outUv2[0] = Math.max(0f, Math.min(1f, u));
-        outUv2[1] = Math.max(0f, Math.min(1f, v));
+        KinoPlayerTransitionMathSupport.computePosterCoverUv(
+                fragX, fragY, rectLeft, rectTop, rectWidth, rectHeight, posterAspect, outUv2);
     }
 
     /** Returns {@code true} if {@code candidate} is a strict descendant of {@code ancestor}. */
     static boolean isDescendantOf(View ancestor, View candidate) {
-        if (ancestor == null || candidate == null || ancestor == candidate) {
-            return false;
-        }
-        ViewParent p = candidate.getParent();
-        while (p instanceof View) {
-            if (p == ancestor) {
-                return true;
-            }
-            p = p.getParent();
-        }
-        return false;
+        return KinoPlayerTransitionMathSupport.isDescendantOf(ancestor, candidate);
     }
 
     /**
@@ -343,15 +271,13 @@ public final class PlayerTransitionHelper {
      * doing so invalidates and rebuilds the parent's full-screen hardware FBO every single frame.
      */
     static boolean shouldPromoteDetailHardwareLayer(View detailLayer, View posterView) {
-        if (detailLayer == null) return false;
-        if (posterView == null || posterView == detailLayer) return true;
-        return !isDescendantOf(detailLayer, posterView);
+        return KinoPlayerTransitionMathSupport.shouldPromoteDetailHardwareLayer(
+                detailLayer, posterView);
     }
 
     static boolean shouldPromotePosterHardwareLayer(View detailLayer, View posterView) {
-        if (posterView == null || posterView == detailLayer) return false;
-        if (detailLayer != null && isDescendantOf(posterView, detailLayer)) return false;
-        return true;
+        return KinoPlayerTransitionMathSupport.shouldPromotePosterHardwareLayer(
+                detailLayer, posterView);
     }
 
     /** Computes centered 16:9 cinema target rectangle inside safe insets into {@code outRect4}. */
@@ -363,22 +289,8 @@ public final class PlayerTransitionHelper {
             float padRight,
             float padBottom,
             float[] outRect4) {
-        float safeW = Math.max(1f, viewWidth - padLeft - padRight);
-        float safeH = Math.max(1f, viewHeight - padTop - padBottom);
-        float targetAspect = 16f / 9f;
-        float tw;
-        float th;
-        if (safeW / safeH > targetAspect) {
-            th = safeH;
-            tw = safeH * targetAspect;
-        } else {
-            tw = safeW;
-            th = safeW / targetAspect;
-        }
-        outRect4[0] = padLeft + (safeW - tw) * 0.5f;
-        outRect4[1] = padTop + (safeH - th) * 0.5f;
-        outRect4[2] = tw;
-        outRect4[3] = th;
+        KinoPlayerTransitionMathSupport.computePortalTargetRect(
+                viewWidth, viewHeight, padLeft, padTop, padRight, padBottom, outRect4);
     }
 
     /**
@@ -422,18 +334,16 @@ public final class PlayerTransitionHelper {
             float targetWidth,
             float targetHeight,
             float[] outScaleXYTranslateXY) {
-        float safeTargetW = Math.max(1f, targetWidth);
-        float safeTargetH = Math.max(1f, targetHeight);
-        float originW = Math.max(1f, originRight - originLeft);
-        float originH = Math.max(1f, originBottom - originTop);
-        float originCx = (originLeft + originRight) * 0.5f;
-        float originCy = (originTop + originBottom) * 0.5f;
-        float targetCx = targetLeftInRoot + safeTargetW * 0.5f;
-        float targetCy = targetTopInRoot + safeTargetH * 0.5f;
-        outScaleXYTranslateXY[0] = Math.max(0.2f, originW / safeTargetW);
-        outScaleXYTranslateXY[1] = Math.max(0.2f, originH / safeTargetH);
-        outScaleXYTranslateXY[2] = originCx - targetCx;
-        outScaleXYTranslateXY[3] = originCy - targetCy;
+        KinoPlayerTransitionMathSupport.computeSharedBoundsDeltas(
+                originLeft,
+                originTop,
+                originRight,
+                originBottom,
+                targetLeftInRoot,
+                targetTopInRoot,
+                targetWidth,
+                targetHeight,
+                outScaleXYTranslateXY);
     }
 
     /** Resolves {@code descendant}'s bounding rectangle in {@code detailRoot}'s coordinate space. */
@@ -756,7 +666,8 @@ public final class PlayerTransitionHelper {
      * to offscreen {@code LAYER_TYPE_HARDWARE} FBOs right before video surface allocation.
      */
     static boolean shouldUseTvHardwareExitLayer(int sdkInt) {
-        return sdkInt > 23 && !TvGlassTier.isWeakTvGpu();
+        return !TvGlassTier.isWeakTvGpu()
+                && KinoPlayerTransitionMathSupport.shouldUseTvHardwareExitLayer(sdkInt);
     }
 
     /**

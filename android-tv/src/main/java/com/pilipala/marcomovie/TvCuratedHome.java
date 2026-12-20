@@ -86,37 +86,7 @@ final class TvCuratedHome {
     }
 
     static String normalizeDoubanImageUrl(String raw, boolean upgradeLarge) {
-        if (raw == null) return "";
-        String url = raw.trim();
-        if (url.isEmpty()) return "";
-        if (url.startsWith("//")) {
-            url = "https:" + url;
-        }
-        if (url.contains("doubanio.com")) {
-            if (url.startsWith("http://")) {
-                url = "https://" + url.substring(7);
-            }
-            boolean signedDouban = url.contains("qnmob") && url.contains("-sign.doubanio.com");
-            if (!signedDouban) {
-                url = url.replace("img9.doubanio.com", "img3.doubanio.com");
-                url = DOUBAN_UNSTABLE_HOST_PATTERN.matcher(url).replaceFirst("img1.doubanio.com");
-                if (upgradeLarge) {
-                    url = DOUBAN_PHOTO_SIZE_PATTERN.matcher(url).replaceFirst("/view/photo/l/");
-                    url =
-                            url.replace("/s_ratio_poster/", "/l/")
-                                    .replace("/m_ratio_poster/", "/l/")
-                                    .replace("/view/photo/large/", "/view/photo/l/");
-                    if (url.endsWith(".webp")) {
-                        url = url.substring(0, url.length() - 5) + ".jpg";
-                    }
-                } else {
-                    url =
-                            url.replace("/s_ratio_poster/", "/m_ratio_poster/")
-                                    .replace("/view/photo/spic/", "/view/photo/mpic/");
-                }
-            }
-        }
-        return url;
+        return KinoCuratedHomeMatchAndUrlSupport.normalizeDoubanImageUrl(raw, upgradeLarge);
     }
 
     static final class Catalog {
@@ -665,20 +635,7 @@ final class TvCuratedHome {
     }
 
     static String deduplicateMetadataSegment(String raw, String sep, int maxItems) {
-        if (raw == null || raw.trim().isEmpty()) return "";
-        String[] tokens = MULTI_DELIM_PAT.split(raw.trim());
-        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
-        StringBuilder out = new StringBuilder();
-        int count = 0;
-        for (String token : tokens) {
-            String clean = token.trim();
-            if (clean.isEmpty()) continue;
-            if (!seen.add(ImmersivePoster.normalizeFactTokenKey(clean))) continue;
-            if (out.length() > 0) out.append(sep);
-            out.append(clean);
-            if (++count >= maxItems) break;
-        }
-        return out.toString();
+        return KinoCuratedHomeMatchAndUrlSupport.deduplicateMetadataSegment(raw, sep, maxItems);
     }
 
     /**
@@ -686,19 +643,7 @@ final class TvCuratedHome {
      * so they are never shown a second time as synopsis below the metadata badges.
      */
     static boolean looksLikeMetadataSubtitle(String text) {
-        if (text == null) return false;
-        String trimmed = text.trim();
-        if (trimmed.isEmpty()) return false;
-        String[] slashes = SLASH_SEP_PAT.split(trimmed);
-        if (slashes.length >= 3 && trimmed.length() <= 140) {
-            if (YEAR_PATTERN.matcher(slashes[0].trim()).matches()) {
-                return true;
-            }
-            if (!trimmed.contains("。") && !trimmed.contains("！") && !trimmed.contains("？")) {
-                return true;
-            }
-        }
-        return false;
+        return KinoCuratedHomeMatchAndUrlSupport.looksLikeMetadataSubtitle(text);
     }
 
     static Catalog buildCatalog(List<Cms.Video> dramas, List<Cms.Video> movies, boolean live) {
@@ -753,97 +698,20 @@ final class TvCuratedHome {
     }
 
     static boolean sameCatalogVisuals(Catalog a, Catalog b) {
-        if (a == b) return true;
-        if (a == null || b == null) return false;
-        return sameVideoListVisuals(a.hero, b.hero)
-                && sameVideoListVisuals(a.hotDramas, b.hotDramas)
-                && sameVideoListVisuals(a.hotMovies, b.hotMovies)
-                && sameVideoListVisuals(a.hotAnime, b.hotAnime)
-                && sameVideoListVisuals(a.hotVariety, b.hotVariety);
-    }
-
-    private static boolean sameVideoListVisuals(List<Cms.Video> a, List<Cms.Video> b) {
-        if (a == b) return true;
-        if (a == null || b == null || a.size() != b.size()) return false;
-        for (int i = 0; i < a.size(); i++) {
-            Cms.Video va = a.get(i);
-            Cms.Video vb = b.get(i);
-            if (va == vb) continue;
-            if (va == null || vb == null) return false;
-            String ta = va.title == null ? "" : va.title;
-            String tb = vb.title == null ? "" : vb.title;
-            String pa = va.poster == null ? "" : va.poster;
-            String pb = vb.poster == null ? "" : vb.poster;
-            String ba = va.backdrop == null ? "" : va.backdrop;
-            String bb = vb.backdrop == null ? "" : vb.backdrop;
-            if (!ta.equals(tb) || !pa.equals(pb) || !ba.equals(bb)) return false;
-        }
-        return true;
+        return KinoCuratedHomeMatchAndUrlSupport.sameCatalogVisuals(a, b);
     }
 
     /** Normalized title key for matching curated titles against user-added CMS sources. */
     static String normalizeTitleForMatch(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim().toLowerCase(Locale.ROOT);
-        s = RX_BRACKET_TAG.matcher(s).replaceAll(" ");
-        s = RX_QUALITY_TAG.matcher(s).replaceAll(" ");
-        s = RX_NORM_PUNCT.matcher(s).replaceAll("");
-        return s;
+        return KinoCuratedHomeMatchAndUrlSupport.normalizeTitleForMatch(raw);
     }
 
     static int extractSeasonNumber(String title) {
-        if (title == null || title.isEmpty()) return 0;
-        Matcher cn = SEASON_CN_PATTERN.matcher(title);
-        if (cn.find()) {
-            String token = cn.group(1);
-            switch (token) {
-                case "一":
-                    return 1;
-                case "二":
-                    return 2;
-                case "三":
-                    return 3;
-                case "四":
-                    return 4;
-                case "五":
-                    return 5;
-                case "六":
-                    return 6;
-                case "七":
-                    return 7;
-                case "八":
-                    return 8;
-                case "九":
-                    return 9;
-                case "十":
-                    return 10;
-                default:
-                    try {
-                        return Integer.parseInt(token);
-                    } catch (NumberFormatException ignored) {
-                    }
-            }
-        }
-        Matcher en = SEASON_EN_PATTERN.matcher(title);
-        if (en.find()) {
-            try {
-                return Integer.parseInt(en.group(1));
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return 0;
+        return KinoCuratedHomeMatchAndUrlSupport.extractSeasonNumber(title);
     }
 
     static int extractYearInt(String raw) {
-        if (raw == null || raw.isEmpty()) return 0;
-        Matcher m = YEAR_PATTERN.matcher(raw);
-        if (m.find()) {
-            try {
-                return Integer.parseInt(m.group(1));
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return 0;
+        return KinoCuratedHomeMatchAndUrlSupport.extractYearInt(raw);
     }
 
     /**
@@ -851,54 +719,7 @@ final class TvCuratedHome {
      * score <= 0 if the candidate does not plausibly match.
      */
     static int scoreSourceMatch(Cms.Video target, Cms.Video candidate) {
-        if (target == null || candidate == null) return -100;
-        if (ListingRoute.isRedirect(candidate.action, candidate.tag, candidate.id)) return -100;
-        String tNorm = normalizeTitleForMatch(target.title);
-        String cNorm = normalizeTitleForMatch(candidate.title);
-        if (tNorm.isEmpty() || cNorm.isEmpty()) return -100;
-
-        int score = 0;
-        if (tNorm.equals(cNorm)) {
-            score += 100;
-        } else if (cNorm.startsWith(tNorm) || tNorm.startsWith(cNorm)) {
-            int diff = Math.abs(cNorm.length() - tNorm.length());
-            score += Math.max(40, 78 - diff * 5);
-        } else if (cNorm.contains(tNorm)) {
-            int diff = cNorm.length() - tNorm.length();
-            score += Math.max(20, 60 - diff * 4);
-        } else {
-            return -50;
-        }
-
-        int tSeason = extractSeasonNumber(target.title);
-        int cSeason = extractSeasonNumber(candidate.title);
-        if (tSeason > 0 && cSeason > 0) {
-            score += (tSeason == cSeason) ? 25 : -70;
-        } else if (tSeason > 1 && cSeason == 0) {
-            score -= 35;
-        } else if (tSeason == 0 && cSeason > 1) {
-            score -= 35;
-        }
-
-        int tYear = extractYearInt(target.year);
-        int cYear = extractYearInt(candidate.year);
-        if (tYear > 0 && cYear > 0) {
-            int gap = Math.abs(tYear - cYear);
-            if (gap == 0) score += 20;
-            else if (gap == 1) score += 8;
-            else if (gap >= 3) score -= 24;
-        }
-
-        String rem = (candidate.remarks == null ? "" : candidate.remarks).toUpperCase(Locale.ROOT);
-        if (rem.contains("4K")
-                || rem.contains("2160")
-                || rem.contains("原画")
-                || rem.contains("HDR")) {
-            score += 10;
-        } else if (rem.contains("1080") || rem.contains("蓝光") || rem.contains("高清")) {
-            score += 4;
-        }
-        return score;
+        return KinoCuratedHomeMatchAndUrlSupport.scoreSourceMatch(target, candidate);
     }
 
     private static Cms.Video makeSeed(

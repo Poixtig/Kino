@@ -109,19 +109,8 @@ final class UpdateScreen {
             boolean ready,
             String releaseVersion,
             boolean tvDevice) {
-        if (busy) {
-            if (!downloading) {
-                return tvDevice ? "取消检查" : "正在检查… 取消";
-            }
-            return tvDevice ? "取消下载" : "正在下载… 取消";
-        }
-        if (ready && releaseVersion != null && !releaseVersion.trim().isEmpty()) {
-            return tvDevice ? "立即安装 " + releaseVersion.trim() : "现在安装 " + releaseVersion.trim();
-        }
-        if (releaseVersion != null && !releaseVersion.trim().isEmpty()) {
-            return tvDevice ? "立即下载" : "下载并更新 (" + releaseVersion.trim() + ")";
-        }
-        return "检查软件更新";
+        return KinoUpdateScreenPolicySupport.resolvePrimaryButtonLabel(
+                busy, downloading, ready, releaseVersion, tvDevice);
     }
 
     UpdateScreen(MainActivity host) {
@@ -773,7 +762,7 @@ final class UpdateScreen {
     }
 
     static String modeName(String mode) {
-        return "off".equals(mode) ? "仅手动检查" : "download".equals(mode) ? "自动下载后提醒" : "自动检查并提醒";
+        return KinoUpdateScreenPolicySupport.modeName(mode);
     }
 
     void mode() {
@@ -832,16 +821,8 @@ final class UpdateScreen {
      * per-app {@code ACTION_MANAGE_UNKNOWN_APP_SOURCES} activity.
      */
     static List<String> unknownSourcesSettingsActionOrder(boolean tvDevice) {
-        List<String> actions = new ArrayList<String>();
-        actions.add(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES + "|package");
-        actions.add(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
-        if (tvDevice) {
-            actions.add(XIAOMI_TV_SECURITY_ACTION);
-        }
-        actions.add(Settings.ACTION_SECURITY_SETTINGS);
-        actions.add(Settings.ACTION_APPLICATION_DETAILS_SETTINGS + "|package");
-        actions.add(Settings.ACTION_SETTINGS);
-        return actions;
+        return KinoUpdateScreenPolicySupport.unknownSourcesSettingsActionOrder(
+                tvDevice, XIAOMI_TV_SECURITY_ACTION);
     }
 
     static List<Intent> unknownSourcesSettingsFallbacks(String packageName, boolean tvDevice) {
@@ -884,30 +865,11 @@ final class UpdateScreen {
      * fallback.
      */
     static List<String> installActionOrder(int sdkInt) {
-        List<String> order = new ArrayList<String>();
-        if (sdkInt >= 29) {
-            order.add(Intent.ACTION_VIEW);
-            order.add(Intent.ACTION_INSTALL_PACKAGE);
-        } else {
-            order.add(Intent.ACTION_INSTALL_PACKAGE);
-            order.add(Intent.ACTION_VIEW);
-        }
-        return order;
+        return KinoUpdateScreenPolicySupport.installActionOrder(sdkInt);
     }
 
     static String exportApkFileName(String version, boolean tvDevice) {
-        String cleanVer = version == null ? "" : RX_VER_INVALID.matcher(version).replaceAll("");
-        while (cleanVer.contains("..")) {
-            cleanVer = cleanVer.replace("..", "");
-        }
-        while (cleanVer.startsWith(".") || cleanVer.startsWith("-")) {
-            cleanVer = cleanVer.substring(1);
-        }
-        while (cleanVer.endsWith(".") || cleanVer.endsWith("-")) {
-            cleanVer = cleanVer.substring(0, cleanVer.length() - 1);
-        }
-        if (cleanVer.isEmpty()) cleanVer = "update";
-        return "Kino-v" + cleanVer + (tvDevice ? ("-" + UpdatePolicy.preferredTvAbi() + "-tv.apk") : "-android-mobile.apk");
+        return KinoUpdateScreenPolicySupport.exportApkFileName(version, tvDevice);
     }
 
     private boolean openUnknownSourcesSettings() {
@@ -933,7 +895,8 @@ final class UpdateScreen {
 
     static boolean shouldPreferDirectInstallOnTv(
             boolean tvDevice, boolean canRequestPackageInstalls) {
-        return tvDevice && !canRequestPackageInstalls;
+        return KinoUpdateScreenPolicySupport.shouldPreferDirectInstallOnTv(
+                tvDevice, canRequestPackageInstalls);
     }
 
     void install() {

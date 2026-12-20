@@ -190,7 +190,7 @@ internal object MediaBadgeView {
 
     @JvmStatic
     fun createRow(a: MainActivity, tag: String?, centered: Boolean): BadgeFlowLayout =
-        BadgeFlowLayout(a, a.dp(6), centered).apply {
+        BadgeFlowLayout(a, a.dp(6f), centered).apply {
             this.tag = tag
             visibility = View.GONE
         }

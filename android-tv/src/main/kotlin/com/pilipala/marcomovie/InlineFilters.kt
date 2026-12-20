@@ -56,8 +56,8 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
     init {
         orientation = VERTICAL
         tag = "home-inline-filters"
-        setPadding(a.dp(12), a.dp(8), a.dp(10), a.dp(8))
-        background = a.bg(0x66222833, 18)
+        setPadding(a.dp(12f), a.dp(8f), a.dp(10f), a.dp(8f))
+        background = a.bg(0x66222833, 18f)
         visibility = GONE
     }
 
@@ -120,14 +120,14 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 clearViews()
                 mode = "expanded"
                 schema = signature
-                setPadding(a.dp(12), a.dp(8), a.dp(10), a.dp(8))
-                val panelBg = a.bg(0x70212734, 18)
+                setPadding(a.dp(12f), a.dp(8f), a.dp(10f), a.dp(8f))
+                val panelBg = a.bg(0x70212734, 18f)
                 panelBg.setStroke(max(1, a.dp(0.8f)), 0x26ffffff)
                 background = panelBg
 
                 val header = a.row()
                 header.gravity = Gravity.CENTER_VERTICAL
-                header.setPadding(a.dp(2), 0, a.dp(2), a.dp(6))
+                header.setPadding(a.dp(2f), 0, a.dp(2f), a.dp(6f))
                 val badge = a.text(
                     if (remoteBacked) "片源筛选" else "智能筛选",
                     10.5f * home.navScale,
@@ -135,8 +135,8 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 )
                 badge.setTypeface(null, Typeface.BOLD)
                 badge.isSingleLine = true
-                badge.setPadding(a.dp(8), a.dp(2.5f), a.dp(8), a.dp(2.5f))
-                badge.background = a.bg(if (remoteBacked) 0x2AFFFFFF else 0x2a38bdf8, 999)
+                badge.setPadding(a.dp(8f), a.dp(2.5f), a.dp(8f), a.dp(2.5f))
+                badge.background = a.bg(if (remoteBacked) 0x2AFFFFFF else 0x2a38bdf8, 999f)
                 header.addView(badge, LayoutParams(-2, -2))
 
                 val hint = a.text(
@@ -190,8 +190,8 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             clearViews()
             mode = "summary"
             schema = ""
-            setPadding(a.dp(14), a.dp(5), a.dp(8), a.dp(5))
-            val barBg = a.bg(0x66222833, 16)
+            setPadding(a.dp(14f), a.dp(5f), a.dp(8f), a.dp(5f))
+            val barBg = a.bg(0x66222833, 16f)
             barBg.setStroke(max(1, a.dp(0.8f)), 0x26ffffff)
             background = barBg
             val row = a.row()
@@ -220,8 +220,8 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                     home.applyingFilters = wasApplying
                 }
             }
-            val expandLp = LayoutParams(-2, a.dp((30 * home.navScale).roundToInt()))
-            expandLp.leftMargin = a.dp(10)
+            val expandLp = LayoutParams(-2, a.dp((30 * home.navScale).roundToInt().toFloat()))
+            expandLp.leftMargin = a.dp(10f)
             row.addView(expBtn, expandLp)
             expandButton = expBtn
 
@@ -230,8 +230,8 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 home.state.filtersExpanded = false
                 home.applyFilters()
             }
-            val resetLp = LayoutParams(-2, a.dp((30 * home.navScale).roundToInt()))
-            resetLp.leftMargin = a.dp(6)
+            val resetLp = LayoutParams(-2, a.dp((30 * home.navScale).roundToInt().toFloat()))
+            resetLp.leftMargin = a.dp(6f)
             row.addView(rstBtn, resetLp)
             resetButton = rstBtn
             addView(row, LayoutParams(-1, -2))
@@ -245,15 +245,15 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
     private fun addExpandedFooterRow() {
         val footer = a.row()
         footer.gravity = Gravity.CENTER_VERTICAL
-        footer.setPadding(a.dp((82 * home.navScale).roundToInt()), a.dp(4), 0, a.dp(2))
+        footer.setPadding(a.dp((82 * home.navScale).roundToInt().toFloat()), a.dp(4f), 0, a.dp(2f))
         val clearBtn = actionChip("清空筛选", "home-filter-reset") {
             if (home.state.selectedFilters.isNotEmpty()) {
                 home.state.selectedFilters.clear()
                 home.applyFilters()
             }
         }
-        val clearLp = LayoutParams(-2, a.dp((30 * home.navScale).roundToInt()))
-        clearLp.rightMargin = a.dp(8)
+        val clearLp = LayoutParams(-2, a.dp((30 * home.navScale).roundToInt().toFloat()))
+        clearLp.rightMargin = a.dp(8f)
         footer.addView(clearBtn, clearLp)
         expandedClearBtn = clearBtn
 
@@ -270,7 +270,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 }
             fallback?.requestFocus()
         }
-        footer.addView(collapseBtn, LayoutParams(-2, a.dp((30 * home.navScale).roundToInt())))
+        footer.addView(collapseBtn, LayoutParams(-2, a.dp((30 * home.navScale).roundToInt().toFloat())))
         expandedCollapseBtn = collapseBtn
         addView(footer, LayoutParams(-1, -2))
         rows.add(arrayListOf(clearBtn, collapseBtn))
@@ -281,7 +281,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
         button.gravity = Gravity.CENTER
         button.isSingleLine = true
         button.includeFontPadding = false
-        button.setPadding(a.dp(12), 0, a.dp(12), 0)
+        button.setPadding(a.dp(12f), 0, a.dp(12f), 0)
         home.focusable(button, tag)
         UiCompat.setDefaultFocusHighlightEnabled(button, false)
         button.setOnClickListener { action.run() }
@@ -302,7 +302,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
         val title = a.text(def.label, 11.5f * home.navScale, MainActivity.MUTED)
         title.isSingleLine = true
         title.ellipsize = TextUtils.TruncateAt.END
-        row.addView(title, LayoutParams(a.dp((82 * home.navScale).roundToInt()), -2))
+        row.addView(title, LayoutParams(a.dp((82 * home.navScale).roundToInt().toFloat()), -2))
         val viewport = HorizontalScrollView(a)
         viewport.isHorizontalScrollBarEnabled = false
         viewport.overScrollMode = OVER_SCROLL_NEVER
@@ -318,7 +318,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             button.gravity = Gravity.CENTER
             button.isSingleLine = true
             button.includeFontPadding = false
-            button.setPadding(a.dp(12), 0, a.dp(12), 0)
+            button.setPadding(a.dp(12f), 0, a.dp(12f), 0)
             home.focusable(button, "home-filter:${def.dimension}:$index")
             UiCompat.setDefaultFocusHighlightEnabled(button, false)
             choices[button] = arrayOf(def.dimension, choice.value)
@@ -353,13 +353,13 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                     post { home.wireNavigation() }
                 }
             }
-            val size = LayoutParams(-2, a.dp((32 * home.navScale).roundToInt()))
-            size.rightMargin = a.dp(5)
+            val size = LayoutParams(-2, a.dp((32 * home.navScale).roundToInt().toFloat()))
+            size.rightMargin = a.dp(5f)
             options.addView(button, size)
             line.add(button)
         }
-        viewport.addView(options, HorizontalScrollView.LayoutParams(-2, -1))
-        row.addView(viewport, LayoutParams(0, a.dp((38 * home.navScale).roundToInt()), 1f))
+        viewport.addView(options, android.widget.FrameLayout.LayoutParams(-2, -1))
+        row.addView(viewport, LayoutParams(0, a.dp((38 * home.navScale).roundToInt().toFloat()), 1f))
         addView(row, LayoutParams(-1, -2))
     }
 

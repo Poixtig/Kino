@@ -39,14 +39,14 @@ internal object TvAppearanceStudioSupport {
         val studioCard = a.vertical()
         studioCard.clipChildren = false
         studioCard.clipToPadding = false
-        studioCard.setPadding(a.dp(18), a.dp(16), a.dp(18), a.dp(16))
-        studioCard.background = TvV17Surface.rounded(0x991a1f29.toInt(), a.dp(18), 0x24ffffff, a.dp(1))
+        studioCard.setPadding(a.dp(18f), a.dp(16f), a.dp(18f), a.dp(16f))
+        studioCard.background = TvV17Surface.rounded(0x991a1f29.toInt(), a.dp(18f), 0x24ffffff, a.dp(1f))
 
         val modeHeader = a.text("背景渲染模式", 15f, MainActivity.WHITE)
         modeHeader.setTypeface(null, Typeface.BOLD)
         studioCard.addView(modeHeader)
         val modeSub = a.text("选择封面自适应柔光、自定义柔光渐变或手机扫码上传壁纸，切换即时生效", 12f, 0xa6ebebf5.toInt())
-        modeSub.setPadding(0, a.dp(4), 0, a.dp(12))
+        modeSub.setPadding(0, a.dp(4f), 0, a.dp(12f))
         studioCard.addView(modeSub)
 
         val modeRow = a.row()
@@ -67,8 +67,8 @@ internal object TvAppearanceStudioSupport {
                 }
                 host.applyTvBackgroundMode(targetMode)
             }
-            val lp = LinearLayout.LayoutParams(-2, a.dp(40))
-            if (i > 0) lp.leftMargin = a.dp(10)
+            val lp = LinearLayout.LayoutParams(-2, a.dp(40f))
+            if (i > 0) lp.leftMargin = a.dp(10f)
             modeRow.addView(pill, lp)
             if (i == 0) host.registerTvRightControl(pill)
         }
@@ -82,7 +82,7 @@ internal object TvAppearanceStudioSupport {
             strengthRow.clipToPadding = false
             val sLabel = a.text("柔光浓度", 13.5f, 0xc8ebebf5.toInt())
             val slp = LinearLayout.LayoutParams(-2, -2)
-            slp.rightMargin = a.dp(14)
+            slp.rightMargin = a.dp(14f)
             strengthRow.addView(sLabel, slp)
             val activeIdx = when {
                 currentStrength <= 50 -> 0
@@ -100,8 +100,8 @@ internal object TvAppearanceStudioSupport {
                     a.homeAmbient?.setStrength(Prefs.tvAmbientStrength(value))
                     a.refresh()
                 }
-                val lp = LinearLayout.LayoutParams(-2, a.dp(36))
-                if (i > 0) lp.leftMargin = a.dp(8)
+                val lp = LinearLayout.LayoutParams(-2, a.dp(36f))
+                if (i > 0) lp.leftMargin = a.dp(8f)
                 strengthRow.addView(sb, lp)
                 if (i == 0) host.registerTvRightControl(sb)
             }
@@ -109,7 +109,7 @@ internal object TvAppearanceStudioSupport {
         }
 
         val studioLp = LinearLayout.LayoutParams(-1, -2)
-        studioLp.bottomMargin = a.dp(20)
+        studioLp.bottomMargin = a.dp(20f)
         body.addView(studioCard, studioLp)
 
         // Card 2: Apple TV Soft Glow Preset Grid (2x3) + Custom Color Tuner
@@ -117,9 +117,9 @@ internal object TvAppearanceStudioSupport {
             val themeCard = a.vertical()
             themeCard.clipChildren = false
             themeCard.clipToPadding = false
-            themeCard.setPadding(a.dp(22), a.dp(20), a.dp(22), a.dp(20))
+            themeCard.setPadding(a.dp(22f), a.dp(20f), a.dp(22f), a.dp(20f))
             themeCard.background =
-                TvV17Surface.rounded(0x991a1f29.toInt(), a.dp(18), 0x24ffffff, a.dp(1))
+                TvV17Surface.rounded(0x991a1f29.toInt(), a.dp(18f), 0x24ffffff, a.dp(1f))
 
             val themeHead = a.row()
             themeHead.gravity = Gravity.CENTER_VERTICAL
@@ -133,7 +133,7 @@ internal object TvAppearanceStudioSupport {
             ) {
                 KinoAppearanceStudioUiSupport.showCustomGlowTunerDialog(host)
             }
-            themeHead.addView(customBtn, LinearLayout.LayoutParams(-2, a.dp(38)))
+            themeHead.addView(customBtn, LinearLayout.LayoutParams(-2, a.dp(38f)))
             themeCard.addView(themeHead, LinearLayout.LayoutParams(-1, -2))
             a.gap(themeCard, 16)
 
@@ -155,17 +155,17 @@ internal object TvAppearanceStudioSupport {
                         isSelected
                     )
                     val lp = LinearLayout.LayoutParams(0, -2, 1f)
-                    if (c < 2) lp.rightMargin = a.dp(14)
+                    if (c < 2) lp.rightMargin = a.dp(14f)
                     gridRow.addView(swatch, lp)
                     if (c == 0) host.registerTvRightControl(swatch)
                 }
                 val rowLp = LinearLayout.LayoutParams(-1, -2)
-                if (r == 0) rowLp.bottomMargin = a.dp(14)
+                if (r == 0) rowLp.bottomMargin = a.dp(14f)
                 themeCard.addView(gridRow, rowLp)
             }
 
             val themeLp = LinearLayout.LayoutParams(-1, -2)
-            themeLp.bottomMargin = a.dp(20)
+            themeLp.bottomMargin = a.dp(20f)
             body.addView(themeCard, themeLp)
         }
     }

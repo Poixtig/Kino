@@ -128,20 +128,14 @@ final class TvSourceCheckDialog {
         new AppDialog.Builder(a)
                 .setTitle("搜索源核验")
                 .setMessage(
-                        quickSummary
-                                + lastFullReport()
-                                + "可核验 "
-                                + sites.size()
-                                + "　·　当前参与搜索 "
-                                + (sites.size() - excluded)
-                                + "\n已核验 "
-                                + measured
-                                + "　·　正常响应 "
-                                + normal
-                                + "　·　尚未核验 "
-                                + (sites.size() - measured)
-                                + "\n"
-                                + summary(counts))
+                        KinoSourceCheckSummaryAndFormatSupport.formatMenuMessage(
+                                quickSummary,
+                                lastFullReport(),
+                                sites.size(),
+                                excluded,
+                                measured,
+                                normal,
+                                counts))
                 .setItems(labels.toArray(new String[0]), (d, i) -> actions.get(i).run())
                 .setNegativeButton("完成", null)
                 .show();
@@ -154,12 +148,7 @@ final class TvSourceCheckDialog {
     }
 
     private static String summary(int[] counts) {
-        List<String> parts = new ArrayList<>();
-        for (TvSourceCheck.State state : TvSourceCheck.State.values()) {
-            int n = counts[state.ordinal()];
-            if (n > 0) parts.add(state.label + " " + n);
-        }
-        return android.text.TextUtils.join("　", parts);
+        return KinoSourceCheckSummaryAndFormatSupport.formatStateSummary(counts);
     }
 
     private void filters() {
@@ -272,12 +261,11 @@ final class TvSourceCheckDialog {
             TvSourceCheck.Result result = results.get(site);
             String id = ids.get(site);
             String line =
-                    (skipped.contains(id) ? "已跳过" : "参与搜索")
-                            + "　"
-                            + SourceDisplayName.format(a, site.name)
-                            + " · "
-                            + result.state.label;
-            if (result.ms > 0) line += " · " + result.ms + " ms";
+                    KinoSourceCheckSummaryAndFormatSupport.formatDetailRow(
+                            skipped.contains(id),
+                            SourceDisplayName.format(a, site.name),
+                            result.state.label,
+                            result.ms);
             option(
                     labels,
                     actions,
@@ -352,14 +340,8 @@ final class TvSourceCheckDialog {
         clearQuickSummary();
         SharedPreferences.Editor edit = a.prefs.edit().remove(TvSourceCheck.PASS);
         String report =
-                "上次全量核验 "
-                        + sites.size()
-                        + " · 排除非正常 "
-                        + (sites.size() - kept - duplicates)
-                        + " · 去重 "
-                        + duplicates
-                        + " · 保留 "
-                        + kept;
+                KinoSourceCheckSummaryAndFormatSupport.formatFullPassReport(
+                        sites.size(), kept, duplicates);
         edit.putString(TvSourceCheck.PASS + "_result_" + scope, report);
         if (!previous.equals(skipped)) {
             beforeQuickCheck = previous;
@@ -486,27 +468,9 @@ final class TvSourceCheckDialog {
 
         void received(Cms.Site site, List<Cms.Video> ignored, SearchCoordinator.Outcome outcome) {
             if (stopped) return;
-            TvSourceCheck.State state;
-            switch (outcome) {
-                case RESULT:
-                    state = TvSourceCheck.State.HIT;
-                    break;
-                case EMPTY:
-                    state = TvSourceCheck.State.EMPTY;
-                    break;
-                case BUSY:
-                    state = TvSourceCheck.State.BUSY;
-                    break;
-                case TIMEOUT:
-                    state = TvSourceCheck.State.TIMEOUT;
-                    break;
-                case VERIFICATION_REQUIRED:
-                    state = TvSourceCheck.State.AUTH;
-                    break;
-                default:
-                    state = errors.get(site);
-                    if (state == null) state = TvSourceCheck.State.FAILED;
-            }
+            TvSourceCheck.State state =
+                    KinoSourceCheckSummaryAndFormatSupport.mapOutcomeToState(
+                            outcome, errors.get(site));
             Long start = starts.remove(site);
             long ms = start == null ? 0 : Math.max(1, SystemClock.elapsedRealtime() - start);
             arrivals.add(

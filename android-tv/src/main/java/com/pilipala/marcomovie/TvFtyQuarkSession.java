@@ -53,15 +53,7 @@ final class TvFtyQuarkSession {
     private TvFtyQuarkSession() {}
 
     static boolean validQuarkServiceTicket(String raw) {
-        if (raw == null) return false;
-        String s = raw.trim();
-        if (s.length() < 8 || s.length() > 512) return false;
-        if (s.indexOf('=') >= 0 || s.indexOf(';') >= 0) return false;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c <= 0x20 || c > 0x7e) return false;
-        }
-        return true;
+        return KinoQuarkTicketAndHashSupport.validQuarkServiceTicket(raw);
     }
 
     static String readQuarkServiceTicket(Context context, String cookie) {
@@ -586,17 +578,7 @@ final class TvFtyQuarkSession {
     }
 
     static String sha256Hex(String value) {
-        if (value == null) return "";
-        try {
-            byte[] bytes =
-                    MessageDigest.getInstance("SHA-256")
-                            .digest(value.getBytes(StandardCharsets.UTF_8));
-            StringBuilder s = new StringBuilder(bytes.length * 2);
-            for (byte b : bytes) s.append(String.format(Locale.ROOT, "%02x", b & 255));
-            return s.toString();
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
+        return KinoQuarkTicketAndHashSupport.sha256Hex(value);
     }
 
     private interface MethodVisitor {

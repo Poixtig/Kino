@@ -177,99 +177,35 @@ final class LocalDriveScanner {
     private LocalDriveScanner() {}
 
     static boolean isVideoFileName(String name) {
-        String ext = extensionOf(name);
-        return !ext.isEmpty() && VIDEO_EXTENSIONS.contains(ext);
+        return KinoLocalDrivePathAndMountSupport.isVideoFileName(name);
     }
 
     static boolean isSubtitleFileName(String name) {
-        String ext = extensionOf(name);
-        return !ext.isEmpty() && SUBTITLE_EXTENSIONS.contains(ext);
+        return KinoLocalDrivePathAndMountSupport.isSubtitleFileName(name);
     }
 
     static boolean isIgnoredDirectoryName(String name) {
-        if (name == null || name.trim().isEmpty()) return true;
-        String lower = name.trim().toLowerCase(Locale.ROOT);
-        if (lower.startsWith(".")) return true;
-        return IGNORED_DIRS.contains(lower);
+        return KinoLocalDrivePathAndMountSupport.isIgnoredDirectoryName(name);
     }
 
     static String extensionOf(String name) {
-        if (name == null) return "";
-        int dot = name.lastIndexOf('.');
-        if (dot < 0 || dot >= name.length() - 1) return "";
-        return name.substring(dot + 1).trim().toLowerCase(Locale.ROOT);
+        return KinoLocalDrivePathAndMountSupport.extensionOf(name);
     }
 
     static String stripExtension(String name) {
-        if (name == null) return "";
-        int dot = name.lastIndexOf('.');
-        if (dot <= 0) return name.trim();
-        return name.substring(0, dot).trim();
+        return KinoLocalDrivePathAndMountSupport.stripExtension(name);
     }
 
     static String formatBytes(long bytes) {
-        if (bytes < 1024L) return bytes + " B";
-        double kb = bytes / 1024.0;
-        if (kb < 1024.0) return String.format(Locale.US, "%.0f KB", kb);
-        double mb = kb / 1024.0;
-        if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb);
-        double gb = mb / 1024.0;
-        if (gb < 1024.0) return String.format(Locale.US, "%.1f GB", gb);
-        return String.format(Locale.US, "%.2f TB", gb / 1024.0);
+        return KinoLocalDrivePathAndMountSupport.formatBytes(bytes);
     }
 
-    /**
-     * Pure-JVM parser for {@code /proc/self/mounts} returning mounted removable/USB root paths
-     * while strictly filtering out internal emulated storage and OS partitions.
-     */
     static List<String> parseProcMounts(String mountsContent) {
-        if (mountsContent == null || mountsContent.trim().isEmpty()) {
-            return Collections.emptyList();
-        }
-        Set<String> roots = new LinkedHashSet<>();
-        String[] lines = mountsContent.split("\n");
-        for (String line : lines) {
-            if (line == null || line.trim().isEmpty()) continue;
-            String[] parts = RX_WHITESPACE.split(line.trim());
-            if (parts.length < 3) continue;
-            String mountPoint = parts[1].replace("\\040", " ").trim();
-            String fsType = parts[2].trim().toLowerCase(Locale.ROOT);
-            if (!USB_FS_TYPES.contains(fsType)) continue;
-            if (!isCandidateExternalMountPath(mountPoint)) continue;
-            roots.add(mountPoint);
-        }
-        return new ArrayList<>(roots);
+        return KinoLocalDrivePathAndMountSupport.parseProcMounts(mountsContent);
     }
 
     static boolean isCandidateExternalMountPath(String rawPath) {
-        if (rawPath == null || rawPath.trim().isEmpty()) return false;
-        String p = rawPath.trim();
-        String lower = p.toLowerCase(Locale.ROOT);
-        if (lower.equals("/storage")
-                || lower.equals("/mnt")
-                || lower.startsWith("/storage/emulated")
-                || lower.startsWith("/storage/self")
-                || lower.startsWith("/mnt/runtime")
-                || lower.startsWith("/mnt/pass_through")
-                || lower.startsWith("/mnt/user")
-                || lower.startsWith("/mnt/installer")
-                || lower.startsWith("/mnt/androidwritable")
-                || lower.startsWith("/mnt/obb")
-                || lower.startsWith("/mnt/asec")
-                || lower.startsWith("/mnt/vendor")
-                || lower.startsWith("/mnt/product")
-                || lower.startsWith("/mnt/shell")) {
-            return false;
-        }
-        return lower.startsWith("/storage/")
-                || lower.startsWith("/mnt/usb")
-                || lower.startsWith("/mnt/media_rw/")
-                || lower.startsWith("/mnt/sda")
-                || lower.startsWith("/mnt/sdb")
-                || lower.startsWith("/mnt/sdc")
-                || lower.startsWith("/mnt/external")
-                || lower.startsWith("/mnt/udisk")
-                || lower.startsWith("/udisk");
+        return KinoLocalDrivePathAndMountSupport.isCandidateExternalMountPath(rawPath);
     }
 
     /** Discovers all mounted USB / removable drives plus any user-persisted SAF folders. */

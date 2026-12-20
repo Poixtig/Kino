@@ -47,6 +47,15 @@ object KinoIsoNativeBridge {
         syncOffset: Int,
     ): String?
 
+    @JvmStatic
+    private external fun nativeParseMplsJson(buf: ByteArray): String?
+
+    @JvmStatic
+    private external fun nativeParseClpiProgramInfoJson(buf: ByteArray): String?
+
+    @JvmStatic
+    private external fun nativeParseClpiEpMap(buf: ByteArray): LongArray?
+
     @Synchronized
     private fun ensureNativeLoaded(): Boolean {
         if (nativeLoaded) return true
@@ -63,6 +72,36 @@ object KinoIsoNativeBridge {
 
     @JvmStatic
     fun isNativeAvailable(): Boolean = ensureNativeLoaded()
+
+    @JvmStatic
+    fun parseMplsJson(buf: ByteArray): String? {
+        if (buf.size < 58 || !ensureNativeLoaded()) return null
+        return try {
+            nativeParseMplsJson(buf)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun parseClpiProgramInfoJson(buf: ByteArray): String? {
+        if (buf.size < 40 || !ensureNativeLoaded()) return null
+        return try {
+            nativeParseClpiProgramInfoJson(buf)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun parseClpiEpMapFlat(buf: ByteArray): LongArray? {
+        if (buf.size < 40 || !ensureNativeLoaded()) return null
+        return try {
+            nativeParseClpiEpMap(buf)
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     /**
      * Strips 4-byte BDAV arrival timestamps from full 192-byte M2TS packets in [rawBuf] (up to

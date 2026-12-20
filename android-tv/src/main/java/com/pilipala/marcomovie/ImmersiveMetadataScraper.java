@@ -105,11 +105,7 @@ final class ImmersiveMetadataScraper {
     static double extractDoubanScoreFromText(String text) {
         if (text == null || text.isEmpty()) return 0.0;
         String clean = text.replace('\u3000', ' ').replace('\u00A0', ' ');
-        Matcher m =
-                Pattern.compile(
-                                "(?:豆瓣(?:评分)?|Douban(?:\\s*评分)?|评分)\\s*[:：为是]?\\s*([2-9]\\.[0-9]|10\\.0)\\s*分?",
-                                Pattern.CASE_INSENSITIVE)
-                        .matcher(clean);
+        Matcher m = KinoScraperTextNormalizer.DOUBAN_SCORE_TEXT_PAT.matcher(clean);
         if (m.find()) {
             try {
                 double v = Double.parseDouble(m.group(1));
@@ -123,14 +119,7 @@ final class ImmersiveMetadataScraper {
     static int extractRtPercentFromText(String text) {
         if (text == null || text.isEmpty()) return -1;
         String clean = text.replace('\u3000', ' ').replace('\u00A0', ' ');
-        Matcher m =
-                Pattern.compile(
-                                "(?:烂番茄(?:新鲜度|指数|好评率|评分|口碑)?[^0-9%\\n"
-                                        + "，。；！？]{0,8}|Tomatometer[^0-9%\\n"
-                                        + "]{0,18}|Rotten\\s*Tomatoes[^0-9%\\n"
-                                        + "]{0,24})\\s*(\\d{1,3})\\s*%|(\\d{1,3})\\s*%\\s*(?:的)?(?:烂番茄|新鲜度|Tomatometer)",
-                                Pattern.CASE_INSENSITIVE)
-                        .matcher(clean);
+        Matcher m = KinoScraperTextNormalizer.RT_PERCENT_TEXT_PAT.matcher(clean);
         if (m.find()) {
             String grp = m.group(1) != null ? m.group(1) : m.group(2);
             if (grp != null) {
@@ -145,17 +134,7 @@ final class ImmersiveMetadataScraper {
     }
 
     private static String stripHtmlSnippet(String rawHtml) {
-        if (rawHtml == null || rawHtml.isEmpty()) return "";
-        return rawHtml.replaceAll("<[^>]*>", " ")
-                .replace("&nbsp;", " ")
-                .replace('\u3000', ' ')
-                .replace('\u00A0', ' ')
-                .replace("&quot;", "\"")
-                .replace("&amp;", "&")
-                .replace("&#39;", "'")
-                .replace("&middot;", "·")
-                .replaceAll("\\s+", " ")
-                .trim();
+        return KinoScraperTextNormalizer.stripHtmlSnippet(rawHtml);
     }
 
     private static boolean snippetMatchesTitleAndYear(
@@ -180,7 +159,7 @@ final class ImmersiveMetadataScraper {
         if (!titleMatched) return false;
 
         if (targetYear > 0) {
-            Matcher ym = Pattern.compile("\\b((?:19|20)\\d{2})\\b").matcher(plain);
+            Matcher ym = KinoScraperTextNormalizer.WORD_YEAR_PAT.matcher(plain);
             boolean anyNear = false;
             boolean anyFar = false;
             int count = 0;
@@ -202,16 +181,8 @@ final class ImmersiveMetadataScraper {
     static int extractRtPercentFromBingHtml(
             String html, String rawTitle, String englishTitle, int targetYear) {
         if (html == null || html.isEmpty()) return -1;
-        Matcher algoBlocks =
-                Pattern.compile("<li\\s+class=\"b_algo\"[\\s\\S]*?</li>", Pattern.CASE_INSENSITIVE)
-                        .matcher(html);
-        Pattern rtPat =
-                Pattern.compile(
-                        "(?:烂番茄(?:新鲜度|指数|好评率|评分|口碑)?[^0-9%\\n"
-                                + "，。；！？]{0,8}|Rotten\\s*Tomatoes[^0-9%\\n"
-                                + "]{0,28}|Tomatometer[^0-9%\\n"
-                                + "]{0,22})\\s*(\\d{1,3})\\s*%|(\\d{1,3})\\s*%\\s*(?:的)?(?:烂番茄|新鲜度|Tomatometer|on\\s+Rotten\\s+Tomatoes)",
-                        Pattern.CASE_INSENSITIVE);
+        Matcher algoBlocks = KinoScraperTextNormalizer.BING_ALGO_BLOCK_PAT.matcher(html);
+        Pattern rtPat = KinoScraperTextNormalizer.BING_RT_PAT;
         while (algoBlocks.find()) {
             String block = algoBlocks.group(0);
             String plain = stripHtmlSnippet(block);
@@ -231,7 +202,7 @@ final class ImmersiveMetadataScraper {
                 }
             }
             if (fromRtSite) {
-                Matcher directPct = Pattern.compile("\\b(\\d{1,3})%").matcher(plain);
+                Matcher directPct = KinoScraperTextNormalizer.DIRECT_PCT_PAT.matcher(plain);
                 if (directPct.find()) {
                     try {
                         int pct = Integer.parseInt(directPct.group(1));
@@ -246,13 +217,8 @@ final class ImmersiveMetadataScraper {
 
     static double extractDoubanScoreFromBingHtml(String html, String rawTitle, int targetYear) {
         if (html == null || html.isEmpty()) return 0.0;
-        Matcher algoBlocks =
-                Pattern.compile("<li\\s+class=\"b_algo\"[\\s\\S]*?</li>", Pattern.CASE_INSENSITIVE)
-                        .matcher(html);
-        Pattern dbPat =
-                Pattern.compile(
-                        "(?:豆瓣(?:评分)?|Douban[^0-9\\n]{0,16})\\s*[:：为是]?\\s*([2-9]\\.[0-9])\\s*分?",
-                        Pattern.CASE_INSENSITIVE);
+        Matcher algoBlocks = KinoScraperTextNormalizer.BING_ALGO_BLOCK_PAT.matcher(html);
+        Pattern dbPat = KinoScraperTextNormalizer.BING_DOUBAN_PAT;
         while (algoBlocks.find()) {
             String block = algoBlocks.group(0);
             String plain = stripHtmlSnippet(block);
@@ -462,18 +428,12 @@ final class ImmersiveMetadataScraper {
                     String html = httpGetText(searchUrl, "https://m.douban.com/", true, 3200);
                     if (html != null && html.contains("/movie/subject/")) {
                         Matcher itemMatcher =
-                                Pattern.compile(
-                                                "<a\\s+href=\"/movie/subject/(\\d+)/\"[^>]*>([\\s\\S]*?)</a>",
-                                                Pattern.CASE_INSENSITIVE)
-                                        .matcher(html);
+                                KinoScraperTextNormalizer.DOUBAN_SUBJECT_ITEM_PAT.matcher(html);
                         while (itemMatcher.find()) {
                             String sid = itemMatcher.group(1).trim();
                             String body = itemMatcher.group(2);
                             Matcher tm =
-                                    Pattern.compile(
-                                                    "<span\\s+class=\"subject-title\"[^>]*>([^<]+)</span>",
-                                                    Pattern.CASE_INSENSITIVE)
-                                            .matcher(body);
+                                    KinoScraperTextNormalizer.DOUBAN_SUBJECT_TITLE_PAT.matcher(body);
                             if (!tm.find()) continue;
                             String rawSubTitle = tm.group(1).trim();
                             String normSub = normalizeForStrictCompare(rawSubTitle);
@@ -498,15 +458,13 @@ final class ImmersiveMetadataScraper {
                             boolean hasDefaultImg = body.contains("default");
                             boolean unreleased = body.contains("尚未");
                             String imgUrl = "";
-                            Matcher im = Pattern.compile("src=\"(https?://[^\"]+)\"").matcher(body);
+                            Matcher im = KinoScraperTextNormalizer.HTML_IMG_SRC_PAT.matcher(body);
                             if (im.find() && !hasDefaultImg) {
                                 imgUrl = im.group(1).trim();
                             }
                             double rating = 0.0;
                             Matcher rm =
-                                    Pattern.compile(
-                                                    "data-rating=\"([0-9.]+)\"|<span[^>]*>([2-9]\\.[0-9]|10\\.0)(?:分)?</span>")
-                                            .matcher(body);
+                                    KinoScraperTextNormalizer.DOUBAN_RATING_ATTR_PAT.matcher(body);
                             if (rm.find()) {
                                 String rStr = rm.group(1) != null ? rm.group(1) : rm.group(2);
                                 try {
@@ -686,11 +644,7 @@ final class ImmersiveMetadataScraper {
             String baikeUrl = "https://baike.baidu.com/item/" + URLEncoder.encode(primary, "UTF-8");
             String baikeHtml = httpGetText(baikeUrl, "https://baike.baidu.com/", false, 2600);
             if (baikeHtml != null && !baikeHtml.isEmpty()) {
-                Matcher metaDesc =
-                        Pattern.compile(
-                                        "<meta\\s+name=\"description\"\\s+content=\"([^\"]+)\"",
-                                        Pattern.CASE_INSENSITIVE)
-                                .matcher(baikeHtml);
+                Matcher metaDesc = KinoScraperTextNormalizer.META_DESC_PAT.matcher(baikeHtml);
                 if (metaDesc.find()) {
                     String desc = stripHtmlSnippet(metaDesc.group(1));
                     if (snippetMatchesTitleAndYear(desc, cleanTitle, englishTitle, targetYear)) {
@@ -1296,7 +1250,7 @@ final class ImmersiveMetadataScraper {
             java.util.Set<String> seen,
             int maxAdd) {
         if (raw == null || raw.trim().isEmpty()) return;
-        String[] parts = raw.split("[,，、/|;；]+");
+        String[] parts = KinoScraperTextNormalizer.CAST_SPLIT_PAT.split(raw);
         int added = 0;
         for (String part : parts) {
             String name = part.trim();
@@ -1354,7 +1308,7 @@ final class ImmersiveMetadataScraper {
                         ? official.countries
                         : (v == null || v.area == null ? "" : v.area.trim());
         if (!rawRegion.isEmpty()) {
-            String[] rParts = rawRegion.split("[/,，、;；\\s]+");
+            String[] rParts = KinoScraperTextNormalizer.TAG_SPLIT_PAT.split(rawRegion);
             StringBuilder rBuf = new StringBuilder();
             int rAdded = 0;
             for (String r : rParts) {
@@ -1410,7 +1364,7 @@ final class ImmersiveMetadataScraper {
                                 : (v == null || v.tag == null ? "" : v.tag.trim()));
         boolean hasRegionBadge = !rawRegion.isEmpty();
         if (!genreText.isEmpty()) {
-            String[] gParts = genreText.split("[/,，、;；\\s]+");
+            String[] gParts = KinoScraperTextNormalizer.TAG_SPLIT_PAT.split(genreText);
             StringBuilder gBuf = new StringBuilder();
             int gAdded = 0;
             for (String g : gParts) {
@@ -2149,12 +2103,12 @@ final class ImmersiveMetadataScraper {
             if (m.find()) val = m.group(1);
         }
         if (val == null) return "";
-        return val.replace("&amp;", "&")
-                .replace("&quot;", "\"")
-                .replace("&#39;", "'")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replaceAll("[\\u0000-\\u001f]", "")
+        return KinoScraperTextNormalizer.stripAsciiControl(
+                        val.replace("&amp;", "&")
+                                .replace("&quot;", "\"")
+                                .replace("&#39;", "'")
+                                .replace("&lt;", "<")
+                                .replace("&gt;", ">"))
                 .trim();
     }
 
@@ -2240,7 +2194,7 @@ final class ImmersiveMetadataScraper {
         // Reject clearly stale-year articles/images when targetYear is known
         if (targetYear > 0) {
             java.util.Set<Integer> years = new java.util.HashSet<>();
-            Matcher ym = Pattern.compile("(?<!\\d)(19\\d{2}|20\\d{2})(?!\\d)").matcher(cap);
+            Matcher ym = KinoScraperTextNormalizer.STANDALONE_YEAR_PAT.matcher(cap);
             while (ym.find()) {
                 int y = parseYearInt(ym.group(1));
                 if (y >= 1980 && y <= 2035) years.add(Integer.valueOf(y));
@@ -2275,14 +2229,11 @@ final class ImmersiveMetadataScraper {
         if (title.length() <= 2) {
             if (!hasContext) return false;
             if (!explicitlyQuoted) {
-                String escaped = Pattern.quote(title);
-                if (!Pattern.compile("(?<![\\u4e00-\\u9fff])" + escaped + "(?![\\u4e00-\\u9fff])")
-                        .matcher(cap)
-                        .find()) {
+                if (!KinoScraperTextNormalizer.containsStandaloneCjkToken(cap, title)) {
                     return false;
                 }
             }
-        } else if (title.length() <= 4 && title.matches("^[\\u4e00-\\u9fff]{3,4}$")) {
+        } else if (title.length() >= 3 && title.length() <= 4 && KinoScraperTextNormalizer.isAllCjk(title)) {
             if (!explicitlyQuoted && !hasContext) return false;
             String lowerUrl = imageUrl == null ? "" : imageUrl.toLowerCase(Locale.ROOT);
             if ((lowerUrl.contains("vpic_cover") || lowerUrl.contains("vpic-cover"))

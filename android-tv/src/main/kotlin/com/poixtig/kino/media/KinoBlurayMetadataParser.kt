@@ -5,6 +5,8 @@ package com.poixtig.kino.media
 import com.poixtig.kino.media.KinoIsoEngine.IsoSeekIndex
 import com.poixtig.kino.media.KinoIsoEngine.IsoStreamMeta
 
+import org.json.JSONArray
+import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import kotlin.math.max
@@ -100,13 +102,57 @@ internal object KinoBlurayMetadataParser {
         buf[p + 4] = ((b4 and 0x01) or ((s and 0x7FL).toInt() shl 1)).toByte()
     }
 
+    private fun decodeStreamMetaArray(arr: JSONArray?): List<IsoStreamMeta> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val out = ArrayList<IsoStreamMeta>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(
+                IsoStreamMeta(
+                    pid = o.optInt("pid", 0),
+                    languageCode = o.optString("lang", ""),
+                    codecName = o.optString("codec", ""),
+                    channelLayout = o.optString("channels", ""),
+                    role = o.optString("role", ""),
+                )
+            )
+        }
+        return out
+    }
+
     internal fun parseMpls(data: ByteArray): MplsInfo? {
         if (data.size < 58) return null
         if (data[0] != 'M'.code.toByte() || data[1] != 'P'.code.toByte() ||
             data[2] != 'L'.code.toByte() || data[3] != 'S'.code.toByte()
         ) return null
-        val playListStart = u32be(data, 8)
-        if (playListStart <= 0 || playListStart + 10 > data.size) return null
+        KinoIsoNativeBridge.parseMplsJson(data)?.let { jsonStr ->
+            runCatching {
+                val root = JSONObject(jsonStr)
+                val clipsArr = root.optJSONArray("clips")
+                val clips = ArrayList<MplsClip>(clipsArr?.length() ?: 0)
+                if (clipsArr != null) {
+                    for (i in 0 until clipsArr.length()) {
+                        val c = clipsArr.optJSONObject(i) ?: continue
+                        clips.add(
+                            MplsClip(
+                                name = c.optString("name", ""),
+                                inTime45k = c.optLong("in_time_45k", 0L),
+                                outTime45k = c.optLong("out_time_45k", 0L),
+                            )
+                        )
+                    }
+                }
+                return MplsInfo(
+                    clips = clips,
+                    durationTicks = root.optLong("duration_ticks", 0L),
+                    audioStreams = decodeStreamMetaArray(root.optJSONArray("audio_streams")),
+                    pgsStreams = decodeStreamMetaArray(root.optJSONArray("pgs_streams")),
+                )
+            }
+        }
+        val playListStartLong = u32beUnsigned(data, 8)
+        if (playListStartLong <= 0L || playListStartLong + 10L > data.size.toLong()) return null
+        val playListStart = playListStartLong.toInt()
         val numItems = u16be(data, playListStart + 6)
         var off = playListStart + 10
         val clips = mutableListOf<MplsClip>()
@@ -244,10 +290,20 @@ internal object KinoBlurayMetadataParser {
         if (data[0] != 'H'.code.toByte() || data[1] != 'D'.code.toByte() ||
             data[2] != 'M'.code.toByte() || data[3] != 'V'.code.toByte()
         ) return null
-        val progStart = u32be(data, 12)
-        if (progStart <= 0 || progStart + 6 > data.size) return null
-        val progLen = u32be(data, progStart)
-        val progEnd = min(data.size, progStart + 4 + progLen)
+        KinoIsoNativeBridge.parseClpiProgramInfoJson(data)?.let { jsonStr ->
+            runCatching {
+                val root = JSONObject(jsonStr)
+                return Pair(
+                    decodeStreamMetaArray(root.optJSONArray("audio_streams")),
+                    decodeStreamMetaArray(root.optJSONArray("pgs_streams")),
+                )
+            }
+        }
+        val progStartLong = u32beUnsigned(data, 12)
+        if (progStartLong <= 0L || progStartLong + 6L > data.size.toLong()) return null
+        val progStart = progStartLong.toInt()
+        val progLenLong = u32beUnsigned(data, progStart)
+        val progEnd = min(data.size.toLong(), progStartLong + 4L + progLenLong).toInt()
         var off = progStart + 5
         if (off >= progEnd) return null
         val numPrograms = data[off].toInt() and 0xFF
@@ -376,11 +432,24 @@ internal object KinoBlurayMetadataParser {
         if (data[0] != 'H'.code.toByte() || data[1] != 'D'.code.toByte() ||
             data[2] != 'M'.code.toByte() || data[3] != 'V'.code.toByte()
         ) return emptyList()
-        val cpiStart = u32be(data, 16)
-        if (cpiStart <= 0 || cpiStart + 8 > data.size) return emptyList()
-        val cpiLen = u32be(data, cpiStart)
-        if (cpiLen <= 6) return emptyList()
-        val cpiEnd = min(data.size, cpiStart + 4 + cpiLen)
+        KinoIsoNativeBridge.parseClpiEpMapFlat(data)?.let { flat ->
+            if (flat.size >= 2) {
+                val pairCount = flat.size / 2
+                val out = ArrayList<Pair<Long, Long>>(pairCount)
+                var i = 0
+                while (i + 1 < flat.size) {
+                    out.add(Pair(flat[i], flat[i + 1]))
+                    i += 2
+                }
+                return out
+            }
+        }
+        val cpiStartLong = u32beUnsigned(data, 16)
+        if (cpiStartLong <= 0L || cpiStartLong + 8L > data.size.toLong()) return emptyList()
+        val cpiStart = cpiStartLong.toInt()
+        val cpiLenLong = u32beUnsigned(data, cpiStart)
+        if (cpiLenLong <= 6L) return emptyList()
+        val cpiEnd = min(data.size.toLong(), cpiStartLong + 4L + cpiLenLong).toInt()
         val cpiType = data[cpiStart + 5].toInt() and 0x0F
         if (cpiType != 1) return emptyList()
         val epMapStart = cpiStart + 6

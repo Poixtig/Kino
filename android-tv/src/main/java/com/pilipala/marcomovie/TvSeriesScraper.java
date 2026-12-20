@@ -421,31 +421,29 @@ final class TvSeriesScraper {
 
     static String cleanWorkTitle(String raw) {
         if (raw == null) return "";
-        String s = normalizeSequelNumerals(raw).replaceAll("[\\p{Cntrl}]+", " ").trim();
+        String s = KinoScraperTextNormalizer.replaceControlWithSpace(normalizeSequelNumerals(raw)).trim();
         s = TITLE_NOISE_TAGS.matcher(s).replaceAll(" ");
         s = BRACKET_YEAR_PATTERN.matcher(s).replaceAll(" ");
         String techTrimmed =
-                TECH_NOISE_PATTERN
-                        .matcher(s)
-                        .replaceAll(" ")
-                        .replaceAll("[._]+", " ")
-                        .replaceAll("\\s+", " ")
-                        .trim();
+                KinoScraperTextNormalizer.collapseSpaces(
+                        KinoScraperTextNormalizer.replaceDotsAndUnderscores(
+                                TECH_NOISE_PATTERN.matcher(s).replaceAll(" ")));
         if (!techTrimmed.isEmpty()) {
             s = techTrimmed;
         }
         // Only strip delimited release years (e.g. "三体 2023" / "三体.2023") while preserving
         // integral year titles such as "请回答1988" or "1923".
         String yearTrimmed =
-                DELIMITED_YEAR_PATTERN.matcher(s).replaceAll(" ").replaceAll("\\s+", " ").trim();
+                KinoScraperTextNormalizer.collapseSpaces(DELIMITED_YEAR_PATTERN.matcher(s).replaceAll(" "));
         if (!yearTrimmed.isEmpty()) {
             s = yearTrimmed;
         }
-        s = s.replaceAll("\\s*[\\[【(（]\\s*[\\]】)）]\\s*", " ");
-        s = s.replaceAll("[._]+", " ");
-        s = s.replaceAll("\\s+", " ").trim();
+        s = KinoScraperTextNormalizer.stripEmptyBracketsPadded(s);
+        s = KinoScraperTextNormalizer.replaceDotsAndUnderscores(s);
+        s = KinoScraperTextNormalizer.collapseSpaces(s);
         if (s.isEmpty()) {
-            return raw.replaceAll("[\\p{Cntrl}]+", " ").replaceAll("\\s+", " ").trim();
+            return KinoScraperTextNormalizer.collapseSpaces(
+                    KinoScraperTextNormalizer.replaceControlWithSpace(raw));
         }
         return s;
     }
@@ -629,14 +627,7 @@ final class TvSeriesScraper {
         s = FILE_EXT_PATTERN.matcher(s).replaceFirst("");
         s = stripCopySuffixIfOtherNumberPresent(s);
         s = TECH_NOISE_PATTERN.matcher(s).replaceAll(" ");
-        s = s.replaceAll("[\\[【(（]\\s*[\\]】)）]", " ");
-        s = s.replaceAll("[_]+", " ");
-        s = s.replaceAll("(?:\\s*[.·•]+\\s*){2,}", " · ");
-        s = s.replaceAll("\\s*\\.\\s*", " ");
-        s = s.replaceAll("\\s*&\\s*", " ");
-        s = s.replaceAll("\\s*-\\s*(?=-|$)", " ");
-        s = s.replaceAll("^\\s*[-·._]+\\s*|\\s*[-·._]+\\s*$", "");
-        s = s.replaceAll("\\s+", " ").trim();
+        s = KinoScraperTextNormalizer.normalizeReadableEpisodePunctuation(s);
         return s.isEmpty() ? raw.trim() : s;
     }
 
@@ -928,8 +919,7 @@ final class TvSeriesScraper {
             if (constantNumbers != null && constantNumbers.contains(only)) {
                 // Keep bare numeric labels like "02" or "2", suppress title-only strings like
                 // "斗罗大陆2".
-                boolean hasWordChars =
-                        noDate.replaceAll("[0-9\\s\\p{Punct}_\\-]+", "").length() > 0;
+                boolean hasWordChars = KinoScraperTextNormalizer.hasNonNumericWordChars(noDate);
                 if (hasWordChars) return -1;
             }
             return only;
@@ -1306,12 +1296,7 @@ final class TvSeriesScraper {
             strippedSkeleton =
                     SHORT_ASCII_RELEASE_TOKEN_PATTERN.matcher(strippedSkeleton).replaceAll(" ");
         } while (!strippedSkeleton.equals(prev));
-        strippedSkeleton =
-                strippedSkeleton
-                        .replaceAll("(?:\\s*[.·•]+\\s*)+", " ")
-                        .replaceAll("^\\s*[-·._&]+\\s*|\\s*[-·._&]+\\s*$", "")
-                        .replaceAll("\\s+", " ")
-                        .trim();
+        strippedSkeleton = KinoScraperTextNormalizer.normalizeSkeletonPunctuation(strippedSkeleton);
         if (strippedSkeleton.isEmpty()
                 || BARE_YEAR_OR_PUNCT_PATTERN.matcher(strippedSkeleton).matches()) {
             return "正片";
@@ -1408,9 +1393,8 @@ final class TvSeriesScraper {
                         && readable.length() > cleanSeries.length() + 1
                         && readable.startsWith(cleanSeries)) {
                     String trimmed =
-                            readable.substring(cleanSeries.length())
-                                    .replaceAll("^[\\s._\\-·:：]+", "")
-                                    .trim();
+                            KinoScraperTextNormalizer.stripLeadingSeparators(
+                                    readable.substring(cleanSeries.length()));
                     if (!trimmed.isEmpty()) readable = trimmed;
                 }
                 boolean usableReadable =
@@ -1783,15 +1767,15 @@ final class TvSeriesScraper {
                 }
             }
             String cleanFrom =
-                    cleanReadableEpisodeName(fromEpisode.name, "")
-                            .replaceAll("\\s+", "")
+                    KinoScraperTextNormalizer.stripAllSpaces(
+                                    cleanReadableEpisodeName(fromEpisode.name, ""))
                             .toLowerCase(Locale.ROOT);
             if (!cleanFrom.isEmpty()) {
                 for (Cms.Episode cand : targetLine.episodes) {
                     if (cand == null || cand.name == null) continue;
                     String cleanCand =
-                            cleanReadableEpisodeName(cand.name, "")
-                                    .replaceAll("\\s+", "")
+                            KinoScraperTextNormalizer.stripAllSpaces(
+                                            cleanReadableEpisodeName(cand.name, ""))
                                     .toLowerCase(Locale.ROOT);
                     if (cleanFrom.equals(cleanCand)) {
                         return cand;
@@ -1917,11 +1901,7 @@ final class TvSeriesScraper {
         if (s.isEmpty()) return "";
         // Remove trailing purely decorative/folder share brackets when content before them is
         // meaningful
-        String withoutLenticular = s.replaceAll("【[^】]{4,}】$", "").trim();
-        if (!withoutLenticular.isEmpty()) s = withoutLenticular;
-        s = s.replaceAll("\\s*\\[[^\\]]*(?:网盘|分享|盘|目录|合集)[^\\]]*]\\s*$", "").trim();
-        s = s.replaceAll("^\\s*[-·|]+\\s*|\\s*[-·|]+\\s*$", "").trim();
-        s = s.replaceAll("\\s+", " ");
+        s = KinoScraperTextNormalizer.cleanShareLineDecorators(s);
         return s.isEmpty() ? rawLineName.trim() : s;
     }
 
@@ -2154,16 +2134,11 @@ final class TvSeriesScraper {
             String cleanedEp = stripCloudDriveWords(cleanWorkTitle(epBase));
             if (!cleanedEp.isEmpty()) candidate = cleanedEp;
         }
-        return candidate.replaceAll("\\s+", " ").trim();
+        return KinoScraperTextNormalizer.collapseSpaces(candidate);
     }
 
     private static String stripCloudDriveWords(String text) {
-        if (text == null || text.isEmpty()) return "";
-        return text.replaceAll(
-                        "(?i)(?:阿里云?盘|夸克网盘|夸克资源|夸克|百度云?网?盘|迅雷云?盘|115网盘|UC网盘|原盘|高码率?|杜比视界|臻彩|蓝光|全集|合集|内封字幕|外挂字幕|中英字幕|特效字幕|国粤双语)",
-                        " ")
-                .replaceAll("\\s+", " ")
-                .trim();
+        return KinoScraperTextNormalizer.stripCloudDriveWords(text);
     }
 
     /**
@@ -2301,7 +2276,7 @@ final class TvSeriesScraper {
         if (m.find()) {
             int cut = m.start();
             if (cut >= 2) {
-                String left = raw.substring(0, cut).replaceAll("[\\s._\\-·•:：/\\[【(（]+$", "").trim();
+                String left = KinoScraperTextNormalizer.stripTrailingCutSeparators(raw.substring(0, cut));
                 if (left.length() >= 2) {
                     return left;
                 }
@@ -2312,7 +2287,7 @@ final class TvSeriesScraper {
 
     static String[] splitBilingualTitle(String raw) {
         if (raw == null || raw.trim().isEmpty()) return new String[] {"", ""};
-        String s = raw.replaceAll("[._]+", " ").replaceAll("\\s+", " ").trim();
+        String s = KinoScraperTextNormalizer.collapseSpaces(KinoScraperTextNormalizer.replaceDotsAndUnderscores(raw));
         boolean hasCjk = false;
         boolean hasLatin = false;
         for (int i = 0; i < s.length(); i++) {
@@ -2324,7 +2299,7 @@ final class TvSeriesScraper {
         Matcher cjkFirst = BILINGUAL_CJK_FIRST_PATTERN.matcher(s);
         if (cjkFirst.find()) {
             String cn = cjkFirst.group(1).trim();
-            String en = cjkFirst.group(2).replaceAll("[\\s\\-:：/]+$", "").trim();
+            String en = KinoScraperTextNormalizer.stripTrailingBilingualDelim(cjkFirst.group(2));
             if (cn.length() >= 2
                     && en.length() >= 3
                     && !BILINGUAL_NOISE_LATIN_PATTERN.matcher(en).matches()) {
@@ -2415,7 +2390,7 @@ final class TvSeriesScraper {
             }
         }
         base = stripCloudDriveWords(base);
-        base = base.replaceAll("^[\\s._\\-·•:：/]+|[\\s._\\-·•:：/]+$", "").trim();
+        base = KinoScraperTextNormalizer.stripEdgeBaseSeparators(base);
         String[] split = splitBilingualTitle(base);
         base = split[0];
         String altTitle = split[1];

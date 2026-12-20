@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 use std::collections::{HashMap, VecDeque};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 
@@ -15,8 +15,8 @@ pub struct RingBlockCache {
 
 struct RingInner {
     current_bytes: usize,
-    order: VecDeque<(String, u64)>,
-    map: HashMap<(String, u64), Bytes>,
+    order: VecDeque<(Arc<str>, u64)>,
+    map: HashMap<Arc<str>, HashMap<u64, Bytes>>,
 }
 
 impl RingBlockCache {
@@ -26,14 +26,18 @@ impl RingBlockCache {
             inner: Mutex::new(RingInner {
                 current_bytes: 0,
                 order: VecDeque::with_capacity(64),
-                map: HashMap::with_capacity(64),
+                map: HashMap::with_capacity(8),
             }),
         }
     }
 
     pub fn get(&self, sid: &str, block_idx: u64) -> Option<Bytes> {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.map.get(&(sid.to_string(), block_idx)).cloned()
+        guard
+            .map
+            .get(sid)
+            .and_then(|blocks| blocks.get(&block_idx))
+            .cloned()
     }
 
     pub fn put(&self, sid: &str, block_idx: u64, data: Bytes) {
@@ -42,37 +46,48 @@ impl RingBlockCache {
             return;
         }
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let key = (sid.to_string(), block_idx);
-        if let Some(old) = guard.map.insert(key.clone(), data) {
+        let sid_key = guard
+            .map
+            .get_key_value(sid)
+            .map(|(k, _)| Arc::clone(k))
+            .unwrap_or_else(|| Arc::from(sid));
+        let replaced = guard
+            .map
+            .entry(Arc::clone(&sid_key))
+            .or_default()
+            .insert(block_idx, data);
+        if let Some(old) = replaced {
             guard.current_bytes = guard.current_bytes.saturating_sub(old.len());
-            guard.order.retain(|k| k != &key);
+            guard
+                .order
+                .retain(|(s, idx)| !(*idx == block_idx && s.as_ref() == sid));
         }
-        guard.order.push_back(key);
+        guard.order.push_back((sid_key, block_idx));
         guard.current_bytes = guard.current_bytes.saturating_add(data_len);
         while guard.current_bytes > self.max_bytes {
-            let Some(evict_key) = guard.order.pop_front() else {
+            let Some((evict_sid, evict_idx)) = guard.order.pop_front() else {
                 break;
             };
-            if let Some(evicted) = guard.map.remove(&evict_key) {
-                guard.current_bytes = guard.current_bytes.saturating_sub(evicted.len());
+            let mut remove_session = false;
+            if let Some(blocks) = guard.map.get_mut(evict_sid.as_ref()) {
+                if let Some(evicted) = blocks.remove(&evict_idx) {
+                    guard.current_bytes = guard.current_bytes.saturating_sub(evicted.len());
+                }
+                remove_session = blocks.is_empty();
+            }
+            if remove_session {
+                guard.map.remove(evict_sid.as_ref());
             }
         }
     }
 
     pub fn evict_session(&self, sid: &str) {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let keys: Vec<(String, u64)> = guard
-            .map
-            .keys()
-            .filter(|(s, _)| s == sid)
-            .cloned()
-            .collect();
-        for k in keys {
-            if let Some(removed) = guard.map.remove(&k) {
-                guard.current_bytes = guard.current_bytes.saturating_sub(removed.len());
-            }
+        if let Some(blocks) = guard.map.remove(sid) {
+            let removed_bytes: usize = blocks.values().map(|b| b.len()).sum();
+            guard.current_bytes = guard.current_bytes.saturating_sub(removed_bytes);
         }
-        guard.order.retain(|(s, _)| s != sid);
+        guard.order.retain(|(s, _)| s.as_ref() != sid);
     }
 }
 
@@ -112,5 +127,17 @@ mod tests {
         cache.evict_session("s1");
         assert!(cache.get("s1", 0).is_none());
         assert_eq!(cache.get("s2", 0).as_deref(), Some(&b"bbbb"[..]));
+    }
+
+    #[test]
+    fn evicting_last_block_removes_empty_session_bucket() {
+        let cache = RingBlockCache::new(5);
+        cache.put("s1", 0, Bytes::from_static(b"12345"));
+        cache.put("s2", 0, Bytes::from_static(b"abcde"));
+        assert!(cache.get("s1", 0).is_none());
+        assert_eq!(cache.get("s2", 0).as_deref(), Some(&b"abcde"[..]));
+        let guard = cache.inner.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!guard.map.contains_key("s1"));
+        assert_eq!(guard.map.len(), 1);
     }
 }

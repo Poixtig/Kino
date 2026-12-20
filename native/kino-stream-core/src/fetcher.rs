@@ -15,6 +15,18 @@ use crate::session::{StreamSession, BLOCK_SIZE, HEDGE_MAX_WAIT_MS, HEDGE_TIMEOUT
 
 const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
+/// Resolves immediately if the session is already cancelled, or as soon as `cancel_tx` signals true.
+async fn wait_cancelled(rx: &mut tokio::sync::watch::Receiver<bool>) {
+    if *rx.borrow() {
+        return;
+    }
+    while rx.changed().await.is_ok() {
+        if *rx.borrow() {
+            return;
+        }
+    }
+}
+
 pub fn build_http_client() -> Client {
     Client::builder()
         .pool_max_idle_per_host(16)
@@ -73,7 +85,8 @@ pub fn parse_content_range(header: &str) -> Option<(u64, u64, u64)> {
     }
 }
 
-/// Cold probe with isolated upstream error handling and automatic proxy fallback before directVerified.
+/// Cold probe with isolated upstream error handling, immediate cancellation,
+/// and automatic proxy fallback before directVerified.
 pub async fn probe_session(
     client: &Client,
     session: &Arc<StreamSession>,
@@ -89,6 +102,7 @@ pub async fn probe_session(
         return Ok((existing_len as u64, ct, None));
     }
 
+    let mut cancel_rx = session.cancel_rx.clone();
     for attempt in 0..2 {
         if session.is_cancelled() {
             return Err("session cancelled".to_string());
@@ -96,7 +110,13 @@ pub async fn probe_session(
         let target = session.current_target();
         let headers = build_headers(&target.headers, Some("bytes=0-65535"));
         let t0 = Instant::now();
-        let resp_res = client.get(&target.url).headers(headers).send().await;
+        let resp_res = tokio::select! {
+            biased;
+            _ = wait_cancelled(&mut cancel_rx) => {
+                return Err("session cancelled".to_string());
+            }
+            res = client.get(&target.url).headers(headers).send() => res,
+        };
         match resp_res {
             Ok(resp) => {
                 let status = resp.status().as_u16();
@@ -133,7 +153,14 @@ pub async fn probe_session(
                     }
                     // Consume small 64 KiB cold probe cleanly for reuse if requested at offset 0.
                     let first_chunk = if status == 206 {
-                        match resp.bytes().await {
+                        let bytes_res = tokio::select! {
+                            biased;
+                            _ = wait_cancelled(&mut cancel_rx) => {
+                                return Err("session cancelled".to_string());
+                            }
+                            res = resp.bytes() => res,
+                        };
+                        match bytes_res {
                             Ok(b) if !b.is_empty() => {
                                 let n = b.len() as u64;
                                 session.upstream_bytes.fetch_add(n, Ordering::Relaxed);
@@ -186,10 +213,7 @@ async fn fetch_slice_once(
         let t0 = Instant::now();
         let resp = tokio::select! {
             biased;
-            _ = cancel_rx.changed() => {
-                if *cancel_rx.borrow() {
-                    return None;
-                }
+            _ = wait_cancelled(&mut cancel_rx) => {
                 return None;
             }
             res = client.get(&target.url).headers(headers).send() => {
@@ -232,10 +256,8 @@ async fn fetch_slice_once(
         loop {
             tokio::select! {
                 biased;
-                _ = cancel_rx.changed() => {
-                    if *cancel_rx.borrow() {
-                        return None;
-                    }
+                _ = wait_cancelled(&mut cancel_rx) => {
+                    return None;
                 }
                 chunk = stream.next() => {
                     match chunk {
@@ -303,10 +325,8 @@ async fn fetch_slice_with_retry(
             let backoff_ms = 250u64 << attempt.min(2);
             tokio::select! {
                 biased;
-                _ = cancel_rx.changed() => {
-                    if *cancel_rx.borrow() {
-                        return None;
-                    }
+                _ = wait_cancelled(&mut cancel_rx) => {
+                    return None;
                 }
                 _ = tokio::time::sleep(Duration::from_millis(backoff_ms)) => {}
             }
@@ -371,21 +391,21 @@ pub fn spawn_sliding_stream(
             // Backpressure-aware pacing: wait for downstream channel capacity BEFORE
             // launching more upstream slices so ExoPlayer loadPaused=true never leaves
             // upstream HTTP connections sitting idle until read_timeout -> early EOF.
-            let permit = tokio::select! {
-                biased;
-                _ = cancel_rx.changed() => {
-                    if *cancel_rx.borrow() {
+            // Drop the temporary reserve permit immediately so all 4 channel slots stay
+            // available during await_with_hedge (this task is the sole producer on `tx`).
+            if tx.capacity() == 0 {
+                tokio::select! {
+                    biased;
+                    _ = wait_cancelled(&mut cancel_rx) => {
                         break;
                     }
-                    continue;
-                }
-                res = tx.clone().reserve_owned() => {
-                    match res {
-                        Ok(p) => p,
-                        Err(_) => break,
+                    res = tx.reserve() => {
+                        if res.is_err() {
+                            break;
+                        }
                     }
                 }
-            };
+            }
             // Fast path: check in-memory ring cache for aligned block hits.
             let block_idx = pos / BLOCK_SIZE;
             let off_in_block = (pos % BLOCK_SIZE) as usize;
@@ -395,7 +415,9 @@ pub fn spawn_sliding_stream(
                         session.cache_hits.fetch_add(1, Ordering::Relaxed);
                         let avail = cached.len() - off_in_block;
                         let take = (avail as u64).min(end_pos.saturating_sub(pos).saturating_add(1)) as usize;
-                        let _ = permit.send(Ok(cached.slice(off_in_block..off_in_block + take)));
+                        if tx.send(Ok(cached.slice(off_in_block..off_in_block + take))).await.is_err() {
+                            break;
+                        }
                         pos += take as u64;
                         next_launch = pos;
                         continue;
@@ -453,6 +475,9 @@ pub fn spawn_sliding_stream(
 
             let data = tokio::select! {
                 biased;
+                _ = wait_cancelled(&mut cancel_rx) => {
+                    break;
+                }
                 _ = tx.closed() => {
                     break;
                 }
@@ -463,9 +488,9 @@ pub fn spawn_sliding_stream(
                     let chunk_len = bytes.len() as u64;
                     let is_eof_tail = pos.saturating_add(chunk_len) > end_pos;
                     if chunk_len < expected_len && !is_eof_tail {
-                        let _ = permit.send(Err(format!(
+                        let _ = tx.send(Err(format!(
                             "rust short slice at offset {pos}: got {chunk_len}, expected {expected_len}"
-                        )));
+                        ))).await;
                         break;
                     }
                     if pos % BLOCK_SIZE == 0 {
@@ -483,11 +508,13 @@ pub fn spawn_sliding_stream(
                     }
                     session.delivered_slices.fetch_add(1, Ordering::Relaxed);
                     session.rate_window.record(session.upstream_bytes.load(Ordering::Relaxed));
-                    let _ = permit.send(Ok(bytes));
+                    if tx.send(Ok(bytes)).await.is_err() {
+                        break;
+                    }
                     pos += chunk_len;
                 }
                 _ => {
-                    let _ = permit.send(Err(format!("rust slice failed at offset {pos}")));
+                    let _ = tx.send(Err(format!("rust slice failed at offset {pos}"))).await;
                     break;
                 }
             }

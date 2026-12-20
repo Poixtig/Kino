@@ -13,7 +13,8 @@ import kotlin.math.min
  * Pure HLS playlist rewriting, MPEG-TS sync-byte offset probing, URL resolution, and conservative
  * VOD ad-block stripping extracted from [HlsStreamProxy].
  *
- * Precompiles all regexes and avoids per-segment regex allocations on large VOD M3U8 playlists.
+ * Precompiles all regexes, parses the playlist base [URL] once per rewrite pass, and avoids
+ * per-segment allocations on large VOD M3U8 playlists.
  */
 object KinoHlsPlaylistRewriter {
     private const val PROBE_LIMIT = 64 * 1024
@@ -40,6 +41,32 @@ object KinoHlsPlaylistRewriter {
             else -> -1
         }
         return if (cut >= 0) url.substring(0, cut) else url
+    }
+
+    private fun parseBaseUrl(baseUrl: String?): URL? {
+        if (baseUrl.isNullOrEmpty()) return null
+        return try {
+            URL(baseUrl)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun resolveWithBase(parsedBase: URL?, relative: String?): String {
+        if (relative == null) return ""
+        val trimmed = relative.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            return trimmed
+        }
+        if (parsedBase == null) return trimmed
+        return try {
+            URL(parsedBase, trimmed).toString()
+        } catch (_: Exception) {
+            trimmed
+        }
     }
 
     @JvmStatic
@@ -75,13 +102,13 @@ object KinoHlsPlaylistRewriter {
         if (relative == null) return ""
         val trimmed = relative.trim()
         if (trimmed.isEmpty()) return ""
-        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
-        if (baseUrl.isNullOrEmpty()) return trimmed
-        return try {
-            URL(URL(baseUrl), trimmed).toString()
-        } catch (_: Exception) {
-            trimmed
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            return trimmed
         }
+        val parsedBase = parseBaseUrl(baseUrl) ?: return trimmed
+        return resolveWithBase(parsedBase, trimmed)
     }
 
     @JvmStatic
@@ -92,10 +119,10 @@ object KinoHlsPlaylistRewriter {
         rewriter: HlsStreamProxy.LinkRewriter,
     ): String {
         if (content == null) return ""
-        val rawLines = content.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-        var lines: List<String> = rawLines
+        val parsedBase = parseBaseUrl(baseUrl)
+        var lines: List<String> = content.lineSequence().toList()
         if (stripAds) {
-            lines = stripDiscontinuityAds(lines, baseUrl)
+            lines = stripDiscontinuityAdsInternal(lines, parsedBase)
         }
         val out = StringBuilder(content.length + 512)
         var nextIsVariantPlaylist = false
@@ -119,7 +146,7 @@ object KinoHlsPlaylistRewriter {
                     val sb = StringBuffer()
                     while (m.find()) {
                         val rawUri = m.group(1) ?: ""
-                        val resolved = resolveUrl(baseUrl, rawUri)
+                        val resolved = resolveWithBase(parsedBase, rawUri)
                         val isPlaylist =
                             isMediaPlaylistTag &&
                                 resolved.lowercase(Locale.ROOT).contains(".m3u")
@@ -140,7 +167,7 @@ object KinoHlsPlaylistRewriter {
                     out.append(line)
                 }
             } else {
-                val resolved = resolveUrl(baseUrl, trimmed)
+                val resolved = resolveWithBase(parsedBase, trimmed)
                 if (Cms.isHttp(resolved)) {
                     val isPlaylist =
                         nextIsVariantPlaylist ||
@@ -160,6 +187,10 @@ object KinoHlsPlaylistRewriter {
     @JvmStatic
     fun stripDiscontinuityAds(lines: List<String>?, baseUrl: String?): List<String> {
         if (lines == null) return emptyList()
+        return stripDiscontinuityAdsInternal(lines, parseBaseUrl(baseUrl))
+    }
+
+    private fun stripDiscontinuityAdsInternal(lines: List<String>, parsedBase: URL?): List<String> {
         var isVod = false
         var hasDiscontinuity = false
         for (line in lines) {
@@ -171,7 +202,7 @@ object KinoHlsPlaylistRewriter {
             }
         }
         if (!isVod) return lines
-        if (!hasDiscontinuity) return stripMinorityClusterAds(lines, baseUrl)
+        if (!hasDiscontinuity) return stripMinorityClusterAdsInternal(lines, parsedBase)
 
         val header = ArrayList<String>()
         val footer = ArrayList<String>()
@@ -219,19 +250,21 @@ object KinoHlsPlaylistRewriter {
                 current.segmentCount++
                 current.durationSec += pendingDuration
                 pendingDuration = 0.0
-                val resolved = resolveUrl(baseUrl, t)
+                val resolved = resolveWithBase(parsedBase, t)
                 if (current.hostPathPrefix.isEmpty()) {
                     current.hostPathPrefix = urlPrefixSignature(resolved)
                 }
-                val lower = resolved.lowercase(Locale.ROOT)
-                if (lower.contains("/ad/") ||
-                    lower.contains("/ads/") ||
-                    lower.contains("adjump") ||
-                    lower.contains("advert") ||
-                    lower.contains("_ad_") ||
-                    lower.contains("-ad-")
-                ) {
-                    current.adUrlHint = true
+                if (!current.adUrlHint) {
+                    val lower = resolved.lowercase(Locale.ROOT)
+                    if (lower.contains("/ad/") ||
+                        lower.contains("/ads/") ||
+                        lower.contains("adjump") ||
+                        lower.contains("advert") ||
+                        lower.contains("_ad_") ||
+                        lower.contains("-ad-")
+                    ) {
+                        current.adUrlHint = true
+                    }
                 }
             }
         }
@@ -274,7 +307,7 @@ object KinoHlsPlaylistRewriter {
             }
         }
         if (kept.isEmpty() || removedDuration <= 0.0 || removedDuration > totalDuration * 0.40) {
-            return stripMinorityClusterAds(lines, baseUrl)
+            return stripMinorityClusterAdsInternal(lines, parsedBase)
         }
         val rebuilt = ArrayList<String>(lines.size)
         rebuilt.addAll(header)
@@ -289,6 +322,11 @@ object KinoHlsPlaylistRewriter {
     @JvmStatic
     fun stripMinorityClusterAds(lines: List<String>?, baseUrl: String?): List<String> {
         if (lines == null || lines.size < 20) return lines ?: emptyList()
+        return stripMinorityClusterAdsInternal(lines, parseBaseUrl(baseUrl))
+    }
+
+    private fun stripMinorityClusterAdsInternal(lines: List<String>, parsedBase: URL?): List<String> {
+        if (lines.size < 20) return lines
         val header = ArrayList<String>()
         val footer = ArrayList<String>()
         val segLines = ArrayList<List<String>>()
@@ -328,7 +366,7 @@ object KinoHlsPlaylistRewriter {
                 segLines.add(entry)
                 segDurs.add(if (pendingDur > 0.0) pendingDur else 4.0)
                 pendingDur = 0.0
-                val resolved = resolveUrl(baseUrl, t)
+                val resolved = resolveWithBase(parsedBase, t)
                 segSigs.add(segmentStemSignature(resolved))
             }
         }

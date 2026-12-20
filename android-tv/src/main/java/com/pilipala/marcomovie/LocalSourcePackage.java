@@ -13,6 +13,7 @@ import java.util.zip.*;
 
 /** Copies an imported package into its own immutable directory after validating its entry point. */
 final class LocalSourcePackage {
+    private static final java.util.regex.Pattern RX_INVALID_PACKAGE_ENTRY = java.util.regex.Pattern.compile("[\\\\:'\"\\x00-\\x1f\\x7f\\u2028\\u2029]");
     private static final java.util.regex.Pattern RX_MD5_DELIM = java.util.regex.Pattern.compile(";md5;");
     private static final Pattern RX_SAFE_FILENAME = Pattern.compile("[^\\p{L}\\p{N}._-]");
     private static final Pattern RX_PY_REL_PATH = Pattern.compile("(?:[A-Za-z_]\\w*/)*[A-Za-z_]\\w*\\.py");
@@ -272,8 +273,7 @@ final class LocalSourcePackage {
             if (relative.endsWith("/")) relative = relative.substring(0, relative.length() - 1);
             if (relative.isEmpty()
                     || relative.length() > 512
-                    || java.util.regex.Pattern.compile("[\\\\:'\"\\x00-\\x1f\\x7f\\u2028\\u2029]")
-                            .matcher(relative)
+                    || RX_INVALID_PACKAGE_ENTRY.matcher(relative)
                             .find()) throw new IOException("Python 本地包文件名无效");
             for (String component : relative.split("/", -1))
                 if (component.isEmpty() || component.equals(".") || component.equals(".."))

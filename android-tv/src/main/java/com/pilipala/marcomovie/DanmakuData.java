@@ -12,6 +12,7 @@ import org.w3c.dom.*;
 final class DanmakuData {
     private static final Pattern RX_CDATA = Pattern.compile("<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>");
     private static final Pattern RX_CNTRL = Pattern.compile("[\\p{Cntrl}]");
+    private static final Pattern RX_DANMU_TAG = Pattern.compile("<d\\b[^>]*\\bp\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>([\\s\\S]*?)</d>", Pattern.CASE_INSENSITIVE);
     static final class Comment {
         long time;
         int mode = 1, color = 0xffffff;
@@ -112,11 +113,7 @@ final class DanmakuData {
                     }
                 }
             } catch (Exception domError) {
-                java.util.regex.Matcher m =
-                        java.util.regex.Pattern.compile(
-                                        "<d\\b[^>]*\\bp\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>([\\s\\S]*?)</d>",
-                                        java.util.regex.Pattern.CASE_INSENSITIVE)
-                                .matcher(sanitized);
+                java.util.regex.Matcher m = RX_DANMU_TAG.matcher(sanitized);
                 int count = 0;
                 while (m.find() && count < 20000) {
                     count++;

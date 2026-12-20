@@ -104,34 +104,11 @@ final class ImmersiveMetadataScraper {
     }
 
     static double extractDoubanScoreFromText(String text) {
-        if (text == null || text.isEmpty()) return 0.0;
-        String clean = text.replace('\u3000', ' ').replace('\u00A0', ' ');
-        Matcher m = KinoScraperTextNormalizer.DOUBAN_SCORE_TEXT_PAT.matcher(clean);
-        if (m.find()) {
-            try {
-                double v = Double.parseDouble(m.group(1));
-                if (v >= 2.0 && v <= 9.9) return v;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return 0.0;
+        return KinoImmersiveFactAndCastSupport.extractDoubanScoreFromText(text);
     }
 
     static int extractRtPercentFromText(String text) {
-        if (text == null || text.isEmpty()) return -1;
-        String clean = text.replace('\u3000', ' ').replace('\u00A0', ' ');
-        Matcher m = KinoScraperTextNormalizer.RT_PERCENT_TEXT_PAT.matcher(clean);
-        if (m.find()) {
-            String grp = m.group(1) != null ? m.group(1) : m.group(2);
-            if (grp != null) {
-                try {
-                    int pct = Integer.parseInt(grp);
-                    if (pct >= 1 && pct <= 100) return pct;
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        }
-        return -1;
+        return KinoImmersiveFactAndCastSupport.extractRtPercentFromText(text);
     }
 
     private static String stripHtmlSnippet(String rawHtml) {
@@ -1162,29 +1139,11 @@ final class ImmersiveMetadataScraper {
     }
 
     private static String joinJsonStringArray(JSONArray arr, String sep, int maxItems) {
-        if (arr == null || arr.length() == 0) return "";
-        StringBuilder sb = new StringBuilder();
-        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
-        int count = 0;
-        for (int i = 0; i < arr.length() && count < maxItems; i++) {
-            String s = arr.optString(i, "").trim();
-            if (s.isEmpty() || !seen.add(normalizeFactTokenKey(s))) continue;
-            if (sb.length() > 0) sb.append(sep);
-            sb.append(s);
-            count++;
-        }
-        return sb.toString();
+        return KinoImmersiveFactAndCastSupport.joinJsonStringArray(arr, sep, maxItems);
     }
 
     static String normalizeFactTokenKey(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim().toLowerCase(java.util.Locale.ROOT);
-        if (s.equals("大陆") || s.equals("内地") || s.equals("国产") || s.equals("中国内地")) {
-            return "中国大陆";
-        }
-        if (s.equals("香港")) return "中国香港";
-        if (s.equals("台湾")) return "中国台湾";
-        return s;
+        return KinoImmersiveFactAndCastSupport.normalizeFactTokenKey(raw);
     }
 
     private static void appendDoubanPeopleArray(
@@ -1192,205 +1151,24 @@ final class ImmersiveMetadataScraper {
             boolean isDirector,
             java.util.List<CastMember> out,
             java.util.Set<String> seen) {
-        if (arr == null) return;
-        for (int i = 0; i < arr.length() && out.size() < 16; i++) {
-            JSONObject p = arr.optJSONObject(i);
-            if (p == null) continue;
-            CastMember m = parseDoubanPersonObject(p, isDirector);
-            if (m != null && !m.name.isEmpty() && seen.add(m.name)) {
-                out.add(m);
-            }
-        }
+        KinoImmersiveFactAndCastSupport.appendDoubanPeopleArray(arr, isDirector, out, seen);
     }
 
     private static CastMember parseDoubanPersonObject(JSONObject p, boolean isDirector) {
-        String name = p.optString("name", "").trim();
-        if (name.isEmpty()) return null;
-        String role = p.optString("character", "").trim();
-        if (role.isEmpty()) {
-            JSONArray roles = p.optJSONArray("roles");
-            if (roles != null && roles.length() > 0) {
-                role = roles.optString(0, "").trim();
-            }
-        }
-        if (role.startsWith("饰 ") || role.startsWith("饰:")) {
-            role = role.substring(2).trim();
-        }
-        if (role.isEmpty()) {
-            role = isDirector ? "导演" : "演员";
-        }
-        String avatarUrl = "";
-        JSONObject avatar = p.optJSONObject("avatar");
-        if (avatar != null) {
-            avatarUrl = avatar.optString("normal", "").trim();
-            if (avatarUrl.isEmpty()) avatarUrl = avatar.optString("large", "").trim();
-        }
-        if (avatarUrl.isEmpty()) {
-            avatarUrl = p.optString("cover_url", "").trim();
-        }
-        if (avatarUrl.contains("celebrity-default") || avatarUrl.contains("personage-default")) {
-            avatarUrl = "";
-        }
-        avatarUrl = normalizeCoverUrl(avatarUrl);
-        return new CastMember(name, role, avatarUrl, isDirector);
+        return KinoImmersiveFactAndCastSupport.parseDoubanPersonObject(p, isDirector);
     }
 
     static java.util.List<CastMember> parseCastNamesFallback(String director, String actor) {
-        java.util.List<CastMember> out = new java.util.ArrayList<>();
-        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
-        addSplitCast(director, "导演", true, out, seen, 3);
-        addSplitCast(actor, "主演", false, out, seen, 12);
-        return out;
-    }
-
-    private static void addSplitCast(
-            String raw,
-            String role,
-            boolean isDirector,
-            java.util.List<CastMember> out,
-            java.util.Set<String> seen,
-            int maxAdd) {
-        if (raw == null || raw.trim().isEmpty()) return;
-        String[] parts = KinoScraperTextNormalizer.CAST_SPLIT_PAT.split(raw);
-        int added = 0;
-        for (String part : parts) {
-            String name = part.trim();
-            if (name.isEmpty() || "未知".equals(name) || "暂无".equals(name) || "内详".equals(name)) {
-                continue;
-            }
-            if (seen.add(name)) {
-                out.add(new CastMember(name, role, "", isDirector));
-                if (++added >= maxAdd) break;
-            }
-        }
-    }
-
-    private static boolean isRedundantRegionCategoryLabel(String token) {
-        return "国产剧".equals(token)
-                || "大陆剧".equals(token)
-                || "内地剧".equals(token)
-                || "港剧".equals(token)
-                || "港台剧".equals(token)
-                || "台剧".equals(token)
-                || "美剧".equals(token)
-                || "欧美剧".equals(token)
-                || "韩剧".equals(token)
-                || "日韩剧".equals(token)
-                || "日剧".equals(token)
-                || "英剧".equals(token)
-                || "泰剧".equals(token);
+        return KinoImmersiveFactAndCastSupport.parseCastNamesFallback(director, actor);
     }
 
     static java.util.List<String> buildOfficialFactBadges(
             Cms.Video v, SubjectDetails official, int detectedSeasons) {
-        java.util.List<String> parts = new java.util.ArrayList<>();
-        java.util.Set<String> seenTokens = new java.util.LinkedHashSet<>();
-        String videoYear = v == null ? "" : extractFourDigitYear(v.year);
-        String officialYear = official != null ? extractFourDigitYear(official.year) : "";
-        String year = !officialYear.isEmpty() ? officialYear : videoYear;
-        if (v != null && !videoYear.isEmpty() && !officialYear.isEmpty()) {
-            int inferredS = TvSeriesScraper.inferVideoSeasonNumber(v);
-            try {
-                int vy = Integer.parseInt(videoYear);
-                int oy = Integer.parseInt(officialYear);
-                if (inferredS >= 2 && oy + 1 < vy) {
-                    // Do not let a Season-1 Douban record clobber a later season's release year
-                    year = videoYear;
-                }
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        if (!year.isEmpty() && seenTokens.add(normalizeFactTokenKey(year))) {
-            parts.add(year);
-        }
-
-        String rawRegion =
-                official != null && !official.countries.isEmpty()
-                        ? official.countries
-                        : (v == null || v.area == null ? "" : v.area.trim());
-        if (!rawRegion.isEmpty()) {
-            String[] rParts = KinoScraperTextNormalizer.TAG_SPLIT_PAT.split(rawRegion);
-            StringBuilder rBuf = new StringBuilder();
-            int rAdded = 0;
-            for (String r : rParts) {
-                String clean = r.trim();
-                if (clean.isEmpty()) continue;
-                if (!seenTokens.add(normalizeFactTokenKey(clean))) continue;
-                if (rBuf.length() > 0) rBuf.append(" / ");
-                rBuf.append(clean);
-                if (++rAdded >= 2) break;
-            }
-            if (rBuf.length() > 0) parts.add(rBuf.toString());
-        }
-
-        int seasons =
-                Math.max(
-                        official != null ? official.seasonsCount : 0, Math.max(0, detectedSeasons));
-        if (seasons > 1) {
-            parts.add("共 " + seasons + " 季");
-        }
-
-        String episodeOrDuration = "";
-        if (official != null && official.episodesCount > 0) {
-            episodeOrDuration = "全 " + official.episodesCount + " 集";
-        } else if (v != null && v.lines != null && !v.lines.isEmpty()) {
-            int maxEp = 0;
-            for (Cms.Line line : v.lines) {
-                if (line != null && line.episodes != null && line.episodes.size() > maxEp) {
-                    maxEp = line.episodes.size();
-                }
-            }
-            if (maxEp > 1) {
-                episodeOrDuration = "共 " + maxEp + " 集";
-            } else if (official != null && !official.duration.isEmpty()) {
-                episodeOrDuration = official.duration;
-            } else if (v.remarks != null && !v.remarks.trim().isEmpty()) {
-                episodeOrDuration = v.remarks.trim();
-            }
-        } else if (official != null && !official.duration.isEmpty()) {
-            episodeOrDuration = official.duration;
-        } else if (v != null && v.remarks != null && !v.remarks.trim().isEmpty()) {
-            episodeOrDuration = v.remarks.trim();
-        }
-        if (!episodeOrDuration.isEmpty()
-                && seenTokens.add(normalizeFactTokenKey(episodeOrDuration))) {
-            parts.add(episodeOrDuration);
-        }
-
-        String genreText =
-                official != null && !official.genres.isEmpty()
-                        ? official.genres
-                        : (v != null && v.genre != null && !v.genre.trim().isEmpty()
-                                ? v.genre.trim()
-                                : (v == null || v.tag == null ? "" : v.tag.trim()));
-        boolean hasRegionBadge = !rawRegion.isEmpty();
-        if (!genreText.isEmpty()) {
-            String[] gParts = KinoScraperTextNormalizer.TAG_SPLIT_PAT.split(genreText);
-            StringBuilder gBuf = new StringBuilder();
-            int gAdded = 0;
-            for (String g : gParts) {
-                String clean = g.trim();
-                if (clean.isEmpty()) continue;
-                if (hasRegionBadge && isRedundantRegionCategoryLabel(clean)) continue;
-                String normKey = normalizeFactTokenKey(clean);
-                if (!seenTokens.add(normKey)) continue;
-                if (gBuf.length() > 0) gBuf.append(" / ");
-                gBuf.append(clean);
-                if (++gAdded >= 2) break;
-            }
-            if (gBuf.length() > 0) parts.add(gBuf.toString());
-        }
-        return parts;
+        return KinoImmersiveFactAndCastSupport.buildOfficialFactBadges(v, official, detectedSeasons);
     }
 
     static String formatOfficialFactLine(Cms.Video v, SubjectDetails official) {
-        java.util.List<String> parts = buildOfficialFactBadges(v, official, 0);
-        StringBuilder joined = new StringBuilder();
-        for (int i = 0; i < parts.size(); i++) {
-            if (i > 0) joined.append("  ·  ");
-            joined.append(parts.get(i));
-        }
-        return joined.toString();
+        return KinoImmersiveFactAndCastSupport.formatOfficialFactLine(v, official);
     }
 
     static void resolveSubjectDetails(
@@ -1551,98 +1329,8 @@ final class ImmersiveMetadataScraper {
         }
     }
 
-    private static final String[] REJECTED_PHOTO_KEYWORDS = {
-        "花絮",
-        "发布会",
-        "开机",
-        "杀青",
-        "路透",
-        "首映",
-        "宣传",
-        "访谈",
-        "采访",
-        "幕后",
-        "片场",
-        "工作照",
-        "现场",
-        "截图",
-        "字幕",
-        "合影",
-        "签名",
-        "红毯",
-        "颁奖",
-        "活动",
-        "粉丝",
-        "杂志",
-        "写真",
-        "动图",
-        "表情包",
-        "gif",
-        "meme",
-        "behind the scenes",
-        "premiere",
-        "press",
-        "interview",
-        "event",
-        "backstage"
-    };
-
-    private static final String[] OFFICIAL_POSTER_KEYWORDS = {
-        "海报",
-        "壁纸",
-        "横版",
-        "横屏",
-        "官方",
-        "主视觉",
-        "概念",
-        "终极",
-        "定档",
-        "剧集海报",
-        "poster",
-        "wallpaper",
-        "key art",
-        "banner"
-    };
-
-    /**
-     * Pure landscape artwork scorer: strongly prefers official HD horizontal wallpapers (W) and
-     * official landscape posters (R) over stills (S), enforces 16:9-friendly aspect ratio and HD
-     * resolution, and rejects behind-the-scenes/event/subtitle/portrait frames.
-     */
     static int scoreLandscapePhoto(int w, int h, String desc, String photoType) {
-        if (w < 800 || h < 420) return -1;
-        float ar = (float) w / h;
-        if (ar < 1.45f || ar > 2.45f) return -1;
-        String low = desc == null ? "" : desc.trim().toLowerCase(Locale.ROOT);
-        if (!low.isEmpty()) {
-            for (String kw : REJECTED_PHOTO_KEYWORDS) {
-                if (low.contains(kw)) return -1;
-            }
-        }
-        int score;
-        if ("W".equalsIgnoreCase(photoType)) score = 140;
-        else if ("R".equalsIgnoreCase(photoType)) score = 120;
-        else if ("H".equalsIgnoreCase(photoType)) score = 110;
-        else score = 55;
-
-        if (w >= 1920) score += 36;
-        else if (w >= 1280) score += 24;
-        else if (w >= 1000) score += 12;
-
-        float arDiff = Math.abs(ar - 1.778f);
-        if (arDiff <= 0.14f) score += 28;
-        else if (arDiff <= 0.28f) score += 14;
-        else if (arDiff > 0.45f) score -= 12;
-
-        if (!low.isEmpty()) {
-            for (String kw : OFFICIAL_POSTER_KEYWORDS) {
-                if (low.contains(kw)) {
-                    score += 20;
-                    break;
-                }
-            }
-        }
-        return score;
+        return KinoImmersiveFactAndCastSupport.scoreLandscapePhoto(w, h, desc, photoType);
     }
 
     static java.util.List<String> extractBestDoubanLandscapeUrls(
@@ -2314,25 +2002,11 @@ final class ImmersiveMetadataScraper {
     }
 
     private static int parseYearInt(String y) {
-        if (y == null || y.isEmpty()) return 0;
-        try {
-            return Integer.parseInt(y.trim());
-        } catch (Exception e) {
-            return 0;
-        }
+        return KinoImmersiveFactAndCastSupport.parseYearInt(y);
     }
 
     private static String normalizeCoverUrl(String raw) {
-        if (raw == null || raw.isEmpty()) return "";
-        String url = raw.trim();
-        if (url.startsWith("//")) url = "https:" + url;
-        else if (url.startsWith("http://")) url = "https://" + url.substring(7);
-        if (url.contains("img9.doubanio.com")) {
-            url = url.replace("img9.doubanio.com", "img3.doubanio.com");
-        }
-        int at = url.indexOf('@');
-        if (at > 0) url = url.substring(0, at);
-        return url;
+        return KinoImmersiveFactAndCastSupport.normalizeCoverUrl(raw);
     }
 
     static String httpGetText(

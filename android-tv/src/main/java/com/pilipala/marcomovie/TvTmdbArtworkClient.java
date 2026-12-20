@@ -1054,79 +1054,23 @@ final class TvTmdbArtworkClient {
     }
 
     private static List<String> sanitizeAltTitles(String primaryTitle, List<String> raw) {
-        List<String> out = new ArrayList<>();
-        if (raw == null || raw.isEmpty()) return out;
-        String normPrimary = ImmersivePoster.normalizeForStrictCompare(primaryTitle);
-        Set<String> seen = new LinkedHashSet<>();
-        if (!normPrimary.isEmpty()) seen.add(normPrimary);
-        for (String item : raw) {
-            if (item == null) continue;
-            String clean = item.trim();
-            if (clean.length() < 2 || clean.length() > 96) continue;
-            String norm = ImmersivePoster.normalizeForStrictCompare(clean);
-            if (norm.length() < 2 || !seen.add(norm)) continue;
-            out.add(clean);
-            if (out.size() >= 3) break;
-        }
-        return out;
+        return KinoTmdbTitleAndLogoSupport.sanitizeAltTitles(primaryTitle, raw);
     }
 
-    /**
-     * Extracts normalized main-title head before a subtitle separator (colon, dash, or CJK space),
-     * e.g. "石纪元 新纪元" -> "石纪元", "疯狂原始人2：新纪元" -> "疯狂原始人2".
-     */
     static String extractMainTitleHead(String title) {
-        if (title == null) return "";
-        String t = title.trim();
-        if (t.length() < 4) return "";
-        String cut = extractColonPrefix(t);
-        if (cut.isEmpty()) cut = extractAnimeShortPrefix(t);
-        if (cut.isEmpty()) {
-            int sp = t.indexOf(' ');
-            if (sp >= 2 && sp < t.length() - 2) {
-                String head = t.substring(0, sp).trim();
-                if (containsCjk(head) && head.length() >= 2) cut = head;
-            }
-        }
-        return cut.isEmpty() ? "" : ImmersivePoster.normalizeForStrictCompare(cut);
+        return KinoTmdbTitleAndLogoSupport.extractMainTitleHead(title);
     }
 
     static String extractColonPrefix(String title) {
-        if (title == null) return "";
-        String t = title.trim();
-        for (int i = 0; i < t.length(); i++) {
-            char c = t.charAt(i);
-            if (c == '：' || c == ':') {
-                String prefix = t.substring(0, i).trim();
-                return prefix.length() >= 2 ? prefix : "";
-            }
-        }
-        return "";
+        return KinoTmdbTitleAndLogoSupport.extractColonPrefix(title);
     }
 
-    private static final Pattern LONG_RUNNING_TITLE_PATTERN =
-            Pattern.compile(
-                    "(?i)(?:年番|重制版|TV版|全集|合集|动态漫|\\b\\d{1,2}\\s*[-~—至]\\s*(?:[5-9]\\d|\\d{3,4})\\b)");
-    private static final Pattern LONG_RUNNING_QUALIFIER_STRIP =
-            Pattern.compile(
-                    "(?i)[\\s·:：\\-—（(\\[【]*(?:年番\\s*\\d*|重制版|TV版|全集|合集|动态漫|特别篇|剧场合集|(?:\\d{1,2}\\s*[-~—至]\\s*\\d{2,4}\\s*[集话]?))[）)\\]】]*");
-
     static boolean isLongRunningTitle(String title) {
-        return title != null && LONG_RUNNING_TITLE_PATTERN.matcher(title).find();
+        return KinoTmdbTitleAndLogoSupport.isLongRunningTitle(title);
     }
 
     static String stripLongRunningAnimeQualifiers(String title) {
-        if (title == null) return "";
-        String t = title.trim();
-        if (t.isEmpty()) return "";
-        String cleaned = LONG_RUNNING_QUALIFIER_STRIP.matcher(t).replaceAll(" ");
-        cleaned = KinoScraperTextNormalizer.TRAILING_ARC_PAT.matcher(cleaned).replaceAll("");
-        cleaned =
-                KinoScraperTextNormalizer.TRAILING_TITLE_DELIM_PAT
-                        .matcher(KinoScraperTextNormalizer.collapseMultiSpaces(cleaned))
-                        .replaceAll("")
-                        .trim();
-        return cleaned.length() >= 2 ? cleaned : "";
+        return KinoTmdbTitleAndLogoSupport.stripLongRunningAnimeQualifiers(title);
     }
 
     /**
@@ -1306,30 +1250,7 @@ final class TvTmdbArtworkClient {
     }
 
     static String extractAnimeShortPrefix(String title) {
-        if (title == null) return "";
-        String t = title.trim();
-        if (t.length() < 5) return "";
-        int cut = -1;
-        for (int i = 2; i < t.length(); i++) {
-            char c = t.charAt(i);
-            if (c == '～' || c == '~' || c == '：' || c == ':' || c == '—' || c == '–'
-                    || c == '（' || c == '(' || c == '【' || c == '[' || c == '!' || c == '！'
-                    || c == '?' || c == '？') {
-                cut = i;
-                break;
-            }
-            if (c == '-' && i > 2 && i + 1 < t.length() && t.charAt(i - 1) == ' ' && t.charAt(i + 1) == ' ') {
-                cut = i - 1;
-                break;
-            }
-        }
-        if (cut >= 2) {
-            String prefix = t.substring(0, cut).trim();
-            if (prefix.length() >= 2 && prefix.length() < t.length()) {
-                return prefix;
-            }
-        }
-        return "";
+        return KinoTmdbTitleAndLogoSupport.extractAnimeShortPrefix(title);
     }
 
     /**
@@ -1615,77 +1536,19 @@ final class TvTmdbArtworkClient {
     }
 
     static boolean isBearerToken(String apiKey) {
-        return apiKey != null && apiKey.length() > 40 && apiKey.contains(".");
+        return KinoTmdbTitleAndLogoSupport.isBearerToken(apiKey);
     }
 
-    private static final Pattern CN_SEASON_QUALIFIER =
-            Pattern.compile("[\\s·:：\\-—]*第\\s*[一二三四五六七八九十百零〇\\d]+\\s*[季部]");
-    private static final Pattern EN_SEASON_QUALIFIER =
-            Pattern.compile("(?i)[\\s·:：\\-—]*(?:\\bSeason\\s*\\d+\\b|\\bS0?\\d{1,2}\\b)");
-    private static final Pattern CN_SEQUEL_SEASON_GT1 =
-            Pattern.compile("第\\s*(?:[二三四五六七八九十]|[2-9]|\\d{2,})\\s*[季部]");
-    private static final Pattern EN_SEQUEL_SEASON_GT1 =
-            Pattern.compile("(?i)\\b(?:Season\\s*(?:[2-9]|\\d{2,})|S0?(?:[2-9]|\\d{2,}))\\b");
-    private static final Pattern TRAILING_SEQUEL_NUM =
-            Pattern.compile(
-                    "^([\\u4e00-\\u9fa5A-Za-z][\\u4e00-\\u9fa5A-Za-z\\s·:：\\-—]{0,28}?[\\u4e00-\\u9fa5A-Za-z])\\s*(?:([2-9])|(VIII|VII|III|IX|IV|VI|II|V))\\s*$");
-
     static String stripSeasonQualifier(String title) {
-        if (title == null) return "";
-        String trimmed = title.trim();
-        if (trimmed.isEmpty()) return "";
-        String working = SearchVariants.normalizeUnicodeRoman(trimmed);
-        working = CN_SEASON_QUALIFIER.matcher(working).replaceAll(" ");
-        working = EN_SEASON_QUALIFIER.matcher(working).replaceAll(" ");
-        working =
-                KinoScraperTextNormalizer.collapseMultiSpaces(
-                                KinoScraperTextNormalizer.TRAILING_TITLE_DELIM_PAT
-                                        .matcher(working)
-                                        .replaceAll(""))
-                        .trim();
-        Matcher trail = TRAILING_SEQUEL_NUM.matcher(working);
-        if (trail.matches()) {
-            String candidateBase =
-                    KinoScraperTextNormalizer.TRAILING_TITLE_DELIM_PAT
-                            .matcher(trail.group(1))
-                            .replaceAll("")
-                            .trim();
-            if (candidateBase.length() >= 2
-                    && !KinoScraperTextNormalizer.RESOLUTION_SUFFIX_PAT
-                            .matcher(candidateBase)
-                            .matches()) {
-                working = candidateBase;
-            }
-        }
-        return working.length() >= 2 ? working : trimmed;
+        return KinoTmdbTitleAndLogoSupport.stripSeasonQualifier(title);
     }
 
     static boolean hasSequelOrSeasonQualifier(String title) {
-        if (title == null || title.trim().isEmpty()) return false;
-        String norm = SearchVariants.normalizeUnicodeRoman(title.trim());
-        if (CN_SEQUEL_SEASON_GT1.matcher(norm).find()
-                || EN_SEQUEL_SEASON_GT1.matcher(norm).find()) {
-            return true;
-        }
-        String withoutFirstSeason =
-                KinoScraperTextNormalizer.EN_FIRST_SEASON_PAT
-                        .matcher(
-                                KinoScraperTextNormalizer.CN_FIRST_SEASON_PAT
-                                        .matcher(norm)
-                                        .replaceAll(""))
-                        .replaceAll("")
-                        .trim();
-        String stripped = stripSeasonQualifier(withoutFirstSeason);
-        return !stripped.isEmpty() && !stripped.equalsIgnoreCase(withoutFirstSeason);
+        return KinoTmdbTitleAndLogoSupport.hasSequelOrSeasonQualifier(title);
     }
 
     static boolean containsCjk(String text) {
-        if (text == null || text.isEmpty()) return false;
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (ch >= '\u4e00' && ch <= '\u9fff') return true;
-        }
-        return false;
+        return KinoTmdbTitleAndLogoSupport.containsCjk(text);
     }
 
     static String[] parseTmdbSearchBest(
@@ -2059,101 +1922,35 @@ final class TvTmdbArtworkClient {
     static final int LOGO_SIMPLIFIED = 6;
 
     private static String titleValue(JSONObject object, String field) {
-        return object == null || object.isNull(field) ? "" : object.optString(field, "").trim();
+        return KinoTmdbTitleAndLogoSupport.titleValue(object, field);
     }
 
     private static String mainlandReleaseTitle(
             JSONArray rows, String titleField, String searchTitle, String detailTitle) {
-        String mainland = "";
-        for (int i = 0; rows != null && i < rows.length(); i++) {
-            JSONObject row = rows.optJSONObject(i);
-            if (row == null
-                    || !"zh".equals(safeIso(row.optString("iso_639_1")))
-                    || !"cn".equals(safeIso(row.optString("iso_3166_1")))) continue;
-            String title = titleValue(row.optJSONObject("data"), titleField);
-            if (containsCjk(title)) return title;
-            if (mainland.isEmpty()) mainland = title;
-        }
-        // TMDB can populate an untranslated zh-CN field with the original title. An actual
-        // translated name from either zh-CN response takes precedence over that fallback.
-        if (containsCjk(searchTitle)) return searchTitle;
-        if (containsCjk(detailTitle)) return detailTitle;
-        if (!mainland.isEmpty()) return mainland;
-        return searchTitle == null || searchTitle.trim().isEmpty()
-                ? detailTitle
-                : searchTitle.trim();
+        return KinoTmdbTitleAndLogoSupport.mainlandReleaseTitle(
+                rows, titleField, searchTitle, detailTitle);
     }
 
     static boolean usesOriginalEnglishTitle(
             String displayed, String localized, String original, String originalLanguage) {
-        if (!"en".equals(safeIso(originalLanguage))) return false;
-        String originalKey = englishTitleKey(original);
-        return !originalKey.isEmpty()
-                && originalKey.equals(englishTitleKey(localized))
-                && originalKey.equals(englishTitleKey(displayed));
+        return KinoTmdbTitleAndLogoSupport.usesOriginalEnglishTitle(
+                displayed, localized, original, originalLanguage);
     }
 
     private static String englishTitleKey(String title) {
-        if (title == null) return "";
-        String normalized = java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFKD);
-        normalized = CN_SEASON_QUALIFIER.matcher(normalized).replaceAll(" ");
-        normalized = EN_SEASON_QUALIFIER.matcher(normalized).replaceAll(" ");
-        // Preserve numerically named releases such as 1883 and distinguish 2:22 from 222.
-        String trimmedNorm = normalized.trim();
-        if (KinoScraperTextNormalizer.NUMERIC_TITLE_PAT.matcher(trimmedNorm).matches()) {
-            return trimmedNorm;
-        }
-        String key =
-                KinoScraperTextNormalizer.ALNUM_KEY_STRIP_PAT
-                        .matcher(normalized.toLowerCase(Locale.ROOT))
-                        .replaceAll("");
-        return KinoScraperTextNormalizer.ENGLISH_KEY_PAT.matcher(key).matches()
-                        && !"null".equals(key)
-                ? key
-                : "";
+        return KinoTmdbTitleAndLogoSupport.englishTitleKey(title);
     }
 
     static int logoLanguageRank(JSONObject logo, String workOriginalLanguage, boolean allowEnglish) {
-        String lang = safeIso(logo.optString("iso_639_1", "")).replace('_', '-');
-        String[] tags = lang.split("-", -1);
-        String primary = tags[0];
-        if ("tw".equals(primary) || "hk".equals(primary)) return LOGO_TRADITIONAL;
-        if ("zh".equals(primary) || "cn".equals(primary) || "yue".equals(primary)) {
-            String region = safeIso(logo.optString("iso_3166_1", ""));
-            for (int i = 1; i < tags.length; i++) {
-                if ("hans".equals(tags[i])) return LOGO_SIMPLIFIED;
-                if ("hant".equals(tags[i])) return LOGO_TRADITIONAL;
-                if (tags[i].length() == 2) region = tags[i];
-            }
-            if ("cn".equals(region) || "sg".equals(region)) return LOGO_SIMPLIFIED;
-            if ("tw".equals(region) || "hk".equals(region) || "mo".equals(region) || "yue".equals(primary)) {
-                return LOGO_TRADITIONAL;
-            }
-            return LOGO_GENERIC_CHINESE;
-        }
-        String orig = safeIso(workOriginalLanguage);
-        if (!primary.isEmpty() && !orig.isEmpty() && primary.equals(orig)) {
-            return LOGO_ORIGINAL_LANG;
-        }
-        if ("en".equals(primary)) {
-            return allowEnglish ? LOGO_ENGLISH : LOGO_DEFAULT;
-        }
-        return LOGO_DEFAULT;
+        return KinoTmdbTitleAndLogoSupport.logoLanguageRank(logo, workOriginalLanguage, allowEnglish);
     }
 
     static String safeIso(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim().toLowerCase(Locale.ROOT);
-        return ("null".equals(s) || "und".equals(s) || "xx".equals(s)) ? "" : s;
+        return KinoTmdbTitleAndLogoSupport.safeIso(raw);
     }
 
     static int parseYearInt(String raw) {
-        if (raw == null || raw.isEmpty()) return 0;
-        try {
-            return Integer.parseInt(raw.trim());
-        } catch (NumberFormatException ignored) {
-            return 0;
-        }
+        return KinoTmdbTitleAndLogoSupport.parseYearInt(raw);
     }
 
     private static String badIpKey(String host, InetAddress ip) {

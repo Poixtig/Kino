@@ -15,6 +15,8 @@ import java.util.concurrent.Future;
  * and CMS parser engine extracted from {@link PlaybackController}.
  */
 final class PlaybackResolver {
+    private static final java.util.regex.Pattern RX_HTML_VAR_MEDIA_URL = java.util.regex.Pattern.compile("(?:const|var|let)?\\s*(?:url|main|playurl|src|vid)\\s*[:=]\\s*[\"']([^\"']+\\.(?:m3u8|mp4)(?:\\?[^\"']*)?)[\"']", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern RX_HTML_QUOTED_MEDIA_URL = java.util.regex.Pattern.compile("[\"']((?:https?:)?//[^\"']+\\.(?:m3u8|mp4)(?:\\?[^\"']*)?|/[^\"'\\s<>]+\\.(?:m3u8|mp4)(?:\\?[^\"'\\s<>]*)?)[\"']", java.util.regex.Pattern.CASE_INSENSITIVE);
     private static final java.util.regex.Pattern GO_PROXY_BRAND_PAT = java.util.regex.Pattern.compile(".*(?:夸克|夸父|UC|优汐|阿里|百度|嘟嘟|115|123|天翼|移动|迅雷)\\s*GO.*");
     private static final java.util.regex.Pattern WS_STRIP_PAT = java.util.regex.Pattern.compile("\\s+");
     private static final java.util.regex.Pattern QUERY_OR_HASH_PAT = java.util.regex.Pattern.compile("[?#]");
@@ -1913,17 +1915,9 @@ final class PlaybackResolver {
 
     private static String extractEmbeddedStreamUrl(String baseUrl, String body) {
         if (body == null || body.isEmpty()) return "";
-        java.util.regex.Matcher m =
-                java.util.regex.Pattern.compile(
-                                "(?:const|var|let)?\\s*(?:url|main|playurl|src|vid)\\s*[:=]\\s*[\"']([^\"']+\\.(?:m3u8|mp4)(?:\\?[^\"']*)?)[\"']",
-                                java.util.regex.Pattern.CASE_INSENSITIVE)
-                        .matcher(body);
+        java.util.regex.Matcher m = RX_HTML_VAR_MEDIA_URL.matcher(body);
         if (!m.find()) {
-            m =
-                    java.util.regex.Pattern.compile(
-                                    "[\"']((?:https?:)?//[^\"']+\\.(?:m3u8|mp4)(?:\\?[^\"']*)?|/[^\"'\\s<>]+\\.(?:m3u8|mp4)(?:\\?[^\"'\\s<>]*)?)[\"']",
-                                    java.util.regex.Pattern.CASE_INSENSITIVE)
-                            .matcher(body);
+            m = RX_HTML_QUOTED_MEDIA_URL.matcher(body);
             if (!m.find()) return "";
         }
         String found = m.group(1).trim().replace("\\/", "/");

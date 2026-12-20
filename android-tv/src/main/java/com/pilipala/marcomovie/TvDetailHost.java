@@ -130,7 +130,7 @@ public final class TvDetailHost {
         return engineEpoch + "|" + work.core + "|S" + work.season;
     }
 
-    private static final class WorkTitle {
+    static final class WorkTitle {
         final String core;
         final int season;
 
@@ -284,100 +284,20 @@ public final class TvDetailHost {
     }
 
     static boolean sameEdition(Cms.Video target, Cms.Video candidate) {
-        if (target == null || candidate == null) return false;
-        int y1 = TvCuratedHome.extractYearInt(target.year),
-                y2 = TvCuratedHome.extractYearInt(candidate.year);
-        if (y1 > 0 && y2 > 0 && y1 != y2) return false;
-        WorkTitle a = new WorkTitle(target.title), b = new WorkTitle(candidate.title);
-        if (a.season != b.season && (a.season > 1 || b.season > 1)) return false;
-        String[] x = {
-            target.doubanId,
-            target.tmdbSeriesId,
-            target.imdbSeriesId,
-            target.tvdbSeriesId,
-            target.tvmazeSeriesId
-        };
-        String[] y = {
-            candidate.doubanId,
-            candidate.tmdbSeriesId,
-            candidate.imdbSeriesId,
-            candidate.tvdbSeriesId,
-            candidate.tvmazeSeriesId
-        };
-        boolean sharedId = false;
-        for (int i = 0; i < x.length; i++) {
-            if (x[i] == null || x[i].isEmpty() || y[i] == null || y[i].isEmpty()) continue;
-            if (!x[i].equals(y[i])) return false;
-            sharedId = true;
-        }
-        if (sharedId || (!a.core.isEmpty() && a.core.equals(b.core))) return true;
-        return hasAliasKey(target.aliases, b) || hasAliasKey(candidate.aliases, a);
-    }
-
-    private static boolean hasAliasKey(List<String> aliases, WorkTitle other) {
-        if (other.core.isEmpty()) return false;
-        for (String alias : aliases) {
-            WorkTitle key = new WorkTitle(alias);
-            if (other.core.equals(key.core) && (key.season <= 1 || key.season == other.season))
-                return true;
-        }
-        return false;
+        return KinoDetailCandidateMatchSupport.sameEdition(target, candidate);
     }
 
     static boolean detailMatchesCandidate(
             SourceCandidate request, Cms.Video detail, Iterable<SourceCandidate> siblings) {
-        if (request == null || request.listing == null || detail == null) return false;
-        // A provider may convert an opaque path to a canonical ID. A returned ID which
-        // identifies another observed row at this site belongs to that row.
-        if (detail.id != null && !detail.id.isEmpty() && !detail.id.equals(request.listing.id)) {
-            for (SourceCandidate sibling : siblings) {
-                if (sibling.site.key.equals(request.site.key)
-                        && sibling.listing != null
-                        && detail.id.equals(sibling.listing.id)) return false;
-            }
-        }
-        return detailMatchesListing(request.listing, detail);
+        return KinoDetailCandidateMatchSupport.detailMatchesCandidate(request, detail, siblings);
     }
 
     static boolean detailMatchesListing(Cms.Video listing, Cms.Video detail) {
-        if (listing == null || detail == null) return false;
-        if (detail.title == null || detail.title.trim().isEmpty()) {
-            if (listing.id == null
-                    || listing.id.isEmpty()
-                    || (!listing.id.equals(detail.id) && !isGenericPlaceholderVodId(detail.id)))
-                return false;
-            detail.title = listing.title;
-        }
-        return sameEdition(listing, detail);
+        return KinoDetailCandidateMatchSupport.detailMatchesListing(listing, detail);
     }
 
     static List<Cms.Video> rankedSiteMatches(Cms.Site site, Cms.Video target, List<Cms.Video> raw) {
-        List<SourceCandidate> top = new ArrayList<>();
-        if (raw == null) return Collections.emptyList();
-        for (Cms.Video v : raw) {
-            if (v == null
-                    || v.id == null
-                    || v.id.trim().isEmpty()
-                    || v.id.startsWith("msearch:")
-                    || "folder".equalsIgnoreCase(v.tag)
-                    || !sameEdition(target, v)) continue;
-            if (ListingRoute.isRedirect(v.action, v.tag, v.id)) continue;
-            int score = Math.max(40, TvCuratedHome.scoreSourceMatch(target, v));
-            SourceCandidate candidate = new SourceCandidate(site, v, null, score, 0L);
-            int duplicate = -1;
-            for (int i = 0; i < top.size(); i++)
-                if (v.id.equals(top.get(i).listing.id)) duplicate = i;
-            if (duplicate >= 0) {
-                if (compareCandidates(candidate, top.get(duplicate)) >= 0) continue;
-                top.remove(duplicate);
-            }
-            top.add(candidate);
-            Collections.sort(top, TvDetailHost::compareCandidates);
-            if (top.size() > MAX_MATCHES_PER_SITE) top.remove(MAX_MATCHES_PER_SITE);
-        }
-        List<Cms.Video> result = new ArrayList<>();
-        for (SourceCandidate c : top) result.add(c.listing);
-        return result;
+        return KinoDetailCandidateMatchSupport.rankedSiteMatches(site, target, raw);
     }
 
     static void markDetailResolved(MainActivity a, String title, Cms.Site site, Cms.Video detail) {
@@ -771,7 +691,7 @@ public final class TvDetailHost {
         }
     }
 
-    private static String resolveCurrentWarehouseLabel(MainActivity a) {
+    static String resolveCurrentWarehouseLabel(MainActivity a) {
         if (a != null && a.multiSourceStore != null && a.configStore != null && !a.privateMode) {
             try {
                 return a.multiSourceStore.resolveActiveWarehouseLabel(
@@ -790,50 +710,13 @@ public final class TvDetailHost {
      */
     static List<Cms.Site> filterSitesBySubscription(
             List<Cms.Site> sites, String subscriptionId) {
-        if (sites == null || sites.isEmpty() || subscriptionId == null || subscriptionId.trim().isEmpty()) {
-            return sites == null ? new ArrayList<>() : sites;
-        }
-        String targetShort = TvMultiSourceStore.stableShortId(subscriptionId.trim());
-        List<Cms.Site> matched = new ArrayList<>();
-        boolean anyPrefixed = false;
-        for (Cms.Site s : sites) {
-            if (s == null || s.key == null) continue;
-            String subShort = TvMultiSourceStore.extractShortSubIdFromStable(s.key);
-            if (!subShort.isEmpty()) anyPrefixed = true;
-            if (!targetShort.isEmpty() && targetShort.equals(subShort)) {
-                matched.add(s);
-            }
-        }
-        if (matched.isEmpty() && !anyPrefixed) {
-            return sites;
-        }
-        return matched;
+        return KinoDetailCandidateMatchSupport.filterSitesBySubscription(sites, subscriptionId);
     }
 
     static String resolveAggregateWarehouseLabel(
             MainActivity a, String activeSubFilterId, String activeSubFilterName) {
-        if (activeSubFilterId != null && !activeSubFilterId.trim().isEmpty()) {
-            return activeSubFilterName != null && !activeSubFilterName.trim().isEmpty()
-                    ? activeSubFilterName.trim()
-                    : resolveCurrentWarehouseLabel(a);
-        }
-        int enabledSubs = 0;
-        if (a != null && a.multiSourceStore != null && !a.privateMode) {
-            try {
-                TvMultiSourceStore.State st = a.multiSourceStore.readState();
-                if (st != null && st.subscriptions != null) {
-                    for (TvMultiSourceStore.SubscriptionRecord r : st.subscriptions) {
-                        if (r != null && r.enabled) enabledSubs++;
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        if (enabledSubs >= 2) return "全部聚合（" + enabledSubs + "仓）";
-        String base = resolveCurrentWarehouseLabel(a);
-        return (base == null || base.isEmpty() || "默认片库".equals(base))
-                ? "全部聚合"
-                : ("全部聚合 · " + base);
+        return KinoDetailCandidateMatchSupport.resolveAggregateWarehouseLabel(
+                a, activeSubFilterId, activeSubFilterName);
     }
 
     private static void switchToSourceCandidateInPlace(

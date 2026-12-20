@@ -210,7 +210,7 @@ final class TvDetailHostSearchAndSwitchSupport {
         if (Cms.hasReadyLines(cached)) {
             try {
                 applyTarget.accept(cached);
-            } catch (RuntimeException err) {
+            } catch (Exception err) {
                 cand.detailLoading = false;
                 AppLog.w("TvDetailHost", "applyTarget cached source failed", err);
                 if (onFailedCallback != null) onFailedCallback.run();

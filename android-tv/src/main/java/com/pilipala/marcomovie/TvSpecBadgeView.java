@@ -34,6 +34,7 @@ final class TvSpecBadgeView extends View {
     private final Paint primaryPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint secondaryPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF capsuleRect = new RectF();
+    private final Paint.FontMetrics primaryFm = new Paint.FontMetrics();
     private final Path tempPath = new Path();
 
     private final float padH;
@@ -204,8 +205,8 @@ final class TvSpecBadgeView extends View {
             x += iconW + iconGap;
         }
 
-        Paint.FontMetrics fm = primaryPaint.getFontMetrics();
-        float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
+        primaryPaint.getFontMetrics(primaryFm);
+        float baseline = cy - (primaryFm.ascent + primaryFm.descent) * 0.5f;
         canvas.drawText(primaryText, x, baseline, primaryPaint);
     }
 

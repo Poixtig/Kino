@@ -549,12 +549,12 @@ final class TvQrInputHelper {
         iconBtn.setOnFocusChangeListener(
                 (v, focused) -> {
                     FocusMotion.unclipAncestors(iconBtn);
-                    iconBtn.setBackground(
-                            TvV17Surface.rounded(
-                                    focused ? 0xffffffff : 0x26ffffff,
-                                    a.dp(10),
-                                    focused ? 0xffffffff : 0x38ffffff,
-                                    a.dp(1)));
+                    TvV17Surface.applyRounded(
+                            iconBtn,
+                            focused ? 0xffffffff : 0x26ffffff,
+                            a.dp(10),
+                            focused ? 0xffffffff : 0x38ffffff,
+                            a.dp(1));
                     UiCompat.setElevation(iconBtn, focused ? a.dp(6) : 0);
                     iconBtn.animate()
                             .scaleX(focused ? 1.07f : 1f)

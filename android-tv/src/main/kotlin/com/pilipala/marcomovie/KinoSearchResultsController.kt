@@ -28,6 +28,9 @@ import java.util.Locale
  * empty/error state binding, and search poster card metadata/views.
  * Extracted from GlobalSearchScreen.java in Phase L2.
  */
+private val REMARKS_DATE_TIME_REGEX = Regex("^(\\d{4}-\\d{2}-\\d{2})\\s+\\d{2}:\\d{2}(?::\\d{2})?$")
+private val EMOJI_STRIP_REGEX = Regex("[\\p{So}\\p{Cs}]")
+
 object KinoSearchResultsController {
 
     private fun dp(a: MainActivity, v: Int): Int = a.dp(v.toFloat())
@@ -787,7 +790,7 @@ object KinoSearchResultsController {
         val sourceName = clean(site?.name)
         val year = video?.year?.trim().orEmpty()
         val rawRemarks = video?.remarks?.trim().orEmpty()
-        val remarks = rawRemarks.replace(Regex("^(\\d{4}-\\d{2}-\\d{2})\\s+\\d{2}:\\d{2}(?::\\d{2})?$"), "$1")
+        val remarks = rawRemarks.replace(REMARKS_DATE_TIME_REGEX, "$1")
         val sb = StringBuilder()
         if (remarks.isNotEmpty()) sb.append(remarks)
         if (site != null && site.isNetdiskSite() && video != null) {
@@ -928,6 +931,6 @@ object KinoSearchResultsController {
 
     @JvmStatic
     fun clean(title: String?): String {
-        return title?.replace(Regex("[\\p{So}\\p{Cs}]"), "")?.replace('┃', ' ')?.trim() ?: "来源"
+        return title?.replace(EMOJI_STRIP_REGEX, "")?.replace('┃', ' ')?.trim() ?: "来源"
     }
 }

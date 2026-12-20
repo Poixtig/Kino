@@ -548,9 +548,8 @@ final class TvV17LiveScreen {
         pill.setOnFocusChangeListener(
                 (v, focused) -> {
                     FocusMotion.unclipAncestors(pill);
-                    pill.setBackground(
-                            TvV17Surface.rounded(
-                                    focused ? TvV17Theme.FOCUS : 0x22ffffff, a.dp(10), 0, 0));
+                    TvV17Surface.applyRounded(
+                            pill, focused ? TvV17Theme.FOCUS : 0x22ffffff, a.dp(10), 0, 0);
                     tv.setTextColor(focused ? TvV17Theme.FOCUS_TEXT : 0xebffffff);
                 });
         pill.setOnKeyListener(
@@ -1244,17 +1243,16 @@ final class TvV17LiveScreen {
                     if (!focused) menuRelease.reset();
                     FocusMotion.unclipAncestors(card);
                     if (isGrabbed) {
-                        card.setBackground(
-                                TvV17Surface.rounded(
-                                        focused ? 0xFFF2F4F8 : 0x42FFFFFF,
-                                        a.dp(15),
-                                        focused ? 0xffffffff : 0xFFF2F4F8,
-                                        a.dp(2)));
+                        TvV17Surface.applyRounded(
+                                card,
+                                focused ? 0xFFF2F4F8 : 0x42FFFFFF,
+                                a.dp(15),
+                                focused ? 0xffffffff : 0xFFF2F4F8,
+                                a.dp(2));
                         nameView.setTextColor(focused ? 0xff06231a : 0xffecfdf5);
                         subView.setTextColor(focused ? 0xff064e3b : 0xffa7f3d0);
-                        logoBox.setBackground(
-                                TvV17Surface.rounded(
-                                        focused ? 0x2006231a : 0x22ffffff, a.dp(11), 0, 0));
+                        TvV17Surface.applyRounded(
+                                logoBox, focused ? 0x2006231a : 0x22ffffff, a.dp(11), 0, 0);
                         mono.setTextColor(focused ? 0xff06231a : 0xffd0e2ff);
                     } else {
                         card.setBackground(

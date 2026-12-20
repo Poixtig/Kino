@@ -5,7 +5,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -374,106 +373,19 @@ final class TvPlayerToolbarOrder {
     }
 
     static boolean moveItem(List<String> order, int fromIndex, int delta) {
-        if (order == null || order.isEmpty() || delta == 0) return false;
-        if (fromIndex < 0 || fromIndex >= order.size()) return false;
-        int target = fromIndex + delta;
-        if (target < 0 || target >= order.size()) return false;
-        String item = order.remove(fromIndex);
-        order.add(target, item);
-        return true;
+        return KinoPlayerToolbarLabelAndLayoutSupport.moveItem(order, fromIndex, delta);
     }
 
     static String settingsLabel(String key) {
-        if (key == null) return "";
-        switch (key) {
-            case KEY_PLAY_PAUSE:
-                return "播放 / 暂停";
-            case KEY_NEXT_EPISODE:
-                return "下一集 / 下台";
-            case KEY_EPISODES:
-                return "选集 / 频道";
-            case KEY_LINES:
-                return "线路 / 画质";
-            case KEY_DANMAKU:
-                return "弹幕";
-            case KEY_SPEED:
-                return "倍速";
-            case KEY_ASPECT:
-                return "画面比例";
-            case KEY_EPG:
-                return "节目单";
-            case KEY_SUBTITLES:
-                return "字幕";
-            case KEY_AUDIO_TRACKS:
-                return "音轨";
-            case KEY_DECODER:
-                return "解码 / 播放器";
-            case KEY_SLEEP_TIMER:
-                return "定时关闭（独立按钮）";
-            case KEY_SKIP_INTRO:
-                return "跳过片头（独立按钮）";
-            case KEY_SKIP_OUTRO:
-                return "跳过片尾（独立按钮）";
-            case KEY_MORE:
-                return "更多";
-            default:
-                return key;
-        }
+        return KinoPlayerToolbarLabelAndLayoutSupport.settingsLabel(key);
     }
 
     static String shortChipLabel(String key) {
-        if (key == null) return "";
-        switch (key) {
-            case KEY_PLAY_PAUSE:
-                return "播放";
-            case KEY_NEXT_EPISODE:
-                return "下集";
-            case KEY_EPISODES:
-                return "选集";
-            case KEY_LINES:
-                return "线路";
-            case KEY_DANMAKU:
-                return "弹幕";
-            case KEY_SPEED:
-                return "倍速";
-            case KEY_ASPECT:
-                return "比例";
-            case KEY_EPG:
-                return "节目单";
-            case KEY_SUBTITLES:
-                return "字幕";
-            case KEY_AUDIO_TRACKS:
-                return "音轨";
-            case KEY_DECODER:
-                return "解码";
-            case KEY_SLEEP_TIMER:
-                return "定时";
-            case KEY_SKIP_INTRO:
-                return "片头";
-            case KEY_SKIP_OUTRO:
-                return "片尾";
-            case KEY_MORE:
-                return "更多";
-            default:
-                return key;
-        }
+        return KinoPlayerToolbarLabelAndLayoutSupport.shortChipLabel(key);
     }
 
     static String settingsSummary(String savedRaw, boolean modernTv) {
-        if (isDefaultOrder(savedRaw, modernTv)) {
-            return "默认顺序（" + defaultOrder(modernTv).size() + " 项）";
-        }
-        List<String> order = resolveOrder(savedRaw, modernTv, false);
-        StringBuilder sb = new StringBuilder("已自定义 · ");
-        int previewCount = Math.min(4, order.size());
-        for (int i = 0; i < previewCount; i++) {
-            if (i > 0) sb.append(" / ");
-            sb.append(shortChipLabel(order.get(i)));
-        }
-        if (order.size() > previewCount) {
-            sb.append(" …");
-        }
-        return sb.toString();
+        return KinoPlayerToolbarLabelAndLayoutSupport.settingsSummary(savedRaw, modernTv);
     }
 
     static String tooltipLabel(
@@ -484,45 +396,8 @@ final class TvPlayerToolbarOrder {
             int introSec,
             int outroSec,
             int engineMode) {
-        if (key == null) return "";
-        switch (key) {
-            case KEY_PLAY_PAUSE:
-                return playing ? "暂停" : "播放";
-            case KEY_NEXT_EPISODE:
-                return live ? "下一频道" : "下一集";
-            case KEY_EPISODES:
-                return live ? "频道列表" : "选集";
-            case KEY_LINES:
-                return live ? "切换线路" : "线路 / 画质";
-            case KEY_DANMAKU:
-                return "弹幕";
-            case KEY_SPEED:
-                return Math.abs(speed - 1f) < 0.01f ? "倍速" : ("倍速 " + formatSpeed(speed));
-            case KEY_ASPECT:
-                return "画面比例";
-            case KEY_EPG:
-                return "节目单";
-            case KEY_SUBTITLES:
-                return "字幕";
-            case KEY_AUDIO_TRACKS:
-                return "音轨";
-            case KEY_DECODER:
-                String eng =
-                        engineMode == 3
-                                ? "MPV"
-                                : (engineMode == 2 ? "IJK" : (engineMode == 1 ? "系统" : "Exo"));
-                return "解码 · " + eng;
-            case KEY_SKIP_INTRO:
-                return introSec > 0 ? ("跳过片头 " + formatClockSeconds(introSec)) : "跳过片头";
-            case KEY_SKIP_OUTRO:
-                return outroSec > 0 ? ("跳过片尾 " + formatClockSeconds(outroSec)) : "跳过片尾";
-            case KEY_SLEEP_TIMER:
-                return "定时关闭";
-            case KEY_MORE:
-                return "更多";
-            default:
-                return "";
-        }
+        return KinoPlayerToolbarLabelAndLayoutSupport.tooltipLabel(
+                key, live, playing, speed, introSec, outroSec, engineMode);
     }
 
     static String classicPillLabel(String key, boolean live, float speed, boolean playing) {
@@ -531,45 +406,8 @@ final class TvPlayerToolbarOrder {
 
     static String classicPillLabel(
             String key, boolean live, float speed, boolean playing, int engineMode) {
-        if (key == null) return "";
-        switch (key) {
-            case KEY_PLAY_PAUSE:
-                return playing ? "暂停" : "播放";
-            case KEY_NEXT_EPISODE:
-                return live ? "下台" : "下集";
-            case KEY_EPISODES:
-                return live ? "频道" : "选集";
-            case KEY_LINES:
-                return "线路";
-            case KEY_DANMAKU:
-                return "弹幕";
-            case KEY_SPEED:
-                return Math.abs(speed - 1f) < 0.01f ? "倍速" : formatSpeed(speed);
-            case KEY_ASPECT:
-                return "比例";
-            case KEY_EPG:
-                return "节目单";
-            case KEY_SUBTITLES:
-                return "字幕";
-            case KEY_AUDIO_TRACKS:
-                return "音轨";
-            case KEY_DECODER:
-                String eng =
-                        engineMode == 3
-                                ? "MPV"
-                                : (engineMode == 2 ? "IJK" : (engineMode == 1 ? "系统" : "Exo"));
-                return "解码·" + eng;
-            case KEY_SLEEP_TIMER:
-                return "定时";
-            case KEY_SKIP_INTRO:
-                return "片头";
-            case KEY_SKIP_OUTRO:
-                return "片尾";
-            case KEY_MORE:
-                return "更多";
-            default:
-                return shortChipLabel(key);
-        }
+        return KinoPlayerToolbarLabelAndLayoutSupport.classicPillLabel(
+                key, live, speed, playing, engineMode);
     }
 
     static TooltipPlacement computeTooltipPlacement(
@@ -582,55 +420,19 @@ final class TvPlayerToolbarOrder {
             int edgeMarginPx,
             int gapPx,
             float minArrowInsetPx) {
-        int safeEdge = Math.max(0, edgeMarginPx);
-        int safeW = Math.max(1, bubbleWidth);
-        int safeH = Math.max(1, bubbleHeight);
-        int maxLeft = Math.max(safeEdge, containerWidth - safeW - safeEdge);
-        int desiredLeft = anchorCenterX - safeW / 2;
-        int left = Math.max(safeEdge, Math.min(maxLeft, desiredLeft));
-
-        int maxTop = Math.max(safeEdge, containerHeight - safeH - safeEdge);
-        int desiredTop = anchorTopY - safeH - Math.max(0, gapPx);
-        int top = Math.max(safeEdge, Math.min(maxTop, desiredTop));
-
-        float clampedInset = Math.max(0f, Math.min(minArrowInsetPx, safeW * 0.5f));
-        float rawArrow = anchorCenterX - left;
-        float arrowCenterX = Math.max(clampedInset, Math.min(safeW - clampedInset, rawArrow));
-        return new TooltipPlacement(left, top, arrowCenterX);
+        return KinoPlayerToolbarLabelAndLayoutSupport.computeTooltipPlacement(
+                containerWidth,
+                containerHeight,
+                anchorCenterX,
+                anchorTopY,
+                bubbleWidth,
+                bubbleHeight,
+                edgeMarginPx,
+                gapPx,
+                minArrowInsetPx);
     }
 
     private static String joinKeys(List<String> keys) {
-        if (keys == null || keys.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < keys.size(); i++) {
-            String k = keys.get(i);
-            if (k == null || k.trim().isEmpty()) continue;
-            if (sb.length() > 0) sb.append(',');
-            sb.append(k.trim());
-        }
-        return sb.toString();
-    }
-
-    private static String formatSpeed(float speed) {
-        if (Math.abs(speed - Math.round(speed)) < 0.01f) {
-            return Math.round(speed) + "×";
-        }
-        String raw = String.format(Locale.ROOT, "%.2f", speed);
-        while (raw.endsWith("0")) {
-            raw = raw.substring(0, raw.length() - 1);
-        }
-        if (raw.endsWith(".")) {
-            raw = raw.substring(0, raw.length() - 1);
-        }
-        return raw + "×";
-    }
-
-    private static String formatClockSeconds(int seconds) {
-        int sec = Math.max(0, seconds);
-        if (sec >= 3600) {
-            return String.format(
-                    Locale.ROOT, "%d:%02d:%02d", sec / 3600, (sec / 60) % 60, sec % 60);
-        }
-        return String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60);
+        return KinoPlayerToolbarLabelAndLayoutSupport.joinKeys(keys);
     }
 }

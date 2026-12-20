@@ -25,7 +25,6 @@ import org.json.JSONObject;
  * endpoint directly. Zero hardcoded credentials.
  */
 final class TvMdbListClient {
-    private static final java.util.regex.Pattern COUNTRY_SPLIT_PAT = java.util.regex.Pattern.compile("[/、,，\\s]+");
     private static final java.util.regex.Pattern NON_DIGIT_PAT = java.util.regex.Pattern.compile("[^0-9]");
     private static final java.util.regex.Pattern DIGITS_ONLY_PAT = java.util.regex.Pattern.compile("\\d+");
     static final String PREF_FILE = "tv_mdblist_ratings";
@@ -168,57 +167,6 @@ final class TvMdbListClient {
         CACHE.evictAll();
     }
 
-    private static boolean containsCjk(String s) {
-        if (s == null) return false;
-        for (int i = 0; i < s.length(); i++) {
-            char ch = s.charAt(i);
-            if ((ch >= 0x4E00 && ch <= 0x9FFF)
-                    || (ch >= 0x3400 && ch <= 0x4DBF)
-                    || (ch >= 0x3040 && ch <= 0x30FF)
-                    || (ch >= 0xAC00 && ch <= 0xD7AF)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static String normalizeRegionCode(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return "";
-        String s = raw.trim().toLowerCase(Locale.ROOT);
-        if (s.contains("中国大陆") || s.contains("内地") || s.equals("cn") || s.contains("china")) return "CN";
-        if (s.contains("中国香港") || s.contains("香港") || s.equals("hk") || s.contains("hong kong")) return "HK";
-        if (s.contains("中国台湾") || s.contains("台湾") || s.equals("tw") || s.contains("taiwan")) return "TW";
-        if (s.contains("美国") || s.equals("us") || s.equals("usa") || s.contains("united states")) return "US";
-        if (s.contains("日本") || s.equals("jp") || s.contains("japan")) return "JP";
-        if (s.contains("韩国") || s.equals("kr") || s.contains("korea")) return "KR";
-        if (s.contains("英国") || s.equals("gb") || s.equals("uk") || s.contains("united kingdom")) return "GB";
-        if (s.contains("法国") || s.equals("fr") || s.contains("france")) return "FR";
-        if (s.contains("德国") || s.equals("de") || s.contains("germany")) return "DE";
-        if (s.contains("泰国") || s.equals("th") || s.contains("thailand")) return "TH";
-        if (s.contains("印度") || s.equals("in") || s.contains("india")) return "IN";
-        return "";
-    }
-
-    private static boolean isRegionCompatible(String anchorCountries, String candCountry) {
-        if (anchorCountries == null || anchorCountries.trim().isEmpty()) return true;
-        if (candCountry == null || candCountry.trim().isEmpty()) return true;
-        String candCode = normalizeRegionCode(candCountry);
-        if (candCode.isEmpty()) return true;
-        String[] parts = COUNTRY_SPLIT_PAT.split(anchorCountries);
-        boolean anyKnown = false;
-        for (String part : parts) {
-            String code = normalizeRegionCode(part);
-            if (code.isEmpty()) continue;
-            anyKnown = true;
-            if (code.equals(candCode)) return true;
-            // Mainland China / HK / TW co-productions frequently appear as CN/HK/TW on TMDB/MDBList
-            boolean anchorGreaterChina = "CN".equals(code) || "HK".equals(code) || "TW".equals(code);
-            boolean candGreaterChina = "CN".equals(candCode) || "HK".equals(candCode) || "TW".equals(candCode);
-            if (anchorGreaterChina && candGreaterChina) return true;
-        }
-        return !anyKnown;
-    }
-
     /**
      * Strict + cross-language anchored verification guard:
      * - CJK vs CJK: requires exact normalized title equality (blocks "请记得我" vs "请记住我").
@@ -245,66 +193,8 @@ final class TvMdbListClient {
             int candYear,
             String candType,
             String candCountry) {
-        if (wantTitle == null || candTitle == null) return false;
-        String normWant = ImmersivePoster.normalizeForStrictCompare(wantTitle);
-        String normCand = ImmersivePoster.normalizeForStrictCompare(candTitle);
-        if (normWant.isEmpty() || normCand.isEmpty()) return false;
-        if (candType != null && !candType.trim().isEmpty()) {
-            String ct = candType.trim().toLowerCase(Locale.ROOT);
-            boolean candIsTv = "show".equals(ct) || "tv".equals(ct) || "series".equals(ct);
-            boolean candIsMovie = "movie".equals(ct) || "film".equals(ct);
-            if (wantTv && candIsMovie) return false;
-            if (!wantTv && candIsTv) return false;
-        }
-        int wantYearInt = 0;
-        if (wantYear != null && wantYear.length() >= 4) {
-            try {
-                wantYearInt = Integer.parseInt(wantYear.substring(0, 4));
-            } catch (Throwable ignored) {
-            }
-        }
-        if (wantYearInt > 1900 && candYear > 1900 && Math.abs(wantYearInt - candYear) > 1) {
-            return false;
-        }
-        if (anchor != null && !isRegionCompatible(anchor.countries, candCountry)) {
-            return false;
-        }
-        // 1. Direct normalized title match (or season-stripped base title match)
-        if (normWant.equals(normCand)) return true;
-        String wantBase =
-                ImmersivePoster.normalizeForStrictCompare(
-                        TvTmdbArtworkClient.stripSeasonQualifier(wantTitle));
-        String candBase =
-                ImmersivePoster.normalizeForStrictCompare(
-                        TvTmdbArtworkClient.stripSeasonQualifier(candTitle));
-        if (!wantBase.isEmpty() && wantBase.length() >= 2 && wantBase.equals(candBase)) {
-            return true;
-        }
-        // 2. Match against Douban anchor originalTitle / English title
-        if (anchor != null && !anchor.originalTitle.isEmpty()) {
-            String normOrig = ImmersivePoster.normalizeForStrictCompare(anchor.originalTitle);
-            String normOrigBase =
-                    ImmersivePoster.normalizeForStrictCompare(
-                            TvTmdbArtworkClient.stripSeasonQualifier(anchor.originalTitle));
-            if (!normOrig.isEmpty()
-                    && (normOrig.equals(normCand)
-                            || (!normOrigBase.isEmpty() && normOrigBase.equals(candBase)))) {
-                return true;
-            }
-        }
-        // 3. Cross-language fallback: when querying CJK and MDBList returns a Latin/English title,
-        //    accept ONLY if year is verified (±1) AND country/region is compatible (and anchor exists).
-        if (containsCjk(wantTitle)
-                && !containsCjk(candTitle)
-                && wantYearInt > 1900
-                && candYear > 1900
-                && Math.abs(wantYearInt - candYear) <= 1
-                && anchor != null
-                && !anchor.countries.isEmpty()
-                && isRegionCompatible(anchor.countries, candCountry)) {
-            return true;
-        }
-        return false;
+        return KinoMdbListMatchAndParseSupport.isAnchoredCandidateMatch(
+                wantTitle, wantYear, wantTv, anchor, candTitle, candYear, candType, candCountry);
     }
 
     static RatingsResult fetchRatings(Context ctx, String title, String year, boolean isTv) {
@@ -519,37 +409,7 @@ final class TvMdbListClient {
     }
 
     private static RatingsResult parseRatings(JSONObject root, long now) {
-        double imdb = 0.0;
-        double tmdb = 0.0;
-        int rtTomato = -1;
-        int rtPopcorn = -1;
-        int metacritic = -1;
-        JSONArray ratings = root.optJSONArray("ratings");
-        if (ratings != null) {
-            for (int i = 0; i < ratings.length(); i++) {
-                JSONObject r = ratings.optJSONObject(i);
-                if (r == null) continue;
-                String src = r.optString("source", "").toLowerCase(Locale.ROOT);
-                double val = r.optDouble("value", -1.0);
-                int score = r.optInt("score", -1);
-                if ("imdb".equals(src) && val >= 1.0 && val <= 10.0) {
-                    imdb = val;
-                } else if ("tmdb".equals(src)) {
-                    if (val >= 1.0 && val <= 10.0) tmdb = val;
-                    else if (score >= 10 && score <= 100) tmdb = score / 10.0;
-                } else if ("tomatoes".equals(src)) {
-                    int pct = val >= 1.0 && val <= 100.0 ? (int) Math.round(val) : score;
-                    if (pct >= 1 && pct <= 100) rtTomato = pct;
-                } else if ("tomatoesaudience".equals(src) || "popcorn".equals(src)) {
-                    int pct = val >= 1.0 && val <= 100.0 ? (int) Math.round(val) : score;
-                    if (pct >= 1 && pct <= 100) rtPopcorn = pct;
-                } else if ("metacritic".equals(src)) {
-                    int mc = val >= 1.0 && val <= 100.0 ? (int) Math.round(val) : score;
-                    if (mc >= 1 && mc <= 100) metacritic = mc;
-                }
-            }
-        }
-        return new RatingsResult(imdb, tmdb, rtTomato, rtPopcorn, metacritic, now);
+        return KinoMdbListMatchAndParseSupport.parseRatings(root, now);
     }
 
     private static String httpGet(String urlStr, int timeoutMs) throws Exception {

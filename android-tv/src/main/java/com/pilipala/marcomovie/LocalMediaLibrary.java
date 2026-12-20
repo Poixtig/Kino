@@ -7,7 +7,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -171,13 +170,7 @@ final class LocalMediaLibrary {
     }
 
     static String detectQualityTag(String raw) {
-        if (raw == null) return "";
-        String lower = raw.toLowerCase(Locale.ROOT);
-        if (lower.contains("2160p") || lower.contains("4k") || lower.contains("uhd")) return "4K";
-        if (lower.contains("1080p") || lower.contains("fhd") || lower.contains("bluray"))
-            return "1080P";
-        if (lower.contains("720p")) return "720P";
-        return "";
+        return KinoLocalMediaLibraryCodecSupport.detectQualityTag(raw);
     }
 
     /**
@@ -471,131 +464,18 @@ final class LocalMediaLibrary {
     }
 
     static String serializeLibraryJson(List<LocalVideoItem> items) {
-        JSONArray arr = new JSONArray();
-        if (items != null) {
-            for (LocalVideoItem item : items) {
-                try {
-                    JSONObject o = new JSONObject();
-                    o.put("id", item.id);
-                    o.put("driveId", item.driveId);
-                    o.put("driveLabel", item.driveLabel);
-                    o.put("folderPath", item.folderPath);
-                    o.put("title", item.title);
-                    o.put("rawTitle", item.rawTitle);
-                    o.put("isSeries", item.isSeries);
-                    o.put("posterUrl", item.posterUrl);
-                    o.put("backdropUrl", item.backdropUrl);
-                    o.put("year", item.year);
-                    o.put("synopsis", item.synopsis);
-                    o.put("doubanScore", item.doubanScore);
-                    o.put("remarks", item.remarks);
-                    o.put("scrapedOnline", item.scrapedOnline);
-                    o.put("lastModified", item.lastModified);
-                    JSONArray eps = new JSONArray();
-                    for (LocalEpisode ep : item.episodes) {
-                        JSONObject eo = new JSONObject();
-                        eo.put("name", ep.name);
-                        eo.put("uri", ep.uri);
-                        eo.put("sizeBytes", ep.sizeBytes);
-                        eo.put("season", ep.season);
-                        eo.put("episodeNumber", ep.episodeNumber);
-                        if (!ep.subtitleUris.isEmpty()) {
-                            JSONArray subs = new JSONArray();
-                            for (String s : ep.subtitleUris) subs.put(s);
-                            eo.put("subtitleUris", subs);
-                        }
-                        eps.put(eo);
-                    }
-                    o.put("episodes", eps);
-                    arr.put(o);
-                } catch (JSONException ignored) {
-                }
-            }
-        }
-        return arr.toString();
+        return KinoLocalMediaLibraryCodecSupport.serializeLibraryJson(items);
     }
 
     static List<LocalVideoItem> parseLibraryJson(String raw) {
-        List<LocalVideoItem> out = new ArrayList<>();
-        if (raw == null || raw.trim().isEmpty()) return out;
-        try {
-            JSONArray arr = new JSONArray(raw);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                LocalVideoItem item = new LocalVideoItem();
-                item.id = o.optString("id", "");
-                item.driveId = o.optString("driveId", "");
-                item.driveLabel = o.optString("driveLabel", "");
-                item.folderPath = o.optString("folderPath", "");
-                item.title = o.optString("title", "");
-                item.rawTitle = o.optString("rawTitle", "");
-                item.isSeries = o.optBoolean("isSeries", false);
-                item.posterUrl = o.optString("posterUrl", "");
-                item.backdropUrl = o.optString("backdropUrl", "");
-                item.year = o.optString("year", "");
-                item.synopsis = o.optString("synopsis", "");
-                item.doubanScore = o.optDouble("doubanScore", 0.0);
-                item.remarks = o.optString("remarks", "");
-                item.scrapedOnline = o.optBoolean("scrapedOnline", false);
-                item.lastModified = o.optLong("lastModified", 0L);
-                JSONArray eps = o.optJSONArray("episodes");
-                if (eps != null) {
-                    for (int j = 0; j < eps.length(); j++) {
-                        JSONObject eo = eps.optJSONObject(j);
-                        if (eo == null) continue;
-                        List<String> subs = new ArrayList<>();
-                        JSONArray sa = eo.optJSONArray("subtitleUris");
-                        if (sa != null) {
-                            for (int k = 0; k < sa.length(); k++) {
-                                String su = sa.optString(k, "").trim();
-                                if (!su.isEmpty()) subs.add(su);
-                            }
-                        }
-                        item.episodes.add(
-                                new LocalEpisode(
-                                        eo.optString("name", ""),
-                                        eo.optString("uri", ""),
-                                        eo.optLong("sizeBytes", 0L),
-                                        eo.optInt("season", -1),
-                                        eo.optInt("episodeNumber", -1),
-                                        subs));
-                    }
-                }
-                if (!item.id.isEmpty() && !item.episodes.isEmpty()) {
-                    out.add(item);
-                }
-            }
-        } catch (JSONException ignored) {
-        }
-        return out;
+        return KinoLocalMediaLibraryCodecSupport.parseLibraryJson(raw);
     }
 
     private static String subDisplayName(String uri) {
-        if (uri == null || uri.isEmpty()) return "外挂字幕";
-        String decoded = uri;
-        try {
-            decoded = java.net.URLDecoder.decode(uri, "UTF-8");
-        } catch (Exception ignored) {
-        }
-        int slash = Math.max(decoded.lastIndexOf('/'), decoded.lastIndexOf(':'));
-        String tail =
-                slash >= 0 && slash + 1 < decoded.length() ? decoded.substring(slash + 1) : decoded;
-        return tail.trim().isEmpty() ? "外挂字幕" : tail.trim();
+        return KinoLocalMediaLibraryCodecSupport.subDisplayName(uri);
     }
 
     static String shortHash(String input) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest =
-                    md.digest((input == null ? "" : input).getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(16);
-            for (int i = 0; i < 8; i++) {
-                sb.append(String.format(Locale.US, "%02x", digest[i] & 0xff));
-            }
-            return sb.toString();
-        } catch (Exception ignored) {
-            return Integer.toHexString((input == null ? "" : input).hashCode());
-        }
+        return KinoLocalMediaLibraryCodecSupport.shortHash(input);
     }
 }

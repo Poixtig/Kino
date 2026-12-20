@@ -8,5 +8,5 @@ sources=[root/'android-tv/src/main/java/com/pilipala/marcomovie'/name for name i
 subprocess.run([str(jdk/('bin/javac'+suffix)),'-encoding','UTF-8','-d',str(out),*map(str,sources),str(root/'android-tv/tests/UpdateLayoutChecks.java')],check=True)
 subprocess.run([str(jdk/('bin/java'+suffix)),'-cp',str(out),'com.pilipala.marcomovie.UpdateLayoutChecks'],check=True)
 jar=root/'android-tv/tests/lib/json-20240303.jar'
-subprocess.run([str(jdk/('bin/javac'+suffix)),'-encoding','UTF-8','-source','8','-target','8','-Xlint:-options','-cp',str(out)+os.pathsep+str(jar),'-d',str(out),str(root/'android-tv/src/main/java/com/pilipala/marcomovie/UpdateRelease.java'),str(root/'android-tv/src/main/java/com/pilipala/marcomovie/ReleaseNotesFormatter.java'),str(root/'android-tv/tests/UpdateEditionChecks.java')],check=True)
+subprocess.run([str(jdk/('bin/javac'+suffix)),'-encoding','UTF-8','-source','8','-target','8','-Xlint:-options','-cp',str(out)+os.pathsep+str(jar),'-d',str(out),str(root/'android-tv/src/main/kotlin/com/pilipala/marcomovie/UpdateRelease.kt'),str(root/'android-tv/src/main/java/com/pilipala/marcomovie/ReleaseNotesFormatter.java'),str(root/'android-tv/tests/UpdateEditionChecks.java')],check=True)
 subprocess.run([str(jdk/('bin/java'+suffix)),'-cp',str(out)+os.pathsep+str(jar),'com.pilipala.marcomovie.UpdateEditionChecks'],check=True)

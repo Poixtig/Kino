@@ -268,7 +268,7 @@ def check_tv_ux_and_stability_invariants() -> None:
             "32-bit TV 24-card initial search pagination cap",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackFailure.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackFailure.kt",
             "vodStartupFallbackTimeoutMs(",
             "Silent 1-time VOD startup timeout fallback",
         ),

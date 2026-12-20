@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix="tv-decoder-checks-") as tmp:
             "-Xlint:-options",
             "-d",
             str(failure_out),
-            str(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackFailure.java"),
+            str(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackFailure.kt"),
             str(ROOT / "android-tv/tests/PlaybackFailureChecks.java"),
         ],
         check=True,

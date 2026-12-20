@@ -506,7 +506,7 @@ mod tests {
 
     #[test]
     fn parses_channels_and_filters_window() {
-        let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
 <tv>
   <channel id="cctv1"><display-name>CCTV-1 &amp; 综合</display-name></channel>
   <programme start="20261119190000 +0800" stop="20261119193000 +0800" channel="cctv1">
@@ -515,7 +515,7 @@ mod tests {
   <programme start="20261101190000 +0800" stop="20261101193000 +0800" channel="cctv1">
     <title>过期节目</title>
   </programme>
-</tv>"#;
+</tv>"#.as_bytes();
         let now_ms = parse_xmltv_time(b"20261119191500 +0800", 8 * 3600_000);
         let wire = parse_xmltv_utf8(xml, now_ms, 86_400_000, 86_400_000, 8 * 3600_000, 100);
         assert!(wire.is_some());

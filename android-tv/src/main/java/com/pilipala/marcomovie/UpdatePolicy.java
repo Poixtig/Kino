@@ -7,6 +7,7 @@ import java.net.URI;
 
 /** Public update metadata policy for Kino (Poixtig/Kino), with multi-mirror GitHub acceleration. */
 final class UpdatePolicy {
+    private static final java.util.regex.Pattern RX_CONTENT_RANGE_BYTES = java.util.regex.Pattern.compile("bytes ([0-9]+)-([0-9]+)/([0-9]+)");
     private static final Pattern RX_SEMVER = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.]+)?");
     private static final Pattern RX_SHA256 = Pattern.compile("[a-f0-9]{64}");
     static final long MAX_APK = 128L * 1024 * 1024;
@@ -251,8 +252,7 @@ final class UpdatePolicy {
         if (status == 404) throw new java.io.IOException("http 404");
         if (status != 206 || requested == 0 || range == null)
             throw new java.io.IOException("invalid range response");
-        java.util.regex.Matcher m =
-                java.util.regex.Pattern.compile("bytes ([0-9]+)-([0-9]+)/([0-9]+)").matcher(range);
+        java.util.regex.Matcher m = RX_CONTENT_RANGE_BYTES.matcher(range);
         try {
             if (!m.matches()
                     || Long.parseLong(m.group(1)) != requested

@@ -6,6 +6,7 @@ import java.util.*;
 
 /** Normalizes playback metadata returned by a source, without persisting signed URLs. */
 final class MediaOptions {
+    private static final java.util.regex.Pattern RX_INLINE_HEADER_KEY = java.util.regex.Pattern.compile("@(?i:Referer|User-Agent|Cookie|Origin|Authorization)=");
     private static final java.util.regex.Pattern TRIPLE_DOLLAR_PAT = java.util.regex.Pattern.compile("\\$\\$\\$");
     private static final java.util.regex.Pattern HEADER_KEY_PAT = java.util.regex.Pattern.compile("[A-Za-z0-9-]+");
     private static final java.util.regex.Pattern QUERY_OR_HASH_PAT = java.util.regex.Pattern.compile("[?#]");
@@ -347,10 +348,7 @@ final class MediaOptions {
                 }
             }
         }
-        java.util.regex.Matcher m =
-                java.util.regex.Pattern.compile(
-                                "@(?i:Referer|User-Agent|Cookie|Origin|Authorization)=")
-                        .matcher(url);
+        java.util.regex.Matcher m = RX_INLINE_HEADER_KEY.matcher(url);
         int first = -1, start = 0;
         String key = null;
         while (m.find()) {

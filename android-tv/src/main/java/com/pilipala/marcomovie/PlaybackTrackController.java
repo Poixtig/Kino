@@ -12,6 +12,7 @@ import java.util.*;
  * {@link PlaybackControls}.
  */
 final class PlaybackTrackController {
+    private static final java.util.regex.Pattern RX_SXXEXX = java.util.regex.Pattern.compile("(?i)S(\\d{1,2})E(\\d{1,3})");
     private static final Pattern RX_CHECK_PREFIX = Pattern.compile("^✓\\s*");
     private static final Pattern RX_IMDB_ID = Pattern.compile("tt[0-9]{5,12}");
     private String autoMountedExternalKey = "";
@@ -416,9 +417,7 @@ final class PlaybackTrackController {
                 if (season <= 0) season = TvSeriesScraper.inferVideoSeasonNumber(host.video);
             }
             if (a.activeEpisode != null && a.activeEpisode.name != null) {
-                java.util.regex.Matcher m =
-                        java.util.regex.Pattern.compile("(?i)S(\\d{1,2})E(\\d{1,3})")
-                                .matcher(a.activeEpisode.name);
+                java.util.regex.Matcher m = RX_SXXEXX.matcher(a.activeEpisode.name);
                 if (m.find()) {
                     season = Integer.parseInt(m.group(1));
                     episode = Integer.parseInt(m.group(2));

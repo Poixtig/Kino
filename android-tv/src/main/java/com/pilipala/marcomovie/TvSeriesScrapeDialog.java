@@ -32,6 +32,7 @@ import org.json.JSONObject;
  * from either the TV Detail Screen or the Player menu.
  */
 final class TvSeriesScrapeDialog {
+    private static final java.util.regex.Pattern RX_SCRAPE_YEAR = java.util.regex.Pattern.compile("(?<![0-9])(19[4-9]\\d|20[0-3]\\d)(?![0-9])");
 
     private static final OkHttpClient HTTP =
             new OkHttpClient.Builder()
@@ -1910,9 +1911,7 @@ final class TvSeriesScrapeDialog {
 
     private static String extractOptionalYear(String raw) {
         if (raw == null) return "";
-        java.util.regex.Matcher m =
-                java.util.regex.Pattern.compile("(?<![0-9])(19[4-9]\\d|20[0-3]\\d)(?![0-9])")
-                        .matcher(raw);
+        java.util.regex.Matcher m = RX_SCRAPE_YEAR.matcher(raw);
         String found = "";
         while (m.find()) {
             found = m.group(1);

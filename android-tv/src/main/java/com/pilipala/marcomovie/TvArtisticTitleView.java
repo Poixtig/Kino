@@ -32,6 +32,7 @@ import java.util.regex.Pattern;
  * cast shadow, and a stamp-locked year/English-subtitle seal.
  */
 final class TvArtisticTitleView extends FrameLayout {
+    private static final Pattern RX_FOUR_DIGIT_YEAR = Pattern.compile("((?:19|20)\\d{2})");
     private static final Pattern RX_TECH_TOKEN = Pattern.compile("(?i)\\b(2160p|1080p|720p|4k|hdr|dv|h264|h265|hevc|mp4|mkv)\\b");
     private static final Pattern RX_DIGITS_DASH = Pattern.compile("^[0-9\\s\\-]+$");
     static final int STYLE_GILDED = 0;
@@ -391,7 +392,7 @@ final class TvArtisticTitleView extends FrameLayout {
 
     static String extractFourDigitYear(String raw) {
         if (raw == null) return "";
-        Matcher m = Pattern.compile("((?:19|20)\\d{2})").matcher(raw);
+        Matcher m = RX_FOUR_DIGIT_YEAR.matcher(raw);
         return m.find() ? m.group(1) : "";
     }
 

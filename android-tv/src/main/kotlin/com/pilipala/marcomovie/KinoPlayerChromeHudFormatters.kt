@@ -3,6 +3,7 @@
 package com.pilipala.marcomovie
 
 import android.graphics.Canvas
+import com.pilipala.marcomovie.hud.StartSpecBanner
 import android.graphics.Paint
 import android.text.SpannableString
 import android.text.Spanned

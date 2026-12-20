@@ -1973,7 +1973,7 @@ final class TvTmdbArtworkClient {
     }
 
     static JSONObject requestEpisodeMetadata(Context ctx, String relativePath, String language)
-            throws IOException {
+            throws Exception {
         return TvTmdbHttpSupport.requestEpisodeMetadata(ctx, relativePath, language);
     }
 

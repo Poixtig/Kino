@@ -252,6 +252,9 @@ final class KinoScraperTextNormalizer {
 
     static String stripHtmlSnippet(String rawHtml) {
         if (rawHtml == null || rawHtml.isEmpty()) return "";
+        String nativeStripped =
+                com.poixtig.kino.media.KinoHtmlNativeBridge.tryStripHtmlSnippet(rawHtml);
+        if (nativeStripped != null) return nativeStripped;
         String noTags =
                 HTML_TAG_PAT
                         .matcher(rawHtml)

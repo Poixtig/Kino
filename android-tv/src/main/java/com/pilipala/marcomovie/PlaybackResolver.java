@@ -23,45 +23,7 @@ final class PlaybackResolver {
     private PlaybackResolver() {}
 
     static boolean looksLikeNetdiskLine(Cms.Site s, Cms.Line line, String url) {
-        String combined =
-                ((s != null && s.name != null ? s.name : "")
-                                + " "
-                                + (s != null && s.api != null ? s.api : "")
-                                + " "
-                                + (line != null && line.name != null ? line.name : "")
-                                + " "
-                                + (url != null ? url : ""))
-                        .toLowerCase(Locale.ROOT);
-        return combined.contains("原画")
-                || combined.contains("原畫")
-                || combined.contains("网盘")
-                || combined.contains("云盘")
-                || combined.contains("百度")
-                || combined.contains("摆渡")
-                || combined.contains("夸克")
-                || combined.contains("夸父")
-                || combined.contains("阿里")
-                || combined.contains("天翼")
-                || combined.contains("移动")
-                || combined.contains("优汐")
-                || combined.contains("嘟嘟")
-                || combined.contains("迅雷")
-                || combined.contains("雷鲸")
-                || combined.contains("玩偶")
-                || combined.contains("盘他")
-                || combined.contains("扫码")
-                || combined.contains("115")
-                || combined.contains("123")
-                || combined.contains("uc")
-                || combined.contains("pan")
-                || combined.contains("quark")
-                || combined.contains("baidu")
-                || combined.contains("wogg")
-                || combined.contains("bpanso")
-                || combined.contains("dudu")
-                || combined.contains("youxi")
-                || combined.contains("qr")
-                || combined.contains("/proxy/play");
+        return KinoPlaybackLinePolicySupport.looksLikeNetdiskLine(s, line, url);
     }
 
     private static final long LOOPBACK_PROBE_TTL_MS = 8_000L;
@@ -287,59 +249,15 @@ final class PlaybackResolver {
     }
 
     static boolean isQrOrAuthPromptLine(Cms.Line line, Cms.Episode ep) {
-        String combined =
-                ((line != null && line.name != null ? line.name : "")
-                                + " "
-                                + (ep != null && ep.name != null ? ep.name : "")
-                                + " "
-                                + (ep != null && ep.url != null ? ep.url : ""))
-                        .toLowerCase(Locale.ROOT);
-        return combined.contains("扫码")
-                || combined.contains("二维码")
-                || combined.contains("qr-required")
-                || combined.contains("qrcode")
-                || combined.contains("登录")
-                || combined.contains("登入")
-                || combined.contains("授权");
+        return KinoPlaybackLinePolicySupport.isQrOrAuthPromptLine(line, ep);
     }
 
     static boolean isGoProxyLineName(String lineName) {
-        if (lineName == null || lineName.trim().isEmpty()) return false;
-        String upper = lineName.trim().toUpperCase(Locale.ROOT);
-        return upper.contains("GO原画")
-                || upper.contains("GO原畫")
-                || upper.contains("GOPROXY")
-                || upper.contains("ALIPROXY")
-                || GO_PROXY_BRAND_PAT.matcher(upper).matches();
+        return KinoPlaybackLinePolicySupport.isGoProxyLineName(lineName);
     }
 
     static String extractCloudDriveFamily(String text) {
-        if (text == null || text.trim().isEmpty()) return "";
-        String lower = text.trim().toLowerCase(Locale.ROOT);
-        if (lower.contains("夸克") || lower.contains("夸父") || lower.contains("quark")) {
-            return "quark";
-        }
-        if (lower.contains("uc") || lower.contains("优汐") || lower.contains("youxi")) {
-            return "uc";
-        }
-        if (lower.contains("百度")
-                || lower.contains("摆渡")
-                || lower.contains("嘟嘟")
-                || lower.contains("baidu")
-                || lower.contains("dudu")) {
-            return "baidu";
-        }
-        if (lower.contains("阿里") || lower.contains("阿狸") || lower.contains("ali")) {
-            return "ali";
-        }
-        if (lower.contains("115")) return "115";
-        if (lower.contains("123")) return "123";
-        if (lower.contains("天翼") || lower.contains("189")) return "189";
-        if (lower.contains("移动") || lower.contains("139")) return "139";
-        if (lower.contains("迅雷") || lower.contains("雷鲸") || lower.contains("thunder")) {
-            return "thunder";
-        }
-        return "";
+        return KinoPlaybackLinePolicySupport.extractCloudDriveFamily(text);
     }
 
     static boolean shouldFreshReResolveOriginalLine(
@@ -362,8 +280,7 @@ final class PlaybackResolver {
     }
 
     static boolean canAutoHopToLine(Cms.Site s, Cms.Line candidateLine, Cms.Episode candidateEp) {
-        if (candidateLine == null || candidateEp == null) return false;
-        return !looksLikeNetdiskLine(s, candidateLine, candidateEp.url);
+        return KinoPlaybackLinePolicySupport.canAutoHopToLine(s, candidateLine, candidateEp);
     }
 
     /**
@@ -373,18 +290,8 @@ final class PlaybackResolver {
      */
     static boolean canAutoHopToLine(
             Cms.Site s, Cms.Line failedLine, Cms.Line candidateLine, Cms.Episode candidateEp) {
-        if (candidateLine == null || candidateEp == null) return false;
-        if (isQrOrAuthPromptLine(candidateLine, candidateEp)) return false;
-        if (canAutoHopToLine(s, candidateLine, candidateEp)) return true;
-        if (failedLine == null || candidateLine == failedLine) return false;
-        String failedFam = extractCloudDriveFamily(failedLine.name);
-        String candFam = extractCloudDriveFamily(candidateLine.name);
-        if (!failedFam.isEmpty()
-                && failedFam.equals(candFam)
-                && !isGoProxyLineName(candidateLine.name)) {
-            return true;
-        }
-        return false;
+        return KinoPlaybackLinePolicySupport.canAutoHopToLine(
+                s, failedLine, candidateLine, candidateEp);
     }
 
     static boolean isDeadGoProxyLine(Cms.Line line) {
@@ -402,17 +309,8 @@ final class PlaybackResolver {
      */
     static boolean canAutoHopCrossDriveFallback(
             Cms.Site s, Cms.Line failedLine, Cms.Line candidateLine, Cms.Episode candidateEp) {
-        if (failedLine == null
-                || candidateLine == null
-                || candidateLine == failedLine
-                || candidateEp == null) {
-            return false;
-        }
-        if (isQrOrAuthPromptLine(candidateLine, candidateEp)) return false;
-        if (isGoProxyLineName(candidateLine.name)) return false;
-        String failedFam = extractCloudDriveFamily(failedLine.name);
-        String candFam = extractCloudDriveFamily(candidateLine.name);
-        return !failedFam.isEmpty() && !candFam.isEmpty() && !failedFam.equals(candFam);
+        return KinoPlaybackLinePolicySupport.canAutoHopCrossDriveFallback(
+                s, failedLine, candidateLine, candidateEp);
     }
 
     private static java.util.Set<String> readTriedLineNames(Cms.Episode ep, Cms.Line activeLine) {
@@ -1014,18 +912,11 @@ final class PlaybackResolver {
     }
 
     static String extractStableEpisodeId(Cms.Episode ep) {
-        if (ep == null || ep.media == null) return "";
-        String[] keys = {"episode_id", "episodeId", "file_id", "fileId", "fid", "share_file_id"};
-        for (String key : keys) {
-            String val = Cms.optSafeString(ep.media, key, "").trim();
-            if (!val.isEmpty()) return key + ":" + val;
-        }
-        return "";
+        return KinoPlaybackLinePolicySupport.extractStableEpisodeId(ep);
     }
 
     static String normalizeLineIdentity(String name) {
-        if (name == null) return "";
-        return WS_STRIP_PAT.matcher(name.trim()).replaceAll("").toLowerCase(Locale.ROOT);
+        return KinoPlaybackLinePolicySupport.normalizeLineIdentity(name);
     }
 
     private static Cms.Episode findMatchingEpisode(

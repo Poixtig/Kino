@@ -86,16 +86,12 @@ final class PlaybackDanmuController {
     }
 
     static String danmuServerSignature(DanmuSettingsPanel.DanmuConfig cfg) {
-        if (cfg == null) return "";
-        return cfg.serverUrls + "|" + cfg.appId + "|" + cfg.appSecret;
+        return KinoPlaybackDanmuPolicySupport.danmuServerSignature(cfg);
     }
 
     static boolean shouldApplyAsyncMatchResult(
             DanmuSettingsPanel.DanmuConfig requestCfg, DanmuSettingsPanel.DanmuConfig latestCfg) {
-        if (requestCfg == null || latestCfg == null || !latestCfg.enabled) {
-            return false;
-        }
-        return danmuServerSignature(requestCfg).equals(danmuServerSignature(latestCfg));
+        return KinoPlaybackDanmuPolicySupport.shouldApplyAsyncMatchResult(requestCfg, latestCfg);
     }
 
     static boolean shouldStartSegmentedSessionOnConfigUpdate(
@@ -105,16 +101,13 @@ final class PlaybackDanmuController {
             boolean hasLegacyLoadedDanmaku,
             String previousServerSignature,
             String nextServerSignature) {
-        if (!enabled || serverUrls == null || serverUrls.trim().isEmpty()) {
-            return false;
-        }
-        String prev = previousServerSignature == null ? "" : previousServerSignature;
-        String next = nextServerSignature == null ? "" : nextServerSignature;
-        boolean serverChanged = !prev.equals(next);
-        if (hasLegacyLoadedDanmaku) {
-            return serverChanged;
-        }
-        return !hasActiveSegmentedSession || serverChanged;
+        return KinoPlaybackDanmuPolicySupport.shouldStartSegmentedSessionOnConfigUpdate(
+                enabled,
+                serverUrls,
+                hasActiveSegmentedSession,
+                hasLegacyLoadedDanmaku,
+                previousServerSignature,
+                nextServerSignature);
     }
 
     void startSegmentedDanmuSession(
@@ -760,28 +753,13 @@ final class PlaybackDanmuController {
     }
 
     List<String> collectResolvedDanmakuUrls() {
-        LinkedHashSet<String> out = new LinkedHashSet<>();
-        if (host.resolved != null && host.resolved.media != null) {
-            org.json.JSONArray list = host.resolved.media.optJSONArray("danmakuList");
-            if (list != null) {
-                for (int i = 0; i < list.length(); i++) {
-                    String u = list.optString(i, "").trim();
-                    if (!u.isEmpty()) out.add(u);
-                }
-            }
-            String primary = host.resolved.media.optString("danmaku", "").trim();
-            if (!primary.isEmpty()) out.add(primary);
-        }
-        return new ArrayList<>(out);
+        return KinoPlaybackDanmuPolicySupport.collectResolvedDanmakuUrls(
+                host.resolved != null ? host.resolved.media : null);
     }
 
     private DanmuOwnership.SourceKind resolvedDanmakuSourceKind() {
-        if (host.resolved != null
-                && host.resolved.media != null
-                && "plugin".equals(host.resolved.media.optString("_danmakuSource", ""))) {
-            return DanmuOwnership.SourceKind.PLUGIN_PUSH;
-        }
-        return DanmuOwnership.SourceKind.SOURCE_BUNDLED;
+        return KinoPlaybackDanmuPolicySupport.resolvedDanmakuSourceKind(
+                host.resolved != null ? host.resolved.media : null);
     }
 
     void loadDanmakuCandidateChain(

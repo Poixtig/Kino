@@ -33,22 +33,6 @@ final class AlistEngine implements SourceEngine {
     private static final int CONNECT_TIMEOUT_MS = 10_000;
     private static final int READ_TIMEOUT_MS = 20_000;
 
-    private static final String[] VIDEO_EXTS = {
-        ".mp4", ".mkv", ".m4v", ".webm", ".avi", ".mov", ".flv", ".ts", ".m2ts", ".rmvb", ".wmv",
-        ".mpg", ".mpeg", ".3gp", ".m3u8", ".iso"
-    };
-    private static final String[] SUBTITLE_EXTS = {".srt", ".ass", ".ssa", ".vtt"};
-    private static final String[] COVER_NAMES = {
-        "poster.jpg",
-        "poster.png",
-        "poster.webp",
-        "cover.jpg",
-        "cover.png",
-        "folder.jpg",
-        "folder.png",
-        "fanart.jpg",
-        "backdrop.jpg"
-    };
 
     static final class MountConfig {
         final String id;
@@ -177,77 +161,35 @@ final class AlistEngine implements SourceEngine {
     }
 
     static String parseMountId(String api) {
-        if (api == null) return "";
-        if (api.startsWith(PREFIX)) {
-            return api.substring(PREFIX.length()).trim();
-        }
-        return api.trim();
+        return KinoAlistPathAndMediaSupport.parseMountId(api, PREFIX);
     }
 
     static String generateMountId(String baseUrl, String rootPath) {
-        String seed = normalizeBaseUrl(baseUrl) + "|" + normalizePath(rootPath);
-        int hash = seed.hashCode() & 0x7fffffff;
-        return Integer.toHexString(hash);
+        return KinoAlistPathAndMediaSupport.generateMountId(baseUrl, rootPath);
     }
 
     static String normalizeBaseUrl(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim();
-        if (s.isEmpty()) return "";
-        if (!s.regionMatches(true, 0, "http://", 0, 7)
-                && !s.regionMatches(true, 0, "https://", 0, 8)) {
-            s = "http://" + s;
-        }
-        while (s.endsWith("/")) {
-            s = s.substring(0, s.length() - 1);
-        }
-        return s;
+        return KinoAlistPathAndMediaSupport.normalizeBaseUrl(raw);
     }
 
     static String defaultNameForUrl(String baseUrl) {
-        try {
-            URI u = URI.create(baseUrl);
-            String host = u.getHost();
-            if (host != null && !host.isEmpty()) {
-                return u.getPort() > 0 ? host + ":" + u.getPort() : host;
-            }
-        } catch (Exception ignored) {
-        }
-        return "AList";
+        return KinoAlistPathAndMediaSupport.defaultNameForUrl(baseUrl);
     }
 
     static String normalizePath(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return "/";
-        String s = raw.trim().replace('\\', '/');
-        while (s.contains("//")) {
-            s = s.replace("//", "/");
-        }
-        if (!s.startsWith("/")) s = "/" + s;
-        while (s.length() > 1 && s.endsWith("/")) {
-            s = s.substring(0, s.length() - 1);
-        }
-        return s;
+        return KinoAlistPathAndMediaSupport.normalizePath(raw);
     }
 
     static String joinPath(String parent, String child) {
-        String p = normalizePath(parent);
-        String c = child == null ? "" : child.trim().replace('\\', '/');
-        while (c.startsWith("/")) c = c.substring(1);
-        if (c.isEmpty()) return p;
-        return "/".equals(p) ? "/" + c : p + "/" + c;
+        return KinoAlistPathAndMediaSupport.joinPath(parent, child);
     }
 
     static String parentPath(String path) {
-        String p = normalizePath(path);
-        int slash = p.lastIndexOf('/');
-        if (slash <= 0) return "/";
-        return p.substring(0, slash);
+        return KinoAlistPathAndMediaSupport.parentPath(path);
     }
 
     static String fileName(String path) {
-        String p = normalizePath(path);
-        int slash = p.lastIndexOf('/');
-        return slash >= 0 && slash + 1 < p.length() ? p.substring(slash + 1) : p;
+        return KinoAlistPathAndMediaSupport.fileName(path);
     }
 
     private static String listingName(JSONObject item, String parent, boolean directory) {
@@ -262,116 +204,36 @@ final class AlistEngine implements SourceEngine {
     }
 
     static String stripExtension(String name) {
-        if (name == null) return "";
-        int dot = name.lastIndexOf('.');
-        if (dot > 0 && name.length() - dot <= 6) {
-            return name.substring(0, dot);
-        }
-        return name;
+        return KinoAlistPathAndMediaSupport.stripExtension(name);
     }
 
     static boolean isVideoFile(String name) {
-        if (name == null || name.isEmpty()) return false;
-        String lower = name.toLowerCase(Locale.ROOT);
-        for (String ext : VIDEO_EXTS) {
-            if (lower.endsWith(ext)) return true;
-        }
-        return false;
+        return KinoAlistPathAndMediaSupport.isVideoFile(name);
     }
 
     static boolean isSubtitleFile(String name) {
-        if (name == null || name.isEmpty()) return false;
-        String lower = name.toLowerCase(Locale.ROOT);
-        for (String ext : SUBTITLE_EXTS) {
-            if (lower.endsWith(ext)) return true;
-        }
-        return false;
+        return KinoAlistPathAndMediaSupport.isSubtitleFile(name);
     }
 
     static boolean isCoverImage(String name) {
-        if (name == null || name.isEmpty()) return false;
-        String lower = name.toLowerCase(Locale.ROOT);
-        for (String cover : COVER_NAMES) {
-            if (lower.equals(cover)) return true;
-        }
-        return false;
+        return KinoAlistPathAndMediaSupport.isCoverImage(name);
     }
 
     static String encodePathSegments(String path) {
-        String norm = normalizePath(path);
-        if ("/".equals(norm)) return "/";
-        String[] parts = norm.substring(1).split("/");
-        StringBuilder sb = new StringBuilder();
-        for (String part : parts) {
-            sb.append('/');
-            try {
-                sb.append(URLEncoder.encode(part, "UTF-8").replace("+", "%20"));
-            } catch (Exception ignored) {
-                sb.append(part);
-            }
-        }
-        return sb.toString();
+        return KinoAlistPathAndMediaSupport.encodePathSegments(path);
     }
 
     static String buildDirectDownloadUrl(String baseUrl, String path, String sign) {
-        String base = normalizeBaseUrl(baseUrl);
-        if (base.isEmpty()) return "";
-        String url = base + "/d" + encodePathSegments(path);
-        if (sign != null && !sign.trim().isEmpty()) {
-            try {
-                url += "?sign=" + URLEncoder.encode(sign.trim(), "UTF-8");
-            } catch (Exception ignored) {
-                url += "?sign=" + sign.trim();
-            }
-        }
-        return url;
+        return KinoAlistPathAndMediaSupport.buildDirectDownloadUrl(baseUrl, path, sign);
     }
 
     static String formatFileSize(long bytes) {
-        if (bytes <= 0) return "";
-        if (bytes >= 1024L * 1024L * 1024L) {
-            return String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
-        }
-        if (bytes >= 1024L * 1024L) {
-            return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
-        }
-        return (bytes / 1024L) + " KB";
+        return KinoAlistPathAndMediaSupport.formatFileSize(bytes);
     }
 
     /** Natural numeric-aware comparator so S01E2 sorts before S01E10. */
     static int naturalCompare(String a, String b) {
-        String sa = a == null ? "" : a;
-        String sb = b == null ? "" : b;
-        int ia = 0, ib = 0;
-        int na = sa.length(), nb = sb.length();
-        while (ia < na && ib < nb) {
-            char ca = sa.charAt(ia);
-            char cb = sb.charAt(ib);
-            if (Character.isDigit(ca) && Character.isDigit(cb)) {
-                int za = ia;
-                while (za < na && sa.charAt(za) == '0') za++;
-                int zb = ib;
-                while (zb < nb && sb.charAt(zb) == '0') zb++;
-                int ea = za;
-                while (ea < na && Character.isDigit(sa.charAt(ea))) ea++;
-                int eb = zb;
-                while (eb < nb && Character.isDigit(sb.charAt(eb))) eb++;
-                int lenDiff = (ea - za) - (eb - zb);
-                if (lenDiff != 0) return lenDiff;
-                for (int k = 0; k < ea - za; k++) {
-                    int diff = sa.charAt(za + k) - sb.charAt(zb + k);
-                    if (diff != 0) return diff;
-                }
-                ia = ea;
-                ib = eb;
-            } else {
-                int diff = Character.toLowerCase(ca) - Character.toLowerCase(cb);
-                if (diff != 0) return diff;
-                ia++;
-                ib++;
-            }
-        }
-        return (na - ia) - (nb - ib);
+        return KinoAlistPathAndMediaSupport.naturalCompare(a, b);
     }
 
     static List<FsItem> matchSiblingSubtitles(String videoName, List<FsItem> siblings) {
@@ -413,12 +275,7 @@ final class AlistEngine implements SourceEngine {
     }
 
     private static int subtitleSortWeight(String name) {
-        String bucket = SubtitlePreferenceStore.detectLangBucket(name);
-        if ("zh-hans-bi".equals(bucket)) return 5;
-        if ("zh-hans".equals(bucket)) return 4;
-        if ("zh".equals(bucket)) return 3;
-        if ("zh-hant-bi".equals(bucket) || "zh-hant".equals(bucket)) return 2;
-        return 1;
+        return KinoAlistPathAndMediaSupport.subtitleSortWeight(name);
     }
 
     static final class Client {

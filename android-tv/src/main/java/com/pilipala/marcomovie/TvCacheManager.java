@@ -131,17 +131,11 @@ final class TvCacheManager {
     }
 
     static int normalizeAutoMode(int mode) {
-        for (int v : AUTO_MODE_VALUES) {
-            if (v == mode) return mode;
-        }
-        return DEFAULT_AUTO_MODE;
+        return KinoTvCachePolicySupport.normalizeAutoMode(mode);
     }
 
     static int normalizeLimitMb(int mb) {
-        if (mb <= 0) return 0;
-        if (mb < 32) return 64;
-        if (mb > 4096) return 4096;
-        return mb;
+        return KinoTvCachePolicySupport.normalizeLimitMb(mb);
     }
 
     static int getAutoMode(Context ctx) {
@@ -209,38 +203,22 @@ final class TvCacheManager {
     }
 
     static String autoModeLabel(int mode) {
-        int m = normalizeAutoMode(mode);
-        for (int i = 0; i < AUTO_MODE_VALUES.length; i++) {
-            if (AUTO_MODE_VALUES[i] == m) return AUTO_MODE_LABELS[i];
-        }
-        return AUTO_MODE_LABELS[1];
+        return KinoTvCachePolicySupport.autoModeLabel(mode);
     }
 
     static String limitLabel(int limitMb) {
-        int lim = normalizeLimitMb(limitMb);
-        if (lim <= 0) return "不限容量";
-        return lim + " MB";
+        return KinoTvCachePolicySupport.limitLabel(limitMb);
     }
 
     static String formatBytes(long bytes) {
-        long safe = Math.max(0L, bytes);
-        if (safe < 1024L) return safe + " B";
-        if (safe < 1024L * 1024L) {
-            return String.format(Locale.US, "%.1f KB", safe / 1024.0);
-        }
-        if (safe < 1024L * 1024L * 1024L) {
-            return String.format(Locale.US, "%.2f MB", safe / (1024.0 * 1024.0));
-        }
-        return String.format(Locale.US, "%.2f GB", safe / (1024.0 * 1024.0 * 1024.0));
+        return KinoTvCachePolicySupport.formatBytes(bytes);
     }
 
     static String summaryText(Context ctx) {
         if (ctx == null) return "设置自动清理、缓存空间上限与手动清理";
         CacheReport r = measure(ctx);
-        int mode = getAutoMode(ctx);
-        int limitMb = getCacheLimitMb(ctx);
-        String cap = limitMb > 0 ? (" / 上限 " + limitMb + " MB") : " / 不限容量";
-        return "已用 " + formatBytes(r.totalBytes) + cap + " · " + autoModeLabel(mode);
+        return KinoTvCachePolicySupport.formatSummaryText(
+                r.totalBytes, getAutoMode(ctx), getCacheLimitMb(ctx));
     }
 
     static JSONObject policyToJson(Context ctx) {
@@ -261,24 +239,11 @@ final class TvCacheManager {
     }
 
     static boolean isProtectedCacheEntryName(String name) {
-        if (name == null || name.isEmpty()) return true;
-        String lower = name.toLowerCase(Locale.ROOT);
-        return lower.startsWith("startup_boot_guard")
-                || lower.startsWith("boot_guard")
-                || lower.startsWith("crash_")
-                || lower.equals("code_cache");
+        return KinoTvCachePolicySupport.isProtectedCacheEntryName(name);
     }
 
     static boolean shouldRunScheduledAutoClean(int mode, long lastCleanMs, long nowMs) {
-        int m = normalizeAutoMode(mode);
-        if (m == AUTO_ON_START) return true;
-        if (m == AUTO_EVERY_3_DAYS) {
-            return lastCleanMs <= 0L || (nowMs - lastCleanMs) >= THREE_DAYS_MS;
-        }
-        if (m == AUTO_EVERY_7_DAYS) {
-            return lastCleanMs <= 0L || (nowMs - lastCleanMs) >= SEVEN_DAYS_MS;
-        }
-        return false;
+        return KinoTvCachePolicySupport.shouldRunScheduledAutoClean(mode, lastCleanMs, nowMs);
     }
 
     static CacheReport measure(Context ctx) {

@@ -7,6 +7,8 @@ import java.util.Collections
  * Episode picker (cards, flat list, paged group list) and live/fallback line & quality
  * selector bubble extracted from [PlaybackControls].
  */
+private val CHECK_PREFIX_REGEX = Regex("^✓\\s*")
+
 object KinoPlaybackEpisodeAndLineMenus {
 
     @JvmStatic
@@ -261,7 +263,7 @@ object KinoPlaybackEpisodeAndLineMenus {
                 }
             }
             rows.add(PlayerBubble.Row.item(nextActionIdx++, "视频轨 · 自动优选画质", !anyChecked))
-            val checkPrefix = Regex("^✓\\s*")
+            val checkPrefix = CHECK_PREFIX_REGEX
             for (vt in videoTracks) {
                 val checked = vt != null && vt.startsWith("✓")
                 val clean = vt?.replaceFirst(checkPrefix, "") ?: ""

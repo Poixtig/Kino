@@ -131,12 +131,12 @@ final class AppDialog extends TvRemoteDialog {
     }
 
     private void applyCompoundFocusBg(CompoundButton cb, boolean focused) {
-        cb.setBackground(
-                TvV17Surface.rounded(
-                        focused ? 0x2cffffff : 0x12ffffff,
-                        a.dp(10),
-                        focused ? TvV17Theme.FOCUS_STROKE : 0x24ffffff,
-                        Math.max(1, a.dp(focused ? 1.5f : 1f))));
+        TvV17Surface.applyRounded(
+                cb,
+                focused ? 0x2cffffff : 0x12ffffff,
+                a.dp(10),
+                focused ? TvV17Theme.FOCUS_STROKE : 0x24ffffff,
+                Math.max(1, a.dp(focused ? 1.5f : 1f)));
     }
 
     private void styleEditTextForTv(EditText edit) {

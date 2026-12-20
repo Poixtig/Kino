@@ -378,7 +378,9 @@ public final class SleepTimerSheet {
         }
 
         private void styleButton(Button b, boolean primary, boolean focused) {
-            GradientDrawable gd = new GradientDrawable();
+            boolean reuse = b.getBackground() instanceof GradientDrawable;
+            GradientDrawable gd =
+                    reuse ? (GradientDrawable) b.getBackground() : new GradientDrawable();
             gd.setCornerRadius(dp(999));
             if (focused) {
                 gd.setColor(0xfff5f5f7);
@@ -386,12 +388,14 @@ public final class SleepTimerSheet {
                 b.setTextColor(0xff101013);
             } else if (primary) {
                 gd.setColor(0xff0a84ff);
+                gd.setStroke(0, 0);
                 b.setTextColor(0xffffffff);
             } else {
                 gd.setColor(0x28ffffff);
+                gd.setStroke(0, 0);
                 b.setTextColor(0xffe5e7eb);
             }
-            b.setBackground(gd);
+            if (!reuse) b.setBackground(gd);
         }
 
         private void applySurface() {

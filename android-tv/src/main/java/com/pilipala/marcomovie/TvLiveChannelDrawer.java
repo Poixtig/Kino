@@ -1162,12 +1162,12 @@ final class TvLiveChannelDrawer {
                 (v, focused) -> {
                     if (!focused) menuRelease.reset();
                     if (isGrabbed) {
-                        row.setBackground(
-                                TvV17Surface.rounded(
-                                        focused ? 0xFFF2F4F8 : 0x42FFFFFF,
-                                        a.dp(12),
-                                        focused ? 0xffffffff : 0xFFF2F4F8,
-                                        a.dp(2)));
+                        TvV17Surface.applyRounded(
+                                row,
+                                focused ? 0xFFF2F4F8 : 0x42FFFFFF,
+                                a.dp(12),
+                                focused ? 0xffffffff : 0xFFF2F4F8,
+                                a.dp(2));
                         nameTv.setTextColor(focused ? 0xff06231a : 0xffecfdf5);
                         subTv.setTextColor(focused ? 0xff064e3b : 0xffa7f3d0);
                         numTv.setTextColor(focused ? 0xff06231a : 0xffa7f3d0);

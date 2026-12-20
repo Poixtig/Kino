@@ -46,6 +46,8 @@ import java.util.UUID
  * bookmark the page, and seamlessly sync search, remote D-Pad, focused input text,
  * VOD config URLs, live stream subscriptions, and crash logs across the entire TV session.
  */
+private val CLEAN_SLOT_REGEX = Regex("[^a-z0-9_-]")
+
 object KinoCompanionServer {
 
     private const val BASE_PORT = 9978
@@ -158,7 +160,7 @@ object KinoCompanionServer {
         downloadFilename: String,
         githubUrl: String?,
     ): String {
-        val cleanSlot = slot.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_-]"), "")
+        val cleanSlot = slot.trim().lowercase(Locale.ROOT).replace(CLEAN_SLOT_REGEX, "")
             .ifEmpty { "log" }
         val activePort = listeningPort()
         if (activePort <= 0) return ""
@@ -182,7 +184,7 @@ object KinoCompanionServer {
 
     @JvmStatic
     fun clearExportRoute(slot: String?) {
-        val cleanSlot = slot?.trim()?.lowercase(Locale.ROOT)?.replace(Regex("[^a-z0-9_-]"), "").orEmpty()
+        val cleanSlot = slot?.trim()?.lowercase(Locale.ROOT)?.replace(CLEAN_SLOT_REGEX, "").orEmpty()
         val cur = activeRoute
         if (cur != null && (cleanSlot.isEmpty() || cur.route == "export-$cleanSlot")) {
             activeRoute = null
@@ -348,7 +350,8 @@ object KinoCompanionServer {
             return
         }
         activityRef = WeakReference(activity)
-        if (running && serverSocket != null && !serverSocket!!.isClosed) {
+        val ss = serverSocket
+        if (running && ss != null && !ss.isClosed) {
             if (pairToken.isEmpty() || System.currentTimeMillis() >= pairTokenExpiresAtMs) {
                 pairToken = generatePairToken()
                 pairTokenExpiresAtMs = System.currentTimeMillis() + PAIR_TOKEN_TTL_SEC * 1000L

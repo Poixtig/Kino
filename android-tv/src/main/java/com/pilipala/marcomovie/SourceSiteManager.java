@@ -450,25 +450,24 @@ final class SourceSiteManager {
 
     private static void styleManageRow(
             MainActivity a, Button b, boolean focused, boolean isAction, boolean grabbed) {
-        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-        gd.setCornerRadius(a.dp(10));
         if (grabbed) {
-            gd.setColor(0x52ffffff);
-            gd.setStroke(Math.max(2, a.dp(2)), Color.WHITE);
+            TvV17Surface.applyRounded(b, 0x52ffffff, a.dp(10), Color.WHITE, Math.max(2, a.dp(2)));
             b.setTextColor(Color.WHITE);
             b.setTypeface(null, android.graphics.Typeface.BOLD);
         } else if (focused) {
-            gd.setColor(Color.WHITE);
-            gd.setStroke(a.dp(1), Color.WHITE);
+            TvV17Surface.applyRounded(b, Color.WHITE, a.dp(10), Color.WHITE, Math.max(1, a.dp(1)));
             b.setTextColor(0xff0b0f14);
             b.setTypeface(null, android.graphics.Typeface.BOLD);
         } else {
-            gd.setColor(isAction ? 0x28ffffff : 0x16ffffff);
-            gd.setStroke(Math.max(1, a.dp(1)), isAction ? 0x44ffffff : 0x22ffffff);
+            TvV17Surface.applyRounded(
+                    b,
+                    isAction ? 0x28ffffff : 0x16ffffff,
+                    a.dp(10),
+                    isAction ? 0x44ffffff : 0x22ffffff,
+                    Math.max(1, a.dp(1)));
             b.setTextColor(isAction ? 0xfff8fafc : 0xffe2e8f0);
             b.setTypeface(null, android.graphics.Typeface.NORMAL);
         }
-        b.setBackground(gd);
     }
 
     /**

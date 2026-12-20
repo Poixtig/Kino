@@ -50,6 +50,27 @@ import org.json.JSONObject;
  * </ul>
  */
 final class KinoOnlineSubtitleClient {
+    private static final java.util.concurrent.ThreadPoolExecutor SUB_SEARCH_POOL =
+            createSubtitlePool();
+
+    private static java.util.concurrent.ThreadPoolExecutor createSubtitlePool() {
+        java.util.concurrent.atomic.AtomicInteger seq =
+                new java.util.concurrent.atomic.AtomicInteger(1);
+        java.util.concurrent.ThreadPoolExecutor exec =
+                new java.util.concurrent.ThreadPoolExecutor(
+                        4,
+                        4,
+                        30L,
+                        TimeUnit.SECONDS,
+                        new java.util.concurrent.LinkedBlockingQueue<>(),
+                        r -> {
+                            Thread t = new Thread(r, "kino-sub-" + seq.getAndIncrement());
+                            t.setDaemon(true);
+                            return t;
+                        });
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
+    }
     private static final String UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -217,78 +238,64 @@ final class KinoOnlineSubtitleClient {
         final CountDownLatch latch = new CountDownLatch(4);
 
         // Provider 1: Xunlei Oracle (primary Chinese/bilingual source)
-        Thread t1 =
-                new Thread(
-                        () -> {
-                            try {
-                                if (!cleanQuery.isEmpty()) {
-                                    List<Result> xl = searchXunlei(cleanQuery, videoDurationMs);
-                                    merged.addAll(xl);
-                                    if (xl.size() < 4
-                                            && !finalEnTitle.isEmpty()
-                                            && !finalEnTitle.equalsIgnoreCase(cleanQuery)) {
-                                        merged.addAll(searchXunlei(finalEnTitle, videoDurationMs));
-                                    }
-                                }
-                            } catch (Throwable ignored) {
-                            } finally {
-                                latch.countDown();
+        SUB_SEARCH_POOL.execute(
+                () -> {
+                    try {
+                        if (!cleanQuery.isEmpty()) {
+                            List<Result> xl = searchXunlei(cleanQuery, videoDurationMs);
+                            merged.addAll(xl);
+                            if (xl.size() < 4
+                                    && !finalEnTitle.isEmpty()
+                                    && !finalEnTitle.equalsIgnoreCase(cleanQuery)) {
+                                merged.addAll(searchXunlei(finalEnTitle, videoDurationMs));
                             }
-                        },
-                        "sub-xunlei");
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        latch.countDown();
+                    }
+                });
 
         // Provider 2: OpenSubtitles v3 Stremio (unlocked for all titles via IMDb auto-mapping)
-        Thread t2 =
-                new Thread(
-                        () -> {
-                            try {
-                                if (!finalImdb.isEmpty()) {
-                                    merged.addAll(
-                                            searchOpenSubV3(
-                                                    finalImdb, season, episode, videoDurationMs));
-                                }
-                            } catch (Throwable ignored) {
-                            } finally {
-                                latch.countDown();
-                            }
-                        },
-                        "sub-opensub");
+        SUB_SEARCH_POOL.execute(
+                () -> {
+                    try {
+                        if (!finalImdb.isEmpty()) {
+                            merged.addAll(
+                                    searchOpenSubV3(finalImdb, season, episode, videoDurationMs));
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        latch.countDown();
+                    }
+                });
 
         // Provider 3: SubtitleCat (direct zh-CN / zh-TW / en .srt)
-        Thread t3 =
-                new Thread(
-                        () -> {
-                            try {
-                                String q = !finalEnTitle.isEmpty() ? finalEnTitle : cleanQuery;
-                                if (!q.isEmpty()) {
-                                    merged.addAll(searchSubtitleCat(q, videoDurationMs));
-                                }
-                            } catch (Throwable ignored) {
-                            } finally {
-                                latch.countDown();
-                            }
-                        },
-                        "sub-subcat");
+        SUB_SEARCH_POOL.execute(
+                () -> {
+                    try {
+                        String q = !finalEnTitle.isEmpty() ? finalEnTitle : cleanQuery;
+                        if (!q.isEmpty()) {
+                            merged.addAll(searchSubtitleCat(q, videoDurationMs));
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        latch.countDown();
+                    }
+                });
 
         // Provider 4: YIFY Subtitles (movies only, Chinese + English .zip)
-        Thread t4 =
-                new Thread(
-                        () -> {
-                            try {
-                                if (!finalImdb.isEmpty() && season <= 0 && episode <= 0) {
-                                    merged.addAll(searchYify(finalImdb, videoDurationMs));
-                                }
-                            } catch (Throwable ignored) {
-                            } finally {
-                                latch.countDown();
-                            }
-                        },
-                        "sub-yify");
-
-        t1.start();
-        t2.start();
-        t3.start();
-        t4.start();
+        SUB_SEARCH_POOL.execute(
+                () -> {
+                    try {
+                        if (!finalImdb.isEmpty() && season <= 0 && episode <= 0) {
+                            merged.addAll(searchYify(finalImdb, videoDurationMs));
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        latch.countDown();
+                    }
+                });
         try {
             latch.await(7500L, TimeUnit.MILLISECONDS);
         } catch (InterruptedException ignored) {

@@ -1759,27 +1759,27 @@ final class CloudSyncDialog {
         }
 
         private void applyVisual(MainActivity a, boolean focused) {
-            this.row.setBackground(
-                    TvV17Surface.rounded(
-                            focused ? 0xff2a303c : 0x18ffffff,
-                            a.dp(12),
-                            focused ? 0xffe6e8ec : 0x26ffffff,
-                            Math.max(1, a.dp(focused ? 1.8f : 1f))));
+            TvV17Surface.applyRounded(
+                    this.row,
+                    focused ? 0xff2a303c : 0x18ffffff,
+                    a.dp(12),
+                    focused ? 0xffe6e8ec : 0x26ffffff,
+                    Math.max(1, a.dp(focused ? 1.8f : 1f)));
             this.row.setScaleX(focused && !a.reduced ? 1.012f : 1f);
             this.row.setScaleY(focused && !a.reduced ? 1.012f : 1f);
             this.titleTv.setTextColor(focused ? 0xffe6e8ec : 0xffcfd6e2);
             this.statePill.setText(this.checked ? "已开启" : "已关闭");
             if (this.checked) {
-                this.statePill.setBackground(
-                        TvV17Surface.rounded(
-                                focused ? 0x380a84ff : 0x280a84ff,
-                                a.dp(999),
-                                focused ? 0x990a84ff : 0x660a84ff,
-                                1));
+                TvV17Surface.applyRounded(
+                        this.statePill,
+                        focused ? 0x380a84ff : 0x280a84ff,
+                        a.dp(999),
+                        focused ? 0x990a84ff : 0x660a84ff,
+                        1);
                 this.statePill.setTextColor(0xffe6e8ec);
             } else {
-                this.statePill.setBackground(
-                        TvV17Surface.rounded(0xa63a3a42, a.dp(999), 0x28ffffff, 1));
+                TvV17Surface.applyRounded(
+                        this.statePill, 0xa63a3a42, a.dp(999), 0x28ffffff, 1);
                 this.statePill.setTextColor(0xd9e6e8ec);
             }
         }

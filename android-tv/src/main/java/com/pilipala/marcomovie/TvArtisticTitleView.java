@@ -537,6 +537,7 @@ final class TvArtisticTitleView extends FrameLayout {
         private boolean cachedSealOnNewLine = false;
         private int cachedShaderH = -1;
         private int cachedVariant = -1;
+        private final Paint.FontMetrics fillFm = new Paint.FontMetrics();
 
         CalligraphyTitleView(Context context) {
             super(context);
@@ -720,9 +721,9 @@ final class TvArtisticTitleView extends FrameLayout {
                                 Shader.TileMode.CLAMP));
             }
 
-            Paint.FontMetrics fm = fillPaint.getFontMetrics();
+            fillPaint.getFontMetrics(fillFm);
             float padX = 2f * density;
-            float baseline = -fm.ascent + 1.5f * density;
+            float baseline = -fillFm.ascent + 1.5f * density;
 
             for (int i = 0; i < cachedLines.length; i++) {
                 String line = cachedLines[i];

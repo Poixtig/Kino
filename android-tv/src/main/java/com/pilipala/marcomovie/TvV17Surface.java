@@ -12,6 +12,21 @@ final class TvV17Surface {
         return shape;
     }
 
+    /** Mutates an existing GradientDrawable in place to avoid per-focus-move allocations on TV. */
+    static void applyRounded(
+            android.view.View view, int color, float radiusPx, int strokeColor, int strokePx) {
+        if (view == null) return;
+        android.graphics.drawable.Drawable bg = view.getBackground();
+        if (bg instanceof GradientDrawable) {
+            GradientDrawable gd = (GradientDrawable) bg;
+            gd.setColor(color);
+            gd.setCornerRadius(radiusPx);
+            gd.setStroke(Math.max(0, strokePx), strokePx > 0 ? strokeColor : 0);
+            return;
+        }
+        view.setBackground(rounded(color, radiusPx, strokeColor, strokePx));
+    }
+
     static GradientDrawable panel(TvV17Theme theme, float radiusPx) {
         return rounded(
                 theme.reducedTransparency ? TvV17Theme.OPAQUE_SURFACE : TvV17Theme.SURFACE,

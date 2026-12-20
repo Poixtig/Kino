@@ -19,7 +19,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -44,7 +43,7 @@ object KinoNetdiskHealthChecker {
     @JvmStatic
     fun probeAll(ctx: Context): List<DriveReport> {
         val vault = NetdiskCookieSync.readVaultMap(ctx)
-        val pool = Executors.newFixedThreadPool(3)
+        val pool = com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-netdisk-probe", 3, 10L)
         return try {
             val tasks = listOf(
                 Callable { probeQuark(vault["quark"].orEmpty()) },

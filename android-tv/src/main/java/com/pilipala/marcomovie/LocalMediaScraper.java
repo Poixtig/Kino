@@ -11,7 +11,6 @@ import java.io.FileOutputStream;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
 
@@ -26,13 +25,7 @@ import org.json.JSONObject;
  */
 final class LocalMediaScraper {
     private static final ExecutorService SCRAPE_POOL =
-            Executors.newFixedThreadPool(
-                    2,
-                    r -> {
-                        Thread t = new Thread(r, "local-media-scraper");
-                        t.setDaemon(true);
-                        return t;
-                    });
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("local-media-scraper", 2, 30L);
 
     interface ProgressCallback {
         void onItemScraped(LocalMediaLibrary.LocalVideoItem item, int completed, int total);

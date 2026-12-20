@@ -16,7 +16,6 @@ import java.util.concurrent.CompletionService
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
@@ -48,9 +47,8 @@ internal object KinoDohDnsResolver {
 
     private val DOH_CACHE = ConcurrentHashMap<String, DohCacheEntry>()
 
-    private val DOH_EXECUTOR: ExecutorService = Executors.newFixedThreadPool(4) { r ->
-        Thread(r, "cms-doh").apply { isDaemon = true }
-    }
+    private val DOH_EXECUTOR: ExecutorService =
+        com.poixtig.kino.core.KinoExecutors.newBoundedPool("cms-doh", 4, 30L)
 
     private class DohCacheEntry(
         val addresses: List<InetAddress>,

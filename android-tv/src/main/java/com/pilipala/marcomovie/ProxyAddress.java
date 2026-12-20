@@ -37,7 +37,9 @@ final class ProxyAddress {
     }
 
     static boolean isInProcessMediaProxy(String address, int activePort) {
-        if (address == null || address.trim().isEmpty() || activePort <= 0) return false;
+        if (address == null || address.trim().isEmpty()) return false;
+        if (com.poixtig.kino.media.KinoRustStreamEngine.isRustStreamUrl(address)) return true;
+        if (activePort <= 0) return false;
         try {
             URI uri = new URI(address.trim());
             if (!"http".equalsIgnoreCase(uri.getScheme())) return false;

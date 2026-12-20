@@ -1598,21 +1598,37 @@ final class PlaybackController {
                                                                     }
                                                                 }
                                                                 boolean isIsoSourceForFallback =
-                                                                        ep.media.optBoolean("_detectedIso")
+                                                                        mp.isIsoMounted()
+                                                                                || ep.media.optBoolean("_detectedIso")
                                                                                 || BlurayIsoProxy.isIsoSource(
                                                                                         Uri.parse(ep.url == null ? "" : ep.url),
                                                                                         ep.name,
                                                                                         ep.media.optString("fileName", ""),
                                                                                         MediaOptions.mime(ep.media));
+                                                                boolean mpvReadyForIso = MpvPlayer.isAvailable();
+                                                                boolean isoFatalCode =
+                                                                        PlaybackFailure.isContainerOrDecoderFatal(what)
+                                                                                || what == androidx.media3.common.PlaybackException.ERROR_CODE_UNSPECIFIED;
                                                                 boolean isoExoFallbackEligible =
                                                                         isIsoSourceForFallback
                                                                                 && !(mp instanceof MpvPlayer)
                                                                                 && !(mp instanceof SystemPlayer)
-                                                                                && MpvPlayer.isAvailable()
+                                                                                && mpvReadyForIso
                                                                                 && !ep.media.optBoolean("_exoToMpvFallback")
                                                                                 && !ep.media.optBoolean("_mpvFallback")
-                                                                                && (PlaybackFailure.isContainerOrDecoderFatal(what)
-                                                                                        || what == androidx.media3.common.PlaybackException.ERROR_CODE_UNSPECIFIED);
+                                                                                && isoFatalCode;
+                                                                if (isIsoSourceForFallback && isoFatalCode && !isoExoFallbackEligible) {
+                                                                    AppLog.w(
+                                                                            "Playback",
+                                                                            "ISO Exo->MPV fallback skipped: code="
+                                                                                    + what
+                                                                                    + " mpvAvail="
+                                                                                    + mpvReadyForIso
+                                                                                    + " exoToMpv="
+                                                                                    + ep.media.optBoolean("_exoToMpvFallback")
+                                                                                    + " mpvFb="
+                                                                                    + ep.media.optBoolean("_mpvFallback"));
+                                                                }
                                                                 if (isoExoFallbackEligible) {
                                                                     try {
                                                                         KinoPlaybackEngineRouter.markExoToMpvFallback(ep.media);
@@ -1640,7 +1656,11 @@ final class PlaybackController {
                                                                             });
                                                                     return true;
                                                                 }
-                                                                if (a.activeLine != null
+                                                                boolean skipIsoContainerReResolve =
+                                                                        isIsoSourceForFallback
+                                                                                && what == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED;
+                                                                if (!skipIsoContainerReResolve
+                                                                        && a.activeLine != null
                                                                         && a.activeEpisode != null
                                                                         && shouldFreshReResolveOriginalLine(
                                                                                 s,

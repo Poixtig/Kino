@@ -299,6 +299,113 @@ object KinoPlayerChromeSupport {
         hasDisplayedText: Boolean
     ): Boolean = !hasDisplayedText || previous != current
 
+    data class ArtisticTitleBarLayout(
+        val hasUsableBar: Boolean,
+        val topBottomBarPx: Int,
+        val sideBarPx: Int,
+        val maxLogoWidthPx: Int,
+        val maxLogoHeightPx: Int,
+        val maxTextWidthPx: Int,
+        val maxTextHeightPx: Int,
+        val marginHorizontalPx: Int,
+        val marginVerticalPx: Int,
+    )
+
+    /**
+     * Computes whether the video leaves a usable letterbox/pillarbox black bar and dynamically
+     * fits the artistic title bounds and margins strictly inside that black bar so it never
+     * bleeds into the active video frame.
+     */
+    @JvmStatic
+    fun computeArtisticTitleBarLayout(
+        screenW: Int,
+        screenH: Int,
+        renderedW: Int,
+        renderedH: Int,
+        sizeOption: Int,
+        density: Float,
+    ): ArtisticTitleBarLayout {
+        val d = max(1f, density)
+        val clampedSize = sizeOption.coerceIn(0, 2)
+        val topBarPx =
+            if (screenH > 0 && renderedH > 0 && renderedH < screenH) {
+                max(0, (screenH - renderedH) / 2)
+            } else {
+                0
+            }
+        val sideBarPx =
+            if (screenW > 0 && renderedW > 0 && renderedW < screenW) {
+                max(0, (screenW - renderedW) / 2)
+            } else {
+                0
+            }
+        val minTopBarPx = max(Math.round(26f * d), Math.round(screenH * 0.048f))
+        val minSideBarPx = max(Math.round(96f * d), Math.round(screenW * 0.09f))
+        val hasTopBar = screenH > 0 && topBarPx >= minTopBarPx
+        val hasSideBar = screenW > 0 && sideBarPx >= minSideBarPx
+        val hasUsableBar = hasTopBar || hasSideBar
+        val barScale = when (clampedSize) {
+            0 -> 0.72f
+            2 -> 1.00f
+            else -> 0.86f
+        }
+        val baseMargin = Math.round(22f * d)
+        if (hasTopBar) {
+            val padY = Math.round(topBarPx * 0.14f).coerceIn(Math.round(4f * d), Math.round(12f * d))
+            val availH = max(Math.round(18f * d), topBarPx - padY * 2)
+            val targetH = Math.round(availH * barScale).coerceIn(Math.round(18f * d), availH)
+            val marginY = max(padY, (topBarPx - targetH) / 2)
+            val maxScreenW = if (screenW > 0) Math.round(screenW * 0.36f) else Math.round(360f * d)
+            val maxLogoW = min(maxScreenW, max(Math.round(targetH * 3.8f), Math.round(96f * d)))
+            val maxTextW = min(maxScreenW, max(Math.round(targetH * 4.8f), Math.round(140f * d)))
+            return ArtisticTitleBarLayout(
+                hasUsableBar = true,
+                topBottomBarPx = topBarPx,
+                sideBarPx = sideBarPx,
+                maxLogoWidthPx = maxLogoW,
+                maxLogoHeightPx = targetH,
+                maxTextWidthPx = maxTextW,
+                maxTextHeightPx = targetH,
+                marginHorizontalPx = baseMargin,
+                marginVerticalPx = marginY,
+            )
+        }
+        if (hasSideBar) {
+            val padX = Math.round(sideBarPx * 0.10f).coerceIn(Math.round(6f * d), Math.round(18f * d))
+            val availW = max(Math.round(64f * d), sideBarPx - padX * 2)
+            val targetW = Math.round(availW * barScale).coerceIn(Math.round(64f * d), availW)
+            val desiredH = Math.round((32 + 16 * clampedSize) * d)
+            val maxSideH = max(Math.round(20f * d), Math.round(targetW * 0.45f))
+            val targetH = min(desiredH, maxSideH)
+            val marginX = max(padX, (sideBarPx - targetW) / 2)
+            return ArtisticTitleBarLayout(
+                hasUsableBar = true,
+                topBottomBarPx = topBarPx,
+                sideBarPx = sideBarPx,
+                maxLogoWidthPx = targetW,
+                maxLogoHeightPx = targetH,
+                maxTextWidthPx = targetW,
+                maxTextHeightPx = targetH,
+                marginHorizontalPx = marginX,
+                marginVerticalPx = baseMargin,
+            )
+        }
+        val fallbackLogoW = Math.round((96 + 48 * clampedSize) * d)
+        val fallbackH = Math.round((32 + 16 * clampedSize) * d)
+        val fallbackTextW = Math.round((160 + 60 * clampedSize) * d)
+        return ArtisticTitleBarLayout(
+            hasUsableBar = false,
+            topBottomBarPx = topBarPx,
+            sideBarPx = sideBarPx,
+            maxLogoWidthPx = fallbackLogoW,
+            maxLogoHeightPx = fallbackH,
+            maxTextWidthPx = fallbackTextW,
+            maxTextHeightPx = fallbackH,
+            marginHorizontalPx = baseMargin,
+            marginVerticalPx = baseMargin,
+        )
+    }
+
     @JvmStatic
     fun logoOption(value: Int, fallback: Int): Int =
         if (value in 0..2) value else fallback

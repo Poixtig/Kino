@@ -182,6 +182,92 @@ object KinoIsoNativeBridge {
         }
     }
 
+    @JvmStatic
+    fun crc32Mpeg2(data: ByteArray, offset: Int, length: Int): Int {
+        var crc = -1 // 0xFFFFFFFF
+        val end = min(data.size, offset + length)
+        for (i in offset until end) {
+            crc = crc xor ((data[i].toInt() and 0xFF) shl 24)
+            for (bit in 0 until 8) {
+                crc = if ((crc and Int.MIN_VALUE) != 0) {
+                    (crc shl 1) xor 0x04C11DB7
+                } else {
+                    crc shl 1
+                }
+            }
+        }
+        return crc
+    }
+
+    @JvmStatic
+    fun repairPsiCrc32IfNeeded(buf: ByteArray, pktOff: Int): Boolean {
+        if (pktOff < 0 || pktOff + TS_PACKET_SIZE > buf.size) return false
+        if ((buf[pktOff].toInt() and 0xFF) != 0x47) return false
+        if ((buf[pktOff + 1].toInt() and 0x40) == 0) return false
+        val pid = ((buf[pktOff + 1].toInt() and 0x1F) shl 8) or (buf[pktOff + 2].toInt() and 0xFF)
+        val expectedTableId = when (pid) {
+            0x0000 -> 0x00
+            0x0100 -> 0x02
+            else -> return false
+        }
+        if (((buf[pktOff + 3].toInt() ushr 6) and 0x03) != 0) return false
+        val afc = (buf[pktOff + 3].toInt() ushr 4) and 0x03
+        if ((afc and 0x01) == 0) return false
+        var off = pktOff + 4
+        if ((afc and 0x02) != 0) {
+            if (off >= pktOff + TS_PACKET_SIZE) return false
+            val afLen = buf[off].toInt() and 0xFF
+            off += 1 + afLen
+        }
+        if (off >= pktOff + TS_PACKET_SIZE) return false
+        val ptr = buf[off].toInt() and 0xFF
+        off += 1 + ptr
+        if (off + 12 > pktOff + TS_PACKET_SIZE || (buf[off].toInt() and 0xFF) != expectedTableId) {
+            return false
+        }
+        if ((buf[off + 1].toInt() and 0x80) == 0) return false
+        val secLen = ((buf[off + 1].toInt() and 0x0F) shl 8) or (buf[off + 2].toInt() and 0xFF)
+        val totalLen = 3 + secLen
+        if (secLen < 9 || off + totalLen > pktOff + TS_PACKET_SIZE) return false
+        if (crc32Mpeg2(buf, off, totalLen) == 0) return false
+        val crc = crc32Mpeg2(buf, off, totalLen - 4)
+        val crcOff = off + totalLen - 4
+        buf[crcOff] = ((crc ushr 24) and 0xFF).toByte()
+        buf[crcOff + 1] = ((crc ushr 16) and 0xFF).toByte()
+        buf[crcOff + 2] = ((crc ushr 8) and 0xFF).toByte()
+        buf[crcOff + 3] = (crc and 0xFF).toByte()
+        return true
+    }
+
+    @JvmStatic
+    fun buildSynthesizedPatPacket(pmtPid: Int = 0x0100): ByteArray {
+        val pkt = ByteArray(TS_PACKET_SIZE) { 0xFF.toByte() }
+        pkt[0] = 0x47
+        pkt[1] = 0x40 // PUSI=1, PID=0x0000
+        pkt[2] = 0x00
+        pkt[3] = 0x10 // payload only, cc=0
+        pkt[4] = 0x00 // pointer_field=0
+        // PAT section: table_id=0x00, sec_len=13 (5 hdr + 4 prog entry + 4 CRC)
+        pkt[5] = 0x00
+        pkt[6] = 0xB0.toByte()
+        pkt[7] = 13
+        pkt[8] = 0x00
+        pkt[9] = 0x01 // transport_stream_id=1
+        pkt[10] = 0xC1.toByte() // version=0, current_next=1
+        pkt[11] = 0x00 // section_number=0
+        pkt[12] = 0x00 // last_section_number=0
+        pkt[13] = 0x00
+        pkt[14] = 0x01 // program_number=1
+        pkt[15] = (0xE0 or ((pmtPid ushr 8) and 0x1F)).toByte()
+        pkt[16] = (pmtPid and 0xFF).toByte()
+        val crc = crc32Mpeg2(pkt, 5, 12)
+        pkt[17] = ((crc ushr 24) and 0xFF).toByte()
+        pkt[18] = ((crc ushr 16) and 0xFF).toByte()
+        pkt[19] = ((crc ushr 8) and 0xFF).toByte()
+        pkt[20] = (crc and 0xFF).toByte()
+        return pkt
+    }
+
     /**
      * Strips 4-byte BDAV arrival timestamps from full 192-byte M2TS packets in [rawBuf] (up to
      * [rawLen] bytes) into [outBuf], nullifying UHD Blu-ray Dolby Vision Enhancement Layer packets
@@ -218,8 +304,13 @@ object KinoIsoNativeBridge {
                     outBuf[dstOff + 1] = 0x1F.toByte()
                     outBuf[dstOff + 2] = 0xFF.toByte()
                     outBuf[dstOff + 3] = 0x10.toByte()
-                } else if (shift90k != 0L) {
-                    KinoBlurayMetadataParser.shiftTsPacket(outBuf, dstOff, shift90k)
+                } else {
+                    if (pid == 0x0000 || pid == 0x0100) {
+                        repairPsiCrc32IfNeeded(outBuf, dstOff)
+                    }
+                    if (shift90k != 0L) {
+                        KinoBlurayMetadataParser.shiftTsPacket(outBuf, dstOff, shift90k)
+                    }
                 }
             }
         }

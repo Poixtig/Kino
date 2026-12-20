@@ -14,7 +14,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -26,9 +25,28 @@ import org.json.JSONObject;
 /** Keeps native search outside the TV UI process. Health checks remain serial. */
 public final class TvNativeCheckService extends Service {
     static final int SEARCH = 1, STARTED = 2, RESULT = 3, SEARCH_PAGE = 4, CANCEL_PAGE = 5;
-    private final ExecutorService engine = Executors.newSingleThreadExecutor();
-    private final ThreadPoolExecutor pageWorkers =
-            new ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(16));
+    private final ExecutorService engine =
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("tv-native-check-engine", 1, 30L);
+    private final ThreadPoolExecutor pageWorkers = createPageWorkers();
+
+    private static ThreadPoolExecutor createPageWorkers() {
+        final java.util.concurrent.atomic.AtomicInteger seq =
+                new java.util.concurrent.atomic.AtomicInteger(1);
+        ThreadPoolExecutor pool =
+                new ThreadPoolExecutor(
+                        2,
+                        2,
+                        30L,
+                        TimeUnit.SECONDS,
+                        new ArrayBlockingQueue<>(16),
+                        r -> {
+                            Thread t = new Thread(r, "tv-native-page-" + seq.getAndIncrement());
+                            t.setDaemon(true);
+                            return t;
+                        });
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
     private final ConcurrentHashMap<IBinder, FutureTask<Void>> pages = new ConcurrentHashMap<>();
     private LocalProxy proxy;
     private final Messenger inbox =

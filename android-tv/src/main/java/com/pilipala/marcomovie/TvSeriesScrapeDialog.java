@@ -1182,7 +1182,7 @@ final class TvSeriesScrapeDialog {
             if (bearer) rb.header("Authorization", "Bearer " + key);
             String body = null;
             try (Response resp = TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute()) {
-                if (resp.isSuccessful() && resp.body() != null) body = resp.body().string();
+                if (resp.isSuccessful()) body = readBoundedUtf8(resp.body(), MAX_SCRAPE_BODY_BYTES);
             }
             if (body == null || body.isEmpty()) return out;
             JSONObject root = new JSONObject(body);
@@ -1242,7 +1242,7 @@ final class TvSeriesScrapeDialog {
             if (bearer) rb.header("Authorization", "Bearer " + key);
             String body = null;
             try (Response resp = TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute()) {
-                if (resp.isSuccessful() && resp.body() != null) body = resp.body().string();
+                if (resp.isSuccessful()) body = readBoundedUtf8(resp.body(), MAX_SCRAPE_BODY_BYTES);
             }
             if (body == null || body.isEmpty()) return out;
             JSONObject root = new JSONObject(body);
@@ -1770,8 +1770,8 @@ final class TvSeriesScrapeDialog {
             if (bearer) rb.header("Authorization", "Bearer " + key);
             String body = null;
             try (Response resp = TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute()) {
-                if (resp.isSuccessful() && resp.body() != null) {
-                    body = resp.body().string();
+                if (resp.isSuccessful()) {
+                    body = readBoundedUtf8(resp.body(), MAX_SCRAPE_BODY_BYTES);
                 }
             }
             if (body == null || body.isEmpty()) return out;
@@ -1889,8 +1889,27 @@ final class TvSeriesScrapeDialog {
             rb.header("Cookie", cookie);
         }
         try (Response resp = HTTP.newCall(rb.build()).execute()) {
-            if (!resp.isSuccessful() || resp.body() == null) return "";
-            return resp.body().string();
+            if (!resp.isSuccessful()) return "";
+            String text = readBoundedUtf8(resp.body(), MAX_SCRAPE_BODY_BYTES);
+            return text != null ? text : "";
+        }
+    }
+
+    private static final int MAX_SCRAPE_BODY_BYTES = 2 * 1024 * 1024;
+
+    private static String readBoundedUtf8(okhttp3.ResponseBody body, int maxBytes)
+            throws java.io.IOException {
+        if (body == null || maxBytes <= 0) return null;
+        if (body.contentLength() > maxBytes) return null;
+        try (java.io.InputStream in = body.byteStream();
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                if (out.size() + n > maxBytes) return null;
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
         }
     }
 }

@@ -2,6 +2,7 @@ mod fetcher;
 mod ring_cache;
 mod session;
 mod server;
+mod iso_stream;
 mod iso_ts;
 mod bluray_meta;
 mod iso_fs;
@@ -31,6 +32,7 @@ use jni::JNIEnv;
 use tokio::runtime::Runtime;
 
 use crate::fetcher::build_http_client;
+use crate::iso_stream::{parse_extents_json, IsoSessionMeta};
 use crate::ring_cache::RingBlockCache;
 use crate::server::{start_loopback_server, ServerState};
 use crate::session::StreamSession;
@@ -89,6 +91,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSt
             auth_token: token,
             client: build_http_client(),
             sessions: DashMap::new(),
+            iso_sessions: DashMap::new(),
             cache: Arc::new(RingBlockCache::new(cache_bytes)),
             global_bytes: Arc::new(AtomicU64::new(0)),
         });
@@ -182,6 +185,9 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeCa
         if let Some((_, session)) = engine.state.sessions.remove(&sid_str) {
             session.cancel();
         }
+        if let Some((_, iso_meta)) = engine.state.iso_sessions.remove(&sid_str) {
+            iso_meta.stream.cancel();
+        }
         engine.state.cache.evict_session(&sid_str);
     }));
 }
@@ -200,9 +206,14 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeUp
         let Some(sid_str) = read_jstring(&mut env, sid) else {
             return;
         };
-        if let Some(session) = engine.state.sessions.get(&sid_str) {
-            if bitrate_bps > 0 {
+        if bitrate_bps > 0 {
+            if let Some(session) = engine.state.sessions.get(&sid_str) {
                 session
+                    .bitrate_bps
+                    .store(bitrate_bps as u64, Ordering::Relaxed);
+            } else if let Some(iso_meta) = engine.state.iso_sessions.get(&sid_str) {
+                iso_meta
+                    .stream
                     .bitrate_bps
                     .store(bitrate_bps as u64, Ordering::Relaxed);
             }
@@ -237,11 +248,15 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSn
         let Some(sid_str) = read_jstring(&mut env, sid) else {
             return std::ptr::null_mut();
         };
-        let Some(session) = engine.state.sessions.get(&sid_str) else {
+        let session_arc = if let Some(s) = engine.state.sessions.get(&sid_str) {
+            s.value().clone()
+        } else if let Some(iso) = engine.state.iso_sessions.get(&sid_str) {
+            iso.value().stream.clone()
+        } else {
             return std::ptr::null_mut();
         };
         let global = engine.state.global_bytes.load(Ordering::Relaxed);
-        let snap = session.diag_snapshot(global);
+        let snap = session_arc.diag_snapshot(global);
         let Ok(json) = serde_json::to_string(&snap) else {
             return std::ptr::null_mut();
         };
@@ -250,6 +265,90 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSn
             .unwrap_or(std::ptr::null_mut())
     }));
     result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeRegisterIsoSession(
+    mut env: JNIEnv,
+    _class: JClass,
+    sid: JString,
+    url: JString,
+    headers_json: JString,
+    extents_json: JString,
+    raw_iso_length: jlong,
+    total_length: jlong,
+    bdav192: jboolean,
+    inject_pat: jboolean,
+    is_bdmv: jboolean,
+    mime_type: JString,
+    bitrate_bps: jlong,
+    is_32bit: jboolean,
+) -> jboolean {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(engine) = ENGINE.get() else {
+            return JNI_FALSE;
+        };
+        let Some(sid_str) = read_jstring(&mut env, sid).filter(|s| !s.is_empty()) else {
+            return JNI_FALSE;
+        };
+        let Some(url_str) = read_jstring(&mut env, url).filter(|s| !s.is_empty()) else {
+            return JNI_FALSE;
+        };
+        let Some(ext_raw) = read_jstring(&mut env, extents_json) else {
+            return JNI_FALSE;
+        };
+        let extents = parse_extents_json(&ext_raw);
+        if extents.is_empty() || total_length <= 0 {
+            return JNI_FALSE;
+        }
+        let headers = parse_headers_json(read_jstring(&mut env, headers_json));
+        let mime = read_jstring(&mut env, mime_type)
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| "video/mp2t".to_string());
+        let stream = StreamSession::new(
+            sid_str.clone(),
+            url_str,
+            headers,
+            None,
+            HashMap::new(),
+            bitrate_bps.max(0) as u64,
+            is_32bit == JNI_TRUE,
+        );
+        if raw_iso_length > 0 {
+            stream
+                .content_length
+                .store(raw_iso_length, Ordering::Relaxed);
+        }
+        let meta = Arc::new(IsoSessionMeta {
+            stream,
+            extents,
+            bdav192: bdav192 == JNI_TRUE,
+            inject_pat: inject_pat == JNI_TRUE,
+            is_bdmv: is_bdmv == JNI_TRUE,
+            total_length: total_length as u64,
+            mime_type: mime,
+        });
+        if let Some(old) = engine.state.iso_sessions.insert(sid_str.clone(), meta) {
+            old.stream.cancel();
+            engine.state.cache.evict_session(&sid_str);
+        }
+        if engine.state.iso_sessions.len() > 8 {
+            let stale: Vec<String> = engine
+                .state
+                .iso_sessions
+                .iter()
+                .filter(|entry| entry.key() != &sid_str && entry.value().stream.is_cancelled())
+                .map(|entry| entry.key().clone())
+                .collect();
+            for k in stale {
+                engine.state.iso_sessions.remove(&k);
+                engine.state.cache.evict_session(&k);
+            }
+        }
+        JNI_TRUE
+    }));
+    result.unwrap_or(JNI_FALSE)
 }
 
 // ---------------------------------------------------------------------------

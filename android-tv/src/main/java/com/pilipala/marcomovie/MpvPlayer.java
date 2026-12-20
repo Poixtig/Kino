@@ -252,6 +252,7 @@ public final class MpvPlayer extends MoviePlayer {
                     Class.forName("dev.jdtech.mpv.MPVLib");
                     available = Boolean.TRUE;
                 } catch (Throwable error) {
+                    AppLog.w("MpvPlayer", "libmpv unavailable on this device", error);
                     available = Boolean.FALSE;
                 }
             }

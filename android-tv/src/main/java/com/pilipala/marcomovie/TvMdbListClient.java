@@ -425,16 +425,16 @@ final class TvMdbListClient {
             conn.setRequestProperty("User-Agent", "Kino-TV/1.0");
             int code = conn.getResponseCode();
             if (code != 200) return null;
-            InputStream in = conn.getInputStream();
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-                if (out.size() > 512 * 1024) break;
+            try (InputStream in = conn.getInputStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    if (out.size() + n > 512 * 1024) break;
+                    out.write(buf, 0, n);
+                }
+                return new String(out.toByteArray(), StandardCharsets.UTF_8);
             }
-            in.close();
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         } finally {
             if (conn != null) conn.disconnect();
         }

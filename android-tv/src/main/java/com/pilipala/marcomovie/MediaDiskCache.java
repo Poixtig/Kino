@@ -59,11 +59,13 @@ public final class MediaDiskCache {
         final long start;
         final int len;
         final Future<byte[]> future;
+        final Object doneSignal;
 
-        InflightSlice(long start, int len, Future<byte[]> future) {
+        InflightSlice(long start, int len, Future<byte[]> future, Object doneSignal) {
             this.start = start;
             this.len = len;
             this.future = future;
+            this.doneSignal = doneSignal;
         }
     }
 
@@ -1065,15 +1067,24 @@ public final class MediaDiskCache {
                             (int) Math.min((long) targetSlice, windowEnd - sliceStart + 1L);
                     nextLaunch += sliceLen;
                     try {
-                        Future<byte[]> fut =
-                                CLOUD_POOL.submit(
+                        final Object doneSignal = new Object();
+                        java.util.concurrent.FutureTask<byte[]> fut =
+                                new java.util.concurrent.FutureTask<byte[]>(
                                         () ->
                                                 readCloudSliceWithRetry(
                                                         session,
                                                         meta.contentLength,
                                                         sliceStart,
-                                                        sliceLen));
-                        inflight.addLast(new InflightSlice(sliceStart, sliceLen, fut));
+                                                        sliceLen)) {
+                                    @Override
+                                    protected void done() {
+                                        synchronized (doneSignal) {
+                                            doneSignal.notifyAll();
+                                        }
+                                    }
+                                };
+                        CLOUD_POOL.execute(fut);
+                        inflight.addLast(new InflightSlice(sliceStart, sliceLen, fut, doneSignal));
                     } catch (java.util.concurrent.RejectedExecutionException rejected) {
                         nextLaunch -= sliceLen;
                         break;
@@ -1215,8 +1226,8 @@ public final class MediaDiskCache {
             }
             Future<byte[]> hedge = null;
             try {
-                hedge =
-                        CLOUD_HEDGE_POOL.submit(
+                java.util.concurrent.FutureTask<byte[]> hedgeTask =
+                        new java.util.concurrent.FutureTask<byte[]>(
                                 () -> {
                                     if (session.cancelled) return null;
                                     try {
@@ -1227,7 +1238,16 @@ public final class MediaDiskCache {
                                     } catch (IOException ignored) {
                                         return null;
                                     }
-                                });
+                                }) {
+                            @Override
+                            protected void done() {
+                                synchronized (head.doneSignal) {
+                                    head.doneSignal.notifyAll();
+                                }
+                            }
+                        };
+                CLOUD_HEDGE_POOL.execute(hedgeTask);
+                hedge = hedgeTask;
             } catch (java.util.concurrent.RejectedExecutionException ignored) {
             }
             long deadline =
@@ -1257,7 +1277,16 @@ public final class MediaDiskCache {
                         return null;
                     }
                     try {
-                        Thread.sleep(40L);
+                        synchronized (head.doneSignal) {
+                            boolean primaryReady = !primaryDone && head.future.isDone();
+                            boolean hedgeReady = !hedgeDone && (hedge == null || hedge.isDone());
+                            if (!session.cancelled && !primaryReady && !hedgeReady) {
+                                long rem = deadline - android.os.SystemClock.elapsedRealtime();
+                                if (rem > 0L) {
+                                    head.doneSignal.wait(Math.min(rem, 40L));
+                                }
+                            }
+                        }
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         throw new java.io.InterruptedIOException(

@@ -2199,6 +2199,10 @@ final class PlayerChrome {
 
     private int persistentLogoMode;
     private boolean videoFillsScreen = true;
+    private int lastVideoScreenW;
+    private int lastVideoScreenH;
+    private int lastVideoRenderedW;
+    private int lastVideoRenderedH;
 
     private boolean isEffectivePersistentLogo() {
         if (persistentLogoMode == 2) return true;
@@ -2208,32 +2212,56 @@ final class PlayerChrome {
 
     void updateVideoScreenCoverage(boolean fillsScreen) {
         if (this.videoFillsScreen == fillsScreen) return;
-        boolean prevActive = isEffectivePersistentLogo();
         this.videoFillsScreen = fillsScreen;
-        boolean nextActive = isEffectivePersistentLogo();
-        persistentLogoEnabled = nextActive;
-        if (prevActive != nextActive && !a.controlsVisible) {
-            cornerEligible = false;
-            syncPersistentLogoVisibility();
+        persistentLogoEnabled = isEffectivePersistentLogo();
+        cornerEligible = false;
+        syncPersistentLogoVisibility();
+    }
+
+    void updateVideoLayoutMetrics(int screenW, int screenH, int renderedW, int renderedH) {
+        if (screenW == lastVideoScreenW
+                && screenH == lastVideoScreenH
+                && renderedW == lastVideoRenderedW
+                && renderedH == lastVideoRenderedH) {
+            return;
         }
+        lastVideoScreenW = screenW;
+        lastVideoScreenH = screenH;
+        lastVideoRenderedW = renderedW;
+        lastVideoRenderedH = renderedH;
+        applyPersistentLogoSettings();
     }
 
     void applyPersistentLogoSettings() {
         if (persistentTitleLogo == null) return;
         boolean wasEnabled = persistentLogoEnabled;
         persistentLogoMode = resolvePersistentLogoMode(a.prefs);
-        persistentLogoEnabled = isEffectivePersistentLogo();
         int position = logoOption(a.prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_POSITION, 0), 0);
         int size = logoOption(a.prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_SIZE, 1), 1);
-        persistentTitleLogo.setMaxLogoBoundsDp(96 + 48 * size, 32 + 16 * size);
-        persistentTitleLogo.setMaxTextWidthPx(vp(a, 160 + 60 * size));
-        persistentTitleLogo.setMaxTextHeightDp(32 + 16 * size);
+        float density = Math.max(1f, a.getResources().getDisplayMetrics().density);
+        KinoPlayerChromeSupport.ArtisticTitleBarLayout barLayout =
+                KinoPlayerChromeSupport.computeArtisticTitleBarLayout(
+                        lastVideoScreenW,
+                        lastVideoScreenH,
+                        lastVideoRenderedW,
+                        lastVideoRenderedH,
+                        size,
+                        density);
+        if (lastVideoScreenW > 0 && lastVideoScreenH > 0) {
+            this.videoFillsScreen = !barLayout.getHasUsableBar();
+        }
+        persistentLogoEnabled = isEffectivePersistentLogo();
+        persistentTitleLogo.setMaxLogoBoundsPx(
+                barLayout.getMaxLogoWidthPx(), barLayout.getMaxLogoHeightPx());
+        persistentTitleLogo.setMaxTextWidthPx(barLayout.getMaxTextWidthPx());
+        persistentTitleLogo.setMaxTextHeightPx(barLayout.getMaxTextHeightPx());
         FrameLayout.LayoutParams params =
                 new FrameLayout.LayoutParams(-2, -2, logoGravity(position));
-        int margin = vp(a, 22);
-        params.setMargins(margin, margin, margin, margin);
+        int mx = barLayout.getMarginHorizontalPx();
+        int my = barLayout.getMarginVerticalPx();
+        params.setMargins(mx, my, mx, my);
         persistentTitleLogo.setLayoutParams(params);
-        if (persistentLogoEnabled != wasEnabled && !a.controlsVisible) cornerEligible = false;
+        if (persistentLogoEnabled != wasEnabled) cornerEligible = false;
         syncPersistentLogoVisibility();
     }
 
@@ -2264,7 +2292,19 @@ final class PlayerChrome {
         if (a == null || a.playerChrome != this || persistentTitleLogo == null) return;
         if (!cornerEligible || isEffectivePersistentLogo()) return;
         if (a.reduced) persistentTitleLogo.setVisibility(View.GONE);
-        else persistentTitleLogo.animate().alpha(0f).setDuration(250).start();
+        else {
+            persistentTitleLogo
+                    .animate()
+                    .alpha(0f)
+                    .setDuration(250)
+                    .withEndAction(
+                            () -> {
+                                if (persistentTitleLogo != null && !isEffectivePersistentLogo()) {
+                                    persistentTitleLogo.setVisibility(View.GONE);
+                                }
+                            })
+                    .start();
+        }
     }
 
     private void syncPersistentLogoVisibility() {
@@ -2272,10 +2312,29 @@ final class PlayerChrome {
         if (a.controlsVisible && a.playerChrome == this) manualHudShown = true;
         boolean effectivePersist = isEffectivePersistentLogo();
         persistentLogoEnabled = effectivePersist;
-        boolean eligible = !a.controlsVisible && a.prepared && !quietStartup && !a.miniMode
-                && (!automaticEpisode || manualHudShown || effectivePersist)
-                && (android.os.Build.VERSION.SDK_INT < 24 || !a.isInPictureInPictureMode());
-        if (eligible == cornerEligible && (eligible || persistentTitleLogo.getVisibility() == View.GONE)) return;
+        boolean eligible =
+                effectivePersist
+                        && !a.controlsVisible
+                        && a.prepared
+                        && !quietStartup
+                        && !a.miniMode
+                        && (android.os.Build.VERSION.SDK_INT < 24
+                                || !a.isInPictureInPictureMode());
+        if (eligible == cornerEligible) {
+            if (!eligible && persistentTitleLogo.getVisibility() != View.GONE) {
+                persistentTitleLogo.removeCallbacks(fadeCorner);
+                persistentTitleLogo.animate().cancel();
+                persistentTitleLogo.setVisibility(View.GONE);
+            } else if (eligible
+                    && (persistentTitleLogo.getVisibility() != View.VISIBLE
+                            || persistentTitleLogo.getAlpha() < 0.99f)) {
+                persistentTitleLogo.removeCallbacks(fadeCorner);
+                persistentTitleLogo.animate().cancel();
+                persistentTitleLogo.setVisibility(View.VISIBLE);
+                persistentTitleLogo.setAlpha(1f);
+            }
+            return;
+        }
         cornerEligible = eligible;
         persistentTitleLogo.removeCallbacks(fadeCorner);
         persistentTitleLogo.animate().cancel();
@@ -2283,7 +2342,6 @@ final class PlayerChrome {
         if (!eligible) return;
         persistentTitleLogo.setAlpha(a.reduced ? 1f : 0f);
         if (!a.reduced) persistentTitleLogo.animate().alpha(1f).setDuration(250).start();
-        if (!effectivePersist) persistentTitleLogo.postDelayed(fadeCorner, 3500);
     }
 
     void syncClockViews() {

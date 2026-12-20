@@ -4,8 +4,8 @@ package com.pilipala.marcomovie
 
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 
 /** Scrollable per-episode card grid with a bounded height in the TV selection dialog. */
 internal class TvEpisodePickerView(private val host: MainActivity) : LinearLayout(host) {
@@ -22,7 +22,7 @@ internal class TvEpisodePickerView(private val host: MainActivity) : LinearLayou
         val scroller = TvScrollView(host)
         scroller.isVerticalScrollBarEnabled = false
         grid = Grid(host)
-        scroller.addView(grid, ScrollView.LayoutParams(-1, -2))
+        scroller.addView(grid, FrameLayout.LayoutParams(-1, -2))
         addView(scroller, LayoutParams(-1, 0, 1f))
     }
 
@@ -54,7 +54,7 @@ internal class TvEpisodePickerView(private val host: MainActivity) : LinearLayou
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val wanted = maxOf(host.dp(140), host.windowHeight() - host.dp(180))
+        val wanted = maxOf(host.dp(140f), host.windowHeight() - host.dp(180f))
         val height = resolveSize(wanted, heightSpec)
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
     }

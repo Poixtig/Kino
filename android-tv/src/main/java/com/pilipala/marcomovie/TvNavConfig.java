@@ -20,6 +20,8 @@ import org.json.JSONObject;
  * remains strictly invariant.
  */
 final class TvNavConfig {
+    private static final java.util.regex.Pattern RX_CNTRL_SPACE = java.util.regex.Pattern.compile("[\\p{Cntrl}\\r\\n\\t]+");
+    private static final java.util.regex.Pattern RX_MULTI_SPACE = java.util.regex.Pattern.compile("\\s+");
     static final String PREF_FILE = "tv_nav_custom";
     static final String KEY_CONFIG_JSON = "nav_modules_v1";
     static final int MAX_LABEL_LEN = 8;
@@ -105,7 +107,7 @@ final class TvNavConfig {
         String def = fallback == null ? "" : fallback;
         if (raw == null) return def;
         String cleaned =
-                raw.replaceAll("[\\p{Cntrl}\\r\\n\\t]+", " ").replaceAll("\\s+", " ").trim();
+                RX_MULTI_SPACE.matcher(RX_CNTRL_SPACE.matcher(raw).replaceAll(" ")).replaceAll(" ").trim();
         if (cleaned.isEmpty()) return def;
         if (cleaned.length() > MAX_LABEL_LEN) {
             int cut = MAX_LABEL_LEN;

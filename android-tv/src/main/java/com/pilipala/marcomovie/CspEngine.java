@@ -20,6 +20,7 @@ import org.json.*;
 
 /** Experimental ordinary CSP host. Never unwraps, patches, or bypasses plugin protection. */
 public final class CspEngine implements SourceEngine {
+    private static final java.util.regex.Pattern RX_MD5_DELIM = java.util.regex.Pattern.compile("(?i);md5;");
     private static final Pattern RX_HTTP_URL = Pattern.compile("(?i)https?://\\S+");
     private static final Pattern RX_ABI_TOKEN = Pattern.compile("[A-Za-z0-9_-]+");
     private static final Pattern RX_SO_NAME = Pattern.compile("[A-Za-z0-9._+-]+\\.so");
@@ -1719,7 +1720,7 @@ public final class CspEngine implements SourceEngine {
     /** Routing hint only. The selector is written after verification in obtain(); loading still verifies the JAR. */
     static String selectedContentId(File filesDir, String declaration) {
         try {
-            String address = declaration.split("(?i);md5;", 2)[0];
+            String address = RX_MD5_DELIM.split(declaration, 2)[0];
             if (address.startsWith("file:")) {
                 File local = new File(URI.create(address)).getCanonicalFile();
                 return local.getPath().startsWith(filesDir.getCanonicalPath() + File.separator)
@@ -1745,7 +1746,7 @@ public final class CspEngine implements SourceEngine {
     static File obtain(Context app, String declaration) throws Exception {
         if (declaration == null || declaration.trim().isEmpty())
             throw new IOException("配置没有声明 spider 插件");
-        String[] parts = declaration.split("(?i);md5;", 2);
+        String[] parts = RX_MD5_DELIM.split(declaration, 2);
         String address = parts[0].trim();
         String md5Token = parts.length == 2 ? parts[1].split(";", 2)[0].trim() : "";
         // An explicit checksum is mandatory when ;md5; is declared.

@@ -48,6 +48,7 @@ import org.xmlpull.v1.XmlPullParser;
  * pure-JVM compatibility.
  */
 public final class DandanplayProvider implements DanmuProvider {
+    private static final java.util.regex.Pattern RX_DIGITS = java.util.regex.Pattern.compile("\\d+");
 
     public static final String DEFAULT_SERVER_URLS = "";
     public static final int MAX_SERVERS = 8;
@@ -1680,7 +1681,7 @@ public final class DandanplayProvider implements DanmuProvider {
         if (extractEpisodeNum(title) > 0 || isSpecialEpisodeTitle(title)) {
             return title;
         }
-        if (num.matches("\\d+")) {
+        if (RX_DIGITS.matcher(num).matches()) {
             return title.isEmpty() ? ("第" + num + "集") : ("第" + num + "集 " + title);
         }
         return title.isEmpty() ? num : (num + " " + title);

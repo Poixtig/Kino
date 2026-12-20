@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * without exiting playback to global search.
  */
 final class TvInPlayerSourceSwitcher {
+    private static final java.util.regex.Pattern RX_CHECKMARK_PREFIX = java.util.regex.Pattern.compile("^✓\\s*");
 
     static final class TargetResolution {
         final Cms.Line line;
@@ -223,7 +224,7 @@ final class TvInPlayerSourceSwitcher {
             rows.add(PlayerBubble.Row.item(nextActionIdx++, "视频轨 · 自动优选画质", !anyChecked));
             for (String vt : videoTracks) {
                 boolean checked = vt != null && vt.startsWith("✓");
-                String clean = vt == null ? "" : vt.replaceFirst("^✓\\s*", "");
+                String clean = vt == null ? "" : RX_CHECKMARK_PREFIX.matcher(vt).replaceFirst("");
                 rows.add(PlayerBubble.Row.item(nextActionIdx++, "视频轨 · " + clean, checked));
             }
         }
@@ -407,8 +408,9 @@ final class TvInPlayerSourceSwitcher {
                 }
                 android.view.View focused = menu.getCurrentFocus();
                 String label = focused instanceof android.widget.TextView
-                        ? ((android.widget.TextView) focused).getText().toString()
-                                .replaceFirst("^✓\\s*", "") : "";
+                        ? RX_CHECKMARK_PREFIX.matcher(
+                                ((android.widget.TextView) focused).getText().toString())
+                                .replaceFirst("") : "";
                 chooseLineOrSourceInternal(a, controls, onCancelBack, false, label);
             });
         }

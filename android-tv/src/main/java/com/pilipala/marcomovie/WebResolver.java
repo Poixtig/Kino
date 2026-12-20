@@ -29,6 +29,7 @@ import org.json.JSONTokener;
  * optional click scripts & cookies, observes media requests, and preserves playback headers.
  */
 public final class WebResolver {
+    private static final java.util.regex.Pattern RX_QUERY_OR_HASH = java.util.regex.Pattern.compile("[?#]");
     public interface Listener {
         void media(String url, Map<String, String> headers);
 
@@ -256,7 +257,7 @@ public final class WebResolver {
         if (STATIC_ASSET_PATTERN.matcher(url).matches()) return false;
 
         if (MEDIA_EXT_PATTERN.matcher(url).matches()
-                || url.split("[?#]", 2)[0].toLowerCase(Locale.ROOT).endsWith(".iso")) return true;
+                || RX_QUERY_OR_HASH.split(url, 2)[0].toLowerCase(Locale.ROOT).endsWith(".iso")) return true;
         String lower = url.toLowerCase(Locale.ROOT);
         return lower.contains("/video/tos/")
                 || lower.contains("mime=video")

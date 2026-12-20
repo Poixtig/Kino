@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Short-lived, token-scoped LAN configuration and sync receiver; separate from playback proxy. */
 final class ConfigTransferServer implements Closeable {
+    private static final java.util.regex.Pattern RX_BAD_NAME = java.util.regex.Pattern.compile("(?s).*[\\p{Cntrl}/\\\\].*");
     static final int MAX_SYNC_BYTES = 8 * 1024 * 1024;
 
     interface Importer {
@@ -433,7 +434,7 @@ final class ConfigTransferServer implements Closeable {
                         || size <= 0
                         || size > MAX_FILE_BYTES
                         || size > remaining
-                        || name.matches("(?s).*[\\p{Cntrl}/\\\\].*"))
+                        || RX_BAD_NAME.matcher(name).matches())
                     throw new IOException("文件名称或大小无效");
                 byte[] bytes = new byte[size];
                 new DataInputStream(in).readFully(bytes);
@@ -505,7 +506,7 @@ final class ConfigTransferServer implements Closeable {
                         || size <= 0
                         || size > MAX_FILE_BYTES
                         || size > remaining
-                        || name.matches("(?s).*[\\p{Cntrl}/\\\\].*")) {
+                        || RX_BAD_NAME.matcher(name).matches()) {
                     throw new IOException("文件名称或大小无效");
                 }
                 byte[] bytes = new byte[size];

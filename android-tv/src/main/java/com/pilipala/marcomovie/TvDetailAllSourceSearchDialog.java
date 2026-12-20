@@ -61,39 +61,18 @@ final class TvDetailAllSourceSearchDialog {
     private static final int TEXT_MUTED = 0x99aeb8c7;
     private static final int TEXT_ON_LIGHT = 0xff0b0e14;
 
-    private static final java.util.regex.Pattern RX_QUALITY_TAG =
-            java.util.regex.Pattern.compile(
-                    "(?i)\\s*[\\[【(（](?:4k|2160p|1080p|720p|hdr|dv|杜比|高清|国语|粤语|中字|完结|更新中)[^\\]】)）]*[\\]】)）]");
-    private static final java.util.regex.Pattern RX_MULTI_SPACE =
-            java.util.regex.Pattern.compile("\\s{2,}");
-
     private TvDetailAllSourceSearchDialog() {}
 
     static String cleanPopupSearchQuery(String rawTitle) {
-        if (rawTitle == null) return "";
-        String trimmed = rawTitle.trim();
-        if (trimmed.isEmpty()) return "";
-        String cleaned =
-                RX_MULTI_SPACE
-                        .matcher(RX_QUALITY_TAG.matcher(trimmed).replaceAll(""))
-                        .replaceAll(" ")
-                        .trim();
-        return cleaned.isEmpty() ? trimmed : cleaned;
+        return KinoDetailAllSourceSearchSupport.cleanPopupSearchQuery(rawTitle);
     }
 
     static int computePopupColumns(float dialogWidthDp, float fontScale) {
-        float effective = dialogWidthDp / Math.max(1f, fontScale);
-        if (effective >= 1080f) return 6;
-        if (effective >= 740f) return 5;
-        return 4;
+        return KinoDetailAllSourceSearchSupport.computePopupColumns(dialogWidthDp, fontScale);
     }
 
     static int[] computeDialogBoundsPx(int screenW, int screenH) {
-        int safeW = Math.max(640, screenW);
-        int safeH = Math.max(360, screenH);
-        int w = Math.max(580, Math.round(safeW * 0.93f));
-        int h = Math.max(324, Math.round(safeH * 0.91f));
-        return new int[] {w, h};
+        return KinoDetailAllSourceSearchSupport.computeDialogBoundsPx(screenW, screenH);
     }
 
     static final class ResultCardSize {
@@ -122,67 +101,17 @@ final class TvDetailAllSourceSearchDialog {
         }
     }
 
-    private static final java.util.regex.Pattern SOURCE_DECOR =
-            java.util.regex.Pattern.compile(
-                    "^[\\p{So}\\p{Sk}\\p{Cf}\\s\\uFE0F]+|[\\p{So}\\p{Sk}\\p{Cf}\\s\\uFE0F]+$");
-    private static final java.util.regex.Pattern SOURCE_DIVIDER =
-            java.util.regex.Pattern.compile("\\s*[┃│丨|]+\\s*");
-
     static String resultSourceLabel(Cms.Site site) {
-        if (site == null) return "未知片源";
-        String label = SourceDisplayName.format(site.name);
-        if (label.isEmpty()) label = TvMultiSourceStore.extractRawKeyFromStable(site.key);
-        if (label == null || label.trim().isEmpty()) return "未知片源";
-        String trimmed =
-                SOURCE_DIVIDER
-                        .matcher(SOURCE_DECOR.matcher(label).replaceAll(""))
-                        .replaceAll(" · ")
-                        .trim();
-        return trimmed.isEmpty() ? label : trimmed;
+        return KinoDetailAllSourceSearchSupport.resultSourceLabel(site);
     }
 
-    private static final java.util.regex.Pattern EPISODE_COUNT =
-            java.util.regex.Pattern.compile(
-                    "(?<!\\d)(?:更新至?|全|共|第)?\\s*\\d{1,4}(?:\\s*[-–~至]\\s*\\d{1,4})?\\s*[集期话話](?:全)?");
-    private static final java.util.regex.Pattern DATE_NUMBER =
-            java.util.regex.Pattern.compile("(?<!\\d)\\d{8}(?!\\d)");
-
     static String resultMeta(Cms.Video video) {
-        String remarks = video.remarks == null ? "" : video.remarks.trim();
-        int year = TvCuratedHome.extractYearInt(video.year);
-        if (DATE_NUMBER.matcher(remarks).find()) return year > 0 ? Integer.toString(year) : "";
-        java.util.regex.Matcher match = EPISODE_COUNT.matcher(remarks);
-        String count = "";
-        if (match.find()) count = match.group().trim();
-        else {
-            int size = 0;
-            for (Cms.Line line : video.lines) {
-                if (line != null && !Cms.pendingLine(line))
-                    size = Math.max(size, line.episodes.size());
-            }
-            if (size > 1) count = size + "集";
-            else if ("全集".equals(remarks) || "完结".equals(remarks) || "已完结".equals(remarks))
-                count = remarks;
-        }
-        if (year <= 0) return count;
-        return count.isEmpty() ? Integer.toString(year) : count + " · " + year;
+        return KinoDetailAllSourceSearchSupport.resultMeta(video);
     }
 
     static String formatPopupStatus(int finished, int total, int matchedSources, int totalHits) {
-        if (total <= 0) {
-            return "当前配置暂无可搜索来源，请先导入配置或切换仓库";
-        }
-        String progress = finished >= total ? "已完成" : "搜索中";
-        return progress
-                + " "
-                + finished
-                + "/"
-                + total
-                + " 来源 · "
-                + matchedSources
-                + " 个命中 · 共 "
-                + totalHits
-                + " 项";
+        return KinoDetailAllSourceSearchSupport.formatPopupStatus(
+                finished, total, matchedSources, totalHits);
     }
 
     static Dialog show(

@@ -35,6 +35,7 @@ import java.util.Locale;
  * {@code Prefs.java}. Default server URL list is strictly empty ({@code ""}).
  */
 public final class DanmuSettingsPanel {
+    private static final java.util.regex.Pattern RX_LINE_SPLIT = java.util.regex.Pattern.compile("\\r?\\n");
 
     public static final String PREFS_FILE = "movie";
     public static final String KEY_ENABLED = "danmu_enabled";
@@ -310,7 +311,7 @@ public final class DanmuSettingsPanel {
         String rawRules = prefs.getString(KEY_BLOCK_RULES, "");
         List<String> rules = new ArrayList<>();
         if (rawRules != null && !rawRules.trim().isEmpty()) {
-            for (String line : rawRules.split("\\r?\\n")) {
+            for (String line : RX_LINE_SPLIT.split(rawRules)) {
                 if (!line.trim().isEmpty()) rules.add(line.trim());
             }
         }

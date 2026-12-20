@@ -32,6 +32,8 @@ import java.util.regex.Pattern;
  * cast shadow, and a stamp-locked year/English-subtitle seal.
  */
 final class TvArtisticTitleView extends FrameLayout {
+    private static final Pattern RX_TECH_TOKEN = Pattern.compile("(?i)\\b(2160p|1080p|720p|4k|hdr|dv|h264|h265|hevc|mp4|mkv)\\b");
+    private static final Pattern RX_DIGITS_DASH = Pattern.compile("^[0-9\\s\\-]+$");
     static final int STYLE_GILDED = 0;
     static final int STYLE_WARM_JADE = 1;
 
@@ -375,12 +377,12 @@ final class TvArtisticTitleView extends FrameLayout {
     private static String pickEnglishCandidate(String raw) {
         if (raw == null || raw.trim().isEmpty()) return "";
         String cleaned =
-                raw.replaceAll("(?i)\\b(2160p|1080p|720p|4k|hdr|dv|h264|h265|hevc|mp4|mkv)\\b", "")
+                RX_TECH_TOKEN.matcher(raw).replaceAll("")
                         .trim();
         Matcher m = ENGLISH_SUBTITLE_PATTERN.matcher(cleaned);
         while (m.find()) {
             String grp = m.group(1).trim();
-            if (grp.length() >= 3 && !grp.matches("^[0-9\\s\\-]+$")) {
+            if (grp.length() >= 3 && !RX_DIGITS_DASH.matcher(grp).matches()) {
                 return grp.length() > 26 ? grp.substring(0, 26).trim() : grp;
             }
         }

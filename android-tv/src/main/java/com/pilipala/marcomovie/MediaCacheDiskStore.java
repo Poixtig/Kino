@@ -23,6 +23,7 @@ import org.json.JSONObject;
  * extracted from {@link MediaDiskCache}.
  */
 final class MediaCacheDiskStore {
+    private static final java.util.regex.Pattern RX_QUERY_OR_HASH = java.util.regex.Pattern.compile("[?#]");
     private static final long MAX_READ_FILE_BYTES = 16L * 1024L * 1024L;
 
     private MediaCacheDiskStore() {}
@@ -67,7 +68,7 @@ final class MediaCacheDiskStore {
         } catch (Exception ignored) {
             return false;
         }
-        String lower = url.split("[?#]", 2)[0].toLowerCase(Locale.ROOT);
+        String lower = RX_QUERY_OR_HASH.split(url, 2)[0].toLowerCase(Locale.ROOT);
         if (lower.contains("/proxy/play") || lower.contains("/proxy/")) {
             return false;
         }

@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 /** Public HLS VOD only. Timing comes from the declared durations, including discontinuities. */
 final class TvPreviewHlsIndex {
+    private static final java.util.regex.Pattern RX_LINE_SPLIT = java.util.regex.Pattern.compile("\\r?\\n");
     private static final int MAX_INDEX = 256 * 1024;
     private static final Pattern BANDWIDTH = Pattern.compile("(?:^|,)BANDWIDTH=([0-9]+)(?:,|$)");
     private static final Pattern CODECS = Pattern.compile("(?:^|,)CODECS=\"([^\"]+)\"");
@@ -69,7 +70,7 @@ final class TvPreviewHlsIndex {
     static TvPreviewHlsIndex parse(URI base, String doc) throws IOException {
         TvPreviewHlsIndex list = new TvPreviewHlsIndex();
         if (doc.length() > MAX_INDEX) throw new IOException("Large HLS index");
-        String[] lines = doc.trim().split("\\r?\\n");
+        String[] lines = RX_LINE_SPLIT.split(doc.trim());
         if (!"#EXTM3U".equals(lines[0].replace("\uFEFF", "").trim()))
             throw new IOException("Invalid HLS");
         long timeUs = 0, durationUs = -1;

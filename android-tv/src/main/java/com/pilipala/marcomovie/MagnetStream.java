@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** A single, cancellable torrent playback session. HTTP never serves unverified pieces. */
 public final class MagnetStream implements Closeable {
+    private static final java.util.regex.Pattern RX_DRIVE_PREFIX = java.util.regex.Pattern.compile("^[A-Za-z]:.*");
+    private static final java.util.regex.Pattern RX_VIDEO_EXT = java.util.regex.Pattern.compile(".*\\.(mp4|mkv|webm|avi|mov|m4v|ts|m2ts|mpg|mpeg|flv|iso)$");
     public interface Selection {
         void select(int listIndex);
     }
@@ -540,7 +542,7 @@ public final class MagnetStream implements Closeable {
                 || path.indexOf('\0') >= 0
                 || path.startsWith("/")
                 || path.startsWith("\\")
-                || path.matches("^[A-Za-z]:.*")) throw new IOException("磁力文件路径不受支持");
+                || RX_DRIVE_PREFIX.matcher(path).matches()) throw new IOException("磁力文件路径不受支持");
         String normalized = path.replace('\\', '/');
         for (String part : normalized.split("/"))
             if (part.equals("..")) throw new IOException("磁力文件路径越界");
@@ -551,8 +553,7 @@ public final class MagnetStream implements Closeable {
     }
 
     static boolean videoName(String name) {
-        return name.toLowerCase(Locale.ROOT)
-                .matches(".*\\.(mp4|mkv|webm|avi|mov|m4v|ts|m2ts|mpg|mpeg|flv|iso)$");
+        return RX_VIDEO_EXT.matcher(name.toLowerCase(Locale.ROOT)).matches();
     }
 
     static String mime(String name) {

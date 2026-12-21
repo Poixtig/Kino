@@ -88,6 +88,11 @@ internal object KinoImmersiveBlurHelper {
         val src = IntArray(targetW * targetH)
         small.getPixels(src, 0, targetW, 0, 0, targetW, targetH)
         if (small !== source) small.recycle()
+        com.poixtig.kino.media.KinoPixelNativeBridge
+            .tryBoxBlurArgb(src, targetW, targetH, safePasses, safeRadius)
+            ?.let { nativeBlurred ->
+                return Bitmap.createBitmap(nativeBlurred, targetW, targetH, Bitmap.Config.ARGB_8888)
+            }
         val tmp = IntArray(src.size)
         val window = safeRadius * 2 + 1
         for (pass in 0 until safePasses) {

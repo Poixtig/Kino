@@ -85,7 +85,31 @@ object KinoDanmakuNativeBridge {
     }
 
     @JvmStatic
+    fun tryParseDanmakuJsonUtf8(
+        content: String?,
+        maxComments: Int,
+        sink: CommentSink,
+    ): Int {
+        if (content.isNullOrEmpty() || maxComments <= 0) return STATUS_FALLBACK
+        if (!ensureNativeLoaded()) return STATUS_FALLBACK
+        val bytes = content.toByteArray(StandardCharsets.UTF_8)
+        val wire =
+            try {
+                nativeParseDanmakuJsonUtf8(bytes, maxComments)
+            } catch (_: Throwable) {
+                null
+            } ?: return STATUS_FALLBACK
+        return decodeWire(wire, sink)
+    }
+
+    @JvmStatic
     private external fun nativeParseDanmakuXmlUtf8(
+        bytes: ByteArray,
+        maxComments: Int,
+    ): ByteArray?
+
+    @JvmStatic
+    private external fun nativeParseDanmakuJsonUtf8(
         bytes: ByteArray,
         maxComments: Int,
     ): ByteArray?

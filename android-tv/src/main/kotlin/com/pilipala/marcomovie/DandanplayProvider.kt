@@ -1125,6 +1125,21 @@ class DandanplayProvider(
 
         @Throws(IOException::class)
         private fun parseXmlPayload(content: String, out: MutableList<DanmuItem>, maxItems: Int) {
+            val nativeXml = com.poixtig.kino.media.KinoDanmakuNativeBridge.tryParseDanmakuXmlUtf8(
+                content,
+                maxItems * 2,
+                object : com.poixtig.kino.media.KinoDanmakuNativeBridge.CommentSink {
+                    override fun onComment(timeMs: Long, mode: Int, color: Int, text: String) {
+                        addNormalized(out, "", timeMs, normalizeMode(mode), color and 0xFFFFFF, text)
+                    }
+                },
+            )
+            if (nativeXml == com.poixtig.kino.media.KinoDanmakuNativeBridge.STATUS_EXTERNAL_ENTITY) {
+                throw IOException("弹幕 XML 禁止包含外部实体 (DOCTYPE/ENTITY)")
+            }
+            if (nativeXml == com.poixtig.kino.media.KinoDanmakuNativeBridge.STATUS_OK) {
+                return
+            }
             val upper = content.uppercase(Locale.ROOT)
             if (upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY")) {
                 throw IOException("弹幕 XML 禁止包含外部实体 (DOCTYPE/ENTITY)")
@@ -1181,6 +1196,18 @@ class DandanplayProvider(
 
         @Throws(IOException::class)
         private fun parseJsonPayload(content: String, out: MutableList<DanmuItem>, maxItems: Int) {
+            val nativeJson = com.poixtig.kino.media.KinoDanmakuNativeBridge.tryParseDanmakuJsonUtf8(
+                content,
+                maxItems * 2,
+                object : com.poixtig.kino.media.KinoDanmakuNativeBridge.CommentSink {
+                    override fun onComment(timeMs: Long, mode: Int, color: Int, text: String) {
+                        addNormalized(out, "", timeMs, normalizeMode(mode), color and 0xFFFFFF, text)
+                    }
+                },
+            )
+            if (nativeJson == com.poixtig.kino.media.KinoDanmakuNativeBridge.STATUS_OK) {
+                return
+            }
             val root =
                 try {
                     JSONTokener(content).nextValue()

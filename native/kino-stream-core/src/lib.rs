@@ -14,10 +14,13 @@ mod config_scan;
 mod subtitle_scan;
 mod nfo_scan;
 mod html_scan;
+mod pixel_ops;
 mod jni_iso;
+mod jni_pixel;
 mod jni_text_scans;
 
 pub use jni_iso::*;
+pub use jni_pixel::*;
 pub use jni_text_scans::*;
 
 use std::collections::HashMap;

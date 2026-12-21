@@ -73,6 +73,9 @@ object GlassworkMaterial {
         ) {
             throw IllegalArgumentException("Glasswork capture dimensions exceed budget")
         }
+        com.poixtig.kino.media.KinoPixelNativeBridge
+            .tryRenderGlasswork(scene, width, height, radius, pixelsPerDp, dark)
+            ?.let { return it }
         val samples = DoubleArray(15)
         var red = 0.0
         var green = 0.0

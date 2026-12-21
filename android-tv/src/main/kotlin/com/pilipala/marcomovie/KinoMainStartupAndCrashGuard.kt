@@ -228,7 +228,7 @@ object KinoMainStartupAndCrashGuard {
             a.isFinishing ||
             a.isDestroyed ||
             a.current == null ||
-            !a.current.home ||
+            !a.current!!.home ||
             a.isOwnModalDialogShowing()
         ) {
             return
@@ -343,7 +343,7 @@ object KinoMainStartupAndCrashGuard {
                         !a.hasWindowFocus() ||
                         a.isOwnModalDialogShowing() ||
                         a.current == null ||
-                        !a.current.home ||
+                        !a.current!!.home ||
                         a.playbackLoading != null ||
                         a.isRecentlyInteracting(1000L)
                     ) {

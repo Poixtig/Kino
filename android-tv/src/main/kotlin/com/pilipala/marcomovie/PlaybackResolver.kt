@@ -1611,7 +1611,7 @@ internal object PlaybackResolver {
                                     val playPrefix = finalResult.optString("playUrl", s.playUrl)
                                     if (playPrefix.isNullOrEmpty() &&
                                         a.config != null &&
-                                        a.config.parses.isNotEmpty()
+                                        a.config!!.parses.isNotEmpty()
                                     ) {
                                         PlaybackController.clearPlaybackLoading(a)
                                         resolveCmsWithParser(a, s, v, resolved, "")
@@ -1803,7 +1803,7 @@ internal object PlaybackResolver {
                         candidates.add(direct)
                     }
                     if (a.config?.parses != null) {
-                        for (p in a.config.parses) {
+                        for (p in a.config!!.parses) {
                             if (p != null && Cms.isHttp(p.url)) candidates.add(p)
                         }
                     }

@@ -147,20 +147,20 @@ internal object KinoHomeFocusNavigator {
     @JvmStatic
     fun wireNavigation(home: HomeScreen, firstRow: Int) {
         val a = home.a
-        val nav = a.root.findViewWithTag<View>("nav-home")
+        val nav = a.root!!.findViewWithTag<View>("nav-home")
         if (nav != null && nav.id == View.NO_ID) nav.id = View.generateViewId()
-        val tvLeftDock = a.homeDock != null && a.homeDock.tvLeft
+        val tvLeftDock = a.homeDock != null && a.homeDock!!.tvLeft
         val topDockActive = !tvLeftDock && a.useTopDock() && a.homeDock != null
-        val topLabeledDock = topDockActive && a.homeDock.tvTopLabeled
+        val topLabeledDock = topDockActive && a.homeDock!!.tvTopLabeled
         val topDockHomeIdx =
-            if (topDockActive && a.homeDock.items.isNotEmpty()) {
-                maxOf(0, minOf(a.homeDock.homeIndex, a.homeDock.items.size - 1))
+            if (topDockActive && a.homeDock!!.items.isNotEmpty()) {
+                maxOf(0, minOf(a.homeDock!!.homeIndex, a.homeDock!!.items.size - 1))
             } else {
                 0
             }
         val topDockHomeId =
-            if (topDockActive && a.homeDock.items.isNotEmpty()) {
-                a.homeDock.items[topDockHomeIdx].id
+            if (topDockActive && a.homeDock!!.items.isNotEmpty()) {
+                a.homeDock!!.items[topDockHomeIdx].id
             } else {
                 View.NO_ID
             }
@@ -171,7 +171,7 @@ internal object KinoHomeFocusNavigator {
                         && keyCode == KeyEvent.KEYCODE_DPAD_UP
                         && a.homeDock != null
                     ) {
-                        a.homeDock.revealTopBarFromUp()
+                        a.homeDock!!.revealTopBarFromUp()
                         true
                     } else {
                         false
@@ -210,7 +210,7 @@ internal object KinoHomeFocusNavigator {
             heroBtn.nextFocusDownId =
                 if (firstAfterHeroId != View.NO_ID) firstAfterHeroId else heroBtn.id
             if (tvLeftDock && home.curatedHeroIndex <= 0) {
-                a.homeDock.leftEdge(heroBtn, false)
+                a.homeDock!!.leftEdge(heroBtn, false)
             } else {
                 heroBtn.nextFocusLeftId = View.NO_ID
             }
@@ -237,7 +237,7 @@ internal object KinoHomeFocusNavigator {
                         }
                         heroBtn != null -> heroBtn.id
                         topDockActive ->
-                            a.homeDock.items[minOf(i, a.homeDock.items.size - 1)].id
+                            a.homeDock!!.items[minOf(i, a.homeDock!!.items.size - 1)].id
                         else -> c.id
                     }
                 c.setOnKeyListener(if (isTopContentRow) revealTopBarOnUp else null)
@@ -249,7 +249,7 @@ internal object KinoHomeFocusNavigator {
                     }
             }
             if (tvLeftDock && shelfRow.isNotEmpty()) {
-                a.homeDock.leftEdge(shelfRow[0], false)
+                a.homeDock!!.leftEdge(shelfRow[0], false)
             }
         }
 
@@ -269,7 +269,7 @@ internal object KinoHomeFocusNavigator {
                         (if (i == 0) allHistory else home.historyCards[i - 1])?.id ?: View.NO_ID
                     aboveHistoryId != View.NO_ID -> aboveHistoryId
                     topDockActive ->
-                        a.homeDock.items[minOf(i, a.homeDock.items.size - 1)].id
+                        a.homeDock!!.items[minOf(i, a.homeDock!!.items.size - 1)].id
                     else -> card.id
                 }
             card.setOnKeyListener(
@@ -301,7 +301,7 @@ internal object KinoHomeFocusNavigator {
                 allHistory.nextFocusUpId = aboveHistoryId
                 allHistory.setOnKeyListener(null)
             } else if (topDockActive) {
-                allHistory.nextFocusUpId = a.homeDock.items[a.homeDock.items.size - 1].id
+                allHistory.nextFocusUpId = a.homeDock!!.items[a.homeDock!!.items.size - 1].id
                 allHistory.setOnKeyListener(revealTopBarOnUp)
             }
         }
@@ -454,25 +454,25 @@ internal object KinoHomeFocusNavigator {
         wireGridRowsFrom(home, firstRow)
 
         if (tvLeftDock) {
-            if (source != null) a.homeDock.leftEdge(source, false)
-            if (home.historyCards.isNotEmpty()) a.homeDock.leftEdge(home.historyCards[0], false)
+            if (source != null) a.homeDock!!.leftEdge(source, false)
+            if (home.historyCards.isNotEmpty()) a.homeDock!!.leftEdge(home.historyCards[0], false)
             if (filters != null) {
                 for (line in filters.lines) {
-                    if (line.isNotEmpty()) a.homeDock.leftEdge(line[0], false)
+                    if (line.isNotEmpty()) a.homeDock!!.leftEdge(line[0], false)
                 }
             }
             if (inlineExpanded && inlineFilters != null) {
                 for (line in inlineFilters.rows) {
-                    if (line.isNotEmpty()) a.homeDock.leftEdge(line[0], false)
+                    if (line.isNotEmpty()) a.homeDock!!.leftEdge(line[0], false)
                 }
             } else if (inlineSummary && inlineFilters != null) {
-                a.homeDock.leftEdge(inlineFilters.expandButton, false)
+                a.homeDock!!.leftEdge(inlineFilters.expandButton, false)
             }
             for (row in home.rows) {
-                if (row.isNotEmpty()) a.homeDock.leftEdge(row[0], false)
+                if (row.isNotEmpty()) a.homeDock!!.leftEdge(row[0], false)
             }
-            if (earlier != null) a.homeDock.leftEdge(earlier, false)
-            if (more != null) a.homeDock.leftEdge(more, false)
+            if (earlier != null) a.homeDock!!.leftEdge(earlier, false)
+            if (more != null) a.homeDock!!.leftEdge(more, false)
         }
     }
 
@@ -493,9 +493,9 @@ internal object KinoHomeFocusNavigator {
         if (parent !== a.scroll) return false
         if (event.action == KeyEvent.ACTION_DOWN
             && a.current != null
-            && a.current.retainedHome != null
+            && a.current!!.retainedHome != null
         ) {
-            val home = a.current.retainedHome
+            val home = a.current!!.retainedHome
             val heroList = home.activeHeroList
             if (focus === home.curatedHeroBtn
                 && heroList != null
@@ -503,7 +503,7 @@ internal object KinoHomeFocusNavigator {
                     key,
                     heroList.size,
                     home.curatedHeroIndex,
-                    a.homeDock != null && a.homeDock.tvLeft,
+                    a.homeDock != null && a.homeDock!!.tvLeft,
                 )
             ) {
                 return false
@@ -536,8 +536,8 @@ internal object KinoHomeFocusNavigator {
         if (id == View.NO_ID) {
             if (key == KeyEvent.KEYCODE_DPAD_UP && inCuratedOrHero) {
                 if (event.action == KeyEvent.ACTION_DOWN) {
-                    if (a.homeDock != null && !a.homeDock.tvLeft && a.homeDock.tvTopLabeled) {
-                        a.homeDock.revealTopBarFromUp()
+                    if (a.homeDock != null && !a.homeDock!!.tvLeft && a.homeDock!!.tvTopLabeled) {
+                        a.homeDock!!.revealTopBarFromUp()
                     } else {
                         a.smoothHomeScroll(0)
                     }
@@ -553,11 +553,11 @@ internal object KinoHomeFocusNavigator {
             return false
         }
         if (event.action != KeyEvent.ACTION_DOWN) return true
-        val target = a.root.findViewById<View>(id)
+        val target = a.root!!.findViewById<View>(id)
         if (target == null || !target.isShown || !target.isFocusable) {
             if (key == KeyEvent.KEYCODE_DPAD_UP && inCuratedOrHero) {
-                if (a.homeDock != null && !a.homeDock.tvLeft && a.homeDock.tvTopLabeled) {
-                    a.homeDock.revealTopBarFromUp()
+                if (a.homeDock != null && !a.homeDock!!.tvLeft && a.homeDock!!.tvTopLabeled) {
+                    a.homeDock!!.revealTopBarFromUp()
                 } else {
                     a.smoothHomeScroll(0)
                 }
@@ -572,17 +572,17 @@ internal object KinoHomeFocusNavigator {
         if (key == KeyEvent.KEYCODE_DPAD_DOWN
             && target === focus
             && a.current != null
-            && a.current.retainedHome != null
+            && a.current!!.retainedHome != null
         ) {
-            a.current.retainedHome.maybeAutoLoadMore()
+            a.current!!.retainedHome.maybeAutoLoadMore()
         }
         target.requestFocus()
         val tag = target.tag.toString()
         if (key == KeyEvent.KEYCODE_DPAD_UP
             && (tag == "home-curated-hero-play"
                 || ((tag.startsWith("home-history:") || tag == "home-history-all")
-                    && a.root.findViewWithTag<View>("home-curated-hero-play") == null)
-                || (target === focus && a.scroll.scrollY < a.dp(120f)))
+                    && a.root!!.findViewWithTag<View>("home-curated-hero-play") == null)
+                || (target === focus && a.scroll!!.scrollY < a.dp(120f)))
         ) {
             a.smoothHomeScroll(0)
         } else if (a.scroll !is TvScrollView) {

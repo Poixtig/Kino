@@ -684,7 +684,7 @@ internal object SourceSiteManager {
         if (a == null || a.config == null || orderedKeys.isNullOrEmpty()) {
             return false
         }
-        val reordered = reorderSiteList(a.config.sites, orderedKeys)
+        val reordered = reorderSiteList(a.config!!.sites, orderedKeys)
         if (reordered.isEmpty()) return false
         persistWorkingOrder(a, a.config, reordered)
         return true
@@ -1410,9 +1410,9 @@ internal object SourceSiteManager {
         if (site == null || !a.available(site)) return false
         invalidatePickerCache()
         saveSelectedSiteOnly(a, site.key)
-        if (a.current != null && a.current.home && a.current.retainedHome != null) {
+        if (a.current != null && a.current!!.home && a.current!!.retainedHome != null) {
             val sy = a.scroll?.scrollY ?: 0
-            a.current.retainedHome.switchSiteInPlace(site, 0, sy)
+            a.current!!.retainedHome.switchSiteInPlace(site, 0, sy)
         }
         return true
     }

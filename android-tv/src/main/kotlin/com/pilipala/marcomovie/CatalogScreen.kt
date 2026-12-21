@@ -100,7 +100,7 @@ internal object CatalogScreen {
             alp.leftMargin = a.dp(10f)
             header.addView(act, alp)
         }
-        a.body.addView(header, LinearLayout.LayoutParams(-1, -2))
+        a.body!!.addView(header, LinearLayout.LayoutParams(-1, -2))
         a.gap(a.body, 18)
     }
 
@@ -125,9 +125,9 @@ internal object CatalogScreen {
         }
         a.prefs.edit().putString(Prefs.SELECTED_SITE, s.key).apply()
         a.renderPage("", "")
-        a.body.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(36f))
-        a.body.clipChildren = false
-        a.body.clipToPadding = false
+        a.body!!.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(36f))
+        a.body!!.clipChildren = false
+        a.body!!.clipToPadding = false
 
         val searchBtn = buildHeaderPill(a, "全局搜索", "search") { a.globalSearchDialog() }
         val latestBtn =
@@ -156,7 +156,7 @@ internal object CatalogScreen {
                     row.clipToPadding = false
                     val rlp = LinearLayout.LayoutParams(-1, -2)
                     rlp.bottomMargin = a.dp(12f)
-                    a.body.addView(row, rlp)
+                    a.body!!.addView(row, rlp)
                 }
                 val pill = Button(a)
                 pill.id = View.generateViewId()
@@ -258,9 +258,9 @@ internal object CatalogScreen {
             PlaybackControls.resetTvSessionSpeed()
         }
         a.renderPage("", "")
-        a.body.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(36f))
-        a.body.clipChildren = false
-        a.body.clipToPadding = false
+        a.body!!.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(36f))
+        a.body!!.clipChildren = false
+        a.body!!.clipToPadding = false
 
         val backBtn = buildHeaderPill(a, "‹ 返回", "catalog-back") { a.onBackPressed() }
         addModernHeader(a, title, "${s.name} · 第 $page 页", backBtn)
@@ -301,7 +301,7 @@ internal object CatalogScreen {
                     cards.gravity = Gravity.TOP
                     cards.clipChildren = false
                     cards.clipToPadding = false
-                    a.body.addView(cards)
+                    a.body!!.addView(cards)
                     rowPosterViews.add(ArrayList())
                     rowCards.add(ArrayList())
                 }
@@ -457,7 +457,7 @@ internal object CatalogScreen {
                     }
                 paging.addView(nextBtn, LinearLayout.LayoutParams(-2, a.dp(38f)))
             }
-            a.body.addView(paging)
+            a.body!!.addView(paging)
             a.restore(a.current)
         }
 
@@ -519,7 +519,7 @@ internal object CatalogScreen {
 
     @JvmStatic
     fun collectAlternativeHistorySites(a: MainActivity?, failedSiteKey: String?): List<Cms.Site> {
-        if (a == null || a.config == null || a.config.sites == null) {
+        if (a == null || a.config == null || a.config!!.sites == null) {
             return emptyList()
         }
         val selectedKey = a.prefs.getString(Prefs.SELECTED_SITE, "")
@@ -945,12 +945,12 @@ internal object CatalogScreen {
                         }
                     a.historyFallbackBookmark = null
                     a.resumeAt = resumePos
-                    if (replaceCurrentScreen && a.current != null && !a.current.player) {
+                    if (replaceCurrentScreen && a.current != null && !a.current!!.player) {
                         a.open(
                             MainActivity.Screen { a.detail(hit.site, readyVideo, readyVideo) },
                             false,
                         )
-                    } else if (a.current == null || !a.current.player) {
+                    } else if (a.current == null || !a.current!!.player) {
                         a.open(
                             MainActivity.Screen { a.detail(hit.site, readyVideo, readyVideo) },
                             true,

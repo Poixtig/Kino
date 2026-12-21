@@ -239,13 +239,13 @@ internal object PlayerBubble {
         if (anchor != null) {
             anchor.getLocationInWindow(origin)
         } else {
-            origin[0] = a.root.width / 2
-            origin[1] = a.root.height - a.dp(90f)
+            origin[0] = a.root!!.width / 2
+            origin[1] = a.root!!.height - a.dp(90f)
         }
         var anchorTop = origin[1]
-        if (modernTv && a.playerChrome != null && a.playerChrome.dock != null) {
+        if (modernTv && a.playerChrome != null && a.playerChrome!!.dock != null) {
             val dockLoc = IntArray(2)
-            a.playerChrome.dock.getLocationInWindow(dockLoc)
+            a.playerChrome!!.dock.getLocationInWindow(dockLoc)
             if (dockLoc[1] > PlayerChrome.vp(a, 120f)) {
                 anchorTop = min(origin[1], dockLoc[1])
             }
@@ -256,7 +256,7 @@ internal object PlayerBubble {
                 (if (safeBanner.isNotEmpty()) PlayerChrome.vp(a, 44f) else 0) +
                 (if (showHint) PlayerChrome.vp(a, 24f) else 0)
             val byAnchor = anchorTop - PlayerChrome.vp(a, 22f) - overhead
-            val byScreen = (a.root.height * 0.66f).toInt() - overhead
+            val byScreen = (a.root!!.height * 0.66f).toInt() - overhead
             max(
                 PlayerChrome.vp(a, 76f),
                 min(PlayerChrome.vp(a, 344f), min(byScreen, byAnchor))
@@ -441,13 +441,13 @@ internal object PlayerBubble {
         }
         shell.addView(panel)
         val baseTvWidth = if (hasLongLabel || headerCount > 0) 318f else 236f
-        val maxBubbleW = max(a.dp(200f), a.root.width - a.dp(32f))
+        val maxBubbleW = max(a.dp(200f), a.root!!.width - a.dp(32f))
         val width = min(if (modernTv) PlayerChrome.vp(a, baseTvWidth) else a.dp(320f), maxBubbleW)
         val anchorWidth = anchor?.width ?: 0
         val x = max(
             a.dp(16f),
             min(
-                a.root.width - width - a.dp(16f),
+                a.root!!.width - width - a.dp(16f),
                 origin[0] + anchorWidth / 2 - width / 2
             )
         )
@@ -479,7 +479,7 @@ internal object PlayerBubble {
             }
             val deferToSubDialog = pickedOption
                 && a.playbackControls != null
-                && a.playbackControls.dialogOpen
+                && a.playbackControls!!.dialogOpen
             TvDialogFocusCoordinator.onDismiss(a, dialog, focusToken, deferToSubDialog)
         }
         val window = dialog.window
@@ -493,7 +493,7 @@ internal object PlayerBubble {
             }
             shell.measure(
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(a.root.height, View.MeasureSpec.AT_MOST)
+                View.MeasureSpec.makeMeasureSpec(a.root!!.height, View.MeasureSpec.AT_MOST)
             )
             val measuredH = max(1, shell.measuredHeight)
             window.setLayout(width, measuredH)

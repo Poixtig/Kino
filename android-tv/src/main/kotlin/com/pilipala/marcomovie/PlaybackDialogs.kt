@@ -86,7 +86,7 @@ internal object PlaybackDialogs {
         val savedDescendantFocus =
             a.scroll?.descendantFocusability ?: ViewGroup.FOCUS_AFTER_DESCENDANTS
         if (a.scroll != null && liveSub == null) {
-            a.scroll.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            a.scroll!!.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
 
         val syncState = Runnable {
@@ -440,12 +440,12 @@ internal object PlaybackDialogs {
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, savedFocusTag)
         dlg.setOnDismissListener {
             if (a.scroll != null && liveSub == null) {
-                a.scroll.descendantFocusability = savedDescendantFocus
-                a.scroll.scrollTo(0, savedScrollY)
+                a.scroll!!.descendantFocusability = savedDescendantFocus
+                a.scroll!!.scrollTo(0, savedScrollY)
             }
             if (a.current != null && liveSub == null) {
-                if (savedFocusTag != null) a.current.focus = savedFocusTag
-                a.current.scroll = savedScrollY
+                if (savedFocusTag != null) a.current!!.focus = savedFocusTag
+                a.current!!.scroll = savedScrollY
             }
             if (liveSub != null) {
                 liveSub.setPreviewActive(false)
@@ -788,7 +788,7 @@ internal object PlaybackDialogs {
                 if (a.isTvDevice() && owner != null) {
                     owner.refreshMarkerPlaybackMode()
                 } else {
-                    a.player.setRepeatOne(
+                    a.player!!.setRepeatOne(
                         PlaybackControls.shouldEnableNativeRepeatOne(
                             a.prefs.getInt(Prefs.REPEAT_MODE, 0),
                             clamped == 0

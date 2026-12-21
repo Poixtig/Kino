@@ -81,7 +81,7 @@ internal object KinoPlaybackEntryAndTeardown {
         a.quietResolveGeneration = -1
         val screen = MainActivity.Screen { PlaybackController.playerPage(a, s, v, e, true, quiet) }
         screen.player = true
-        a.open(screen, a.current == null || !a.current.player)
+        a.open(screen, a.current == null || !a.current!!.player)
     }
 
     @JvmStatic
@@ -90,7 +90,7 @@ internal object KinoPlaybackEntryAndTeardown {
             MainActivity.Screen {
                 a.renderPage(video?.title ?: "", "MAGNET PLAYBACK")
                 val state = a.text("正在获取磁力文件列表…", 17f, MainActivity.MUTED)
-                a.body.addView(state)
+                a.body!!.addView(state)
                 val ticket = a.generation
                 try {
                     a.magnetStream = MagnetStream.start(
@@ -242,7 +242,7 @@ internal object KinoPlaybackEntryAndTeardown {
             } else {
                 PlaybackController.notifyPendingHistoryMigrationSeek(a, target)
             }
-            a.player.seekTo(target)
+            a.player!!.seekTo(target)
             if (settle && controls != null) {
                 controls.settleSeekPreview(target, a.seekGesture.duration)
             }

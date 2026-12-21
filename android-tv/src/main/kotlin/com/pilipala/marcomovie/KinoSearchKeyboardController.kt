@@ -629,7 +629,7 @@ object KinoSearchKeyboardController {
                         Runnable {
                             kbd.select(candidate)
                             host.changed()
-                            val first = a.root.findViewWithTag<View>("search-key:a")
+                            val first = a.root!!.findViewWithTag<View>("search-key:a")
                             first?.requestFocus()
                         },
                         0,
@@ -684,7 +684,7 @@ object KinoSearchKeyboardController {
                     kbd.select(candidate)
                     host.changed()
                     if (a.isTvDevice()) host.submit(false)
-                    val first = a.root.findViewWithTag<View>("search-key:a")
+                    val first = a.root!!.findViewWithTag<View>("search-key:a")
                     first?.requestFocus()
                 },
                 1f,

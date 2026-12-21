@@ -730,7 +730,7 @@ object SourcePicker {
                 a, "管理线路", "source-manage-top", if (tv) 13f else 12f, false, 13, 6, 36
             )
             btnManageTop.setOnClickListener {
-                if (a.config == null || a.config.sites.isEmpty()) {
+                if (a.config == null || a.config!!.sites.isEmpty()) {
                     a.toast("暂无可管理的已启用线路")
                     return@setOnClickListener
                 }
@@ -743,7 +743,7 @@ object SourcePicker {
                 a, "调序模式", "source-reorder-top", if (tv) 13f else 12f, false, 13, 6, 36
             )
             btnReorderTop.setOnClickListener {
-                if (a.config == null || a.config.sites.isEmpty()) {
+                if (a.config == null || a.config!!.sites.isEmpty()) {
                     a.toast("暂无可调序的线路")
                     return@setOnClickListener
                 }
@@ -771,7 +771,7 @@ object SourcePicker {
             topToolButtons.add(btnAddTop)
             topToolPreviews.add("当前聚焦：添加新源  ·  扫码、遥控输入或导入新片源订阅")
 
-            if (a.config?.depots != null && a.config.depots.length() > 0) {
+            if (a.config?.depots != null && a.config!!.depots.length() > 0) {
                 val btnDepotTop = createLightweightPillButton(
                     a,
                     "子仓库 (${a.config.depots.length()})",
@@ -964,7 +964,7 @@ object SourcePicker {
             a.gap(panel, 8)
             btnManageSubs = a.navButton("管理订阅源", "source-library") {}
             val btnManageLines = a.navButton("管理线路", "source-manage") {
-                if (a.config == null || a.config.sites.isEmpty()) {
+                if (a.config == null || a.config!!.sites.isEmpty()) {
                     a.toast("暂无可管理的已启用线路")
                     return@navButton
                 }
@@ -977,7 +977,7 @@ object SourcePicker {
             val footerBtns = ArrayList<Button>()
             footerBtns.add(btnManageSubs)
             footerBtns.add(btnManageLines)
-            if (a.config?.depots != null && a.config.depots.length() > 0) {
+            if (a.config?.depots != null && a.config!!.depots.length() > 0) {
                 val btnWarehouses = a.navButton(
                     "切换子仓库 (${a.config.depots.length()})",
                     "warehouse-switch"
@@ -1140,7 +1140,7 @@ object SourcePicker {
                 }
 
                 val tPillsStart = SystemClock.elapsedRealtimeNanos()
-                val hasBatch = a.config != null && a.config.sites.isNotEmpty()
+                val hasBatch = a.config != null && a.config!!.sites.isNotEmpty()
                 if (nextSnap.siteCount > 0) {
                     if (grpScroll.visibility != View.VISIBLE) {
                         grpScroll.visibility = View.VISIBLE
@@ -1939,12 +1939,12 @@ object SourcePicker {
 
     @JvmStatic
     fun dismissActivePickerForHandoff(a: MainActivity?) {
-        if (a == null || a.sourceDialog == null || !a.sourceDialog.isShowing) return
+        if (a == null || a.sourceDialog == null || !a.sourceDialog!!.isShowing) return
         val s = cachedPickerShell
         if (s != null && s.dialog === a.sourceDialog) {
             s.handingOff = true
         }
-        a.sourceDialog.dismiss()
+        a.sourceDialog!!.dismiss()
     }
 
     private fun showLegacySavedConfigs(a: MainActivity) {

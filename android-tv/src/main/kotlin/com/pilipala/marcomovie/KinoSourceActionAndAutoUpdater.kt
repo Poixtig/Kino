@@ -405,15 +405,15 @@ internal object KinoSourceActionAndAutoUpdater {
                             if (a.configOrigin != snapshotOrigin || (a.config?.raw ?: "") != snapshotRaw) {
                                 return@post
                             }
-                            val playingNow = a.player != null || (a.current != null && a.current.player)
+                            val playingNow = a.player != null || (a.current != null && a.current!!.player)
                             val searchingOrConfiguring = a.searchScreen != null ||
-                                (a.accountDialog != null && a.accountDialog.isShowing)
+                                (a.accountDialog != null && a.accountDialog!!.isShowing)
                             if (!playingNow && !searchingOrConfiguring) {
                                 SourcePicker.applyEdits(a, fresh, summary.updatedActiveOrigin)
                                 SourceController.closeEngines(a)
                                 a.config = fresh
                                 a.configOrigin = summary.updatedActiveOrigin
-                                if (a.current != null && a.current.home) {
+                                if (a.current != null && a.current!!.home) {
                                     a.refresh()
                                 }
                                 a.toast("已自动更新 ${summary.updatedCount} 个订阅源")
@@ -434,7 +434,7 @@ internal object KinoSourceActionAndAutoUpdater {
                         a.ui.post {
                             if (!a.isFinishing && !a.isDestroyed) {
                                 a.toast(msg)
-                                if (a.current != null && !a.current.player) {
+                                if (a.current != null && !a.current!!.player) {
                                     a.refresh()
                                 }
                             }

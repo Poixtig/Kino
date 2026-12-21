@@ -228,9 +228,9 @@ internal object SourceController {
     }
 
     private fun accountEngineInUse(a: MainActivity, key: String): Boolean {
-        if (a.player != null || (a.current != null && a.current.player)) {
-            val playingKey = if (a.playbackControls != null && a.playbackControls.site != null) {
-                a.playbackControls.site.key
+        if (a.player != null || (a.current != null && a.current!!.player)) {
+            val playingKey = if (a.playbackControls != null && a.playbackControls!!.site != null) {
+                a.playbackControls!!.site.key
             } else if (a.prefs != null) {
                 a.prefs.getString(Prefs.SELECTED_SITE, "")
             } else {
@@ -238,12 +238,12 @@ internal object SourceController {
             }
             if (key == playingKey) return true
         }
-        if (a.accountDialog == null || !a.accountDialog.isShowing) return false
+        if (a.accountDialog == null || !a.accountDialog!!.isShowing) return false
         if (a.prefs != null && key == a.prefs.getString(Prefs.ACCOUNT_CONFIG_CENTER_KEY, "")) {
             return true
         }
-        if (a.config != null && a.config.sites != null) {
-            for (site in a.config.sites) {
+        if (a.config != null && a.config!!.sites != null) {
+            for (site in a.config!!.sites) {
                 if (site != null && key == site.key) return isDedicatedConfigSite(site)
             }
         }
@@ -393,10 +393,10 @@ internal object SourceController {
     @Throws(IOException::class)
     fun ensureProxy(a: MainActivity, snapshot: Cms.Config?) {
         synchronized(PROXY_LOCK) {
-            if (a.localProxy == null || a.localProxy.closed) {
+            if (a.localProxy == null || a.localProxy!!.closed) {
                 a.localProxy = LocalProxy(a.application, snapshot)
             } else if (snapshot != null) {
-                a.localProxy.config = snapshot
+                a.localProxy!!.config = snapshot
             }
         }
     }
@@ -411,7 +411,7 @@ internal object SourceController {
         a.detailCache.clear()
         a.homeData.clear()
         if (a.localProxy != null) {
-            a.localProxy.close()
+            a.localProxy!!.close()
             a.localProxy = null
         }
         val old: List<SourceEngine>
@@ -517,7 +517,7 @@ internal object SourceController {
         // Already-initialized engines (including TV CSP/JS sites) may safely prefetch while
         // idle so pressing OK opens the detail page immediately.
         val source: SourceEngine = synchronized(a) { a.engines[site.key] } ?: return
-        if (a.detailPrefetch != null && !a.detailPrefetch.isDone) return
+        if (a.detailPrefetch != null && !a.detailPrefetch!!.isDone) return
         if (Cms.hasReadyLines(video) && !video.description.isNullOrBlank()) return
         val epoch = a.engineEpoch
         val privateAtStart = a.privateMode
@@ -639,7 +639,7 @@ internal object SourceController {
                     ) return@post
                     try {
                         done.accept(video)
-                        a.root.postOnAnimation { timing.ready() }
+                        a.root!!.postOnAnimation { timing.ready() }
                     } catch (_: Throwable) {
                         a.paragraph("详情数据无法显示，请返回后重试。")
                     }
@@ -658,7 +658,7 @@ internal object SourceController {
                         } catch (_: Throwable) {
                         }
                     }
-                    val state = a.root.findViewWithTag<View>("detail-loading")
+                    val state = a.root!!.findViewWithTag<View>("detail-loading")
                     if (state is TextView) {
                         state.visibility = View.VISIBLE
                         state.text = a.message(error)
@@ -687,7 +687,7 @@ internal object SourceController {
     ) {
         val ticket = a.generation
         val loading = a.text(label, 17f, MainActivity.MUTED)
-        a.body.addView(loading)
+        a.body!!.addView(loading)
         KinoSourceRuntime.launchPage(
             ticket,
             null,
@@ -695,7 +695,7 @@ internal object SourceController {
             { task.run() },
             { value ->
                 if (a.isFinishing || ticket != a.generation) return@launchPage
-                a.body.removeView(loading)
+                a.body!!.removeView(loading)
                 try {
                     done.accept(value)
                 } catch (_: Throwable) {
@@ -704,7 +704,7 @@ internal object SourceController {
             },
             { e ->
                 if (a.isFinishing || ticket != a.generation) return@launchPage
-                a.body.removeView(loading)
+                a.body!!.removeView(loading)
                 a.paragraph(a.message(e))
                 a.addButton(a.body, a.button("重试", "primary") { a.refresh() })
             }
@@ -782,12 +782,12 @@ internal object SourceController {
 
     @JvmStatic
     fun refreshCurrentConfigCategory(a: MainActivity?, targetSite: Cms.Site?) {
-        if (a == null || a.isFinishing || a.current == null || !a.current.home || a.config == null) {
+        if (a == null || a.isFinishing || a.current == null || !a.current!!.home || a.config == null) {
             return
         }
         val selKey = a.prefs.getString(Prefs.SELECTED_SITE, "")
         var currentSite: Cms.Site? = null
-        for (s in a.config.sites) {
+        for (s in a.config!!.sites) {
             if (s.key == selKey) {
                 currentSite = s
                 break
@@ -799,7 +799,7 @@ internal object SourceController {
         }
         a.detailCache.clear()
         a.homeData.remove(currentSite.key)
-        a.current.retainedHome?.reloadCurrentCategory()
+        a.current!!.retainedHome?.reloadCurrentCategory()
     }
 
     @JvmStatic
@@ -1058,7 +1058,7 @@ internal object SourceController {
         val container = a.vertical()
         container.addView(input, LinearLayout.LayoutParams(-1, -2))
         val appendCheck = CheckBox(a)
-        val hasExisting = (a.config != null && a.config.sites.isNotEmpty()) ||
+        val hasExisting = (a.config != null && a.config!!.sites.isNotEmpty()) ||
             (a.isTvDevice() && !a.privateMode && a.multiSourceStore != null &&
                 a.multiSourceStore.readState().subscriptions.isNotEmpty())
         if (hasExisting) {
@@ -1296,8 +1296,8 @@ internal object SourceController {
         }
         val ordered = LinkedHashMap<String, SubscriptionManager.SourceBundle>()
 
-        if (appendToExisting && a.config != null && !a.config.raw.isNullOrBlank()) {
-            val existingMeta = SubscriptionManager.readMultiSourceMeta(a.config.raw)
+        if (appendToExisting && a.config != null && !a.config!!.raw.isNullOrBlank()) {
+            val existingMeta = SubscriptionManager.readMultiSourceMeta(a.config!!.raw)
             if (existingMeta.isNotEmpty()) {
                 val byOrigin = HashMap<String, ConfigLibrary.Entry>()
                 try {
@@ -1336,7 +1336,7 @@ internal object SourceController {
                 val prevName = configName(a.config)
                 val mapKey = if (prevOrigin.isEmpty()) "existing:0" else prevOrigin
                 ordered[mapKey] = SubscriptionManager.SourceBundle(
-                    prevName, prevOrigin, a.config.raw, now
+                    prevName, prevOrigin, a.config!!.raw, now
                 )
             }
         }
@@ -1512,7 +1512,7 @@ internal object SourceController {
                 } catch (_: Exception) {
                 }
                 try {
-                    a.player.addExternalSubtitle(subtitle, name, MediaOptions.subtitleMime(name, ""))
+                    a.player!!.addExternalSubtitle(subtitle, name, MediaOptions.subtitleMime(name, ""))
                     a.toast("已导入字幕")
                 } catch (error: Exception) {
                     AppLog.w("SourceController", "load subtitle file failed", error)

@@ -186,7 +186,7 @@ internal object SourceControllerConfigPersistence {
                     }
                     val id = ConfigLibrary.identity(origin, c.raw)
                     val previousId =
-                        if (a.config == null) "" else ConfigLibrary.identity(a.configOrigin, a.config.raw)
+                        if (a.config == null) "" else ConfigLibrary.identity(a.configOrigin, a.config!!.raw)
                     if (id != previousId) {
                         selected = ""
                         for (entry in library.entries()) {
@@ -282,7 +282,7 @@ internal object SourceControllerConfigPersistence {
         }
         a.back.clear()
         a.current = MainActivity.Screen { a.home() }
-        a.current.render.run()
+        a.current!!.render.run()
         a.restore(a.current)
         a.toast("已导入 ${c.sites.size} 个来源")
     }
@@ -305,7 +305,7 @@ internal object SourceControllerConfigPersistence {
     @JvmStatic
     @Throws(Exception::class)
     fun rememberConfig(a: MainActivity?, library: ConfigLibrary?) {
-        if (a == null || a.config == null || a.config.raw.isNullOrEmpty() || library == null) {
+        if (a == null || a.config == null || a.config!!.raw.isNullOrEmpty() || library == null) {
             return
         }
         // Never write a filtered/merged TV runtime effective config back into ConfigLibrary:
@@ -316,7 +316,7 @@ internal object SourceControllerConfigPersistence {
             return
         }
         library.remember(
-            a.config.raw,
+            a.config!!.raw,
             a.configOrigin,
             configName(a.config),
             a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: "",

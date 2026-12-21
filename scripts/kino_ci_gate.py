@@ -273,8 +273,8 @@ def check_tv_ux_and_stability_invariants() -> None:
             "Multi-source search Master Card aggregation",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/GlobalSearchScreen.java",
-            "TV_INITIAL_SHOWN_LIMIT = 24",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/GlobalSearchScreen.kt",
+            "TV_INITIAL_SHOWN_LIMIT: Int = 24",
             "32-bit TV 24-card initial search pagination cap",
         ),
         (

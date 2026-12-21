@@ -62,7 +62,7 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
 
         speedMonitor = NetworkSpeedMonitor(
             {
-                if (a.activeEpisode != null && NetworkSpeedMonitor.isLocalMediaUrl(a.activeEpisode.url)) {
+                if (a.activeEpisode != null && NetworkSpeedMonitor.isLocalMediaUrl(a.activeEpisode!!.url)) {
                     0L
                 } else {
                     a.player?.networkSpeedBytesPerSec() ?: -1L

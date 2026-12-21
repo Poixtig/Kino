@@ -102,7 +102,7 @@ object KinoPlaybackToolbarController {
                 TvPlayerToolbarOrder.KEY_PLAY_PAUSE,
                 PlaybackControls.ICON_PLAY_PAUSE,
                 Runnable {
-                    if (!a.prepared && a.playerChrome != null && a.playerChrome.terminalError) {
+                    if (!a.prepared && a.playerChrome != null && a.playerChrome!!.terminalError) {
                         host.reload(false)
                         return@Runnable
                     }
@@ -113,7 +113,7 @@ object KinoPlaybackToolbarController {
                     } else if (wasVisible && !a.playing) {
                         a.showControls(false)
                     } else if (a.playerChrome != null) {
-                        a.playerChrome.update()
+                        a.playerChrome!!.update()
                     }
                 },
             )
@@ -326,7 +326,7 @@ object KinoPlaybackToolbarController {
         }
         val localFile = "local" == (host.site?.key ?: "") ||
             (activeEp != null && NetworkSpeedMonitor.isLocalMediaUrl(activeEp.url))
-        val hasCrossSource = a.config != null && a.config.sites != null && a.config.sites.isNotEmpty()
+        val hasCrossSource = a.config != null && a.config!!.sites != null && a.config!!.sites.isNotEmpty()
         return TvPlayerToolbarOrder.shouldShowLinesAction(live, lineCount, qCount, localFile, hasCrossSource)
     }
 
@@ -432,7 +432,7 @@ object KinoPlaybackToolbarController {
     fun syncModernActionVisibility(host: PlaybackControls) {
         val a = host.a
         val live = "live" == host.site.key
-        val multiOrLive = live || (a.activeLine != null && a.activeLine.episodes != null && a.activeLine.episodes.size > 1)
+        val multiOrLive = live || (a.activeLine != null && a.activeLine!!.episodes != null && a.activeLine!!.episodes.size > 1)
         val prevFocused = a.currentFocus
 
         fun setVis(key: String, visible: Boolean) {
@@ -506,8 +506,8 @@ object KinoPlaybackToolbarController {
         val sleepVisible = host.sleepWarningPill != null && host.sleepWarningPill.isShowing()
         val sleepExtendId = if (host.sleepWarningPill != null) host.sleepWarningPill.getExtendButtonId() else View.NO_ID
         val progressVisible = a.playerChrome == null ||
-            a.playerChrome.progress == null ||
-            a.playerChrome.progress.visibility == View.VISIBLE
+            a.playerChrome!!.progress == null ||
+            a.playerChrome!!.progress.visibility == View.VISIBLE
         val hasSeekbar = PlaybackControls.isSeekTimelineFocusable(
             live,
             host.timeline != null && host.timeline.visibility == View.VISIBLE,
@@ -956,7 +956,7 @@ object KinoPlaybackToolbarController {
         }
         refreshPlayPauseGlyph(host)
         if (classicPillTextChanged && a.isTvDevice() && !host.modernTv && a.playerChrome != null) {
-            a.playerChrome.scheduleLayout()
+            a.playerChrome!!.scheduleLayout()
         }
         val activeTip = host.activeTooltipButton
         if (host.modernTv && a.isTvDevice() && activeTip != null && activeTip.hasFocus()) {

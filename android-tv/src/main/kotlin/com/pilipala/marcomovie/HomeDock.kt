@@ -264,7 +264,7 @@ internal class HomeDock(host: MainActivity) {
             scrim.background = scrimBg
             scrim.alpha = computeTopScrimAlpha(0f)
             topScrim = scrim
-            a.root.addView(
+            a.root!!.addView(
                 scrim,
                 FrameLayout.LayoutParams(-1, a.dp(max(108, topSafeInsetDp + 52).toFloat()), Gravity.TOP)
             )
@@ -286,7 +286,7 @@ internal class HomeDock(host: MainActivity) {
             shade.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             shade.background = edgeShadeCollapsed
             edgeShade = shade
-            a.root.addView(
+            a.root!!.addView(
                 shade,
                 FrameLayout.LayoutParams(a.dp((crossDp + 24).toFloat()), -1, Gravity.LEFT or Gravity.TOP)
             )
@@ -328,22 +328,22 @@ internal class HomeDock(host: MainActivity) {
                 size.topMargin = a.dp(topMarginDp.toFloat())
             }
         }
-        a.root.addView(rail, size)
+        a.root!!.addView(rail, size)
         if (topMode && !tvTopLabeled) {
-            val viewport = a.scroll.layoutParams as FrameLayout.LayoutParams
+            val viewport = a.scroll!!.layoutParams as FrameLayout.LayoutParams
             viewport.topMargin = a.dp((crossDp + 34).toFloat())
-            a.scroll.layoutParams = viewport
+            a.scroll!!.layoutParams = viewport
         }
         if (tvLeft) {
             rail.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
         }
         val homeAction = Runnable {
             if (a.scroll != null) a.smoothHomeScroll(0)
-            var target: View? = a.root.findViewWithTag("home-curated-hero-play")
-            if (target == null || !target.isShown) target = a.root.findViewWithTag("home-history:0")
-            if (target == null || !target.isShown) target = a.root.findViewWithTag("home-tab:0")
-            if (target == null || !target.isShown) target = a.root.findViewWithTag("source-switcher")
-            if (target == null || !target.isShown) target = a.root.findViewWithTag("primary")
+            var target: View? = a.root!!.findViewWithTag("home-curated-hero-play")
+            if (target == null || !target.isShown) target = a.root!!.findViewWithTag("home-history:0")
+            if (target == null || !target.isShown) target = a.root!!.findViewWithTag("home-tab:0")
+            if (target == null || !target.isShown) target = a.root!!.findViewWithTag("source-switcher")
+            if (target == null || !target.isShown) target = a.root!!.findViewWithTag("primary")
             target?.requestFocus()
         }
         val searchAction = Runnable { a.globalSearchDialog() }
@@ -510,7 +510,7 @@ internal class HomeDock(host: MainActivity) {
                 oldFocus.tag is String &&
                 a.current != null
             ) {
-                a.current.homeReturnFocus = oldFocus.tag as String
+                a.current!!.homeReturnFocus = oldFocus.tag as String
                 navigation.remember(oldFocus)
             }
             if (tvLeft) setExpanded(inDock)
@@ -770,7 +770,7 @@ internal class HomeDock(host: MainActivity) {
             menuReturnRef = WeakReference(current)
             navigation.remember(current)
             if (current.tag is String && a.current != null) {
-                a.current.homeReturnFocus = current.tag as String
+                a.current!!.homeReturnFocus = current.tag as String
             }
         }
         items[homeIndex].requestFocus()
@@ -939,7 +939,7 @@ internal class HomeDock(host: MainActivity) {
             !target.isEnabled
         ) {
             val retTag = a.current?.homeReturnFocus
-            target = if (retTag == null) null else a.root.findViewWithTag(retTag)
+            target = if (retTag == null) null else a.root!!.findViewWithTag(retTag)
         }
         if (target == null ||
             !target.isAttachedToWindow ||
@@ -947,13 +947,13 @@ internal class HomeDock(host: MainActivity) {
             !target.isFocusable ||
             !target.isEnabled
         ) {
-            var fallback: View? = a.root.findViewWithTag("home-curated-hero-play")
-            if (fallback == null || !fallback.isShown) fallback = a.root.findViewWithTag("home-history:0")
-            if (fallback == null || !fallback.isShown) fallback = a.root.findViewWithTag("home-tab:0")
-            if (fallback == null || !fallback.isShown) fallback = a.root.findViewWithTag("source-switcher")
+            var fallback: View? = a.root!!.findViewWithTag("home-curated-hero-play")
+            if (fallback == null || !fallback.isShown) fallback = a.root!!.findViewWithTag("home-history:0")
+            if (fallback == null || !fallback.isShown) fallback = a.root!!.findViewWithTag("home-tab:0")
+            if (fallback == null || !fallback.isShown) fallback = a.root!!.findViewWithTag("source-switcher")
             target = navigation.restore(a.root, fallback)
         }
-        if (target == null) target = a.root.findViewWithTag("primary")
+        if (target == null) target = a.root!!.findViewWithTag("primary")
         if (target != null && target.isShown && target.isFocusable) {
             val scroller = a.scroll
             if (topMode && scroller is TvScrollView && isInViewport(scroller, target)) {

@@ -227,9 +227,9 @@ internal object SourcePreferences {
             .setItems(names) { _, index ->
                 val chosenName = if (index == 0) "" else (lines[index - 1]?.name ?: "")
                 prefs.edit().putString(Prefs.PREFERRED_LINE, chosenName).apply()
-                if (a.current != null && a.current.selection != null) {
-                    a.current.selection.selected = false
-                    a.current.selection.line = ""
+                if (a.current != null && a.current!!.selection != null) {
+                    a.current!!.selection.selected = false
+                    a.current!!.selection.line = ""
                 }
                 a.toast(
                     if (onChanged != null) {

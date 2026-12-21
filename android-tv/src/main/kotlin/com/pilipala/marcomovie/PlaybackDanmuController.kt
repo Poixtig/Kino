@@ -64,8 +64,8 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         val boundAnimeId = ov?.danmuAnimeId ?: ""
         val boundOrigin = ov?.danmuOrigin ?: ""
         val durSec =
-            if (a.player != null && a.prepared && a.player.duration > 0) {
-                a.player.duration / 1000L
+            if (a.player != null && a.prepared && a.player!!.duration > 0) {
+                a.player!!.duration / 1000L
             } else {
                 0L
             }
@@ -285,8 +285,8 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                     host.danmaku.enabled(true)
                     cache.bindSession(best.boundEpisodeId)
                     if (a.player != null && a.prepared) {
-                        host.danmaku.setPlaySpeed(a.player.speed)
-                        cache.onPlaybackTick(a.player.currentPosition.toLong(), a.player.isPlaying)
+                        host.danmaku.setPlaySpeed(a.player!!.speed)
+                        cache.onPlaybackTick(a.player!!.currentPosition.toLong(), a.player!!.isPlaying)
                     }
                     if (showFeedback) {
                         a.toast("已匹配本集弹幕：$matchLabel")
@@ -329,7 +329,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         if (config == null || host.danmaku.closed || a.playbackControls !== host) return
         host.danmaku.applyConfig(config)
         host.syncModernActionVisibility()
-        if (!host.modernTv && a.playerChrome != null) a.playerChrome.scheduleLayout()
+        if (!host.modernTv && a.playerChrome != null) a.playerChrome!!.scheduleLayout()
         refreshDanmuBadgeIcon()
         val prevSig = host.lastObservedDanmuServerSignature
         val nextSig = danmuServerSignature(config)
@@ -488,7 +488,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         host.danmaku.applyConfig(refreshed)
         startSegmentedDanmuSession(refreshed, true)
         host.syncModernActionVisibility()
-        if (!host.modernTv && a.playerChrome != null) a.playerChrome.scheduleLayout()
+        if (!host.modernTv && a.playerChrome != null) a.playerChrome!!.scheduleLayout()
         host.updateLabels()
         a.toast(
             "已绑定弹幕：" +

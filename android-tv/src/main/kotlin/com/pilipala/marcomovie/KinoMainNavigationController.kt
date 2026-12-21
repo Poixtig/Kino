@@ -153,7 +153,7 @@ object KinoMainNavigationController {
 
     @JvmStatic
     fun openScreenNow(host: MainActivity, s: MainActivity.Screen, history: Boolean) {
-        if (host.layoutReady && history && host.current != null && host.current.home) {
+        if (host.layoutReady && history && host.current != null && host.current!!.home) {
             clearStartupBootGuard(host.cacheDir)
         }
         capture(host)
@@ -171,12 +171,12 @@ object KinoMainNavigationController {
             s != null &&
                 s.player &&
                 host.current != null &&
-                !host.current.player &&
+                !host.current!!.player &&
                 !host.miniMode &&
                 host.layoutReady &&
                 host.root != null &&
-                host.root.width > 0 &&
-                host.root.height > 0
+                host.root!!.width > 0 &&
+                host.root!!.height > 0
         if (!detailToPlayer || (host.isTvDevice() && (host.reduced || TvGlassTier.isWeakTvGpu()))) {
             if (s != null) openScreenNow(host, s, history)
             return
@@ -230,7 +230,7 @@ object KinoMainNavigationController {
             cur.focus = f.tag as String
         }
         if (host.scroll != null) {
-            cur.scroll = host.scroll.scrollY
+            cur.scroll = host.scroll!!.scrollY
         }
     }
 
@@ -239,14 +239,14 @@ object KinoMainNavigationController {
         host.ui.post {
             if (host.isFinishing || host.isDestroyed || host.current !== s) return@post
             val rootView = host.root ?: return@post
-            if (host.scroll != null && host.scroll.scrollY != s.scroll) {
-                host.scroll.scrollTo(0, s.scroll)
+            if (host.scroll != null && host.scroll!!.scrollY != s.scroll) {
+                host.scroll!!.scrollTo(0, s.scroll)
                 if (host.homeDock != null && s.home) {
-                    host.homeDock.syncScrollYImmediate(s.scroll)
+                    host.homeDock!!.syncScrollYImmediate(s.scroll)
                 }
             }
             var target: View? =
-                if (s.focus == null) null else host.root.findViewWithTag(s.focus)
+                if (s.focus == null) null else host.root!!.findViewWithTag(s.focus)
             if (target != null &&
                 (!target.isShown ||
                     !target.isFocusable ||
@@ -268,17 +268,17 @@ object KinoMainNavigationController {
                 ) {
                     first = null
                 }
-                if (first == null) first = host.root.findViewWithTag("primary")
-                if (first == null) first = host.root.findViewWithTag("detail-play")
+                if (first == null) first = host.root!!.findViewWithTag("primary")
+                if (first == null) first = host.root!!.findViewWithTag("detail-play")
                 if (first == null && s.home) {
                     first = s.retainedHome?.topTarget()
-                    if (first == null) first = host.root.findViewWithTag("home-tab:0")
-                    if (first == null) first = host.root.findViewWithTag("source-switcher")
+                    if (first == null) first = host.root!!.findViewWithTag("home-tab:0")
+                    if (first == null) first = host.root!!.findViewWithTag("source-switcher")
                 }
                 if (first != null && (!first.isShown || !first.isFocusable || !first.isEnabled)) {
                     first = null
                 }
-                if (first == null) first = host.root.findViewWithTag("nav-home")
+                if (first == null) first = host.root!!.findViewWithTag("nav-home")
                 if (first == null) {
                     val bodyView = host.body
                     if (bodyView != null) {
@@ -349,7 +349,7 @@ object KinoMainNavigationController {
         if (!host.layoutReady && host.current == null) {
             return false
         }
-        if (host.searchScreen != null && host.searchScreen.handleBackPressed()) {
+        if (host.searchScreen != null && host.searchScreen!!.handleBackPressed()) {
             return true
         }
         if (host.pendingPlayerTransition) {
@@ -358,10 +358,10 @@ object KinoMainNavigationController {
         }
         host.cancelActiveTransition()
         if (host.markerHost != null) {
-            host.markerHost.cancel()
+            host.markerHost!!.cancel()
             return true
         }
-        if (host.current != null && host.current.player && !host.miniMode && host.playerLocked) {
+        if (host.current != null && host.current!!.player && !host.miniMode && host.playerLocked) {
             PlaybackController.revealLockedHint(host)
             return true
         }
@@ -371,16 +371,16 @@ object KinoMainNavigationController {
             host.clearPlaybackLoading()
             host.cancelPageRequests()
             host.stopWeb()
-            if (host.current != null && host.current.player && !host.prepared) {
+            if (host.current != null && host.current!!.player && !host.prepared) {
                 host.playerChrome?.setLoading(false)
                 host.playStatus?.text = "已取消加载"
                 host.showControls(true)
             }
             return true
         }
-        if (host.current != null && host.current.player) {
+        if (host.current != null && host.current!!.player) {
             if (!host.miniMode && host.playbackControls != null) {
-                if (host.playerChrome != null && host.playerChrome.terminalError) {
+                if (host.playerChrome != null && host.playerChrome!!.terminalError) {
                     host.leavePlayback()
                     return true
                 }
@@ -409,10 +409,10 @@ object KinoMainNavigationController {
                 return true
             }
         }
-        if (host.current != null && host.current.home) {
+        if (host.current != null && host.current!!.home) {
             if (host.isTvDevice() &&
-                host.current.retainedHome != null &&
-                host.current.retainedHome.returnLibraryToCategories()
+                host.current!!.retainedHome != null &&
+                host.current!!.retainedHome.returnLibraryToCategories()
             ) {
                 return true
             }
@@ -667,17 +667,17 @@ object KinoMainNavigationController {
 
     @JvmStatic
     fun jumpHomeTop(host: MainActivity) {
-        if (host.current == null || !host.current.home || host.scroll == null || host.root == null) return
-        var target: View? = host.current.retainedHome?.topTarget()
-        if (target == null) target = host.root.findViewWithTag("home-history:0")
-        if (target == null) target = host.root.findViewWithTag("home-tab:0")
-        if (target == null) target = host.root.findViewWithTag("source-switcher")
-        if (target == null) target = host.root.findViewWithTag("primary")
+        if (host.current == null || !host.current!!.home || host.scroll == null || host.root == null) return
+        var target: View? = host.current!!.retainedHome?.topTarget()
+        if (target == null) target = host.root!!.findViewWithTag("home-history:0")
+        if (target == null) target = host.root!!.findViewWithTag("home-tab:0")
+        if (target == null) target = host.root!!.findViewWithTag("source-switcher")
+        if (target == null) target = host.root!!.findViewWithTag("primary")
         if (target != null && target.isShown && target.isFocusable && target.isEnabled) {
             target.requestFocus()
-            host.current.focus = target.tag.toString()
+            host.current!!.focus = target.tag.toString()
         }
-        host.current.scroll = 0
+        host.current!!.scroll = 0
         host.smoothHomeScroll(0)
     }
 
@@ -708,7 +708,7 @@ object KinoMainNavigationController {
                     k == KeyEvent.KEYCODE_DPAD_RIGHT
             val isPlayerSeek =
                 host.current != null &&
-                    host.current.player &&
+                    host.current!!.player &&
                     !host.miniMode &&
                     (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
             if (isDpad && !isPlayerSeek) {
@@ -728,20 +728,20 @@ object KinoMainNavigationController {
             }
         }
         if (event != null && event.action == KeyEvent.ACTION_DOWN && host.playbackControls != null) {
-            host.playbackControls.cancelCommittedSeekPreview()
+            host.playbackControls!!.cancelCommittedSeekPreview()
         }
         if (host.handleQuickExit(event)) return true
         if (event != null && event.action == KeyEvent.ACTION_DOWN) {
             host.markUserInteraction()
         }
-        if (host.current != null && host.current.player && !host.miniMode && host.playerLocked) {
+        if (host.current != null && host.current!!.player && !host.miniMode && host.playerLocked) {
             if (event != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 PlaybackController.revealLockedHint(host)
             }
             return true
         }
 
-        if (host.markerHost != null && host.markerHost.key(event)) return true
+        if (host.markerHost != null && host.markerHost!!.key(event)) return true
 
         if (host.shortcutScreen !== host.current) {
             host.homeKeys.reset()
@@ -749,20 +749,20 @@ object KinoMainNavigationController {
         }
         if (event != null &&
             host.searchScreen != null &&
-            host.searchScreen.current() &&
+            host.searchScreen!!.current() &&
             !host.isOwnModalDialogShowing() &&
             event.keyCode == KeyEvent.KEYCODE_MENU
         ) {
             host.homeKeys.reset()
-            return host.searchScreen.handleMenuKey(event)
+            return host.searchScreen!!.handleMenuKey(event)
         }
-        if (event != null && host.current != null && host.current.home) {
+        if (event != null && host.current != null && host.current!!.home) {
             val key = event.keyCode
             if (key == KeyEvent.KEYCODE_MENU) {
                 host.homeKeys.reset()
                 if (isMenuShortPress(event.action, event.isCanceled, event.flags)) {
-                    if (host.isTvDevice() && host.homeDock != null && host.homeDock.topMode) {
-                        host.homeDock.focusFromMenuKey()
+                    if (host.isTvDevice() && host.homeDock != null && host.homeDock!!.topMode) {
+                        host.homeDock!!.focusFromMenuKey()
                     } else {
                         host.chooseSources()
                     }
@@ -770,7 +770,7 @@ object KinoMainNavigationController {
                 return true
             }
             if (host.isTvDevice() && event.action == KeyEvent.ACTION_DOWN) {
-                val home = host.current.retainedHome
+                val home = host.current!!.retainedHome
                 if (key == KeyEvent.KEYCODE_DPAD_UP && home != null) {
                     if (host.homeKeys.up(event.eventTime, event.repeatCount)) {
                         if (home.canReturnToCategoriesOnUp() && home.returnLibraryToCategories()) {
@@ -816,14 +816,14 @@ object KinoMainNavigationController {
         ) {
             TvFocusSound.onBackKey(host)
         }
-        if (host.current != null && host.current.home && host.homeDock != null && host.homeDock.key(event)) {
+        if (host.current != null && host.current!!.home && host.homeDock != null && host.homeDock!!.key(event)) {
             return true
         }
-        if (host.current != null && host.current.home && HomeScreen.navigationKey(host, event)) {
+        if (host.current != null && host.current!!.home && HomeScreen.navigationKey(host, event)) {
             return true
         }
         if (host.current != null &&
-            host.current.player &&
+            host.current!!.player &&
             !host.miniMode &&
             PlaybackController.dispatchPlaybackKey(host, event)
         ) {
@@ -834,7 +834,7 @@ object KinoMainNavigationController {
             event.action == KeyEvent.ACTION_DOWN &&
             !host.isOwnModalDialogShowing() &&
             host.current != null &&
-            (!host.current.player || host.miniMode)
+            (!host.current!!.player || host.miniMode)
         ) {
             val k = event.keyCode
             val isNavKey =

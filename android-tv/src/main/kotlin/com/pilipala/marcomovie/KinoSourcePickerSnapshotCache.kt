@@ -91,7 +91,7 @@ internal object KinoSourcePickerSnapshotCache {
                     a.player != null ||
                     a.sourceDialog != null ||
                     a.current == null ||
-                    !a.current.home
+                    !a.current!!.home
                 ) {
                     return@postDelayed
                 }
@@ -108,7 +108,7 @@ internal object KinoSourcePickerSnapshotCache {
                                 a.player != null ||
                                 a.sourceDialog != null ||
                                 a.current == null ||
-                                !a.current.home ||
+                                !a.current!!.home ||
                                 SourcePicker.cachedPickerShell !== shell
                             ) {
                                 return@postDelayed

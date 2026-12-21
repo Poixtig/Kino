@@ -138,10 +138,10 @@ internal class TvSeekFramePreview private constructor(
 
     private fun isPlayerBuffering(): Boolean {
         val host = hostRef.get() ?: return false
-        if (host.playbackOutputState != null && host.playbackOutputState.isBuffering()) {
+        if (host.playbackOutputState != null && host.playbackOutputState!!.isBuffering()) {
             return true
         }
-        return host.player != null && host.player.isBuffering
+        return host.player != null && host.player!!.isBuffering
     }
 
     private fun keyAt(time: Int): Int {

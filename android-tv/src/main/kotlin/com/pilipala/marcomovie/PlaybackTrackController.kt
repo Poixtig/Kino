@@ -19,7 +19,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
 
     fun subtitleQuickMenu() {
         val rawTracks: List<String> =
-            if (a.player != null && a.prepared) a.player.trackLabels(3) else Collections.emptyList()
+            if (a.player != null && a.prepared) a.player!!.trackLabels(3) else Collections.emptyList()
         val labels = ArrayList<String>()
         labels.add("关闭字幕")
         var selectedIdx = 0
@@ -219,7 +219,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
     fun selectAndRememberSubtitle(trackIndex: Int, rawLabel: String?) {
         host.subtitlePrefAppliedForEpisode = true
         if (a.player != null && a.prepared) {
-            a.player.selectTrack(3, trackIndex)
+            a.player!!.selectTrack(3, trackIndex)
         }
         saveSeriesSubtitlePreference(trackIndex, rawLabel)
     }
@@ -280,7 +280,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         host.audioPrefAppliedForEpisode = true
         saveSeriesAudioPreference(trackIndex, rawLabel)
         if (a.player != null && a.prepared) {
-            a.player.selectTrack(1, trackIndex)
+            a.player!!.selectTrack(1, trackIndex)
             if (trackIndex < 0) {
                 host.audioPrefAppliedForEpisode = false
                 applyPreferredAudioIfNeeded()
@@ -402,7 +402,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         var query = TvSeriesScraper.cleanWorkTitle(rawTitle)
         if (query.isEmpty()) query = rawTitle
         if (query.isEmpty() && a.activeEpisode?.name != null) {
-            query = TvSeriesScraper.cleanWorkTitle(a.activeEpisode.name.trim())
+            query = TvSeriesScraper.cleanWorkTitle(a.activeEpisode!!.name.trim())
         }
         var imdbId = ""
         var season = 0
@@ -636,7 +636,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
                             return@post
                         }
                         saveExternalSubtitleBinding(siteKey, videoKey, refreshed)
-                        a.player.addExternalSubtitle(subUri, saved.title, mime)
+                        a.player!!.addExternalSubtitle(subUri, saved.title, mime)
                         notifyAutoTrackSelection("云同步字幕", saved.title)
                     }
                 } catch (_: Throwable) {
@@ -693,7 +693,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
                             if (a.isFinishing || a.isDestroyed || a.player == null) {
                                 return@post
                             }
-                            a.player.addExternalSubtitle(shiftedUri, binding.title, mime)
+                            a.player!!.addExternalSubtitle(shiftedUri, binding.title, mime)
                             a.toast("字幕时间轴已调整：${formatDelayLabel(targetDelay)}")
                         }
                     } catch (err: Throwable) {

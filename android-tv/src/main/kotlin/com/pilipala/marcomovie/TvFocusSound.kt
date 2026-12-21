@@ -269,7 +269,7 @@ internal object TvFocusSound {
     }
 
     private fun isInHiddenFullscreenPlayback(a: MainActivity?): Boolean =
-        a != null && a.current != null && a.current.player && !a.miniMode && !a.controlsVisible
+        a != null && a.current != null && a.current!!.player && !a.miniMode && !a.controlsVisible
 
     @JvmStatic
     fun prewarm(a: MainActivity?) {

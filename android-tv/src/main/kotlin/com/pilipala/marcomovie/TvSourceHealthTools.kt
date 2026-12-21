@@ -220,7 +220,7 @@ internal object TvSourceHealthTools {
 
     @JvmStatic
     fun startVerify(a: MainActivity?, onProgress: Runnable?): VerifySnapshot {
-        if (a == null || a.config == null || a.config.sites == null) {
+        if (a == null || a.config == null || a.config!!.sites == null) {
             return snapshot()
         }
         val cfg = a.config
@@ -384,7 +384,7 @@ internal object TvSourceHealthTools {
         if (toRemove.isEmpty()) {
             return CleanResult(
                 0,
-                a.config.sites.size,
+                a.config!!.sites.size,
                 0L,
                 "未发现可清理的失效/不可用线路（可先执行一键核验）"
             )
@@ -420,7 +420,7 @@ internal object TvSourceHealthTools {
     @JvmStatic
     fun showVerifyDialog(a: MainActivity?, onChanged: Runnable?) {
         if (a == null || a.isFinishing || a.isDestroyed) return
-        if (a.config == null || a.config.sites == null || a.config.sites.isEmpty()) {
+        if (a.config == null || a.config!!.sites == null || a.config!!.sites.isEmpty()) {
             a.toast("当前暂无可核验的线路")
             return
         }

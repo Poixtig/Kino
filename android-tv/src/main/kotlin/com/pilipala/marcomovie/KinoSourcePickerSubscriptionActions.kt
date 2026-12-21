@@ -54,7 +54,7 @@ object KinoSourcePickerSubscriptionActions {
             return
         }
         val selected = a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: ""
-        val currentRetained = if (a.current != null && a.current.home) a.current.retainedHome else null
+        val currentRetained = if (a.current != null && a.current!!.home) a.current!!.retainedHome else null
         val activeDisplayedKey =
             if (currentRetained != null && currentRetained.site != null) {
                 currentRetained.site.key
@@ -71,7 +71,7 @@ object KinoSourcePickerSubscriptionActions {
             if (stuckEmptySameSite) "" else activeDisplayedKey,
             siteKey,
             origin != null && origin.fromRetainedHome,
-            a.current != null && a.current.home
+            a.current != null && a.current!!.home
         )
         if (action == HomeSourceSwitchAnchor.ACTION_DISMISS_ONLY) {
             dialog.dismiss()

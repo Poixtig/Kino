@@ -408,7 +408,7 @@ internal class PhoneConfigDialog(host: MainActivity) {
                 .setPositiveButton("刷新接收码") { _, _ ->
                     a.phoneConfig?.close()
                     a.phoneConfig = PhoneConfigDialog(a)
-                    a.phoneConfig.showLanSyncReceiver(onUpdated)
+                    a.phoneConfig!!.showLanSyncReceiver(onUpdated)
                 }
                 .setNegativeButton("完成并关闭", null)
                 .setDefaultFocusButton(DialogInterface.BUTTON_NEGATIVE)

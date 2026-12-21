@@ -201,7 +201,7 @@ internal object TvGlassTier {
             currentTier(a) != TIER_CINEMA
         ) return
         // Never run 4K cross-window Gaussian blur on top of active fullscreen video decoding.
-        if (a.current != null && a.current.player && !a.miniMode && a.player != null) return
+        if (a.current != null && a.current!!.player && !a.miniMode && a.player != null) return
         FrostApi31.apply(a, window)
     }
 

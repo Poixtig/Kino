@@ -14,7 +14,7 @@ internal object KinoSourcePickerOriginAndCardSupport {
 
     @JvmStatic
     fun captureFreshOrigin(a: MainActivity): SourcePicker.Origin {
-        val fromRetainedHome = a.current != null && a.current.home && a.current.retainedHome != null
+        val fromRetainedHome = a.current != null && a.current!!.home && a.current!!.retainedHome != null
         val trigger = a.currentFocus
         val focusTag =
             if (trigger != null && trigger.tag is String) {
@@ -25,8 +25,8 @@ internal object KinoSourcePickerOriginAndCardSupport {
                 null
             }
         var relTop = 0
-        if (fromRetainedHome && a.current.retainedHome.source != null) {
-            relTop = a.current.retainedHome.measureAnchorRelTopPx(a.current.retainedHome.source)
+        if (fromRetainedHome && a.current!!.retainedHome.source != null) {
+            relTop = a.current!!.retainedHome.measureAnchorRelTopPx(a.current!!.retainedHome.source)
         }
         val scrollY = a.scroll?.scrollY ?: 0
         val origin =

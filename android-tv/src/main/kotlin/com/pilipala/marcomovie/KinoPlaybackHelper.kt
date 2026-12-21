@@ -37,15 +37,15 @@ object KinoPlaybackHelper {
             val rawPos = player.currentPosition
             var position =
                 if (a.playbackControls != null) {
-                    a.playbackControls.displayPosition(rawPos)
+                    a.playbackControls!!.displayPosition(rawPos)
                 } else {
                     rawPos
                 }
             if (a.playbackControls != null
-                && a.playbackControls.pendingResumeMs > 0
+                && a.playbackControls!!.pendingResumeMs > 0
                 && position < 2000
             ) {
-                position = a.playbackControls.pendingResumeMs
+                position = a.playbackControls!!.pendingResumeMs
             }
             if (position < 1000 && bm.position >= 1000) {
                 position = bm.position
@@ -303,7 +303,7 @@ object KinoPlaybackHelper {
         val seekTargetMs =
             maxOf(
                 maxOf(0, bm.position),
-                if (a.playbackControls != null) maxOf(0, a.playbackControls.pendingResumeMs) else 0,
+                if (a.playbackControls != null) maxOf(0, a.playbackControls!!.pendingResumeMs) else 0,
             )
         return pending.observePlaybackProgress(
             a.foreground,
@@ -339,7 +339,7 @@ object KinoPlaybackHelper {
             return false
         }
         updateInMemoryBookmark(a)
-        a.lastBookmarkSave = a.playingBookmark.updated
+        a.lastBookmarkSave = a.playingBookmark!!.updated
         val snapshot = WatchHistory.cloneEntry(a.playingBookmark)
         if (a.prefs == null || !WatchHistory.isValidEntry(snapshot)) {
             return false

@@ -193,8 +193,8 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         if (host.pendingColdMovieShelf == null ||
             !host.active() ||
             a.current == null ||
-            a.current.retainedHome !== host ||
-            !a.current.home
+            a.current!!.retainedHome !== host ||
+            !a.current!!.home
         ) return
         val fill = host.pendingColdMovieShelf
         host.pendingColdMovieShelf = null
@@ -579,7 +579,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             desiredVis == View.VISIBLE &&
             host.active() &&
             a.current != null &&
-            a.current.home
+            a.current!!.home
         ) {
             val display = host.deferredHeroDisplay
             host.deferredHeroDisplay = null
@@ -766,7 +766,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                     previewTicket != host.ticket ||
                     token != host.heroPreviewToken[0] ||
                     a.current == null ||
-                    !a.current.home ||
+                    !a.current!!.home ||
                     host.hasModalDialogOpen()
                 ) return
                 if (anchorView != null && !anchorView.hasFocus()) return
@@ -951,7 +951,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                 heroTicket != host.ticket ||
                 reqToken != host.heroImageToken[0] ||
                 a.current == null ||
-                !a.current.home ||
+                !a.current!!.home ||
                 host.hasModalDialogOpen()
             ) return@Runnable
             if (targetArt == null) return@Runnable
@@ -1021,7 +1021,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                     heroTicket != host.ticket ||
                     reqToken != host.heroImageToken[0] ||
                     a.current == null ||
-                    !a.current.home ||
+                    !a.current!!.home ||
                     host.hasModalDialogOpen()
                 ) return@Runnable
                 if (!host.navigationBusy && heroVisibleForArtwork(false)) {
@@ -1061,7 +1061,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
     private fun buildCuratedHeroCard(heroList: List<Cms.Video>): View {
         val density = Math.max(0.5f, a.resources.displayMetrics.density)
         val winHDp = Math.round(a.windowHeight() / density)
-        val tvTopBar = a.homeDock != null && a.homeDock.tvTopLabeled
+        val tvTopBar = a.homeDock != null && a.homeDock!!.tvTopLabeled
         val heroHeightDp = computeCuratedHeroHeightDp(winHDp, host.fullBleedTvHero, tvTopBar)
         host.curatedHeroHeightPx = if (host.fullBleedTvHero) a.dp(heroHeightDp.toFloat()) else 0
 
@@ -1234,9 +1234,9 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         hero.addView(info, FrameLayout.LayoutParams(-1, -1))
 
         val syncHeroLeftEdge = Runnable {
-            val tvLeftDock = a.homeDock != null && a.homeDock.tvLeft
+            val tvLeftDock = a.homeDock != null && a.homeDock!!.tvLeft
             if (tvLeftDock && host.curatedHeroIndex <= 0) {
-                a.homeDock.leftEdge(playBtn, false)
+                a.homeDock!!.leftEdge(playBtn, false)
             } else {
                 playBtn.nextFocusLeftId = View.NO_ID
             }
@@ -1287,17 +1287,17 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             if (ev.action == KeyEvent.ACTION_DOWN &&
                 keyCode == KeyEvent.KEYCODE_DPAD_UP &&
                 a.homeDock != null &&
-                a.homeDock.tvTopLabeled &&
+                a.homeDock!!.tvTopLabeled &&
                 a.useTopDock()
             ) {
-                a.homeDock.revealTopBarFromUp()
+                a.homeDock!!.revealTopBarFromUp()
                 return@setOnKeyListener true
             }
             if (ev.action == KeyEvent.ACTION_DOWN &&
                 heroList.size > 1 &&
                 (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
             ) {
-                val tvLeftDock = a.homeDock != null && a.homeDock.tvLeft
+                val tvLeftDock = a.homeDock != null && a.homeDock!!.tvLeft
                 val now = ev.eventTime
                 if (!acceptHeroRepeat(ev.repeatCount, now - lastHeroKeyTime[0])) {
                     return@setOnKeyListener true
@@ -1499,7 +1499,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             !a.layoutReady &&
             host.curatedHeroBtn != null &&
             a.current != null &&
-            (a.current.focus == null || a.current.focus == "home-curated-hero-play")
+            (a.current!!.focus == null || a.current!!.focus == "home-curated-hero-play")
         val initialCount = initialDramaCards(count, initialHero, a.windowWidth(), cardWPx)
         val cardBuilder = ShelfCardBuilder { i ->
             val itemIdx = i
@@ -1628,8 +1628,8 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                 if (!host.active() ||
                     !hsv.isAttachedToWindow ||
                     a.current == null ||
-                    !a.current.home ||
-                    a.current.retainedHome !== host
+                    !a.current!!.home ||
+                    a.current!!.retainedHome !== host
                 ) return@Runnable
                 for (i in initialCount until count) cardBuilder.append(i)
                 host.wireNavigation()
@@ -1638,7 +1638,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                 if (hsv.isAttachedToWindow &&
                     host.active() &&
                     a.current != null &&
-                    a.current.retainedHome === host
+                    a.current!!.retainedHome === host
                 ) {
                     hsv.completePendingCards()
                 }
@@ -1647,13 +1647,13 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         hsv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (host.active()) host.resumeVisibleMissingPosters(strip)
         }
-        if (a.isTvDevice() && (a.scroll == null || a.scroll.scrollY == 0)) {
+        if (a.isTvDevice() && (a.scroll == null || a.scroll!!.scrollY == 0)) {
             val shelfTicket = host.ticket
             val hydrateTask = Runnable {
                 if (!host.active() ||
                     shelfTicket != host.ticket ||
                     a.current == null ||
-                    !a.current.home ||
+                    !a.current!!.home ||
                     host.hasModalDialogOpen()
                 ) return@Runnable
                 host.resumeVisibleMissingPosters(strip)

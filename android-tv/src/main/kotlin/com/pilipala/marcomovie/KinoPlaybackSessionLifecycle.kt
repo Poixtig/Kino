@@ -24,7 +24,7 @@ internal object KinoPlaybackSessionLifecycle {
         automatic: Boolean,
     ) {
         val quiet =
-            automatic && a.isTvDevice() && !a.miniMode && a.current != null && a.current.player
+            automatic && a.isTvDevice() && !a.miniMode && a.current != null && a.current!!.player
         val chrome = a.playerChrome
         if (chrome != null && quiet) {
             chrome.quietStartup = true
@@ -42,7 +42,7 @@ internal object KinoPlaybackSessionLifecycle {
             showEpisodeDetails(a, site, video)
         } else {
             rememberEpisodeOnBackStack(a, line, episode)
-            if (a.current != null && a.current.player) {
+            if (a.current != null && a.current!!.player) {
                 prepareInPlaceSwitch(a, line, episode)
             }
         }
@@ -94,7 +94,7 @@ internal object KinoPlaybackSessionLifecycle {
     @JvmStatic
     fun showEpisodeDetails(a: MainActivity, site: Cms.Site?, video: Cms.Video?) {
         PlaybackController.releasePlayer(a)
-        if (a.current != null && a.current.player) {
+        if (a.current != null && a.current!!.player) {
             a.current =
                 if (a.back.isEmpty()) MainActivity.Screen { a.detail(site, video) }
                 else a.back.pop()
@@ -111,7 +111,7 @@ internal object KinoPlaybackSessionLifecycle {
         val controls = a.playbackControls
         if (a.isFinishing ||
             a.current == null ||
-            !a.current.player ||
+            !a.current!!.player ||
             controls == null ||
             a.isCast()
         ) {
@@ -227,7 +227,7 @@ internal object KinoPlaybackSessionLifecycle {
         }
         if (a.deferPlayingBookmarkUntilMigrationCommit) return
         PlaybackController.updateInMemoryBookmark(a)
-        a.lastBookmarkSave = a.playingBookmark.updated
+        a.lastBookmarkSave = a.playingBookmark!!.updated
         val snapshot = PlaybackController.cloneBookmark(a.playingBookmark)
         if (a.prefs == null || snapshot == null) return
         WatchHistory.enqueueUpsert(a.historyPersistence(), snapshot)
@@ -252,7 +252,7 @@ internal object KinoPlaybackSessionLifecycle {
         }
         if (a.deferPlayingBookmarkUntilMigrationCommit) return
         PlaybackController.updateInMemoryBookmark(a)
-        if (a.playingBookmark.position < 1000 && a.playingBookmark.position == 0) return
+        if (a.playingBookmark!!.position < 1000 && a.playingBookmark!!.position == 0) return
         val now = System.currentTimeMillis()
         if (!force && now - a.lastBookmarkSave < PlaybackController.DISK_SAVE_INTERVAL_MS) return
         a.lastBookmarkSave = now

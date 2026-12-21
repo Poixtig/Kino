@@ -63,8 +63,8 @@ internal object CrashReportDialog {
                     if (a.isFinishing || a.isDestroyed || a.privateMode || promptedThisSession) {
                         return@postDelayed
                     }
-                    if (a.appDialog != null && a.appDialog.isShowing) return@postDelayed
-                    if (a.current != null && a.current.player) return@postDelayed
+                    if (a.appDialog != null && a.appDialog!!.isShowing) return@postDelayed
+                    if (a.current != null && a.current!!.player) return@postDelayed
                     promptedThisSession = true
                     show(a, false)
                 },

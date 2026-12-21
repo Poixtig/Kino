@@ -57,7 +57,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
     fun page(title: String, note: String) {
         a.renderDirectTvPage()
         if (HomeAmbient.effectiveBgMode(a) == Prefs.BG_MODE_WALLPAPER && a.root != null) {
-            a.root.addView(
+            a.root!!.addView(
                 ImageLoader.createAtmosphere(a),
                 0,
                 FrameLayout.LayoutParams(-1, -1),
@@ -110,8 +110,8 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
 
         // Replace outer page body with a fixed full-screen Apple tvOS split container using exact
         // precomputed pixel bounds (zero nested LinearLayout weight=1 double-measure passes).
-        if (a.scroll != null) a.root.removeView(a.scroll)
-        if (a.body != null && a.body.parent === a.root) a.root.removeView(a.body)
+        if (a.scroll != null) a.root!!.removeView(a.scroll)
+        if (a.body != null && a.body!!.parent === a.root) a.root!!.removeView(a.body)
 
         val winW = a.windowWidth()
         val winH = a.windowHeight()
@@ -130,7 +130,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         shell.clipChildren = false
         shell.clipToPadding = false
         shell.setPadding(padH, padTop, padH, padBottom)
-        a.root.addView(shell, FrameLayout.LayoutParams(-1, -1))
+        a.root!!.addView(shell, FrameLayout.LayoutParams(-1, -1))
 
         // Fixed Top Apple tvOS Header Row (Title + Live Clock)
         val headerBar = FrameLayout(a)
@@ -264,9 +264,9 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         if (activeCat != null) {
             a.tvInitialFocus = activeCat
         }
-        if (activeCat != null && (a.current == null || a.current.focus.isNullOrEmpty())) {
+        if (activeCat != null && (a.current == null || a.current!!.focus.isNullOrEmpty())) {
             a.ui.post {
-                if (activeCat.isAttachedToWindow && (a.current == null || a.current.focus.isNullOrEmpty())) {
+                if (activeCat.isAttachedToWindow && (a.current == null || a.current!!.focus.isNullOrEmpty())) {
                     activeCat.requestFocus()
                 }
             }
@@ -403,7 +403,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         head.isFocusable = false
         head.isClickable = false
         head.setPadding(a.dp(6f), a.dp(10f), a.dp(6f), a.dp(8f))
-        a.body.addView(head, LinearLayout.LayoutParams(-1, -2))
+        a.body!!.addView(head, LinearLayout.LayoutParams(-1, -2))
     }
 
     fun updateTvCategoryRenderBinding(catIndex: Int) {
@@ -716,7 +716,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         updateTvCategoryRenderBinding(idx)
         val wanted = targetRowTag?.trim()
         if (!wanted.isNullOrEmpty()) {
-            if (a.current != null) a.current.focus = wanted
+            if (a.current != null) a.current!!.focus = wanted
             a.ui.post {
                 val target = MainActivity.findVisibleFocusableByTag(a.root, wanted)
                 if (target != null) {
@@ -792,7 +792,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             SourceController.showEpgDialog(a)
         }
         toggle("导入的订阅源每天自动更新", Prefs.SUBSCRIPTION_AUTO_UPDATE, true, null)
-        if (a.config != null && a.config.depots.length() > 1) {
+        if (a.config != null && a.config!!.depots.length() > 1) {
             link(
                 "切换影视仓线路",
                 "当前订阅包含 ${a.config.depots.length()} 个子仓库，点击切换",
@@ -861,7 +861,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         val deferOffscreen =
             a.ui != null &&
                 !tvDirectEntryMode &&
-                (a.current == null || a.current.focus.isNullOrEmpty()) &&
+                (a.current == null || a.current!!.focus.isNullOrEmpty()) &&
                 targetPane != null &&
                 a.body === targetPane
         if (deferOffscreen && targetPane != null) {
@@ -1647,7 +1647,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         }
         toggle("直播优先最高画质与 IPv6", Prefs.LIVE_HIGH_QUALITY, true, null)
         toggle("跨源同名频道智能聚合", Prefs.LIVE_MERGE_SOURCES, true, null)
-        if (a.config != null && a.config.depots.length() > 1) {
+        if (a.config != null && a.config!!.depots.length() > 1) {
             link(
                 "切换影视仓线路",
                 "当前订阅包含 ${a.config.depots.length()} 个子仓库，点击切换",
@@ -1823,7 +1823,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         }
         val size = LinearLayout.LayoutParams(-1, -2)
         size.bottomMargin = a.dp(14f)
-        a.body.addView(row, size)
+        a.body!!.addView(row, size)
     }
 
     fun ints(title: String, key: String, labels: Array<String>, values: IntArray, fallback: Int) {

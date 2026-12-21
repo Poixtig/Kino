@@ -461,9 +461,9 @@ internal object TvV17PosterCard {
             FocusMotion.isRapidKeyRepeatActive() ||
                 ((Build.VERSION.SDK_INT <= 28 || TvGlassTier.isWeakTvGpu()) &&
                     a.current != null &&
-                    a.current.home &&
-                    a.current.retainedHome != null &&
-                    a.current.retainedHome.isNavigating())
+                    a.current!!.home &&
+                    a.current!!.retainedHome != null &&
+                    a.current!!.retainedHome.isNavigating())
         ctrl.update(focused, reduced, immediate, a.dp(4.5f).toFloat(), a.dp(4f).toFloat())
     }
 }

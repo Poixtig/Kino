@@ -61,7 +61,7 @@ def check_monochrome_palette() -> None:
         "android-tv/src/main/java/com/pilipala/marcomovie/SourcePicker.java",
         "android-tv/src/main/java/com/pilipala/marcomovie/SourceSiteManager.java",
         "android-tv/src/main/java/com/pilipala/marcomovie/TvEpisodeFocusCard.java",
-        "android-tv/src/main/java/com/pilipala/marcomovie/TvDetailAllSourceSearchDialog.java",
+        "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvDetailAllSourceSearchDialog.kt",
         "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackToolbarController.kt",
         "android-tv/src/main/java/com/pilipala/marcomovie/TvNavCustomizeDialog.java",
         "android-tv/src/main/java/com/pilipala/marcomovie/TvCacheManager.java",
@@ -131,7 +131,7 @@ def check_embedded_web_js_and_security() -> None:
     comp_html_path = os.path.join(SRC_MAIN, "assets/companion.html")
     rcs_path = resolve_source_path("android-tv/src/main/java/com/pilipala/marcomovie/TvRemoteConfigServer.java")
     rcs_kt_path = os.path.join(SRC_MAIN, "kotlin/com/pilipala/marcomovie/KinoRemoteConfigConsoleHtmlSupport.kt")
-    rcd_path = resolve_source_path("android-tv/src/main/java/com/pilipala/marcomovie/TvRemoteConfigDialog.java")
+    rcd_path = resolve_source_path("android-tv/src/main/kotlin/com/pilipala/marcomovie/TvRemoteConfigDialog.kt")
 
     kcs = open(kcs_path, "r", encoding="utf-8").read()
     comp_html = open(comp_html_path, "r", encoding="utf-8").read() if os.path.isfile(comp_html_path) else kcs
@@ -155,7 +155,7 @@ def check_embedded_web_js_and_security() -> None:
         fail("SECURITY_KCS", "Missing manualAdminOpen poll guard (let manualAdminOpen=false;) in assets/companion.html")
 
     if "a.isFinishing() || a.isDestroyed()" not in rcd and "a.isFinishing || a.isDestroyed" not in rcd:
-        fail("LIFECYCLE_RCD", "TvRemoteConfigDialog.java runOnUiSync missing isFinishing/isDestroyed guard")
+        fail("LIFECYCLE_RCD", "TvRemoteConfigDialog.kt runOnUiSync missing isFinishing/isDestroyed guard")
 
     for label, needle in [
         ("HTML esc() helper", "function esc(s)"),

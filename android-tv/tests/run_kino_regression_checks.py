@@ -60,8 +60,8 @@ def check_playback_stability() -> None:
     check(
         "MpvPlayer offloads loadfile/props onto bounded serial mpvCmdExecutor",
         'KinoExecutors.newBoundedPool("kino-mpv-cmd", 1, 30L)' in mpv
-        and "mpvCmdExecutor.execute(" in mpv
-        and "mpvCmdExecutor.shutdownNow();" in mpv,
+        and ("mpvCmdExecutor.execute(" in mpv or "mpvCmdExecutor.execute {" in mpv)
+        and "mpvCmdExecutor.shutdownNow()" in mpv,
         "Missing serial mpvCmdExecutor lifecycle in MpvPlayer.java",
     )
 
@@ -747,9 +747,9 @@ def check_v169_tvbox_source_resilience() -> None:
     check(
         "v0.1.60 Cms iterative unwrapConfigPayload covers WebP/BMP stego, nested 2423/Base64 & Warehouse sub-configs",
         "unwrapConfigPayload(" in cms
-        and "raw -> new JSONObject(withoutComments(unwrapConfigPayload(raw)))" in cms
+        and ("raw -> new JSONObject(withoutComments(unwrapConfigPayload(raw)))" in cms or "JSONObject(withoutComments(unwrapConfigPayload(raw)))" in cms)
         and "bytes[8] == 'W'.code.toByte()" in unwrap_kt
-        and 'new String[] {"json", "url", "rule", "site", "file", "config", "ext"}' in cms,
+        and ('new String[] {"json", "url", "rule", "site", "file", "config", "ext"}' in cms or 'arrayOf("json", "url", "rule", "site", "file", "config", "ext")' in cms),
         "Cms.java/KinoConfigUnwrapper.kt missing iterative unwrapConfigPayload or WebP/BMP or Warehouse decoder wiring",
     )
     check(

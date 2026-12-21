@@ -345,7 +345,7 @@ def run_transport_contract_tests() -> None:
     check(
         "TvExoLoadControl enforces hard byte ceiling before super.shouldContinueLoading and subtracts ownAllocated from heap headroom",
         "if (limit > 0 && allocated >= limit)" in lc
-        and "long nonBufferUsed = Math.max(0L, used - ownAllocated);" in lc,
+        and ("long nonBufferUsed = Math.max(0L, used - ownAllocated);" in lc or "val nonBufferUsed = maxOf(0L, used - ownAllocated)" in lc),
     )
     check(
         "OkHttpGuard safe dispatcher, ISO runtime snapshot, 10s S->R startup grace, and 32-bit TrueHD auto-switch wired",
@@ -387,8 +387,8 @@ def run_transport_contract_tests() -> None:
     check(
         "v0.1.54 default audio preserves original non-commentary & subtitle prioritizes Simplified Chinese bilingual",
         ("if (hasKnownSelectedLang && !sameLang)" in mp or "if (hasKnownSelectedLang && !sameLang)" in exo_buf_kt)
-        and 'if ("zh-hans-bi".equals(bucket)) score = 135;' in sub_src
-        and "int clean = findFirstCleanAudio(trackLabels);" in sub_src
+        and ('if ("zh-hans-bi".equals(bucket)) score = 135;' in sub_src or '"zh-hans-bi" -> 135' in sub_src)
+        and ("int clean = findFirstCleanAudio(trackLabels);" in sub_src or "val clean = findFirstCleanAudio(trackLabels)" in sub_src)
         and "智能原声（优先影片原声，避开解说音轨）" in settings,
     )
     iso_src = read(KOTLIN_MEDIA / "KinoIsoRangeReader.kt")
@@ -463,7 +463,7 @@ def run_transport_contract_tests() -> None:
     check(
         "Phase D MoviePlayerChunkedDataSource + KinoPlaybackHudController + KinoPlaybackSeekController split & NPE/stale-slice fixes",
         "class ChunkedProxyDataSource extends MoviePlayerChunkedDataSource" in mp
-        and "bufferedSlice = null;" in chunked_ds
+        and ("bufferedSlice = null;" in chunked_ds or "bufferedSlice = null" in chunked_ds)
         and "KinoPlaybackHudController.showControls(" in pc
         and "KinoPlaybackSeekController.beginSeek(" in pc
         and "a.playStatus?.text" in seek_kt

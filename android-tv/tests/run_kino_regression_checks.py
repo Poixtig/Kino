@@ -51,7 +51,7 @@ def check_playback_stability() -> None:
     exo = read(JAVA_SRC / "TvExoLoadControl.java")
     check(
         "TvExoLoadControl unifies high-water guard onto targetBufferBytes()",
-        "int limit = targetBufferBytes();" in exo
+        ("int limit = targetBufferBytes();" in exo or "val limit = targetBufferBytes()" in exo)
         and "if (limit > 0 && allocated >= (limit * 92L / 100L))" in exo and "allocated >= (limit * 85L / 100L)" in exo,
         "Missing unified targetBufferBytes() guard in TvExoLoadControl.java",
     )

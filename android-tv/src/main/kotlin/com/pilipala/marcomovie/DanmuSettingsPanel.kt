@@ -350,7 +350,8 @@ object DanmuSettingsPanel {
     ): AlertDialog = showLegacyAlertDialog(context, isTv, listener)
 
     @JvmStatic
-    fun showAppDialog(
+    @JvmName("showAppDialog")
+    internal fun showAppDialog(
         ma: MainActivity,
         isTv: Boolean,
         listener: OnConfigChangedListener?,
@@ -358,7 +359,8 @@ object DanmuSettingsPanel {
     ): AppDialog = showAppDialog(ma, isTv, "", listener, afterDismiss)
 
     @JvmStatic
-    fun showAppDialog(
+    @JvmName("showAppDialog")
+    internal fun showAppDialog(
         ma: MainActivity,
         isTv: Boolean,
         series: String,

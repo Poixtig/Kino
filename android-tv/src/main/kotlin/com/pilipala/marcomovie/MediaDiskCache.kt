@@ -73,7 +73,7 @@ class MediaDiskCache(
         @JvmField val cacheHitPercent: Int
     )
 
-    internal class Session(
+    class Session(
         @JvmField val id: String,
         url: String,
         headers: Map<String, String>?,
@@ -208,7 +208,7 @@ class MediaDiskCache(
 
     class RateLimitedException(message: String) : IOException(message)
 
-    internal class Meta {
+    class Meta {
         @JvmField
         var contentLength = -1L
 
@@ -222,7 +222,7 @@ class MediaDiskCache(
         var cappedRanges = false
     }
 
-    internal class UpstreamCall(
+    class UpstreamCall(
         @JvmField val call: Call,
         @JvmField val response: Response,
         @JvmField val cancelHook: Runnable

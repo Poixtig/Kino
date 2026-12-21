@@ -74,7 +74,7 @@ internal object MediaOptions {
             Cms.isMedia(result.optString("playUrl")) &&
             !Cms.isNetdiskSharePage(result.optString("playUrl"))
         ) {
-            out.url = ProxyAddress.rewrite(result.optString("playUrl").trim())
+            out.url = ProxyAddress.rewrite(result.optString("playUrl").trim()) ?: ""
         }
         if (qualities.length() > 0) {
             for (i in 0 until qualities.length()) {

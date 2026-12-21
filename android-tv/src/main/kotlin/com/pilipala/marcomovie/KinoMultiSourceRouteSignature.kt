@@ -90,8 +90,8 @@ internal object KinoMultiSourceRouteSignature {
         return try {
             val copy = JSONObject(obj.toString())
             for (field in RELATIVE_EXT_FIELDS) {
-                val rawVal = Cms.optSafeString(copy, field, null)?.trim()
-                if (rawVal != null && (rawVal.startsWith("./") || rawVal.startsWith("../"))) {
+                val rawVal = Cms.optSafeString(copy, field, "").trim()
+                if (rawVal.startsWith("./") || rawVal.startsWith("../")) {
                     copy.put(field, Cms.resolve(origin, rawVal))
                 }
             }

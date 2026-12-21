@@ -24,7 +24,7 @@ import javax.net.ssl.X509TrustManager
  * API-23 ISRG Root X1 TLS compatibility, SNI override socket factory, redirect cookie merging,
  * and JSON-with-comments stripping extracted from [Cms].
  */
-internal object CmsTlsAndCookieSupport {
+object CmsTlsAndCookieSupport {
     private const val ISRG_ROOT_X1_PEM =
         "-----BEGIN CERTIFICATE-----\n" +
             "MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw\n" +

@@ -763,7 +763,7 @@ internal object CatalogScreen {
         val trimmedId = id?.trim() ?: ""
         if (trimmedId.isEmpty() || trimmedId == "0" || trimmedId == "1") return
         val v = Cms.Video()
-        v.id = id
+        v.id = id ?: ""
         v.title = e.title ?: ""
         v.poster = e.poster ?: ""
         SourceController.prefetchDetail(a, site, v)
@@ -791,14 +791,14 @@ internal object CatalogScreen {
         val listing = Cms.Video()
         val rawId = e.id?.trim() ?: ""
         val shareUrl = e.shareUrl
-        listing.id =
+        listing.id = (
             if ((rawId.isEmpty() || rawId == "0" || rawId == "1") && !shareUrl.isNullOrBlank()) {
                 shareUrl.trim()
             } else {
                 e.id
-            }
-        listing.title = e.title
-        listing.poster = e.poster
+            }) ?: ""
+        listing.title = e.title ?: ""
+        listing.poster = e.poster ?: ""
         a.open(MainActivity.Screen { a.detail(selected, listing) }, true)
     }
 
@@ -928,7 +928,7 @@ internal object CatalogScreen {
                 if (readyVideo != null && matched != null) {
                     if (readyVideo.poster.isNullOrEmpty()) {
                         readyVideo.poster =
-                            if (hit.video.poster.isNullOrEmpty()) bookmark.poster else hit.video.poster
+                            (if (hit.video.poster.isNullOrEmpty()) bookmark.poster else hit.video.poster) ?: ""
                     }
                     resolvedOk.set(true)
                     coordRef[0]?.close()

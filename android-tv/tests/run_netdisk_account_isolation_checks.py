@@ -87,32 +87,41 @@ public class Environment {
     }
 }
 """,
-    "com/pilipala/marcomovie/FixtureDependencies.java": """
+    "com/pilipala/marcomovie/MainActivity.java": """
 package com.pilipala.marcomovie;
 import android.content.*;
 import java.util.*;
 import java.util.concurrent.Executor;
-class MainActivity extends Context {
-    Cms.Config config = new Cms.Config();
-    Cms.Site center;
-    final List<String> loggedDrives = new ArrayList<>();
-    final SourceEngine configEngine = new SourceEngine();
-    SourceEngine engine(Cms.Site site) { return configEngine; }
-    Executor worker = Runnable::run;
-    Ui ui = new Ui();
-    boolean isFinishing() { return false; }
-    void toast(String text) {}
-    String message(Throwable error) { return error.getMessage(); }
+public class MainActivity extends Context {
+    public Cms.Config config = new Cms.Config();
+    public Cms.Site center;
+    public final List<String> loggedDrives = new ArrayList<>();
+    public final SourceEngine configEngine = new SourceEngine();
+    public SourceEngine engine(Cms.Site site) { return configEngine; }
+    public Executor worker = Runnable::run;
+    public Ui ui = new Ui();
+    public boolean isFinishing() { return false; }
+    public void toast(String text) {}
+    public String message(Throwable error) { return error.getMessage(); }
 }
-class Ui { void post(Runnable task) { task.run(); } }
-class Cms {
-    static class Config { List<Site> sites = new ArrayList<>(); String origin = "", spider = ""; }
-    static class Site {
-        String key, name, api, jar;
-        Object ext;
-        String primaryJar(Config config) { return jar == null || jar.isEmpty() ? config.spider : jar; }
+""",
+    "com/pilipala/marcomovie/Cms.java": """
+package com.pilipala.marcomovie;
+import java.util.*;
+public class Cms {
+    public static class Config { public List<Site> sites = new ArrayList<>(); public String origin = "", spider = ""; }
+    public static class Site {
+        public String key, name, api, jar;
+        public Object ext;
+        public String primaryJar(Config config) { return jar == null || jar.isEmpty() ? config.spider : jar; }
     }
 }
+""",
+    "com/pilipala/marcomovie/FixtureDependencies.java": """
+package com.pilipala.marcomovie;
+import android.content.*;
+import java.util.*;
+class Ui { void post(Runnable task) { task.run(); } }
 class JsEngine { static boolean eligible(Cms.Site site) { return site.api.endsWith(".js"); } }
 class SourceEngine { boolean verified; }
 class ProxyAddress { static int port = 45678; }

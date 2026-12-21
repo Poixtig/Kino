@@ -361,7 +361,7 @@ def run_transport_contract_tests() -> None:
         and "NETDISK_TRANSPORT_MODE" in settings
         and "NETDISK_TRANSPORT_MODE" in registry
         and ("new int[] {50, 100, 150}" in settings or "intArrayOf(50, 100, 150)" in settings)
-        and "ranges.put(BUFFER_SECONDS, new int[] {15, 150})" in prefs,
+        and ("ranges.put(BUFFER_SECONDS, new int[] {15, 150})" in prefs or "BUFFER_SECONDS to intArrayOf(15, 150)" in prefs),
     )
     hls_src = read(JAVA_SRC / "HlsStreamProxy.java")
     br_src = read(JAVA_SRC / "BluRayTsPayloadReaderFactory.java")

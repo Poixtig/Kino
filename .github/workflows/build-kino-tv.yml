@@ -28,6 +28,13 @@ jobs:
           distribution: "zulu"
           java-version: "17"
 
+      - name: Setup Kotlin 2.5.0 Compiler
+        run: |
+          curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip" -o /tmp/kotlinc.zip
+          echo "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27  /tmp/kotlinc.zip" | sha256sum -c -
+          unzip -q /tmp/kotlinc.zip -d /tmp/kotlinc-dist
+          echo "KOTLINC=/tmp/kotlinc-dist/kotlinc/bin/kotlinc" >> "$GITHUB_ENV"
+
       - name: Run Core Automated Regression Checks
         run: |
           python3 android-tv/tests/run_netdisk_account_isolation_checks.py
@@ -55,13 +62,6 @@ jobs:
         run: |
           rustup target add armv7-linux-androideabi aarch64-linux-android
           command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
-
-      - name: Setup Kotlin 2.5.0 Compiler
-        run: |
-          curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip" -o /tmp/kotlinc.zip
-          echo "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27  /tmp/kotlinc.zip" | sha256sum -c -
-          unzip -q /tmp/kotlinc.zip -d /tmp/kotlinc-dist
-          echo "KOTLINC=/tmp/kotlinc-dist/kotlinc/bin/kotlinc" >> "$GITHUB_ENV"
 
       - name: Build Kino Android TV APK
         env:

@@ -16,7 +16,7 @@ internal class CatPawEngine(
 ) : SourceEngine {
 
     private val appContext: Context? = activity?.applicationContext
-    private val host: CatPawHost = CatPawHost(activity)
+    private val host: CatPawHost = CatPawHost(requireNotNull(activity))
     private val api: String = site?.api.orEmpty()
 
     constructor(activity: MainActivity?, site: Cms.Site?) : this(activity, activity?.config, site)

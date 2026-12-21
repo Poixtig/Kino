@@ -227,7 +227,7 @@ internal class UpdateScreen(
                 f,
                 0xff0a84ff.toInt(),
                 MainActivity.WHITE,
-                14f,
+                14,
                 MainActivity.WHITE,
                 MainActivity.DARK,
                 false,
@@ -256,7 +256,7 @@ internal class UpdateScreen(
                 f,
                 0xff26312d.toInt(),
                 MainActivity.WHITE,
-                14f,
+                14,
                 0xffe5e7eb.toInt(),
                 MainActivity.DARK,
                 false,
@@ -331,7 +331,7 @@ internal class UpdateScreen(
                 f,
                 0x26ffffff,
                 MainActivity.WHITE,
-                14f,
+                14,
                 0xffe5e7eb.toInt(),
                 MainActivity.DARK,
                 false,
@@ -370,7 +370,7 @@ internal class UpdateScreen(
                 f,
                 0x00000000,
                 0x28ffffff,
-                12f,
+                12,
                 MainActivity.WHITE,
                 MainActivity.WHITE,
                 true,
@@ -403,7 +403,7 @@ internal class UpdateScreen(
                 f,
                 0x00000000,
                 0x28ffffff,
-                12f,
+                12,
                 MainActivity.WHITE,
                 MainActivity.WHITE,
                 true,
@@ -666,7 +666,7 @@ internal class UpdateScreen(
         }
         val confirmDlg =
             AppDialog.Builder(a)
-                .setTitle("安装 ${updates.available.version}？")
+                .setTitle("安装 ${updates.available?.version ?: ""}？")
                 .setMessage("覆盖升级将保留所有配置、收藏与观看记录。")
                 .setPositiveButton("确定") { _, _ -> prepareInstall() }
                 .setNegativeButton("取消", null)

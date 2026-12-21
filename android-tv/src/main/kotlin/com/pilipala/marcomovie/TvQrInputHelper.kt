@@ -714,7 +714,7 @@ internal object TvQrInputHelper {
             card.addView(closeBtn, cLp)
             val sc = TvScrollView(a)
             sc.isVerticalScrollBarEnabled = false
-            sc.addView(card, ScrollView.LayoutParams(resolvedPopupW, -2))
+            sc.addView(card, android.widget.FrameLayout.LayoutParams(resolvedPopupW, -2))
             popupContent = sc
         }
         val popup = PopupWindow(popupContent, resolvedPopupW, resolvedPopupH, true)

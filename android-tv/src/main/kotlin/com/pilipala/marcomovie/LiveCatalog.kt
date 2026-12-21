@@ -730,7 +730,7 @@ object LiveCatalog {
 
                     override fun onEntry(
                         isM3u: Boolean,
-                        group: String?,
+                        group: String,
                         name: String,
                         id: String,
                         logo: String,
@@ -1261,7 +1261,7 @@ object LiveCatalog {
                 break
             }
         }
-        target[canonical] = value
+        if (value != null) target[canonical] = value
     }
 
     private fun decode(value: String): String {

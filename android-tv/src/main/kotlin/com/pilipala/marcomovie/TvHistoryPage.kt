@@ -45,11 +45,11 @@ internal object TvHistoryPage {
 
     @JvmStatic
     fun historyProgressBadge(e: WatchHistory.Entry?): String =
-        KinoHistoryTextAndFormatSupport.historyProgressBadge(e)
+        if (e == null) "" else KinoHistoryTextAndFormatSupport.historyProgressBadge(e)
 
     @JvmStatic
     fun historyTimeSummary(e: WatchHistory.Entry?): String =
-        KinoHistoryTextAndFormatSupport.historyTimeSummary(e)
+        if (e == null) "" else KinoHistoryTextAndFormatSupport.historyTimeSummary(e)
 
     @JvmStatic
     fun historyEntriesFingerprint(entries: List<WatchHistory.Entry>?): String =
@@ -96,7 +96,7 @@ internal object TvHistoryPage {
     private val THEME_LOCK = Any()
     private val PREWARM_IN_FLIGHT = AtomicBoolean(false)
 
-    private class TvHistoryHeaderView(
+    internal class TvHistoryHeaderView(
         a: MainActivity,
         private val t: TvHistoryGridSupport.TvHistoryCardTheme,
     ) : View(a) {
@@ -866,10 +866,10 @@ internal object TvHistoryPage {
     fun historyCardTextCacheKey(
         e: WatchHistory.Entry,
         t: TvHistoryGridSupport.TvHistoryCardTheme,
-        titleText: String,
-        ep: String,
-        subSummary: String,
-        progBadge: String,
+        titleText: String?,
+        ep: String?,
+        subSummary: String?,
+        progBadge: String?,
     ): String =
         "${e.key()}\u0000${e.updated}\u0000${e.line ?: ""}\u0000${e.index}\u0000${t.artW}\u0000" +
             "${java.lang.Float.floatToIntBits(t.titleTextSize)}\u0000$titleText\u0000$ep\u0000$subSummary\u0000$progBadge"
@@ -888,16 +888,16 @@ internal object TvHistoryPage {
     fun obtainPreparedText(
         t: TvHistoryGridSupport.TvHistoryCardTheme,
         cacheKey: String?,
-        title: String,
-        sub: String,
+        title: String?,
+        sub: String?,
         ep: String?,
-        prog: String,
+        prog: String?,
     ): PreparedHistoryText {
         val cached = cacheKey?.let { PREPARED_TEXT_CACHE.get(it) }
         if (cached != null) return cached
-        val tText = fastEllipsizeBounded(title, t.titlePaint, t.titleTextSize, (t.artW - 4).toFloat(), t.ellipsisTitleW, t.safeUpperTitleCharW)
-        val sText = fastEllipsizeBounded(sub, t.subPaint, t.subTextSize, (t.artW - 4).toFloat(), t.ellipsisSubW, t.safeUpperSubCharW)
-        val pText = fastEllipsizeBounded(prog, t.progTextPaint, t.progTextSize, t.barInnerW.toFloat(), t.ellipsisProgW, t.safeUpperProgCharW)
+        val tText = fastEllipsizeBounded(title ?: "", t.titlePaint, t.titleTextSize, (t.artW - 4).toFloat(), t.ellipsisTitleW, t.safeUpperTitleCharW)
+        val sText = fastEllipsizeBounded(sub ?: "", t.subPaint, t.subTextSize, (t.artW - 4).toFloat(), t.ellipsisSubW, t.safeUpperSubCharW)
+        val pText = fastEllipsizeBounded(prog ?: "", t.progTextPaint, t.progTextSize, t.barInnerW.toFloat(), t.ellipsisProgW, t.safeUpperProgCharW)
         var eText = ""
         var bW = 0f
         if (!ep.isNullOrEmpty()) {

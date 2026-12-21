@@ -41,7 +41,7 @@ internal object TvDanmuSearchDialog {
         callback: SelectionCallback?
     ): Dialog? {
         if (a == null || provider == null) return null
-        if (provider.getConfiguredOrigins().isEmpty()) {
+        if (provider.configuredOrigins.isEmpty()) {
             a.toast("尚未配置弹幕服务源，请先在「弹幕偏好设置」中填写服务地址")
             return null
         }

@@ -1828,7 +1828,8 @@ class JsEngine @JvmOverloads constructor(
             val engine = if (key == null) null else ACTIVE[key]
             if (engine == null) throw IOException("JS 代理来源尚未打开")
             if (engine.closed || engine.pythonSource != python) throw IOException("脚本代理来源已失效")
-            return engine.proxy(params)
+            val res = engine.proxy(params)
+            return Array<Any?>(res.size) { res[it] }
         }
     }
 }

@@ -263,7 +263,7 @@ class DandanplayProvider(
                 origin.equals(normalizeOriginOrNull(query.boundOrigin), ignoreCase = true))
         ) {
             try {
-                val direct = listEpisodes(origin, query.boundAnimeId, token)
+                val direct = listEpisodes(origin, query.boundAnimeId, token ?: CancellationToken())
                 val picked = pickBoundAnimeEpisode(direct, query)
                 if (picked != null) {
                     return listOf(picked)

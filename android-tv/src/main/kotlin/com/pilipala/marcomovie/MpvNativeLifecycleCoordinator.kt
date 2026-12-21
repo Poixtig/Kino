@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
  * destruction without ever blocking the Android main thread.
  */
 @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
-internal open class MpvNativeLifecycleCoordinator(private val nativeLock: Any) {
+open class MpvNativeLifecycleCoordinator(private val nativeLock: Any) {
     private val stateLock = Object()
     private var active = false
     private var destroying = false
@@ -24,7 +24,7 @@ internal open class MpvNativeLifecycleCoordinator(private val nativeLock: Any) {
         val deadlineNs = System.nanoTime() + budgetNs
         synchronized(stateLock) {
             while (active || destroying) {
-                if (cancelled != null && cancelled.isCancelled) {
+                if (cancelled != null && cancelled.isCancelled()) {
                     throw InterruptedException("MPV creation cancelled")
                 }
                 val remainingNs = deadlineNs - System.nanoTime()
@@ -34,7 +34,7 @@ internal open class MpvNativeLifecycleCoordinator(private val nativeLock: Any) {
                 val sleepMs = minOf(50L, maxOf(1L, TimeUnit.NANOSECONDS.toMillis(remainingNs)))
                 stateLock.wait(sleepMs)
             }
-            if (cancelled != null && cancelled.isCancelled) {
+            if (cancelled != null && cancelled.isCancelled()) {
                 throw InterruptedException("MPV creation cancelled")
             }
             active = true

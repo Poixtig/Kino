@@ -75,8 +75,8 @@ class TvNativeCheckService : Service() {
 
     private fun open(site: Cms.Site, data: Bundle): SourceEngine {
         val cfg = Cms.Config()
-        cfg.origin = data.getString("origin")
-        cfg.spider = data.getString("spider")
+        cfg.origin = data.getString("origin") ?: ""
+        cfg.spider = data.getString("spider") ?: ""
         cfg.sites.add(site)
         synchronized(this) {
             val current = proxy
@@ -247,18 +247,18 @@ class TvNativeCheckService : Service() {
         private fun unpack(b: Bundle): Cms.Site {
             val s = Cms.Site()
             s.type = 3
-            s.key = b.getString("key")
-            s.originalKey = b.getString("originalKey")
-            s.originalApi = b.getString("originalApi")
-            s.api = b.getString("api")
-            s.jar = b.getString("jar")
-            s.name = b.getString("name")
-            s.playUrl = b.getString("playUrl")
+            s.key = b.getString("key") ?: ""
+            s.originalKey = b.getString("originalKey") ?: ""
+            s.originalApi = b.getString("originalApi") ?: ""
+            s.api = b.getString("api") ?: ""
+            s.jar = b.getString("jar") ?: ""
+            s.name = b.getString("name") ?: ""
+            s.playUrl = b.getString("playUrl") ?: ""
             s.requiresParser = b.getBoolean("requiresParser")
             val headers = b.getBundle("headers")
             if (headers != null) {
                 for (name in headers.keySet()) {
-                    s.headers[name] = headers.getString(name)
+                    headers.getString(name)?.let { s.headers[name] = it }
                 }
             }
             val ext = b.getString("ext")

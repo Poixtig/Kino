@@ -239,10 +239,11 @@ internal class TvEpisodeStillFrame(
                 return null
             }
             var fallback: Source? = null
-            if (ep.details != null &&
+            val epDetails = ep.details
+            if (epDetails != null &&
                 clipUrl != null &&
                 clipUrl != ep.url &&
-                clipUrl == ep.details.optString("preview_clip_url") &&
+                clipUrl == epDetails.optString("preview_clip_url") &&
                 TvPreviewRangeFile.isPublicFile(clipUrl, null)
             ) {
                 fallback = Source(clipUrl, false, null, null)

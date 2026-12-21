@@ -163,10 +163,12 @@ object TvTmdbArtworkClient {
         @JvmField val transientFailure: Boolean,
         @JvmField val interrupted: Boolean = false
     ) {
-        fun isSuccessJson(): Boolean =
+        val isSuccessJson: Boolean
+            get() =
             !transientFailure && statusCode in 200..299 && body != null
 
-        fun isDefinitiveNotFound(): Boolean =
+        val isDefinitiveNotFound: Boolean
+            get() =
             !transientFailure && statusCode == 404
     }
 
@@ -220,7 +222,8 @@ object TvTmdbArtworkClient {
         synchronized(this) {
             tmdbOkClient?.let { return it }
             Cms.ensureApi23RootTrust()
-            val dohDns = Dns { hostname ->
+            val dohDns = object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
                 if (shouldUseDohForHost(hostname)) {
                     val doh = Cms.resolveViaDoh(hostname)
                     if (doh.isNotEmpty()) {
@@ -246,10 +249,11 @@ object TvTmdbArtworkClient {
                         if (ordered.isEmpty()) {
                             ordered.addAll(doh)
                         }
-                        return@Dns ordered
+                        return ordered
                     }
                 }
-                Dns.SYSTEM.lookup(hostname)
+                return Dns.SYSTEM.lookup(hostname)
+                }
             }
             val okSeq = AtomicInteger(1)
             val okExec =
@@ -1868,7 +1872,7 @@ object TvTmdbArtworkClient {
         logo: JSONObject?,
         workOriginalLanguage: String?,
         allowEnglish: Boolean
-    ): Int = KinoTmdbTitleAndLogoSupport.logoLanguageRank(logo, workOriginalLanguage, allowEnglish)
+    ): Int = if (logo == null) 99 else KinoTmdbTitleAndLogoSupport.logoLanguageRank(logo, workOriginalLanguage, allowEnglish)
 
     @JvmStatic
     fun safeIso(raw: String?): String = KinoTmdbTitleAndLogoSupport.safeIso(raw)
@@ -1937,7 +1941,7 @@ object TvTmdbArtworkClient {
         TvTmdbHttpSupport.testConnectivity(apiKey, apiProxy)
 
     @JvmStatic
-    fun safeUrlEncode(s: String?): String = TvTmdbHttpSupport.safeUrlEncode(s)
+    fun safeUrlEncode(s: String?): String = TvTmdbHttpSupport.safeUrlEncode(s ?: "")
 
     @JvmStatic
     @JvmOverloads

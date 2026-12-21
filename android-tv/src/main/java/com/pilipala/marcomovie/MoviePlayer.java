@@ -2070,7 +2070,7 @@ public class MoviePlayer {
         KinoMovieTracksAndPrefetchHelper.maybeStartAheadPrefetcher(this);
     }
 
-    static final class ChapterMark {
+    public static final class ChapterMark {
         final String title;
         final int startSec;
         final int endSec;

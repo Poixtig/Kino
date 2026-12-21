@@ -16,7 +16,7 @@ import java.util.concurrent.RejectedExecutionException
  * Cancellation reaches host-managed sockets, including requests made on the JS thread.
  * Third-party native networking is outside this scope and retains its own timeouts.
  */
-internal class RequestScope {
+class RequestScope {
     @JvmField
     val connections: MutableSet<HttpURLConnection> =
         Collections.newSetFromMap(ConcurrentHashMap())

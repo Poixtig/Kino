@@ -98,8 +98,8 @@ internal object KinoEpisodeFocusCardTextSupport {
             return scraped.cleanDisplayLabel
         }
         if (ep != null && ep.details != null && (scraped == null || scraped.episodeNumber <= 0)) {
-            val episode = ep.details.optInt("episode_number", -1)
-            val season = ep.details.optInt("season_number", -1)
+            val episode = ep.details?.optInt("episode_number", -1)
+            val season = ep.details?.optInt("season_number", -1)
             if (episode in 1..9999 && season in -1..999) {
                 if (season == 0) return "特别篇 $episode"
                 return (if (season > 1) "第${season}季 · " else "") + "第${episode}集"

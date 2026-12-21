@@ -701,7 +701,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
 
         val prevGroupName = activeGroupName
         activeGroupIdx = resolveActiveGroupIndex(displayGroups, activeGroupName, activeGroupIdx)
-        activeGroupName = if (displayGroups.isEmpty()) "" else displayGroups[activeGroupIdx].name
+        activeGroupName = if (displayGroups.isEmpty()) "" else displayGroups[activeGroupIdx].name ?: ""
 
         if (reorderMode &&
             !KinoLiveScreenStateAndEpgSupport.isReorderStillValid(
@@ -776,7 +776,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
             pill.setOnClickListener {
                 if (activeGroupIdx != gIdx) {
                     activeGroupIdx = gIdx
-                    activeGroupName = group.name
+                    activeGroupName = group.name ?: "" ?: ""
                     activePage = 0
                     reorderMode = false
                     reorderChannelKey = ""
@@ -787,7 +787,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
                 firstChannelFocusTarget?.requestFocus()
             }
             val canHide = !isFavGroup && LivePreferences.SEARCH_GROUP_NAME != group.name
-            val hideAction: (() -> Unit)? = if (canHide) ({ confirmHideGroup(group.name) }) else null
+            val hideAction: (() -> Unit)? = if (canHide) ({ confirmHideGroup(group.name ?: "") }) else null
             val menuRelease = if (canHide) TvMenuAction.Release() else null
             pill.setOnFocusChangeListener { _, focused ->
                 if (!focused) menuRelease?.reset()
@@ -1499,7 +1499,9 @@ class TvV17LiveScreen(private val a: MainActivity) {
             orderKey,
             channel
         )
-        LiveController.playFromCatalog(a, source, rawCatalog, channel, channel.streams[0], ctx)
+        if (source != null && rawCatalog != null) {
+            LiveController.playFromCatalog(a, source, rawCatalog, channel, channel.streams[0], ctx)
+        }
     }
 
     private fun toggleFavoriteForInspected() {
@@ -1665,14 +1667,16 @@ class TvV17LiveScreen(private val a: MainActivity) {
         AppDialog.Builder(a)
             .setTitle("${channel.name} · 选择线路")
             .setItems(labels) { _, index ->
-                LiveController.playFromCatalog(
-                    a,
-                    source,
-                    rawCatalog,
-                    channel,
-                    channel.streams[index],
-                    context
-                )
+                if (source != null && rawCatalog != null && context != null) {
+                    LiveController.playFromCatalog(
+                        a,
+                        source,
+                        rawCatalog,
+                        channel,
+                        channel.streams[index],
+                        context
+                    )
+                }
             }
             .setNegativeButton("取消", null)
             .show()

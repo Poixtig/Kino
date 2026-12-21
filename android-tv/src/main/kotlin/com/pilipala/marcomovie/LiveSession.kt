@@ -9,7 +9,7 @@ import java.util.Locale
  * Pure-Kotlin stable catalogue order for cross-group channel stepping and numeric tuning, aligned
  * 1:1 with favorite ordering, custom per-group ordering, and blocked-group filters.
  */
-internal class LiveSession @JvmOverloads constructor(
+class LiveSession @JvmOverloads constructor(
     @JvmField val source: LiveCatalog.Source?,
     @JvmField val catalog: LiveCatalog.Catalog?,
     favorites: Set<String>? = null,

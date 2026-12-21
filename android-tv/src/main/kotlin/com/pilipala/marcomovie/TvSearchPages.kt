@@ -15,7 +15,7 @@ import java.util.LinkedHashSet
  * objects so memory budgets never hold unshown video objects in a shadow copy and never discard
  * access to truncated items.
  */
-class TvSearchPages private constructor(
+internal class TvSearchPages private constructor(
     @JvmField val query: String,
     videos: List<Cms.Video>,
     cursors: List<Cursor>,

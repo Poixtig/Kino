@@ -10,7 +10,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 
-class FavoritesScreen(@JvmField val a: MainActivity) {
+internal class FavoritesScreen(@JvmField val a: MainActivity) {
     class CardLayout(
         @JvmField val columns: Int,
         @JvmField val posterWidthPx: Int,

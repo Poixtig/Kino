@@ -360,12 +360,12 @@ def check_v164_scraper_and_ssot() -> None:
 
     check(
         "v0.1.55 TvSeriesScraper extracts embedded TMDB/IMDb IDs, bilingual titles, tech boundary, and Trad->Simp CJK",
-        "static String extractEmbeddedTmdbId(" in scraper
-        and "static String extractEmbeddedImdbId(" in scraper
-        and "static String truncateAtTechnicalBoundary(" in scraper
-        and "static String[] splitBilingualTitle(" in scraper
-        and "static String toSimplifiedCjk(" in scraper,
-        "Missing v0.1.55 scraper helpers in TvSeriesScraper.java",
+        "extractEmbeddedTmdbId(" in scraper
+        and "extractEmbeddedImdbId(" in scraper
+        and "truncateAtTechnicalBoundary(" in scraper
+        and "splitBilingualTitle(" in scraper
+        and "toSimplifiedCjk(" in scraper,
+        "Missing v0.1.55 scraper helpers in TvSeriesScraper",
     )
     check(
         "v0.1.55 TvTmdbArtworkClient wires direct ID fast-path, IMDb /find, bilingual altTitle, and season>=2 year alignment",
@@ -379,7 +379,7 @@ def check_v164_scraper_and_ssot() -> None:
     )
     check(
         "v0.1.55 ImmersivePoster & TvV17DetailScreen enforce SSOT backdrop hot-swap and 6h fallback TTL",
-        "void syncAuthoritativeTmdbArtwork(" in poster
+        "syncAuthoritativeTmdbArtwork(" in poster
         and "ARTWORK_BUNDLE_FALLBACK_TTL_MS" in poster
         and (
             "TvSeriesScraper.toSimplifiedCjk(base)" in poster

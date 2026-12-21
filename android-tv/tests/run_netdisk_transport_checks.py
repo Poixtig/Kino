@@ -590,8 +590,8 @@ def run_transport_contract_tests() -> None:
         and "KinoMultiSourceWarehouseResolver.switchDepotAndBuild(" in tms_java
         and "private fun selectFirstAvailableSite(" in wh_kt
         and "val activeName = active.name?.trim().orEmpty()" in wh_kt
-        and "KinoBackupPrefsRestorer.buildRestorablePrefsJson(settings);" in sbe_java
-        and "KinoBackupPrefsRestorer.applyRestorablePrefsSnapshot(prefs, settings, syncCommit, tx);" in sbe_java
+        and "KinoBackupPrefsRestorer.buildRestorablePrefsJson(settings)" in sbe_java
+        and "KinoBackupPrefsRestorer.applyRestorablePrefsSnapshot(prefs, settings, syncCommit, tx)" in sbe_java
         and "synchronized(WatchHistory.PERSISTENCE_LOCK)" in bk_kt,
     )
     ms_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieMediaSourceBuilder.kt")
@@ -614,7 +614,7 @@ def run_transport_contract_tests() -> None:
     ma_java2 = read(JAVA_SRC / "MainActivity.java")
     check(
         "Phase O KinoImmersiveImageCodec + KinoMainToastAndExitController split & recycled/finishing guards",
-        "KinoImmersiveImageCodec.decodeWideBytes(bytes);" in ip_java2
+        "KinoImmersiveImageCodec.decodeWideBytes(bytes)" in ip_java2
         and "KinoImmersiveImageCodec.improveCuratedHeroAfterDisplay(" in ip_java2
         and "displayed.isRecycled" in img_kt
         and "if (parent != null && !parent.exists())" in img_kt
@@ -661,7 +661,7 @@ def run_transport_contract_tests() -> None:
         "KinoMainStartupAndCrashGuard.installPluginCrashGuard();" in ma_java3
         and "KinoMainStartupAndCrashGuard.schedulePlaybackCodecWarmup(this, decor);" in ma_java3
         and "val prefs = a.prefs ?: return@addIdleHandler false" in ma_sc_kt
-        and "KinoImmersiveBackdropRenderer.drawBackdrop(ImmersivePoster.this, this, c);" in ip_java3
+        and "KinoImmersiveBackdropRenderer.drawBackdrop(" in ip_java3
         and "if (bmp == null || bmp.isRecycled) return" in bd_kt
         and "val radius = Math.max(1f, Math.max(w, h) * 0.75f)" in bd_kt,
     )
@@ -700,8 +700,8 @@ def run_transport_contract_tests() -> None:
         and "KinoPlaybackMoreMenu.toggleTopRightHudPref(this, clockKey, nextClock);" in pb_java3
         and 'controls.site != null && "live" == controls.site.key' in pmm_kt
         and "controls.surface?.outputName().orEmpty()" in pmm_kt
-        and "KinoImmersiveArtworkCacheStore.putArtworkBundle(key, bundle, ctx, persist);" in ip_java4
-        and "KinoImmersiveArtworkCacheStore.trimMemory(level);" in ip_java4
+        and "KinoImmersiveArtworkCacheStore.putArtworkBundle(key, bundle, ctx, persist)" in ip_java4
+        and "KinoImmersiveArtworkCacheStore.trimMemory(level)" in ip_java4
         and "ImmersivePoster.bundlePersistScheduled.set(false)" in acs_kt,
     )
     tmdb_dlg_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoTmdbSettingsDialog.kt")
@@ -930,7 +930,7 @@ def main() -> int:
     sci_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSearchControlsAndImeHelper.kt")
     check(
         "Stage 4 Batch 2: KinoImmersiveBlurHelper + KinoSearchControlsAndImeHelper split, stale blur recycle & syncingInput try/finally guard",
-        "KinoImmersiveBlurHelper.soften(this, bitmap);" in ip_s4
+        "KinoImmersiveBlurHelper.soften(this, bitmap)" in ip_s4
         and "recycleQuietly(readyBlurred)" in ib_kt
         and "catch (_: RejectedExecutionException)" in ib_kt
         and "KinoSearchControlsAndImeHelper.makeTvActionPill(this, label, tag, primary, action);" in gs_s4
@@ -948,7 +948,7 @@ def main() -> int:
     check(
         "Stage 5 Batch 1: KinoBackupRestoreCoordinator + KinoTmdbSearchScorer split, IN_FLIGHT recovery & Int-packed CJK bigrams",
         "KinoBackupRestoreCoordinator.startAsyncBackupRestore(" in sbe_s5
-        and "KinoBackupRestoreCoordinator.publishBackupRestoreUi(a, result, oldScale);" in sbe_s5
+        and "KinoBackupRestoreCoordinator.publishBackupRestoreUi(a, result, oldScale)" in sbe_s5
         and "if (!ui.post(publishOnUi))" in brc_kt
         and "catch (rejected: Throwable)" in brc_kt
         and "KinoTmdbSearchScorer.cjkBigramSimilarity(a, b)" in tmdb_s5

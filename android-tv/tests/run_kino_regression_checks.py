@@ -165,7 +165,26 @@ def check_subtitle_encoding_jvm() -> None:
     sub_src = read(JAVA_SRC / "KinoOnlineSubtitleClient.java")
     start = sub_src.find("static String decodeSubtitleText(byte[] raw)")
     if start < 0:
-        check("KinoOnlineSubtitleClient.decodeSubtitleText extracted", False, "Method not found")
+        kt_start = sub_src.find("fun decodeSubtitleText(raw: ByteArray?): String")
+        if kt_start < 0:
+            check("KinoOnlineSubtitleClient.decodeSubtitleText extracted", False, "Method not found")
+            return
+        kt_end = sub_src.find("fun normalizeSubtitleToUtf8(", kt_start)
+        kt_body = sub_src[kt_start:kt_end if kt_end > kt_start else kt_start + 1800]
+        check(
+            "KinoOnlineSubtitleClient Kotlin decodeSubtitleText (UTF-8/BOM/UTF-16/GB18030)",
+            "0xef" in kt_body
+            and "0xbb" in kt_body
+            and "0xbf" in kt_body
+            and "0xff" in kt_body
+            and "0xfe" in kt_body
+            and "StandardCharsets.UTF_16LE" in kt_body
+            and "StandardCharsets.UTF_16BE" in kt_body
+            and '"GB18030"' in kt_body
+            and '"Big5"' in kt_body
+            and "CodingErrorAction.REPORT" in kt_body,
+            "Kotlin decodeSubtitleText missing BOM or strict charset fallback",
+        )
         return
     brace = sub_src.find("{", start)
     depth = 0
@@ -285,7 +304,7 @@ def check_v122_upstream_sync() -> None:
     )
     check(
         "TvNetdiskDirectQr wired into NetdiskQrBubble for Quark/UC/Baidu/Ali direct QR login",
-        "static boolean supports(String driveKey)" in qr
+        ("static boolean supports(String driveKey)" in qr or "fun supports(driveKey: String?): Boolean" in qr)
         and "static boolean showNativeDirectQrBubble(" in nqb,
         "Missing TvNetdiskDirectQr or showNativeDirectQrBubble wiring",
     )
@@ -778,8 +797,8 @@ def check_v171_iso_lpcm_and_stutter_fix() -> None:
     check(
         "v0.1.62 BluRayLpcmElementaryStreamReader supports 20-bit LPCM, odd-channel padding, and PES flush",
         "bpsCode == 2 || bpsCode == 3" in br
-        and "(parsedCh & 1) == 1" in br
-        and "packetFinished();" in br,
+        and ("(parsedCh & 1) == 1" in br or "(parsedCh and 1) == 1" in br)
+        and ("packetFinished();" in br or "packetFinished()" in br),
         "BluRayLpcmElementaryStreamReader missing 20-bit, odd-channel, or PES flush fix",
     )
     mcf = (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMediaCodecFormatter.kt").read_text(encoding="utf-8")
@@ -1055,7 +1074,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         "liveBytesPerSec >= (requiredBytesPerSec * 85L) / 100L" in diag_fmt
         and "return isIso && sinceTrackSwitchMs <= 1_500L" in diag_fmt
         and "BluRayTsPayloadReaderFactory.clearLastPmtSummary();" in mp
-        and "static void clearLastPmtSummary()" in pmt
+        and ("static void clearLastPmtSummary()" in pmt or "fun clearLastPmtSummary()" in pmt)
         and 'val tierSig = "$tierLabel|$maxLanes|$windowMiB$threadSuffix"' in iso,
     )
     exo_buf_kt = (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoExoBufferFactory.kt").read_text(encoding="utf-8")

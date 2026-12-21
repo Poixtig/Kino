@@ -88,7 +88,7 @@ internal object KinoHomeShelfNavigator {
                         if (sequence == home.shelfKeySequence &&
                             home.active() &&
                             home.a.current != null &&
-                            home.a.current.retainedHome === home &&
+                            home.a.current!!.retainedHome === home &&
                             focus.hasFocus() &&
                             first.isAttachedToWindow
                         ) {

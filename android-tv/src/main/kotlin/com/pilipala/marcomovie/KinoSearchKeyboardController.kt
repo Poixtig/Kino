@@ -105,14 +105,14 @@ object KinoSearchKeyboardController {
                 }
                 // Anchor focus before replacing a focused grid key (including pointer activation).
                 b.requestFocus()
-                host.keyboard.mode(mode)
+                host.keyboard!!.mode(mode)
                 host.candidatePage = 0
                 host.rebuildKeys()
                 host.changed()
             }
             val modeSpring =
                 FocusMotion.bindCustomSpring(a, b, 1.04f) { p ->
-                    val selected = host.keyboard != null && host.keyboard.mode() == mode
+                    val selected = host.keyboard != null && host.keyboard!!.mode() == mode
                     val baseFill =
                         if (selected) GlobalSearchScreen.BG_KEY_SELECTED else COLOR_MODE_IDLE
                     val baseText =
@@ -125,7 +125,7 @@ object KinoSearchKeyboardController {
                 }
             b.setOnFocusChangeListener { _, focused ->
                 if (focused) host.lastLeftFocusTag = tag
-                val selected = host.keyboard != null && host.keyboard.mode() == mode
+                val selected = host.keyboard != null && host.keyboard!!.mode() == mode
                 b.isSelected = selected
                 b.setTypeface(null, if (selected || focused) Typeface.BOLD else Typeface.NORMAL)
                 modeSpring.setFocused(focused)
@@ -167,7 +167,7 @@ object KinoSearchKeyboardController {
                 title,
                 tag,
                 Runnable {
-                    host.keyboard.mode(mode)
+                    host.keyboard!!.mode(mode)
                     host.candidatePage = 0
                     host.rebuildKeys()
                     host.changed()
@@ -187,7 +187,7 @@ object KinoSearchKeyboardController {
         focused: Boolean,
     ) {
         if (b == null || host.keyboard == null) return
-        val selected = host.keyboard.mode() == mode
+        val selected = host.keyboard!!.mode() == mode
         b.isSelected = selected
         b.setTypeface(null, if (selected || focused) Typeface.BOLD else Typeface.NORMAL)
         val sh = host.modeButtonSprings[mode]
@@ -319,9 +319,9 @@ object KinoSearchKeyboardController {
     @JvmStatic
     fun rebuildKeys(host: GlobalSearchScreen) {
         val a = host.a
-        host.keys.removeAllViews()
+        host.keys!!.removeAllViews()
         val characters =
-            when (host.keyboard.mode()) {
+            when (host.keyboard!!.mode()) {
                 PinyinKeyboardModel.Mode.NUMBERS -> "1234567890-_:.,!?@#&/"
                 PinyinKeyboardModel.Mode.LETTERS -> "abcdefghijklmnopqrstuvwxyz"
                 else -> "abcdefghijklmnopqrstuvwxyz'"
@@ -346,7 +346,7 @@ object KinoSearchKeyboardController {
             val row = a.row()
             row.clipChildren = false
             row.clipToPadding = false
-            host.keys.addView(row)
+            host.keys!!.addView(row)
             for (column in 0 until keyColumns) {
                 val index = start + column
                 if (index >= characters.length) {
@@ -367,7 +367,7 @@ object KinoSearchKeyboardController {
                     letter.uppercase(Locale.ROOT),
                     "search-key:$letter",
                     Runnable {
-                        host.keyboard.input(letter)
+                        host.keyboard!!.input(letter)
                         host.changed()
                     },
                     1f,
@@ -397,7 +397,7 @@ object KinoSearchKeyboardController {
                 btn.text = modeLabel(host, mode)
                 styleKeyboardModeButton(host, btn, mode, btn.hasFocus())
             } else {
-                btn.text = (if (mode == host.keyboard.mode()) "● " else "") + modeLabel(host, mode)
+                btn.text = (if (mode == host.keyboard!!.mode()) "● " else "") + modeLabel(host, mode)
             }
         }
     }
@@ -406,7 +406,7 @@ object KinoSearchKeyboardController {
     fun syncTvPinyinBarVisibility(host: GlobalSearchScreen) {
         val a = host.a
         val imeMode = host.imeActive || host.imeDraft.composing()
-        val composing = !imeMode && host.keyboard != null && host.keyboard.composition().isNotEmpty()
+        val composing = !imeMode && host.keyboard != null && host.keyboard!!.composition().isNotEmpty()
         val reserved = host.tvReservedSuggestZone
         if (reserved != null) {
             reserved.visibility = View.VISIBLE
@@ -430,7 +430,7 @@ object KinoSearchKeyboardController {
                     comp.setTypeface(null, Typeface.BOLD)
                     comp.maxWidth = dp(a, 74)
                     comp.ellipsize = TextUtils.TruncateAt.START
-                    comp.text = host.keyboard.composition()
+                    comp.text = host.keyboard!!.composition()
                     comp.visibility = View.VISIBLE
                 } else {
                     comp.visibility = View.GONE
@@ -445,7 +445,7 @@ object KinoSearchKeyboardController {
             if (!showCand && !host.imeActive && !host.imeDraft.composing()) {
                 comp.text =
                     if (a.privateMode && host.keyboard != null) {
-                        modeLabel(host, host.keyboard.mode())
+                        modeLabel(host, host.keyboard!!.mode())
                     } else {
                         "候选联想"
                     }

@@ -322,7 +322,7 @@ public class PlaybackControls internal constructor(
         val skipLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.RIGHT)
         skipLp.rightMargin = a.dp(36f)
         skipLp.bottomMargin = a.dp(96f)
-        a.playbackLayer.addView(skipCountdownPill, skipLp)
+        a.playbackLayer?.addView(skipCountdownPill, skipLp)
 
         val undoPill = LinearLayout(a)
         undoPill.orientation = LinearLayout.HORIZONTAL
@@ -347,7 +347,7 @@ public class PlaybackControls internal constructor(
         val undoLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.RIGHT)
         undoLp.rightMargin = a.dp(36f)
         undoLp.bottomMargin = a.dp(96f)
-        a.playbackLayer.addView(undoPill, undoLp)
+        a.playbackLayer?.addView(undoPill, undoLp)
         introSkipUndoPill = undoPill
         introSkipUndoLabel = undoLabel
 
@@ -378,7 +378,7 @@ public class PlaybackControls internal constructor(
                 initialSafeTop,
                 a.resources.displayMetrics.density
             )
-        a.playbackLayer.addView(sleepWarningPill, sleepLp)
+        a.playbackLayer?.addView(sleepWarningPill, sleepLp)
 
         timeline = SeekBar(a)
         seekPreviewPreference =
@@ -401,7 +401,7 @@ public class PlaybackControls internal constructor(
             timeline.keyProgressIncrement = 15000
             progress.addView(
                 timeline,
-                LinearLayout.LayoutParams(-1, PlayerChrome.vp(a, if (modernTv) 15 else 18))
+                LinearLayout.LayoutParams(-1, PlayerChrome.vp(a, if (modernTv) 15f else 18f))
             )
             // SeekBar reports ACTION_CANCEL through the same stop callback as ACTION_UP.
             timeline.setOnTouchListener { _, event ->
@@ -784,7 +784,7 @@ public class PlaybackControls internal constructor(
             lastDanmuPlaying = nowPlaying
             if (danmaku.enabled) {
                 if (danmuSegmentCache != null && danmaku.hasSegmentCache() && player != null && a.prepared) {
-                    danmuSegmentCache!!.onPlaybackTick(player.getCurrentPosition(), nowPlaying)
+                    danmuSegmentCache!!.onPlaybackTick(player.getCurrentPosition().toLong(), nowPlaying)
                 }
                 danmaku.invalidate()
             }
@@ -914,7 +914,7 @@ public class PlaybackControls internal constructor(
     }
 
     fun showButtonTooltip(anchor: Button?, key: String?) {
-        KinoPlaybackToolbarController.showButtonTooltip(this, anchor, key)
+        KinoPlaybackToolbarController.showButtonTooltip(this, anchor, key ?: "")
     }
 
     fun hideButtonTooltip(immediate: Boolean) {
@@ -1062,13 +1062,21 @@ public class PlaybackControls internal constructor(
         }
     }
 
-    @JvmOverloads
     internal fun choose(
         title: String,
         labels: Array<String>,
         selected: Int,
         action: PlayerBubble.IntAction,
-        onCancelBack: Runnable? = null
+    ) {
+        showBubble(title, labels, selected, action, "", null)
+    }
+
+    internal fun choose(
+        title: String,
+        labels: Array<String>,
+        selected: Int,
+        action: PlayerBubble.IntAction,
+        onCancelBack: Runnable?,
     ) {
         showBubble(title, labels, selected, action, "", onCancelBack)
     }
@@ -1847,7 +1855,7 @@ public class PlaybackControls internal constructor(
         val actualPosition = player.getCurrentPosition()
         reconcileDetachedSegmentedDanmuSession()
         if (danmuSegmentCache != null && danmaku.enabled && danmaku.hasSegmentCache()) {
-            danmuSegmentCache!!.onPlaybackTick(actualPosition, player.isPlaying())
+            danmuSegmentCache!!.onPlaybackTick(actualPosition.toLong(), player.isPlaying())
         }
         val position = displayPosition(actualPosition)
         if (a.controlsVisible) {

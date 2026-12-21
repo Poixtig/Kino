@@ -101,7 +101,7 @@ internal object CatalogScreen {
             header.addView(act, alp)
         }
         a.body!!.addView(header, LinearLayout.LayoutParams(-1, -2))
-        a.gap(a.body, 18)
+        a.gap(a.body!!, 18)
     }
 
     @JvmStatic
@@ -120,7 +120,7 @@ internal object CatalogScreen {
 
     @JvmStatic
     fun categories(a: MainActivity, s: Cms.Site) {
-        if (a.isTvDevice) {
+        if (a.isTvDevice()) {
             PlaybackControls.resetTvSessionSpeed()
         }
         a.prefs.edit().putString(Prefs.SELECTED_SITE, s.key).apply()
@@ -145,7 +145,7 @@ internal object CatalogScreen {
                 a.paragraph("来源没有返回分类，可尝试“最新内容”或搜索。")
                 return@load
             }
-            val cols = if (a.isTvDevice) 4 else 2
+            val cols = if (a.isTvDevice()) 4 else 2
             val pills = ArrayList<View>(cats.size)
             var row: LinearLayout? = null
             for (i in cats.indices) {
@@ -193,7 +193,7 @@ internal object CatalogScreen {
                 if (i % cols < cols - 1) lp.rightMargin = a.dp(12f)
                 row!!.addView(pill, lp)
                 pills.add(pill)
-                if (i == 0 && a.isTvDevice) a.tvInitialFocus = pill
+                if (i == 0 && a.isTvDevice()) a.tvInitialFocus = pill
             }
             val rem = cats.size % cols
             if (rem > 0 && row != null) {
@@ -254,7 +254,7 @@ internal object CatalogScreen {
         page: Int,
         search: String?,
     ) {
-        if (a.isTvDevice) {
+        if (a.isTvDevice()) {
             PlaybackControls.resetTvSessionSpeed()
         }
         a.renderPage("", "")
@@ -364,18 +364,18 @@ internal object CatalogScreen {
                     card.addView(remark, LinearLayout.LayoutParams(-1, -2))
                 }
 
-                card.isFocusable = a.isTvDevice
-                card.isFocusableInTouchMode = a.isTvDevice
+                card.isFocusable = a.isTvDevice()
+                card.isFocusableInTouchMode = a.isTvDevice()
                 card.isClickable = true
                 UiCompat.setDefaultFocusHighlightEnabled(card, false)
                 card.tag = if (i == 0) "primary" else "video:${v.id}"
                 if (i == 0) a.tvInitialFocus = card
                 card.setOnClickListener { a.openListing(s, v) }
-                if (a.isTvDevice) {
+                if (a.isTvDevice()) {
                     TvV17PosterCard.focus(a, card, label, false)
                 }
                 card.setOnFocusChangeListener { _, focus ->
-                    if (a.isTvDevice) {
+                    if (a.isTvDevice()) {
                         TvV17PosterCard.focus(a, card, label, focus)
                         if (focus && rowIdx != lastLoadedCenterRow[0]) {
                             lastLoadedCenterRow[0] = rowIdx
@@ -415,7 +415,7 @@ internal object CatalogScreen {
                     }
                 }
             }
-            if (a.isTvDevice && rowCards.size > 1) {
+            if (a.isTvDevice() && rowCards.size > 1) {
                 for (r in rowCards.indices) {
                     val curRow = rowCards[r]
                     val prevRow = if (r > 0) rowCards[r - 1] else null
@@ -540,7 +540,7 @@ internal object CatalogScreen {
     @JvmStatic
     fun resumeHistory(a: MainActivity?, e: WatchHistory.Entry?) {
         if (a == null || e == null) return
-        if (a.isTvDevice &&
+        if (a.isTvDevice() &&
             a.multiSourceStore != null &&
             a.configStore != null &&
             !a.privateMode
@@ -718,7 +718,7 @@ internal object CatalogScreen {
 
     private fun resolvePreferredHistorySite(a: MainActivity?, e: WatchHistory.Entry?): Cms.Site? {
         if (a == null || e == null || a.config == null) return null
-        if (a.isTvDevice &&
+        if (a.isTvDevice() &&
             a.multiSourceStore != null &&
             a.configStore != null &&
             !a.privateMode

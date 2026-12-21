@@ -127,7 +127,7 @@ internal object KinoSearchSubmitAndCoordinator {
         val checker = a.tvSourceCheck
         val sources =
             if (isTv && checker != null) {
-                checker.included(a.config, groupSites, TvSourceCheck.skipped(a.prefs))
+                checker.included(a.config!!, groupSites, TvSourceCheck.skipped(a.prefs))
             } else {
                 groupSites
             }
@@ -235,7 +235,7 @@ internal object KinoSearchSubmitAndCoordinator {
         val baseDispatchOrder =
             if (tvDevice && checker != null) {
                 checker.prioritizeSearch(
-                    a.config,
+                    a.config!!,
                     a.privateMode,
                     a.engineEpoch,
                     sources,

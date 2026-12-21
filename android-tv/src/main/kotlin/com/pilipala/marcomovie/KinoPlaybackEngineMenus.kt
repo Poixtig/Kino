@@ -22,7 +22,7 @@ internal object KinoPlaybackEngineMenus {
     fun speed(c: PlaybackControls) {
         val a = c.a ?: return
         val player = a.player ?: return
-        val curSpeed = player.speed
+        val curSpeed = player.getSpeed()
         var current = 2
         for (i in PLAYBACK_SPEEDS.indices) {
             if (abs(PLAYBACK_SPEEDS[i] - curSpeed) < 0.01f) {
@@ -32,7 +32,7 @@ internal object KinoPlaybackEngineMenus {
         }
         c.choose("播放倍速（仅当前剧连播有效）", PLAYBACK_SPEED_LABELS, current) { i ->
             val targetSpeed = PLAYBACK_SPEEDS[i]
-            a.player?.speed = targetSpeed
+            a.player?.getSpeed() = targetSpeed
             c.onDanmuPlaySpeedChanged(targetSpeed)
             if (a.isTvDevice()) {
                 PlaybackControls.TV_DRAMA_SPEED_SESSION.setSpeedForDrama(

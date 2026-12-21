@@ -224,7 +224,7 @@ internal object TvSourceHealthTools {
             return snapshot()
         }
         val cfg = a.config
-        val siteSnapshot = ArrayList<Cms.Site>(cfg.sites)
+        val siteSnapshot = ArrayList<Cms.Site>(cfg!!.sites)
         val runId = RUN_SEQ.incrementAndGet()
         val freshItems = ArrayList<VerifyItem>(siteSnapshot.size)
         for (s in siteSnapshot) {
@@ -257,7 +257,7 @@ internal object TvSourceHealthTools {
                 jobs.add(
                     VERIFY_WORKERS.submit {
                         if (activeRunId != runId) return@submit
-                        probeSingleSite(a, cfg, ctx, targetSite, item, runId)
+                        probeSingleSite(a, cfg!!, ctx, targetSite, item, runId)
                         if (activeRunId == runId) {
                             LAST_BY_KEY[item.key] = item.copy()
                             if (onProgress != null) {

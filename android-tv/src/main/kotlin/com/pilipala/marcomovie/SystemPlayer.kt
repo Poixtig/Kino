@@ -41,47 +41,47 @@ import kotlin.math.max
 
 /** Optional Android system backend. It owns no ExoPlayer instance or public files. */
 class SystemPlayer(host: Context) : MoviePlayer(host, false) {
-    private val context: Context = host.applicationContext
-    private val main = Handler(Looper.getMainLooper())
-    private val audio: AudioManager? = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val sysContext: Context = host.applicationContext
+    private val sysMain = Handler(Looper.getMainLooper())
+    private val audio: AudioManager? = sysContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val captionFiles = ArrayList<File>()
     private val externalTracks = HashSet<Int>()
 
     private var nativePlayer: MediaPlayer? = null
-    private var preparedListener: OnPreparedListener? = null
-    private var completionListener: OnCompletionListener? = null
-    private var sizeListener: OnVideoSizeChangedListener? = null
-    private var errorListener: OnErrorListener? = null
-    private var subtitleListener: SubtitleListener? = null
-    private var cueListener: CueListener? = null
+    private var sysPreparedListener: OnPreparedListener? = null
+    private var sysCompletionListener: OnCompletionListener? = null
+    private var sysSizeListener: OnVideoSizeChangedListener? = null
+    private var sysErrorListener: OnErrorListener? = null
+    private var sysSubtitleListener: SubtitleListener? = null
+    private var sysCueListener: CueListener? = null
     private var prepared = false
     private var focusHeld = false
-    @Volatile private var released = false
-    @Volatile private var prepareStarted = 0L
-    @Volatile private var firstFrameMs = -1L
-    @Volatile private var currentSurface: Surface? = null
+    @Volatile private var sysReleased = false
+    @Volatile private var sysPrepareStarted = 0L
+    @Volatile private var sysFirstFrameMs = -1L
+    @Volatile private var sysCurrentSurface: Surface? = null
     @Volatile private var firstFrameRenderedOnCurrentSurface = false
-    @Volatile private var hasVideoTrack: Boolean? = null
+    @Volatile private var sysHasVideoTrack: Boolean? = null
     private var width = 0
     private var height = 0
     private var captionVersion = 0
     private var speed = 1f
-    @Volatile private var lastError = ""
+    @Volatile private var sysLastError = ""
     private var mediaUri: Uri? = null
-    private var headers: Map<String, String> = Collections.emptyMap()
-    private var options = JSONObject()
+    private var sysHeaders: Map<String, String> = Collections.emptyMap()
+    private var sysOptions = JSONObject()
     @Volatile private var systemPendingSeekGen = 0L
 
     private val focusChange = AudioManager.OnAudioFocusChangeListener { change ->
-        if (released || nativePlayer == null) return@OnAudioFocusChangeListener
+        if (sysReleased || nativePlayer == null) return@OnAudioFocusChangeListener
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> pause()
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> onMain<Unit?> {
-                if (!released) nativePlayer?.setVolume(0.2f, 0.2f)
+                if (!sysReleased) nativePlayer?.setVolume(0.2f, 0.2f)
                 null
             }
             AudioManager.AUDIOFOCUS_GAIN -> onMain<Unit?> {
-                if (!released) nativePlayer?.setVolume(1f, 1f)
+                if (!sysReleased) nativePlayer?.setVolume(1f, 1f)
                 null
             }
         }
@@ -92,21 +92,21 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
             val mp = MediaPlayer()
             nativePlayer = mp
             mp.setOnSeekCompleteListener { player ->
-                if (!released && prepared) {
+                if (!sysReleased && prepared) {
                     val actual = max(0, player.currentPosition)
                     confirmSeekCompleted(systemPendingSeekGen)
                     observeSeekPosition(actual.toLong())
                 }
             }
             mp.setOnPreparedListener { player ->
-                if (released) return@setOnPreparedListener
+                if (sysReleased) return@setOnPreparedListener
                 prepared = true
                 val detectedVideo = detectVideoTrackPresent(player)
-                hasVideoTrack = detectedVideo
+                sysHasVideoTrack = detectedVideo
                 notifyFileOpened()
                 notifyVideoTrackPresence(detectedVideo)
-                preparedListener?.onPrepared(this@SystemPlayer)
-                val tracks = options.optJSONArray("subtitles")
+                sysPreparedListener?.onPrepared(this@SystemPlayer)
+                val tracks = sysOptions.optJSONArray("subtitles")
                 if (tracks != null) {
                     for (i in 0 until tracks.length()) {
                         val track = tracks.optJSONObject(i) ?: continue
@@ -119,34 +119,34 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
                                 MediaOptions.subtitleMime(url, track.optString("mimeType"))
                             )
                         } catch (_: RuntimeException) {
-                            lastError = "系统播放器仅支持外挂SRT字幕；其他格式请选择Media3"
+                            sysLastError = "系统播放器仅支持外挂SRT字幕；其他格式请选择Media3"
                         }
                     }
                 }
             }
             mp.setOnCompletionListener {
-                if (!released) completionListener?.onCompletion(this@SystemPlayer)
+                if (!sysReleased) sysCompletionListener?.onCompletion(this@SystemPlayer)
             }
             mp.setOnVideoSizeChangedListener { _, w, h ->
-                if (released) return@setOnVideoSizeChangedListener
+                if (sysReleased) return@setOnVideoSizeChangedListener
                 width = w
                 height = h
-                sizeListener?.onVideoSizeChanged(this@SystemPlayer, w, h)
+                sysSizeListener?.onVideoSizeChanged(this@SystemPlayer, w, h)
             }
             mp.setOnInfoListener { _, what, _ ->
-                if (released) return@setOnInfoListener false
+                if (sysReleased) return@setOnInfoListener false
                 when (what) {
                     MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> {
-                        val surface = currentSurface
+                        val surface = sysCurrentSurface
                         if (surface != null && surface.isValid) {
-                            val elapsed = if (prepareStarted > 0L) {
-                                max(0L, SystemClock.elapsedRealtime() - prepareStarted)
+                            val elapsed = if (sysPrepareStarted > 0L) {
+                                max(0L, SystemClock.elapsedRealtime() - sysPrepareStarted)
                             } else {
                                 0L
                             }
-                            if (firstFrameMs < 0L) firstFrameMs = elapsed
+                            if (sysFirstFrameMs < 0L) sysFirstFrameMs = elapsed
                             firstFrameRenderedOnCurrentSurface = true
-                            notifyFirstFrameRendered(surface, firstFrameMs)
+                            notifyFirstFrameRendered(surface, sysFirstFrameMs)
                         }
                     }
                     MediaPlayer.MEDIA_INFO_BUFFERING_START -> if (prepared) notifyBufferingChanged(true, -1)
@@ -155,13 +155,13 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
                 false
             }
             mp.setOnErrorListener { _, what, extra ->
-                if (released) return@setOnErrorListener true
+                if (sysReleased) return@setOnErrorListener true
                 prepared = false
-                lastError = "SYSTEM_${what}_$extra"
-                errorListener == null || errorListener!!.onError(this@SystemPlayer, what, extra)
+                sysLastError = "SYSTEM_${what}_$extra"
+                sysErrorListener == null || sysErrorListener!!.onError(this@SystemPlayer, what, extra)
             }
             mp.setOnTimedTextListener { _, text ->
-                if (!released) caption(text?.text ?: "")
+                if (!sysReleased) caption(text?.text ?: "")
             }
             if (Build.VERSION.SDK_INT >= 28) Api28SubtitleHelper.attach(this@SystemPlayer)
             null
@@ -204,8 +204,8 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
         onMain<Unit?> {
             check()
             mediaUri = uri
-            headers = Collections.unmodifiableMap(LinkedHashMap(requestHeaders ?: emptyMap()))
-            nativePlayer?.setDataSource(context, uri, headers)
+            sysHeaders = Collections.unmodifiableMap(LinkedHashMap(requestHeaders ?: emptyMap()))
+            nativePlayer?.setDataSource(sysContext, uri, sysHeaders)
             null
         }
     }
@@ -232,16 +232,16 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
 
     override fun setSurface(surface: Surface?) {
         onMain<Unit?> {
-            if (released || nativePlayer == null) {
+            if (sysReleased || nativePlayer == null) {
                 if (surface == null) {
-                    currentSurface = null
+                    sysCurrentSurface = null
                     firstFrameRenderedOnCurrentSurface = false
                     return@onMain null
                 }
                 check()
             }
-            if (surface !== currentSurface) {
-                currentSurface = surface
+            if (surface !== sysCurrentSurface) {
+                sysCurrentSurface = surface
                 firstFrameRenderedOnCurrentSurface = false
             }
             nativePlayer?.setSurface(surface)
@@ -250,35 +250,35 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
     }
 
     override fun setOnPreparedListener(listener: OnPreparedListener?) {
-        onMain<Unit?> { preparedListener = listener; null }
+        onMain<Unit?> { sysPreparedListener = listener; null }
     }
 
     override fun setOnCompletionListener(listener: OnCompletionListener?) {
-        onMain<Unit?> { completionListener = listener; null }
+        onMain<Unit?> { sysCompletionListener = listener; null }
     }
 
     override fun setOnVideoSizeChangedListener(listener: OnVideoSizeChangedListener?) {
-        onMain<Unit?> { sizeListener = listener; null }
+        onMain<Unit?> { sysSizeListener = listener; null }
     }
 
     override fun setOnErrorListener(listener: OnErrorListener?) {
-        onMain<Unit?> { errorListener = listener; null }
+        onMain<Unit?> { sysErrorListener = listener; null }
     }
 
     override fun setSubtitleListener(listener: SubtitleListener?) {
-        onMain<Unit?> { subtitleListener = listener; null }
+        onMain<Unit?> { sysSubtitleListener = listener; null }
     }
 
     override fun setCuesListener(listener: CueListener?) {
-        onMain<Unit?> { cueListener = listener; null }
+        onMain<Unit?> { sysCueListener = listener; null }
     }
 
     override fun setOptions(metadata: JSONObject?) {
         onMain<Unit?> {
             check()
-            options = if (metadata != null) JSONObject(metadata.toString()) else JSONObject()
-            val drm = options.optJSONObject("drm")
-            val scheme = drm?.optString("scheme", drm.optString("type")) ?: options.optString("drmScheme")
+            sysOptions = if (metadata != null) JSONObject(metadata.toString()) else JSONObject()
+            val drm = sysOptions.optJSONObject("drm")
+            val scheme = drm?.optString("scheme", drm.optString("type")) ?: sysOptions.optString("drmScheme")
             if (scheme.isNotEmpty()) throw IllegalArgumentException("此DRM来源请使用Media3播放器")
             null
         }
@@ -290,10 +290,10 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
             prepared = false
             resetSeekClockState()
             systemPendingSeekGen = 0L
-            firstFrameMs = -1L
+            sysFirstFrameMs = -1L
             firstFrameRenderedOnCurrentSurface = false
-            hasVideoTrack = null
-            prepareStarted = SystemClock.elapsedRealtime()
+            sysHasVideoTrack = null
+            sysPrepareStarted = SystemClock.elapsedRealtime()
             nativePlayer?.prepareAsync()
             null
         }
@@ -317,7 +317,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
     override fun pause() {
         onMain<Unit?> {
             val mp = nativePlayer
-            if (!released && prepared && mp != null && mp.isPlaying) mp.pause()
+            if (!sysReleased && prepared && mp != null && mp.isPlaying) mp.pause()
             notifyPlayIntent(false)
             null
         }
@@ -340,28 +340,28 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
 
     override fun isPlaying(): Boolean = onMain {
         val mp = nativePlayer
-        !released && prepared && mp != null && mp.isPlaying
+        !sysReleased && prepared && mp != null && mp.isPlaying
     }
 
     override fun getCurrentPosition(): Int = onMain {
         val mp = nativePlayer
-        if (released || !prepared || mp == null) 0 else max(0, mp.currentPosition)
+        if (sysReleased || !prepared || mp == null) 0 else max(0, mp.currentPosition)
     }
 
     override fun getDuration(): Int = onMain {
         val mp = nativePlayer
-        if (released || !prepared || mp == null) 0 else max(0, mp.duration)
+        if (sysReleased || !prepared || mp == null) 0 else max(0, mp.duration)
     }
 
     override fun videoResolution(): String = onMain {
-        if (released || width <= 0 || height <= 0) "分辨率未知"
+        if (sysReleased || width <= 0 || height <= 0) "分辨率未知"
         else KinoSystemPlayerMetadataAndBadgeSupport.formatVideoResolution(
             width, height, detectVideoRangeOrCodecLabel(), detectAudioLabel()
         )
     }
 
     override fun activeVideoMimeType(): String = onMain {
-        if (released || !prepared) return@onMain ""
+        if (sysReleased || !prepared) return@onMain ""
         try {
             val info = nativePlayer?.trackInfo ?: return@onMain ""
             for (track in info) {
@@ -376,7 +376,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
     }
 
     override fun isHdrVideo(): Boolean = onMain {
-        if (released || !prepared) return@onMain false
+        if (sysReleased || !prepared) return@onMain false
         try {
             val info = nativePlayer?.trackInfo ?: emptyArray()
             for (track in info) {
@@ -404,7 +404,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
     }
 
     private fun combinedMetadataLower(): String =
-        KinoSystemPlayerMetadataAndBadgeSupport.combinedMetadataLower(options, mediaUri)
+        KinoSystemPlayerMetadataAndBadgeSupport.combinedMetadataLower(sysOptions, mediaUri)
 
     private fun detectVideoRangeOrCodecLabel(): String {
         var codecLabel = ""
@@ -463,12 +463,12 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
         return ""
     }
 
-    override fun getVideoWidth(): Int = onMain { if (released) 0 else width }
+    override fun getVideoWidth(): Int = onMain { if (sysReleased) 0 else width }
 
-    override fun getVideoHeight(): Int = onMain { if (released) 0 else height }
+    override fun getVideoHeight(): Int = onMain { if (sysReleased) 0 else height }
 
     override fun getAudioSessionId(): Int = onMain {
-        if (released) return@onMain 0
+        if (sysReleased) return@onMain 0
         try {
             nativePlayer?.audioSessionId ?: 0
         } catch (_: RuntimeException) {
@@ -476,7 +476,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
         }
     }
 
-    override fun getLastError(): String = onMain { lastError }
+    override fun getLastError(): String = onMain { sysLastError }
 
     override fun getFailureMessage(code: Int): String =
         "系统播放器无法播放。可切换到 Media3 尝试内置解码扩展，或刷新线路。"
@@ -484,14 +484,14 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
     override fun playbackInfo(): String =
         "Android 系统播放器\n${getVideoWidth()} × ${getVideoHeight()}\n系统管理解码器，不使用应用的 FFmpeg、AV1、VP9 扩展。"
 
-    override fun getFirstFrameMs(): Long = firstFrameMs
+    override fun getFirstFrameMs(): Long = sysFirstFrameMs
 
-    override fun hasConfirmedVideoTrack(): Boolean? = hasVideoTrack
+    override fun hasConfirmedVideoTrack(): Boolean? = sysHasVideoTrack
 
     override fun hasRenderedFirstFrameOnCurrentSurface(): Boolean = firstFrameRenderedOnCurrentSurface
 
     override fun videoOutputStateName(): String = when {
-        hasVideoTrack == false -> "AUDIO_ONLY"
+        sysHasVideoTrack == false -> "AUDIO_ONLY"
         firstFrameRenderedOnCurrentSurface -> "FIRST_FRAME_RENDERED"
         prepared -> "DECODER_PREPARED"
         else -> "NONE"
@@ -503,10 +503,10 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
             info.put("engine", "system")
             info.put("width", width)
             info.put("height", height)
-            info.put("first_frame_ms", firstFrameMs)
+            info.put("first_frame_ms", sysFirstFrameMs)
             info.put("output_state", videoOutputStateName())
-            hasVideoTrack?.let { info.put("has_video_track", it) }
-            if (lastError.isNotEmpty()) info.put("last_error", lastError)
+            sysHasVideoTrack?.let { info.put("has_video_track", it) }
+            if (sysLastError.isNotEmpty()) info.put("last_error", sysLastError)
         } catch (_: Exception) {
         }
         return info
@@ -523,7 +523,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
                     mp.playbackParams = PlaybackParams().setSpeed(value)
                     if (!wasPlaying && mp.isPlaying) mp.pause()
                 } catch (_: RuntimeException) {
-                    lastError = "系统播放器不支持当前倍速调节，建议切换 Media3 或 MPV 内核"
+                    sysLastError = "系统播放器不支持当前倍速调节，建议切换 Media3 或 MPV 内核"
                 }
             }
             speed = value
@@ -655,7 +655,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
             var file: File? = null
             var posted = false
             try {
-                val tmp = File.createTempFile("movie-subtitle-", ".srt", context.cacheDir)
+                val tmp = File.createTempFile("movie-subtitle-", ".srt", sysContext.cacheDir)
                 file = tmp
                 subtitleInput(uri).use { input ->
                     FileOutputStream(tmp).use { out ->
@@ -663,16 +663,16 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
                         var total = 0
                         var n: Int
                         while (input.read(buffer).also { n = it } != -1) {
-                            if (released) throw InterruptedIOException("Player released")
+                            if (sysReleased) throw InterruptedIOException("Player released")
                             total += n
                             if (total > 2 * 1024 * 1024) throw IOException("字幕文件超过2MiB")
                             out.write(buffer, 0, n)
                         }
                     }
                 }
-                posted = main.post {
+                posted = sysMain.post {
                     val mp = nativePlayer
-                    if (released || !prepared || mp == null) {
+                    if (sysReleased || !prepared || mp == null) {
                         tmp.delete()
                         return@post
                     }
@@ -690,11 +690,11 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
                         }
                     } catch (unsupported: Exception) {
                         tmp.delete()
-                        lastError = "外挂SRT字幕加载失败：${unsupported.javaClass.simpleName}"
+                        sysLastError = "外挂SRT字幕加载失败：${unsupported.javaClass.simpleName}"
                     }
                 }
             } catch (error: Exception) {
-                lastError = "外挂SRT字幕读取失败：${error.javaClass.simpleName}"
+                sysLastError = "外挂SRT字幕读取失败：${error.javaClass.simpleName}"
             } finally {
                 if (!posted) file?.delete()
             }
@@ -705,7 +705,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
     private fun subtitleInput(uri: Uri): InputStream {
         val scheme = uri.scheme
         if ("content".equals(scheme, ignoreCase = true) || "file".equals(scheme, ignoreCase = true)) {
-            return context.contentResolver.openInputStream(uri)
+            return sysContext.contentResolver.openInputStream(uri)
                 ?: throw FileNotFoundException("字幕文件无法读取")
         }
         if (!"https".equals(scheme, ignoreCase = true) && !"http".equals(scheme, ignoreCase = true)) {
@@ -713,7 +713,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
         }
         var next = URL(uri.toString())
         val request = LinkedHashMap<String, String>()
-        for ((k, v) in headers) {
+        for ((k, v) in sysHeaders) {
             if (k.equals("User-Agent", ignoreCase = true) ||
                 k.equals("Referer", ignoreCase = true) ||
                 (mediaUri != null && Objects.equals(mediaUri?.host, uri.host))
@@ -773,8 +773,8 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
 
     private fun caption(text: CharSequence?) {
         captionVersion++
-        subtitleListener?.text(text ?: "")
-        cueListener?.let { listener ->
+        sysSubtitleListener?.text(text ?: "")
+        sysCueListener?.let { listener ->
             val cues = if (text.isNullOrEmpty()) {
                 emptyList()
             } else {
@@ -785,7 +785,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
     }
 
     override fun mediaBadges(): List<String> = onMain {
-        if (released) ArrayList(0)
+        if (sysReleased) ArrayList(0)
         else KinoSystemPlayerMetadataAndBadgeSupport.buildMediaBadges(
             width, height, detectVideoRangeOrCodecLabel(), detectAudioLabel()
         )
@@ -793,11 +793,11 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
 
     override fun release() {
         onMain<Unit?> {
-            if (released) return@onMain null
-            released = true
+            if (sysReleased) return@onMain null
+            sysReleased = true
             markBaseReleased()
             prepared = false
-            currentSurface = null
+            sysCurrentSurface = null
             firstFrameRenderedOnCurrentSurface = false
             val retiring = nativePlayer
             nativePlayer = null
@@ -815,7 +815,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
                 audio.abandonAudioFocus(focusChange)
             }
             focusHeld = false
-            main.removeCallbacksAndMessages(null)
+            sysMain.removeCallbacksAndMessages(null)
             for (file in captionFiles) file.delete()
             captionFiles.clear()
             caption("")
@@ -824,7 +824,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
     }
 
     override fun check() {
-        if (released) throw IllegalStateException("Player released")
+        if (sysReleased) throw IllegalStateException("Player released")
     }
 
     override fun <T> onMain(work: Callable<T>): T {
@@ -838,7 +838,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
             }
         }
         val job = FutureTask(work)
-        if (!main.post(job)) throw IllegalStateException("Main looper unavailable")
+        if (!sysMain.post(job)) throw IllegalStateException("Main looper unavailable")
         return try {
             job.get(15, TimeUnit.SECONDS)
         } catch (_: InterruptedException) {

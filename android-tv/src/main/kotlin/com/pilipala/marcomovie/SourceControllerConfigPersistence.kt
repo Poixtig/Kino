@@ -282,8 +282,8 @@ internal object SourceControllerConfigPersistence {
         }
         a.back.clear()
         a.current = MainActivity.Screen { a.home() }
-        a.current!!.render.run()
-        a.restore(a.current)
+        a.current!!.render!!.run()
+        a.restore(a.current!!)
         a.toast("已导入 ${c.sites.size} 个来源")
     }
 

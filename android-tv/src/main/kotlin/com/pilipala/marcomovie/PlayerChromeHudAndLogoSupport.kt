@@ -309,7 +309,7 @@ internal object PlayerChromeHudAndLogoSupport {
         if (timeChanged) {
             c.lastWallClock = now
         }
-        if (a.isTvDevice) {
+        if (a.isTvDevice()) {
             val hudEnabled = prefs?.getBoolean(Prefs.TV_PLAYER_TOP_RIGHT_HUD, true) ?: true
             val showHud =
                 PlayerChrome.shouldShowTvTopRightHud(true, hudEnabled, a.miniMode, a.controlsVisible)
@@ -338,10 +338,10 @@ internal object PlayerChromeHudAndLogoSupport {
                         wasHudHidden || (c.hudProgressView != null && c.hudProgressView.length() == 0)
                     val player = a.player
                     if (player != null && a.prepared && needsInitialProgress) {
-                        val rawPos = player.currentPosition
+                        val rawPos = player.getCurrentPosition()
                         val displayPos =
                             a.playbackControls?.displayPosition(rawPos) ?: rawPos
-                        c.updatePlaybackHud(displayPos, player.duration, c.isLiveStream)
+                        c.updatePlaybackHud(displayPos, player.getDuration(), c.isLiveStream)
                     }
                 }
             }

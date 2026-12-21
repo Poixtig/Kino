@@ -74,8 +74,8 @@ internal object KinoPlaybackClockController {
         if (outputState.videoTrack == PlaybackOutputState.VideoTrackPresence.PRESENT &&
             (width <= 0 || height <= 0)
         ) {
-            width = mp.videoWidth
-            height = mp.videoHeight
+            width = mp.getVideoWidth()
+            height = mp.getVideoHeight()
             if (width <= 0 || height <= 0) return
         }
         recordedFlag[0] = true
@@ -321,14 +321,14 @@ internal object KinoPlaybackClockController {
             }
         }
         try {
-            a.embyReporter?.update(player.currentPosition.toLong(), !player.isPlaying)
+            a.embyReporter?.update(player.getCurrentPosition().toLong(), !player.isPlaying())
             val controls = a.playbackControls
             if (a.seekGesture.active) {
                 PlaybackController.previewSeek(a)
             } else if (controls == null || !controls.isUserSeeking()) {
-                val rawPos = player.currentPosition
+                val rawPos = player.getCurrentPosition()
                 val displayPos = controls?.displayPosition(rawPos) ?: rawPos
-                var dur = player.duration
+                var dur = player.getDuration()
                 val bookmark = a.playingBookmark
                 if (dur <= 0 && bookmark != null && bookmark.duration > 0) {
                     dur = bookmark.duration

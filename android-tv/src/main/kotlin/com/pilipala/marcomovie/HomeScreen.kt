@@ -366,7 +366,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             val homeTitle = a.text("首页", 28f, MainActivity.WHITE)
             homeTitle.setTypeface(null, Typeface.BOLD)
             a.body!!.addView(homeTitle)
-            a.gap(a.body, 18)
+            a.gap(a.body!!, 18)
         }
 
         val tvScroller = if (a.isTvDevice() && a.scroll is TvScrollView) a.scroll as TvScrollView else null
@@ -481,7 +481,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                     a.body!!.addView(it, LinearLayout.LayoutParams(-1, -2))
                 }
             } else {
-                a.body
+                a.body!!
             }
 
         val hHost = a.vertical()

@@ -42,7 +42,7 @@ internal class TvSeekFramePreview private constructor(
     private val app: Context = host.applicationContext
     private val hostRef = WeakReference(host)
     private val ui = Handler(Looper.getMainLooper())
-    private val layer: FrameLayout = host.playbackLayer
+    private val layer: FrameLayout = host.playbackLayer!!
     private val perf: TvSeekPerf =
         TvSeekPerf(
             when {
@@ -141,7 +141,7 @@ internal class TvSeekFramePreview private constructor(
         if (host.playbackOutputState != null && host.playbackOutputState!!.isBuffering()) {
             return true
         }
-        return host.player != null && host.player!!.isBuffering
+        return host.player != null && host.player!!.isBuffering()
     }
 
     private fun keyAt(time: Int): Int {

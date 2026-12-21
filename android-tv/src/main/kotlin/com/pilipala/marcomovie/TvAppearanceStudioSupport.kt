@@ -174,7 +174,7 @@ internal object TvAppearanceStudioSupport {
     fun wallpaper(host: SettingsScreen) {
         val a = host.a ?: return
         host.page("首页壁纸", "支持手机扫码上传本地高清图片、Apple TV 柔光渐变主题、自定义双色调节与剧集封面色调自适应。")
-        if (a.isTvDevice) {
+        if (a.isTvDevice()) {
             addTvBackgroundStudioInline(host, false)
             host.link(
                 "手机扫码上传替换壁纸",

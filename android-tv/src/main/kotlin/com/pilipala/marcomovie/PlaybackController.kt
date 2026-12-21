@@ -76,17 +76,18 @@ object PlaybackController {
     @JvmStatic
     fun resolveWebPage(
         a: MainActivity,
-        s: Cms.Site,
-        v: Cms.Video,
-        ep: Cms.Episode,
+        s: Cms.Site?,
+        v: Cms.Video?,
+        ep: Cms.Episode?,
         prefix: String?,
     ) {
+        if (s == null || v == null || ep == null) return
         KinoPlaybackWebAndDecoderSupport.resolveWebPage(a, s, v, ep, prefix)
     }
 
     @JvmStatic
     fun failInPlaceSwitch(a: MainActivity, message: String?) {
-        KinoPlaybackWebAndDecoderSupport.failInPlaceSwitch(a, message)
+        KinoPlaybackWebAndDecoderSupport.failInPlaceSwitch(a, message ?: "")
     }
 
     @JvmStatic
@@ -154,8 +155,8 @@ object PlaybackController {
     }
 
     class FreshOriginalTarget(
-        @JvmField val line: Cms.Line,
-        @JvmField val episode: Cms.Episode,
+        @JvmField val line: Cms.Line?,
+        @JvmField val episode: Cms.Episode?,
     )
 
     @JvmStatic
@@ -254,12 +255,13 @@ object PlaybackController {
     @JvmOverloads
     fun resolvePlayer(
         a: MainActivity,
-        s: Cms.Site,
-        v: Cms.Video,
+        s: Cms.Site?,
+        v: Cms.Video?,
         line: Cms.Line?,
-        ep: Cms.Episode,
+        ep: Cms.Episode?,
         quiet: Boolean = false,
     ) {
+        if (s == null || v == null || ep == null) return
         PlaybackResolver.resolvePlayer(a, s, v, line, ep, quiet)
     }
 
@@ -305,12 +307,14 @@ object PlaybackController {
     }
 
     @JvmStatic
-    fun openPlayer(a: MainActivity, s: Cms.Site, v: Cms.Video, e: Cms.Episode) {
+    fun openPlayer(a: MainActivity, s: Cms.Site?, v: Cms.Video?, e: Cms.Episode?) {
+        if (s == null || v == null || e == null) return
         KinoPlaybackEntryAndTeardown.openPlayer(a, s, v, e)
     }
 
     @JvmStatic
-    fun magnetPlayer(a: MainActivity, site: Cms.Site, video: Cms.Video, episode: Cms.Episode) {
+    fun magnetPlayer(a: MainActivity, site: Cms.Site?, video: Cms.Video?, episode: Cms.Episode?) {
+        if (site == null || video == null || episode == null) return
         KinoPlaybackEntryAndTeardown.magnetPlayer(a, site, video, episode)
     }
 
@@ -318,13 +322,14 @@ object PlaybackController {
     @JvmOverloads
     fun changeEpisode(
         a: MainActivity,
-        site: Cms.Site,
-        video: Cms.Video,
-        line: Cms.Line,
-        episode: Cms.Episode,
+        site: Cms.Site?,
+        video: Cms.Video?,
+        line: Cms.Line?,
+        episode: Cms.Episode?,
         position: Int,
         automatic: Boolean = false,
     ) {
+        if (site == null || video == null || line == null || episode == null) return
         KinoPlaybackSessionLifecycle.changeEpisode(
             a,
             site,
@@ -347,7 +352,8 @@ object PlaybackController {
     }
 
     @JvmStatic
-    fun showEpisodeDetails(a: MainActivity, site: Cms.Site, video: Cms.Video) {
+    fun showEpisodeDetails(a: MainActivity, site: Cms.Site?, video: Cms.Video?) {
+        if (site == null || video == null) return
         KinoPlaybackSessionLifecycle.showEpisodeDetails(a, site, video)
     }
 
@@ -438,12 +444,13 @@ object PlaybackController {
     @JvmOverloads
     fun playerPage(
         a: MainActivity,
-        s: Cms.Site,
-        v: Cms.Video,
-        ep: Cms.Episode,
+        s: Cms.Site?,
+        v: Cms.Video?,
+        ep: Cms.Episode?,
         playWhenPrepared: Boolean = true,
         quiet: Boolean = false,
     ) {
+        if (s == null || v == null || ep == null) return
         ep.url = LocalProxy.rewrite(ep.url)
         val pageDanmuCtx = ensureDanmuContext(a, s, v, a.activeLine, a.activeEpisode ?: ep)
         try {
@@ -1184,7 +1191,7 @@ object PlaybackController {
 
                                     override fun onVideoOutputUnconfirmed(
                                         mp: MoviePlayer,
-                                        reason: String?,
+                                        reason: String,
                                     ) {
                                         if (!isActiveSession()) return
                                         outputState.onVideoOutputUnconfirmed()
@@ -1713,7 +1720,7 @@ object PlaybackController {
                                         a.activeEpisode,
                                         ep,
                                     )
-                                if (next != null) {
+                                if (next != null && next.line != null && next.episode != null) {
                                     a.resumeAt = preservedResumePos
                                     val cleanNextName =
                                         TvSeriesScraper.cleanLineDisplayName(next.line.name)
@@ -1888,7 +1895,7 @@ object PlaybackController {
                                                     a.activeEpisode,
                                                     ep,
                                                 )
-                                            if (nextVod != null) {
+                                            if (nextVod != null && nextVod.line != null && nextVod.episode != null) {
                                                 val nextLabel =
                                                     TvSeriesScraper.cleanLineDisplayName(
                                                         nextVod.line.name,
@@ -1955,7 +1962,7 @@ object PlaybackController {
         }
         surface.listen(
             object : VideoOutput.Listener {
-                override fun available(value: Surface?) {
+                override fun available(value: Surface) {
                     activeSurface[0] = value
                     if (ticket != a.generation || sessionId != a.playbackSessionId) return
                     val outState = a.playbackOutputState
@@ -2184,13 +2191,14 @@ object PlaybackController {
         a: MainActivity,
         ticket: Int,
         sessionId: Int,
-        surface: VideoOutput,
-        activeSurface: Array<Surface?>,
-        s: Cms.Site,
-        v: Cms.Video,
-        ep: Cms.Episode,
+        surface: VideoOutput?,
+        activeSurface: Array<Surface?>?,
+        s: Cms.Site?,
+        v: Cms.Video?,
+        ep: Cms.Episode?,
     ) {
-        KinoPlaybackClockController.clock(a, ticket, sessionId, surface, activeSurface, s, v, ep)
+        @Suppress("UNCHECKED_CAST")
+        KinoPlaybackClockController.clock(a, ticket, sessionId, surface, activeSurface as Array<Surface>?, s, v, ep)
     }
 
     @JvmStatic
@@ -2239,10 +2247,13 @@ object PlaybackController {
     fun tryAdvanceQualityOrLiveStream(
         a: MainActivity,
         ticket: Int,
-        s: Cms.Site,
-        v: Cms.Video,
-        ep: Cms.Episode,
-    ): Boolean = KinoPlaybackSessionLifecycle.tryAdvanceQualityOrLiveStream(a, ticket, s, v, ep)
+        s: Cms.Site?,
+        v: Cms.Video?,
+        ep: Cms.Episode?,
+    ): Boolean {
+        if (s == null || v == null || ep == null) return false
+        return KinoPlaybackSessionLifecycle.tryAdvanceQualityOrLiveStream(a, ticket, s, v, ep)
+    }
 
     @JvmStatic
     fun applyCandidateHeaders(s: Cms.Site?, ep: Cms.Episode?, qObj: JSONObject?) {
@@ -2311,11 +2322,11 @@ object PlaybackController {
         )
 
     @JvmStatic
-    fun finishSeekFromRemoteKey(a: MainActivity, event: KeyEvent) {
-        finishSeek(a, !event.isCanceled, true)
+    fun finishSeekFromRemoteKey(a: MainActivity, event: KeyEvent?) {
+        if (event != null) finishSeek(a, !event.isCanceled, true)
     }
 
     @JvmStatic
-    fun dispatchPlaybackKey(a: MainActivity, event: KeyEvent): Boolean =
-        KinoPlaybackKeyDispatcher.dispatchPlaybackKey(a, event)
+    fun dispatchPlaybackKey(a: MainActivity, event: KeyEvent?): Boolean =
+        event != null && KinoPlaybackKeyDispatcher.dispatchPlaybackKey(a, event)
 }

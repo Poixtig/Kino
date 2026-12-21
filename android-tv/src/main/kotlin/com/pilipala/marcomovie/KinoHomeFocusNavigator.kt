@@ -33,7 +33,7 @@ internal object KinoHomeFocusNavigator {
                 "source-switcher",
             )
         for (tag in tags) {
-            val target = home.a.root.findViewWithTag<View>(tag)
+            val target = home.a.root!!.findViewWithTag<View>(tag)
             if (target != null && target.isShown && target.isFocusable && target.isEnabled) {
                 return target
             }
@@ -78,7 +78,7 @@ internal object KinoHomeFocusNavigator {
 
     @JvmStatic
     fun wireGridRowsFrom(home: HomeScreen, firstRow: Int) {
-        val tvLeftDock = home.a.homeDock != null && home.a.homeDock.tvLeft
+        val tvLeftDock = home.a.homeDock != null && home.a.homeDock!!.tvLeft
         val inlineFilters = home.inlineFilters
         val earlier = home.earlier
         val more = home.more
@@ -120,7 +120,7 @@ internal object KinoHomeFocusNavigator {
                         card.id
                     }
             }
-            if (tvLeftDock && row.isNotEmpty()) home.a.homeDock.leftEdge(row[0], false)
+            if (tvLeftDock && row.isNotEmpty()) home.a.homeDock!!.leftEdge(row[0], false)
         }
         val aboveGridId =
             when {
@@ -496,20 +496,20 @@ internal object KinoHomeFocusNavigator {
             && a.current!!.retainedHome != null
         ) {
             val home = a.current!!.retainedHome
-            val heroList = home.activeHeroList
-            if (focus === home.curatedHeroBtn
+            val heroList = home!!.activeHeroList
+            if (focus === home!!.curatedHeroBtn
                 && heroList != null
                 && HomeScreen.carouselHandlesKey(
                     key,
                     heroList.size,
-                    home.curatedHeroIndex,
+                    home!!.curatedHeroIndex,
                     a.homeDock != null && a.homeDock!!.tvLeft,
                 )
             ) {
                 return false
             }
-            home.beginNavigation()
-            if (home.moveBetweenShelves(focus, key)) return true
+            home!!.beginNavigation()
+            if (home!!.moveBetweenShelves(focus, key)) return true
         }
         val id =
             when (key) {
@@ -574,7 +574,7 @@ internal object KinoHomeFocusNavigator {
             && a.current != null
             && a.current!!.retainedHome != null
         ) {
-            a.current!!.retainedHome.maybeAutoLoadMore()
+            a.current!!.retainedHome!!.maybeAutoLoadMore()
         }
         target.requestFocus()
         val tag = target.tag.toString()

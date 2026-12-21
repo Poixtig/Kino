@@ -14,7 +14,7 @@ internal open class TvRemoteDialog(private val host: MainActivity) : Dialog(host
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (host.handleQuickExit(event)) return true
-        if (host.isTvDevice &&
+        if (host.isTvDevice() &&
             event.action == KeyEvent.ACTION_DOWN &&
             event.repeatCount == 0
         ) {

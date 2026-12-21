@@ -622,7 +622,7 @@ object TvDetailHost {
                 a.current != null &&
                     targetLine != null &&
                     targetLine.name == a.current!!.episodeFocusLine ->
-                    "episode:${targetLine.name}:${a.current.episodeFocus}"
+                    "episode:${targetLine.name}:${a.current!!.episodeFocus}"
                 else -> null
             }
         val dialog =
@@ -1276,7 +1276,7 @@ object TvDetailHost {
     ) {
         val paintStart = TvEpisodeFirstPaint.start()
         a.renderPage(listing.title.ifEmpty { "详情" }, "")
-        val screen = a.current
+        val screen = a.current!!
         val ticket = a.generation
         val contextRef = arrayOf(TvSearchContext(a.config, a.privateMode, a.engineEpoch))
         val valid = Valid {
@@ -1312,7 +1312,7 @@ object TvDetailHost {
                     initialVideo,
                     activeBookmark[0],
                     a.prefs.getString(Prefs.PREFERRED_LINE, ""),
-                    screen.selection,
+                    screen!!.selection,
                     a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false),
                 )
             } else {
@@ -1388,7 +1388,7 @@ object TvDetailHost {
                                 v,
                                 bm,
                                 a.prefs.getString(Prefs.PREFERRED_LINE, ""),
-                                screen.selection,
+                                screen!!.selection,
                                 a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false),
                             )
                         val line = v.lines[sel[0]]
@@ -1517,13 +1517,13 @@ object TvDetailHost {
 
         if (!initiallyPlayable) {
             ui.setSourceLoading("正在获取播放线路…")
-            if (screen.focus == null || screen.focus == "detail-back") {
-                screen.focus = "detail-favorite"
+            if (screen!!.focus == null || screen!!.focus == "detail-back") {
+                screen!!.focus = "detail-favorite"
             }
         } else {
             bindSeasonPopupDiscovery(a, site, initialVideo, ui)
-            if (screen.focus == null || screen.focus == "detail-back") {
-                screen.focus = "detail-play"
+            if (screen!!.focus == null || screen!!.focus == "detail-back") {
+                screen!!.focus = "detail-play"
             }
         }
         a.restore(screen)
@@ -1582,7 +1582,7 @@ object TvDetailHost {
                         resolved,
                         bm,
                         a.prefs.getString(Prefs.PREFERRED_LINE, ""),
-                        screen.selection,
+                        screen!!.selection,
                         a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false),
                     )
                 } else {
@@ -1948,7 +1948,7 @@ object TvDetailHost {
         val paintStart = TvEpisodeFirstPaint.start()
         val query = curated.title.trim()
         a.renderPage(query.ifEmpty { "热门推荐" }, "")
-        val screen = a.current
+        val screen = a.current!!
         val ticket = a.generation
         val contextRef = arrayOf(TvSearchContext(a.config, a.privateMode, a.engineEpoch))
         val valid = Valid {
@@ -2014,7 +2014,7 @@ object TvDetailHost {
                                 v,
                                 bm,
                                 a.prefs.getString(Prefs.PREFERRED_LINE, ""),
-                                screen.selection,
+                                screen!!.selection,
                                 a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false),
                             )
                         val line = v.lines[sel[0]]
@@ -2121,7 +2121,7 @@ object TvDetailHost {
         )
 
         mountDetail(a, ui, paintStart, false)
-        screen.focus = "detail-favorite"
+        screen!!.focus = "detail-favorite"
         a.restore(screen)
 
         val allSources = collectUserSearchableSites(a)

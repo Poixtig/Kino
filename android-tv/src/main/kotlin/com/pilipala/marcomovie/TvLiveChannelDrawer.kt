@@ -214,7 +214,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             if (a.playbackControls != null) {
                 val otherOpen =
                     a.playbackControls!!.activeDialog != null &&
-                        a.playbackControls!!.activeDialog.isShowing
+                        a.playbackControls!!.activeDialog!!.isShowing
                 a.playbackControls!!.dialogOpen = otherOpen
             }
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, false)

@@ -297,7 +297,7 @@ internal class TvNativeCheckClient(context: Context) : AutoCloseable {
                 }
                 TvNativeCheckClient(activity).use { client ->
                     raw =
-                        client.searchPage(snapshot, site, term, page) {
+                        client.searchPage(snapshot!!, site, term, page) {
                             scope.matches(activity.config, activity.privateMode, activity.engineEpoch)
                         }
                 }

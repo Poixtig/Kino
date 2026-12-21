@@ -554,7 +554,7 @@ internal object TvHistoryPage {
                         a.ui.postDelayed(this, 3600L)
                         return
                     }
-                    if (a.current!!.retainedHome != null && a.current!!.retainedHome.busy) {
+                    if (a.current!!.retainedHome != null && a.current!!.retainedHome!!.busy) {
                         a.ui.postDelayed(this, 900L)
                         return
                     }
@@ -671,14 +671,14 @@ internal object TvHistoryPage {
                 if (corrupted) "观看历史数据异常，已暂停更新并保留本地损坏备份。可重置历史后恢复记录。" else "播放后会在这里记录集数和进度。"
             )
             if (corrupted) {
-                a.addButton(a.body, a.navButton("重置观看历史（保留损坏备份）", "history-reset-corrupted") { confirmClearHistory(a) })
+                a.addButton(a.body!!, a.navButton("重置观看历史（保留损坏备份）", "history-reset-corrupted") { confirmClearHistory(a) })
             }
             if (!a.privateMode) {
-                a.addButton(a.body, a.navButton("多端云同步", "history-cloud-sync") { CloudSyncDialog.show(a) { a.refresh() } })
+                a.addButton(a.body!!, a.navButton("多端云同步", "history-cloud-sync") { CloudSyncDialog.show(a) { a.refresh() } })
             }
             return
         }
-        if (a.isTvDevice) {
+        if (a.isTvDevice()) {
             val columns = historyColumns(a)
             val availPx = max(1, a.windowWidth() - a.dp(92f))
             val cellPx = max(a.dp(116f), availPx / columns)
@@ -849,7 +849,7 @@ internal object TvHistoryPage {
                 },
             )
             a.body!!.addView(line)
-            a.gap(a.body, 8)
+            a.gap(a.body!!, 8)
         }
     }
 

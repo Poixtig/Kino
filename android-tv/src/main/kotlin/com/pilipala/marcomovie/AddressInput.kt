@@ -74,7 +74,7 @@ internal class AddressInput @JvmOverloads constructor(
             inputRow,
             LayoutParams(
                 -1,
-                if (a.isTvDevice || allowMultiline) ViewGroup.LayoutParams.WRAP_CONTENT else a.dp(48f),
+                if (a.isTvDevice() || allowMultiline) ViewGroup.LayoutParams.WRAP_CONTENT else a.dp(48f),
             ),
         )
         addView(error)
@@ -100,7 +100,7 @@ internal class AddressInput @JvmOverloads constructor(
     @JvmOverloads
     fun rebuild(allowMultiline: Boolean = false) {
         keys.removeAllViews()
-        if (a.isTvDevice) {
+        if (a.isTvDevice()) {
             val chars =
                 if (upper) "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/.-_?=&%#+@"
                 else "abcdefghijklmnopqrstuvwxyz0123456789:/.-_?=&%#+@"
@@ -118,7 +118,7 @@ internal class AddressInput @JvmOverloads constructor(
         }
         val row = a.row()
         keys.addView(row)
-        if (a.isTvDevice) {
+        if (a.isTvDevice()) {
             key(row, "大小写") {
                 upper = !upper
                 rebuild(allowMultiline)

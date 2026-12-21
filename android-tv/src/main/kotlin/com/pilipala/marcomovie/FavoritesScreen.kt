@@ -99,7 +99,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
             }
         header.addView(backBtn, LinearLayout.LayoutParams(-2, a.dp(38f)))
         a.body!!.addView(header, LinearLayout.LayoutParams(-1, -2))
-        a.gap(a.body, 14)
+        a.gap(a.body!!, 14)
 
         if (entries.isEmpty()) {
             a.paragraph("把喜欢的内容留在这里。打开影片详情，选择“加入收藏”。")
@@ -108,7 +108,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
         val summary =
             a.text("${entries.size} 部收藏 · 确认打开详情，长按确认或按菜单键管理", 13f, TvV17Theme.MUTED)
         a.body!!.addView(summary, LinearLayout.LayoutParams(-1, -2))
-        a.gap(a.body, 14)
+        a.gap(a.body!!, 14)
 
         val scaledDensity = a.dp(100f) / 100f
         val layout =

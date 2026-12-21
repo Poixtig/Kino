@@ -407,7 +407,7 @@ internal object TvDetailAllSourceSearchDialog {
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT,
                 )
-                if (a.isTvDevice) {
+                if (a.isTvDevice()) {
                     @Suppress("DEPRECATION")
                     win.decorView.systemUiVisibility = 5894
                 }

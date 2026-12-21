@@ -447,7 +447,7 @@ public class MainActivity : Activity() {
         fun run(): T
     }
 
-    public fun interface Done<T> {
+    public fun interface Done<in T> {
         @Throws(Exception::class)
         fun accept(value: T)
     }
@@ -918,7 +918,7 @@ public class MainActivity : Activity() {
         GlassworkSurface.attach(
             view,
             root,
-            dp(radius),
+            dp(radius).toFloat(),
             {
                 glassFreezeController.shouldReduceTransparency(
                     (::prefs.isInitialized && prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false))
@@ -966,7 +966,7 @@ public class MainActivity : Activity() {
         }
     }
 
-    fun button(label: String?, key: String?, action: Runnable): Button {
+    fun button(label: String?, key: String?, action: Runnable?): Button {
         val b = Button(this)
         b.text = label
         b.textSize = 15f
@@ -984,7 +984,7 @@ public class MainActivity : Activity() {
         UiCompat.setDefaultFocusHighlightEnabled(b, false)
         b.isFocusable = true
         b.isFocusableInTouchMode = true
-        b.setOnClickListener { action.run() }
+        b.setOnClickListener { action?.run() }
         pressFeedback(b)
         b.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
@@ -993,7 +993,7 @@ public class MainActivity : Activity() {
                 f,
                 0xff242429.toInt(),
                 WHITE,
-                12f,
+                12,
                 WHITE,
                 DARK,
                 false,
@@ -1030,7 +1030,7 @@ public class MainActivity : Activity() {
         b.minHeight = dp(38)
         b.minimumHeight = dp(38)
         if (isTvDevice()) {
-            TvPageSurface.button(this, b, 20f)
+            TvPageSurface.button(this, b, 20)
             return b
         }
         val pill = bg(0xff282832.toInt(), 19f)
@@ -1044,7 +1044,7 @@ public class MainActivity : Activity() {
                 f,
                 0xff282832.toInt(),
                 WHITE,
-                19f,
+                19,
                 0xffe6e6ee.toInt(),
                 DARK,
                 false,
@@ -1062,7 +1062,7 @@ public class MainActivity : Activity() {
         if (config == null) importDialog() else chooseSources()
     }
 
-    fun addButton(p: LinearLayout, b: Button) {
+    fun addButton(p: LinearLayout?, b: Button) {
         val lp = LinearLayout.LayoutParams(-2, -2)
         lp.setMargins(dp(4), dp(5), dp(10), dp(8))
         p.addView(b, lp)
@@ -1322,7 +1322,7 @@ public class MainActivity : Activity() {
     }
 
     @JvmOverloads
-    fun renderPage(title: String, eyebrow: String?, navigation: Boolean = false) {
+    fun renderPage(title: String?, eyebrow: String?, navigation: Boolean = false) {
         preparePage(navigation)
         val nextRoot = newGlassBackdropRoot()
         root = nextRoot
@@ -1450,7 +1450,7 @@ public class MainActivity : Activity() {
     @JvmField var engineEpoch = 0
 
     @Throws(Exception::class)
-    fun engine(s: Cms.Site?): SourceEngine = SourceController.engine(this, s)
+    fun engine(s: Cms.Site?): SourceEngine = SourceController.engine(this, s!!)
 
     @Synchronized
     @Throws(IOException::class)
@@ -1505,7 +1505,7 @@ public class MainActivity : Activity() {
      */
     @JvmField var tvInitialFocus: View? = null
 
-    fun restore(s: Screen) {
+    fun restore(s: Screen?) {
         KinoMainNavigationController.restore(this, s)
     }
 
@@ -1516,7 +1516,7 @@ public class MainActivity : Activity() {
         restore(s)
     }
 
-    fun renderReturn(screen: Screen) {
+    fun renderReturn(screen: Screen?) {
         KinoMainNavigationController.renderReturn(this, screen)
     }
 
@@ -1536,7 +1536,7 @@ public class MainActivity : Activity() {
         if (!isFinishing && hasWindowFocus()) showExitConfirmation()
     }
 
-    fun handleQuickExit(event: KeyEvent): Boolean =
+    fun handleQuickExit(event: KeyEvent?): Boolean =
         KinoMainToastAndExitController.handleQuickExit(this, event)
 
     fun confirmExitApp() {
@@ -1613,15 +1613,15 @@ public class MainActivity : Activity() {
     }
 
     fun loadDetail(site: Cms.Site?, id: String?, done: Done<Cms.Video>) {
-        SourceController.loadDetail(this, site, id, done)
+        if (site != null && id != null) SourceController.loadDetail(this, site, id, done)
     }
 
     fun loadDetail(site: Cms.Site?, id: String?, done: Done<Cms.Video>, onError: Done<Throwable>?) {
-        SourceController.loadDetail(this, site, id, done, onError)
+        if (site != null && id != null) SourceController.loadDetail(this, site, id, done, onError)
     }
 
     fun <T> load(label: String?, task: Work<T>, done: Done<T>) {
-        SourceController.load(this, label, task, done)
+        SourceController.load(this, label ?: "", task, done)
     }
 
     fun message(e: Throwable?): String = SourceController.message(e)
@@ -1697,7 +1697,7 @@ public class MainActivity : Activity() {
     }
 
     fun sourceAction(site: Cms.Site?, action: String?) {
-        SourceController.sourceAction(this, site, action)
+        SourceController.sourceAction(this, site, action ?: "")
     }
 
     fun pickDanmaku() {
@@ -1714,7 +1714,7 @@ public class MainActivity : Activity() {
 
     fun contentHome(site: Cms.Site?) {
         PlaybackControls.resetTvSessionSpeed()
-        HomeScreen(this, site).show()
+        if (site != null) HomeScreen(this, site).show()
     }
 
     fun chooseSources() {
@@ -1749,7 +1749,7 @@ public class MainActivity : Activity() {
      * active playback sessions while updating browsing, search, and home catalog anchor cleanly.
      */
     fun applyMultiSourceEffectiveBuild(
-        built: TvMultiSourceStore.EffectiveBuild,
+        built: TvMultiSourceStore.EffectiveBuild?,
         keepCatalogAnchor: Boolean,
         anchorRelTopPx: Int,
         fallbackScrollY: Int,
@@ -1799,7 +1799,7 @@ public class MainActivity : Activity() {
     }
 
     fun videos(s: Cms.Site?, cat: String?, title: String?, page: Int, search: String?) {
-        CatalogScreen.videos(this, s, cat, title, page, search)
+        if (s != null) CatalogScreen.videos(this, s, cat, title, page, search)
     }
 
     fun cancelArtwork() {
@@ -1813,7 +1813,7 @@ public class MainActivity : Activity() {
 
     @JvmOverloads
     fun detail(s: Cms.Site?, listing: Cms.Video?, ready: Cms.Video? = null) {
-        DetailScreen.show(this, s, listing, ready)
+        if (s != null && listing != null) DetailScreen.show(this, s, listing, ready)
         if (root != null && Build.VERSION.SDK_INT > 23) {
             activeTransition = PlayerTransitionHelper.animateTvPageFade(root!!, true, reduced, null)
         }
@@ -1855,7 +1855,7 @@ public class MainActivity : Activity() {
 
     fun liveKey(event: KeyEvent?): Boolean {
         if (liveSession == null || miniMode || current == null || !current!!.player) return false
-        return LiveController.liveKey(this, event)
+        return event != null && LiveController.liveKey(this, event)
     }
 
     fun globalSearchDialog() {
@@ -1981,7 +1981,7 @@ public class MainActivity : Activity() {
     }
 
     fun removeWatchHistory(key: String?, onUiComplete: Runnable?) {
-        KinoMainNavigationController.removeWatchHistory(this, key, onUiComplete)
+        if (key != null) KinoMainNavigationController.removeWatchHistory(this, key, onUiComplete)
     }
 
     fun overwriteWatchHistory(validJson: String?): Boolean =
@@ -1997,8 +1997,8 @@ public class MainActivity : Activity() {
         CatalogScreen.resumeHistory(this, e)
     }
 
-    fun playBookmark(site: Cms.Site?, video: Cms.Video?, bookmark: WatchHistory.Entry) {
-        CatalogScreen.playBookmark(this, site, video, bookmark)
+    fun playBookmark(site: Cms.Site?, video: Cms.Video?, bookmark: WatchHistory.Entry?) {
+        if (site != null && video != null) CatalogScreen.playBookmark(this, site, video, bookmark)
     }
 
     fun historyPage() {
@@ -2247,7 +2247,7 @@ public class MainActivity : Activity() {
             try {
                 p.pause()
                 playing = false
-                embyReporter?.update(p.getCurrentPosition(), true)
+                embyReporter?.update(p.getCurrentPosition().toLong(), true)
                 playStatus?.text = "已暂停 · 按确认继续"
             } catch (e: Exception) {
                 AppLog.w("MainActivity", "pause player onStop failed", e)
@@ -2364,7 +2364,7 @@ public class MainActivity : Activity() {
 
         @JvmStatic
         fun detectFormFactor(base: Context?, widthPixels: Int, heightPixels: Int, densityDpi: Int): Int =
-            KinoMainPoolAndFormFactorSupport.detectFormFactor(base, widthPixels, heightPixels, densityDpi)
+            KinoMainPoolAndFormFactorSupport.detectFormFactor(base ?: this, widthPixels, heightPixels, densityDpi)
 
         @JvmStatic
         fun resizeStartupArtworkPool(pool: ThreadPoolExecutor, cap: Int) {

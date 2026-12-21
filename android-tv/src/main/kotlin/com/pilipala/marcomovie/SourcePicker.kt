@@ -759,7 +759,7 @@ object SourcePicker {
                 a, restoreLabel, "source-restore-top", if (tv) 13f else 12f, false, 13, 6, 36
             )
             btnRestoreTop.setOnClickListener {
-                SourceSiteManager.showRestoreRemovedDialog(a, a.config)
+                SourceSiteManager.showRestoreRemovedDialog(a, a.config!!)
             }
             topToolButtons.add(btnRestoreTop)
             topToolPreviews.add("当前聚焦：回收站  ·  查看或一键恢复之前删除屏蔽的线路")
@@ -774,7 +774,7 @@ object SourcePicker {
             if (a.config?.depots != null && a.config!!.depots.length() > 0) {
                 val btnDepotTop = createLightweightPillButton(
                     a,
-                    "子仓库 (${a.config.depots.length()})",
+                    "子仓库 (${a.config!!.depots.length()})",
                     "source-depots-top",
                     if (tv) 13f else 12f,
                     false,
@@ -979,7 +979,7 @@ object SourcePicker {
             footerBtns.add(btnManageLines)
             if (a.config?.depots != null && a.config!!.depots.length() > 0) {
                 val btnWarehouses = a.navButton(
-                    "切换子仓库 (${a.config.depots.length()})",
+                    "切换子仓库 (${a.config!!.depots.length()})",
                     "warehouse-switch"
                 ) { showWarehouses(a) }
                 footerBtns.add(btnWarehouses)
@@ -1074,7 +1074,7 @@ object SourcePicker {
                     }
 
                     override fun onMenu(row: SiteRow) {
-                        SourceSiteManager.showSiteActionMenu(a, a.config, row.site, activeGroup)
+                        SourceSiteManager.showSiteActionMenu(a, a.config!!, row.site, activeGroup)
                     }
 
                     override fun onKey(
@@ -1234,7 +1234,7 @@ object SourcePicker {
                             }
                             groupPillSprings[batchBtn] = batchSpring
                             batchBtn.setOnClickListener {
-                                SourceSiteManager.showBatchGroupDialog(a, a.config, activeGroup)
+                                SourceSiteManager.showBatchGroupDialog(a, a.config!!, activeGroup)
                             }
                             batchBtn.setOnFocusChangeListener { _, f -> batchSpring.setFocused(f) }
                             val blp = LinearLayout.LayoutParams(-2, -2)

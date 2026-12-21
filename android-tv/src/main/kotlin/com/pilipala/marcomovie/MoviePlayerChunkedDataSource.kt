@@ -98,7 +98,7 @@ internal open class MoviePlayerChunkedDataSource(
                     totalLength = cr[2]
                     chunkRemaining = (cr[1] - currentPos) + 1L
                     val readAheadDisabled =
-                        disableReadAheadSupplier != null && disableReadAheadSupplier.asBoolean
+                        disableReadAheadSupplier != null && disableReadAheadSupplier.getAsBoolean()
                     if (!readAheadDisabled && QuarkRangeReadAhead.applies(dataSpec, cr)) {
                         readAhead = QuarkRangeReadAhead.forProxy(
                             innerFactory,

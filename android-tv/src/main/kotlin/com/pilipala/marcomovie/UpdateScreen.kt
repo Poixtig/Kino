@@ -112,7 +112,7 @@ internal class UpdateScreen(
         mirrorBadge.background = cardSurface(0x26FFFFFF, 0x1AFFFFFF, 999f, 0x55FFFFFF)
         titleRow.addView(mirrorBadge, LinearLayout.LayoutParams(-2, -2))
         a.body!!.addView(titleRow, LinearLayout.LayoutParams(-1, -2))
-        a.gap(a.body, 16)
+        a.gap(a.body!!, 16)
 
         // Two-Column Living-Room Dashboard: Left = Version & Actions, Right = Compact Changelog
         val splitRow = a.row()
@@ -347,7 +347,7 @@ internal class UpdateScreen(
         )
         a.body!!.addView(splitRow, LinearLayout.LayoutParams(-1, -2))
 
-        a.gap(a.body, 16)
+        a.gap(a.body!!, 16)
 
         // Compact Bottom Settings Strip (fits comfortably on 1080p/720p single screen)
         val bottomStrip = a.row()
@@ -464,8 +464,8 @@ internal class UpdateScreen(
         body.tag = "update-full-notes"
         body.text = fullNotes
         body.setLineSpacing(a.dp(5f).toFloat(), 1f)
-        body.isFocusable = a.isTvDevice
-        body.isFocusableInTouchMode = a.isTvDevice
+        body.isFocusable = a.isTvDevice()
+        body.isFocusableInTouchMode = a.isTvDevice()
         body.setPadding(a.dp(4f), a.dp(4f), a.dp(4f), a.dp(8f))
         AppDialog.Builder(a)
             .setTitle(versionTitle)
@@ -477,7 +477,7 @@ internal class UpdateScreen(
 
     fun refresh() {
         val installedVer = UpdateManager.installedVersion(a)
-        val tv = a.isTvDevice
+        val tv = a.isTvDevice()
         val platformLabel = if (tv) "Android TV 端" else "Android 手机端"
         val rel = updates.available
 
@@ -613,7 +613,7 @@ internal class UpdateScreen(
     }
 
     private fun openUnknownSourcesSettings(): Boolean {
-        val candidates = unknownSourcesSettingsFallbacks(a.packageName, a.isTvDevice)
+        val candidates = unknownSourcesSettingsFallbacks(a.packageName, a.isTvDevice())
         for (intent in candidates) {
             try {
                 if (a.packageManager.resolveActivity(intent, 0) == null) continue
@@ -723,7 +723,7 @@ internal class UpdateScreen(
             try {
                 val apkFile = updates.apk()
                 UpdateManager.verifyApk(a, apkFile, release)
-                val fileName = exportApkFileName(release.version, a.isTvDevice)
+                val fileName = exportApkFileName(release.version, a.isTvDevice())
                 val savedPath = saveApkToPublicDownloads(a, apkFile, fileName)
                 a.ui.post {
                     updates.busy = false
@@ -1161,7 +1161,7 @@ internal class UpdateScreen(
             val updates = UpdateManager.get(a)
             updates.prefs.edit().remove("pending_code").apply()
             val tvUnverifiedInstall =
-                a.isTvDevice && !canRequestPackageInstallsCompat(a) && updates.ready()
+                a.isTvDevice() && !canRequestPackageInstallsCompat(a) && updates.ready()
             if (tvUnverifiedInstall) {
                 updates.message =
                     "系统未完成安装。可确认「电视设置 → 账号与安全 → 安装未知来源的应用」已开启，或选择「保存到本机下载」后在电视媒体中心安装"

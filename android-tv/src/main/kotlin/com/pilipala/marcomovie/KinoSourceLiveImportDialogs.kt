@@ -179,7 +179,7 @@ internal object KinoSourceLiveImportDialogs {
         primary: Boolean,
         onClick: Runnable,
     ): View {
-        if (a.isTvDevice) {
+        if (a.isTvDevice()) {
             val b = a.navButton(label, null, onClick)
             b.gravity = Gravity.CENTER
             return b
@@ -207,7 +207,7 @@ internal object KinoSourceLiveImportDialogs {
             prefs.getString(Prefs.LIVE_NAME, ""),
         )
         val tip = a.text(
-            if (a.isTvDevice) {
+            if (a.isTvDevice()) {
                 "支持叠加导入多份 M3U / TXT (#genre#) / JSON 直播源；点击右侧二维码图标，手机扫码即可输入网址或直接上传文件："
             } else {
                 "支持叠加导入多份 M3U / TXT (#genre#) / JSON 高清直播源（如 IPv6 源、组播源），同名频道将自动合并优选："

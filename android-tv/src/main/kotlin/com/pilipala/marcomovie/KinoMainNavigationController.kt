@@ -159,7 +159,7 @@ object KinoMainNavigationController {
         capture(host)
         if (history && host.current != null) host.back.push(host.current)
         host.current = s
-        s.render.run()
+        s.render!!.run()
         restore(host, s)
     }
 
@@ -183,7 +183,7 @@ object KinoMainNavigationController {
         }
 
         val targetScreen = s!!
-        val detailLayer: View = host.root
+        val detailLayer: View = host.root!!
         val portal = resolveDetailPortalSelection(detailLayer)
         val posterOriginPx = portal.posterOriginPx
         val posterRadiusPx = if (portal.posterBitmap != null) host.dp(16f).toFloat() else 0f
@@ -334,10 +334,10 @@ object KinoMainNavigationController {
             PlaybackControls.resetTvSessionSpeed()
         }
         if (screen == null) return
-        if (host.isTvDevice() && screen.retainedHome != null && screen.retainedHome.resume()) {
+        if (host.isTvDevice() && screen.retainedHome != null && screen.retainedHome!!.resume()) {
             return
         }
-        screen.render.run()
+        screen.render!!.run()
     }
 
     /**
@@ -401,7 +401,7 @@ object KinoMainNavigationController {
                 if (!host.back.isEmpty()) {
                     host.current = host.back.pop()
                     renderReturn(host, host.current)
-                    restore(host, host.current)
+                    restore(host, host.current!!)
                 } else {
                     host.current = MainActivity.Screen(Runnable { host.home() })
                     renderReturn(host, host.current)
@@ -412,7 +412,7 @@ object KinoMainNavigationController {
         if (host.current != null && host.current!!.home) {
             if (host.isTvDevice() &&
                 host.current!!.retainedHome != null &&
-                host.current!!.retainedHome.returnLibraryToCategories()
+                host.current!!.retainedHome!!.returnLibraryToCategories()
             ) {
                 return true
             }
@@ -428,7 +428,7 @@ object KinoMainNavigationController {
             capture(host)
             host.current = host.back.pop()
             renderReturn(host, host.current)
-            restore(host, host.current)
+            restore(host, host.current!!)
         } else if (host.isTvDevice()) {
             host.confirmExitApp()
         } else {
@@ -844,7 +844,7 @@ object KinoMainNavigationController {
                     k == KeyEvent.KEYCODE_DPAD_RIGHT
             val curFocus = host.currentFocus
             if (isNavKey && (curFocus == null || !curFocus.isShown || !curFocus.isFocusable)) {
-                restore(host, host.current)
+                restore(host, host.current!!)
                 if (host.currentFocus != null) {
                     return true
                 }

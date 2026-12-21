@@ -161,7 +161,7 @@ internal object LiveController {
             SourceController.showLiveImportDialog(a)
         })
         a.body!!.addView(actions)
-        a.gap(a.body, 10)
+        a.gap(a.body!!, 10)
         try {
             val sources = sourcesFor(a)
             if (sources.isEmpty()) {
@@ -603,7 +603,7 @@ internal object LiveController {
             val next = MainActivity.Screen { PlaybackController.playerPage(a, site, video, ep) }
             next.player = true
             a.current = next
-            next.render.run()
+            next.render!!.run()
         } else {
             a.openPlayer(site, video, ep)
         }

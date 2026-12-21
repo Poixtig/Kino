@@ -171,7 +171,7 @@ internal object KinoPluginDialogWidgetStyler {
             tv.textSize = 13.5f
             tv.setLineSpacing(a.dp(3f).toFloat(), 1f)
         }
-        if (a.isTvDevice && !inHScroll && (tv.hasOnClickListeners() || tv.isClickable)) {
+        if (a.isTvDevice() && !inHScroll && (tv.hasOnClickListeners() || tv.isClickable)) {
             val label = PluginDialogStyler.textOf(tv)
             tv.isFocusable = true
             tv.isFocusableInTouchMode = false
@@ -220,7 +220,7 @@ internal object KinoPluginDialogWidgetStyler {
         input.setHintTextColor(0x73ebebf5)
         input.textSize = 14f
         input.setPadding(a.dp(14f), a.dp(11f), a.dp(14f), a.dp(11f))
-        if (a.isTvDevice && !inHScroll) {
+        if (a.isTvDevice() && !inHScroll) {
             TvQrInputHelper.attachToExistingPluginEditText(a, input)
         }
     }
@@ -245,7 +245,7 @@ internal object KinoPluginDialogWidgetStyler {
         val ih = d?.intrinsicHeight ?: 0
         val likelyQr = PluginDialogStyler.isLikelyQrDimensions(w, h, iw, ih, a.dp(100f))
         if (likelyQr) {
-            val tv = a.isTvDevice
+            val tv = a.isTvDevice()
             val maxQr = PluginDialogStyler.resolveMaxQrSizePx(
                 winH,
                 a.dp(if (tv) 132f else 148f),

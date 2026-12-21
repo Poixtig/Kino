@@ -675,7 +675,7 @@ internal object PlaybackDialogs {
             owner.activeDialog = dlg
             owner.dialogOpen = true
             owner.hideButtonTooltip(true)
-            if (a.hideControls != null) a.ui.removeCallbacks(a.hideControls)
+            if (a.hideControls != null) a.ui.removeCallbacks(a.hideControls!!)
         }
 
         val card = a.vertical()

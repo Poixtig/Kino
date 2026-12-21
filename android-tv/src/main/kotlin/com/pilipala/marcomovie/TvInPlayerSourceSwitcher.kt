@@ -338,13 +338,13 @@ internal object TvInPlayerSourceSwitcher {
                             val player = a.player
                             a.resumeAt =
                                 if (!isLiveMode && a.prepared && player != null) {
-                                    player.currentPosition
+                                    player.getCurrentPosition()
                                 } else {
                                     0
                                 }
                             PlaybackControls.markSleepTimerInPlaceSwitch()
                             if (LiveQualityPolicy.isEmbyLiveUrl(nextUrl)) {
-                                LiveController.playEmbyLiveAsync(a, site, video, resolved, nextUrl)
+                                LiveController.playEmbyLiveAsync(a, site, video!!, resolved, nextUrl)
                             } else {
                                 resolved.url = LocalProxy.rewrite(nextUrl)
                                 a.playerPage(site, video, resolved)
@@ -441,7 +441,7 @@ internal object TvInPlayerSourceSwitcher {
         if (isLiveMode || a == null) return 0
         val player = a.player
         if (a.prepared && player != null) {
-            val pos = player.currentPosition
+            val pos = player.getCurrentPosition()
             if (pos > 0) return pos
         }
         return maxOf(0, fallbackMs)
@@ -589,7 +589,7 @@ internal object TvInPlayerSourceSwitcher {
         }
         val ordered =
             a.tvSourceCheck.prioritizeSearch(
-                a.config,
+                a.config!!,
                 a.privateMode,
                 epoch,
                 remaining,

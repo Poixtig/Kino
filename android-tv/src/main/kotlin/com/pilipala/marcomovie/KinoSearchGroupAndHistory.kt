@@ -88,7 +88,7 @@ internal object KinoSearchGroupAndHistory {
         val labels = arrayOfNulls<String>(groups.size + 1)
         val included =
             if (a.tvSourceCheck != null && a.prefs != null) {
-                a.tvSourceCheck.included(a.config, allAvailable, TvSourceCheck.skipped(a.prefs))
+                a.tvSourceCheck.included(a.config!!, allAvailable, TvSourceCheck.skipped(a.prefs))
             } else {
                 allAvailable
             }

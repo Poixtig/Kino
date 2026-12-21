@@ -463,7 +463,7 @@ internal object TvV17PosterCard {
                     a.current != null &&
                     a.current!!.home &&
                     a.current!!.retainedHome != null &&
-                    a.current!!.retainedHome.isNavigating())
+                    a.current!!.retainedHome!!.isNavigating())
         ctrl.update(focused, reduced, immediate, a.dp(4.5f).toFloat(), a.dp(4f).toFloat())
     }
 }

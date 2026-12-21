@@ -103,11 +103,11 @@ internal object KinoSearchControlsAndImeHelper {
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP && event.action == KeyEvent.ACTION_DOWN) {
                 if (b === s.moreResults &&
                     s.tvResultRecycler != null &&
-                    s.tvResultRecycler.visibility == View.VISIBLE &&
+                    s.tvResultRecycler!!.visibility == View.VISIBLE &&
                     s.tvResultAdapter != null &&
-                    s.tvResultAdapter.itemCount > 0
+                    s.tvResultAdapter!!.itemCount > 0
                 ) {
-                    s.focusCardAt(s.tvResultAdapter.itemCount - 1)
+                    s.focusCardAt(s.tvResultAdapter!!.itemCount - 1)
                     return@setOnKeyListener true
                 }
                 if (b === s.retryAllBtn || b === s.retrySource) {
@@ -179,7 +179,7 @@ internal object KinoSearchControlsAndImeHelper {
             s.physicalKey(keyCode, event)
         }
         val halfGapPx = if (s.tvLeftMetrics != null) {
-            maxOf(1, a.dp(s.tvLeftMetrics.cmdGapHDp / 2f))
+            maxOf(1, a.dp(s.tvLeftMetrics!!.cmdGapHDp / 2f))
         } else {
             a.dp(3f)
         }

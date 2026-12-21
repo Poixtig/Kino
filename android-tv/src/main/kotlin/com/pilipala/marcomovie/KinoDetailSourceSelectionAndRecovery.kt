@@ -250,10 +250,10 @@ internal object KinoDetailSourceSelectionAndRecovery {
         }
         val checker = a.tvSourceCheck ?: return eligible
         return checker.prioritizeSearch(
-            a.config,
+            a.config!!,
             a.privateMode,
             a.engineEpoch,
-            checker.included(a.config, eligible, TvSourceCheck.skipped(a.prefs)),
+            checker.included(a.config!!, eligible, TvSourceCheck.skipped(a.prefs)),
             preferredKey,
             SystemClock.elapsedRealtime(),
         )

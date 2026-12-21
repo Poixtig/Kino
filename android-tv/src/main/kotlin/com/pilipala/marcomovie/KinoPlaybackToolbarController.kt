@@ -539,7 +539,7 @@ object KinoPlaybackToolbarController {
                 false
             }
         }
-        if (host.lastFocusedModernButton == null || host.lastFocusedModernButton.visibility != View.VISIBLE) {
+        if (host.lastFocusedModernButton == null || host.lastFocusedModernButton!!.visibility != View.VISIBLE) {
             host.lastFocusedModernButton = vis[0]
         }
         if (prevFocused is KinoModernIconButton && prevFocused.visibility != View.VISIBLE) {
@@ -550,13 +550,13 @@ object KinoPlaybackToolbarController {
             sleepExtendId,
             host.timeline.id,
         )
-        host.timeline.nextFocusDownId = host.lastFocusedModernButton.id
+        host.timeline.nextFocusDownId = host.lastFocusedModernButton!!.id
         refreshTooltipForCurrentFocus(host)
     }
 
     @JvmStatic
     fun relayout(host: PlaybackControls, mobileLandscape: Boolean) {
-        if (mobileLandscape != host.currentMobileLandscape || host.dockOverlay.childCount == 0) {
+        if (mobileLandscape != host.currentMobileLandscape || host.dockOverlay!!.childCount == 0) {
             host.currentMobileLandscape = mobileLandscape
             rebuildToolDock(host, mobileLandscape)
         }
@@ -572,7 +572,7 @@ object KinoPlaybackToolbarController {
     @JvmStatic
     fun rebuildToolDock(host: PlaybackControls, mobileLandscape: Boolean) {
         val a = host.a
-        host.dockOverlay.removeAllViews()
+        host.dockOverlay!!.removeAllViews()
         val tv = a.isTvDevice()
         val fsTool = host.buttons["fullscreen-tool"]
         if (fsTool != null) {
@@ -616,7 +616,7 @@ object KinoPlaybackToolbarController {
             vScroller.clipChildren = true
             vScroller.clipToPadding = true
             vScroller.addView(col, FrameLayout.LayoutParams(-1, -2))
-            host.dockOverlay.addView(vScroller, LinearLayout.LayoutParams(-1, -1))
+            host.dockOverlay!!.addView(vScroller, LinearLayout.LayoutParams(-1, -1))
             return
         }
 
@@ -675,11 +675,11 @@ object KinoPlaybackToolbarController {
             row.setPadding(vp(a, 6f), vp(a, 5f), vp(a, 6f), vp(a, 5f))
             hsv.addView(row, FrameLayout.LayoutParams(-2, -2))
             host.classicDockScroller = hsv
-            host.dockOverlay.addView(hsv, LinearLayout.LayoutParams(-2, -2))
+            host.dockOverlay!!.addView(hsv, LinearLayout.LayoutParams(-2, -2))
         } else {
             val rowLp = LinearLayout.LayoutParams(-2, -2)
             rowLp.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            host.dockOverlay.addView(row, rowLp)
+            host.dockOverlay!!.addView(row, rowLp)
         }
         syncModernActionVisibility(host)
     }

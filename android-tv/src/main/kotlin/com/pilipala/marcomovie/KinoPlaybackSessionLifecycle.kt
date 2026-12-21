@@ -270,7 +270,7 @@ internal object KinoPlaybackSessionLifecycle {
         var position = 0
         try {
             val player = a.player
-            if (player != null && a.prepared) position = player.currentPosition
+            if (player != null && a.prepared) position = player.getCurrentPosition()
         } catch (_: Exception) {
         }
         reporter.stop(position.toLong())

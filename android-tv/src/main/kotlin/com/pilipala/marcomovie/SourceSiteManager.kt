@@ -248,7 +248,7 @@ internal object SourceSiteManager {
             }
         }
         a.closeEngines()
-        if (a.config != null) ensureValidSelectedSite(a, a.config)
+        if (a.config != null) ensureValidSelectedSite(a, a.config!!)
         a.back.clear()
         a.open(MainActivity.Screen { a.home() }, false)
         if (reopenGroup != null) show(a, reopenGroup)
@@ -686,7 +686,7 @@ internal object SourceSiteManager {
         }
         val reordered = reorderSiteList(a.config!!.sites, orderedKeys)
         if (reordered.isEmpty()) return false
-        persistWorkingOrder(a, a.config, reordered)
+        persistWorkingOrder(a, a.config!!, reordered)
         return true
     }
 
@@ -1274,7 +1274,7 @@ internal object SourceSiteManager {
             for (s in config.sites) order.put(s.siteId())
             saved.put("order", order)
             a.prefs.edit().putString(key, saved.toString()).apply()
-            ensureValidSelectedSite(a, config)
+            ensureValidSelectedSite(a, config!!)
             a.back.clear()
             a.open(MainActivity.Screen { a.home() }, false)
             if (config.sites.isEmpty()) {
@@ -1412,7 +1412,7 @@ internal object SourceSiteManager {
         saveSelectedSiteOnly(a, site.key)
         if (a.current != null && a.current!!.home && a.current!!.retainedHome != null) {
             val sy = a.scroll?.scrollY ?: 0
-            a.current!!.retainedHome.switchSiteInPlace(site, 0, sy)
+            a.current!!.retainedHome!!.switchSiteInPlace(site, 0, sy)
         }
         return true
     }
@@ -1436,28 +1436,28 @@ internal object SourceSiteManager {
         if (a == null || a.config == null || a.prefs == null) return false
         val config = a.config
         val site = findSiteByKeyOrId(config, siteKey) ?: return false
-        val index = config.sites.indexOf(site)
+        val index = config!!.sites.indexOf(site)
         if (index < 0) return false
         val target =
             when (direction) {
                 "top" -> 0
                 "up" -> max(0, index - 1)
-                "down" -> min(config.sites.size - 1, index + 1)
+                "down" -> min(config!!.sites.size - 1, index + 1)
                 else -> index
             }
         if (target == index) return true
         return try {
             val key = activeProfileKey(a, config)
             val saved = loadSavedProfile(a, config)
-            val sites = ArrayList<Cms.Site>(config.sites)
+            val sites = ArrayList<Cms.Site>(config!!.sites)
             sites.remove(site)
             sites.add(target, site)
             val order = JSONArray()
             for (s in sites) order.put(s.siteId())
             saved.put("order", order)
             a.prefs.edit().putString(key, saved.toString()).apply()
-            config.sites.clear()
-            config.sites.addAll(sites)
+            config!!.sites.clear()
+            config!!.sites.addAll(sites)
             invalidatePickerCache()
             GlobalSearchScreen.invalidateContext(a)
             true
@@ -1578,13 +1578,13 @@ internal object SourceSiteManager {
             recordRemovedSites(a, toRemove)
             for (s in toRemove) {
                 hiddenSet.add(s.siteId())
-                config.sites.remove(s)
+                config!!.sites.remove(s)
             }
             val nextHidden = JSONArray()
             for (id in hiddenSet) nextHidden.put(id)
             saved.put("removed", nextHidden)
             val order = JSONArray()
-            for (s in config.sites) order.put(s.siteId())
+            for (s in config!!.sites) order.put(s.siteId())
             saved.put("order", order)
             a.prefs.edit().putString(key, saved.toString()).apply()
             ensureValidSelectedSite(a, config)
@@ -1613,10 +1613,10 @@ internal object SourceSiteManager {
         val config = a.config
         val restoredCount = clearRemovedSite(a, config, siteIdOrNullForAll)
         if (restoredCount <= 0) return 0
-        val origin = if (config.origin.isNotEmpty()) config.origin else a.configOrigin
-        if (!config.raw.isNullOrEmpty()) {
+        val origin = if (config!!.origin.isNotEmpty()) config!!.origin else a.configOrigin
+        if (!config!!.raw.isNullOrEmpty()) {
             try {
-                val fresh = Cms.parseConfig(config.raw, origin)
+                val fresh = Cms.parseConfig(config!!.raw, origin)
                 applyEdits(a, fresh, origin)
                 a.closeEngines()
                 a.config = fresh

@@ -200,7 +200,7 @@ internal object KinoDetailWorkbenchLinesHelper {
         val safeLineName = line?.name ?: ""
         val epCount = line?.episodes?.size ?: 0
         if (host.current != null) {
-            host.current.selection.select(
+            host.current!!.selection.select(
                 safeLineName,
                 EpisodeSelection.boundPage(s.activeInlinePage, epCount),
                 epCount

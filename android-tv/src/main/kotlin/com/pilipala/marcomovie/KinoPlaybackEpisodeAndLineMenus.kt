@@ -417,7 +417,7 @@ object KinoPlaybackEpisodeAndLineMenus {
         val qCount = if (qualities != null && qualities.length() > 1) qualities.length() else 0
         val videoTracks: List<String> =
             if (a.player != null && a.prepared) {
-                a.player.trackLabels(2) ?: Collections.emptyList()
+                a.player!!.trackLabels(2) ?: Collections.emptyList()
             } else {
                 Collections.emptyList()
             }
@@ -428,7 +428,7 @@ object KinoPlaybackEpisodeAndLineMenus {
                 video.title != null &&
                 video.title.trim().isNotEmpty() &&
                 !isLiveMode
-        val canEpg = isLiveMode && a.liveSession != null && a.liveSession.index >= 0
+        val canEpg = isLiveMode && a.liveSession != null && a.liveSession!!.index >= 0
         val lineCount = if (video != null && video.lines != null) video.lines.size else 0
         if (lineCount == 0 && qCount == 0 && vTrackMenuCount == 0 && !canCrossSearch && !canEpg) {
             controls.message("此内容只有当前地址。", onCancelBack)
@@ -560,7 +560,7 @@ object KinoPlaybackEpisodeAndLineMenus {
                 if (vTrackMenuCount > 0 && i >= vTrackStart && i < vTrackStart + vTrackMenuCount) {
                     val vtChoice = i - vTrackStart
                     if (a.player != null && a.prepared) {
-                        a.player.selectTrack(2, if (vtChoice == 0) -1 else vtChoice - 1)
+                        a.player!!.selectTrack(2, if (vtChoice == 0) -1 else vtChoice - 1)
                         a.toast(
                             if (vtChoice == 0) "已切换为自动优选画质" else "已锁定所选视频画质轨道"
                         )
@@ -580,13 +580,13 @@ object KinoPlaybackEpisodeAndLineMenus {
                             PlaybackController.applyCandidateHeaders(site, resolved, qObj)
                             a.resumeAt =
                                 if (!isLiveMode && a.prepared && a.player != null) {
-                                    a.player.getCurrentPosition()
+                                    a.player!!.getCurrentPosition()
                                 } else {
                                     0
                                 }
                             PlaybackControls.markSleepTimerInPlaceSwitch()
                             if (LiveQualityPolicy.isEmbyLiveUrl(nextUrl)) {
-                                LiveController.playEmbyLiveAsync(a, site, video, resolved, nextUrl)
+                                LiveController.playEmbyLiveAsync(a, site, video!!, resolved, nextUrl)
                             } else {
                                 resolved.url = LocalProxy.rewrite(nextUrl)
                                 a.playerPage(site, video, resolved)
@@ -627,7 +627,7 @@ object KinoPlaybackEpisodeAndLineMenus {
                         }
                         val resumePos =
                             if (!isLiveMode && a.prepared && a.player != null) {
-                                a.player.getCurrentPosition()
+                                a.player!!.getCurrentPosition()
                             } else {
                                 0
                             }

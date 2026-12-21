@@ -381,9 +381,9 @@ internal object SettingsScreenDriveAndWallpaperSupport {
         val cloudOn = TvCommunitySkipClient.isEnabled(a)
         val countdownOn = PlayerHudPrefs.isSkipCountdownEnabled(a)
         val skipRecordCount = PlaybackControls.countVideoSkipRecords(a)
-        val v2MarkerCount = if (a.isTvDevice) VideoMarkerRepository.count(a) else 0
+        val v2MarkerCount = if (a.isTvDevice()) VideoMarkerRepository.count(a) else 0
         val recordSummary =
-            if (a.isTvDevice) {
+            if (a.isTvDevice()) {
                 val markerText = if (v2MarkerCount < 0) "读取异常" else "$v2MarkerCount 条"
                 "本剧规则 $skipRecordCount 条 · 本集打点 $markerText"
             } else {

@@ -320,7 +320,7 @@ internal object TvRemoteConfigDialog {
             val selectedKey = if (host.prefs != null) host.prefs.getString(Prefs.SELECTED_SITE, "") else ""
             var currentSiteName = ""
             if (host.config?.sites != null) {
-                for (s in host.config.sites) {
+                for (s in host.config!!.sites) {
                     if (s != null && selectedKey == s.key) {
                         currentSiteName = s.name
                         break
@@ -367,7 +367,7 @@ internal object TvRemoteConfigDialog {
                     val out = JSONObject()
                     out.put("name", SourceDisplayName.format(host, d.optString("name", "子仓库 ${i + 1}")))
                     out.put("url", dUrl)
-                    out.put("active", dUrl.isNotEmpty() && dUrl == host.config.origin)
+                    out.put("active", dUrl.isNotEmpty() && dUrl == host.config!!.origin)
                     depotsArr.put(out)
                 }
             }
@@ -376,7 +376,7 @@ internal object TvRemoteConfigDialog {
             val sitesArr = JSONArray()
             if (host.config?.sites != null) {
                 val overriddenIds = SourcePicker.overriddenSiteIds(host, host.config)
-                for (s in host.config.sites) {
+                for (s in host.config!!.sites) {
                     if (s == null) continue
                     val avail = host.available(s)
                     val sid = s.siteId()
@@ -556,7 +556,7 @@ internal object TvRemoteConfigDialog {
                     if (rowObj.optString("_warehouseRoot", "").isNotEmpty()) {
                         rowObj.optString("_warehouseRoot", "")
                     } else {
-                        host.config.warehouse ?: ""
+                        host.config!!.warehouse ?: ""
                     }
                 val selected = Cms.parseConfig(SourceController.fetchImport(host, url), url)
                 if (host.multiSourceStore != null

@@ -66,16 +66,16 @@ internal object KinoSourcePickerShellController {
         val screenW =
             if (visRect.width() > 0) {
                 Math.min(a.windowWidth(), visRect.width())
-            } else if (a.root != null && a.root.width > 0) {
-                a.root.width
+            } else if (a.root != null && a.root!!.width > 0) {
+                a.root!!.width
             } else {
                 a.windowWidth()
             }
         val screenH =
             if (visRect.height() > 0) {
                 Math.min(a.windowHeight(), visRect.height())
-            } else if (a.root != null && a.root.height > 0) {
-                a.root.height
+            } else if (a.root != null && a.root!!.height > 0) {
+                a.root!!.height
             } else {
                 a.windowHeight()
             }
@@ -124,9 +124,9 @@ internal object KinoSourcePickerShellController {
         prof.enterNs = tEnterNs
         SourcePicker.lastOpenProfile = prof
 
-        if (a.sourceDialog != null && a.sourceDialog.isShowing) {
+        if (a.sourceDialog != null && a.sourceDialog!!.isShowing) {
             try {
-                a.sourceDialog.dismiss()
+                a.sourceDialog!!.dismiss()
             } catch (_: Throwable) {
             }
         }

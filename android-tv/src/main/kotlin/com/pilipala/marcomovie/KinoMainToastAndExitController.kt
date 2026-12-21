@@ -58,7 +58,7 @@ internal object KinoMainToastAndExitController {
     @JvmStatic
     fun showExitConfirmation(a: MainActivity?) {
         if (a == null || a.isFinishing) return
-        if (a.appDialog != null && a.appDialog.isShowing) return
+        if (a.appDialog != null && a.appDialog!!.isShowing) return
         val dialog = AppDialog.Builder(a)
             .setTitle("退出应用")
             .setMessage("确定要退出 Kino 吗？")

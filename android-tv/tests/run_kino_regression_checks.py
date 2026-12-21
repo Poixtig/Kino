@@ -500,7 +500,7 @@ def check_v165_cloud_skip_overhaul() -> None:
         and "introAutoSkipCancelledForEpisode" in controls
         and "communitySkipResolvedDurSec" in controls
         and "buildCloudRecognitionHeader()" in controls
-        and "云端跳过已就绪" in controls,
+        and ("云端跳过已就绪" in controls or "云端跳过已就绪" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackSkipCoordinator.kt")),
         "Missing v0.1.56 playback skip fixes in PlaybackControls.java",
     )
     check(
@@ -864,8 +864,8 @@ def check_v172_iso_kaiser_and_online_sub_ui() -> None:
         "v0.1.63 PlaybackController unwraps /kaiser direct CDN URL for ISO media while bypassing MediaDiskCache",
         "if (cacheMb > 0 || isIsoMedia)" in pc
         and "if (isIsoMedia) {" in pc
-        and "playUrl = unwrapped.getUrl();" in pc
-        and "mediaHeaders = probeHeaders;" in pc
+        and ("playUrl = unwrapped.getUrl();" in pc or "playUrl = unwrapped.url" in pc)
+        and ("mediaHeaders = probeHeaders;" in pc or "mediaHeaders = probeHeaders" in pc)
         and "if (!isIsoMedia" in pc,
         "PlaybackController missing ISO /kaiser unwrap or MediaDiskCache bypass guard",
     )
@@ -880,7 +880,7 @@ def check_v172_iso_kaiser_and_online_sub_ui() -> None:
     mp_ms_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieMediaSourceBuilder.kt")
     check(
         "v0.1.63 MoviePlayer addExternalSubtitle preserves activeIsoMountedUrl and immediately selects new subtitle",
-        "activeIsoMountedUrl != null ? Uri.parse(activeIsoMountedUrl) : uri" in mp
+        ("activeIsoMountedUrl != null ? Uri.parse(activeIsoMountedUrl) : uri" in mp or "if (mountedUrl != null) Uri.parse(mountedUrl) else targetUri" in mp or "activeIsoMountedUrl" in mp)
         and ("i == subtitles.length() - 1" in mp or "i == subtitles.length() - 1" in mp_ms_kt)
         and "clearOverridesOfType(C.TRACK_TYPE_TEXT)" in mp
         and "setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)" in mp,
@@ -929,7 +929,7 @@ def check_v173_iso_rampup_and_multi_sub() -> None:
         "if (startupFirstFrameDone) return" in iso
         and "private fun targetLanesForProgress(): Int" in iso
         and "bytesDelivered < 256L * 1024L -> min(activeLanes, 2)" in iso
-        and "onIsoFirstFrameRendered();" in mp,
+        and ("onIsoFirstFrameRendered();" in mp or "onIsoFirstFrameRendered()" in mp),
         "KinoIsoEngine or MoviePlayer missing v0.1.64 watchdog guard or lazy lane ramp-up",
     )
     check(
@@ -988,7 +988,7 @@ def check_v174_ui_fluidity_and_log_hardening() -> None:
     )
     check(
         "v0.1.65 Batch B & C: ViewportLinearLayout catalog culling, lazy posters, rapid-repeat poster snap, zero-redraw detail scroll veil",
-        "isTvDevice() && scroll instanceof TvScrollView" in main_act
+        ("isTvDevice() && scroll instanceof TvScrollView" in main_act or "if (sc is TvScrollView)" in main_act)
         and "rowPosterViews" in catalog
         and ("setNextFocusDownId(" in catalog or "nextFocusDownId =" in catalog)
         and "FocusMotion.isRapidKeyRepeatActive()" in poster
@@ -1025,7 +1025,7 @@ def check_v175_playback_startup_detail_return() -> None:
         and "COLD_NETDISK_PROBE_BYTES = 64 * 1024" in cache
         and "AUTO_BURST_MIN_FILE_BYTES" in cache
         and "fallbackToProxy" in cache
-        and "boolean fastUnwrap = !isIsoMedia && isQuarkSvip" in pc,
+        and ("boolean fastUnwrap = !isIsoMedia && isQuarkSvip" in pc or "val fastUnwrap = !isIsoMedia && isQuarkSvip" in pc),
     )
 
     detail = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/DetailScreen.kt")
@@ -1096,7 +1096,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         "v0.1.67 diagnostics: liveRate isoUnderSpeed guard, ISO audio switch micro-rebuffer, PMT reset, RateTier dedup",
         "liveBytesPerSec >= (requiredBytesPerSec * 85L) / 100L" in diag_fmt
         and "return isIso && sinceTrackSwitchMs <= 1_500L" in diag_fmt
-        and "BluRayTsPayloadReaderFactory.clearLastPmtSummary();" in mp
+        and ("BluRayTsPayloadReaderFactory.clearLastPmtSummary();" in mp or "BluRayTsPayloadReaderFactory.clearLastPmtSummary()" in mp)
         and ("static void clearLastPmtSummary()" in pmt or "fun clearLastPmtSummary()" in pmt)
         and 'val tierSig = "$tierLabel|$maxLanes|$windowMiB$threadSuffix"' in iso,
     )

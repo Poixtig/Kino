@@ -243,7 +243,7 @@ internal object KinoAppearanceStudioUiSupport {
         card.setOnFocusChangeListener { _, focused ->
             cardSpring.setFocused(focused)
             if (focused && a.homeAmbient != null) {
-                a.homeAmbient.previewCustomColors(leftColor, rightColor)
+                a.homeAmbient!!.previewCustomColors(leftColor, rightColor)
             }
         }
         card.setOnClickListener {

@@ -45,7 +45,7 @@ internal object KinoPlaybackClockController {
         if (a == null || a.playerChrome == null || outputState == null || !a.prepared) return
         val mpvVoOk = PlaybackController.isMpvVoConfigured(ready, currentSurface)
         val mode = outputState.resolveOverlayMode(mpvVoOk)
-        a.playerChrome.applyOutputOverlayMode(mode, PlaybackController.STALLED_NO_PICTURE_MESSAGE)
+        a.playerChrome!!.applyOutputOverlayMode(mode, PlaybackController.STALLED_NO_PICTURE_MESSAGE)
         if (mode == PlaybackOutputState.UiOverlayMode.RECOVERY_STALLED_ERROR &&
             !a.controlsVisible
         ) {

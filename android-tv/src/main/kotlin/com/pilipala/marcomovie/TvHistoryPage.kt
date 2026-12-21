@@ -277,7 +277,7 @@ internal object TvHistoryPage {
                                             if (a.isFinishing || a.isDestroyed || a.privateMode || a.tvHistoryHostCache != null) {
                                                 return
                                             }
-                                            if (a.tvStage == null || a.tvStage.width <= 0) {
+                                            if (a.tvStage == null || a.tvStage!!.width <= 0) {
                                                 if (tries[0]++ < 6) {
                                                     a.ui.postDelayed(this, 50L)
                                                 }
@@ -545,7 +545,7 @@ internal object TvHistoryPage {
                         || a.player != null
                         || a.sourceDialog != null
                         || a.current == null
-                        || !a.current.home
+                        || !a.current!!.home
                     ) {
                         return
                     }
@@ -554,7 +554,7 @@ internal object TvHistoryPage {
                         a.ui.postDelayed(this, 3600L)
                         return
                     }
-                    if (a.current.retainedHome != null && a.current.retainedHome.busy) {
+                    if (a.current!!.retainedHome != null && a.current!!.retainedHome.busy) {
                         a.ui.postDelayed(this, 900L)
                         return
                     }
@@ -583,7 +583,7 @@ internal object TvHistoryPage {
                         val step =
                             object : Runnable {
                                 override fun run() {
-                                    if (a.isFinishing || a.isDestroyed || a.player != null || a.sourceDialog != null || a.current == null || !a.current.home) {
+                                    if (a.isFinishing || a.isDestroyed || a.player != null || a.sourceDialog != null || a.current == null || !a.current!!.home) {
                                         return
                                     }
                                     val now = pool.getRecycledViewCount(0)
@@ -603,7 +603,7 @@ internal object TvHistoryPage {
                                     }
                                     a.ui.postDelayed(
                                         {
-                                            if (a.isFinishing || a.isDestroyed || a.player != null || a.sourceDialog != null || a.current == null || !a.current.home) {
+                                            if (a.isFinishing || a.isDestroyed || a.player != null || a.sourceDialog != null || a.current == null || !a.current!!.home) {
                                                 return@postDelayed
                                             }
                                             try {
@@ -624,7 +624,7 @@ internal object TvHistoryPage {
                                                     if (e != null && !e.poster.isNullOrEmpty()) {
                                                         a.ui.postDelayed(
                                                             {
-                                                                if (!a.isFinishing && a.generation == homeGen && a.current != null && a.current.home) {
+                                                                if (!a.isFinishing && a.generation == homeGen && a.current != null && a.current!!.home) {
                                                                     ImageLoader.preloadDiskCachedPoster(a, e.poster, artWPx, artHPx)
                                                                 }
                                                             },
@@ -659,7 +659,7 @@ internal object TvHistoryPage {
         if (entries.isEmpty()) {
             tvHistoryHostRef?.get()?.lastFingerprint = ""
             a.renderPage("", "")
-            a.body.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(36f))
+            a.body!!.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(36f))
             CatalogScreen.addModernHeader(
                 a,
                 "观看历史",
@@ -700,9 +700,9 @@ internal object TvHistoryPage {
 
             val hasExistingChildren = host.grid.childCount > 0
             val fingerprint = if (hasExistingChildren) historyEntriesFingerprint(entries) else ""
-            val freshOpen = a.current == null || a.current.focus == null
+            val freshOpen = a.current == null || a.current!!.focus == null
             val expectedFirstTag = "history:${entries[0].key()}"
-            val savedFocusTag = if (!freshOpen && a.current != null) a.current.focus else null
+            val savedFocusTag = if (!freshOpen && a.current != null) a.current!!.focus else null
             val savedFocusPos =
                 if (savedFocusTag != null && savedFocusTag.startsWith("history:")) {
                     entries.indexOfFirst { savedFocusTag == "history:${it.key()}" }
@@ -825,7 +825,7 @@ internal object TvHistoryPage {
             a.addButton(topActions, a.navButton("多端云同步", "history-cloud-sync") { CloudSyncDialog.show(a) { a.refresh() } })
         }
         a.addButton(topActions, a.navButton("清空观看历史", "history-clear") { confirmClearHistory(a) })
-        a.body.addView(topActions)
+        a.body!!.addView(topActions)
         for (e in entries) {
             val line = a.row()
             line.clipChildren = false
@@ -848,7 +848,7 @@ internal object TvHistoryPage {
                     }
                 },
             )
-            a.body.addView(line)
+            a.body!!.addView(line)
             a.gap(a.body, 8)
         }
     }

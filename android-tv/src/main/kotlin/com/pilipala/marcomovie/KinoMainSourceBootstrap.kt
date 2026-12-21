@@ -155,7 +155,7 @@ internal object KinoMainSourceBootstrap {
 
     @JvmStatic
     fun home(a: MainActivity) {
-        if (a.current != null) a.current.home = true
+        if (a.current != null) a.current!!.home = true
         PlaybackControls.resetTvSessionSpeed()
         var selected: Cms.Site? = null
         val selectedKey = a.prefs?.getString(Prefs.SELECTED_SITE, "").orEmpty()
@@ -189,7 +189,7 @@ internal object KinoMainSourceBootstrap {
             return
         }
         val prevSelected = a.prefs?.getString(Prefs.SELECTED_SITE, "").orEmpty()
-        val playingNow = a.player != null || (a.current != null && a.current.player)
+        val playingNow = a.player != null || (a.current != null && a.current!!.player)
         a.closeEngines()
         GlobalSearchScreen.invalidateContext(a)
         a.config = built.config

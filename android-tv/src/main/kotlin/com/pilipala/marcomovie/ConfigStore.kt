@@ -13,7 +13,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicLong
 
 /** Configuration destination, independent from preferences and media/account storage. */
-internal class ConfigStore(@JvmField val directory: File) {
+class ConfigStore(@JvmField val directory: File) {
     class PointerSnapshot @JvmOverloads constructor(
         @JvmField val origin: String?,
         @JvmField val selectedSite: String?,

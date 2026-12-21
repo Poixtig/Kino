@@ -221,8 +221,8 @@ internal object KinoDetailSourceSelectionAndRecovery {
     @JvmStatic
     fun collectUserSearchableSites(a: MainActivity?): List<Cms.Site> {
         val sources = ArrayList<Cms.Site>()
-        if (a == null || a.config == null || a.config.sites == null) return sources
-        for (site in SourcePreferences.prioritized(a, a.config.sites)) {
+        if (a == null || a.config == null || a.config!!.sites == null) return sources
+        for (site in SourcePreferences.prioritized(a, a.config!!.sites)) {
             if (site == null || !site.searchable || !a.available(site)) continue
             if (SourceController.isConfigOrNetdiskSite(site)) continue
             sources.add(site)

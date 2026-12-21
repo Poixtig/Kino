@@ -25,7 +25,7 @@ object KinoToolbarTooltipController {
     @JvmStatic
     fun initButtonTooltip(host: PlaybackControls) {
         val a = host.a
-        if (a.playerChrome == null || a.playerChrome.overlay == null) return
+        if (a.playerChrome == null || a.playerChrome!!.overlay == null) return
         val modernTv = host.modernTv
         val u = PlayerChrome.modernUnit(a)
         val reducedTrans = a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
@@ -67,7 +67,7 @@ object KinoToolbarTooltipController {
         UiCompat.setElevation(tip, (if (modernTv) vp(a, 14f) else dp(a, 14)).toFloat())
         tip.visibility = View.GONE
         tip.alpha = 0f
-        a.playerChrome.overlay.addView(
+        a.playerChrome!!.overlay.addView(
             tip,
             FrameLayout.LayoutParams(-2, -2, Gravity.LEFT or Gravity.TOP),
         )
@@ -90,7 +90,7 @@ object KinoToolbarTooltipController {
         val tip = host.buttonTooltip
         if (tip == null ||
             a.playerChrome == null ||
-            a.playerChrome.overlay == null ||
+            a.playerChrome!!.overlay == null ||
             anchor == null ||
             host.buttons[key] !== anchor ||
             !anchor.hasFocus()
@@ -109,7 +109,7 @@ object KinoToolbarTooltipController {
         if (!a.controlsVisible ||
             host.dialogOpen ||
             a.miniMode ||
-            a.playerChrome.progressOnlyMode ||
+            a.playerChrome!!.progressOnlyMode ||
             anchor.visibility != View.VISIBLE
         ) {
             hideButtonTooltip(host, true)
@@ -125,7 +125,7 @@ object KinoToolbarTooltipController {
         if (!label.contentEquals(tip.text)) {
             tip.text = label
         }
-        val overlay = a.playerChrome.overlay
+        val overlay = a.playerChrome!!.overlay
         if (overlay.width > 0 && anchor.width > 0 && anchor.isAttachedToWindow) {
             positionButtonTooltip(host, anchor, true)
         }
@@ -137,7 +137,7 @@ object KinoToolbarTooltipController {
                 !a.controlsVisible ||
                 host.dialogOpen ||
                 a.miniMode ||
-                (a.playerChrome != null && a.playerChrome.progressOnlyMode)
+                (a.playerChrome != null && a.playerChrome!!.progressOnlyMode)
             ) {
                 return@post
             }
@@ -157,13 +157,13 @@ object KinoToolbarTooltipController {
         if (tip == null ||
             tipBg == null ||
             a.playerChrome == null ||
-            a.playerChrome.overlay == null ||
+            a.playerChrome!!.overlay == null ||
             anchor == null ||
             !anchor.isAttachedToWindow
         ) {
             return
         }
-        val overlay = a.playerChrome.overlay
+        val overlay = a.playerChrome!!.overlay
         val contentW = overlay.width - overlay.paddingLeft - overlay.paddingRight
         val contentH = overlay.height - overlay.paddingTop - overlay.paddingBottom
         if (contentW <= 0 || contentH <= 0 || anchor.width <= 0) return
@@ -185,12 +185,12 @@ object KinoToolbarTooltipController {
         anchor.getLocationInWindow(anchorLoc)
         var anchorTopWindowY = anchorLoc[1]
         if (!modernTv &&
-            a.playerChrome.dock != null &&
-            a.playerChrome.dock.visibility == View.VISIBLE &&
-            a.playerChrome.dock.height > 0
+            a.playerChrome!!.dock != null &&
+            a.playerChrome!!.dock.visibility == View.VISIBLE &&
+            a.playerChrome!!.dock.height > 0
         ) {
             val dockLoc = IntArray(2)
-            a.playerChrome.dock.getLocationInWindow(dockLoc)
+            a.playerChrome!!.dock.getLocationInWindow(dockLoc)
             if (dockLoc[1] > 0) {
                 anchorTopWindowY = min(anchorLoc[1], dockLoc[1])
             }
@@ -271,7 +271,7 @@ object KinoToolbarTooltipController {
                 a.controlsVisible &&
                 !host.dialogOpen &&
                 !a.miniMode &&
-                (a.playerChrome == null || !a.playerChrome.progressOnlyMode)
+                (a.playerChrome == null || !a.playerChrome!!.progressOnlyMode)
             ) {
                 return@Runnable
             }
@@ -326,7 +326,7 @@ object KinoToolbarTooltipController {
             !a.controlsVisible ||
             host.dialogOpen ||
             a.miniMode ||
-            (a.playerChrome != null && a.playerChrome.progressOnlyMode)
+            (a.playerChrome != null && a.playerChrome!!.progressOnlyMode)
         ) {
             hideButtonTooltip(host, true)
             return

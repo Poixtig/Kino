@@ -72,7 +72,7 @@ internal class TvMarkerHost(
             !a.isLive() &&
             !a.isCast() &&
             a.current != null &&
-            a.current.player &&
+            a.current!!.player &&
             !a.miniMode &&
             a.prepared &&
             a.player != null &&
@@ -84,7 +84,7 @@ internal class TvMarkerHost(
             !controls.isUserSeeking() &&
             !controls.transitioning &&
             !controls.dialogOpen &&
-            (a.appDialog == null || !a.appDialog.isShowing)
+            (a.appDialog == null || !a.appDialog!!.isShowing)
 
     fun open(event: KeyEvent?): Boolean {
         if (event == null ||
@@ -111,7 +111,7 @@ internal class TvMarkerHost(
                     a.playbackLoading == null &&
                     !controls.transitioning &&
                     !controls.dialogOpen &&
-                    (a.appDialog == null || !a.appDialog.isShowing)
+                    (a.appDialog == null || !a.appDialog!!.isShowing)
             }
         try {
             val revision = load().revision
@@ -209,7 +209,7 @@ internal class TvMarkerHost(
                 )
             overlay = ov
             a.markerHost = this
-            a.root.addView(ov, FrameLayout.LayoutParams(-1, -1))
+            a.root!!.addView(ov, FrameLayout.LayoutParams(-1, -1))
             ov.frozen(tx.entry, tx.duration)
             ov.scopeLabel(repo.persistent)
             ov.requestFocus()
@@ -266,8 +266,8 @@ internal class TvMarkerHost(
         overlay = null
         transaction = null
         if (a.markerHost === this) a.markerHost = null
-        if (valid() && a.foreground && a.hasWindowFocus() && a.current != null && a.current.player) {
-            a.root.requestFocus()
+        if (valid() && a.foreground && a.hasWindowFocus() && a.current != null && a.current!!.player) {
+            a.root!!.requestFocus()
         }
     }
 
@@ -314,7 +314,7 @@ internal class TvMarkerHost(
             }
         val repo = repository ?: return
         val field = snapshot.field(repo.identity, intro)
-        val duration = if (a.player == null) 0L else a.player.duration.toLong()
+        val duration = if (a.player == null) 0L else a.player!!.duration.toLong()
         val mode =
             when (field.mode) {
                 VideoMarkerStore.NODE -> "绝对节点 ${field.position} 毫秒"
@@ -350,8 +350,8 @@ internal class TvMarkerHost(
                         controls.site,
                         controls.video,
                         intro,
-                        if (a.player == null) 0 else a.player.currentPosition,
-                        if (a.player == null) 0 else a.player.duration,
+                        if (a.player == null) 0 else a.player!!.currentPosition,
+                        if (a.player == null) 0 else a.player!!.duration,
                         controls::updateLabels,
                     )
                 } else {

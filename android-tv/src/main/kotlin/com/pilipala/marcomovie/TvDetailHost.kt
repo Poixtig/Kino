@@ -611,17 +611,17 @@ object TvDetailHost {
 
         val playingLine =
             a.playbackControls != null &&
-                a.playbackControls.video === video &&
+                a.playbackControls!!.video === video &&
                 targetLine != null &&
                 targetLine === a.activeLine
-        val playingIndex = if (playingLine) a.playbackControls.episodeIndex() else -1
+        val playingIndex = if (playingLine) a.playbackControls!!.episodeIndex() else -1
         val savedEpisodeTag =
             when {
                 playingIndex >= 0 && targetLine != null ->
                     "episode:${targetLine.name}:$playingIndex"
                 a.current != null &&
                     targetLine != null &&
-                    targetLine.name == a.current.episodeFocusLine ->
+                    targetLine.name == a.current!!.episodeFocusLine ->
                     "episode:${targetLine.name}:${a.current.episodeFocus}"
                 else -> null
             }
@@ -2157,13 +2157,13 @@ object TvDetailHost {
         started: Long,
         playable: Boolean,
     ) {
-        a.root.removeView(a.scroll)
+        a.root!!.removeView(a.scroll)
         if (!a.reduced) {
             ui.view.alpha = 0f
             ui.view.scaleX = 0.985f
             ui.view.scaleY = 0.985f
         }
-        a.root.addView(ui.view, FrameLayout.LayoutParams(-1, -1))
+        a.root!!.addView(ui.view, FrameLayout.LayoutParams(-1, -1))
         if (!a.reduced) {
             ui.view
                 .animate()

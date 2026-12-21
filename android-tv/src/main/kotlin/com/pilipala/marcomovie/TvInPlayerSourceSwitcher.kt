@@ -137,12 +137,12 @@ internal object TvInPlayerSourceSwitcher {
         val qualities = resolved?.media?.optJSONArray("qualities")
         val qCount = if (qualities != null && qualities.length() > 1) qualities.length() else 0
         val videoTracks: List<String> =
-            if (a.player != null && a.prepared) a.player.trackLabels(2)
+            if (a.player != null && a.prepared) a.player!!.trackLabels(2)
             else Collections.emptyList()
         val vTrackMenuCount = if (videoTracks.size > 1) videoTracks.size + 1 else 0
         val isLiveMode = site != null && "live" == site.key
         val canCrossSource = video != null && !video.title.isNullOrBlank() && !isLiveMode
-        val canEpg = isLiveMode && a.liveSession != null && a.liveSession.index >= 0
+        val canEpg = isLiveMode && a.liveSession != null && a.liveSession!!.index >= 0
         val lineCount = video?.lines?.size ?: 0
 
         val altSources = ArrayList<TvDetailHost.SourceCandidate>()
@@ -500,7 +500,7 @@ internal object TvInPlayerSourceSwitcher {
                         context.matches(a.config, a.privateMode, a.engineEpoch) &&
                         !a.isFinishing &&
                         a.current != null &&
-                        a.current.player
+                        a.current!!.player
                 }
 
                 fun next() {

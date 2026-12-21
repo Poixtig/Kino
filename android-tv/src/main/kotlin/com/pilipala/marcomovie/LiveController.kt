@@ -92,7 +92,7 @@ internal object LiveController {
     fun rawSourcesFor(a: MainActivity?): List<LiveCatalog.Source> {
         if (a == null) return Collections.emptyList()
         val raw = a.config?.raw.orEmpty()
-        val origin = if (!a.config?.origin.isNullOrEmpty()) a.config.origin else a.configOrigin
+        val origin = if (!a.config?.origin.isNullOrEmpty()) a.config!!.origin else a.configOrigin
         val customJson = a.prefs?.getString(Prefs.LIVE_SOURCES_JSON, "").orEmpty()
         val customUrl = a.prefs?.getString(Prefs.LIVE_URL, "").orEmpty()
         val customName = a.prefs?.getString(Prefs.LIVE_NAME, "自定义直播源").orEmpty()
@@ -160,7 +160,7 @@ internal object LiveController {
         a.addButton(actions, a.button("＋ 导入直播源 (M3U / TXT / JSON)", "live-import") {
             SourceController.showLiveImportDialog(a)
         })
-        a.body.addView(actions)
+        a.body!!.addView(actions)
         a.gap(a.body, 10)
         try {
             val sources = sourcesFor(a)
@@ -175,7 +175,7 @@ internal object LiveController {
                     row = a.row()
                     val rlp = LinearLayout.LayoutParams(-1, -2)
                     rlp.bottomMargin = a.dp(10f)
-                    a.body.addView(row, rlp)
+                    a.body!!.addView(row, rlp)
                 }
                 val source = sources[i]
                 val btn = a.button(source.name, "live-source:${source.name}") {
@@ -204,7 +204,7 @@ internal object LiveController {
                     row = a.row()
                     val rlp = LinearLayout.LayoutParams(-1, -2)
                     rlp.bottomMargin = a.dp(10f)
-                    a.body.addView(row, rlp)
+                    a.body!!.addView(row, rlp)
                 }
                 val group = catalog.groups[i]
                 val btn = a.button("${group.name}  ·  ${group.channels.size}", "group:${group.name}") {
@@ -336,7 +336,7 @@ internal object LiveController {
             val guide = LiveEpgService.load(epgUrl)
             LiveEpgService.applyGuideToCatalog(catalog, guide, System.currentTimeMillis())
             if (a.liveSession?.catalog === catalog) {
-                a.liveSession.epgGuide = guide
+                a.liveSession!!.epgGuide = guide
             }
             guide
         } catch (_: Exception) {
@@ -390,7 +390,7 @@ internal object LiveController {
                 row = a.row()
                 val rlp = LinearLayout.LayoutParams(-1, -2)
                 rlp.bottomMargin = a.dp(10f)
-                a.body.addView(row, rlp)
+                a.body!!.addView(row, rlp)
             }
             val channel = group.channels[i]
             val epg = channel.options["epg"]
@@ -429,7 +429,7 @@ internal object LiveController {
                 a.open(MainActivity.Screen { liveChannels(a, source, group, page + 1) }, true)
             })
         }
-        a.body.addView(pages)
+        a.body!!.addView(pages)
     }
 
     private fun isPlayableLiveUrl(rawUrl: String?): Boolean =
@@ -481,7 +481,7 @@ internal object LiveController {
         val udpxy = a.prefs?.getString(Prefs.LIVE_UDPXY_URL, "").orEmpty()
         val preferHq = a.prefs?.getBoolean(Prefs.LIVE_HIGH_QUALITY, true) ?: true
         if (a.liveSession?.source === source) {
-            a.liveSession.index = a.liveSession.channels.indexOf(channel)
+            a.liveSession!!.index = a.liveSession!!.channels.indexOf(channel)
         }
         TvV17LiveScreen.rememberLiveChannel(source, a.liveSession, channel)
         if (a.config != null) {
@@ -595,7 +595,7 @@ internal object LiveController {
     }
 
     private fun openLivePlayerScreen(a: MainActivity, site: Cms.Site, video: Cms.Video, ep: Cms.Episode) {
-        if (a.current != null && a.current.player) {
+        if (a.current != null && a.current!!.player) {
             if (!Cms.isMedia(ep.url)) {
                 PlaybackController.openPlayer(a, site, video, ep)
                 return
@@ -624,8 +624,8 @@ internal object LiveController {
         }
         val ticket = a.generation
         val resolveSerial = ++a.playbackResolveSerial
-        if (a.playStatus != null && a.current != null && a.current.player) {
-            a.playStatus.text = "正在打开 Emby 直播流…"
+        if (a.playStatus != null && a.current != null && a.current!!.player) {
+            a.playStatus!!.text = "正在打开 Emby 直播流…"
         } else {
             a.toast("正在打开 Emby 直播流…")
         }
@@ -683,7 +683,7 @@ internal object LiveController {
 
     @JvmStatic
     fun isLive(a: MainActivity): Boolean =
-        a.playbackControls != null && "live" == a.playbackControls.site.key
+        a.playbackControls != null && "live" == a.playbackControls!!.site.key
 
     @JvmStatic
     fun liveStep(a: MainActivity, direction: Int): Boolean {
@@ -695,7 +695,7 @@ internal object LiveController {
             a.pendingLiveStep = null
             val target = session.takeQueuedStep()
             if (a.liveSession === session && a.current === screen && !a.isFinishing &&
-                !a.isDestroyed && isLive(a) && !a.playbackControls.dialogOpen &&
+                !a.isDestroyed && isLive(a) && !a.playbackControls!!.dialogOpen &&
                 !TvLiveChannelDrawer.isShowing() && target >= 0 && target != session.index
             ) {
                 tuneLive(a, target, 0)
@@ -733,7 +733,7 @@ internal object LiveController {
             return
         }
         val labels = Array(session.channels.size) { i -> "${i + 1} · ${session.channels[i].name}" }
-        a.playbackControls.choose("选择频道", labels, session.index) { i -> tuneLive(a, i, 0) }
+        a.playbackControls!!.choose("选择频道", labels, session.index) { i -> tuneLive(a, i, 0) }
     }
 
     @JvmStatic
@@ -747,7 +747,7 @@ internal object LiveController {
         if (media != null) {
             selected = max(0, min(labels.size - 1, media.optInt("_qualityIdx", 0)))
         }
-        a.playbackControls.choose("直播线路", labels, selected) { i -> tuneLive(a, session.index, i) }
+        a.playbackControls!!.choose("直播线路", labels, selected) { i -> tuneLive(a, session.index, i) }
     }
 
     @JvmStatic
@@ -816,13 +816,13 @@ internal object LiveController {
             a.toast("该频道暂无匹配的 XMLTV 节目单记录")
             return
         }
-        a.playbackControls.choose(
+        a.playbackControls!!.choose(
             channel.name + if (canCatchup) " · 节目单与回看" else " · 节目单",
             labels.toTypedArray(),
             if (current != null) 1 else 0
         ) { idx ->
             if (idx == 0) {
-                tuneLive(a, a.liveSession.index, 0)
+                tuneLive(a, a.liveSession!!.index, 0)
                 return@choose
             }
             val chosen = if (idx in actionPrograms.indices) actionPrograms[idx] else null
@@ -867,7 +867,7 @@ internal object LiveController {
     fun clearLiveNumber(a: MainActivity) {
         a.ui.removeCallbacks(a.tuneLiveNumber)
         a.liveSession?.clear()
-        a.root?.findViewWithTag<TextView>("live-number")?.let { a.root.removeView(it) }
+        a.root?.findViewWithTag<TextView>("live-number")?.let { a.root!!.removeView(it) }
     }
 
     @JvmStatic
@@ -877,7 +877,7 @@ internal object LiveController {
             return
         }
         cancelLiveStep(a)
-        val index = a.liveSession.selectedNumber()
+        val index = a.liveSession!!.selectedNumber()
         clearLiveNumber(a)
         if (index >= 0) tuneLive(a, index, 0) else a.toast("没有这个频道号")
     }
@@ -885,7 +885,7 @@ internal object LiveController {
     @JvmStatic
     fun liveKey(a: MainActivity, event: KeyEvent): Boolean {
         if (!isLive(a) || a.miniMode || a.liveSession == null ||
-            a.playbackControls.dialogOpen || TvLiveChannelDrawer.isShowing()
+            a.playbackControls!!.dialogOpen || TvLiveChannelDrawer.isShowing()
         ) return false
         val key = event.keyCode
         val down = event.action == KeyEvent.ACTION_DOWN
@@ -897,8 +897,8 @@ internal object LiveController {
         if (digit >= 0) {
             if (down && event.repeatCount == 0) {
                 cancelLiveStep(a)
-                a.liveSession.digit(digit)
-                var label = a.root.findViewWithTag<TextView>("live-number")
+                a.liveSession!!.digit(digit)
+                var label = a.root!!.findViewWithTag<TextView>("live-number")
                 if (label == null) {
                     label = a.text("", 30f, MainActivity.WHITE)
                     label.tag = "live-number"
@@ -906,15 +906,15 @@ internal object LiveController {
                     label.background = a.bg(0xee25252b.toInt(), 18f)
                     val size = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT)
                     size.setMargins(0, a.dp(30f), a.dp(40f), 0)
-                    a.root.addView(label, size)
+                    a.root!!.addView(label, size)
                 }
-                label.text = a.liveSession.digits
+                label.text = a.liveSession!!.digits
                 a.ui.removeCallbacks(a.tuneLiveNumber)
                 a.ui.postDelayed(a.tuneLiveNumber, 1200)
             }
             return true
         }
-        if (a.liveSession.digits.isNotEmpty() &&
+        if (a.liveSession!!.digits.isNotEmpty() &&
             (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_BACK)
         ) {
             if (down && event.repeatCount == 0) {
@@ -924,14 +924,14 @@ internal object LiveController {
         }
         val confirm = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
         val terminalErr = a.playerChrome != null &&
-            (a.playerChrome.terminalError || a.playerChrome.isErrorCardFocused(a.currentFocus))
-        if (!terminalErr && a.liveSession.digits.isEmpty() && key == KeyEvent.KEYCODE_MENU) {
+            (a.playerChrome!!.terminalError || a.playerChrome!!.isErrorCardFocused(a.currentFocus))
+        if (!terminalErr && a.liveSession!!.digits.isEmpty() && key == KeyEvent.KEYCODE_MENU) {
             if (MainActivity.isMenuShortPress(event.action, event.isCanceled, event.flags)) {
                 chooseLiveChannel(a)
             }
             return true
         }
-        if (!a.controlsVisible && !terminalErr && a.liveSession.digits.isEmpty() &&
+        if (!a.controlsVisible && !terminalErr && a.liveSession!!.digits.isEmpty() &&
             (key == KeyEvent.KEYCODE_DPAD_LEFT || confirm)
         ) {
             if (down && event.repeatCount == 0) chooseLiveChannel(a)

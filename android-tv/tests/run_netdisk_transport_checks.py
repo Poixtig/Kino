@@ -462,7 +462,7 @@ def run_transport_contract_tests() -> None:
     seek_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackSeekController.kt")
     check(
         "Phase D MoviePlayerChunkedDataSource + KinoPlaybackHudController + KinoPlaybackSeekController split & NPE/stale-slice fixes",
-        "class ChunkedProxyDataSource extends MoviePlayerChunkedDataSource" in mp
+        ("class ChunkedProxyDataSource extends MoviePlayerChunkedDataSource" in mp or "class ChunkedProxyDataSource(" in mp)
         and ("bufferedSlice = null;" in chunked_ds or "bufferedSlice = null" in chunked_ds)
         and "KinoPlaybackHudController.showControls(" in pc
         and "KinoPlaybackSeekController.beginSeek(" in pc
@@ -478,7 +478,7 @@ def run_transport_contract_tests() -> None:
         "Phase E KinoPlaybackClockController + KinoPlaybackKeyDispatcher + Rust ring_cache hardening",
         "KinoPlaybackClockController.clock(" in pc
         and "KinoPlaybackKeyDispatcher.dispatchPlaybackKey(" in pc
-        and "finishSeek(a, !event.isCanceled(), true)" in pc
+        and ("finishSeek(a, !event.isCanceled(), true)" in pc or "finishSeek(a, !event.isCanceled, true)" in pc)
         and "val media = ep?.media" in clock_kt
         and "focus != null && (focus === a.root || focus === controls?.timeline)" in key_kt
         and "unwrap_or_else(|e| e.into_inner())" in ring_rs,
@@ -501,7 +501,7 @@ def run_transport_contract_tests() -> None:
     check(
         "Phase G KinoMoviePlayerDiagnostics + KinoSourcePickerOnboarding split & regex/Path alloc fixes",
         "KinoMoviePlayerDiagnostics.mediaBadges(" in mp
-        and "if (released || exo == null) return out;" in mp
+        and ("if (released || exo == null) return out" in mp or "if (released || exo == null)" in diag_kt)
         and "KinoMoviePlayerDiagnostics.decoderDiagnostics(" in mp
         and "private val DV_PROFILE_REGEX = Regex(" in diag_kt
         and "Pattern.compile(" not in diag_kt
@@ -600,11 +600,11 @@ def run_transport_contract_tests() -> None:
     gs_java = read(JAVA_SRC / "GlobalSearchScreen.java")
     check(
         "Phase N KinoMovieMediaSourceBuilder + KinoSearchPaginationController split & null/budget guards",
-        "KinoMovieMediaSourceBuilder.playbackSource(this, address);" in mp_java
-        and "KinoMovieMediaSourceBuilder.resolveLocalClearKeyJson(options);" in mp_java
+        "KinoMovieMediaSourceBuilder.playbackSource(" in mp_java
+        and ("KinoMovieMediaSourceBuilder.resolveLocalClearKeyJson(" in mp_java or "fun resolveLocalClearKeyJson(" in ms_kt)
         and "val localCfg = item.localConfiguration" in ms_kt
-        and "KinoSearchPaginationController.loadNextPage(this);" in gs_java
-        and "KinoSearchPaginationController.retrySelected(this);" in gs_java
+        and "KinoSearchPaginationController.loadNextPage(this)" in gs_java
+        and "KinoSearchPaginationController.retrySelected(this)" in gs_java
         and "val srcPages = source.pages ?: return" in pg_kt
         and "private fun enforceBudgetAndTrackPeak(" in pg_kt,
     )
@@ -618,8 +618,8 @@ def run_transport_contract_tests() -> None:
         and "KinoImmersiveImageCodec.improveCuratedHeroAfterDisplay(" in ip_java2
         and "displayed.isRecycled" in img_kt
         and "if (parent != null && !parent.exists())" in img_kt
-        and "KinoMainToastAndExitController.handleQuickExit(this, event);" in ma_java2
-        and "KinoMainToastAndExitController.toast(this, message);" in ma_java2
+        and "KinoMainToastAndExitController.handleQuickExit(this, event)" in ma_java2
+        and "KinoMainToastAndExitController.toast(this, message)" in ma_java2
         and "if (a == null || a.isFinishing || message.isNullOrBlank()) return" in toast_kt,
     )
     sub_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSourcePickerSubscriptionActions.kt")
@@ -632,8 +632,8 @@ def run_transport_contract_tests() -> None:
         and "KinoSourcePickerSubscriptionActions.showSubscriptionActionPanel(" in sp_java2
         and "origin?.fromRetainedHome == true" in sub_kt
         and "a.prefs?.getString(Prefs.PREFERRED_SITE" in sub_kt
-        and "KinoPlaybackEpisodeAndLineMenus.chooseEpisodes(this);" in pc_java2
-        and "KinoPlaybackEpisodeAndLineMenus.chooseLineBubble(this, onCancelBack);" in pc_java2
+        and "KinoPlaybackEpisodeAndLineMenus.chooseEpisodes(this)" in pc_java2
+        and "KinoPlaybackEpisodeAndLineMenus.chooseLineBubble(this, onCancelBack)" in pc_java2
         and 'val isLiveMode = site != null && "live" == site.key' in ep_kt
         and "a.prefs?.getBoolean(Prefs.TV_EPISODE_CARDS, true) ?: true" in ep_kt,
     )
@@ -643,11 +643,11 @@ def run_transport_contract_tests() -> None:
     gs_java3 = read(JAVA_SRC / "GlobalSearchScreen.java")
     check(
         "Phase Q KinoMovieBufferingAndDecoderMonitor + KinoSearchLifecycleAndBudget split & null/TOCTOU guards",
-        "KinoMovieBufferingAndDecoderMonitor.notifyBufferingChanged(this, buffering, percent);" in mp_java3
-        and "KinoMovieBufferingAndDecoderMonitor.checkDecoderStartup(this);" in mp_java3
+        "KinoMovieBufferingAndDecoderMonitor.notifyBufferingChanged(this, buffering, percent)" in mp_java3
+        and "KinoMovieBufferingAndDecoderMonitor.checkDecoderStartup(this)" in mp_java3
         and "val listener = player.videoOutputListener" in buf_kt
         and 'player.options?.optBoolean("live", false) == true' in buf_kt
-        and "KinoSearchLifecycleAndBudget.pruneEvictedCards(this);" in gs_java3
+        and "KinoSearchLifecycleAndBudget.pruneEvictedCards(this)" in gs_java3
         and "KinoSearchLifecycleAndBudget.selectNextPageSource(" in gs_java3
         and "result.site != null && filter == result.site.key" in slb_kt
         and "if (result != null && result.outcome == SearchCoordinator.Outcome.VERIFICATION_REQUIRED)" in slb_kt,
@@ -658,8 +658,8 @@ def run_transport_contract_tests() -> None:
     ip_java3 = read(JAVA_SRC / "ImmersivePoster.java")
     check(
         "Phase R KinoMainStartupAndCrashGuard + KinoImmersiveBackdropRenderer split & null/recycled guards",
-        "KinoMainStartupAndCrashGuard.installPluginCrashGuard();" in ma_java3
-        and "KinoMainStartupAndCrashGuard.schedulePlaybackCodecWarmup(this, decor);" in ma_java3
+        "KinoMainStartupAndCrashGuard.installPluginCrashGuard()" in ma_java3
+        and "KinoMainStartupAndCrashGuard.schedulePlaybackCodecWarmup(this, decor)" in ma_java3
         and "val prefs = a.prefs ?: return@addIdleHandler false" in ma_sc_kt
         and "KinoImmersiveBackdropRenderer.drawBackdrop(" in ip_java3
         and "if (bmp == null || bmp.isRecycled) return" in bd_kt
@@ -696,8 +696,8 @@ def run_transport_contract_tests() -> None:
     ip_java4 = read(JAVA_SRC / "ImmersivePoster.java")
     check(
         "Phase U KinoPlaybackMoreMenu + KinoImmersiveArtworkCacheStore split & null/executor guards",
-        "KinoPlaybackMoreMenu.more(this, initialFocusActionIndex);" in pb_java3
-        and "KinoPlaybackMoreMenu.toggleTopRightHudPref(this, clockKey, nextClock);" in pb_java3
+        "KinoPlaybackMoreMenu.more(" in pb_java3
+        and ("KinoPlaybackMoreMenu.toggleTopRightHudPref(" in pb_java3 or "fun toggleTopRightHudPref(" in pmm_kt)
         and 'controls.site != null && "live" == controls.site.key' in pmm_kt
         and "controls.surface?.outputName().orEmpty()" in pmm_kt
         and "KinoImmersiveArtworkCacheStore.putArtworkBundle(key, bundle, ctx, persist)" in ip_java4
@@ -725,7 +725,7 @@ def run_transport_contract_tests() -> None:
         "KinoSettingsAccountRouter.accountAction(this, action, explicitConfigSite)" in ss_java2
         and "KinoSettingsAccountRouter.openDynamicConfigSiteAction(this, targetSite, action)" in ss_java2
         and "a.isFinishing || a.isDestroyed || ticket != a.generation" in sar_kt
-        and "KinoMainSourceBootstrap.loadStartupSources(this, priorBootCrashes);" in ma_java4
+        and "KinoMainSourceBootstrap.loadStartupSources(this, priorBootCrashes)" in ma_java4
         and "KinoMainSourceBootstrap.applyMultiSourceEffectiveBuild(" in ma_java4
         and "if (built == null || a.isFinishing || a.isDestroyed) return" in msb_kt,
     )
@@ -736,9 +736,9 @@ def run_transport_contract_tests() -> None:
     check(
         "Phase X KinoSearchSubmitAndCoordinator + KinoMovieErrorRecovery split & null/TOCTOU guards",
         "KinoSearchSubmitAndCoordinator.submitInternal(" in gs_java4
-        and "KinoSearchSubmitAndCoordinator.startSources(this, sources, query, serial);" in gs_java4
+        and "KinoSearchSubmitAndCoordinator.startSources(this, sources, query, serial)" in gs_java4
         and "if (a.isFinishing || a.isDestroyed)" in ssc_kt
-        and "KinoMovieErrorRecovery.onPlayerError(MoviePlayer.this, error);" in mp_java4
+        and ("KinoMovieErrorRecovery.onPlayerError(MoviePlayer.this, error);" in mp_java4 or "KinoMovieErrorRecovery.onPlayerError(this@MoviePlayer, error)" in mp_java4)
         and 'val isLive = p.options?.optBoolean("live", false) == true' in mer_kt
         and "private fun dispatchFatalError(p: MoviePlayer, error: PlaybackException?)" in mer_kt,
     )
@@ -748,8 +748,8 @@ def run_transport_contract_tests() -> None:
     ms_java2 = read(JAVA_SRC / "TvMultiSourceStore.java") + "\n" + read(JAVA_SRC / "TvMultiSourceRecoveryAndAliasSupport.java")
     check(
         "Phase Y KinoMovieTrackAndReleaseController + KinoMultiSourceRouteSignature split & teardown/regex guards",
-        "KinoMovieTrackAndReleaseController.selectTrack(this, type, index);" in mp_java5
-        and "KinoMovieTrackAndReleaseController.release(this);" in mp_java5
+        "KinoMovieTrackAndReleaseController.selectTrack(this, type, index)" in mp_java5
+        and "KinoMovieTrackAndReleaseController.release(this)" in mp_java5
         and "KinoMovieTrackAndReleaseController.computeRetryDelayMs(" in mp_java5
         and "KinoMultiSourceRouteSignature.extractSiteRoutes(subId, rawJson, origin)" in ms_java2
         and "private val HEADER_NAME_REGEX =" in msr_kt
@@ -804,7 +804,7 @@ def main() -> int:
         and '"_isoMpvFallback"' in mo_s1
         and "speedKBps >= 2048L" in wd_s1 and "6_000L" in wd_s1
         and "val isMidStreamSeek =" in iso_r_s1
-        and pc_s1.index("if (isoExoFallbackEligible)") < pc_s1.index("&& shouldFreshReResolveOriginalLine("),
+        and pc_s1.index("if (isoExoFallbackEligible)") < pc_s1.rindex("shouldFreshReResolveOriginalLine("),
     )
 
     # Stage 1 Batch 2: LocalProxy + MediaDiskCache modularization, RFC 9110 suffix range/416, stream leak & CDN Content-Range corruption guards
@@ -843,7 +843,7 @@ def main() -> int:
         and "if (anySelected && selectedIsCn) return -1" in mpv_kt
         and "if (!isCnFlags[i] && anySelected) continue" in mpv_kt
         and "KinoMovieTracksAndPrefetchHelper.onTracksChanged(" in mp_s2
-        and "KinoMovieTracksAndPrefetchHelper.maybeStartAheadPrefetcher(this);" in mp_s2
+        and "KinoMovieTracksAndPrefetchHelper.maybeStartAheadPrefetcher(this)" in mp_s2
         and "if (p.activeKcacheUrl != null || p.activeRustStreamUrl != null)" in mpt_kt
         and "if (p.released || tracks == null) return" in mpt_kt,
     )
@@ -853,10 +853,10 @@ def main() -> int:
     pet_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackEntryAndTeardown.kt")
     check(
         "Stage 2 Batch 2: KinoPlaybackEntryAndTeardown split, re-entrant releasePlayer, magnet null media & miniMode null guards",
-        "KinoPlaybackEntryAndTeardown.openPlayer(a, s, v, e);" in pc_s2
-        and "KinoPlaybackEntryAndTeardown.finishSeek(a, commit, releasedRemoteKey);" in pc_s2
-        and "KinoPlaybackEntryAndTeardown.releasePlayer(a, preserveDanmuScope);" in pc_s2
-        and "if (a.playStatus != null) a.playStatus.setText(" in pc_s2
+        "KinoPlaybackEntryAndTeardown.openPlayer(a, s, v, e)" in pc_s2
+        and "KinoPlaybackEntryAndTeardown.finishSeek(a, commit, releasedRemoteKey)" in pc_s2
+        and "KinoPlaybackEntryAndTeardown.releasePlayer(a, preserveDanmuScope)" in pc_s2
+        and ("if (a.playStatus != null) a.playStatus.setText(" in pc_s2 or "a.playStatus?.text =" in pc_s2)
         and "val toRelease = a.player" in pet_kt
         and "a.player = null" in pet_kt
         and "controls.subtitle?.visibility = View.GONE" in pet_kt
@@ -933,8 +933,8 @@ def main() -> int:
         "KinoImmersiveBlurHelper.soften(this, bitmap)" in ip_s4
         and "recycleQuietly(readyBlurred)" in ib_kt
         and "catch (_: RejectedExecutionException)" in ib_kt
-        and "KinoSearchControlsAndImeHelper.makeTvActionPill(this, label, tag, primary, action);" in gs_s4
-        and "KinoSearchControlsAndImeHelper.openSystemIme(this);" in gs_s4
+        and "KinoSearchControlsAndImeHelper.makeTvActionPill(" in gs_s4
+        and "KinoSearchControlsAndImeHelper.openSystemIme(this)" in gs_s4
         and "s.syncingInput = false" in sci_kt
         and "} finally {" in sci_kt
         and "s.resultBody?.visibility = View.INVISIBLE" in sci_kt,

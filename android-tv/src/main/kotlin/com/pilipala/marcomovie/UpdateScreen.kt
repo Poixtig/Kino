@@ -111,7 +111,7 @@ internal class UpdateScreen(
         mirrorBadge.setPadding(a.dp(12f), a.dp(5f), a.dp(12f), a.dp(5f))
         mirrorBadge.background = cardSurface(0x26FFFFFF, 0x1AFFFFFF, 999f, 0x55FFFFFF)
         titleRow.addView(mirrorBadge, LinearLayout.LayoutParams(-2, -2))
-        a.body.addView(titleRow, LinearLayout.LayoutParams(-1, -2))
+        a.body!!.addView(titleRow, LinearLayout.LayoutParams(-1, -2))
         a.gap(a.body, 16)
 
         // Two-Column Living-Room Dashboard: Left = Version & Actions, Right = Compact Changelog
@@ -345,7 +345,7 @@ internal class UpdateScreen(
             rightCard,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.55f),
         )
-        a.body.addView(splitRow, LinearLayout.LayoutParams(-1, -2))
+        a.body!!.addView(splitRow, LinearLayout.LayoutParams(-1, -2))
 
         a.gap(a.body, 16)
 
@@ -424,7 +424,7 @@ internal class UpdateScreen(
         sourceVal.setPadding(a.dp(10f), 0, a.dp(10f), 0)
         bottomStrip.addView(sourceVal, LinearLayout.LayoutParams(-2, -2))
 
-        a.body.addView(bottomStrip, LinearLayout.LayoutParams(-1, -2))
+        a.body!!.addView(bottomStrip, LinearLayout.LayoutParams(-1, -2))
 
         // Explicit D-pad focus choreography & guaranteed initial focus on primary CTA
         pBtn.nextFocusDownId = modeRow.id
@@ -439,7 +439,7 @@ internal class UpdateScreen(
 
         a.tvInitialFocus = pBtn
         refresh()
-        if (a.current == null || a.current.focus.isNullOrEmpty()) {
+        if (a.current == null || a.current!!.focus.isNullOrEmpty()) {
             pBtn.requestFocus()
         }
     }

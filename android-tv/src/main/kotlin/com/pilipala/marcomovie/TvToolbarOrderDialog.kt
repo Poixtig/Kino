@@ -429,8 +429,8 @@ internal object TvToolbarOrderDialog {
 
         val viewport = KinoToolbarOrderDialogUiSupport.createClippedViewport(a, scroller)
 
-        val screenW = if (a.root != null && a.root.width > 0) a.root.width else a.windowWidth()
-        val screenH = if (a.root != null && a.root.height > 0) a.root.height else a.windowHeight()
+        val screenW = if (a.root != null && a.root!!.width > 0) a.root!!.width else a.windowWidth()
+        val screenH = if (a.root != null && a.root!!.height > 0) a.root!!.height else a.windowHeight()
         val width = min(a.dp(720f), max(a.dp(240f), screenW - a.dp(48f)))
         val naturalListH = max(order.size, 6) * a.dp(52f) + a.dp(8f)
         val defaultViewportH = a.dp(260f)

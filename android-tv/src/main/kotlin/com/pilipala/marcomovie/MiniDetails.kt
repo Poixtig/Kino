@@ -38,15 +38,15 @@ internal class MiniDetails(host: MainActivity) {
     @JvmField val controls: PlaybackControls = a.playbackControls
 
     init {
-        if (a.playerChrome != null && a.playerChrome.startSpecBanner != null) {
-            a.playerChrome.startSpecBanner.setMiniModeSuppressed(true)
+        if (a.playerChrome != null && a.playerChrome!!.startSpecBanner != null) {
+            a.playerChrome!!.startSpecBanner.setMiniModeSuppressed(true)
         }
         val video = controls.video
         val site = controls.site
 
         UiCompat.setClipToOutline(a.playbackLayer, false)
-        a.playbackLayer.setBackgroundColor(Color.BLACK)
-        a.playbackLayer.layoutParams = FrameLayout.LayoutParams(-1, -1)
+        a.playbackLayer!!.setBackgroundColor(Color.BLACK)
+        a.playbackLayer!!.layoutParams = FrameLayout.LayoutParams(-1, -1)
 
         page = FrameLayout(a)
         page.tag = "mini-details"
@@ -209,8 +209,8 @@ internal class MiniDetails(host: MainActivity) {
 
         val currentEpName =
             when {
-                controls.resolved?.name != null -> controls.resolved.name
-                a.activeEpisode?.name != null -> a.activeEpisode.name
+                controls.resolved?.name != null -> controls.resolved!!.name
+                a.activeEpisode?.name != null -> a.activeEpisode!!.name
                 else -> ""
             }
         if (currentEpName.isNotEmpty()) {
@@ -417,10 +417,10 @@ internal class MiniDetails(host: MainActivity) {
             seasonsBtn.visibility = View.VISIBLE
         }
 
-        val layerIdx = a.root.indexOfChild(a.playbackLayer)
-        a.root.addView(page, if (layerIdx >= 0) layerIdx + 1 else 0, FrameLayout.LayoutParams(-1, -1))
+        val layerIdx = a.root!!.indexOfChild(a.playbackLayer)
+        a.root!!.addView(page, if (layerIdx >= 0) layerIdx + 1 else 0, FrameLayout.LayoutParams(-1, -1))
 
-        a.playbackLayer.post {
+        a.playbackLayer!!.post {
             if (a.miniMode) {
                 controls.resize(controls.videoWidth, controls.videoHeight)
                 hit.requestFocus()
@@ -434,12 +434,12 @@ internal class MiniDetails(host: MainActivity) {
     fun getTopBar(): LinearLayout = topBar
 
     fun remove() {
-        a.root.removeView(page)
+        a.root!!.removeView(page)
         if (hit.parent === a.playbackLayer) {
-            a.playbackLayer.removeView(hit)
+            a.playbackLayer!!.removeView(hit)
         }
-        val hint = a.playbackLayer.findViewWithTag<View>("mini-hint")
-        if (hint != null) a.playbackLayer.removeView(hint)
+        val hint = a.playbackLayer!!.findViewWithTag<View>("mini-hint")
+        if (hint != null) a.playbackLayer!!.removeView(hint)
     }
 
     private inner class LiveVideoScrimView : View(a) {

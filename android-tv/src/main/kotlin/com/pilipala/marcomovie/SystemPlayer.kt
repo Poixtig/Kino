@@ -199,11 +199,12 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
         }
     }
 
-    override fun setDataSource(ignored: Context?, uri: Uri, requestHeaders: Map<String, String>) {
+    override fun setDataSource(ignored: Context?, uri: Uri?, requestHeaders: Map<String, String>?) {
+        if (uri == null) return
         onMain<Unit?> {
             check()
             mediaUri = uri
-            headers = Collections.unmodifiableMap(LinkedHashMap(requestHeaders))
+            headers = Collections.unmodifiableMap(LinkedHashMap(requestHeaders ?: emptyMap()))
             nativePlayer?.setDataSource(context, uri, headers)
             null
         }
@@ -272,10 +273,10 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
         onMain<Unit?> { cueListener = listener; null }
     }
 
-    override fun setOptions(metadata: JSONObject) {
+    override fun setOptions(metadata: JSONObject?) {
         onMain<Unit?> {
             check()
-            options = JSONObject(metadata.toString())
+            options = if (metadata != null) JSONObject(metadata.toString()) else JSONObject()
             val drm = options.optJSONObject("drm")
             val scheme = drm?.optString("scheme", drm.optString("type")) ?: options.optString("drmScheme")
             if (scheme.isNotEmpty()) throw IllegalArgumentException("此DRM来源请使用Media3播放器")
@@ -639,8 +640,9 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
         }
     }
 
-    override fun addExternalSubtitle(uri: Uri, name: String?, declaredMime: String?) {
-        val type = MediaOptions.subtitleMime(uri.toString(), declaredMime)
+    override fun addExternalSubtitle(subtitle: Uri?, name: String?, mime: String?) {
+        val uri = subtitle ?: return
+        val type = MediaOptions.subtitleMime(uri.toString(), mime)
         if ("application/x-subrip" != type) {
             throw IllegalArgumentException("系统播放器仅支持外挂SRT字幕；请选择Media3播放其他字幕格式")
         }

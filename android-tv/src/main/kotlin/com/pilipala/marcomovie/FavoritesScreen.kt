@@ -49,9 +49,9 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
     fun show() {
         a.renderPage("", "")
         val padHPx = a.dp(48f)
-        a.body.setPadding(padHPx, a.dp(24f), padHPx, a.dp(36f))
-        a.body.clipChildren = false
-        a.body.clipToPadding = false
+        a.body!!.setPadding(padHPx, a.dp(24f), padHPx, a.dp(36f))
+        a.body!!.clipChildren = false
+        a.body!!.clipToPadding = false
 
         val entries = Favorites.read(a.prefs.getString(Prefs.FAVORITES, "[]"))
         val header = a.row().apply {
@@ -98,7 +98,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
                 setPadding(a.dp(16f), 0, a.dp(16f), 0)
             }
         header.addView(backBtn, LinearLayout.LayoutParams(-2, a.dp(38f)))
-        a.body.addView(header, LinearLayout.LayoutParams(-1, -2))
+        a.body!!.addView(header, LinearLayout.LayoutParams(-1, -2))
         a.gap(a.body, 14)
 
         if (entries.isEmpty()) {
@@ -107,7 +107,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
         }
         val summary =
             a.text("${entries.size} 部收藏 · 确认打开详情，长按确认或按菜单键管理", 13f, TvV17Theme.MUTED)
-        a.body.addView(summary, LinearLayout.LayoutParams(-1, -2))
+        a.body!!.addView(summary, LinearLayout.LayoutParams(-1, -2))
         a.gap(a.body, 14)
 
         val scaledDensity = a.dp(100f) / 100f
@@ -128,7 +128,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
                     clipChildren = false
                     clipToPadding = false
                 }
-                a.body.addView(row)
+                a.body!!.addView(row)
             }
             val card = a.vertical().apply {
                 setPadding(layout.cardPadHPx, a.dp(5f), layout.cardPadHPx, a.dp(8f))
@@ -194,7 +194,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
             row!!.addView(card, size)
             if (i == 0) {
                 a.tvInitialFocus = card
-                if (a.current != null && a.current.focus == null) {
+                if (a.current != null && a.current!!.focus == null) {
                     a.ui.post { card.requestFocus() }
                 }
             }

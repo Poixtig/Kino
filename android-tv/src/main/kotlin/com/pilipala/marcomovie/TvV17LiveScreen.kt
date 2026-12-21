@@ -106,14 +106,14 @@ class TvV17LiveScreen(private val a: MainActivity) {
         sources = LiveController.sourcesFor(a)
         pendingReturnFocus = lastReturnFocus
 
-        a.scroll?.let { a.root.removeView(it) }
+        a.scroll?.let { a.root!!.removeView(it) }
 
         val shell = a.vertical()
         shell.tag = "v17-live-shell"
         shell.clipChildren = false
         shell.clipToPadding = false
         shell.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(20f))
-        a.root.addView(shell, FrameLayout.LayoutParams(-1, -1))
+        a.root!!.addView(shell, FrameLayout.LayoutParams(-1, -1))
 
         buildHeader(shell)
         a.gap(shell, 16)

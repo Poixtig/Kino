@@ -91,8 +91,8 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             PlaybackController.showControls(a, false)
         }
         if (a.playbackControls != null) {
-            a.playbackControls.dialogOpen = true
-            a.playbackControls.hideButtonTooltip(true)
+            a.playbackControls!!.dialogOpen = true
+            a.playbackControls!!.hideButtonTooltip(true)
         }
 
         val session = a.liveSession ?: return
@@ -213,15 +213,15 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             activeDrawerRef = null
             if (a.playbackControls != null) {
                 val otherOpen =
-                    a.playbackControls.activeDialog != null &&
-                        a.playbackControls.activeDialog.isShowing
-                a.playbackControls.dialogOpen = otherOpen
+                    a.playbackControls!!.activeDialog != null &&
+                        a.playbackControls!!.activeDialog.isShowing
+                a.playbackControls!!.dialogOpen = otherOpen
             }
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, false)
         }
 
         rebuildAndRender()
-        if (a.liveSession != null && a.liveSession.epgGuide == null) {
+        if (a.liveSession != null && a.liveSession!!.epgGuide == null) {
             LiveController.ensureEpgGuideAsync(a, a.liveSession) {
                 if (dlg.isShowing) {
                     pendingFocusChannelKey = inspectedChannelOrderKey

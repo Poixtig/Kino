@@ -65,7 +65,7 @@ internal object KinoPlaybackWebAndDecoderSupport {
                 )
             val webView = a.webResolver?.view()
             if (webView != null) {
-                a.playbackLoading.addView(webView, FrameLayout.LayoutParams(1, 1))
+                a.playbackLoading!!.addView(webView, FrameLayout.LayoutParams(1, 1))
             }
         } catch (error: Exception) {
             AppLog.w("PlaybackController", "WebResolver init failed", error)
@@ -80,9 +80,9 @@ internal object KinoPlaybackWebAndDecoderSupport {
         a.quietResolveGeneration = -1
         PlaybackController.clearPendingHistoryMigration(a)
         a.playerChrome?.setLoading(false)
-        if (a.current != null && a.current.player) {
+        if (a.current != null && a.current!!.player) {
             if (a.playerChrome != null && (!a.prepared || a.player == null)) {
-                a.playerChrome.setTerminalError(message)
+                a.playerChrome!!.setTerminalError(message)
             }
             a.playStatus?.text = message
             PlaybackController.showControls(a, true)

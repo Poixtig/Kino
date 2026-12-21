@@ -305,7 +305,7 @@ internal object DetailScreen {
                 SourcePreferences.chooseLine(a, video) {
                     val targetIdx = SourcePreferences.lineIndex(a, video)
                     renderEpisodes(a, site, video, targetIdx, 0, panel, null)
-                    val epFile = a.root.findViewWithTag<View>("detail-episode-file")
+                    val epFile = a.root!!.findViewWithTag<View>("detail-episode-file")
                     if (epFile is TextView && targetIdx < video.lines.size && video.lines[targetIdx].episodes.isNotEmpty()) {
                         val cap = TvV17DetailScreen.formatEpisodeFileCaption(video.lines[targetIdx], video.lines[targetIdx].episodes[0])
                         epFile.text = cap
@@ -334,13 +334,13 @@ internal object DetailScreen {
             val choice =
                 a.button(if (selected) "● $lineBaseLabel" else lineBaseLabel, "detail-line:$n") {
                     renderEpisodes(a, site, video, index, 0, panel, null)
-                    val epFile = a.root.findViewWithTag<View>("detail-episode-file")
+                    val epFile = a.root!!.findViewWithTag<View>("detail-episode-file")
                     if (epFile is TextView && video.lines[index].episodes.isNotEmpty()) {
                         val cap = TvV17DetailScreen.formatEpisodeFileCaption(video.lines[index], video.lines[index].episodes[0])
                         epFile.text = cap
                         epFile.visibility = if (cap.isEmpty()) View.GONE else View.VISIBLE
                     }
-                    val heroSpec = a.root.findViewWithTag<View>("detail-spec-badges")
+                    val heroSpec = a.root!!.findViewWithTag<View>("detail-spec-badges")
                     if (heroSpec is ViewGroup) {
                         MediaBadgeView.populateRow(
                             a,
@@ -602,7 +602,7 @@ internal object DetailScreen {
         val lineName = line.name ?: ""
         val tag = "episode:$lineName:$originalIndex"
         val play = Runnable {
-            if (inPicker && a.appDialog != null) a.appDialog.dismiss()
+            if (inPicker && a.appDialog != null) a.appDialog!!.dismiss()
             val controls = a.playbackControls
             if (inPicker && controls != null && controls.video === video && a.playbackLayer != null) {
                 PlaybackControls.markSleepTimerInPlaceSwitch()
@@ -630,9 +630,9 @@ internal object DetailScreen {
                 TvCompactEpisodeGrid.style(a, v as Button, parts, focused, bookmarked)
             }
             if (focused && a.current != null) {
-                a.current.focus = card.tag as String
-                a.current.episodeFocus = originalIndex
-                a.current.episodeFocusLine = lineName
+                a.current!!.focus = card.tag as String
+                a.current!!.episodeFocus = originalIndex
+                a.current!!.episodeFocusLine = lineName
             }
             onFocus?.onFocusChange(v, focused)
         }
@@ -810,13 +810,13 @@ internal object DetailScreen {
             }
         } else if (!panel.hasFocus()
             && a.current != null
-            && a.current.focus != null
-            && a.current.focus.startsWith("episode:")
+            && a.current!!.focus != null
+            && a.current!!.focus.startsWith("episode:")
         ) {
             val focus = a.currentFocus
             val tag = focus?.tag
             if (focus == null || "detail-play" == tag || "detail-back" == tag) {
-                panel.findViewWithTag<View>(a.current.focus)?.requestFocus()
+                panel.findViewWithTag<View>(a.current!!.focus)?.requestFocus()
             }
         }
     }
@@ -1013,7 +1013,7 @@ internal object DetailScreen {
                 if (Objects.equals(targetVid.id, currentVideo.id)) return@setItems
                 if (fromPlayback) {
                     PlaybackController.releasePlayer(a)
-                    if (a.current != null && a.current.player && a.back.isNotEmpty()) {
+                    if (a.current != null && a.current!!.player && a.back.isNotEmpty()) {
                         a.current = a.back.pop()
                     }
                     a.open(MainActivity.Screen { a.detail(site, targetVid, null) }, false)

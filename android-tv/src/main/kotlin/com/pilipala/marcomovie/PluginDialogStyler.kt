@@ -188,8 +188,8 @@ object PluginDialogStyler {
                     val anyPlugin = scanAndStyleWindows(a)
                     val activeSearch =
                         a.searchScreen != null &&
-                            (a.searchScreen.coordinator != null ||
-                                a.searchScreen.retryCoordinator != null)
+                            (a.searchScreen!!.coordinator != null ||
+                                a.searchScreen!!.retryCoordinator != null)
                     when {
                         NetdiskQrBubble.isArmedOrShowing() -> mainHandler().postDelayed(this, 180L)
                         activeSearch -> mainHandler().postDelayed(this, 300L)
@@ -281,7 +281,7 @@ object PluginDialogStyler {
             val suppressForSearch =
                 shouldSuppressUnsolicitedSearchPluginDialog(
                     a.searchScreen != null,
-                    a.accountDialog != null && a.accountDialog.isShowing,
+                    a.accountDialog != null && a.accountDialog!!.isShowing,
                     NetdiskQrBubble.isArmedOrShowing(),
                     TvQrInputHelper.isActive()
                 )
@@ -498,7 +498,7 @@ object PluginDialogStyler {
             if (decor.isAttachedToWindow) {
                 dismissPluginDecor(decor, content)
             }
-            if (a.accountDialog == null || !a.accountDialog.isShowing) {
+            if (a.accountDialog == null || !a.accountDialog!!.isShowing) {
                 mainHandler().post { AccountPanel.show(a, null) }
             }
             return true

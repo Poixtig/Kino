@@ -208,7 +208,8 @@ def run_jvm_checks() -> None:
                 ],
                 check=True,
             )
-            # 2. Compile Kotlin production sources with JVM 1.8 target
+            # 2. Compile Kotlin production sources + SecureStorageChecks.kt with JVM 1.8 target
+            fixture_kt = ROOT / "android-tv/tests/SecureStorageChecks.kt"
             subprocess.run(
                 [
                     kotlinc,
@@ -219,29 +220,29 @@ def run_jvm_checks() -> None:
                     "-d",
                     str(class_dir),
                     *map(str, prod_kt),
+                    str(fixture_kt),
                 ],
                 check=True,
             )
-            # 3. Compile SecureStorageChecks.java (and any remaining Java prod sources) against Kotlin classes
-            subprocess.run(
-                [
-                    javac,
-                    "-encoding",
-                    "UTF-8",
-                    "-source",
-                    "8",
-                    "-target",
-                    "8",
-                    "-Xlint:-options",
-                    "-cp",
-                    os.pathsep.join(runtime_cp),
-                    "-d",
-                    str(class_dir),
-                    *map(str, prod_java),
-                    str(ROOT / "android-tv/tests/SecureStorageChecks.java"),
-                ],
-                check=True,
-            )
+            if prod_java:
+                subprocess.run(
+                    [
+                        javac,
+                        "-encoding",
+                        "UTF-8",
+                        "-source",
+                        "8",
+                        "-target",
+                        "8",
+                        "-Xlint:-options",
+                        "-cp",
+                        os.pathsep.join(runtime_cp),
+                        "-d",
+                        str(class_dir),
+                        *map(str, prod_java),
+                    ],
+                    check=True,
+                )
         else:
             sources = [
                 *prod_java,

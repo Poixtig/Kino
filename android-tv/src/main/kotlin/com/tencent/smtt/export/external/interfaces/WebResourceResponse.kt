@@ -25,7 +25,7 @@ open class WebResourceResponse {
                     mimeType,
                     encoding,
                     statusCode,
-                    reasonPhrase,
+                    reasonPhrase ?: "OK",
                     responseHeaders,
                     data,
                 )

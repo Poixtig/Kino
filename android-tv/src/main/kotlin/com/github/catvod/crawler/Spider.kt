@@ -274,7 +274,10 @@ open class Spider {
         private val DOH_EXECUTOR: ExecutorService =
             com.poixtig.kino.core.KinoExecutors.newBoundedPool("marco-spider-doh", 8, 30L)
 
-        private val SAFE_DNS: Dns = Dns { hostname -> resolveSafeDns(hostname) }
+        private val SAFE_DNS: Dns =
+            object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> = resolveSafeDns(hostname)
+            }
 
         @JvmStatic
         fun safeDns(): Dns = SAFE_DNS
@@ -285,7 +288,7 @@ open class Spider {
         @JvmStatic
         internal fun setDohEndpointsForTest(vararg endpoints: String) {
             dohEndpoints =
-                if (endpoints.isEmpty()) DEFAULT_DOH_ENDPOINTS else endpoints.copyOf()
+                if (endpoints.isEmpty()) DEFAULT_DOH_ENDPOINTS else Array(endpoints.size) { i -> endpoints[i] }
             DNS_CACHE.clear()
         }
 

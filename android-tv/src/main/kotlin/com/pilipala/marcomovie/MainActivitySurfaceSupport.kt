@@ -113,8 +113,7 @@ internal object MainActivitySurfaceSupport {
         private val freezeController: GlassFreezeController?
     ) : FrameLayout(context), GlassworkSurface.FrameSource {
 
-        override fun prepareGlassFrame(ready: Runnable?) {
-            if (ready == null) return
+        override fun prepareGlassFrame(ready: Runnable) {
             if (freezeController != null && freezeController.deferCaptureIfFrozen(this, ready)) {
                 return
             }

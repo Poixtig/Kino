@@ -201,8 +201,12 @@ def run_node_check(label: str, js_code: str) -> None:
 
 
 def check_kotlin_spdx_headers() -> None:
-    kt_root = os.path.join(SRC_MAIN, "kotlin")
-    for path in sorted(glob.glob(os.path.join(kt_root, "**", "*.kt"), recursive=True)):
+    kt_roots = [os.path.join(SRC_MAIN, "kotlin"), os.path.join(ROOT, "shared", "kotlin")]
+    kt_paths = []
+    for kt_root in kt_roots:
+        if os.path.isdir(kt_root):
+            kt_paths.extend(glob.glob(os.path.join(kt_root, "**", "*.kt"), recursive=True))
+    for path in sorted(kt_paths):
         rel = os.path.relpath(path, ROOT)
         with open(path, "r", encoding="utf-8", errors="ignore") as f:
             head = f.read(500)
@@ -365,37 +369,41 @@ def check_tv_ux_and_stability_invariants() -> None:
 
 def check_kotlin_no_inline_regex() -> None:
     """Prevent re-introducing per-call Regex(...) allocations inside Kotlin functions."""
-    kt_root = os.path.join(ROOT, "android-tv/src/main/kotlin/com/pilipala")
-    if not os.path.isdir(kt_root):
-        return
+    kt_roots = [
+        os.path.join(ROOT, "android-tv/src/main/kotlin/com/pilipala"),
+        os.path.join(ROOT, "shared/kotlin/com/pilipala"),
+    ]
     pat = re.compile(r"\bRegex\(")
-    for dirpath, _, filenames in os.walk(kt_root):
-        for fn in sorted(filenames):
-            if not fn.endswith(".kt"):
-                continue
-            full = os.path.join(dirpath, fn)
-            rel = os.path.relpath(full, ROOT)
-            lines = open(full, "r", encoding="utf-8", errors="ignore").read().splitlines()
-            in_fun = False
-            fun_depth = 0
-            for idx, line in enumerate(lines, 1):
-                code = line.split("//")[0]
-                stripped = code.strip()
-                if not in_fun and re.match(r"^(?:(?:private|internal|public|override|inline|suspend)\s+)*fun\b", stripped):
-                    if "{" in code:
-                        in_fun = True
-                        fun_depth = code.count("{") - code.count("}")
+    for kt_root in kt_roots:
+        if not os.path.isdir(kt_root):
+            continue
+        for dirpath, _, filenames in os.walk(kt_root):
+            for fn in sorted(filenames):
+                if not fn.endswith(".kt"):
+                    continue
+                full = os.path.join(dirpath, fn)
+                rel = os.path.relpath(full, ROOT)
+                lines = open(full, "r", encoding="utf-8", errors="ignore").read().splitlines()
+                in_fun = False
+                fun_depth = 0
+                for idx, line in enumerate(lines, 1):
+                    code = line.split("//")[0]
+                    stripped = code.strip()
+                    if not in_fun and re.match(r"^(?:(?:private|internal|public|override|inline|suspend)\s+)*fun\b", stripped):
+                        if "{" in code:
+                            in_fun = True
+                            fun_depth = code.count("{") - code.count("}")
+                            if fun_depth <= 0:
+                                in_fun = False
+                        elif "=" in code and pat.search(code):
+                            fail("KOTLIN_INLINE_REGEX", f"{rel}:{idx}: inline Regex(...) in function body")
+                        continue
+                    if in_fun:
+                        if pat.search(code):
+                            fail("KOTLIN_INLINE_REGEX", f"{rel}:{idx}: inline Regex(...) in function body")
+                        fun_depth += code.count("{") - code.count("}")
                         if fun_depth <= 0:
                             in_fun = False
-                    elif "=" in code and pat.search(code):
-                        fail("KOTLIN_INLINE_REGEX", f"{rel}:{idx}: inline Regex(...) in function body")
-                    continue
-                if in_fun:
-                    if pat.search(code):
-                        fail("KOTLIN_INLINE_REGEX", f"{rel}:{idx}: inline Regex(...) in function body")
-                    fun_depth += code.count("{") - code.count("}")
-                    if fun_depth <= 0:
-                        in_fun = False
 
 
 def main() -> int:

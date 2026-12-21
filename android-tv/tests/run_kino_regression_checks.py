@@ -36,10 +36,25 @@ KOTLIN_MARCOMOVIE = KT_SRC / "com/pilipala/marcomovie"
 
 
 def resolve_src(path: Path) -> Path:
-    if path.suffix == ".java" and path.parent == JAVA_SRC:
-        kt_path = KOTLIN_MARCOMOVIE / f"{path.stem}.kt"
-        if kt_path.is_file():
-            return kt_path
+    if path.suffix == ".java":
+        if path.parent == JAVA_SRC:
+            kt_path = KOTLIN_MARCOMOVIE / f"{path.stem}.kt"
+            if kt_path.is_file():
+                return kt_path
+        try:
+            rel = path.relative_to(ROOT / "android-tv/src/main/java")
+            kt_path = ROOT / "android-tv/src/main/kotlin" / rel.with_suffix(".kt")
+            if kt_path.is_file():
+                return kt_path
+        except ValueError:
+            pass
+        try:
+            rel = path.relative_to(ROOT / "shared/java")
+            kt_path = ROOT / "shared/kotlin" / rel.with_suffix(".kt")
+            if kt_path.is_file():
+                return kt_path
+        except ValueError:
+            pass
     return path
 
 
@@ -711,9 +726,10 @@ def check_v168_catpaw_bundle_import() -> None:
     )
     check(
         "v0.1.59 CatPawHost supports install(source, configSource) while preserving sha256(code) folder hash",
-        "install(String source, String configSource)" in host_java
+        ("install(String source, String configSource)" in host_java
+         or "fun install(source: String, configSource: String?)" in host_java)
         and "index.config.cjs" in host_java,
-        "CatPawHost.java missing 2-arg install overload or index.config.cjs write",
+        "CatPawHost missing 2-arg install overload or index.config.cjs write",
     )
     check(
         "v0.1.59 LocalSourcePackage & TvLocalSourceImporter install CatPaw dist.zip / index.js bundles",

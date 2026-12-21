@@ -275,7 +275,10 @@ def main():
     )
 
     java_sources = sorted((SRC / 'java').rglob('*.java')) + sorted((ROOT / 'shared/java').rglob('*.java')) + sorted(generated.rglob('*.java'))
-    kotlin_sources = sorted((SRC / 'kotlin').rglob('*.kt')) if (SRC / 'kotlin').exists() else []
+    kotlin_sources = (
+        (sorted((SRC / 'kotlin').rglob('*.kt')) if (SRC / 'kotlin').exists() else [])
+        + (sorted((ROOT / 'shared/kotlin').rglob('*.kt')) if (ROOT / 'shared/kotlin').exists() else [])
+    )
     base_cp = os.pathsep.join(str(p) for p in [android_jar, *dependencies])
     if kotlin_sources:
         import shutil as _shutil

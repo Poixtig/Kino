@@ -16,8 +16,8 @@ import tempfile
 from android_compile_support import SUFFIX, resolve_jdk_bin
 
 ROOT = Path(__file__).resolve().parents[2]
-JAVA_SRC = ROOT / "android-tv/src/main/java/com/pilipala/marcomovie"
 KT_SRC = ROOT / "android-tv/src/main/kotlin"
+KOTLIN_MARCOMOVIE = KT_SRC / "com/pilipala/marcomovie"
 
 failures = []
 passed = 0
@@ -32,38 +32,12 @@ def check(name: str, condition: bool, detail: str = "") -> None:
         failures.append(f"FAIL {name}" + (f": {detail}" if detail else ""))
 
 
-KOTLIN_MARCOMOVIE = KT_SRC / "com/pilipala/marcomovie"
-
-
-def resolve_src(path: Path) -> Path:
-    if path.suffix == ".java":
-        if path.parent == JAVA_SRC:
-            kt_path = KOTLIN_MARCOMOVIE / f"{path.stem}.kt"
-            if kt_path.is_file():
-                return kt_path
-        try:
-            rel = path.relative_to(ROOT / "android-tv/src/main/java")
-            kt_path = ROOT / "android-tv/src/main/kotlin" / rel.with_suffix(".kt")
-            if kt_path.is_file():
-                return kt_path
-        except ValueError:
-            pass
-        try:
-            rel = path.relative_to(ROOT / "shared/java")
-            kt_path = ROOT / "shared/kotlin" / rel.with_suffix(".kt")
-            if kt_path.is_file():
-                return kt_path
-        except ValueError:
-            pass
-    return path
-
-
 def read(path: Path) -> str:
-    return resolve_src(path).read_text(encoding="utf-8")
+    return path.read_text(encoding="utf-8")
 
 
 def check_playback_stability() -> None:
-    exo = read(JAVA_SRC / "TvExoLoadControl.java")
+    exo = read(KOTLIN_MARCOMOVIE / "TvExoLoadControl.kt")
     check(
         "TvExoLoadControl unifies high-water guard onto targetBufferBytes()",
         ("int limit = targetBufferBytes();" in exo or "val limit = targetBufferBytes()" in exo)
@@ -71,7 +45,7 @@ def check_playback_stability() -> None:
         "Missing unified targetBufferBytes() guard in TvExoLoadControl.java",
     )
 
-    mpv = read(JAVA_SRC / "MpvPlayer.java")
+    mpv = read(KOTLIN_MARCOMOVIE / "MpvPlayer.kt")
     check(
         "MpvPlayer offloads loadfile/props onto bounded serial mpvCmdExecutor",
         'KinoExecutors.newBoundedPool("kino-mpv-cmd", 1, 30L)' in mpv
@@ -80,7 +54,7 @@ def check_playback_stability() -> None:
         "Missing serial mpvCmdExecutor lifecycle in MpvPlayer.java",
     )
 
-    main_act = read(JAVA_SRC / "MainActivity.java")
+    main_act = read(KOTLIN_MARCOMOVIE / "MainActivity.kt")
     check(
         "MainActivity.startActivity catches ActivityNotFoundException/SecurityException",
         "ActivityNotFoundException" in main_act and "SecurityException" in main_act,
@@ -89,10 +63,10 @@ def check_playback_stability() -> None:
 
 
 def check_iptv_1080i_and_live_tuning() -> None:
-    prefs = read(JAVA_SRC / "Prefs.java")
-    settings = read(JAVA_SRC / "SettingsScreen.java")
-    registry = read(JAVA_SRC / "TvSettingsRegistry.java")
-    mpv = read(JAVA_SRC / "MpvPlayer.java")
+    prefs = read(KOTLIN_MARCOMOVIE / "Prefs.kt")
+    settings = read(KOTLIN_MARCOMOVIE / "SettingsScreen.kt")
+    registry = read(KOTLIN_MARCOMOVIE / "TvSettingsRegistry.kt")
+    mpv = read(KOTLIN_MARCOMOVIE / "MpvPlayer.kt")
     race = read(KT_SRC / "com/poixtig/kino/media/KinoLiveChannelRace.kt")
 
     check(
@@ -128,7 +102,7 @@ def check_concurrency_and_netdisk() -> None:
     executors = read(KT_SRC / "com/poixtig/kino/core/KinoExecutors.kt")
     cache = read(KT_SRC / "com/poixtig/kino/core/NetdiskResolveCache.kt")
     iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt")
-    hls = read(JAVA_SRC / "HlsStreamProxy.java")
+    hls = read(KOTLIN_MARCOMOVIE / "HlsStreamProxy.kt")
 
     check(
         "KinoExecutors isolates netdiskPool from ioPool",
@@ -155,8 +129,8 @@ def check_concurrency_and_netdisk() -> None:
 
 
 def check_removed_engine_interception() -> None:
-    sc = read(JAVA_SRC / "SourceController.java")
-    gs = read(JAVA_SRC / "GlobalSearchScreen.java")
+    sc = read(KOTLIN_MARCOMOVIE / "SourceController.kt")
+    gs = read(KOTLIN_MARCOMOVIE / "GlobalSearchScreen.kt")
 
     check(
         "SourceController natively routes CatPawEngine, DrpyEngine, and GuardEngine",
@@ -177,7 +151,7 @@ def check_removed_engine_interception() -> None:
 
 def check_subtitle_encoding_jvm() -> None:
     """Behavioral JVM check for UTF-8 BOM, UTF-16LE/BE BOM, strict UTF-8, and GB18030/GBK decoding."""
-    sub_src = read(JAVA_SRC / "KinoOnlineSubtitleClient.java")
+    sub_src = read(KOTLIN_MARCOMOVIE / "KinoOnlineSubtitleClient.kt")
     start = sub_src.find("static String decodeSubtitleText(byte[] raw)")
     if start < 0:
         kt_start = sub_src.find("fun decodeSubtitleText(raw: ByteArray?): String")
@@ -283,16 +257,16 @@ public class SubtitleDecodeCheck {{
 
 
 def check_v122_upstream_sync() -> None:
-    prefs = read(JAVA_SRC / "Prefs.java")
-    settings = read(JAVA_SRC / "SettingsScreen.java")
-    registry = read(JAVA_SRC / "TvSettingsRegistry.java")
-    chrome = read(JAVA_SRC / "PlayerChrome.java")
-    sp = read(JAVA_SRC / "SourcePreferences.java")
-    ncs = read(JAVA_SRC / "NetdiskCookieSync.java")
+    prefs = read(KOTLIN_MARCOMOVIE / "Prefs.kt")
+    settings = read(KOTLIN_MARCOMOVIE / "SettingsScreen.kt")
+    registry = read(KOTLIN_MARCOMOVIE / "TvSettingsRegistry.kt")
+    chrome = read(KOTLIN_MARCOMOVIE / "PlayerChrome.kt")
+    sp = read(KOTLIN_MARCOMOVIE / "SourcePreferences.kt")
+    ncs = read(KOTLIN_MARCOMOVIE / "NetdiskCookieSync.kt")
     cat = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/CatalogScreen.kt")
-    qr = read(JAVA_SRC / "TvNetdiskDirectQr.java")
+    qr = read(KOTLIN_MARCOMOVIE / "TvNetdiskDirectQr.kt")
     nqb = read(KOTLIN_MARCOMOVIE / "NetdiskQrBubble.kt")
-    norm = read(JAVA_SRC / "TvTitleNormalizer.java")
+    norm = read(KOTLIN_MARCOMOVIE / "TvTitleNormalizer.kt")
 
     check(
         "Prefs <-> SettingsScreen <-> TvSettingsRegistry <-> PlayerChrome sync for TV_LIVE_TOP_RIGHT_CLOCK",
@@ -333,11 +307,11 @@ def check_v122_upstream_sync() -> None:
 
 
 def check_v123_catpaw_and_uc_tv() -> None:
-    ncs = read(JAVA_SRC / "NetdiskCookieSync.java") + "\n" + read(JAVA_SRC / "NetdiskCookiePurgeAndCatPawSupport.java")
+    ncs = read(KOTLIN_MARCOMOVIE / "NetdiskCookieSync.kt") + "\n" + read(KOTLIN_MARCOMOVIE / "NetdiskCookiePurgeAndCatPawSupport.kt")
     nqb = read(KOTLIN_MARCOMOVIE / "NetdiskQrBubble.kt")
-    ap = read(JAVA_SRC / "AccountPanel.java") + "\n" + read(JAVA_SRC / "AccountPanelDriveRoutingSupport.java")
-    uctv = read(JAVA_SRC / "TvUcTvOpenApi.java")
-    csr = read(JAVA_SRC / "TvCloudShareResolver.java")
+    ap = read(KOTLIN_MARCOMOVIE / "AccountPanel.kt") + "\n" + read(KOTLIN_MARCOMOVIE / "AccountPanelDriveRoutingSupport.kt")
+    uctv = read(KOTLIN_MARCOMOVIE / "TvUcTvOpenApi.kt")
+    csr = read(KOTLIN_MARCOMOVIE / "TvCloudShareResolver.kt")
     build_tv = read(ROOT / "scripts/build_android_tv.py")
 
     check(
@@ -367,11 +341,11 @@ def check_v123_catpaw_and_uc_tv() -> None:
 
 
 def check_v164_scraper_and_ssot() -> None:
-    scraper = read(JAVA_SRC / "TvSeriesScraper.java")
-    tmdb = read(JAVA_SRC / "TvTmdbArtworkClient.java")
+    scraper = read(KOTLIN_MARCOMOVIE / "TvSeriesScraper.kt")
+    tmdb = read(KOTLIN_MARCOMOVIE / "TvTmdbArtworkClient.kt")
     tmdb_scorer_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoTmdbSearchScorer.kt")
-    poster = read(JAVA_SRC / "ImmersivePoster.java")
-    detail = read(JAVA_SRC / "TvV17DetailScreen.java")
+    poster = read(KOTLIN_MARCOMOVIE / "ImmersivePoster.kt")
+    detail = read(KOTLIN_MARCOMOVIE / "TvV17DetailScreen.kt")
 
     check(
         "v0.1.55 TvSeriesScraper extracts embedded TMDB/IMDb IDs, bilingual titles, tech boundary, and Trad->Simp CJK",
@@ -420,7 +394,7 @@ def check_v164_scraper_and_ssot() -> None:
         j = text.index(end_marker, i)
         return text[i:j]
 
-    query_parser = read(JAVA_SRC / "TvSeriesQueryParser.java")
+    query_parser = read(KOTLIN_MARCOMOVIE / "TvSeriesQueryParser.kt")
     if "fun extractEmbeddedTmdbId(" in query_parser:
         check(
             "v0.1.55 Kotlin TvSeriesQueryParser retains ID extraction, bilingual split, tech boundary, and Trad->Simp CJK",
@@ -490,8 +464,8 @@ public class ScraperV164Check {{
 
 def check_v165_cloud_skip_overhaul() -> None:
     skip = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvCommunitySkipClient.kt")
-    controls = read(JAVA_SRC / "PlaybackControls.java") + "\n" + read(JAVA_SRC / "PlaybackSkipCoordinator.java")
-    detail = read(JAVA_SRC / "TvV17DetailScreen.java")
+    controls = read(KOTLIN_MARCOMOVIE / "PlaybackControls.kt") + "\n" + read(KOTLIN_MARCOMOVIE / "PlaybackSkipCoordinator.kt")
+    detail = read(KOTLIN_MARCOMOVIE / "TvV17DetailScreen.kt")
 
     check(
         "v0.1.56 TvCommunitySkipClient integrates SkipDB, ARM season mapping, tvdb_id, concurrent racing, and 3-tier duration confidence",
@@ -598,20 +572,20 @@ public class SkipV165Check {{
 
 def check_v166_full_audit_hardening() -> None:
     mp = (
-        read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java")
+        read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/MoviePlayer.kt")
         + "\n"
         + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackAndReleaseController.kt")
     )
-    mpv = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MpvPlayer.java")
+    mpv = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/MpvPlayer.kt")
     check(
         "v0.1.57 MoviePlayer & MpvPlayer abort orphaned BlurayIsoProxy sessions",
         "BlurayIsoProxy.abort(" in mp and "BlurayIsoProxy.abort(" in mpv,
         "ISO abort guard missing in MoviePlayer or MpvPlayer",
     )
 
-    epg = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/LiveEpgService.java")
-    dan = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/DandanplayProvider.java")
-    src_ctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/SourceController.java")
+    epg = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/LiveEpgService.kt")
+    dan = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/DandanplayProvider.kt")
+    src_ctrl = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/SourceController.kt")
     check(
         "v0.1.57 bounded race deadlines in LiveEpgService, DandanplayProvider, SourceController",
         "XMLTV_RACE_DEADLINE_MS" in epg
@@ -622,12 +596,12 @@ def check_v166_full_audit_hardening() -> None:
         "missing bounded race deadline or LRU eviction in EPG/Danmu/SourceController",
     )
 
-    chrome = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java")
+    chrome = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlayerChrome.kt")
     chrome += "\n" + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlayerChromeErrorAndLoadingHelper.kt")
-    pctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackController.java")
-    controls = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackControls.java") + "\n" + read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackSkipCoordinator.java")
+    pctrl = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackController.kt")
+    controls = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackControls.kt") + "\n" + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackSkipCoordinator.kt")
     hist = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvHistoryPage.kt")
-    scrape = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvSeriesScrapeDialog.java")
+    scrape = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvSeriesScrapeDialog.kt")
     check(
         "v0.1.57 PlayerChrome.close(), bounded INTRO_LEARN_CANDIDATES, LruCache history text, dead scrape cleanup",
         ("void close()" in chrome or "fun close()" in chrome)
@@ -641,7 +615,7 @@ def check_v166_full_audit_hardening() -> None:
 
 def check_v167_ui_ux_psychology_upgrade() -> None:
     theme = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvV17Theme.kt")
-    poster = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17PosterCard.java")
+    poster = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvV17PosterCard.kt")
     shimmer = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/ui/KinoPosterShimmerDrawable.kt")
     detail_screen = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/DetailScreen.kt")
     check(
@@ -655,8 +629,8 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
         "missing Phase 1 anti-blooming token alignment or leftover red halo/shimmer",
     )
 
-    sound = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvFocusSound.java")
-    motion = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/FocusMotion.java")
+    sound = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvFocusSound.kt")
+    motion = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/FocusMotion.kt")
     nav = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMainNavigationController.kt")
     check(
         "v0.1.58 Phase 2 D-pad edge bounce & 4-state acoustic feedback",
@@ -668,11 +642,11 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
         "missing Phase 2 boundary bounce or acoustic cues",
     )
 
-    live = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17LiveScreen.java")
-    chrome = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java")
+    live = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvV17LiveScreen.kt")
+    chrome = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlayerChrome.kt")
     chrome += "\n" + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlayerChromeErrorAndLoadingHelper.kt")
-    pctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackController.java")
-    search = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/GlobalSearchScreen.java")
+    pctrl = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackController.kt")
+    search = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/GlobalSearchScreen.kt")
     check(
         "v0.1.58 Phase 3 skeleton live list, staged playback headlines & live search progress",
         "正在解析蓝光原盘目录…" in chrome
@@ -683,10 +657,10 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
     )
 
     hist = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvHistoryPage.kt")
-    dhost = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvDetailHost.java")
-    v17det = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17DetailScreen.java")
-    track = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackTrackController.java")
-    controls = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackControls.java")
+    dhost = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvDetailHost.kt")
+    v17det = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvV17DetailScreen.kt")
+    track = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackTrackController.kt")
+    controls = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackControls.kt")
     check(
         "v0.1.58 Phase 4 remaining-time framing, recommended source, CTA momentum & track/auto-next feedback",
         "formatRemainingShort(" in hist
@@ -697,8 +671,8 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
         "missing Phase 4 decision-load / binge-watching upgrades",
     )
 
-    drawer = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvLiveChannelDrawer.java")
-    settings = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/SettingsScreen.java")
+    drawer = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvLiveChannelDrawer.kt")
+    settings = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/SettingsScreen.kt")
     check(
         "v0.1.58 Phase 5 destructive safe focus, empathetic error self-rescue & scenario copy",
         "BUTTON_NEGATIVE" in hist
@@ -713,10 +687,10 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
 
 def check_v168_catpaw_bundle_import() -> None:
     host_js = read(ROOT / "shared/catpaw/host.cjs")
-    host_java = read(ROOT / "shared/java/com/pilipala/catpaw/CatPawHost.java")
-    local_pkg = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/LocalSourcePackage.java")
-    importer = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvLocalSourceImporter.java")
-    src_ctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/SourceController.java")
+    host_java = read(ROOT / "shared/kotlin/com/pilipala/catpaw/CatPawHost.kt")
+    local_pkg = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/LocalSourcePackage.kt")
+    importer = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvLocalSourceImporter.kt")
+    src_ctrl = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/SourceController.kt")
 
     check(
         "v0.1.59 CatPaw host.cjs loads optional sibling index.config.cjs for bundle.start(config)",
@@ -748,8 +722,8 @@ def check_v168_catpaw_bundle_import() -> None:
 
 
 def check_v169_tvbox_source_resilience() -> None:
-    cms = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/Cms.java")
-    csp = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/CspEngine.java")
+    cms = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/Cms.kt")
+    csp = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/CspEngine.kt")
     res = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/core/KinoSourceResilience.kt")
 
     check(
@@ -780,11 +754,11 @@ def check_v169_tvbox_source_resilience() -> None:
 
 def check_v170_iso_stuck_fallback() -> None:
     mp = (
-        read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java")
+        read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/MoviePlayer.kt")
         + "\n"
         + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieErrorRecovery.kt")
     )
-    br = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java")
+    br = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.kt")
     iso = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoEngine.kt")
 
     check(
@@ -813,11 +787,11 @@ def check_v170_iso_stuck_fallback() -> None:
 
 
 def check_v171_iso_lpcm_and_stutter_fix() -> None:
-    mp = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java")
-    br = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java")
+    mp = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/MoviePlayer.kt")
+    br = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.kt")
     ra = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/NetdiskRangeReadAhead.kt")
     pf = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/NetdiskAheadPrefetcher.kt")
-    al = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/AppLog.java")
+    al = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/AppLog.kt")
     iso = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/media/KinoIsoRangeReader.kt")
 
     check(
@@ -869,12 +843,12 @@ def check_v171_iso_lpcm_and_stutter_fix() -> None:
 
 
 def check_v172_iso_kaiser_and_online_sub_ui() -> None:
-    pc = read(JAVA_SRC / "PlaybackController.java")
+    pc = read(KOTLIN_MARCOMOVIE / "PlaybackController.kt")
     iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoRangeReader.kt")
-    mp = read(JAVA_SRC / "MoviePlayer.java")
-    sub_client = read(JAVA_SRC / "KinoOnlineSubtitleClient.java")
-    sub_dlg = read(JAVA_SRC / "TvOnlineSubtitleDialog.java")
-    ptc = read(JAVA_SRC / "PlaybackTrackController.java")
+    mp = read(KOTLIN_MARCOMOVIE / "MoviePlayer.kt")
+    sub_client = read(KOTLIN_MARCOMOVIE / "KinoOnlineSubtitleClient.kt")
+    sub_dlg = read(KOTLIN_MARCOMOVIE / "TvOnlineSubtitleDialog.kt")
+    ptc = read(KOTLIN_MARCOMOVIE / "PlaybackTrackController.kt")
 
     check(
         "v0.1.63 PlaybackController unwraps /kaiser direct CDN URL for ISO media while bypassing MediaDiskCache",
@@ -933,12 +907,12 @@ def check_v172_iso_kaiser_and_online_sub_ui() -> None:
 
 def check_v173_iso_rampup_and_multi_sub() -> None:
     iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoEngine.kt") + "\n" + read(KT_SRC / "com/poixtig/kino/media/KinoIsoRangeReader.kt")
-    mp = read(JAVA_SRC / "MoviePlayer.java")
-    sub_client = read(JAVA_SRC / "KinoOnlineSubtitleClient.java")
-    sub_store = read(JAVA_SRC / "SubtitlePreferenceStore.java")
-    sub_dlg = read(JAVA_SRC / "TvOnlineSubtitleDialog.java")
-    cs = read(JAVA_SRC / "CloudSyncDialog.java")
-    ptc = read(JAVA_SRC / "PlaybackTrackController.java")
+    mp = read(KOTLIN_MARCOMOVIE / "MoviePlayer.kt")
+    sub_client = read(KOTLIN_MARCOMOVIE / "KinoOnlineSubtitleClient.kt")
+    sub_store = read(KOTLIN_MARCOMOVIE / "SubtitlePreferenceStore.kt")
+    sub_dlg = read(KOTLIN_MARCOMOVIE / "TvOnlineSubtitleDialog.kt")
+    cs = read(KOTLIN_MARCOMOVIE / "CloudSyncDialog.kt")
+    ptc = read(KOTLIN_MARCOMOVIE / "PlaybackTrackController.kt")
 
     check(
         "v0.1.64 KinoIsoEngine guards onIsoPmtParsed after firstFrame and uses Lazy Lane Ramp-Up",
@@ -977,18 +951,18 @@ def check_v173_iso_rampup_and_multi_sub() -> None:
     )
 
 def check_v174_ui_fluidity_and_log_hardening() -> None:
-    sound = read(JAVA_SRC / "TvFocusSound.java")
+    sound = read(KOTLIN_MARCOMOVIE / "TvFocusSound.kt")
     nav = read(KT_SRC / "com/pilipala/marcomovie/KinoMainNavigationController.kt")
     dock = read(KOTLIN_MARCOMOVIE / "HomeDock.kt")
-    settings = read(JAVA_SRC / "SettingsScreen.java")
-    glass = read(JAVA_SRC / "TvGlassTier.java")
-    main_act = read(JAVA_SRC / "MainActivity.java")
+    settings = read(KOTLIN_MARCOMOVIE / "SettingsScreen.kt")
+    glass = read(KOTLIN_MARCOMOVIE / "TvGlassTier.kt")
+    main_act = read(KOTLIN_MARCOMOVIE / "MainActivity.kt")
     catalog = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/CatalogScreen.kt")
-    poster = read(JAVA_SRC / "TvV17PosterCard.java")
-    curated = read(JAVA_SRC / "HomeCuratedRenderer.java")
-    detail = read(JAVA_SRC / "TvV17DetailScreen.java")
-    art_http = read(JAVA_SRC / "TvArtworkHttp.java")
-    mp = read(JAVA_SRC / "MoviePlayer.java")
+    poster = read(KOTLIN_MARCOMOVIE / "TvV17PosterCard.kt")
+    curated = read(KOTLIN_MARCOMOVIE / "HomeCuratedRenderer.kt")
+    detail = read(KOTLIN_MARCOMOVIE / "TvV17DetailScreen.kt")
+    art_http = read(KOTLIN_MARCOMOVIE / "TvArtworkHttp.kt")
+    mp = read(KOTLIN_MARCOMOVIE / "MoviePlayer.kt")
 
     check(
         "v0.1.65 Batch A: async TvFocusSound, rapid D-pad tap downgrade, GPU HomeDock, debounced Settings, weak TV GPU tier",
@@ -1031,8 +1005,8 @@ def check_v175_playback_startup_detail_return() -> None:
     nav = read(KT_SRC / "com/pilipala/marcomovie/KinoMainNavigationController.kt")
     trans = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlayerTransitionHelper.kt")
     tm = read(KT_SRC / "com/poixtig/kino/media/KinoTransportMode.kt")
-    cache = read(JAVA_SRC / "MediaDiskCache.java")
-    pc = read(JAVA_SRC / "PlaybackController.java")
+    cache = read(KOTLIN_MARCOMOVIE / "MediaDiskCache.kt")
+    pc = read(KOTLIN_MARCOMOVIE / "PlaybackController.kt")
     check(
         "v0.1.66 Batch A: direct TV player open, 64KiB netdisk cold probe, fast SVIP unwrap with proxy fallback, and 4K BURST start",
         "TvGlassTier.isWeakTvGpu()" in nav
@@ -1045,7 +1019,7 @@ def check_v175_playback_startup_detail_return() -> None:
     )
 
     detail = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/DetailScreen.kt")
-    tv_detail = read(JAVA_SRC / "TvV17DetailScreen.java")
+    tv_detail = read(KOTLIN_MARCOMOVIE / "TvV17DetailScreen.kt")
     detail_views = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailCustomViews.kt")
     check(
         "v0.1.66 Batch B: in-place detail pill drawable reuse, weak-GPU snap/no-elevation, in-place Tier2 line update",
@@ -1056,8 +1030,8 @@ def check_v175_playback_startup_detail_return() -> None:
         and ("!TvGlassTier.isWeakTvGpu()" in detail_views and "UiCompat.setShadowLayer(score" in detail_views),
     )
 
-    mp = read(JAVA_SRC / "MoviePlayer.java")
-    home = read(JAVA_SRC / "HomeScreen.java")
+    mp = read(KOTLIN_MARCOMOVIE / "MoviePlayer.kt")
+    home = read(KOTLIN_MARCOMOVIE / "HomeScreen.kt")
     cat = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/CatalogScreen.kt")
     check(
         "v0.1.66 Batch C: immediate kcache cancel on release, deferred HomeScreen return rebuilds, CatalogScreen LRU listing cache",
@@ -1071,10 +1045,10 @@ def check_v175_playback_startup_detail_return() -> None:
 
 
 def check_v176_kcache_fallback_speed_and_diag() -> None:
-    cache = read(JAVA_SRC / "MediaDiskCache.java")
+    cache = read(KOTLIN_MARCOMOVIE / "MediaDiskCache.kt")
     nap = read(KT_SRC / "com/poixtig/kino/media/NetdiskAheadPrefetcher.kt")
-    mp = read(JAVA_SRC / "MoviePlayer.java") + "\n" + read(JAVA_SRC / "MoviePlayerSupport.java")
-    pmt = read(JAVA_SRC / "BluRayTsPayloadReaderFactory.java")
+    mp = read(KOTLIN_MARCOMOVIE / "MoviePlayer.kt") + "\n" + read(KOTLIN_MARCOMOVIE / "MoviePlayerSupport.kt")
+    pmt = read(KOTLIN_MARCOMOVIE / "BluRayTsPayloadReaderFactory.kt")
     iso = read(KT_SRC / "com/poixtig/kino/media/KinoIsoRangeReader.kt")
 
     # 1. serveCold isolates upstream probe from serveWithMeta and clears fallbackUrl on 206/200
@@ -1124,7 +1098,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and ".formatUnifiedNetdiag(" in mp
         and "KinoPlaybackDiagFormatter.shouldWarnIsoUnderSpeed(" in mp,
     )
-    detail_src = read(JAVA_SRC / "TvV17DetailScreen.java")
+    detail_src = read(KOTLIN_MARCOMOVIE / "TvV17DetailScreen.kt")
     detail_pol = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/ui/KinoDetailUiPolicy.kt").read_text(encoding="utf-8")
     check(
         "Phase 3B TvV17DetailScreen split: KinoDetailUiPolicy diff-guarded hero badges, detached-card focus guard, dual-line prefetch dedup",
@@ -1136,7 +1110,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     )
 
     home_snap = read(KT_SRC / "com/pilipala/marcomovie/KinoHomeSnapshotStore.kt")
-    home_java = read(JAVA_SRC / "HomeScreen.java")
+    home_java = read(KOTLIN_MARCOMOVIE / "HomeScreen.kt")
     check(
         "Phase 3C HomeScreen split: KinoHomeSnapshotStore atomic write, zero-alloc diff, deferred TV return appendCards",
         "tmp.renameTo(target)" in home_snap
@@ -1148,7 +1122,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
 
     rust_fetcher = read(ROOT / "native/kino-stream-core/src/fetcher.rs")
     rust_bridge = read(KT_SRC / "com/poixtig/kino/media/KinoRustStreamEngine.kt")
-    mp_fix = read(JAVA_SRC / "MoviePlayer.java")
+    mp_fix = read(KOTLIN_MARCOMOVIE / "MoviePlayer.kt")
     iso_fix = read(KT_SRC / "com/poixtig/kino/media/KinoIsoRangeReader.kt")
     prep_wd_fix = read(KT_SRC / "com/pilipala/marcomovie/KinoPrepareWatchdog.kt")
     check(
@@ -1179,7 +1153,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "fun unwrapConfigPayload(" in cms_unwrap_kt
         and "private val XML_TAG_CACHE = ConcurrentHashMap<String, Pattern>()" in cms_parse_kt,
     )
-    ptc = read(JAVA_SRC / "PlaybackTrackController.java")
+    ptc = read(KOTLIN_MARCOMOVIE / "PlaybackTrackController.kt")
     check(
         "v0.1.67 cross-verify: cloud slice session binding, lazy lane ramp-up (2->6->full), and 32-bit audio auto-switch preservation",
         cache.count("up.bindSession(session)") >= 2

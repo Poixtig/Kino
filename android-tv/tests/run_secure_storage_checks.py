@@ -116,10 +116,7 @@ public class KeyPermanentlyInvalidatedException extends InvalidKeyException {
 
 
 def _resolve_prod_source(stem: str) -> Path:
-    kt_path = ROOT / f"android-tv/src/main/kotlin/com/pilipala/marcomovie/{stem}.kt"
-    if kt_path.exists():
-        return kt_path
-    return ROOT / f"android-tv/src/main/java/com/pilipala/marcomovie/{stem}.java"
+    return ROOT / f"android-tv/src/main/kotlin/com/pilipala/marcomovie/{stem}.kt"
 
 
 def verify_source_invariants() -> None:
@@ -127,13 +124,13 @@ def verify_source_invariants() -> None:
     dialog_src = _resolve_prod_source("CloudSyncDialog").read_text(encoding="utf-8")
 
     if "SecretKeySpec" in secure_src or "FALLBACK_KEY" in secure_src:
-        raise AssertionError("SecureStorage.java still contains a hardcoded fallback key")
+        raise AssertionError("SecureStorage.kt still contains a hardcoded fallback key")
     if ".apply()" in secure_src:
-        raise AssertionError("SecureStorage.java must use commit() instead of apply()")
+        raise AssertionError("SecureStorage.kt must use commit() instead of apply()")
     if "cipher.init(Cipher.ENCRYPT_MODE, key)" not in secure_src:
-        raise AssertionError("SecureStorage.java must call cipher.init(Cipher.ENCRYPT_MODE, key)")
+        raise AssertionError("SecureStorage.kt must call cipher.init(Cipher.ENCRYPT_MODE, key)")
     if "cipher.getIV()" not in secure_src:
-        raise AssertionError("SecureStorage.java must read IV from cipher.getIV()")
+        raise AssertionError("SecureStorage.kt must read IV from cipher.getIV()")
 
     # Every SecureStorage.(getWebdavPass|setWebdavPass|clearWebdavPass) call in CloudSyncDialog
     # must occur inside a SYNC_EXEC.execute(...) lambda, never directly on the UI thread.
@@ -143,7 +140,7 @@ def verify_source_invariants() -> None:
     matches = list(call_pattern.finditer(dialog_src))
     if len(matches) < 4:
         raise AssertionError(
-            f"Expected >= 4 SecureStorage WebDAV calls in CloudSyncDialog.java, got {len(matches)}"
+            f"Expected >= 4 SecureStorage WebDAV calls in CloudSyncDialog.kt, got {len(matches)}"
         )
     for m in matches:
         window_start = max(0, m.start() - 600)
@@ -151,7 +148,7 @@ def verify_source_invariants() -> None:
         if "SYNC_EXEC.execute(" not in preceding:
             line_no = dialog_src.count("\n", 0, m.start()) + 1
             raise AssertionError(
-                f"CloudSyncDialog.java:{line_no} calls {m.group(0)} outside SYNC_EXEC.execute"
+                f"CloudSyncDialog.kt:{line_no} calls {m.group(0)} outside SYNC_EXEC.execute"
             )
     print(f"PASS CloudSyncDialog thread-safety check ({len(matches)} SYNC_EXEC call sites)")
 

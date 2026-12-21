@@ -12,7 +12,6 @@ from android_compile_support import SUFFIX, resolve_jdk_bin
 from java_dependencies import ensure_json_jar
 
 ROOT = Path(__file__).resolve().parents[2]
-JAVA_SOURCES = ROOT / "android-tv/src/main/java/com/pilipala/marcomovie"
 KOTLIN_SOURCES = ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie"
 ORIGINAL = len(sys.argv) == 3 and sys.argv[1] == "--original"
 
@@ -162,22 +161,13 @@ class AppDialog {
 
 
 def _resolve_prod_source(stem: str) -> Path:
-    kt_path = KOTLIN_SOURCES / f"{stem}.kt"
-    if kt_path.exists():
-        return kt_path
-    return JAVA_SOURCES / f"{stem}.java"
+    return KOTLIN_SOURCES / f"{stem}.kt"
 
 
 def _iter_active_sources():
-    kt_stems = set()
     if KOTLIN_SOURCES.is_dir():
         for path in sorted(KOTLIN_SOURCES.rglob("*.kt")):
-            kt_stems.add(path.stem)
             yield path
-    if JAVA_SOURCES.is_dir():
-        for path in sorted(JAVA_SOURCES.rglob("*.java")):
-            if path.stem not in kt_stems:
-                yield path
 
 
 def check_call_sites():
@@ -198,7 +188,7 @@ def check_call_sites():
                     or '"syncAllSources" == action' in source
                     or 'action == "syncAllSources"' in source
                 )
-    assert consent_calls in (["AccountPanel.kt"], ["AccountPanel.java"]), consent_calls
+    assert consent_calls == ["AccountPanel.kt"], consent_calls
     writer = _resolve_prod_source("NetdiskCookieSync").read_text(encoding="utf-8")
     assert len(re.findall(r"\bsyncAllSourcesAsync\(", writer)) == 2
     assert len(re.findall(r"\bsyncAllSources\(", writer)) == 2

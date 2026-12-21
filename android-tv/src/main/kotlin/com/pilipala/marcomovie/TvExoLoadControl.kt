@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.DefaultAllocator
@@ -79,7 +80,7 @@ internal class TvExoLoadControl private constructor(
     )
 
     override fun calculateTargetBufferBytes(
-        parameters: Parameters,
+        parameters: LoadControl.Parameters,
         selections: Array<ExoTrackSelection?>,
     ): Int {
         demandingVideo = isoSource
@@ -153,7 +154,7 @@ internal class TvExoLoadControl private constructor(
         return baseBackUs
     }
 
-    override fun shouldContinueLoading(parameters: Parameters): Boolean {
+    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         val limit = targetBufferBytes()
         val allocated = allocatedBytes()
         // Hard heap ceiling: prevent prioritizeTimeOverSize from ever inflating 4K/BD ISO
@@ -255,7 +256,7 @@ internal class TvExoLoadControl private constructor(
         return false
     }
 
-    private fun movieDurationUs(parameters: Parameters): Long {
+    private fun movieDurationUs(parameters: LoadControl.Parameters): Long {
         val index = parameters.timeline.getIndexOfPeriod(parameters.mediaPeriodId.periodUid)
         return if (index == C.INDEX_UNSET) {
             C.TIME_UNSET

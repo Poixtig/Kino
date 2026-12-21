@@ -298,7 +298,7 @@ internal class TvRemoteConfigServer @Throws(IOException::class) constructor(
 
         /**
          * Stateless admin API dispatcher shared by both the ephemeral QR server and the persistent
-         * global phone companion server (/admin/api/*).
+         * global phone companion server (`/admin/api/<route>`).
          */
         @JvmStatic
         fun dispatchAdminApi(

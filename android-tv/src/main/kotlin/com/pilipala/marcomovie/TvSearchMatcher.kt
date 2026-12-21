@@ -112,13 +112,13 @@ object TvSearchMatcher {
     private class SourceVideoOrder : SearchVariants.VideoMatch, SearchVariants.VideoRanker {
         override fun test(video: Cms.Video?): Boolean = isSourceVideo(video)
 
-        override fun rank(videos: MutableList<Cms.Video>?, siteName: String?) {
+        override fun rank(videos: MutableList<Cms.Video>, siteName: String) {
             // A plain predicate would trigger the shared pipeline's fallback genre ranking.
         }
     }
 
     @JvmField
-    val SOURCE_VIDEOS: SearchVariants.VideoMatch = SourceVideoOrder()
+    internal val SOURCE_VIDEOS: SearchVariants.VideoMatch = SourceVideoOrder()
 
     @JvmStatic
     fun isSourceVideo(video: Cms.Video?): Boolean =

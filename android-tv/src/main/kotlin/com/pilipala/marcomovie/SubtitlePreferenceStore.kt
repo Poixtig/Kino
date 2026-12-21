@@ -322,7 +322,7 @@ internal object SubtitlePreferenceStore {
     private fun parseMap(rawJson: String?): MutableMap<String, Selection> =
         KinoSubtitleTrackAndBindingSupport.parseMap(rawJson)
 
-    private fun serializeMap(map: Map<String, Selection>): String =
+    private fun serializeMap(map: MutableMap<String, Selection>): String =
         KinoSubtitleTrackAndBindingSupport.serializeMap(map)
 
     @JvmStatic

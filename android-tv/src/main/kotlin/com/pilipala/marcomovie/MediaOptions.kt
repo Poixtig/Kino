@@ -270,7 +270,7 @@ internal object MediaOptions {
         if (raw == null) return ""
         val t = raw.trim()
         if (t.isEmpty() || (!parserRequested && Cms.isNetdiskSharePage(t))) return ""
-        return ProxyAddress.rewrite(t)
+        return ProxyAddress.rewrite(t) ?: ""
     }
 
     private fun extractPlayUrl(
@@ -402,7 +402,7 @@ internal object MediaOptions {
             put(headers, key, url.substring(start))
             url = url.substring(0, first).trim()
         }
-        return ProxyAddress.rewrite(url)
+        return ProxyAddress.rewrite(url) ?: ""
     }
 
     @JvmStatic

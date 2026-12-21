@@ -397,7 +397,7 @@ def run_transport_contract_tests() -> None:
         "CLOUD_SLIDING_MAX_BLOCKS = 63L" in mdc
         and "awaitCloudSliceWithHedge(" in mdc
         and "CLOUD_HEDGE_TIMEOUT_MS = 1_200L" in mdc
-        and "enqueueBlockWrite(entryDir, pos / (long) BLOCK_SIZE, bytes);" in mdc
+        and ("enqueueBlockWrite(entryDir, pos / (long) BLOCK_SIZE, bytes);" in mdc or "enqueueBlockWrite(entryDir, pos / BLOCK_SIZE.toLong(), bytes)" in mdc)
         and "resolveEffectiveSliceBytes(" in tm
         and "resolveEffectiveLanes(" in tm
         and "HIGH_BITRATE_SLICE_BYTES = 2 * 1024 * 1024" in tm
@@ -575,8 +575,8 @@ def run_transport_contract_tests() -> None:
         "KinoPluginDialogWidgetStyler.styleAlertButtonBar(a, cardRoot);" in pds_java
         and "KinoPluginDialogWidgetStyler.styleListItem(a, child, maxInnerW);" in pds_java
         and "if (a == null || cardRoot == null) return" in pds_kt
-        and "KinoSourceLiveImportDialogs.showLiveImportDialog(a);" in sc_java
-        and "KinoSourceLiveImportDialogs.importLiveTextOrUrl(a, rawInput);" in sc_java
+        and "KinoSourceLiveImportDialogs.showLiveImportDialog(a)" in sc_java
+        and "KinoSourceLiveImportDialogs.importLiveTextOrUrl(a, rawInput)" in sc_java
         and "if (count <= 0) {" in live_kt
         and "if (a.isFinishing) return@post" in live_kt,
     )
@@ -876,8 +876,8 @@ def main() -> int:
         and "private val IPV4_REGEX = Regex(" in doh_kt
         and "while (DOH_CACHE.size >= MAX_DOH_CACHE_ENTRIES && keys.hasNext())" in doh_kt
         and "catch (_: RejectedExecutionException)" in doh_kt
-        and "KinoCloudShareSpecParser.parseQuarkShareSpec(rawId);" in tcs_s3
-        and "KinoCloudShareSpecParser.isUcNonVipNagClipUrl(targetUrl, headers, expectedSize);" in tcs_s3
+        and "KinoCloudShareSpecParser.parseQuarkShareSpec(rawId)" in tcs_s3
+        and "KinoCloudShareSpecParser.isUcNonVipNagClipUrl(targetUrl, headers, expectedSize)" in tcs_s3
         and "private val HEX32_REGEX = Regex(" in csp_kt
         and "private val DELIMITER_SPECS:" in csp_kt
         and "!sameOrigin &&" in csp_kt
@@ -891,8 +891,8 @@ def main() -> int:
     sps_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoSourcePickerSnapshotCache.kt")
     check(
         "Stage 3 Batch 2: KinoSourceActionAndAutoUpdater + KinoSourcePickerSnapshotCache split, AUTO_UPDATE_RUNNING recovery & cleanNames cache key",
-        "KinoSourceActionAndAutoUpdater.handleStructuredActionJson(a, site, result);" in sc_s3
-        and "KinoSourceActionAndAutoUpdater.runDailyAutoUpdateIfNeeded(a, force);" in sc_s3
+        "KinoSourceActionAndAutoUpdater.handleStructuredActionJson(a, site, result)" in sc_s3
+        and "KinoSourceActionAndAutoUpdater.runDailyAutoUpdateIfNeeded(a, force)" in sc_s3
         and "if (a == null || a.isFinishing || a.isDestroyed) return false" in saa_kt
         and "if (keys.isEmpty()) return false" in saa_kt
         and "catch (rejected: Throwable)" in saa_kt

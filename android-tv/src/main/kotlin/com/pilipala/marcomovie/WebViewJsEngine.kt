@@ -382,9 +382,9 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
         fun localGet(key: String?): String {
             return NetdiskCookieSync.readScriptCredential(
                 approvedNetdiskCredentials,
-                key,
+                key ?: "",
                 ':',
-                storage.getString(key, ""),
+                storage.getString(key, "") ?: "",
             )
         }
 

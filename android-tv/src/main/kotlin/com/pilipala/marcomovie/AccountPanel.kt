@@ -147,11 +147,12 @@ object AccountPanel {
     @JvmStatic
     @JvmOverloads
     fun setTvOverlaySuspended(a: MainActivity?, suspended: Boolean, excludingDecor: View? = null) {
-        if (a == null || a.accountDialog == null || !a.accountDialog.isShowing) {
+        val dlg = a?.accountDialog
+        if (dlg == null || !dlg.isShowing) {
             tvOverlaySuspended = false
             return
         }
-        val win = a.accountDialog.window ?: return
+        val win = dlg.window ?: return
         val decor = win.decorView ?: return
         if (suspended) {
             if (NetdiskQrBubble.isBubblePopupShowing()) return
@@ -174,7 +175,7 @@ object AccountPanel {
             }
         } else {
             if (!tvOverlaySuspended) return
-            if (a.appDialog != null && a.appDialog.isShowing) return
+            if (a.appDialog?.isShowing == true) return
             if (PluginDialogStyler.hasVisibleNonQrPluginDialog(a, excludingDecor)) return
             tvOverlaySuspended = false
             decor.visibility = View.VISIBLE
@@ -192,7 +193,7 @@ object AccountPanel {
             val restoreTarget = savedTvFocusRef?.get()
             val fallback = decor.findViewWithTag<View>("account-drive:quark")
             decor.post {
-                if (a.accountDialog == null || !a.accountDialog.isShowing || tvOverlaySuspended) {
+                if (a.accountDialog?.isShowing != true || tvOverlaySuspended) {
                     return@post
                 }
                 if (restoreTarget != null && restoreTarget.isAttachedToWindow) {
@@ -777,7 +778,7 @@ object AccountPanel {
         cardBg.cornerRadius = a.dp(24).toFloat()
         cardBg.setStroke(maxOf(1, a.dp(0.9f)), 0x34ffffff)
         panel.background = if (a.isTvDevice()) {
-            TvGlassTier.createLiquidPanel(a, a.dp(24), TvGlassTier.currentTier(a))
+            TvGlassTier.createLiquidPanel(a, a.dp(24).toFloat(), TvGlassTier.currentTier(a))
         } else {
             cardBg
         }
@@ -818,7 +819,7 @@ object AccountPanel {
         permBtn.minimumHeight = a.dp(34)
         val permNormalBg = if (permOk) 0x2EFFFFFF else 0x38ff453a
         val permNormalFg = if (permOk) 0xFFE8ECF2.toInt() else 0xffff8a80.toInt()
-        permBtn.background = a.bg(permNormalBg, 999)
+        permBtn.background = a.bg(permNormalBg, 999f)
         permBtn.setTextColor(permNormalFg)
         permBtn.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
@@ -1017,7 +1018,7 @@ object AccountPanel {
             item.ellipsize = TextUtils.TruncateAt.END
             item.textSize = 14f
             item.setPadding(a.dp(8), 0, a.dp(8), 0)
-            item.background = a.bg(0x1effffff, 14)
+            item.background = a.bg(0x1effffff, 14f)
             item.setOnFocusChangeListener { _, f ->
                 FocusMotion.style(
                     a,
@@ -1314,7 +1315,7 @@ object AccountPanel {
                     actBtn.setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8))
                     actBtn.minHeight = a.dp(50)
                     actBtn.minimumHeight = a.dp(50)
-                    actBtn.background = a.bg(cBg, 14)
+                    actBtn.background = a.bg(cBg, 14f)
                     actBtn.setTextColor(cFg)
                     actBtn.setOnFocusChangeListener { _, f ->
                         FocusMotion.style(
@@ -1458,7 +1459,7 @@ object AccountPanel {
         alistBtn.setSingleLine(true)
         alistBtn.ellipsize = TextUtils.TruncateAt.END
         alistBtn.textSize = 14f
-        alistBtn.background = a.bg(0x240a84ff, 14)
+        alistBtn.background = a.bg(0x240a84ff, 14f)
         alistBtn.setTextColor(0xffcce6ff.toInt())
         alistBtn.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
@@ -1486,7 +1487,7 @@ object AccountPanel {
         scroller.clipChildren = false
         scroller.clipToPadding = false
         scroller.isVerticalScrollBarEnabled = false
-        scroller.addView(body, ScrollView.LayoutParams(-1, -2))
+        scroller.addView(body, FrameLayout.LayoutParams(-1, -2))
         scrollViewport.addView(scroller, FrameLayout.LayoutParams(-1, -1))
 
         val footer = a.row()

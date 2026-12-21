@@ -12,6 +12,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.IndexSeekMap
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.text.CuesWithTiming
@@ -58,9 +59,10 @@ object TvSubtitleSource {
                 .setCueReplacementBehavior(parsers.getCueReplacementBehavior(format))
                 .build()
             sources.add(
-                ProgressiveMediaSource.Factory(data) {
-                    arrayOf<Extractor>(DurationExtractor(parsers.create(format)))
-                }
+                ProgressiveMediaSource.Factory(
+                    data,
+                    ExtractorsFactory { arrayOf<Extractor>(DurationExtractor(parsers.create(format))) },
+                )
                     .enableLazyLoadingWithSingleTrack(SubtitleExtractor.TRACK_ID, cueFormat)
                     .createMediaSource(MediaItem.fromUri(subtitle.uri)),
             )

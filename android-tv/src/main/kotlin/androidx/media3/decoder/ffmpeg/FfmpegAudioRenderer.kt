@@ -40,7 +40,6 @@ class FfmpegAudioRenderer : DecoderAudioRenderer<FfmpegAudioDecoder> {
 
     override fun getName(): String = TAG
 
-    @C.FormatSupport
     override fun supportsFormatInternal(format: Format): Int {
         val mimeType = Assertions.checkNotNull(format.sampleMimeType)
         return when {
@@ -53,7 +52,6 @@ class FfmpegAudioRenderer : DecoderAudioRenderer<FfmpegAudioDecoder> {
         }
     }
 
-    @AdaptiveSupport
     override fun supportsMixedMimeTypeAdaptation(): Int = ADAPTIVE_NOT_SEAMLESS
 
     @Throws(FfmpegDecoderException::class)
@@ -83,7 +81,7 @@ class FfmpegAudioRenderer : DecoderAudioRenderer<FfmpegAudioDecoder> {
             .build()
     }
 
-    private fun sinkSupportsFormat(inputFormat: Format, @C.PcmEncoding pcmEncoding: Int): Boolean =
+    private fun sinkSupportsFormat(inputFormat: Format, pcmEncoding: Int): Boolean =
         sinkSupportsFormat(Util.getPcmFormat(pcmEncoding, inputFormat.channelCount, inputFormat.sampleRate))
 
     private fun shouldOutputFloat(inputFormat: Format): Boolean {

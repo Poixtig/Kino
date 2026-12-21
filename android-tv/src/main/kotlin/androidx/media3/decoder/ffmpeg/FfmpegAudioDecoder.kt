@@ -16,19 +16,18 @@ import java.nio.ByteBuffer
 
 /** FFmpeg audio decoder. */
 @UnstableApi
-internal class FfmpegAudioDecoder @Throws(FfmpegDecoderException::class) constructor(
+class FfmpegAudioDecoder @Throws(FfmpegDecoderException::class) constructor(
     format: Format,
     numInputBuffers: Int,
     numOutputBuffers: Int,
     initialInputBufferSize: Int,
     outputFloat: Boolean,
 ) : SimpleDecoder<DecoderInputBuffer, SimpleDecoderOutputBuffer, FfmpegDecoderException>(
-    arrayOfNulls<DecoderInputBuffer>(numInputBuffers),
-    arrayOfNulls<SimpleDecoderOutputBuffer>(numOutputBuffers),
+    @Suppress("UNCHECKED_CAST") (arrayOfNulls<DecoderInputBuffer>(numInputBuffers) as Array<DecoderInputBuffer>),
+    @Suppress("UNCHECKED_CAST") (arrayOfNulls<SimpleDecoderOutputBuffer>(numOutputBuffers) as Array<SimpleDecoderOutputBuffer>),
 ) {
     private val codecName: String
     private val extraData: ByteArray?
-    @C.PcmEncoding
     private val encoding: Int
     private var outputBufferSize: Int
 
@@ -137,7 +136,6 @@ internal class FfmpegAudioDecoder @Throws(FfmpegDecoderException::class) constru
 
     fun getSampleRate(): Int = sampleRate
 
-    @C.PcmEncoding
     fun getEncoding(): Int = encoding
 
     private external fun ffmpegInitialize(

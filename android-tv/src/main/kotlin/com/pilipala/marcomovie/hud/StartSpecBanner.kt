@@ -212,7 +212,7 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
     private var safeLeftPx: Int = 0
     private var safeTopPx: Int = 0
     private var topHeaderBottomPx: Int = 0
-    private val latestBadges = ArrayList<Badge>()
+    private val latestBadgesList = ArrayList<Badge>()
 
     private val showRunnable = Runnable { revealNow() }
     private val hideRunnable = Runnable { fadeOutNow() }
@@ -250,7 +250,7 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         if (this.reducedTransparency != reducedTransparency) {
             this.reducedTransparency = reducedTransparency
             applySurface()
-            renderPills(latestBadges)
+            renderPills(latestBadgesList)
         }
     }
 
@@ -289,9 +289,9 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
             }
         } else {
             applyLayoutMargins()
-            if (!controlsVisible && pendingReveal && !miniModeSuppressed && latestBadges.isNotEmpty()) {
+            if (!controlsVisible && pendingReveal && !miniModeSuppressed && latestBadgesList.isNotEmpty()) {
                 pendingReveal = false
-                renderPills(latestBadges)
+                renderPills(latestBadgesList)
                 removeCallbacks(showRunnable)
                 removeCallbacks(hideRunnable)
                 scheduledReveal = true
@@ -304,7 +304,7 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         shownForCurrentEpisode = false
         pendingReveal = false
         scheduledReveal = false
-        latestBadges.clear()
+        latestBadgesList.clear()
         cancel()
     }
 
@@ -323,7 +323,8 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         super.onDetachedFromWindow()
     }
 
-    fun getLatestBadges(): List<Badge> = Collections.unmodifiableList(latestBadges)
+    val latestBadges: List<Badge>
+        get() = Collections.unmodifiableList(latestBadgesList)
 
     /**
      * Triggers the start-of-playback spec banner once per episode after 350ms when video dimensions
@@ -347,8 +348,8 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         }
         if (videoWidth <= 0 || videoHeight <= 0) return
         val badges = fuseSpecBadges(trackBadges, videoWidth, videoHeight, lineName, episodeName)
-        latestBadges.clear()
-        latestBadges.addAll(badges)
+        latestBadgesList.clear()
+        latestBadgesList.addAll(badges)
         if (shownForCurrentEpisode || !enabled || liveStream || miniMode || badges.isEmpty()) {
             return
         }
@@ -416,7 +417,7 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
             cancel()
             return
         }
-        if (latestBadges.isEmpty()) return
+        if (latestBadgesList.isEmpty()) return
         if (shouldDeferReveal(topControlsVisible)) {
             pendingReveal = true
             return

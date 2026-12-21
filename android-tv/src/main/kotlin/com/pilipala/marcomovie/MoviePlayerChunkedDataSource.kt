@@ -385,7 +385,7 @@ internal open class MoviePlayerChunkedDataSource(
         }
 
         @JvmStatic
-        fun parseResponseContentRange(responseHeaders: Map<String, List<String>>?): LongArray? {
+        fun parseResponseContentRange(responseHeaders: Map<String, @JvmSuppressWildcards List<String>>?): LongArray? {
             if (responseHeaders == null) return null
             for ((k, v) in responseHeaders) {
                 if ("Content-Range".equals(k, ignoreCase = true) && !v.isNullOrEmpty()) {

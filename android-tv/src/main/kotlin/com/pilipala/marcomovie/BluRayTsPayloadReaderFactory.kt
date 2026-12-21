@@ -29,7 +29,7 @@ import kotlin.math.min
  * DTS-HD, 0x90 PGS).
  */
 internal class BluRayTsPayloadReaderFactory(
-    @DefaultTsPayloadReaderFactory.Flags flags: Int,
+    flags: Int,
     private val bluRayIsoMode: Boolean,
     audioFallbackLevel: Int,
 ) : TsPayloadReader.Factory {
@@ -43,15 +43,15 @@ internal class BluRayTsPayloadReaderFactory(
     private val pmtTypesLog = StringBuilder()
     private var pmtLogged: Boolean = false
 
-    constructor(@DefaultTsPayloadReaderFactory.Flags flags: Int) : this(flags, false, 0)
+    constructor(flags: Int) : this(flags, false, 0)
 
     constructor(
-        @DefaultTsPayloadReaderFactory.Flags flags: Int,
+        flags: Int,
         bluRayIsoMode: Boolean,
     ) : this(flags, bluRayIsoMode, 0)
 
     constructor(
-        @DefaultTsPayloadReaderFactory.Flags flags: Int,
+        flags: Int,
         bluRayIsoMode: Boolean,
         safeAudioMode: Boolean,
     ) : this(flags, bluRayIsoMode, if (safeAudioMode) 1 else 0)
@@ -301,7 +301,7 @@ internal class BluRayTsPayloadReaderFactory(
             )
         }
 
-        override fun packetStarted(pesTimeUs: Long, @TsPayloadReader.Flags flags: Int) {
+        override fun packetStarted(pesTimeUs: Long, flags: Int) {
             if (pesTimeUs != C.TIME_UNSET && (pendingLength == 0 || pendingTimeUs == C.TIME_UNSET)) {
                 pendingTimeUs = pesTimeUs
             }
@@ -461,7 +461,7 @@ internal class BluRayTsPayloadReaderFactory(
             )
         }
 
-        override fun packetStarted(pesTimeUs: Long, @TsPayloadReader.Flags flags: Int) {
+        override fun packetStarted(pesTimeUs: Long, flags: Int) {
             if (packetSampleBytes > 0) {
                 packetFinished()
             }
@@ -657,7 +657,7 @@ internal class BluRayTsPayloadReaderFactory(
                 }
 
                 @Throws(ParserException::class)
-                override fun consume(data: ParsableByteArray, @TsPayloadReader.Flags flags: Int) {
+                override fun consume(data: ParsableByteArray, flags: Int) {
                     if ((flags and TsPayloadReader.FLAG_PAYLOAD_UNIT_START_INDICATOR) != 0) {
                         passCurrentPes = (parseHdmvSubStreamId(data) == 0x76)
                     }
@@ -733,7 +733,7 @@ internal class BluRayTsPayloadReaderFactory(
                 }
 
                 @Throws(ParserException::class)
-                override fun consume(data: ParsableByteArray, @TsPayloadReader.Flags flags: Int) {
+                override fun consume(data: ParsableByteArray, flags: Int) {
                     try {
                         delegate.consume(data, flags)
                     } catch (_: IndexOutOfBoundsException) {

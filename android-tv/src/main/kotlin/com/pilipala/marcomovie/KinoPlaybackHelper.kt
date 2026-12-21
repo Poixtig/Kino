@@ -84,7 +84,7 @@ object KinoPlaybackHelper {
         failedSite: Cms.Site?,
         video: Cms.Video?,
     ): Boolean {
-        if (bm == null || bm.title == null || bm.title.trim().isEmpty()) return false
+        if (bm == null || bm.title.isNullOrBlank()) return false
         if (failedSite == null || failedSite.key.isNullOrEmpty() || failedSite.key == "live") {
             return false
         }
@@ -121,7 +121,7 @@ object KinoPlaybackHelper {
         if (!CatalogScreen.hasAlternativeHistorySources(a, failedSite.key)) {
             return false
         }
-        val updated = WatchHistory.cloneEntry(bm)
+        val updated = WatchHistory.cloneEntry(bm) ?: return false
         if (currentPositionMs > updated.position) {
             updated.position = currentPositionMs
         }

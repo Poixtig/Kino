@@ -46,10 +46,11 @@ internal object KinoHistoryDialogAndEllipsizeSupport {
                 } else {
                     val entryKey = e.key()
                     val removedTitle =
-                        if (e.title == null || e.title.trim().isEmpty()) {
+                        val entryTitle = e.title?.trim().orEmpty()
+                        if (entryTitle.isEmpty()) {
                             "该条"
                         } else {
-                            "《${e.title.trim()}》"
+                            "《$entryTitle》"
                         }
                     a.removeWatchHistory(entryKey) {
                         CloudSyncDialog.onHistoryDeleted(a, entryKey)

@@ -685,7 +685,7 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
 
         @JvmStatic
         fun decodeBase64(input: String?): ByteArray =
-            KinoNetdiskDirectQrSupport.decodeBase64(input)
+            KinoNetdiskDirectQrSupport.decodeBase64(input ?: "")
 
         @JvmStatic
         @Throws(IOException::class)

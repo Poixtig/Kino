@@ -42,8 +42,7 @@ internal object KinoDetailSourceSelectionAndRecovery {
         if (a == null ||
             site == null ||
             fallbackBm == null ||
-            fallbackBm.title == null ||
-            fallbackBm.title.trim().isEmpty()
+            fallbackBm.title.isNullOrBlank()
         ) {
             onRecoverFailed?.run()
             return

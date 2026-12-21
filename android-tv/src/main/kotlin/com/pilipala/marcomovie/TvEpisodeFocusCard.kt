@@ -163,8 +163,8 @@ internal class TvEpisodeFocusCard(
                     node.className = Button::class.java.name
                 }
             }
-        val pad = host.dp(4)
-        setPadding(pad, pad, pad, host.dp(6))
+        val pad = host.dp(4f)
+        setPadding(pad, pad, pad, host.dp(6f))
 
         media =
             object : FrameLayout(host) {
@@ -181,7 +181,7 @@ internal class TvEpisodeFocusCard(
             }
         val matte = GradientDrawable()
         matte.setColor(0xff111318.toInt())
-        matte.cornerRadius = host.dp(5).toFloat()
+        matte.cornerRadius = host.dp(5f).toFloat()
         media.background = matte
         media.clipToOutline = true
         addView(media, LayoutParams(-1, -2))
@@ -198,7 +198,7 @@ internal class TvEpisodeFocusCard(
         media.addView(placeholder, FrameLayout.LayoutParams(-1, -1))
 
         val body = host.vertical()
-        body.setPadding(host.dp(4), host.dp(3), host.dp(4), 0)
+        body.setPadding(host.dp(4f), host.dp(3f), host.dp(4f), 0)
         addView(body, LayoutParams(-1, -2))
         val labels = LinearLayout(host)
         labels.gravity = Gravity.CENTER_VERTICAL
@@ -216,7 +216,7 @@ internal class TvEpisodeFocusCard(
         summary.minLines = 2
         body.addView(summary, LayoutParams(-1, -2))
 
-        panelDrawable.cornerRadius = host.dp(8).toFloat()
+        panelDrawable.cornerRadius = host.dp(8f).toFloat()
         background = panelDrawable
         applyStyle(false)
     }
@@ -284,7 +284,7 @@ internal class TvEpisodeFocusCard(
     private fun applyStyle(focus: Boolean) {
         panelDrawable.setColor(if (focus) 0x38ffffff else 0x1cffffff)
         panelDrawable.setStroke(
-            max(1, host.dp(if (focus) 2 else 1)),
+            max(1, host.dp(if (focus) 2f else 1f)),
             when {
                 focus -> 0xffffffff.toInt()
                 statusLabel.isNotEmpty() -> 0x80ffffff.toInt()
@@ -482,13 +482,13 @@ internal class TvEpisodeFocusCard(
             compact &&
                 (curInfo == null || (curInfo.overview.isEmpty() && curInfo.broadcastFacts.isEmpty()))
         summary.visibility = if (noText) GONE else VISIBLE
-        val padH = if (compact) host.dp(10) else host.dp(4)
-        val padV = if (compact) host.dp(10) else host.dp(4)
-        val padBottom = if (compact) host.dp(10) else host.dp(6)
+        val padH = if (compact) host.dp(10f) else host.dp(4f)
+        val padV = if (compact) host.dp(10f) else host.dp(4f)
+        val padBottom = if (compact) host.dp(10f) else host.dp(6f)
         if (paddingLeft != padH || paddingTop != padV || paddingBottom != padBottom) {
             setPadding(padH, padV, padH, padBottom)
         }
-        val minHeightVal = if (compact) host.dp(54) else 0
+        val minHeightVal = if (compact) host.dp(54f) else 0
         if (minimumHeight != minHeightVal) minimumHeight = minHeightVal
     }
 
@@ -709,7 +709,7 @@ internal class TvEpisodeFocusCard(
             loading: Boolean,
             attempts: Int,
             isMovie: Boolean,
-        ): String = KinoEpisodeFocusCardTextSupport.synopsisText(info, loading, attempts, isMovie)
+        ): String = if (info == null) "" else KinoEpisodeFocusCardTextSupport.synopsisText(info, loading, attempts, isMovie)
 
         @JvmStatic
         fun collapseMissingArt(
@@ -730,11 +730,11 @@ internal class TvEpisodeFocusCard(
             label: String?,
             ep: Cms.Episode?,
             scraped: TvSeriesScraper.ScrapedEpisode?,
-        ): String = KinoEpisodeFocusCardTextSupport.numberLabel(label, ep, scraped)
+        ): String = KinoEpisodeFocusCardTextSupport.numberLabel(label ?: "", ep, scraped)
 
         @JvmStatic
         fun distinctTitle(label: String?, official: String?): String =
-            KinoEpisodeFocusCardTextSupport.distinctTitle(label, official)
+            KinoEpisodeFocusCardTextSupport.distinctTitle(label ?: "", official)
 
         @JvmStatic
         fun episodeHeading(label: String?, officialTitle: String?): String =
@@ -742,6 +742,6 @@ internal class TvEpisodeFocusCard(
 
         @JvmStatic
         fun nextStillUrl(info: TvEpisodeMetadata?, failed: Set<String>?): String =
-            KinoEpisodeFocusCardTextSupport.nextStillUrl(info, failed)
+            if (info == null) "" else KinoEpisodeFocusCardTextSupport.nextStillUrl(info, failed ?: emptySet())
     }
 }

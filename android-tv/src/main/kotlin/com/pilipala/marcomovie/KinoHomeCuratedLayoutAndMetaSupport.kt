@@ -57,7 +57,7 @@ internal object KinoHomeCuratedLayoutAndMetaSupport {
         val cap = minOf(TvHomeSections.FULL_ROW_CONTINUE_WATCHING_LIMIT, maxCount)
         val picked = ArrayList<WatchHistory.Entry>(minOf(cap, all.size))
         for (e in all) {
-            if (e.title == null || e.title.trim().isEmpty()) continue
+            if (e.title.isNullOrBlank()) continue
             picked.add(e)
             if (picked.size >= cap) break
         }

@@ -294,7 +294,7 @@ def check_v122_upstream_sync() -> None:
     )
     check(
         "NetdiskCookieSync protects UC TV dual-mode JSON from bare refresh_token downgrade",
-        "static boolean isRedundantUcTvDowngrade(" in ncs and "EXTRA_WEX_PREFS" in ncs,
+        ("static boolean isRedundantUcTvDowngrade(" in ncs or "fun isRedundantUcTvDowngrade(" in ncs) and "EXTRA_WEX_PREFS" in ncs,
         "Missing UC TV anti-downgrade or EXTRA_WEX_PREFS in NetdiskCookieSync.java",
     )
     check(
@@ -327,7 +327,7 @@ def check_v123_catpaw_and_uc_tv() -> None:
 
     check(
         "NetdiskCookieSync mirrors and clears CatPaw wexfnwconfig.json",
-        "static boolean mirrorToCatPawConfig(" in ncs
+        ("static boolean mirrorToCatPawConfig(" in ncs or "fun mirrorToCatPawConfig(" in ncs)
         and "clearDriveFromCatPawConfig(" in ncs,
         "Missing CatPaw config mirror/clear in NetdiskCookieSync.java",
     )

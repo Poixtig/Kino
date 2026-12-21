@@ -20,16 +20,16 @@ internal class EmbyEngine @Throws(Exception::class) constructor(
     override fun homeVideos(): String = library.list("", "", 1).toString()
 
     @Throws(Exception::class)
-    override fun category(id: String, page: Int): String = library.list(id, "", page).toString()
+    override fun category(id: String?, page: Int): String = library.list(id ?: "", "", page).toString()
 
     @Throws(Exception::class)
-    override fun search(term: String, page: Int): String = library.list("", term, page).toString()
+    override fun search(term: String?, page: Int): String = library.list("", term ?: "", page).toString()
 
     @Throws(Exception::class)
-    override fun detail(id: String): String = library.detail(id).toString()
+    override fun detail(id: String?): String = library.detail(id ?: "").toString()
 
     @Throws(Exception::class)
-    override fun player(flag: String, id: String): String = library.resolve(id, false).toString()
+    override fun player(flag: String?, id: String?): String = library.resolve(id ?: "", false).toString()
 
     override fun requiresExternalRuntime(): Boolean = false
 

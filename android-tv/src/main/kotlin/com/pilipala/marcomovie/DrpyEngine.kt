@@ -263,21 +263,21 @@ internal class DrpyEngine @Throws(Exception::class) constructor(
     override fun homeVideos(): String = call("homeVod")
 
     @Throws(Exception::class)
-    override fun category(id: String, page: Int): String = category(id, page, emptyMap())
+    override fun category(id: String?, page: Int): String = category(id, page, emptyMap())
 
     @Throws(Exception::class)
-    override fun category(id: String, page: Int, filters: Map<String, String>): String =
-        call("category", id, page, true, JSONObject(filters))
+    override fun category(id: String?, page: Int, filters: Map<String, String>?): String =
+        call("category", id ?: "", page, true, JSONObject(filters ?: emptyMap<String, String>()))
 
     @Throws(Exception::class)
-    override fun detail(id: String): String = call("detail", id)
+    override fun detail(id: String?): String = call("detail", id ?: "")
 
     @Throws(Exception::class)
-    override fun search(word: String, page: Int): String = call("search", word, false, page)
+    override fun search(word: String?, page: Int): String = call("search", word ?: "", false, page)
 
     @Throws(Exception::class)
-    override fun player(flag: String, id: String): String =
-        playback(call("play", flag, id, JSONArray()), description)
+    override fun player(flag: String?, id: String?): String =
+        playback(call("play", flag ?: "", id ?: "", JSONArray()), description)
 
     override fun requiresExternalRuntime(): Boolean = true
 

@@ -138,17 +138,17 @@ class NativePythonEngine @Throws(Exception::class) constructor(
     override fun homeVideos(): String = callPython("homeVideoContent", JSONArray())
 
     @Throws(Exception::class)
-    override fun category(categoryId: String, page: Int): String = category(categoryId, page, null)
+    override fun category(categoryId: String?, page: Int): String = category(categoryId, page, null)
 
     @Throws(Exception::class)
     override fun category(
-        categoryId: String,
+        categoryId: String?,
         page: Int,
         filters: Map<String, String>?
     ): String {
         val ext = if (filters == null) JSONObject() else JSONObject(filters)
         val args = JSONArray()
-            .put(categoryId)
+            .put(categoryId ?: "")
             .put(page.toString())
             .put(!filters.isNullOrEmpty())
             .put(ext)
@@ -156,26 +156,26 @@ class NativePythonEngine @Throws(Exception::class) constructor(
     }
 
     @Throws(Exception::class)
-    override fun detail(videoId: String): String {
-        val ids = JSONArray().put(videoId)
+    override fun detail(videoId: String?): String {
+        val ids = JSONArray().put(videoId ?: "")
         return callPython("detailContent", JSONArray().put(ids))
     }
 
     @Throws(Exception::class)
-    override fun search(keyword: String, page: Int): String {
-        val args = JSONArray().put(keyword).put(false).put(page.toString())
+    override fun search(keyword: String?, page: Int): String {
+        val args = JSONArray().put(keyword ?: "").put(false).put(page.toString())
         return callPython("searchContent", args)
     }
 
     @Throws(Exception::class)
-    override fun player(flag: String, id: String): String {
-        val args = JSONArray().put(flag).put(id).put(JSONArray())
+    override fun player(flag: String?, id: String?): String {
+        val args = JSONArray().put(flag ?: "").put(id ?: "").put(JSONArray())
         return callPython("playerContent", args)
     }
 
     @Throws(Exception::class)
-    override fun action(action: String): String =
-        callPython("action", JSONArray().put(action))
+    override fun action(action: String?): String =
+        callPython("action", JSONArray().put(action ?: ""))
 
     @Throws(Exception::class)
     internal fun proxy(params: Map<String, String>): Array<Any> = runBounded {

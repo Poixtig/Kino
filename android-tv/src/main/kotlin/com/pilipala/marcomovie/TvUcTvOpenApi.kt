@@ -345,9 +345,10 @@ internal object TvUcTvOpenApi {
             }
         }
         for (attempt in 0 until 2) {
-            if (current.accessToken.isEmpty()) return null
+            val cur = current ?: return null
+            if (cur.accessToken.isEmpty()) return null
             val signed = buildSignedHeaders(
-                "GET", "/file", current.deviceId, System.currentTimeMillis()
+                "GET", "/file", cur.deviceId, System.currentTimeMillis()
             )
             val query = LinkedHashMap<String, String>()
             query["method"] = method
@@ -355,7 +356,7 @@ internal object TvUcTvOpenApi {
             query["fid"] = fid.trim()
             query["resolution"] = "low,normal,high,super,2k,4k"
             query["support"] = "dolby_vision"
-            query.putAll(baseDeviceQuery(signed.reqId, current.accessToken, current.deviceId))
+            query.putAll(baseDeviceQuery(signed.reqId, cur.accessToken, cur.deviceId))
             val url = buildOpenApiUrl("/file", query)
             val res = httpRequest("GET", url, signed.headers, null)
             val parsed = parseJsonSafe(res.body)
@@ -369,10 +370,11 @@ internal object TvUcTvOpenApi {
                 lowerErr.contains("access_token") ||
                 lowerErr.contains("invalid token") ||
                 errInfo.contains("过期")
-            if (expired && attempt == 0 && !didRefresh && current.refreshToken.isNotEmpty()) {
+            if (expired && attempt == 0 && !didRefresh && cur.refreshToken.isNotEmpty()) {
                 didRefresh = true
-                current = refreshToken(current.refreshToken, current.deviceId)
-                putCache(cacheKey, current)
+                val refreshed = refreshToken(cur.refreshToken, cur.deviceId)
+                current = refreshed
+                putCache(cacheKey, refreshed)
                 continue
             }
             if (res.code < 200 || res.code >= 300 || parsed == null) {

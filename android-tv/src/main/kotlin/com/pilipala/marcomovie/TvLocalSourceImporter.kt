@@ -87,7 +87,7 @@ internal class TvLocalSourceImporter(private val activity: MainActivity) {
             }
             targetStore.importSubscriptionAtomic(
                 targetLibrary,
-                source.config.raw,
+                source.config?.raw ?: "",
                 source.origin,
                 name,
                 true,

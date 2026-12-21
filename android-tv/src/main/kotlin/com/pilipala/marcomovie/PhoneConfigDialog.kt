@@ -225,7 +225,7 @@ internal class PhoneConfigDialog(host: MainActivity) {
             url.isSingleLine = true
             url.ellipsize = TextUtils.TruncateAt.MIDDLE
             url.setPadding(a.dp(12f), a.dp(8f), a.dp(12f), a.dp(8f))
-            url.background = TvV17Surface.rounded(0x28000000, a.dp(10f), 0x2cffffff, 1)
+            url.background = TvV17Surface.rounded(0x28000000, a.dp(10f).toFloat(), 0x2cffffff, 1)
             rightCol.addView(url, LinearLayout.LayoutParams(-1, -2))
             a.gap(rightCol, 12)
 
@@ -368,7 +368,7 @@ internal class PhoneConfigDialog(host: MainActivity) {
                 url.isSingleLine = true
                 url.ellipsize = TextUtils.TruncateAt.MIDDLE
                 url.setPadding(a.dp(12f), a.dp(8f), a.dp(12f), a.dp(8f))
-                url.background = TvV17Surface.rounded(0x28000000, a.dp(10f), 0x2cffffff, 1)
+                url.background = TvV17Surface.rounded(0x28000000, a.dp(10f).toFloat(), 0x2cffffff, 1)
                 rightCol.addView(url, LinearLayout.LayoutParams(-1, -2))
                 panel.addView(rightCol, LinearLayout.LayoutParams(0, -2, 1f))
             } else {

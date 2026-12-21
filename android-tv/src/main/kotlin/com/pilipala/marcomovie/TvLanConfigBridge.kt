@@ -481,12 +481,13 @@ internal object TvLanConfigBridge {
                 params["request-headers"] = JSONObject(headers as Map<*, *>).toString()
 
                 val resolver = activeSources
-                if (resolver == null) {
+                val appCtx = activeApp
+                if (resolver == null || appCtx == null) {
                     LocalProxy.simple(out, 503, "Config bridge unavailable")
                     return
                 }
                 val response = try {
-                    resolver.resolve(activeApp ?: return@SourceResolver null, activeConfig, params)
+                    resolver.resolve(appCtx, activeConfig, params)
                 } catch (err: Throwable) {
                     AppLog.w("TvLanConfigBridge", "Spider LAN config failed", err)
                     LocalProxy.simple(out, 502, "Source config failed")

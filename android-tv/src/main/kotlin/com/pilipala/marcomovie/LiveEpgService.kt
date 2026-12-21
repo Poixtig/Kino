@@ -885,7 +885,7 @@ object LiveEpgService {
             for (i in 0 until raceCount) {
                 val targetUrl = xmlCandidates[i]
                 futures.add(
-                    ecs.submit(Callable {
+                    ecs.submit {
                         val raw =
                             downloadBytes(
                                 targetUrl,
@@ -909,7 +909,7 @@ object LiveEpgService {
                     if (remainingNs <= 0L) {
                         if (lastError == null) lastError = IOException("EPG 节目单加载超时")
                         break
-                    })
+                    }
                     val done = ecs.poll(remainingNs, TimeUnit.NANOSECONDS)
                     if (done == null) {
                         if (lastError == null) lastError = IOException("EPG 节目单加载超时")

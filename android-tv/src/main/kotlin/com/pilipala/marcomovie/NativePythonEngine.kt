@@ -65,7 +65,7 @@ class NativePythonEngine @Throws(Exception::class) constructor(
         this.scriptPath = materializeScript(application, selected)
         val ext = NetdiskCookieSync.approvedExt(app, config, site)
         this.extString = if ("csp_LocalPython" == site.api || ext == null) "" else ext.toString()
-        LocalProxy.nativePythonProxy = LocalProxy.NativePythonProxy { params -> proxyFor(params) }
+        LocalProxy.nativePythonProxy = LocalProxy.ScriptResolver { params -> proxyFor(params) }
         ACTIVE[proxyKey] = this
         try {
             callPython("init", JSONArray())

@@ -230,7 +230,7 @@ internal class TvSearchPosterAdapter(
                 override fun getOutline(view: View, outline: Outline) {
                     val w = max(1, view.width)
                     val h = max(1, view.height)
-                    outline.setRoundRect(0, 0, w, h, currentTheme.cornerSizePx)
+                    outline.setRoundRect(0, 0, w, h, currentTheme.cornerSizePx.toFloat())
                     outline.alpha = 0.74f
                 }
             }

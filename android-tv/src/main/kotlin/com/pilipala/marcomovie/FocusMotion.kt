@@ -206,7 +206,7 @@ internal object FocusMotion {
 
     @JvmStatic
     fun hasDirectScrollChild(g: ViewGroup?): Boolean =
-        KinoFocusMotionPolicySupport.hasDirectScrollChild(g)
+        g != null && KinoFocusMotionPolicySupport.hasDirectScrollChild(g)
 
     @JvmStatic
     fun unclipAncestors(view: View?) {

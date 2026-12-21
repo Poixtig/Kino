@@ -2550,18 +2550,5 @@ public class MoviePlayer {
             super(innerFactory, startupState, disableReadAheadSupplier);
         }
 
-        static int resolveOpenMaxRetries(long position, boolean playbackStarted, Throwable error) {
-            return MoviePlayerChunkedDataSource.resolveOpenMaxRetries(
-                    position, playbackStarted, error);
-        }
-
-        static boolean isRetryableChunkError(Throwable error) {
-            return MoviePlayerChunkedDataSource.isRetryableChunkError(error);
-        }
-
-        static long[] parseResponseContentRange(
-                Map<String, java.util.List<String>> responseHeaders) {
-            return MoviePlayerChunkedDataSource.parseResponseContentRange(responseHeaders);
-        }
     }
 }

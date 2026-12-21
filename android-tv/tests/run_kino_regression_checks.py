@@ -145,8 +145,8 @@ def check_removed_engine_interception() -> None:
 
     check(
         "SourceController natively routes CatPawEngine, DrpyEngine, and GuardEngine",
-        "new CatPawEngine(" in sc
-        and "new DrpyEngine(" in sc
+        ("new CatPawEngine(" in sc or "CatPawEngine(" in sc)
+        and ("new DrpyEngine(" in sc or "DrpyEngine(" in sc)
         and "GuardEngine.open(" in sc,
         "SourceController must route CatPawEngine, DrpyEngine, and GuardEngine",
     )
@@ -1065,7 +1065,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     cache_support = read(KT_SRC / "com/pilipala/marcomovie/KinoMediaDiskCacheSupport.kt")
     check(
         "v0.1.67 kcache: serveCold isolates downstream serveWithMeta from fallback catch and credits readQuarkRange bytes",
-        "UpstreamCall handoffUp = null;" in cache
+        ("UpstreamCall handoffUp = null;" in cache or "var handoffUp: UpstreamCall? = null" in cache)
         and "if (handoffUp != null)" in cache
         and ("s.rateEstimator.sample(nowMs, totalUpstreamBytes());" in cache or "s.rateEstimator.sample(nowMs, totalUpstreamBytes)" in cache_support)
         and "!session.fallbackToProxy" in cache
@@ -1073,10 +1073,16 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     )
     # Verify recordUpstreamBytes(n) is inside readQuarkRange
     rqr_idx = cache.find("private static byte[] readQuarkRange(")
+    if rqr_idx < 0:
+        rqr_idx = cache.find("private fun readQuarkRange(")
     rqr_end = cache.find("private long streamMissWithoutRange(", rqr_idx)
+    if rqr_end < 0:
+        rqr_end = cache.find("private fun streamMissWithoutRange(", rqr_idx)
+    if rqr_end < 0:
+        rqr_end = len(cache)
     check(
         "v0.1.67 kcache: readQuarkRange credits recordUpstreamBytes(n)",
-        rqr_idx > 0 and rqr_end > rqr_idx and "recordUpstreamBytes(n);" in cache[rqr_idx:rqr_end],
+        rqr_idx > 0 and rqr_end > rqr_idx and "recordUpstreamBytes(n)" in cache[rqr_idx:rqr_end],
     )
     # 2. NetdiskAheadPrefetcher offsets ahead of active playback window
     check(
@@ -1160,9 +1166,9 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     ptc = read(JAVA_SRC / "PlaybackTrackController.java")
     check(
         "v0.1.67 cross-verify: cloud slice session binding, lazy lane ramp-up (2->6->full), and 32-bit audio auto-switch preservation",
-        cache.count("up.bindSession(session);") >= 2
+        cache.count("up.bindSession(session)") >= 2
         and "deliveredCloudSlices" in cache
-        and "deliveredSoFar == 0" in cache
+        and ("deliveredSoFar == 0" in cache or "when (deliveredSoFar)" in cache)
         and "session.directVerified" in cache
         and "didAutoSwitch32BitAudio()" in mp
         and "didAutoSwitch32BitAudio()" in ptc,

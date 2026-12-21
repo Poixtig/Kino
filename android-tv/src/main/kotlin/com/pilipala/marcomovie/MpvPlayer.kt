@@ -1871,12 +1871,12 @@ class MpvPlayer private constructor(
         }
 
         private fun extractAnime4kShader(context: Context): File? {
-            val dir = File(mpvContext.cacheDir, "shaders")
+            val dir = File(context.cacheDir, "shaders")
             if (!dir.exists() && !dir.mkdirs()) return null
             val out = File(dir, "Anime4K_Upscale_CNN_x2_S.glsl")
             if (out.isFile && out.length() > 1024L) return out
             return try {
-                mpvContext.assets.open(ANIME4K_ASSET).use { input ->
+                context.assets.open(ANIME4K_ASSET).use { input ->
                     FileOutputStream(out).use { fos ->
                         val buf = ByteArray(8192)
                         while (true) {

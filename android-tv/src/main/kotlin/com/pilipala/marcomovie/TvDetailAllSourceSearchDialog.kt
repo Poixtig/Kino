@@ -878,6 +878,7 @@ internal object TvDetailAllSourceSearchDialog {
 
         private inner class CompactResultAdapter : RecyclerView.Adapter<CompactCardHolder>() {
             var items: List<TvSearchMatcher.Hit> = emptyList()
+                private set
 
             init {
                 setHasStableIds(true)

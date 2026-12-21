@@ -98,7 +98,7 @@ internal class TvEpisodeStillFrame(
             val cues = track.load(budget)
             if (cues.isEmpty() || !budget.active()) return null
             track.install(cues)
-            val cue = track.find(sampleMs(cues[cues.size - 1].end).toInt())
+            val cue = track.find(sampleMs(cues[cues.size - 1].end.toLong()).toInt())
             return TvStoryboardImage.decode(track, cues[maxOf(0, cue)], budget)
         }
         val hls = source.hls

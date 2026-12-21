@@ -1108,7 +1108,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and ".formatUnifiedNetdiag(" in mp
         and "KinoPlaybackDiagFormatter.shouldWarnIsoUnderSpeed(" in mp,
     )
-    detail_src = (ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17DetailScreen.java").read_text(encoding="utf-8")
+    detail_src = read(JAVA_SRC / "TvV17DetailScreen.java")
     detail_pol = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/ui/KinoDetailUiPolicy.kt").read_text(encoding="utf-8")
     check(
         "Phase 3B TvV17DetailScreen split: KinoDetailUiPolicy diff-guarded hero badges, detached-card focus guard, dual-line prefetch dedup",

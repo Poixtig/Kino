@@ -86,8 +86,9 @@ internal class TvMarkerHost(
             !controls.dialogOpen &&
             (a.appDialog == null || !a.appDialog.isShowing)
 
-    fun open(event: KeyEvent): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN ||
+    fun open(event: KeyEvent?): Boolean {
+        if (event == null ||
+            event.action != KeyEvent.ACTION_DOWN ||
             event.repeatCount != 0 ||
             event.isCanceled ||
             !canOpen()
@@ -220,7 +221,8 @@ internal class TvMarkerHost(
         }
     }
 
-    fun key(event: KeyEvent): Boolean {
+    fun key(event: KeyEvent?): Boolean {
+        if (event == null) return false
         val ov = overlay ?: return false
         if (!valid()) {
             abort()
@@ -348,8 +350,8 @@ internal class TvMarkerHost(
                         controls.site,
                         controls.video,
                         intro,
-                        if (a.player == null) 0L else a.player.currentPosition.toLong(),
-                        if (a.player == null) 0L else a.player.duration.toLong(),
+                        if (a.player == null) 0 else a.player.currentPosition,
+                        if (a.player == null) 0 else a.player.duration,
                         controls::updateLabels,
                     )
                 } else {

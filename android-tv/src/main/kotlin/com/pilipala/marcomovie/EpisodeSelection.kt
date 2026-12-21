@@ -3,7 +3,7 @@
 package com.pilipala.marcomovie
 
 /** Browse position is independent of the last episode actually played. */
-internal class EpisodeSelection {
+class EpisodeSelection {
     @JvmField var line: String = ""
     @JvmField var page: Int = 0
     @JvmField var selected: Boolean = false

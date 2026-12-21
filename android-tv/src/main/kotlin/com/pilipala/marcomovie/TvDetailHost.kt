@@ -33,7 +33,7 @@ object TvDetailHost {
 
     class SourceCandidate(
         @JvmField val site: Cms.Site,
-        @JvmField val listing: Cms.Video?,
+        @JvmField val listing: Cms.Video,
         resolvedDetail: Cms.Video?,
         @JvmField val matchScore: Int,
         latencyMs: Long,
@@ -301,7 +301,12 @@ object TvDetailHost {
         request: SourceCandidate?,
         detail: Cms.Video?,
         siblings: Iterable<SourceCandidate>?,
-    ): Boolean = KinoDetailCandidateMatchSupport.detailMatchesCandidate(request, detail, siblings)
+    ): Boolean =
+        KinoDetailCandidateMatchSupport.detailMatchesCandidate(
+            request,
+            detail,
+            siblings ?: emptyList(),
+        )
 
     @JvmStatic
     fun detailMatchesListing(listing: Cms.Video?, detail: Cms.Video?): Boolean =
@@ -312,7 +317,12 @@ object TvDetailHost {
         site: Cms.Site?,
         target: Cms.Video?,
         raw: List<Cms.Video>?,
-    ): List<Cms.Video> = KinoDetailCandidateMatchSupport.rankedSiteMatches(site, target, raw)
+    ): List<Cms.Video> =
+        if (site == null) {
+            emptyList()
+        } else {
+            KinoDetailCandidateMatchSupport.rankedSiteMatches(site, target, raw)
+        }
 
     @JvmStatic
     fun markDetailResolved(a: MainActivity?, title: String?, site: Cms.Site?, detail: Cms.Video?) {
@@ -492,11 +502,15 @@ object TvDetailHost {
         bookmark: WatchHistory.Entry?,
         episodeFileCaption: String?,
     ): String =
-        KinoDetailMetadataAndPlaybackLabelSupport.formatHistoryCaption(
-            a,
-            bookmark,
-            episodeFileCaption,
-        )
+        if (a == null) {
+            ""
+        } else {
+            KinoDetailMetadataAndPlaybackLabelSupport.formatHistoryCaption(
+                a,
+                bookmark,
+                episodeFileCaption,
+            )
+        }
 
     @JvmStatic
     fun primaryPlayLabel(bm: WatchHistory.Entry?): String =
@@ -794,6 +808,7 @@ object TvDetailHost {
         onBoundCallback: Runnable?,
         onFailedCallback: Runnable?,
     ) {
+        if (session == null) return
         TvDetailHostSearchAndSwitchSupport.switchToSourceCandidateInPlace(
             a,
             ui,

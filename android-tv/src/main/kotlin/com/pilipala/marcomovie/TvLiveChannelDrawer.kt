@@ -102,7 +102,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             val initialGroups = session.groups
             for (g in initialGroups) {
                 if (g.channels.contains(currentPlaying)) {
-                    activeGroupName = g.name
+                    activeGroupName = g.name ?: ""
                     break
                 }
             }
@@ -631,7 +631,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         val prevGroupName = activeGroupName
         activeGroupIdx =
             TvV17LiveScreen.resolveActiveGroupIndex(groups, activeGroupName, activeGroupIdx)
-        activeGroupName = if (groups.isEmpty()) "" else groups[activeGroupIdx].name
+        activeGroupName = if (groups.isEmpty()) "" else (groups[activeGroupIdx].name ?: "")
 
         if (reorderMode) {
             val validReorder =
@@ -709,7 +709,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             pill.setOnClickListener {
                 if (activeGroupIdx != gIdx) {
                     activeGroupIdx = gIdx
-                    activeGroupName = g.name
+                    activeGroupName = g.name ?: ""
                     reorderMode = false
                     reorderChannelKey = ""
                     syncReorderUi()
@@ -722,7 +722,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             pill.setOnFocusChangeListener { _, focused ->
                 if (focused && activeGroupIdx != gIdx) {
                     activeGroupIdx = gIdx
-                    activeGroupName = g.name
+                    activeGroupName = g.name ?: ""
                     reorderMode = false
                     reorderChannelKey = ""
                     activeGroupButton = pill
@@ -1131,9 +1131,9 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
                 return@setOnClickListener
             }
             dialog?.let { if (it.isShowing) it.dismiss() }
-            val sess = a.liveSession
-            if (sess != null && channel.streams.isNotEmpty()) {
-                LiveController.playLive(a, sess.source, channel, channel.streams[0])
+            val src = a.liveSession?.source
+            if (src != null && channel.streams.isNotEmpty()) {
+                LiveController.playLive(a, src, channel, channel.streams[0])
             }
         }
         val menuAction = Runnable { showDrawerContextMenu(group, channel, index, orderKey) }
@@ -1997,12 +1997,16 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             groupName: String?,
             playableOnly: Boolean,
         ): List<LiveCatalog.Channel> =
-            KinoLiveDrawerChannelUiSupport.defaultGroupChannels(
-                a,
-                rawCatalog,
-                groupName,
-                playableOnly,
-            )
+            if (a == null) {
+                emptyList()
+            } else {
+                KinoLiveDrawerChannelUiSupport.defaultGroupChannels(
+                    a,
+                    rawCatalog,
+                    groupName,
+                    playableOnly,
+                ) ?: emptyList()
+            }
 
         /** Shared LAN QR channel ordering dialog used by both [TvV17LiveScreen] and drawer. */
         @JvmStatic

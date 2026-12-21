@@ -454,7 +454,7 @@ public final class MainActivity extends Activity {
         T run() throws Exception;
     }
 
-    interface Done<T> {
+    public interface Done<T> {
         void accept(T value) throws Exception;
     }
 

@@ -885,7 +885,7 @@ object LiveEpgService {
             for (i in 0 until raceCount) {
                 val targetUrl = xmlCandidates[i]
                 futures.add(
-                    ecs.submit<LoadedGuideBytes> {
+                    ecs.submit(Callable {
                         val raw =
                             downloadBytes(
                                 targetUrl,
@@ -909,7 +909,7 @@ object LiveEpgService {
                     if (remainingNs <= 0L) {
                         if (lastError == null) lastError = IOException("EPG 节目单加载超时")
                         break
-                    }
+                    })
                     val done = ecs.poll(remainingNs, TimeUnit.NANOSECONDS)
                     if (done == null) {
                         if (lastError == null) lastError = IOException("EPG 节目单加载超时")
@@ -1210,7 +1210,7 @@ object LiveEpgService {
     @Throws(IOException::class)
     fun parseXmltv(rawBytes: ByteArray?, nowMs: Long): Guide {
         if (rawBytes == null || rawBytes.isEmpty()) return Guide()
-        var payload = rawBytes
+        var payload: ByteArray = rawBytes
         var layer = 0
         while (layer < 2 && isGzip(payload)) {
             GZIPInputStream(ByteArrayInputStream(payload)).use { input ->

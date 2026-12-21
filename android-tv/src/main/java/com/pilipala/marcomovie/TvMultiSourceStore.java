@@ -325,7 +325,7 @@ public final class TvMultiSourceStore {
         }
     }
 
-    static final class EffectiveBuild {
+    public static final class EffectiveBuild {
         final Cms.Config config;
         final String effectiveOrigin;
         final String resolvedCurrentSiteKey;
@@ -2049,7 +2049,7 @@ public final class TvMultiSourceStore {
         }
     }
 
-    static final class WarehouseOption {
+    public static final class WarehouseOption {
         static final int KIND_SUBSCRIPTION = 0;
         static final int KIND_DEPOT = 1;
 

@@ -839,7 +839,7 @@ object SettingsBackupEngine {
     @JvmStatic
     @Throws(Exception::class)
     fun readBackupJson(input: InputStream?): JSONObject =
-        KinoBackupJsonAndValidationSupport.readBackupJson(input, MAX_BACKUP_BYTES)
+        KinoBackupJsonAndValidationSupport.readBackupJson(input, MAX_BACKUP_BYTES.toLong())
 
     @Throws(Exception::class)
     private fun validateSavedSubscriptionPayload(rawSub: String?, origin: String?, label: String?) {
@@ -1016,7 +1016,7 @@ object SettingsBackupEngine {
                                                                         rawFile = targetFile
                                                                         jr.streamStringToFile(
                                                                             targetFile,
-                                                                            ConfigLibrary.MAX_SUBSCRIPTION_BYTES
+                                                                            ConfigLibrary.MAX_SUBSCRIPTION_BYTES.toLong()
                                                                         )
                                                                     } else {
                                                                         val rv = jr.readValue()

@@ -5,7 +5,7 @@ package com.pilipala.marcomovie
 import java.util.concurrent.atomic.AtomicLong
 
 /** In-memory revocation token. No URLs, queries, credentials or private data are persisted. */
-internal class TvSearchContext(
+class TvSearchContext(
     private val config: Any?,
     private val privateMode: Boolean,
     private val engineEpoch: Int,

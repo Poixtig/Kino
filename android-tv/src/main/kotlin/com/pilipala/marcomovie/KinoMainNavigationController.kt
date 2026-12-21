@@ -118,19 +118,21 @@ object KinoMainNavigationController {
             return if (bmp != null && !bmp.isRecycled) bmp else null
         }
         if (posterView is ImmersivePoster.Backdrop) {
-            if (posterView.wideBitmap != null && !posterView.wideBitmap.isRecycled) {
-                return posterView.wideBitmap
+            val wb = posterView.wideBitmap
+            if (wb != null && !wb.isRecycled) {
+                return wb
             }
-            if (posterView.rawBitmap != null && !posterView.rawBitmap.isRecycled) {
-                return posterView.rawBitmap
+            val rb = posterView.rawBitmap
+            if (rb != null && !rb.isRecycled) {
+                return rb
             }
         }
         if (posterView is ImmersivePoster) {
             val fromImage = extractImageViewBitmap(posterView.image)
             if (fromImage != null) return fromImage
-            val bd = posterView.backdrop
-            if (bd != null && bd.rawBitmap != null && !bd.rawBitmap.isRecycled) {
-                return bd.rawBitmap
+            val bdrb = posterView.backdrop?.rawBitmap
+            if (bdrb != null && !bdrb.isRecycled) {
+                return bdrb
             }
             return null
         }

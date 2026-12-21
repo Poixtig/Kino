@@ -9,7 +9,7 @@ import java.util.Collections
  * MDBList multi-source ratings, community cloud-skip badge probe, and visible TMDB
  * episode title prefetching) extracted from [TvV17DetailScreen].
  */
-object KinoDetailMetadataEnricher {
+internal object KinoDetailMetadataEnricher {
 
     private val DIGITS_REGEX = Regex("\\d+")
     private val YEAR_4_REGEX = Regex("\\d{4}")

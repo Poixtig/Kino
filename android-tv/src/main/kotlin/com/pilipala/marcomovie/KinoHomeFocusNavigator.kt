@@ -12,7 +12,7 @@ import android.view.View
  * Deduplicates grid-row wiring between incremental appends and full navigation passes and adds
  * bounds guards for empty inline-filter rows.
  */
-object KinoHomeFocusNavigator {
+internal object KinoHomeFocusNavigator {
     @JvmStatic
     fun horizontal(line: List<View>) {
         for (i in line.indices) {

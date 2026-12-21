@@ -14,7 +14,7 @@ import android.widget.LinearLayout
  * Home grid batch rendering, poster memory trimming/restoration, pending focus resolution,
  * pagination button state, and poster card construction with null-safe casts and bounds guards.
  */
-object KinoHomeGridRenderer {
+internal object KinoHomeGridRenderer {
 
     @JvmStatic
     fun clean(videos: MutableList<Cms.Video>?) {

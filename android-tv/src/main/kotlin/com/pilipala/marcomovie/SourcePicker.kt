@@ -38,7 +38,7 @@ object SourcePicker {
     const val TAB_SUBSCRIPTIONS: Int = 1
 
     @JvmField @Volatile var lastOpenProfile: OpenProfile = OpenProfile()
-    @JvmField var cachedPickerShell: PickerShell? = null
+    @JvmField internal var cachedPickerShell: PickerShell? = null
 
     // --- Site override, management & programmatic CRUD delegates (SourceSiteManager) ---
 

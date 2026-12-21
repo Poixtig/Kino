@@ -182,7 +182,7 @@ internal class TvExoLoadControl private constructor(
         return false
     }
 
-    override fun shouldStartPlayback(p: Parameters): Boolean {
+    override fun shouldStartPlayback(p: LoadControl.Parameters): Boolean {
         val allocated = allocatedBytes()
         val limit = targetBufferBytes()
         // Hard ceiling guard (ISO-only): break Media3 StuckPlayerException deadlock on 100+ Mbps

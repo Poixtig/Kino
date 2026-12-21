@@ -134,7 +134,7 @@ internal class QuarkRangeReadAhead @JvmOverloads constructor(
                 .build()
             return try {
                 source.open(slice)
-                val range = MoviePlayer.ChunkedProxyDataSource.parseResponseContentRange(source.responseHeaders)
+                val range = MoviePlayerChunkedDataSource.parseResponseContentRange(source.responseHeaders)
                 if (range == null ||
                     range[0] != start ||
                     range[1] != end ||

@@ -45,8 +45,8 @@ internal object KinoHistoryDialogAndEllipsizeSupport {
                     CatalogScreen.resumeHistory(a, e)
                 } else {
                     val entryKey = e.key()
+                    val entryTitle = e.title?.trim().orEmpty()
                     val removedTitle =
-                        val entryTitle = e.title?.trim().orEmpty()
                         if (entryTitle.isEmpty()) {
                             "该条"
                         } else {

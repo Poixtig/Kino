@@ -283,7 +283,7 @@ internal object ImageLoaderArtworkHttpSupport {
                         while (true) {
                             val n = input.read(buffer)
                             if (n == -1) break
-                            RequestScope.current().check()
+                            RequestScope.current()?.check()
                             if (out.size() + n > maxPosterBytes) {
                                 throw IOException("Poster too large")
                             }

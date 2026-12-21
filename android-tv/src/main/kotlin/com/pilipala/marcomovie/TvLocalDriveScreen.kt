@@ -264,14 +264,13 @@ class TvLocalDriveScreen(private val a: MainActivity) {
                             a,
                             object : LocalMediaScraper.ProgressCallback {
                                 override fun onItemScraped(
-                                    item: LocalMediaLibrary.LocalVideoItem?,
+                                    item: LocalMediaLibrary.LocalVideoItem,
                                     completed: Int,
                                     total: Int
                                 ) {
                                     if (a.isFinishing ||
                                         a.isDestroyed ||
-                                        ticket != a.generation ||
-                                        item == null
+                                        ticket != a.generation
                                     ) {
                                         return
                                     }

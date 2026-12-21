@@ -10,7 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.FrameLayout
 import android.widget.TextView
 import java.util.ArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -108,13 +108,13 @@ object TvDanmuSearchDialog {
             clipChildren = false
             clipToPadding = false
         }
-        animeScroll.addView(animeRows, ScrollView.LayoutParams(-1, -2))
+        animeScroll.addView(animeRows, FrameLayout.LayoutParams(-1, -2))
 
         val epRows = a.vertical().apply {
             clipChildren = false
             clipToPadding = false
         }
-        epScroll.addView(epRows, ScrollView.LayoutParams(-1, -2))
+        epScroll.addView(epRows, FrameLayout.LayoutParams(-1, -2))
 
         var dialogHolder: Dialog? = null
 

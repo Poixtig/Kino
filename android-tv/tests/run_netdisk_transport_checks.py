@@ -572,8 +572,8 @@ def run_transport_contract_tests() -> None:
     sc_java = read(JAVA_SRC / "SourceController.java")
     check(
         "Phase L KinoPluginDialogWidgetStyler + KinoSourceLiveImportDialogs split & zero-channel/null guards",
-        "KinoPluginDialogWidgetStyler.styleAlertButtonBar(a, cardRoot);" in pds_java
-        and "KinoPluginDialogWidgetStyler.styleListItem(a, child, maxInnerW);" in pds_java
+        "KinoPluginDialogWidgetStyler.styleAlertButtonBar(a, cardRoot)" in pds_java
+        and "KinoPluginDialogWidgetStyler.styleListItem(a, child, maxInnerW)" in pds_java
         and "if (a == null || cardRoot == null) return" in pds_kt
         and "KinoSourceLiveImportDialogs.showLiveImportDialog(a)" in sc_java
         and "KinoSourceLiveImportDialogs.importLiveTextOrUrl(a, rawInput)" in sc_java
@@ -683,8 +683,8 @@ def run_transport_contract_tests() -> None:
     sp_java3 = read(JAVA_SRC / "SourcePicker.java")
     check(
         "Phase T KinoPluginToggleAndOvalStyler + KinoSourcePickerShellController split & dedup/lifecycle guards",
-        "KinoPluginToggleAndOvalStyler.styleCompoundToggle(a, v);" in pds_java2
-        and "KinoPluginToggleAndOvalStyler.suppressDecorativeOvalIfNeeded(a, v);" in pds_java2
+        "KinoPluginToggleAndOvalStyler.styleCompoundToggle(a, v)" in pds_java2
+        and "KinoPluginToggleAndOvalStyler.suppressDecorativeOvalIfNeeded(a, v)" in pds_java2
         and "private fun applyToggleTextViewStyle(" in tog_kt
         and "KinoSourcePickerShellController.showUnified(a, requestedGroup, initialTab, origin);" in sp_java3
         and "if (a == null || a.isFinishing || a.isDestroyed) return" in shl_kt
@@ -710,7 +710,7 @@ def run_transport_contract_tests() -> None:
     dh_java2 = read(JAVA_SRC / "TvDetailHost.java")
     check(
         "Phase V KinoTmdbSettingsDialog + KinoDetailSourceSelectionAndRecovery split & lifecycle/null guards",
-        "KinoTmdbSettingsDialog.showSettingsDialog(a, onSaved);" in tmdb_java2
+        "KinoTmdbSettingsDialog.showSettingsDialog(a, onSaved)" in tmdb_java2
         and "if (a == null || a.isFinishing || a.isDestroyed) return" in tmdb_dlg_kt
         and "KinoDetailSourceSelectionAndRecovery.tryRecoverSameSiteHistoryDetail(" in dh_java2
         and "KinoDetailSourceSelectionAndRecovery.selectCuratedSearchSources(" in dh_java2
@@ -839,7 +839,7 @@ def main() -> int:
         "Stage 2 Batch 1: KinoMpvTrackAndBadgeSupport + KinoMovieTracksAndPrefetchHelper split, Rust bitrate fix & MPV race/sub guards",
         "KinoMpvTrackAndBadgeSupport.buildMediaBadges(" in mpv_s2
         and "KinoMpvTrackAndBadgeSupport.selectPreferredSubtitleTrackId(" in mpv_s2
-        and "MPVLib engine = mpv;" in mpv_s2
+        and ("MPVLib engine = mpv;" in mpv_s2 or "val engine = mpv" in mpv_s2)
         and "if (anySelected && selectedIsCn) return -1" in mpv_kt
         and "if (!isCnFlags[i] && anySelected) continue" in mpv_kt
         and "KinoMovieTracksAndPrefetchHelper.onTracksChanged(" in mp_s2
@@ -870,8 +870,8 @@ def main() -> int:
     csp_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoCloudShareSpecParser.kt")
     check(
         "Stage 3 Batch 1: KinoDohDnsResolver + KinoCloudShareSpecParser split, RFC 1035 class fix, bounded cache & cross-origin Cookie/Auth guard",
-        "KinoDohDnsResolver.resolveViaDoh(hostname);" in cms_s3
-        and "static HttpURLConnection openHttpConnection(URL url, boolean forceDirect)" in cms_s3
+        "KinoDohDnsResolver.resolveViaDoh(hostname)" in cms_s3
+        and ("static HttpURLConnection openHttpConnection(URL url, boolean forceDirect)" in cms_s3 or "fun openHttpConnection(url: URL, forceDirect: Boolean): HttpURLConnection" in cms_s3)
         and "((msg[pos + 2].toInt() and 0xff) shl 8) or (msg[pos + 3].toInt() and 0xff)" in doh_kt
         and "private val IPV4_REGEX = Regex(" in doh_kt
         and "while (DOH_CACHE.size >= MAX_DOH_CACHE_ENTRIES && keys.hasNext())" in doh_kt
@@ -951,7 +951,7 @@ def main() -> int:
         and "KinoBackupRestoreCoordinator.publishBackupRestoreUi(a, result, oldScale);" in sbe_s5
         and "if (!ui.post(publishOnUi))" in brc_kt
         and "catch (rejected: Throwable)" in brc_kt
-        and "KinoTmdbSearchScorer.cjkBigramSimilarity(a, b);" in tmdb_s5
+        and "KinoTmdbSearchScorer.cjkBigramSimilarity(a, b)" in tmdb_s5
         and "KinoTmdbSearchScorer.parseTmdbSearchBest(" in tmdb_s5
         and "(a[i].code shl 16) or a[i + 1].code" in tss_kt
         and "private val ISO_LANG_REGEX = Regex(" in tss_kt,
@@ -965,7 +965,7 @@ def main() -> int:
     check(
         "Stage 5 Batch 2: KinoPluginWindowAndCapsuleStyler + KinoSettingsCategoryAndRowHelper split, null/lifecycle guards & dead-code cleanup",
         "KinoPluginWindowAndCapsuleStyler.adjustWindowLayoutParams(" in pds_s5
-        and "KinoPluginWindowAndCapsuleStyler.applyIosActionCapsuleStyle(a, btn, highlightPrimary);" in pds_s5
+        and "KinoPluginWindowAndCapsuleStyler.applyIosActionCapsuleStyle(a, btn, highlightPrimary)" in pds_s5
         and "KinoPluginWindowAndCapsuleStyler.styleGenericPluginButton(" in pds_s5
         and "if (a == null || decor == null || a.isFinishing || a.isDestroyed) return" in pwcs_kt
         and "if (a == null || btn == null) return" in pwcs_kt

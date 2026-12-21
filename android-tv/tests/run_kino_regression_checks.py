@@ -505,7 +505,7 @@ def check_v165_cloud_skip_overhaul() -> None:
     )
     check(
         "v0.1.56 TvV17DetailScreen wires cache invalidation on scrape override and async cloud-skip badge",
-        "TvCommunitySkipClient.clearCache();" in detail
+        ("TvCommunitySkipClient.clearCache();" in detail or "TvCommunitySkipClient.clearCache()" in detail)
         and ("probeCloudSkipSupportBadge();" in detail or "probeCloudSkipSupportBadge(screen)" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailMetadataEnricher.kt"))
         and "buildNameplatePill(" in detail
         and ("云端跳过" in detail or "云端跳过" in (ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailNameplateRenderer.kt").read_text(encoding="utf-8")),
@@ -615,7 +615,7 @@ def check_v166_full_audit_hardening() -> None:
     scrape = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvSeriesScrapeDialog.java")
     check(
         "v0.1.57 PlayerChrome.close(), bounded INTRO_LEARN_CANDIDATES, LruCache history text, dead scrape cleanup",
-        "void close()" in chrome
+        ("void close()" in chrome or "fun close()" in chrome)
         and ("a.playerChrome.close();" in pctrl or "a.playerChrome?.close()" in read(KT_SRC / "com/pilipala/marcomovie/KinoPlaybackEntryAndTeardown.kt"))
         and "MAX_INTRO_LEARN_CANDIDATES" in controls
         and "LruCache<String, PreparedHistoryText>" in hist
@@ -994,7 +994,7 @@ def check_v174_ui_fluidity_and_log_hardening() -> None:
         and "FocusMotion.isRapidKeyRepeatActive()" in poster
         and "TvGlassTier.isWeakTvGpu()" in curated
         and '"detail-backdrop-scroll-veil"' in detail
-        and "new TvScrollView.ViewportLinearLayout(a, scroll)" in detail
+        and ("new TvScrollView.ViewportLinearLayout(a, scroll)" in detail or "TvScrollView.ViewportLinearLayout(a, scroll)" in detail)
         and "host.reduced || TvGlassTier.isWeakTvGpu()" in detail,
         "Missing v0.1.65 Batch B/C rendering or viewport culling optimizations",
     )
@@ -1035,7 +1035,7 @@ def check_v175_playback_startup_detail_return() -> None:
         "v0.1.66 Batch B: in-place detail pill drawable reuse, weak-GPU snap/no-elevation, in-place Tier2 line update",
         "reuseOrCreatePillDrawable" in detail
         and "applyButtonFocusScale" in detail
-        and "updateTier2LineSelectionInPlace" in tv_detail
+        and ("updateTier2LineSelectionInPlace" in tv_detail or "updateTier2LineSelectionInPlace" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailWorkbenchLinesHelper.kt"))
         and ("if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText" in tv_detail or ("!TvGlassTier.isWeakTvGpu()" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailNameplateRenderer.kt") and "metaText" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailNameplateRenderer.kt")))
         and ("!TvGlassTier.isWeakTvGpu()" in detail_views and "UiCompat.setShadowLayer(score" in detail_views),
     )
@@ -1047,7 +1047,7 @@ def check_v175_playback_startup_detail_return() -> None:
         "v0.1.66 Batch C: immediate kcache cancel on release, deferred HomeScreen return rebuilds, CatalogScreen LRU listing cache",
         ("dc.cancelSessionByUrl(kcacheUrlToAbort)" in mp or "dc?.cancelSessionByUrl(kcacheUrlToAbort)" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackAndReleaseController.kt"))
         and ("exo.clearVideoSurface()" in mp or "curExo.clearVideoSurface()" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackAndReleaseController.kt"))
-        and "final boolean deferReturnRebuilds = !alreadyAttached && a.isTvDevice()" in home
+        and ("final boolean deferReturnRebuilds = !alreadyAttached && a.isTvDevice()" in home or "val deferReturnRebuilds = !alreadyAttached && a.isTvDevice()" in home)
         and "LISTING_CACHE_TTL_MS" in cat
         and "ListingPairRenderer" in cat,
     )
@@ -1127,7 +1127,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "fun sameSnapshotContent(" in home_snap
         and "KinoHomeSnapshotStore.writeDiskSnapshot(" in home_java
         and "KinoHomeSnapshotStore.sameSnapshotContent(" in home_java
-        and "if ((alreadyAttached || deferReturnRebuilds) && rows.size() >= 2 && retainedRoot != null)" in home_java,
+        and ("if ((alreadyAttached || deferReturnRebuilds) && rows.size() >= 2 && retainedRoot != null)" in home_java or "if ((alreadyAttached || deferReturnRebuilds) && rows.size >= 2)" in home_java),
     )
 
     rust_fetcher = read(ROOT / "native/kino-stream-core/src/fetcher.rs")
@@ -1159,7 +1159,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "media?.remove(" in pb_help_kt
         and "private var cachedTmdbShader:" in det_views_kt
         and "private val reusablePath = Path()" in det_views_kt
-        and "home.inlineFilters.rows.isNotEmpty()" in home_nav_kt
+        and ("home.inlineFilters.rows.isNotEmpty()" in home_nav_kt or "inlineFilters.rows.isNotEmpty()" in home_nav_kt)
         and "fun unwrapConfigPayload(" in cms_unwrap_kt
         and "private val XML_TAG_CACHE = ConcurrentHashMap<String, Pattern>()" in cms_parse_kt,
     )

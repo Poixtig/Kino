@@ -62,12 +62,11 @@ object KinoSourcePickerSubscriptionActions {
                 selected
             }
         val siteKey = site.key ?: ""
+        val retainedSnap = currentRetained?.snapshot
         val stuckEmptySameSite =
             currentRetained != null &&
                 siteKey == activeDisplayedKey &&
-                (currentRetained.snapshot == null ||
-                    currentRetained.snapshot.videos == null ||
-                    currentRetained.snapshot.videos.isEmpty())
+                (retainedSnap == null || retainedSnap.videos.isEmpty())
         val action = HomeSourceSwitchAnchor.decideSiteSelectionAction(
             if (stuckEmptySameSite) "" else activeDisplayedKey,
             siteKey,

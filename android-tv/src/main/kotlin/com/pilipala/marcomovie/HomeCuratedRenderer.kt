@@ -38,10 +38,11 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
     }
 
     fun renderCuratedSection(catalog: TvCuratedHome.Catalog?) {
-        if (host.curatedHost == null || catalog == null) return
+        val curatedHost = host.curatedHost ?: return
+        if (catalog == null) return
         cancelHeroPreview()
         host.pendingColdMovieShelf = null
-        host.curatedHost.removeAllViews()
+        curatedHost.removeAllViews()
         host.curatedHeroBtn = null
         host.curatedHeroHeightPx = 0
         host.heroEyebrowView = null
@@ -74,24 +75,25 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             }
             val heroView = buildCuratedHeroCard(catalog.hero)
             val heroH = heroItemHeightPx()
-            host.curatedHost.addView(heroView, LinearLayout.LayoutParams(-1, heroH))
-            a.gap(host.curatedHost, if (host.fullBleedTvHero) 4 else 20)
+            curatedHost.addView(heroView, LinearLayout.LayoutParams(-1, heroH))
+            a.gap(curatedHost, if (host.fullBleedTvHero) 4 else 20)
         } else {
             detachBackdropStageFromRoot()
             if (host.fullBleedTvHero && host.tvHeroHiddenTopPadDp > 0) {
-                a.gap(host.curatedHost, host.tvHeroHiddenTopPadDp)
+                a.gap(curatedHost, host.tvHeroHiddenTopPadDp)
             }
         }
-        host.curatedFirstShelfHost = a.vertical().apply {
+        val firstShelfHost = a.vertical().apply {
             tag = "home-curated-first-shelf-host"
             background = null
             clipChildren = false
             clipToPadding = false
         }
-        host.curatedHost.addView(host.curatedFirstShelfHost, LinearLayout.LayoutParams(-1, -2))
+        host.curatedFirstShelfHost = firstShelfHost
+        curatedHost.addView(firstShelfHost, LinearLayout.LayoutParams(-1, -2))
         renderCuratedFirstShelfRow(catalog.hotDramas)
-        if (host.curatedFirstShelfHost.childCount > 0) {
-            a.gap(host.curatedHost, 18)
+        if (firstShelfHost.childCount > 0) {
+            a.gap(curatedHost, 18)
         }
         if (showMovies && catalog.hotMovies.isNotEmpty()) {
             // The regular hero and the first playable shelf are fully wired on the initial frame.
@@ -112,7 +114,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                     clipToPadding = false
                     minimumHeight = a.dp(Math.max(122, Math.min(156, host.posterWidth)) * 1.46f + 84f)
                 }
-                host.curatedHost.addView(slot, LinearLayout.LayoutParams(-1, -2))
+                curatedHost.addView(slot, LinearLayout.LayoutParams(-1, -2))
                 val fill = Runnable {
                     slot.minimumHeight = 0
                     buildCuratedShelf(
@@ -131,7 +133,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                 }
             } else {
                 buildCuratedShelf(
-                    host.curatedHost,
+                    curatedHost,
                     "热门电影",
                     "home-curated-movie",
                     catalog.hotMovies,
@@ -139,29 +141,29 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                     false
                 )
             }
-            a.gap(host.curatedHost, 22)
+            a.gap(curatedHost, 22)
         }
         if (showAnime && !catalog.hotAnime.isNullOrEmpty()) {
             buildCuratedShelf(
-                host.curatedHost,
+                curatedHost,
                 "热门动漫",
                 "home-curated-anime",
                 catalog.hotAnime,
                 host.curatedAnimeCards,
                 false
             )
-            a.gap(host.curatedHost, 22)
+            a.gap(curatedHost, 22)
         }
         if (showVariety && !catalog.hotVariety.isNullOrEmpty()) {
             buildCuratedShelf(
-                host.curatedHost,
+                curatedHost,
                 "热门综艺",
                 "home-curated-variety",
                 catalog.hotVariety,
                 host.curatedVarietyCards,
                 false
             )
-            a.gap(host.curatedHost, 22)
+            a.gap(curatedHost, 22)
         }
         val sy = a.scroll?.scrollY ?: 0
         syncBackdropScrollState(sy)
@@ -586,10 +588,11 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
     }
 
     fun maybeFollowCardAmbient(art: ImageView?) {
-        if (host.ambient == null || art == null) return
+        val ambient = host.ambient ?: return
+        if (art == null) return
         val sy = a.scroll?.scrollY ?: 0
         if (shouldAllowCardAmbientFollow(host.fullBleedTvHero, sy, host.heroBackdropStageHeightPx)) {
-            host.ambient.follow(art)
+            ambient.follow(art)
         }
     }
 
@@ -822,7 +825,8 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         carouselForPrewarm: List<Cms.Video>?,
         carouselIdx: Int
     ) {
-        if (item == null || host.heroArt == null || host.heroArtisticTitle == null) return
+        val titleView = host.heroArtisticTitle ?: return
+        if (item == null || host.heroArt == null) return
         val carouselFocused = !isPreview && host.curatedHeroBtn?.hasFocus() == true
         if (host.fullBleedTvHero &&
             ((host.navigationBusy && !carouselFocused) || !heroVisibleForArtwork(false))
@@ -842,10 +846,11 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         }
         val nextKey = buildHeroDisplayKey(item, label)
         if (nextKey == host.activeHeroDisplayKey && host.heroPreviewActive == isPreview) {
-            if (host.ambient != null && host.lastHeroAmbientC0 != 0 && !host.hasModalDialogOpen()) {
+            val ambient = host.ambient
+            if (ambient != null && host.lastHeroAmbientC0 != 0 && !host.hasModalDialogOpen()) {
                 val sy = a.scroll?.scrollY ?: 0
                 if (!shouldAllowCardAmbientFollow(host.fullBleedTvHero, sy, host.heroBackdropStageHeightPx)) {
-                    host.ambient.followHeroColors(host.lastHeroAmbientC0, host.lastHeroAmbientC1)
+                    ambient.followHeroColors(host.lastHeroAmbientC0, host.lastHeroAmbientC1)
                 }
             }
             return
@@ -863,7 +868,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             }
         }
         host.heroEyebrowView?.text = label
-        host.heroArtisticTitle.setTitleContent(
+        titleView.setTitleContent(
             item.title, heroSub, item.year, cachedArt?.logoUrl ?: ""
         )
         host.heroMetaTv?.let { metaTv ->
@@ -976,7 +981,8 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                         host.lastHeroAmbientC0 = effC0
                         host.lastHeroAmbientC1 = effC1
                         targetPlaceholder?.setColors(effC0, effC1)
-                        if (host.ambient != null && !host.hasModalDialogOpen()) {
+                        val ambient = host.ambient
+                        if (ambient != null && !host.hasModalDialogOpen()) {
                             val sy = a.scroll?.scrollY ?: 0
                             val allowHeroColor = if (host.fullBleedTvHero) {
                                 !shouldAllowCardAmbientFollow(true, sy, host.heroBackdropStageHeightPx)
@@ -984,7 +990,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                                 sy < heroTargetH / 3
                             }
                             if (allowHeroColor) {
-                                host.ambient.followHeroColors(effC0, effC1)
+                                ambient.followHeroColors(effC0, effC1)
                             }
                         }
                     }
@@ -1009,7 +1015,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             val size = carouselForPrewarm.size
             val direction = if (slideDir < 0) -1 else 1
             val nextHero = carouselForPrewarm[(carouselIdx + direction + size) % size]
-            host.pendingHeroPrewarm = Runnable {
+            val prewarm = Runnable {
                 if (!host.active() ||
                     heroTicket != host.ticket ||
                     reqToken != host.heroImageToken[0] ||
@@ -1021,7 +1027,8 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                     ImmersivePoster.prewarmArtworkAndLogo(a, nextHero, heroTargetW, heroTargetH)
                 }
             }
-            a.ui.postDelayed(host.pendingHeroPrewarm, 420L)
+            host.pendingHeroPrewarm = prewarm
+            a.ui.postDelayed(prewarm, 420L)
         }
     }
 

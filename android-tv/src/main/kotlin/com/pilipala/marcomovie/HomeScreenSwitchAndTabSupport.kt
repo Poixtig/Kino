@@ -160,10 +160,11 @@ internal object HomeScreenSwitchAndTabSupport {
 
         h.site = nextSite
         h.snapshot = null
-        h.state = HomeScreen.State(nextSite.key)
-        h.state.engineEpoch = a.engineEpoch
+        val nextState = HomeScreen.State(nextSite.key)
+        nextState.engineEpoch = a.engineEpoch
+        h.state = nextState
         a.current?.let { cur ->
-            cur.homeState = h.state
+            cur.homeState = nextState
             cur.focus = "source-switcher"
         }
         h.pendingSwitchAnchor = HomeSourceSwitchAnchor(
@@ -232,16 +233,17 @@ internal object HomeScreenSwitchAndTabSupport {
     fun showFilters(h: HomeScreen) {
         val a = h.a
         val snapshot = h.snapshot ?: return
+        val st = h.state ?: return
         if (SourceController.isConfigOrNetdiskSite(h.site)) return
         if (a.isTvDevice()) {
-            if (h.state.category.isEmpty() && snapshot.categories.isNotEmpty()) {
+            if (st.category.isEmpty() && snapshot.categories.isNotEmpty()) {
                 val wasApplying = h.applyingFilters
                 h.applyingFilters = true
                 try {
                     val firstCat = snapshot.categories[0].id
-                    h.state.category = firstCat
-                    h.state.filtersExpanded = true
-                    h.state.ready = false
+                    st.category = firstCat
+                    st.filtersExpanded = true
+                    st.ready = false
                     h.busy = false
                     h.choose(firstCat, false)
                     h.inlineFilters?.firstSelectedChip()?.requestFocus()
@@ -250,18 +252,18 @@ internal object HomeScreenSwitchAndTabSupport {
                 }
                 return
             }
-            if (h.state.category.isEmpty()) {
+            if (st.category.isEmpty()) {
                 a.toast("当前线路暂无可筛选的分类")
                 return
             }
             val wasApplying = h.applyingFilters
             h.applyingFilters = true
             try {
-                h.state.filtersExpanded = !h.state.filtersExpanded
+                st.filtersExpanded = !st.filtersExpanded
                 h.inlineFilters?.render()
                 updateTabs(h)
                 h.wireNavigation()
-                if (h.state.filtersExpanded) {
+                if (st.filtersExpanded) {
                     h.inlineFilters?.firstSelectedChip()?.requestFocus()
                 }
             } finally {
@@ -269,7 +271,7 @@ internal object HomeScreenSwitchAndTabSupport {
             }
             return
         }
-        VideoFilterDialog.show(a, h.filterDefinitions(), h.state.selectedFilters) {
+        VideoFilterDialog.show(a, h.filterDefinitions(), st.selectedFilters) {
             h.applyFilters()
         }
     }
@@ -277,10 +279,11 @@ internal object HomeScreenSwitchAndTabSupport {
     @JvmStatic
     fun applyFilters(h: HomeScreen) {
         val a = h.a
-        var category = h.state.category
+        val st = h.state ?: return
+        var category = st.category
         val snapshot = h.snapshot
         if (category.isEmpty() &&
-            h.state.selectedFilters.isNotEmpty() &&
+            st.selectedFilters.isNotEmpty() &&
             snapshot != null &&
             snapshot.categories.isNotEmpty()
         ) {
@@ -288,12 +291,12 @@ internal object HomeScreenSwitchAndTabSupport {
         }
         val currentFocus = a.currentFocus
         val currentTag = currentFocus?.tag?.toString() ?: ""
-        val fromSummaryReset = currentTag == "home-filter-reset" && !h.state.filtersExpanded
+        val fromSummaryReset = currentTag == "home-filter-reset" && !st.filtersExpanded
         val selTab = h.selectedTab()
         val selTabTag = selTab?.tag?.toString() ?: "home-video:0"
         val focusTag = when {
             currentTag.startsWith("home-filter:") ||
-                (currentTag == "home-filter-reset" && h.state.filtersExpanded) -> currentTag
+                (currentTag == "home-filter-reset" && st.filtersExpanded) -> currentTag
             a.isTvDevice() -> if (fromSummaryReset) "home-video:0" else selTabTag
             else -> "home-filters"
         }
@@ -302,8 +305,8 @@ internal object HomeScreenSwitchAndTabSupport {
             if (fromSummaryReset) {
                 selTab?.requestFocus()
             }
-            h.state.category = category
-            h.state.ready = false
+            st.category = category
+            st.ready = false
             h.busy = false
             a.current?.focus = focusTag
             h.choose(category, false)
@@ -340,13 +343,13 @@ internal object HomeScreenSwitchAndTabSupport {
                 a.ui.removeCallbacks(it)
                 h.pendingTabSwitch = null
             }
-            if (id != h.state.category) {
+            if (id != h.state?.category) {
                 if (a.reduced) {
                     h.choose(id, true)
                 } else {
                     val switchTask = Runnable {
                         h.pendingTabSwitch = null
-                        if (button.hasFocus() && h.active() && id != h.state.category) {
+                        if (button.hasFocus() && h.active() && id != h.state?.category) {
                             h.choose(id, true)
                         }
                     }
@@ -375,7 +378,7 @@ internal object HomeScreenSwitchAndTabSupport {
     @JvmStatic
     fun styleTab(h: HomeScreen, b: TextView) {
         val id = h.tabIds[b]
-        val selected = h.state.category == id
+        val selected = h.state?.category == id
         styleCategory(h, b, selected)
         b.contentDescription = b.text
     }
@@ -429,10 +432,11 @@ internal object HomeScreenSwitchAndTabSupport {
 
     @JvmStatic
     fun collapseFiltersForBrowsing(h: HomeScreen) {
-        if (h.buildingTabs || h.applyingFilters || h.state == null || !h.state.filtersExpanded) {
+        val st = h.state
+        if (h.buildingTabs || h.applyingFilters || st == null || !st.filtersExpanded) {
             return
         }
-        h.state.filtersExpanded = false
+        st.filtersExpanded = false
         h.inlineFilters?.render()
         updateTabs(h)
         h.wireNavigation()
@@ -455,19 +459,20 @@ internal object HomeScreenSwitchAndTabSupport {
             if (h.tabIds[b] != null) {
                 styleTab(h, b)
             } else if ("home-filters" == b.tag) {
-                val baseLabel = if (h.state.selectedFilters.isEmpty()) {
+                val st = h.state
+                val baseLabel = if (st == null || st.selectedFilters.isEmpty()) {
                     "筛选"
                 } else {
-                    "筛选 · ${h.state.selectedFilters.size}"
+                    "筛选 · ${st.selectedFilters.size}"
                 }
                 val suffix = if (a.isTvDevice()) {
-                    if (h.state.filtersExpanded) "  ⌃" else "  ⌄"
+                    if (st?.filtersExpanded == true) "  ⌃" else "  ⌄"
                 } else {
                     ""
                 }
                 b.text = baseLabel + suffix
                 b.contentDescription =
-                    "${if (h.state.filtersExpanded) "收起" else "展开"}类型、国家地区、年份筛选"
+                    "${if (st?.filtersExpanded == true) "收起" else "展开"}类型、国家地区、年份筛选"
             } else {
                 var hidden = false
                 var name = "更多分类"
@@ -478,8 +483,9 @@ internal object HomeScreenSwitchAndTabSupport {
                     } else {
                         4
                     }
+                    val curCategory = h.state?.category
                     for (i in visibleLimit until categories.size) {
-                        if (categories[i].id == h.state.category) {
+                        if (categories[i].id == curCategory) {
                             hidden = true
                             name = categories[i].name
                             break

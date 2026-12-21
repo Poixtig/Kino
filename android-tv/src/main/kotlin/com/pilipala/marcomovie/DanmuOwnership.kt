@@ -10,7 +10,7 @@ package com.pilipala.marcomovie
  * callbacks from a previous episode, line, or exited player session can never contaminate the
  * current episode.
  */
-internal object DanmuOwnership {
+object DanmuOwnership {
 
     @JvmField
     val GLOBAL: Coordinator = Coordinator()

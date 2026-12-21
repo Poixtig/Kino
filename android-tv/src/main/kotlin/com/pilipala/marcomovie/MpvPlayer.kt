@@ -314,18 +314,20 @@ class MpvPlayer private constructor(
         }
 
     private val logObserver =
-        MPVLib.LogObserver { prefix, level, text ->
-            if (released || text == null) return@LogObserver
-            if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_WARN) {
-                val clean = text.trim()
-                if (clean.isNotEmpty()) {
-                    val lvl =
-                        when {
-                            level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_FATAL -> "FATAL"
-                            level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR -> "ERR"
-                            else -> "WARN"
-                        }
-                    AppLog.w("MpvNative", "[$lvl/$prefix] $clean")
+        object : MPVLib.LogObserver {
+            override fun logMessage(prefix: String, level: Int, text: String) {
+                if (released) return
+                if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_WARN) {
+                    val clean = text.trim()
+                    if (clean.isNotEmpty()) {
+                        val lvl =
+                            when {
+                                level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_FATAL -> "FATAL"
+                                level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR -> "ERR"
+                                else -> "WARN"
+                            }
+                        AppLog.w("MpvNative", "[$lvl/$prefix] $clean")
+                    }
                 }
             }
         }
@@ -372,7 +374,7 @@ class MpvPlayer private constructor(
 
     private fun initNativeMpv() {
         synchronized(MPV_NATIVE_LOCK) {
-            val engine = MPVLib.create(context)
+            val engine = MPVLib.create(context) ?: throw IllegalStateException("MPVLib.create returned null")
             mpv = engine
             nativeCreated = true
             try {
@@ -1089,7 +1091,7 @@ class MpvPlayer private constructor(
                     && abs(actualMs - targetMs) <= 250
             if (observedSeekSerial == serial || zeroDistanceNoOpSeek) {
                 confirmSeekCompleted(pendingGen)
-                observeSeekPosition(actualMs)
+                observeSeekPosition(actualMs.toLong())
             }
         }
     }
@@ -1665,7 +1667,7 @@ class MpvPlayer private constructor(
         if (released || !initialized) throw IllegalStateException("MPV player released")
     }
 
-    fun <T> onMain(work: Callable<T>): T {
+    override fun <T> onMain(work: Callable<T>): T {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return try {
                 work.call()

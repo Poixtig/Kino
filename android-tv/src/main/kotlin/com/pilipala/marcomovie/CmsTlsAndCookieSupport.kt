@@ -287,7 +287,7 @@ internal object CmsTlsAndCookieSupport {
         }
     }
 
-    internal open class SniOverrideSocketFactory(
+    open class SniOverrideSocketFactory(
         private val delegate: SSLSocketFactory,
         private val sniHost: String?
     ) : SSLSocketFactory() {

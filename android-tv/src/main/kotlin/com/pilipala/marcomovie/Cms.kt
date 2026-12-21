@@ -174,8 +174,8 @@ object Cms {
         @JvmField val parses: MutableList<Parse> = ArrayList()
         @JvmField val rules: MutableList<SniffRule> = ArrayList()
         @JvmField val ads: MutableList<String> = ArrayList()
-        @JvmField var raw: String? = null
-        @JvmField var spider: String? = null
+        @JvmField var raw: String = ""
+        @JvmField var spider: String = ""
         @JvmField var origin: String = ""
         @JvmField var warehouse: String = ""
         @JvmField var depots: JSONArray = JSONArray()
@@ -188,7 +188,7 @@ object Cms {
         @JvmField var playUrl: String = ""
         @JvmField var jar: String = ""
         // null for standalone configurations. An empty value for a merged site forbids a fallback.
-        @JvmField var ownerSpider: String? = null
+        @JvmField var ownerSpider: String = ""
         @JvmField var originalKey: String = ""
         @JvmField var originalApi: String = ""
         @JvmField var group: String = "默认分组"
@@ -362,8 +362,8 @@ object Cms {
     }
 
     class Category {
-        @JvmField var id: String? = null
-        @JvmField var name: String? = null
+        @JvmField var id: String = ""
+        @JvmField var name: String = ""
 
         constructor()
 
@@ -374,19 +374,19 @@ object Cms {
     }
 
     class Video {
-        @JvmField var id: String? = null
-        @JvmField var title: String? = null
-        @JvmField var poster: String? = null
+        @JvmField var id: String = ""
+        @JvmField var title: String = ""
+        @JvmField var poster: String = ""
         @JvmField var backdrop: String = ""
-        @JvmField var remarks: String? = null
-        @JvmField var year: String? = null
-        @JvmField var area: String? = null
-        @JvmField var genre: String? = null
-        @JvmField var actor: String? = null
-        @JvmField var director: String? = null
-        @JvmField var description: String? = null
-        @JvmField var action: String? = null
-        @JvmField var tag: String? = null
+        @JvmField var remarks: String = ""
+        @JvmField var year: String = ""
+        @JvmField var area: String = ""
+        @JvmField var genre: String = ""
+        @JvmField var actor: String = ""
+        @JvmField var director: String = ""
+        @JvmField var description: String = ""
+        @JvmField var action: String = ""
+        @JvmField var tag: String = ""
         @JvmField var doubanScore: String = ""
         @JvmField var doubanId: String = ""
         @JvmField var tmdbSeriesId: String = ""
@@ -403,13 +403,13 @@ object Cms {
         KinoCmsUrlRules.parseValidDoubanScore(raw)
 
     class Line {
-        @JvmField var name: String? = null
+        @JvmField var name: String = ""
         @JvmField val episodes: MutableList<Episode> = ArrayList()
     }
 
     class Episode {
-        @JvmField var name: String? = null
-        @JvmField var url: String? = null
+        @JvmField var name: String = ""
+        @JvmField var url: String = ""
         @JvmField val headers: MutableMap<String, String> = LinkedHashMap()
         @JvmField var media: JSONObject = JSONObject()
         // Only set for an object attached to this exact source episode.
@@ -423,7 +423,7 @@ object Cms {
     }
 
     class ImageRequest {
-        @JvmField var url: String? = null
+        @JvmField var url: String = ""
         @JvmField val headers: MutableMap<String, String> = LinkedHashMap()
     }
 
@@ -515,11 +515,15 @@ object Cms {
         origin: String?,
         target: String?,
         input: Map<String, String>?
-    ): MutableMap<String, String> = KinoCmsUrlRules.inheritedHeaders(origin, target, input)
+    ): MutableMap<String, String> = LinkedHashMap(KinoCmsUrlRules.inheritedHeaders(origin, target, input))
 
     @JvmStatic
+    @Suppress("UNCHECKED_CAST")
     fun mergeHeaders(target: MutableMap<String, String>, overrides: Map<String, String>?) {
-        KinoCmsUrlRules.mergeHeaders(target, overrides)
+        KinoCmsUrlRules.mergeHeaders(
+            target as MutableMap<String?, String?>,
+            overrides as Map<String?, String?>?
+        )
     }
 
     @JvmStatic
@@ -1383,18 +1387,18 @@ object Cms {
 
     @JvmStatic
     @Throws(IOException::class)
-    fun withoutComments(source: String): String =
-        CmsTlsAndCookieSupport.withoutComments(source)
+    fun withoutComments(source: String?): String =
+        CmsTlsAndCookieSupport.withoutComments(source ?: "")
 
     @JvmStatic
     @Throws(IOException::class)
-    fun read(`in`: InputStream, limit: Int): String =
-        document(KinoCmsHttpClient.readBoundedBytes(`in`, limit))
+    fun read(`in`: InputStream?, limit: Int): String =
+        if (`in` == null) "" else document(KinoCmsHttpClient.readBoundedBytes(`in`, limit))
 
     @JvmStatic
     @Throws(IOException::class)
     fun gunzipIfNeeded(bytes: ByteArray): ByteArray =
-        KinoConfigUnwrapper.gunzipIfNeeded(bytes)
+        KinoConfigUnwrapper.gunzipIfNeeded(bytes) ?: bytes
 
     /** Some operator-provided TVBox configs are JPEG/PNG/GIF + '**' + Base64(JSON) or AES hex. */
     @JvmStatic
@@ -1969,7 +1973,7 @@ object Cms {
     fun categories(json: String): List<Category> = KinoCmsVideoParser.categories(json)
 
     @JvmStatic
-    fun searchTitle(v: Video?): String = KinoCmsVideoParser.searchTitle(v)
+    fun searchTitle(v: Video?): String = if (v == null) "" else KinoCmsVideoParser.searchTitle(v)
 
     @JvmStatic
     fun hasEpisodeTarget(raw: String?): Boolean = KinoCmsVideoParser.hasEpisodeTarget(raw)

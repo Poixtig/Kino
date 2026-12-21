@@ -154,8 +154,7 @@ internal class TvEpisodeMetadata private constructor(
 
         @JvmStatic
         fun fromSource(ep: Cms.Episode?): TvEpisodeMetadata {
-            if (ep == null || ep.details == null) return EMPTY
-            val obj = ep.details
+            val obj = ep?.details ?: return EMPTY
             var still = url(text(obj, "still_url"))
             if (still.isEmpty()) still = url(text(obj, "thumb"))
             if (still.isEmpty()) still = url(text(obj, "image"))

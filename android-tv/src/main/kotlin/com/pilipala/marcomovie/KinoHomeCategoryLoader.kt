@@ -10,7 +10,7 @@ import java.util.Locale
  * Category listing fetch, multi-page local filter fallback scanning, deduplicated state merge,
  * and error recovery extracted from [HomeScreen].
  */
-object KinoHomeCategoryLoader {
+internal object KinoHomeCategoryLoader {
 
     @JvmStatic
     fun loadCategory(screen: HomeScreen, first: Boolean) {

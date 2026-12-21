@@ -13,7 +13,7 @@ import android.widget.Button
  * Lightweight pill button factory, cached [SourcePicker.PickerShell] sizing/reuse,
  * and unified source picker dialog presentation extracted from [SourcePicker].
  */
-object KinoSourcePickerShellController {
+internal object KinoSourcePickerShellController {
 
     private fun round3(v: Double): Double = Math.round(v * 1000.0) / 1000.0
 

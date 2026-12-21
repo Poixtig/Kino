@@ -685,7 +685,7 @@ object TvDetailHost {
     }
 
     @JvmStatic
-    fun bindSeasonPopupDiscovery(
+    internal fun bindSeasonPopupDiscovery(
         a: MainActivity?,
         site: Cms.Site?,
         video: Cms.Video?,
@@ -864,7 +864,7 @@ object TvDetailHost {
     }
 
     @JvmStatic
-    fun prefetchCandidateDetail(
+    internal fun prefetchCandidateDetail(
         a: MainActivity?,
         ui: TvV17DetailScreen,
         valid: Valid,
@@ -936,7 +936,7 @@ object TvDetailHost {
     }
 
     @JvmStatic
-    fun invokeSwitchWarehouseInPlace(
+    internal fun invokeSwitchWarehouseInPlace(
         a: MainActivity?,
         ui: TvV17DetailScreen,
         screen: MainActivity.Screen,
@@ -969,7 +969,7 @@ object TvDetailHost {
     }
 
     @JvmStatic
-    fun invokeStartConcurrentPreSearch(
+    internal fun invokeStartConcurrentPreSearch(
         a: MainActivity,
         ui: TvV17DetailScreen,
         valid: Valid,

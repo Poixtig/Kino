@@ -16,7 +16,7 @@ import java.util.Locale
  * extracted from HomeScreen.java. Uses atomic temp-file rename to avoid corrupt cache JSON
  * on abrupt TV power-loss or concurrent worker writes.
  */
-object KinoHomeSnapshotStore {
+internal object KinoHomeSnapshotStore {
 
     private const val CACHE_DIR_NAME = "home_snap_v1"
     private const val MAX_SNAPSHOT_BYTES = 512 * 1024

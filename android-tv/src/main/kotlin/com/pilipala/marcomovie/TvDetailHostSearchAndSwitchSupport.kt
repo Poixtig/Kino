@@ -584,17 +584,17 @@ internal object TvDetailHostSearchAndSwitchSupport {
                 )
             session.coordinator.start(remainingSites, query)
         }
-        val firstRequestMs =
+        val firstRequestMs: Long =
             if (bindFirstPlayable) {
-                TvDetailHost.cardSearchRequestMs(a, targetSites.size)
+                TvDetailHost.cardSearchRequestMs(a, targetSites.size).toLong()
             } else {
-                TvDetailHost.INLINE_PRE_SEARCH_SITE_TIMEOUT_MS
+                TvDetailHost.INLINE_PRE_SEARCH_SITE_TIMEOUT_MS.toLong()
             }
-        val firstSessionMs =
+        val firstSessionMs: Long =
             if (bindFirstPlayable) {
                 ((targetSites.size + 3L) / 4L) * firstRequestMs + 2_000L
             } else {
-                TvDetailHost.INLINE_PRE_SEARCH_SESSION_TIMEOUT_MS
+                TvDetailHost.INLINE_PRE_SEARCH_SESSION_TIMEOUT_MS.toLong()
             }
         val coordinator =
             SearchCoordinator(

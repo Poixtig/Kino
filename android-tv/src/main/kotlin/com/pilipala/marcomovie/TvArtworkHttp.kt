@@ -173,9 +173,9 @@ internal object TvArtworkHttp {
             val activeCall = withTimeouts(connectMs, readMs, callMs).newCall(rb.build())
             call = activeCall
             activeCall.execute().use { resp ->
-                val code = resp.code()
+                val code = resp.code
                 if (!resp.isSuccessful) return HttpResult(code, null)
-                val body = resp.body() ?: return HttpResult(code, null)
+                val body = resp.body ?: return HttpResult(code, null)
                 val contentLen = body.contentLength()
                 if (maxBytes > 0 && contentLen > maxBytes) return HttpResult(code, null)
                 val initialCapacity =

@@ -101,15 +101,15 @@ internal object MediaUpstreamClient {
         }
         var result =
             executeUpstreamRequest(client, url, effectiveUrl, headers, rangeHeader, stripCookie)
-        var code = result.response.code()
+        var code = result.response.code
         if (usedCachedRedirect && (code == 401 || code == 403 || code == 404 || code == 410)) {
             REDIRECT_CACHE.remove(url)
             result.close()
             result = executeUpstreamRequest(client, url, url, headers, rangeHeader, false)
-            code = result.response.code()
+            code = result.response.code
         }
         if (code == 200 || code == 206) {
-            val finalUrl = result.response.request().url().toString()
+            val finalUrl = result.response.request.url.toString()
             if (finalUrl != url && Cms.isHttp(finalUrl)) {
                 val ttlMs =
                     minOf(
@@ -195,11 +195,11 @@ internal object MediaUpstreamClient {
             val ttfbMs = (System.nanoTime() - t0) / 1_000_000L
             lastGlobalTtfbMs = ttfbMs
             try {
-                val h = resp.request().url().host()
-                if (!h.isNullOrEmpty()) lastGlobalHost = h
+                val h = resp.request.url.host
+                if (h.isNotEmpty()) lastGlobalHost = h
             } catch (_: Throwable) {
             }
-            val code = resp.code()
+            val code = resp.code
             if (code >= 400 ||
                 ttfbMs >= 600L ||
                 rangeHeader == null ||
@@ -207,7 +207,7 @@ internal object MediaUpstreamClient {
             ) {
                 var host = ""
                 try {
-                    host = resp.request().url().host() ?: ""
+                    host = resp.request.url.host
                 } catch (_: Throwable) {
                 }
                 AppLog.i(
@@ -241,7 +241,7 @@ internal object MediaUpstreamClient {
             } catch (_: NumberFormatException) {
             }
         }
-        val body = resp.body()
+        val body = resp.body
         return body?.contentLength() ?: -1L
     }
 }

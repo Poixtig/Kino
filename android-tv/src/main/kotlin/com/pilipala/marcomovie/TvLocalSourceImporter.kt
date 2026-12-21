@@ -63,8 +63,7 @@ internal class TvLocalSourceImporter(private val activity: MainActivity) {
                 bytes,
                 origin,
                 preferLive,
-                LocalSourcePackage.CancelCheck { checkActive() },
-            )
+            ) { checkActive() }
         checkActive()
         val targetStore = store
         val targetLibrary = library

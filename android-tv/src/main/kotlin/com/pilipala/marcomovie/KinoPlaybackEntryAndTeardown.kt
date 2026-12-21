@@ -146,7 +146,7 @@ internal object KinoPlaybackEntryAndTeardown {
                             override fun error(message: String) {
                                 if (ticket == a.generation && !a.isFinishing) {
                                     state.text = message
-                                    a.addButton(a.body, a.button("重试", "primary", a::refresh))
+                                    a.addButton(a.body!!, a.button("重试", "primary", a::refresh))
                                 }
                             }
                         },
@@ -276,8 +276,8 @@ internal object KinoPlaybackEntryAndTeardown {
         val player = a.player
         val controls = a.playbackControls
         if (player == null || !a.prepared || controls == null) return
-        val position = if (commit) target else player.currentPosition
-        val dur = player.duration
+        val position = if (commit) target else player.getCurrentPosition()
+        val dur = player.getDuration()
         controls.timeline?.progress = position
         a.playClock?.text =
             "${PlaybackController.formatTime(position)} / ${PlaybackController.formatTime(dur)}"

@@ -377,7 +377,7 @@ internal class TvSearchPosterAdapter(
                     v.postDelayed(prefetchTask, 260)
                 }
             } else if (host.deferredRerankPending && host.tvResultRecycler != null) {
-                host.tvResultRecycler.post {
+                host.tvResultRecycler!!.post {
                     if (host.current()
                         && host.deferredRerankPending
                         && host.focusedTag(host.tvResultRecycler) == null
@@ -400,13 +400,13 @@ internal class TvSearchPosterAdapter(
             when {
                 keyCode == KeyEvent.KEYCODE_DPAD_UP && groupIdx == 0 -> {
                     if (host.sourceFilters != null
-                        && host.sourceFilters.isShown
+                        && host.sourceFilters!!.isShown
                         && host.focusActiveFilterPill()
                     ) {
                         return@setOnKeyListener true
                     }
                     if (host.suggestionScroll != null
-                        && host.suggestionScroll.visibility == View.VISIBLE
+                        && host.suggestionScroll!!.visibility == View.VISIBLE
                         && host.titleSuggestions != null
                     ) {
                         val firstSug = GlobalSearchScreen.findFirstFocusable(host.titleSuggestions)
@@ -427,9 +427,9 @@ internal class TvSearchPosterAdapter(
                     val lastGroup = ssl?.getSpanGroupIndex(lastIdx, cols) ?: (lastIdx / cols)
                     if (groupIdx >= lastGroup
                         && host.moreResults != null
-                        && host.moreResults.visibility == View.VISIBLE
+                        && host.moreResults!!.visibility == View.VISIBLE
                     ) {
-                        host.moreResults.requestFocus()
+                        host.moreResults!!.requestFocus()
                         return@setOnKeyListener true
                     }
                 }

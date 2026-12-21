@@ -31,8 +31,8 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
         var detail =
             if (statusText != null && statusText.trim().isNotEmpty()) {
                 statusText.trim()
-            } else if (a.playStatus != null && a.playStatus.text != null) {
-                a.playStatus.text.toString().trim()
+            } else if (a.playStatus != null && a.playStatus!!.text != null) {
+                a.playStatus!!.text.toString().trim()
             } else {
                 "播放异常，请重试或切换线路"
             }
@@ -115,7 +115,7 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
         chrome.errorDetailView.text = detail
 
         val hasAltLines =
-            a.playbackControls != null && a.playbackControls.hasAlternativeLines()
+            a.playbackControls != null && a.playbackControls!!.hasAlternativeLines()
         val showLogQr = a.isTvDevice()
         chrome.errorRetryBtn.visibility = View.VISIBLE
         chrome.errorSwitchLineBtn.visibility = if (hasAltLines) View.VISIBLE else View.GONE
@@ -193,7 +193,7 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
             primary.post {
                 if (chrome.terminalError &&
                     errorCard.visibility == View.VISIBLE &&
-                    (a.playbackControls == null || !a.playbackControls.dialogOpen) &&
+                    (a.playbackControls == null || !a.playbackControls!!.dialogOpen) &&
                     !errorCard.hasFocus()
                 ) {
                     primary.requestFocus()

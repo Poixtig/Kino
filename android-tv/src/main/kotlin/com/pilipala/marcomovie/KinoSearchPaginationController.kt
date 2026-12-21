@@ -54,7 +54,7 @@ internal object KinoSearchPaginationController {
         val serial = s.searchSerial
         val context = s.pageContext
         val lowRam = s.isLowRamTv()
-        val tvDevice = s.a.isTvDevice
+        val tvDevice = s.a.isTvDevice()
         val stepCap = TvSearchBudget.pageStepCap(tvDevice, lowRam)
         val globalCap = TvSearchBudget.globalCap(tvDevice, lowRam)
         val completed = AtomicReference<TvSearchPages?>()
@@ -160,7 +160,7 @@ internal object KinoSearchPaginationController {
         val query = s.submitted
         val serial = s.searchSerial
         val lowRam = s.isLowRamTv()
-        val tvDevice = s.a.isTvDevice
+        val tvDevice = s.a.isTvDevice()
         val stepCap = TvSearchBudget.pageStepCap(tvDevice, lowRam)
         val globalCap = TvSearchBudget.globalCap(tvDevice, lowRam)
         s.retrySource?.isEnabled = false

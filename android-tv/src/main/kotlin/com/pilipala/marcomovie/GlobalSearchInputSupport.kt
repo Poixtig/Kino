@@ -80,10 +80,10 @@ internal object GlobalSearchInputSupport {
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
                     !g.imeActive &&
                     g.tvLeftSuggestionScroll != null &&
-                    g.tvLeftSuggestionScroll.isShown &&
+                    g.tvLeftSuggestionScroll!!.isShown &&
                     g.tvLeftSuggestions != null &&
-                    g.tvLeftSuggestions.childCount > 0 &&
-                    g.tvLeftSuggestions.getChildAt(0).requestFocus()
+                    g.tvLeftSuggestions!!.childCount > 0 &&
+                    g.tvLeftSuggestions!!.getChildAt(0).requestFocus()
                 ) {
                     return true
                 }
@@ -154,7 +154,7 @@ internal object GlobalSearchInputSupport {
         if (tvStyle && g.tvInputCapsule != null) {
             g.tvInputCapsuleSpring = FocusMotion.bindCustomSpring(
                 a,
-                g.tvInputCapsule,
+                g.tvInputCapsule!!,
                 1.022f
             ) { p ->
                 val bg = g.tvInputCapsuleBg
@@ -242,7 +242,7 @@ internal object GlobalSearchInputSupport {
                     return
                 } else {
                     g.imeDraft.clear()
-                    g.keyboard.set(s?.toString() ?: "")
+                    g.keyboard!!.set(s?.toString() ?: "")
                 }
                 g.updateAfterImeInput()
             }

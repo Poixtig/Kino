@@ -64,8 +64,8 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         val boundAnimeId = ov?.danmuAnimeId ?: ""
         val boundOrigin = ov?.danmuOrigin ?: ""
         val durSec =
-            if (a.player != null && a.prepared && a.player!!.duration > 0) {
-                a.player!!.duration / 1000L
+            if (a.player != null && a.prepared && a.player!!.getDuration() > 0) {
+                a.player!!.getDuration() / 1000L
             } else {
                 0L
             }
@@ -285,8 +285,8 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                     host.danmaku.enabled(true)
                     cache.bindSession(best.boundEpisodeId)
                     if (a.player != null && a.prepared) {
-                        host.danmaku.setPlaySpeed(a.player!!.speed)
-                        cache.onPlaybackTick(a.player!!.currentPosition.toLong(), a.player!!.isPlaying)
+                        host.danmaku.setPlaySpeed(a.player!!.getSpeed())
+                        cache.onPlaybackTick(a.player!!.getCurrentPosition().toLong(), a.player!!.isPlaying())
                     }
                     if (showFeedback) {
                         a.toast("已匹配本集弹幕：$matchLabel")
@@ -385,7 +385,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         host.lastObservedDanmuServerSignature = danmuServerSignature(playbackDanmuConfig())
         host.dialogOpen = true
         host.hideButtonTooltip(true)
-        if (a.hideControls != null) a.ui.removeCallbacks(a.hideControls)
+        if (a.hideControls != null) a.ui.removeCallbacks(a.hideControls!!)
         host.activeDialog =
             DanmuSettingsPanel.showAppDialog(
                 a,
@@ -429,9 +429,9 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
             } else {
                 DandanplayProvider.extractEpisodeNum(epName)
             }
-        if (host.activeDialog != null && host.activeDialog.isShowing) {
+        if (host.activeDialog != null && host.activeDialog!!.isShowing) {
             try {
-                host.activeDialog.dismiss()
+                host.activeDialog!!.dismiss()
             } catch (_: Exception) {
             }
         }

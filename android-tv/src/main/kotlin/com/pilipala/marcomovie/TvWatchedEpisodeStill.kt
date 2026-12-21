@@ -185,14 +185,14 @@ internal object TvWatchedEpisodeStill {
 
                 override fun run() {
                     if (!current()) return
-                    if (!player.canRememberVisibleFrame() || player.duration <= 0) {
+                    if (!player.canRememberVisibleFrame() || player.getDuration() <= 0) {
                         debug("skipped=track")
                         return
                     }
                     attempts++
                     surface.readEpisodePicture(
-                        player.videoWidth,
-                        player.videoHeight,
+                        player.getVideoWidth(),
+                        player.getVideoHeight(),
                     ) { image ->
                         if (image != null &&
                             current() &&

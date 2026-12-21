@@ -37,8 +37,8 @@ internal object PlaybackSkipCoordinator {
         }
         val epIdx = c.episodeIndex()
         var parsedEp =
-            if (a.activeEpisode != null && a.activeEpisode.name != null) {
-                TvSeriesScraper.extractEpisodeNumber(a.activeEpisode.name)
+            if (a.activeEpisode != null && a.activeEpisode!!.name != null) {
+                TvSeriesScraper.extractEpisodeNumber(a.activeEpisode!!.name)
             } else {
                 0
             }
@@ -53,7 +53,7 @@ internal object PlaybackSkipCoordinator {
         val siteKey = site?.key ?: ""
         val activeEpSnap = a.activeEpisode
         val chapterWin =
-            if (owner != null) TvCommunitySkipClient.resolveFromChapters(owner.chapters, durSec)
+            if (owner != null) TvCommunitySkipClient.resolveFromChapters(owner.getChapters(), durSec)
             else null
         c.communitySkipQuerying = true
         c.communitySkipResolvedDurSec = durSec
@@ -125,7 +125,7 @@ internal object PlaybackSkipCoordinator {
                     c.communityIntroSec > 5 &&
                     c.communityIntroSec > c.communityIntroStartSec + 3
                 ) {
-                    val curPos = player.currentPosition
+                    val curPos = player.getCurrentPosition()
                     val startMs = c.communityIntroStartSec * 1000
                     val targetMs = c.communityIntroSec * 1000
                     // Trigger whenever playback is inside the intro window with >=5s left
@@ -144,7 +144,7 @@ internal object PlaybackSkipCoordinator {
                         if (!a.miniMode && pill != null && useCountdown && c.canRunSkipCountdown()) {
                             c.pendingIntroSkipMs = targetMs
                             val hasModalDialog =
-                                c.activeDialog != null && c.activeDialog.isShowing
+                                c.activeDialog != null && c.activeDialog!!.isShowing
                             pill.start(true, targetMs, !a.controlsVisible, hasModalDialog)
                         } else if (!c.communitySkipManualOnly) {
                             c.recordUserSeek(targetMs)
@@ -272,7 +272,7 @@ internal object PlaybackSkipCoordinator {
         c.introSkipUndoReturnMs = 0
         c.recordUserSeek(returnMs)
         player.seekTo(returnMs)
-        if (!player.isPlaying) {
+        if (!player.isPlaying()) {
             player.start()
             a.playing = true
         }
@@ -314,7 +314,7 @@ internal object PlaybackSkipCoordinator {
                 if (a.isFinishing || a.playbackControls !== c) return@Runnable
                 applyDirectSkipCurrentTime(c, targetIntro)
             }
-            a.ui.postDelayed(c.pendingSkipTapRunnable, PlaybackControls.SKIP_DOUBLE_CLICK_MS)
+            a.ui.postDelayed(c.pendingSkipTapRunnable!!, PlaybackControls.SKIP_DOUBLE_CLICK_MS)
             return
         }
         openSkipEditDialog(c, intro)
@@ -328,8 +328,8 @@ internal object PlaybackSkipCoordinator {
             a.toast("播放尚未就绪，双击${if (intro) "片头" else "片尾"}可手动编辑")
             return
         }
-        val curPos = player.currentPosition
-        val curDur = player.duration
+        val curPos = player.getCurrentPosition()
+        val curDur = player.getDuration()
         if (curPos <= 0) {
             a.toast("当前播放时间无效，双击${if (intro) "片头" else "片尾"}可手动编辑")
             return
@@ -360,8 +360,8 @@ internal object PlaybackSkipCoordinator {
     fun openSkipEditDialog(c: PlaybackControls, intro: Boolean) {
         val a = c.a ?: return
         val player = a.player
-        val curPos = if (player != null && a.prepared) player.currentPosition else 0
-        val curDur = if (player != null && a.prepared) player.duration else 0
+        val curPos = if (player != null && a.prepared) player.getCurrentPosition() else 0
+        val curDur = if (player != null && a.prepared) player.getDuration() else 0
         PlaybackControls.showSkipAdjuster(a, c.site, c.video, intro, curPos, curDur) {
             if (!a.isLive() && !a.isCast()) {
                 c.markers().inheritLegacy(intro)
@@ -519,7 +519,7 @@ internal object PlaybackSkipCoordinator {
                         TvCommunitySkipClient.setEnabled(a, next)
                         val player = a.player
                         if (next && a.prepared && player != null) {
-                            resolveCommunitySkipIfNeeded(c, player.duration)
+                            resolveCommunitySkipIfNeeded(c, player.getDuration())
                         }
                         openMergedSkipPanel(c, onCancelBack)
                     }
@@ -555,7 +555,7 @@ internal object PlaybackSkipCoordinator {
         val player = a.player ?: return
         if (!a.prepared || c.transitioning || !c.canRunSkipCountdown()) return
         if (intro) {
-            val duration = player.duration
+            val duration = player.getDuration()
             if (duration > 0 && targetPositionMs > 0 && targetPositionMs < duration - 1000) {
                 c.recordUserSeek(targetPositionMs)
                 player.seekTo(targetPositionMs)
@@ -567,7 +567,7 @@ internal object PlaybackSkipCoordinator {
             c.triggerSleepExpiry()
             return
         }
-        val duration = player.duration
+        val duration = player.getDuration()
         val tailNode = c.outroPosition(duration)
         if (a.prefs.getInt(Prefs.REPEAT_MODE, 0) == 1) {
             var target = c.introPosition(duration)
@@ -580,7 +580,7 @@ internal object PlaybackSkipCoordinator {
             c.transitioning = true
             player.pause()
             a.playing = false
-            a.playStatus.text = "已跳过片尾"
+            a.playStatus!!.text = "已跳过片尾"
             a.showControls(true)
         }
     }

@@ -795,7 +795,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         if (a.config != null && a.config!!.depots.length() > 1) {
             link(
                 "切换影视仓线路",
-                "当前订阅包含 ${a.config.depots.length()} 个子仓库，点击切换",
+                "当前订阅包含 ${a.config!!.depots.length()} 个子仓库，点击切换",
                 "settings-depots",
             ) {
                 SourcePicker.showWarehouses(a)
@@ -1650,7 +1650,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         if (a.config != null && a.config!!.depots.length() > 1) {
             link(
                 "切换影视仓线路",
-                "当前订阅包含 ${a.config.depots.length()} 个子仓库，点击切换",
+                "当前订阅包含 ${a.config!!.depots.length()} 个子仓库，点击切换",
                 "settings-depots",
             ) {
                 SourcePicker.showWarehouses(a)

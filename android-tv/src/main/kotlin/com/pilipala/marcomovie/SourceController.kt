@@ -706,7 +706,7 @@ internal object SourceController {
                 if (a.isFinishing || ticket != a.generation) return@launchPage
                 a.body!!.removeView(loading)
                 a.paragraph(a.message(e))
-                a.addButton(a.body, a.button("重试", "primary") { a.refresh() })
+                a.addButton(a.body!!, a.button("重试", "primary") { a.refresh() })
             }
         )
     }

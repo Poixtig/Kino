@@ -55,6 +55,7 @@ import com.poixtig.kino.media.NetdiskAheadPrefetcher
 import com.poixtig.kino.media.NetdiskRangeReadAhead
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -196,7 +197,7 @@ public open class MoviePlayer private constructor(
         override fun getMinimumLoadableRetryCount(dataType: Int): Int =
             KinoMovieTrackAndReleaseController.computeMinimumLoadableRetryCount(isStarted())
 
-        override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long =
+        override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
             KinoMovieTrackAndReleaseController.computeRetryDelayMs(isStarted(), loadErrorInfo)
     }
 
@@ -223,7 +224,7 @@ public open class MoviePlayer private constructor(
 
         companion object {
             const val HEADER_CHUNKED_CLIENT: String = MoviePlayerChunkedDataSource.HEADER_CHUNKED_CLIENT
-            const val MAX_CHUNK_RETRIES: Int = MoviePlayerChunkedDataSource.MAX_CHUNK_RETRIES
+            @JvmField val MAX_CHUNK_RETRIES: Int = MoviePlayerChunkedDataSource.MAX_CHUNK_RETRIES
         }
     }
 
@@ -384,7 +385,7 @@ public open class MoviePlayer private constructor(
                             }
                         }
                         if (mime.startsWith("video/") && decoderMode != 2) {
-                            raw = DecoderRenderersFactory.prioritizeHardwareDecoders(raw)
+                            raw = ArrayList(DecoderRenderersFactory.prioritizeHardwareDecoders(raw))
                         }
                         if (decoderMode == 0 || decoderMode == 3) {
                             raw
@@ -766,7 +767,7 @@ public open class MoviePlayer private constructor(
         dispatchVideoOutput { it.onFileOpened(this) }
     }
 
-    protected fun notifyVideoTrackPresence(hasVideo: Boolean) {
+    internal open fun notifyVideoTrackPresence(hasVideo: Boolean) {
         dispatchVideoOutput { it.onVideoTrackPresence(this, hasVideo) }
     }
 
@@ -1322,16 +1323,16 @@ public open class MoviePlayer private constructor(
                     mediaHttpClient()
                 }
             if (options.has("embySession") && requestHeaders.containsKey("X-Emby-Token")) {
-                val server = HttpUrl.get(address.toString())
+                val server = address.toString().toHttpUrl()
                 client =
                     client
                         .newBuilder()
                         .addNetworkInterceptor { chain ->
                             var req = chain.request()
-                            val dest = req.url()
-                            if (server.scheme() != dest.scheme() ||
-                                server.host() != dest.host() ||
-                                server.port() != dest.port()
+                            val dest = req.url
+                            if (server.scheme != dest.scheme ||
+                                server.host != dest.host ||
+                                server.port != dest.port
                             ) {
                                 req = req.newBuilder().removeHeader("X-Emby-Token").build()
                             }
@@ -1715,7 +1716,7 @@ public open class MoviePlayer private constructor(
                 seekErrorRecoveryCount = 0
                 exoPendingSeekGen = beginSeek(clamped, prePos)
                 exoSeekDiscontinuitySeen = false
-                aheadPrefetcher?.onPlayhead(clamped)
+                aheadPrefetcher?.onPlayhead(clamped.toLong())
                 exo!!.seekTo(clamped.toLong())
                 null
             }
@@ -1728,7 +1729,7 @@ public open class MoviePlayer private constructor(
         onMain(
             Callable {
                 val pos = if (released || exo == null) 0 else milliseconds(exo!!.currentPosition)
-                if (pos > 0) aheadPrefetcher?.onPlayhead(pos)
+                if (pos > 0) aheadPrefetcher?.onPlayhead(pos.toLong())
                 pos
             }
         )
@@ -1992,7 +1993,7 @@ public open class MoviePlayer private constructor(
         KinoMovieTrackAndReleaseController.release(this)
     }
 
-    fun check() {
+    open fun check() {
         if (released || exo == null) throw IllegalStateException("Player released")
     }
 
@@ -2176,7 +2177,7 @@ public open class MoviePlayer private constructor(
 
         @JvmStatic
         fun reorderDisguisedMp3Extractors(list: Array<Extractor>): Array<Extractor> =
-            KinoBluRaySeekSupport.reorderDisguisedMp3Extractors(list)
+            KinoBluRaySeekSupport.reorderDisguisedMp3Extractors(list) ?: emptyArray()
 
         private fun sniffMime(
             context: Context,

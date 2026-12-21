@@ -20,7 +20,7 @@ internal class TvSeekPreviewAnchor(
     private val host: MainActivity,
     private val timeline: SeekBar,
 ) : ViewTreeObserver.OnPreDrawListener {
-    private val layer: FrameLayout = host.playbackLayer
+    private val layer: FrameLayout = host.playbackLayer!!
     private val safe = Rect()
     private val visible = Rect()
     private val thumb = RectF()

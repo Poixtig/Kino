@@ -95,9 +95,9 @@ internal object KinoPlaybackHudController {
         val player = a.player
         if (visible && clock != null && player != null && a.prepared) {
             try {
-                val rawPos = player.currentPosition
+                val rawPos = player.getCurrentPosition()
                 val displayPos = a.playbackControls?.displayPosition(rawPos) ?: rawPos
-                var dur = player.duration
+                var dur = player.getDuration()
                 val bookmark = a.playingBookmark
                 if (dur <= 0 && bookmark != null && bookmark.duration > 0) {
                     dur = bookmark.duration

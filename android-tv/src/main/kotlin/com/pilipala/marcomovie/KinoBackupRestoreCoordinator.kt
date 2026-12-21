@@ -122,7 +122,7 @@ internal object KinoBackupRestoreCoordinator {
                 }
             } else if (result.legacyConfig != null) {
                 a.config = result.legacyConfig
-                a.configOrigin = result.origin
+                a.configOrigin = result.origin ?: ""
             }
             a.invalidateWatchHistoryCache()
             CatalogScreen.invalidateTvHistoryHost(a)

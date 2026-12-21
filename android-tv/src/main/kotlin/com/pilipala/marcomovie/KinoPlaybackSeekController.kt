@@ -27,14 +27,14 @@ internal object KinoPlaybackSeekController {
             PlaybackController.resolvePlayer(
                 a,
                 site,
-                controls.video,
+                controls.video!!,
                 a.activeLine,
-                a.activeEpisode
+                a.activeEpisode!!
             )
             return
         }
         try {
-            if (player.isPlaying) {
+            if (player.isPlaying()) {
                 PlaybackController.observePendingHistoryMigration(a)
                 player.pause()
                 a.playing = false
@@ -43,8 +43,8 @@ internal object KinoPlaybackSeekController {
                 a.playStatus?.text =
                     if (a.isTvDevice()) "已暂停 · 按确认继续" else "已暂停 · 双击继续"
             } else {
-                val dur = player.duration
-                if (dur > 0 && player.currentPosition >= dur - 300) {
+                val dur = player.getDuration()
+                if (dur > 0 && player.getCurrentPosition() >= dur - 300) {
                     if (controls != null) {
                         controls.recordUserSeek(0)
                     } else {
@@ -61,7 +61,7 @@ internal object KinoPlaybackSeekController {
                     else "正在播放 · 双击暂停 · 左右滑快进 · 上下滑调亮度音量"
             }
             a.playerChrome?.update()
-            a.embyReporter?.update(player.currentPosition.toLong(), !a.playing)
+            a.embyReporter?.update(player.getCurrentPosition().toLong(), !a.playing)
         } catch (error: Exception) {
             AppLog.w("PlaybackController", "togglePlayback failed", error)
         }
@@ -83,9 +83,9 @@ internal object KinoPlaybackSeekController {
     @JvmStatic
     fun beginSeek(a: MainActivity, direction: Int) {
         val player = a.player
-        if (player == null || !a.prepared || player.duration <= 0 || a.isLive()) return
+        if (player == null || !a.prepared || player.getDuration() <= 0 || a.isLive()) return
         val startingNew = !a.seekGesture.active
-        val position = if (a.seekGesture.active) a.seekGesture.target else player.currentPosition
+        val position = if (a.seekGesture.active) a.seekGesture.target else player.getCurrentPosition()
         if (startingNew) {
             a.seekStatus = a.playStatus?.text?.toString().orEmpty()
             val chrome = a.playerChrome
@@ -101,7 +101,7 @@ internal object KinoPlaybackSeekController {
         }
         a.seekGestureSerial++
         a.playerChrome?.cancelLightSeekCapsuleHide()
-        a.seekGesture.begin(direction, position, player.duration, SystemClock.uptimeMillis())
+        a.seekGesture.begin(direction, position, player.getDuration(), SystemClock.uptimeMillis())
         if (!a.seekLightCapsuleMode) {
             PlaybackController.showControls(a, true, a.isTvDevice() && !a.controlsVisible)
             a.playbackControls?.timeline?.requestFocus()

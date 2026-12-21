@@ -348,7 +348,7 @@ internal object DetailScreen {
                             MediaBadgeView.extractForHero(a, video.remarks, video.lines[index], null),
                             MediaBadgeView.HERO_MAX_BADGES,
                             false,
-                            a.isTvDevice,
+                            a.isTvDevice(),
                         )
                     }
                     panel.findViewWithTag<View>("detail-line:$index")?.requestFocus()
@@ -374,7 +374,7 @@ internal object DetailScreen {
             choice.setOnFocusChangeListener { _, focus ->
                 styleAppleShelfPill(a, choice, focus, selected)
                 if (focus
-                    && a.isTvDevice
+                    && a.isTvDevice()
                     && !selected
                     && SystemClock.uptimeMillis() - lastLineHorizontalDpadTime < 350L
                 ) {
@@ -811,7 +811,7 @@ internal object DetailScreen {
         } else if (!panel.hasFocus()
             && a.current != null
             && a.current!!.focus != null
-            && a.current!!.focus.startsWith("episode:")
+            && a.current!!.focus!!.startsWith("episode:")
         ) {
             val focus = a.currentFocus
             val tag = focus?.tag

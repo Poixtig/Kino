@@ -35,7 +35,7 @@ internal class MiniDetails(host: MainActivity) {
     @JvmField val content: LinearLayout
     @JvmField val topBar: LinearLayout
     @JvmField val hit: View
-    @JvmField val controls: PlaybackControls = a.playbackControls
+    @JvmField val controls: PlaybackControls = a.playbackControls!!
 
     init {
         if (a.playerChrome != null && a.playerChrome!!.startSpecBanner != null) {
@@ -151,7 +151,7 @@ internal class MiniDetails(host: MainActivity) {
         favorite.id = View.generateViewId()
         back.nextFocusRightId = favorite.id
         favorite.nextFocusLeftId = back.id
-        DetailScreen.bindFavoriteAction(a, site, video, favorite)
+        DetailScreen.bindFavoriteAction(a, site, video!!, favorite)
         topBar.addView(favorite, LinearLayout.LayoutParams(-2, a.dp(38f)))
         page.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
@@ -249,7 +249,7 @@ internal class MiniDetails(host: MainActivity) {
 
         val metaRow = a.row()
         metaRow.gravity = Gravity.LEFT
-        val pills = DetailScreen.collectMetaPills(video)
+        val pills = DetailScreen.collectMetaPills(video!!)
         for (i in pills.indices) {
             val pill = DetailScreen.makeGlassMetaPill(a, pills[i])
             val lp = LinearLayout.LayoutParams(-2, -2)

@@ -65,11 +65,11 @@ class MpvPlayer private constructor(
      */
     class NativeLifecycleCoordinator(nativeLock: Any) : MpvNativeLifecycleCoordinator(nativeLock)
 
-    private val context: Context = host.applicationContext
-    private val prefs: SharedPreferences = context.getSharedPreferences(Prefs.FILE, 0)
-    private val main = Handler(Looper.getMainLooper())
+    private val mpvContext: Context = host.applicationContext
+    private val prefs: SharedPreferences = mpvContext.getSharedPreferences(Prefs.FILE, 0)
+    private val mpvMain = Handler(Looper.getMainLooper())
     private val audio: AudioManager? =
-        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        mpvContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val lifecycleGen: Long = leaseGen
     private var nativeCreated = false
     @Volatile private var mpv: MPVLib? = null
@@ -93,12 +93,12 @@ class MpvPlayer private constructor(
     @Volatile private var voConfiguredSurfaceId = 0
     @Volatile private var currentVo = ""
     @Volatile private var activeVid = ""
-    @Volatile private var hasVideoTrack: Boolean? = null
+    @Volatile private var mpvHasVideoTrack: Boolean? = null
     @Volatile private var trackSnapshot: JSONArray? = null
     @Volatile private var trackGeneration = 0
     private var trackRefreshInFlight = false
     private var trackRefreshPending = false
-    @Volatile private var released = false
+    @Volatile private var mpvReleased = false
     @Volatile private var paused = true
     @Volatile private var eofReached = false
     @Volatile private var width = 0
@@ -122,40 +122,40 @@ class MpvPlayer private constructor(
     @Volatile private var hwdecCurrent = ""
     private val mpvCmdExecutor: ExecutorService =
         KinoExecutors.newBoundedPool("kino-mpv-cmd", 1, 30L)
-    @Volatile private var lastError = ""
+    @Volatile private var mpvLastError = ""
     @Volatile private var lastEndFileReason = -1
     @Volatile private var lastEndFileError = 0
     @Volatile private var pausedForCache = false
     @Volatile private var cacheBufferingState = -1
     @Volatile private var cacheSpeedBytesPerSec = -1L
-    @Volatile private var activeIsoMountedUrl: String? = null
-    @Volatile private var prepareStarted = 0L
+    @Volatile private var mpvActiveIsoMountedUrl: String? = null
+    @Volatile private var mpvPrepareStarted = 0L
     @Volatile private var fileLoadedMs = -1L
-    @Volatile private var firstFrameMs = -1L
+    @Volatile private var mpvFirstFrameMs = -1L
     private var mediaUri: Uri? = null
-    private var headers: Map<String, String> = Collections.emptyMap()
-    private var options = JSONObject()
-    private var preparedListener: OnPreparedListener? = null
-    private var completionListener: OnCompletionListener? = null
-    private var sizeListener: OnVideoSizeChangedListener? = null
-    private var errorListener: OnErrorListener? = null
-    @Volatile private var hdrChangedListener: OnHdrChangedListener? = null
-    private var textTracksChangedListener: OnTextTracksChangedListener? = null
-    private var audioTracksChangedListener: OnAudioTracksChangedListener? = null
-    private var subtitleListener: SubtitleListener? = null
+    private var mpvHeaders: Map<String, String> = Collections.emptyMap()
+    private var mpvOptions = JSONObject()
+    private var mpvPreparedListener: OnPreparedListener? = null
+    private var mpvCompletionListener: OnCompletionListener? = null
+    private var mpvSizeListener: OnVideoSizeChangedListener? = null
+    private var mpvErrorListener: OnErrorListener? = null
+    @Volatile private var mpvHdrChangedListener: OnHdrChangedListener? = null
+    private var mpvTextTracksChangedListener: OnTextTracksChangedListener? = null
+    private var mpvAudioTracksChangedListener: OnAudioTracksChangedListener? = null
+    private var mpvSubtitleListener: SubtitleListener? = null
 
-    override fun getActiveIsoMountedUrl(): String? = activeIsoMountedUrl
+    override fun getActiveIsoMountedUrl(): String? = mpvActiveIsoMountedUrl
 
     private val focusChange =
         AudioManager.OnAudioFocusChangeListener { change ->
-            if (released || !initialized) return@OnAudioFocusChangeListener
+            if (mpvReleased || !initialized) return@OnAudioFocusChangeListener
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS,
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> pause()
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
                     onMain {
                         val engine = mpv
-                        if (!released && initialized && engine != null) {
+                        if (!mpvReleased && initialized && engine != null) {
                             engine.setPropertyInt("volume", 25)
                         }
                         null
@@ -163,7 +163,7 @@ class MpvPlayer private constructor(
                 AudioManager.AUDIOFOCUS_GAIN ->
                     onMain {
                         val engine = mpv
-                        if (!released && initialized && engine != null) {
+                        if (!mpvReleased && initialized && engine != null) {
                             engine.setPropertyInt("volume", 100)
                         }
                         null
@@ -174,13 +174,13 @@ class MpvPlayer private constructor(
     private val observer =
         object : MPVLib.EventObserver {
             override fun eventProperty(property: String) {
-                if (!released && "track-list" == property) {
-                    main.post { refreshTrackSnapshot() }
+                if (!mpvReleased && "track-list" == property) {
+                    mpvMain.post { refreshTrackSnapshot() }
                 }
             }
 
             override fun eventProperty(property: String, value: Long) {
-                if (released) return
+                if (mpvReleased) return
                 when (property) {
                     "dwidth" -> {
                         width = max(0L, value).toInt()
@@ -201,7 +201,7 @@ class MpvPlayer private constructor(
             }
 
             override fun eventProperty(property: String, value: Double) {
-                if (released) return
+                if (mpvReleased) return
                 if ("time-pos" == property && value >= 0.0) {
                     positionSec = value
                 } else if ("duration" == property && value > 0.0) {
@@ -210,7 +210,7 @@ class MpvPlayer private constructor(
             }
 
             override fun eventProperty(property: String, value: Boolean) {
-                if (released) return
+                if (mpvReleased) return
                 when (property) {
                     "pause" -> paused = value
                     "eof-reached" -> eofReached = value
@@ -221,8 +221,8 @@ class MpvPlayer private constructor(
                         voConfigured = activeVo
                         voConfiguredSurfaceId = if (activeVo) surfId else 0
                         if (surf != null && surfId != 0) {
-                            main.post {
-                                if (!released
+                            mpvMain.post {
+                                if (!mpvReleased
                                     && surf === attachedSurface
                                     && surfId == attachedSurfaceId
                                 ) {
@@ -242,7 +242,7 @@ class MpvPlayer private constructor(
             }
 
             override fun eventProperty(property: String, value: String) {
-                if (released) return
+                if (mpvReleased) return
                 val text = value ?: ""
                 when (property) {
                     "video-codec" -> videoCodec = text
@@ -254,20 +254,20 @@ class MpvPlayer private constructor(
                         videoGamma = text
                         val nowHdr = isHdrGammaOrCodec(videoGamma, videoCodec)
                         if (nowHdr != wasHdr) {
-                            val listener = hdrChangedListener
+                            val listener = mpvHdrChangedListener
                             if (listener != null) {
-                                main.post {
-                                    if (!released) listener.onHdrChanged(nowHdr)
+                                mpvMain.post {
+                                    if (!mpvReleased) listener.onHdrChanged(nowHdr)
                                 }
                             }
                         }
                     }
                     "hwdec-current" -> hwdecCurrent = text
                     "sub-text" -> {
-                        val listener = subtitleListener
+                        val listener = mpvSubtitleListener
                         if (listener != null) {
-                            main.post {
-                                if (!released) listener.text(text)
+                            mpvMain.post {
+                                if (!mpvReleased) listener.text(text)
                             }
                         }
                     }
@@ -275,7 +275,7 @@ class MpvPlayer private constructor(
             }
 
             override fun eventEndFile(reason: Int, error: Int) {
-                if (released) return
+                if (mpvReleased) return
                 lastEndFileReason = reason
                 lastEndFileError = error
                 AppLog.w(
@@ -286,14 +286,14 @@ class MpvPlayer private constructor(
             }
 
             override fun event(eventId: Int) {
-                if (released) return
+                if (mpvReleased) return
                 when (eventId) {
                     MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED ->
-                        main.post { handleFileLoaded() }
+                        mpvMain.post { handleFileLoaded() }
                     MPVLib.MpvEvent.MPV_EVENT_VIDEO_RECONFIG ->
-                        main.post { syncVideoDimensions() }
+                        mpvMain.post { syncVideoDimensions() }
                     MPVLib.MpvEvent.MPV_EVENT_END_FILE ->
-                        main.post { handleEndFile() }
+                        mpvMain.post { handleEndFile() }
                     MPVLib.MpvEvent.MPV_EVENT_SEEK -> {
                         mpvSeeking = true
                         observedSeekSerial = issuedSeekSerial
@@ -316,7 +316,7 @@ class MpvPlayer private constructor(
     private val logObserver =
         object : MPVLib.LogObserver {
             override fun logMessage(prefix: String, level: Int, text: String) {
-                if (released) return
+                if (mpvReleased) return
                 if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_WARN) {
                     val clean = text.trim()
                     if (clean.isNotEmpty()) {
@@ -343,7 +343,7 @@ class MpvPlayer private constructor(
         try {
             onMain {
                 if (abandoned.get() || (cancelled != null && cancelled.isCancelled())) {
-                    released = true
+                    mpvReleased = true
                     markBaseReleased()
                     LIFECYCLE.abortCreateLease(lifecycleGen)
                     return@onMain null
@@ -355,7 +355,7 @@ class MpvPlayer private constructor(
                 }
                 null
             }
-            if (released && cancelled != null && cancelled.isCancelled()) {
+            if (mpvReleased && cancelled != null && cancelled.isCancelled()) {
                 throw IllegalStateException("MPV creation cancelled")
             }
         } catch (err: RuntimeException) {
@@ -368,20 +368,20 @@ class MpvPlayer private constructor(
     }
 
     override fun notifyBufferingChanged(buffering: Boolean, percent: Int) {
-        if (released) return
+        if (mpvReleased) return
         super.notifyBufferingChanged(buffering, percent)
     }
 
     private fun initNativeMpv() {
         synchronized(MPV_NATIVE_LOCK) {
-            val engine = MPVLib.create(context) ?: throw IllegalStateException("MPVLib.create returned null")
+            val engine = MPVLib.create(mpvContext) ?: throw IllegalStateException("MPVLib.create returned null")
             mpv = engine
             nativeCreated = true
             try {
                 val decoderMode = prefs.getInt(Prefs.DECODER_MODE, 0)
                 anime4kActive = prefs.getBoolean(Prefs.ANIME4K_ENABLED, false)
                 hdrToneMappingActive = prefs.getBoolean(Prefs.HDR_TONE_MAPPING, true)
-                val displayHdr = DecoderRenderersFactory.hasDisplayHdrSupport(context)
+                val displayHdr = DecoderRenderersFactory.hasDisplayHdrSupport(mpvContext)
                 val is64Bit = is64BitProcess()
                 val unsafeCsv = prefs.getString(Prefs.MPV_UNSAFE_DIRECT_CODECS, "")
                 configuredVo = selectVo(hdrToneMappingActive, anime4kActive)
@@ -489,7 +489,7 @@ class MpvPlayer private constructor(
                     engine.setOptionString("target-colorspace-hint", if (displayHdr) "yes" else "no")
                 }
                 if (anime4kActive) {
-                    val shader = extractAnime4kShader(context)
+                    val shader = extractAnime4kShader(mpvContext)
                     if (shader != null && shader.isFile) {
                         engine.setOptionString("glsl-shaders", shader.absolutePath)
                         engine.setOptionString("scale", "bilinear")
@@ -533,16 +533,16 @@ class MpvPlayer private constructor(
         val w = width
         val h = height
         if (w <= 0 || h <= 0) return
-        main.post {
-            if (!released) {
-                sizeListener?.onVideoSizeChanged(this@MpvPlayer, w, h)
+        mpvMain.post {
+            if (!mpvReleased) {
+                mpvSizeListener?.onVideoSizeChanged(this@MpvPlayer, w, h)
             }
         }
     }
 
     private fun syncVoConfiguredState() {
         val engine = mpv
-        if (released || !initialized || engine == null) return
+        if (mpvReleased || !initialized || engine == null) return
         val surf = attachedSurface
         val surfId = attachedSurfaceId
         if (surf == null || !surf.isValid || surfId == 0) {
@@ -571,7 +571,7 @@ class MpvPlayer private constructor(
 
     private fun syncVideoDimensions() {
         val engine = mpv
-        if (released || !initialized || engine == null) return
+        if (mpvReleased || !initialized || engine == null) return
         syncVoConfiguredState()
         var w = engine.getPropertyInt("dwidth")
         var h = engine.getPropertyInt("dheight")
@@ -580,7 +580,7 @@ class MpvPlayer private constructor(
         if (w != null && w > 0 && h != null && h > 0) {
             width = w
             height = h
-            sizeListener?.onVideoSizeChanged(this@MpvPlayer, w, h)
+            mpvSizeListener?.onVideoSizeChanged(this@MpvPlayer, w, h)
         }
     }
 
@@ -599,11 +599,11 @@ class MpvPlayer private constructor(
 
     private fun handleFileLoaded() {
         val engine = mpv
-        if (released || !initialized || engine == null) return
+        if (mpvReleased || !initialized || engine == null) return
         fileLoaded = true
         prepared = true
-        if (prepareStarted > 0 && fileLoadedMs < 0) {
-            fileLoadedMs = max(0L, SystemClock.elapsedRealtime() - prepareStarted)
+        if (mpvPrepareStarted > 0 && fileLoadedMs < 0) {
+            fileLoadedMs = max(0L, SystemClock.elapsedRealtime() - mpvPrepareStarted)
         }
         // MPV_EVENT_FILE_LOADED only means demuxer opened the media, NOT that a frame rendered on
         // the TV Surface. Keep firstFrameMs at -1 and mark video output as OUTPUT_UNCONFIRMED.
@@ -616,7 +616,7 @@ class MpvPlayer private constructor(
         val hasVideo = detectMpvHasVideoTrack()
         notifyFileOpened()
         if (hasVideo) {
-            hasVideoTrack = true
+            mpvHasVideoTrack = true
             notifyVideoTrackPresence(true)
             notifyVideoOutputUnconfirmed("mpv_file_loaded_output_unconfirmed")
             val surf = attachedSurface
@@ -633,12 +633,12 @@ class MpvPlayer private constructor(
                 engine.setPropertyDouble("speed", speed.toDouble())
             }
             engine.setPropertyString("loop-file", if (repeatOne) "inf" else "no")
-            val extra = options.optJSONObject("extra")
+            val extra = mpvOptions.optJSONObject("extra")
             val extraAudio = extra?.optString("audio") ?: ""
             if (Cms.isHttp(extraAudio)) {
                 engine.command(arrayOf("audio-add", extraAudio, "select"))
             }
-            val subtitles = options.optJSONArray("subtitles")
+            val subtitles = mpvOptions.optJSONArray("subtitles")
             if (subtitles != null) {
                 for (i in 0 until subtitles.length()) {
                     val sub = subtitles.optJSONObject(i) ?: continue
@@ -657,15 +657,15 @@ class MpvPlayer private constructor(
         } catch (error: Exception) {
             AppLog.w("MpvPlayer", "post-load setup failed", error)
         }
-        preparedListener?.onPrepared(this@MpvPlayer)
+        mpvPreparedListener?.onPrepared(this@MpvPlayer)
         refreshTrackSnapshot()
     }
 
     private fun handleEndFile() {
-        if (released) return
+        if (mpvReleased) return
         if (prepared) {
             if (eofReached) {
-                completionListener?.onCompletion(this@MpvPlayer)
+                mpvCompletionListener?.onCompletion(this@MpvPlayer)
             }
             return
         }
@@ -674,14 +674,14 @@ class MpvPlayer private constructor(
                 addUnsafeCodec(prefs.getString(Prefs.MPV_UNSAFE_DIRECT_CODECS, ""), videoCodec)
             prefs.edit().putString(Prefs.MPV_UNSAFE_DIRECT_CODECS, updated).apply()
         }
-        lastError =
+        mpvLastError =
             if (lastEndFileReason >= 0) {
                 "MPV_LOAD_FAILED (${endFileReasonName(lastEndFileReason)}, err=$lastEndFileError)"
             } else {
                 "MPV_LOAD_FAILED"
             }
         AppLog.w("MpvPlayer", "handleEndFile before prepared: $lastError")
-        errorListener?.onError(this@MpvPlayer, -1, 0)
+        mpvErrorListener?.onError(this@MpvPlayer, -1, 0)
     }
 
     override fun setAudioAttributes(attributes: AudioAttributes?) {
@@ -702,7 +702,7 @@ class MpvPlayer private constructor(
         onMain {
             checkState()
             mediaUri = uri
-            headers =
+            mpvHeaders =
                 if (requestHeaders == null || requestHeaders.isEmpty()) {
                     Collections.emptyMap()
                 } else {
@@ -715,7 +715,7 @@ class MpvPlayer private constructor(
     override fun setSurface(surface: Surface?) {
         onMain {
             val engine = mpv
-            if (released || !initialized || engine == null) return@onMain null
+            if (mpvReleased || !initialized || engine == null) return@onMain null
             if (surface != null && surface.isValid) {
                 if (surfaceAttached && attachedSurface === surface) {
                     return@onMain null
@@ -753,7 +753,7 @@ class MpvPlayer private constructor(
         if (width <= 0 || height <= 0) return
         onMain {
             val engine = mpv
-            if (!released && initialized && engine != null) {
+            if (!mpvReleased && initialized && engine != null) {
                 engine.setPropertyString("android-surface-size", "${width}x$height")
             }
             null
@@ -762,35 +762,35 @@ class MpvPlayer private constructor(
 
     override fun setOnPreparedListener(listener: OnPreparedListener?) {
         onMain {
-            preparedListener = listener
+            mpvPreparedListener = listener
             null
         }
     }
 
     override fun setOnCompletionListener(listener: OnCompletionListener?) {
         onMain {
-            completionListener = listener
+            mpvCompletionListener = listener
             null
         }
     }
 
     override fun setOnVideoSizeChangedListener(listener: OnVideoSizeChangedListener?) {
         onMain {
-            sizeListener = listener
+            mpvSizeListener = listener
             null
         }
     }
 
     override fun setOnErrorListener(listener: OnErrorListener?) {
         onMain {
-            errorListener = listener
+            mpvErrorListener = listener
             null
         }
     }
 
     override fun setOnHdrChangedListener(listener: OnHdrChangedListener?) {
         onMain {
-            hdrChangedListener = listener
+            mpvHdrChangedListener = listener
             if (listener != null && isHdrVideo()) {
                 listener.onHdrChanged(true)
             }
@@ -800,25 +800,25 @@ class MpvPlayer private constructor(
 
     override fun setOnTextTracksChangedListener(listener: OnTextTracksChangedListener?) {
         onMain {
-            textTracksChangedListener = listener
+            mpvTextTracksChangedListener = listener
             null
         }
     }
 
     override fun setOnAudioTracksChangedListener(listener: OnAudioTracksChangedListener?) {
         onMain {
-            audioTracksChangedListener = listener
+            mpvAudioTracksChangedListener = listener
             null
         }
     }
 
-    override fun isHdrVideo(): Boolean = !released && isHdrGammaOrCodec(videoGamma, videoCodec)
+    override fun isHdrVideo(): Boolean = !mpvReleased && isHdrGammaOrCodec(videoGamma, videoCodec)
 
-    override fun activeVideoMimeType(): String = if (released) "" else normalizeVideoMime(videoCodec)
+    override fun activeVideoMimeType(): String = if (mpvReleased) "" else normalizeVideoMime(videoCodec)
 
     override fun setSubtitleListener(listener: SubtitleListener?) {
         onMain {
-            subtitleListener = listener
+            mpvSubtitleListener = listener
             null
         }
     }
@@ -828,11 +828,11 @@ class MpvPlayer private constructor(
     override fun setOptions(metadata: JSONObject?) {
         onMain {
             checkState()
-            options = if (metadata == null) JSONObject() else JSONObject(metadata.toString())
-            val drm = options.optJSONObject("drm")
+            mpvOptions = if (metadata == null) JSONObject() else JSONObject(metadata.toString())
+            val drm = mpvOptions.optJSONObject("drm")
             val scheme =
                 if (drm == null) {
-                    options.optString("drmScheme")
+                    mpvOptions.optString("drmScheme")
                 } else {
                     drm.optString("scheme", drm.optString("type"))
                 }
@@ -858,7 +858,7 @@ class MpvPlayer private constructor(
             issuedSeekSerial = 0L
             observedSeekSerial = 0L
             fileLoaded = false
-            hasVideoTrack = null
+            mpvHasVideoTrack = null
             trackSnapshot = null
             trackGeneration++
             userOverrodeAudio = false
@@ -869,13 +869,13 @@ class MpvPlayer private constructor(
             positionSec = 0.0
             durationSec = 0.0
             fileLoadedMs = -1L
-            firstFrameMs = -1L
-            prepareStarted = SystemClock.elapsedRealtime()
+            mpvFirstFrameMs = -1L
+            mpvPrepareStarted = SystemClock.elapsedRealtime()
 
-            var userAgent = defaultUserAgent(context)
+            var userAgent = defaultUserAgent(mpvContext)
             var referer = ""
             engine.setPropertyString("http-header-fields", "")
-            for ((key, value) in headers) {
+            for ((key, value) in mpvHeaders) {
                 if (value.isEmpty()) continue
                 when {
                     key.equals("User-Agent", ignoreCase = true) -> userAgent = value
@@ -892,24 +892,24 @@ class MpvPlayer private constructor(
             }
             engine.setPropertyBoolean("pause", true)
 
-            val sourceHeaders = LinkedHashMap(headers)
-            val isLive = options.optBoolean("live", false)
-            val epName = options.optString("episodeName", options.optString("_episodeName", ""))
-            val fileName = options.optString("fileName", "")
-            val declared = options.optString("mimeType", "")
+            val sourceHeaders = LinkedHashMap(mpvHeaders)
+            val isLive = mpvOptions.optBoolean("live", false)
+            val epName = mpvOptions.optString("episodeName", mpvOptions.optString("_episodeName", ""))
+            val fileName = mpvOptions.optString("fileName", "")
+            val declared = mpvOptions.optString("mimeType", "")
             if (!isLive
-                && (options.optBoolean("_detectedIso", false)
+                && (mpvOptions.optBoolean("_detectedIso", false)
                     || BlurayIsoProxy.isIsoSource(sourceUri, epName, fileName, declared))
             ) {
                 val isoTicket = requestedSeekSerial
-                val requestedPlaylistId = options.optString("_isoPlaylistId", "")
+                val requestedPlaylistId = mpvOptions.optString("_isoPlaylistId", "")
                 KinoExecutors.executeIo {
                     var mountedUrl: String? = null
                     try {
                         mountedUrl =
                             BlurayIsoProxy.mount(sourceUri, sourceHeaders, requestedPlaylistId)
-                        if (!released && requestedSeekSerial == isoTicket) {
-                            activeIsoMountedUrl = mountedUrl
+                        if (!mpvReleased && requestedSeekSerial == isoTicket) {
+                            mpvActiveIsoMountedUrl = mountedUrl
                         } else if (!mountedUrl.isNullOrEmpty()) {
                             BlurayIsoProxy.abort(mountedUrl)
                             return@executeIo
@@ -917,7 +917,7 @@ class MpvPlayer private constructor(
                     } catch (err: Throwable) {
                         AppLog.w("MpvPlayer", "ISO mount failed, falling back: ${err.message}", null)
                     }
-                    if (released || requestedSeekSerial != isoTicket) {
+                    if (mpvReleased || requestedSeekSerial != isoTicket) {
                         return@executeIo
                     }
                     val mountedFinal = mountedUrl
@@ -927,9 +927,9 @@ class MpvPlayer private constructor(
                             "32-bit ISO loopback mount failed; refusing raw ISO load in libmpv to prevent OOM",
                             null,
                         )
-                        main.post {
-                            if (!released) {
-                                errorListener?.onError(
+                        mpvMain.post {
+                            if (!mpvReleased) {
+                                mpvErrorListener?.onError(
                                     this@MpvPlayer,
                                     PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
                                     0,
@@ -942,7 +942,7 @@ class MpvPlayer private constructor(
                         if (!mountedFinal.isNullOrEmpty()) mountedFinal else resolveMpvTarget(sourceUri)
                     mpvCmdExecutor.execute {
                         val instance = mpv
-                        if (released || instance == null || requestedSeekSerial != isoTicket) {
+                        if (mpvReleased || instance == null || requestedSeekSerial != isoTicket) {
                             if (!mountedFinal.isNullOrEmpty()) {
                                 BlurayIsoProxy.abort(mountedFinal)
                             }
@@ -965,7 +965,7 @@ class MpvPlayer private constructor(
             val liveDeinterlace = isLive && prefs.getBoolean(Prefs.LIVE_DEINTERLACE_1080I, true)
             mpvCmdExecutor.execute {
                 val instance = mpv
-                if (released || instance == null || requestedSeekSerial != loadTicket) {
+                if (mpvReleased || instance == null || requestedSeekSerial != loadTicket) {
                     return@execute
                 }
                 try {
@@ -1011,7 +1011,7 @@ class MpvPlayer private constructor(
     override fun pause() {
         onMain {
             wantPlay = false
-            if (!released && initialized) queuePauseProperty(true)
+            if (!mpvReleased && initialized) queuePauseProperty(true)
             notifyPlayIntent(false)
             null
         }
@@ -1023,15 +1023,15 @@ class MpvPlayer private constructor(
     }
 
     private fun dispatchPauseProperty() {
-        if (released || !initialized || pauseCommandQueued) return
+        if (mpvReleased || !initialized || pauseCommandQueued) return
         pauseCommandQueued = true
         // Some TV builds block in the synchronous native setter. Keep the UI responsive and
         // coalesce rapid toggles while the native worker is busy.
         LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL) {
             val requested = pendingPause
             val engine = mpv
-            if (released || requested == null || engine == null) {
-                main.post { pauseCommandQueued = false }
+            if (mpvReleased || requested == null || engine == null) {
+                mpvMain.post { pauseCommandQueued = false }
                 return@enqueueCommand
             }
             val applied =
@@ -1042,9 +1042,9 @@ class MpvPlayer private constructor(
                     AppLog.w("MpvPlayer", "Failed to apply play/pause", error)
                     false
                 }
-            main.post {
+            mpvMain.post {
                 pauseCommandQueued = false
-                if (released) return@post
+                if (mpvReleased) return@post
                 if (requested != pendingPause) {
                     dispatchPauseProperty()
                     return@post
@@ -1058,7 +1058,7 @@ class MpvPlayer private constructor(
 
     private fun handlePlaybackRestart(serial: Long) {
         val engine = mpv
-        if (released || engine == null || serial != requestedSeekSerial) return
+        if (mpvReleased || engine == null || serial != requestedSeekSerial) return
         val stillSeeking =
             try {
                 engine.getPropertyBoolean("seeking")
@@ -1072,11 +1072,11 @@ class MpvPlayer private constructor(
             } catch (_: Throwable) {
                 null
             }
-        main.post { finishPlaybackRestart(serial, observed) }
+        mpvMain.post { finishPlaybackRestart(serial, observed) }
     }
 
     private fun finishPlaybackRestart(serial: Long, observed: Double?) {
-        if (released || serial != requestedSeekSerial) return
+        if (mpvReleased || serial != requestedSeekSerial) return
         mpvSeeking = false
         if (observed != null && observed >= 0.0) positionSec = observed
         val pendingGen = mpvPendingSeekGen
@@ -1108,7 +1108,7 @@ class MpvPlayer private constructor(
             val seconds = clamped / 1000.0
             LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL) {
                 val engine = mpv
-                if (released || engine == null || serial != requestedSeekSerial) {
+                if (mpvReleased || engine == null || serial != requestedSeekSerial) {
                     return@enqueueCommand
                 }
                 issuedSeekSerial = serial
@@ -1117,10 +1117,10 @@ class MpvPlayer private constructor(
                         arrayOf("seek", String.format(Locale.ROOT, "%.3f", seconds), "absolute"),
                     )
                 } catch (_: RuntimeException) {
-                    main.post {
-                        if (released || serial != requestedSeekSerial) return@post
-                        lastError = "MPV_SEEK_FAILED"
-                        errorListener?.onError(this@MpvPlayer, -1, 0)
+                    mpvMain.post {
+                        if (mpvReleased || serial != requestedSeekSerial) return@post
+                        mpvLastError = "MPV_SEEK_FAILED"
+                        mpvErrorListener?.onError(this@MpvPlayer, -1, 0)
                     }
                 }
             }
@@ -1130,11 +1130,11 @@ class MpvPlayer private constructor(
 
     override fun isPlaying(): Boolean {
         val requested = pendingPause
-        return !released && prepared && !(requested ?: paused)
+        return !mpvReleased && prepared && !(requested ?: paused)
     }
 
     override fun getCurrentPosition(): Int =
-        if (released) {
+        if (mpvReleased) {
             0
         } else {
             min(Int.MAX_VALUE.toLong(), max(0L, (positionSec * 1000.0).roundToLong())).toInt()
@@ -1142,7 +1142,7 @@ class MpvPlayer private constructor(
 
     override fun getChapters(): List<ChapterMark> {
         val engine = mpv
-        if (released || engine == null) return Collections.emptyList()
+        if (mpvReleased || engine == null) return Collections.emptyList()
         return try {
             val count = engine.getPropertyInt("chapter-list/count") ?: 0
             if (count <= 0 || count > 64) return Collections.emptyList()
@@ -1174,22 +1174,22 @@ class MpvPlayer private constructor(
     }
 
     override fun getDuration(): Int =
-        if (released) {
+        if (mpvReleased) {
             0
         } else {
             min(Int.MAX_VALUE.toLong(), max(0L, (durationSec * 1000.0).roundToLong())).toInt()
         }
 
-    override fun getVideoWidth(): Int = if (released) 0 else width
+    override fun getVideoWidth(): Int = if (mpvReleased) 0 else width
 
-    override fun getVideoHeight(): Int = if (released) 0 else height
+    override fun getVideoHeight(): Int = if (mpvReleased) 0 else height
 
     override fun getAudioSessionId(): Int = 0
 
     fun applyLoudnessBoost(boostDb: Int) {
         onMain {
             val engine = mpv
-            if (!released && initialized && engine != null) {
+            if (!mpvReleased && initialized && engine != null) {
                 val clamped = max(0, min(15, boostDb))
                 engine.setPropertyInt("volume", min(200, 100 + clamped * 6))
             }
@@ -1197,15 +1197,15 @@ class MpvPlayer private constructor(
         }
     }
 
-    override fun getFirstFrameMs(): Long = if (firstFrameMs > 0) firstFrameMs else -1L
+    override fun getFirstFrameMs(): Long = if (mpvFirstFrameMs > 0) mpvFirstFrameMs else -1L
 
-    override fun getLastError(): String = lastError
+    override fun getLastError(): String = mpvLastError
 
     override fun getFailureMessage(code: Int): String =
         "MPV 引擎未能播放当前流。可切换 Media3 或刷新线路重试。"
 
     override fun videoResolution(): String {
-        if (released || width <= 0 || height <= 0) return "分辨率未知"
+        if (mpvReleased || width <= 0 || height <= 0) return "分辨率未知"
         val longEdge = max(width, height)
         val tier =
             when {
@@ -1225,7 +1225,7 @@ class MpvPlayer private constructor(
     }
 
     override fun mediaBadges(): List<String> {
-        if (released) return Collections.emptyList()
+        if (mpvReleased) return Collections.emptyList()
         return buildMediaBadges(
             width,
             height,
@@ -1237,10 +1237,10 @@ class MpvPlayer private constructor(
         )
     }
 
-    fun isVoConfigured(): Boolean = !released && voConfigured
+    fun isVoConfigured(): Boolean = !mpvReleased && voConfigured
 
     fun isVoConfiguredForSurface(surface: Surface?): Boolean {
-        if (released || !initialized || surface == null || !surface.isValid) return false
+        if (mpvReleased || !initialized || surface == null || !surface.isValid) return false
         val targetId = System.identityHashCode(surface)
         if (surface !== attachedSurface || targetId != attachedSurfaceId) return false
         if (voConfigured && voConfiguredSurfaceId == targetId) return true
@@ -1252,7 +1252,7 @@ class MpvPlayer private constructor(
 
     fun getFileLoadedMs(): Long = fileLoadedMs
 
-    override fun hasConfirmedVideoTrack(): Boolean? = hasVideoTrack
+    override fun hasConfirmedVideoTrack(): Boolean? = mpvHasVideoTrack
 
     override fun hasRenderedFirstFrameOnCurrentSurface(): Boolean =
         // libmpv on Android exposes vo-configured, not a per-surface first-frame presentation
@@ -1260,7 +1260,7 @@ class MpvPlayer private constructor(
         false
 
     override fun videoOutputStateName(): String {
-        if (hasVideoTrack == false) return "AUDIO_ONLY"
+        if (mpvHasVideoTrack == false) return "AUDIO_ONLY"
         if (fileLoaded) {
             return if (voConfigured) "OUTPUT_UNCONFIRMED" else "VO_UNCONFIGURED"
         }
@@ -1284,9 +1284,9 @@ class MpvPlayer private constructor(
             info.put("anime4k", anime4kActive)
             info.put("hdr_tone_mapping", hdrToneMappingActive)
             info.put("file_loaded_ms", fileLoadedMs)
-            info.put("first_frame_ms", firstFrameMs)
+            info.put("first_frame_ms", mpvFirstFrameMs)
             info.put("output_state", videoOutputStateName())
-            val videoFlag = hasVideoTrack
+            val videoFlag = mpvHasVideoTrack
             if (videoFlag != null) {
                 info.put("has_video_track", videoFlag)
             }
@@ -1309,7 +1309,7 @@ class MpvPlayer private constructor(
             .append(height)
         if (hdrToneMappingActive) sb.append("\nHDR 映射：libplacebo 自动峰值色调映射")
         if (anime4kActive) sb.append("\n超分滤镜：Anime4K CNN x2")
-        if (lastError.isNotEmpty()) sb.append("\n").append(lastError)
+        if (mpvLastError.isNotEmpty()) sb.append("\n").append(mpvLastError)
         return sb.toString()
     }
 
@@ -1359,7 +1359,7 @@ class MpvPlayer private constructor(
         }
 
     private fun refreshTrackSnapshot() {
-        if (released || !initialized || !fileLoaded) return
+        if (mpvReleased || !initialized || !fileLoaded) return
         if (trackRefreshInFlight) {
             trackRefreshPending = true
             return
@@ -1369,26 +1369,26 @@ class MpvPlayer private constructor(
         LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL) {
             var snapshot: JSONArray? = null
             try {
-                if (generation == trackGeneration && !released) {
+                if (generation == trackGeneration && !mpvReleased) {
                     snapshot = readTrackSnapshot(generation)
                 }
             } catch (error: Exception) {
                 AppLog.w("MpvPlayer", "Failed to refresh playback tracks", error)
             }
             val result = snapshot
-            main.post {
+            mpvMain.post {
                 trackRefreshInFlight = false
-                if (released) return@post
+                if (mpvReleased) return@post
                 if (generation == trackGeneration && result != null) {
                     trackSnapshot = result
                     maybeAutoSelectPreferredTracks(generation, result)
-                    if (hasVideoTrack == null) {
+                    if (mpvHasVideoTrack == null) {
                         val hasVideo = detectMpvHasVideoTrack()
-                        hasVideoTrack = hasVideo
+                        mpvHasVideoTrack = hasVideo
                         notifyVideoTrackPresence(hasVideo)
                     }
-                    audioTracksChangedListener?.onAudioTracksChanged()
-                    textTracksChangedListener?.onTextTracksChanged()
+                    mpvAudioTracksChangedListener?.onAudioTracksChanged()
+                    mpvTextTracksChangedListener?.onTextTracksChanged()
                 }
                 if (trackRefreshPending) {
                     trackRefreshPending = false
@@ -1406,7 +1406,7 @@ class MpvPlayer private constructor(
         val count = engine.getPropertyInt("track-list/count") ?: return null
         val snapshot = JSONArray()
         var i = 0
-        while (i < count && !released && generation == trackGeneration) {
+        while (i < count && !mpvReleased && generation == trackGeneration) {
             val key = "track-list/$i/"
             val id = engine.getPropertyInt("${key}id")
             val type = engine.getPropertyString("${key}type")
@@ -1451,7 +1451,7 @@ class MpvPlayer private constructor(
     fun hasTrackSnapshot(): Boolean = trackSnapshot != null
 
     private fun maybeAutoSelectPreferredTracks(generation: Int, snapshot: JSONArray?) {
-        if (released || !initialized || snapshot == null) return
+        if (mpvReleased || !initialized || snapshot == null) return
         val audioTracks = ArrayList<JSONObject>()
         val subTracks = ArrayList<JSONObject>()
         for (i in 0 until snapshot.length()) {
@@ -1479,14 +1479,14 @@ class MpvPlayer private constructor(
             val bestAid =
                 KinoMpvTrackAndBadgeSupport.selectPreferredAudioTrackId(
                     audioTracks,
-                    activeIsoMountedUrl,
+                    mpvActiveIsoMountedUrl,
                     prefMode,
                 )
             if (bestAid > 0) {
                 val aidStr = bestAid.toString()
                 LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL) {
                     val engine = mpv
-                    if (!released && initialized && engine != null) {
+                    if (!mpvReleased && initialized && engine != null) {
                         engine.setPropertyString("aid", aidStr)
                     }
                 }
@@ -1502,13 +1502,13 @@ class MpvPlayer private constructor(
             val bestSid =
                 KinoMpvTrackAndBadgeSupport.selectPreferredSubtitleTrackId(
                     subTracks,
-                    activeIsoMountedUrl,
+                    mpvActiveIsoMountedUrl,
                 )
             if (bestSid > 0) {
                 val sidStr = bestSid.toString()
                 LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL) {
                     val engine = mpv
-                    if (!released && initialized && engine != null) {
+                    if (!mpvReleased && initialized && engine != null) {
                         engine.setPropertyString("sid", sidStr)
                     }
                 }
@@ -1519,7 +1519,7 @@ class MpvPlayer private constructor(
     private fun mpvTracks(type: Int): List<JSONObject> {
         val out = ArrayList<JSONObject>()
         val target = mpvTrackType(type)
-        if (target.isEmpty() || released || !initialized) return out
+        if (target.isEmpty() || mpvReleased || !initialized) return out
         val snapshot = trackSnapshot ?: return out
         for (i in 0 until snapshot.length()) {
             val item = snapshot.optJSONObject(i)
@@ -1533,12 +1533,12 @@ class MpvPlayer private constructor(
             KinoMpvTrackAndBadgeSupport.formatTrackLabels(
                 type,
                 mpvTracks(type),
-                activeIsoMountedUrl,
+                mpvActiveIsoMountedUrl,
             )
         }
 
     override fun selectTrack(type: Int, index: Int) {
-        if (released || !initialized) return
+        if (mpvReleased || !initialized) return
         val property =
             when (type) {
                 C.TRACK_TYPE_VIDEO -> "vid"
@@ -1563,13 +1563,13 @@ class MpvPlayer private constructor(
         val generation = trackGeneration
         LIFECYCLE.enqueueCommand(lifecycleGen, MPV_DESTROY_POOL) {
             val engine = mpv
-            if (released || engine == null || generation != trackGeneration) return@enqueueCommand
+            if (mpvReleased || engine == null || generation != trackGeneration) return@enqueueCommand
             try {
                 engine.setPropertyString(property, selection)
             } catch (error: RuntimeException) {
                 AppLog.w("MpvPlayer", "Failed to select playback track", error)
             }
-            main.post { refreshTrackSnapshot() }
+            mpvMain.post { refreshTrackSnapshot() }
         }
     }
 
@@ -1581,13 +1581,13 @@ class MpvPlayer private constructor(
     }
 
     private fun releaseInternal() {
-        if (released) return
-        released = true
+        if (mpvReleased) return
+        mpvReleased = true
         mpvCmdExecutor.shutdownNow()
         markBaseReleased()
         prepared = false
         pendingPause = null
-        main.removeCallbacksAndMessages(null)
+        mpvMain.removeCallbacksAndMessages(null)
         val mgr = audio
         if (mgr != null && focusHeld) {
             mgr.abandonAudioFocus(focusChange)
@@ -1595,8 +1595,8 @@ class MpvPlayer private constructor(
         }
         val wasInitialized = initialized
         val hadSurface = surfaceAttached
-        val isoUrlToAbort = activeIsoMountedUrl
-        activeIsoMountedUrl = null
+        val isoUrlToAbort = mpvActiveIsoMountedUrl
+        mpvActiveIsoMountedUrl = null
         initialized = false
         surfaceAttached = false
         attachedSurface = null
@@ -1664,7 +1664,7 @@ class MpvPlayer private constructor(
     }
 
     private fun checkState() {
-        if (released || !initialized) throw IllegalStateException("MPV player released")
+        if (mpvReleased || !initialized) throw IllegalStateException("MPV player released")
     }
 
     override fun <T> onMain(work: Callable<T>): T {
@@ -1678,7 +1678,7 @@ class MpvPlayer private constructor(
             }
         }
         val task = FutureTask(work)
-        if (!main.post(task)) throw IllegalStateException("Main looper unavailable")
+        if (!mpvMain.post(task)) throw IllegalStateException("Main looper unavailable")
         return try {
             task.get(15, TimeUnit.SECONDS)
         } catch (e: InterruptedException) {
@@ -1871,12 +1871,12 @@ class MpvPlayer private constructor(
         }
 
         private fun extractAnime4kShader(context: Context): File? {
-            val dir = File(context.cacheDir, "shaders")
+            val dir = File(mpvContext.cacheDir, "shaders")
             if (!dir.exists() && !dir.mkdirs()) return null
             val out = File(dir, "Anime4K_Upscale_CNN_x2_S.glsl")
             if (out.isFile && out.length() > 1024L) return out
             return try {
-                context.assets.open(ANIME4K_ASSET).use { input ->
+                mpvContext.assets.open(ANIME4K_ASSET).use { input ->
                     FileOutputStream(out).use { fos ->
                         val buf = ByteArray(8192)
                         while (true) {

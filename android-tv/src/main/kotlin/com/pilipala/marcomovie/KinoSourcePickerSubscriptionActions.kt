@@ -35,7 +35,7 @@ object KinoSourcePickerSubscriptionActions {
                 .setPositiveButton("编辑线路") { _, _ ->
                     markHandingOff?.run()
                     dialog.dismiss()
-                    SourceSiteManager.showEditSiteDialog(a, a.config, site, activeGroup)
+                    SourceSiteManager.showEditSiteDialog(a, a.config!!, site, activeGroup)
                 }
                 .setNegativeButton("删除线路") { _, _ ->
                     markHandingOff?.run()
@@ -46,7 +46,7 @@ object KinoSourcePickerSubscriptionActions {
                         .setTitle("删除「${SourceDisplayName.format(a, site.name)}」？")
                         .setNegativeButton("取消") { _, _ -> SourcePicker.show(a, activeGroup) }
                         .setPositiveButton("删除") { _, _ ->
-                            SourceSiteManager.edit(a, a.config, site, -1, activeGroup)
+                            SourceSiteManager.edit(a, a.config!!, site, -1, activeGroup)
                         }
                         .show()
                 }

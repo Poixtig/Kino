@@ -467,7 +467,7 @@ object KinoSearchPaneController {
                 }
             }
             if (!moved && s.groupScopeBtn?.isShown == true) {
-                moved = s.groupScopeBtn.requestFocus()
+                moved = s.groupScopeBtn!!.requestFocus()
             }
             if (!moved && s.tvRightPanel != null) {
                 val anyRight = findFirstFocusable(s.tvRightPanel)
@@ -514,7 +514,7 @@ object KinoSearchPaneController {
         if (!s.current() || s.a.root == null) return false
         val tag = s.lastLeftFocusTag
         if (!tag.isNullOrEmpty()) {
-            val v = s.a.root.findViewWithTag<View>(tag)
+            val v = s.a.root!!.findViewWithTag<View>(tag)
             if (v != null && v.isShown && v.isFocusable) {
                 v.requestFocus()
                 return true

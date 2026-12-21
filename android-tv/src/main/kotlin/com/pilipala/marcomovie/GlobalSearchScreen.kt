@@ -81,8 +81,8 @@ class GlobalSearchScreen(
     @JvmField var sourceFilters: LinearLayout? = null
     @JvmField var coordinator: SearchCoordinator? = null
     @JvmField var retryCoordinator: SearchCoordinator? = null
-    @JvmField var activeBatchHandoff: TvSearchBudget.BatchHandoff? = null
-    @JvmField var activeRetryHandoff: TvSearchBudget.BatchHandoff? = null
+    @JvmField internal var activeBatchHandoff: TvSearchBudget.BatchHandoff? = null
+    @JvmField internal var activeRetryHandoff: TvSearchBudget.BatchHandoff? = null
     @JvmField var sourceCount: Int = 0
     @JvmField var columns: Int = 4
     @JvmField var retrySource: Button? = null
@@ -207,7 +207,7 @@ class GlobalSearchScreen(
     @JvmField val modeButtonBgs: MutableMap<PinyinKeyboardModel.Mode, GradientDrawable> = HashMap()
     @JvmField internal val modeButtonSprings: MutableMap<PinyinKeyboardModel.Mode, FocusMotion.SpringHandle> =
         HashMap()
-    @JvmField var qrServer: SearchInputServer? = null
+    @JvmField internal var qrServer: SearchInputServer? = null
     @JvmField var qrGeneration: Int = 0
     @JvmField var qrAddress: String = ""
     @JvmField internal var qrDialog: AppDialog? = null
@@ -226,7 +226,7 @@ class GlobalSearchScreen(
     @JvmField var moreSourcesButton: Button? = null
     @JvmField val qrLock: Any = Any()
 
-    private class Snapshot(screen: GlobalSearchScreen) {
+    internal class Snapshot(screen: GlobalSearchScreen) {
         val context: TvSearchContext? = screen.pageContext
         val query: String = screen.submitted
         val filter: String = screen.activeFilter
@@ -427,7 +427,7 @@ class GlobalSearchScreen(
     fun resolveResumeFocusTag(): String? {
         var targetTag = sourceFocus[activeFilter]
         if (targetTag.isNullOrEmpty() && a.current != null) {
-            targetTag = a.current.focus
+            targetTag = a.current?.focus
         }
         return targetTag
     }
@@ -556,7 +556,7 @@ class GlobalSearchScreen(
         // Solid opaque BG_PAGE avoids 1920x1080 full-screen GradientDrawable shader overdraw on
         // Mali-450 during RecyclerView scroll frames and matches KinoTvSearchPosterArtView corner
         // masks.
-        a.root.setBackgroundColor(BG_PAGE)
+        a.root?.setBackgroundColor(BG_PAGE)
         val kb: PinyinKeyboardModel = try {
             if (!PinyinKeyboardModel.hasWarmSharedDictionary()) {
                 PinyinKeyboardModel.warmSharedDictionary(
@@ -612,14 +612,14 @@ class GlobalSearchScreen(
         val outerHPadDp = if (windowWidthDp < 780f) 18 else 26
         val outerTopDp = if (compactHeader) 8 else 10
         val outerBottomDp = if (compactHeader) 8 else 10
-        a.body.setPadding(
+        a.body?.setPadding(
             a.dp(outerHPadDp.toFloat()),
             a.dp(outerTopDp.toFloat()),
             a.dp(outerHPadDp.toFloat()),
             a.dp(outerBottomDp.toFloat())
         )
-        a.body.clipChildren = false
-        a.body.clipToPadding = false
+        a.body?.clipChildren = false
+        a.body?.clipToPadding = false
 
         // Slim top bar ("搜索" title + private-space tag when active + frosted remote hint pill)
         val topBar = a.row()
@@ -651,7 +651,7 @@ class GlobalSearchScreen(
         val topBarGap = a.dp(if (compactHeader) 4f else 6f)
         val topBarLp = LinearLayout.LayoutParams(-1, topBarH)
         topBarLp.bottomMargin = topBarGap
-        a.body.addView(topBar, topBarLp)
+        a.body?.addView(topBar, topBarLp)
 
         val splitHeightPx = max(
             a.dp(300f),
@@ -746,7 +746,7 @@ class GlobalSearchScreen(
         }
         split.clipChildren = true
         split.clipToPadding = false
-        a.body.addView(split, LinearLayout.LayoutParams(-1, splitHeightPx))
+        a.body?.addView(split, LinearLayout.LayoutParams(-1, splitHeightPx))
 
         // ---- Left Input Panel (~34% width, collapsible frosted glass dock with zero Y-jitter) ----
         val leftPadHDp = leftMetrics.leftPadHDp
@@ -1729,7 +1729,7 @@ class GlobalSearchScreen(
                 inp.setText(display)
                 val actualLen = inp.text?.length ?: 0
                 try {
-                    inp.setSelection(safeSelectionIndex(display.length, actualLen))
+                    inp.setSelection(safeSelectionIndex(display?.length ?: 0, actualLen))
                 } catch (_: Exception) {
                 }
             }
@@ -1895,8 +1895,8 @@ class GlobalSearchScreen(
         ) { term -> Cms.listing(a.engine(site).search(term, 1)).videos }
 
     @Throws(Exception::class)
-    fun firstPage(
-        context: TvSearchContext,
+    internal fun firstPage(
+        context: TvSearchContext?,
         site: Cms.Site,
         query: String,
         batches: TvSearchBudget.BatchHandoff,
@@ -1918,7 +1918,7 @@ class GlobalSearchScreen(
 
     @Throws(Exception::class)
     fun fetchSearchPage(
-        context: TvSearchContext,
+        context: TvSearchContext?,
         site: Cms.Site,
         term: String,
         page: Int
@@ -2202,7 +2202,7 @@ class GlobalSearchScreen(
 
         const val TV_INITIAL_SHOWN_LIMIT: Int = 24
 
-        private var cache: Snapshot? = null
+        internal var cache: Snapshot? = null
 
         @JvmStatic
         fun computeTvSearchColumns(rightWidthDp: Float, fontScale: Float): Int =

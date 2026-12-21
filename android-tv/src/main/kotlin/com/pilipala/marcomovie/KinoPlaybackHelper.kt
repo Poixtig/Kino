@@ -34,7 +34,7 @@ object KinoPlaybackHelper {
         val bm = a.playingBookmark ?: return
         if (!a.prepared) return
         try {
-            val rawPos = player.currentPosition
+            val rawPos = player.getCurrentPosition()
             var position =
                 if (a.playbackControls != null) {
                     a.playbackControls!!.displayPosition(rawPos)
@@ -51,7 +51,7 @@ object KinoPlaybackHelper {
                 position = bm.position
             }
             bm.position = maxOf(0, position)
-            val dur = player.duration
+            val dur = player.getDuration()
             if (dur > 0) {
                 bm.duration = dur
             }
@@ -252,7 +252,7 @@ object KinoPlaybackHelper {
     fun safeCurrentPosition(mp: MoviePlayer?): Int {
         if (mp == null) return 0
         return try {
-            maxOf(0, mp.currentPosition)
+            maxOf(0, mp.getCurrentPosition())
         } catch (_: Exception) {
             0
         }
@@ -262,7 +262,7 @@ object KinoPlaybackHelper {
     fun safeIsPlaying(mp: MoviePlayer?): Boolean {
         if (mp == null) return false
         return try {
-            mp.isPlaying
+            mp.isPlaying()
         } catch (_: Exception) {
             false
         }
@@ -272,7 +272,7 @@ object KinoPlaybackHelper {
     fun safePlaybackSpeed(player: MoviePlayer?): Float {
         if (player == null) return 1.0f
         return try {
-            val speed = player.speed
+            val speed = player.getSpeed()
             if (speed.isNaN() || speed.isInfinite() || speed <= 0f) 1.0f else speed
         } catch (_: Exception) {
             1.0f

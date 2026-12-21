@@ -119,11 +119,11 @@ internal class TvMarkerHost(
             val tx =
                 TvMarkerTransaction(
                     object : TvMarkerTransaction.Player {
-                        override fun position(): Long = player.currentPosition.toLong()
+                        override fun position(): Long = player.getCurrentPosition().toLong()
 
-                        override fun duration(): Long = player.duration.toLong()
+                        override fun duration(): Long = player.getDuration().toLong()
 
-                        override fun playing(): Boolean = player.isPlaying
+                        override fun playing(): Boolean = player.isPlaying()
 
                         override fun pause() {
                             player.pause()
@@ -314,7 +314,7 @@ internal class TvMarkerHost(
             }
         val repo = repository ?: return
         val field = snapshot.field(repo.identity, intro)
-        val duration = if (a.player == null) 0L else a.player!!.duration.toLong()
+        val duration = if (a.player == null) 0L else a.player!!.getDuration().toLong()
         val mode =
             when (field.mode) {
                 VideoMarkerStore.NODE -> "绝对节点 ${field.position} 毫秒"
@@ -350,8 +350,8 @@ internal class TvMarkerHost(
                         controls.site,
                         controls.video,
                         intro,
-                        if (a.player == null) 0 else a.player!!.currentPosition,
-                        if (a.player == null) 0 else a.player!!.duration,
+                        if (a.player == null) 0 else a.player!!.getCurrentPosition(),
+                        if (a.player == null) 0 else a.player!!.getDuration(),
                         controls::updateLabels,
                     )
                 } else {

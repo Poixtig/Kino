@@ -296,7 +296,7 @@ internal object CrashReportStore {
             val player = a.player
             if (player != null) {
                 sb.append(", prepared=").append(a.prepared)
-                sb.append(", hdr=").append(player.isHdrVideo)
+                sb.append(", hdr=").append(player.isHdrVideo())
                 val res = sanitize(player.videoResolution())
                 if (res.isNotEmpty()) sb.append(", res=").append(res)
             }

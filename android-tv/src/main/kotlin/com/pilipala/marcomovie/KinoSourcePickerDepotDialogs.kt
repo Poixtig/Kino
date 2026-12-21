@@ -29,14 +29,14 @@ internal object KinoSourcePickerDepotDialogs {
                     !SubscriptionManager.isMergedOrigin(previousOrigin)
                 ) {
                     library.rememberIfAbsent(
-                        previous.raw,
+                        previous!!.raw,
                         previousOrigin,
                         SourceController.configName(previous),
                         previousSelection,
                     )
                 }
                 val entries = library.entries()
-                val active = ConfigLibrary.identity(previousOrigin, previous.raw)
+                val active = ConfigLibrary.identity(previousOrigin, previous!!.raw)
                 val names = arrayOfNulls<String>(entries.size)
                 var selected = -1
                 val mergeable = ArrayList<ConfigLibrary.Entry>()

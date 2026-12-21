@@ -62,7 +62,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
     }
 
     fun canShowForCurrentCategory(): Boolean =
-        a.isTvDevice &&
+        a.isTvDevice() &&
             home.snapshot != null &&
             !SourceController.isConfigOrNetdiskSite(home.site) &&
             home.state?.category?.isNotEmpty() == true

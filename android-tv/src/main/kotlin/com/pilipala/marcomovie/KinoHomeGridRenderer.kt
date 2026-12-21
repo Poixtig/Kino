@@ -275,7 +275,7 @@ internal object KinoHomeGridRenderer {
         if (!h.active() || epoch != h.gridEpoch) return
         val cols = maxOf(1, h.COLUMNS)
         var end = start
-        val tvOffscreenInitial = start == 0 && (h.a.scroll == null || h.a.scroll.scrollY == 0)
+        val tvOffscreenInitial = start == 0 && (h.a.scroll == null || h.a.scroll!!.scrollY == 0)
         val batchCount = when {
             tvOffscreenInitial -> minOf(cols, 3)
             start == 0 -> maxOf(cols * 2, 10)

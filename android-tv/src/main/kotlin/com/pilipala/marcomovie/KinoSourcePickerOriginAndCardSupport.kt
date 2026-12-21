@@ -25,8 +25,8 @@ internal object KinoSourcePickerOriginAndCardSupport {
                 null
             }
         var relTop = 0
-        if (fromRetainedHome && a.current!!.retainedHome.source != null) {
-            relTop = a.current!!.retainedHome.measureAnchorRelTopPx(a.current!!.retainedHome.source)
+        if (fromRetainedHome && a.current!!.retainedHome!!.source != null) {
+            relTop = a.current!!.retainedHome!!.measureAnchorRelTopPx(a.current!!.retainedHome!!.source)
         }
         val scrollY = a.scroll?.scrollY ?: 0
         val origin =

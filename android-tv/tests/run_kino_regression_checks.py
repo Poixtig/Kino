@@ -274,7 +274,7 @@ def check_v122_upstream_sync() -> None:
     chrome = read(JAVA_SRC / "PlayerChrome.java")
     sp = read(JAVA_SRC / "SourcePreferences.java")
     ncs = read(JAVA_SRC / "NetdiskCookieSync.java")
-    cat = read(JAVA_SRC / "CatalogScreen.java")
+    cat = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/CatalogScreen.kt")
     qr = read(JAVA_SRC / "TvNetdiskDirectQr.java")
     nqb = read(JAVA_SRC / "NetdiskQrBubble.java")
     norm = read(JAVA_SRC / "TvTitleNormalizer.java")
@@ -299,7 +299,7 @@ def check_v122_upstream_sync() -> None:
     )
     check(
         "CatalogScreen provides probeEmptyFolderDetail fallback for empty folder cards",
-        "static Cms.Video probeEmptyFolderDetail(" in cat,
+        ("static Cms.Video probeEmptyFolderDetail(" in cat or "fun probeEmptyFolderDetail(" in cat),
         "Missing probeEmptyFolderDetail in CatalogScreen.java",
     )
     check(
@@ -474,7 +474,7 @@ public class ScraperV164Check {{
 
 
 def check_v165_cloud_skip_overhaul() -> None:
-    skip = read(JAVA_SRC / "TvCommunitySkipClient.java")
+    skip = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvCommunitySkipClient.kt")
     controls = read(JAVA_SRC / "PlaybackControls.java") + "\n" + read(JAVA_SRC / "PlaybackSkipCoordinator.java")
     detail = read(JAVA_SRC / "TvV17DetailScreen.java")
 
@@ -489,8 +489,8 @@ def check_v165_cloud_skip_overhaul() -> None:
         and "CONFIDENCE_MEDIUM" in skip
         and "CONFIDENCE_REJECTED" in skip
         and "SEASON_REF_CACHE" in skip
-        and "static void clearCache()" in skip
-        and "static SkipWindow peekOrProbeSeriesSupport(" in skip,
+        and ("static void clearCache()" in skip or "fun clearCache()" in skip)
+        and ("static SkipWindow peekOrProbeSeriesSupport(" in skip or "fun peekOrProbeSeriesSupport(" in skip),
         "Missing v0.1.56 cloud skip source/racing/confidence wiring in TvCommunitySkipClient.java",
     )
     check(
@@ -518,6 +518,23 @@ def check_v165_cloud_skip_overhaul() -> None:
         j = text.index(end_marker, i)
         return text[i:j]
 
+    # Support both Kotlin (migrated) and legacy Java definitions of evaluateDurationConfidence
+    if "fun evaluateDurationConfidence(" in skip:
+        eval_kt = extract_method(
+            skip,
+            "    fun evaluateDurationConfidence(",
+            "    fun resolveFromChapters(",
+        )
+        check(
+            "v0.1.56 Kotlin evaluateDurationConfidence keeps 3-tier tolerance logic",
+            "DURATION_EXACT_TOLERANCE_SEC" in eval_kt
+            and "DURATION_MAX_TOLERANCE_SEC" in eval_kt
+            and "CONFIDENCE_HIGH" in eval_kt
+            and "CONFIDENCE_MEDIUM" in eval_kt
+            and "CONFIDENCE_REJECTED" in eval_kt,
+            "evaluateDurationConfidence Kotlin body missing expected confidence constants",
+        )
+        return
     eval_block = extract_method(
         skip,
         "    static int evaluateDurationConfidence(",
@@ -594,7 +611,7 @@ def check_v166_full_audit_hardening() -> None:
     chrome += "\n" + read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlayerChromeErrorAndLoadingHelper.kt")
     pctrl = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackController.java")
     controls = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackControls.java") + "\n" + read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackSkipCoordinator.java")
-    hist = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvHistoryPage.java")
+    hist = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvHistoryPage.kt")
     scrape = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvSeriesScrapeDialog.java")
     check(
         "v0.1.57 PlayerChrome.close(), bounded INTRO_LEARN_CANDIDATES, LruCache history text, dead scrape cleanup",
@@ -611,7 +628,7 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
     theme = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvV17Theme.kt")
     poster = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17PosterCard.java")
     shimmer = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/ui/KinoPosterShimmerDrawable.kt")
-    detail_screen = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/DetailScreen.java")
+    detail_screen = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/DetailScreen.kt")
     check(
         "v0.1.58 Phase 1 anti-blooming tokens & neutral pearl focus/shimmer",
         "FOCUS_HALO" in theme
@@ -650,7 +667,7 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
         "missing Phase 3 waiting-psychology upgrades",
     )
 
-    hist = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvHistoryPage.java")
+    hist = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvHistoryPage.kt")
     dhost = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvDetailHost.java")
     v17det = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/TvV17DetailScreen.java")
     track = read(ROOT / "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackTrackController.java")
@@ -950,7 +967,7 @@ def check_v174_ui_fluidity_and_log_hardening() -> None:
     settings = read(JAVA_SRC / "SettingsScreen.java")
     glass = read(JAVA_SRC / "TvGlassTier.java")
     main_act = read(JAVA_SRC / "MainActivity.java")
-    catalog = read(JAVA_SRC / "CatalogScreen.java")
+    catalog = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/CatalogScreen.kt")
     poster = read(JAVA_SRC / "TvV17PosterCard.java")
     curated = read(JAVA_SRC / "HomeCuratedRenderer.java")
     detail = read(JAVA_SRC / "TvV17DetailScreen.java")
@@ -973,7 +990,7 @@ def check_v174_ui_fluidity_and_log_hardening() -> None:
         "v0.1.65 Batch B & C: ViewportLinearLayout catalog culling, lazy posters, rapid-repeat poster snap, zero-redraw detail scroll veil",
         "isTvDevice() && scroll instanceof TvScrollView" in main_act
         and "rowPosterViews" in catalog
-        and "setNextFocusDownId(" in catalog
+        and ("setNextFocusDownId(" in catalog or "nextFocusDownId =" in catalog)
         and "FocusMotion.isRapidKeyRepeatActive()" in poster
         and "TvGlassTier.isWeakTvGpu()" in curated
         and '"detail-backdrop-scroll-veil"' in detail
@@ -996,7 +1013,7 @@ def check_v174_ui_fluidity_and_log_hardening() -> None:
 
 def check_v175_playback_startup_detail_return() -> None:
     nav = read(KT_SRC / "com/pilipala/marcomovie/KinoMainNavigationController.kt")
-    trans = read(JAVA_SRC / "PlayerTransitionHelper.java")
+    trans = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlayerTransitionHelper.kt")
     tm = read(KT_SRC / "com/poixtig/kino/media/KinoTransportMode.kt")
     cache = read(JAVA_SRC / "MediaDiskCache.java")
     pc = read(JAVA_SRC / "PlaybackController.java")
@@ -1011,7 +1028,7 @@ def check_v175_playback_startup_detail_return() -> None:
         and "boolean fastUnwrap = !isIsoMedia && isQuarkSvip" in pc,
     )
 
-    detail = read(JAVA_SRC / "DetailScreen.java")
+    detail = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/DetailScreen.kt")
     tv_detail = read(JAVA_SRC / "TvV17DetailScreen.java")
     detail_views = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailCustomViews.kt")
     check(
@@ -1025,7 +1042,7 @@ def check_v175_playback_startup_detail_return() -> None:
 
     mp = read(JAVA_SRC / "MoviePlayer.java")
     home = read(JAVA_SRC / "HomeScreen.java")
-    cat = read(JAVA_SRC / "CatalogScreen.java")
+    cat = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/CatalogScreen.kt")
     check(
         "v0.1.66 Batch C: immediate kcache cancel on release, deferred HomeScreen return rebuilds, CatalogScreen LRU listing cache",
         ("dc.cancelSessionByUrl(kcacheUrlToAbort)" in mp or "dc?.cancelSessionByUrl(kcacheUrlToAbort)" in read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMovieTrackAndReleaseController.kt"))

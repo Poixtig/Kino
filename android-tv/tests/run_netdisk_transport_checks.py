@@ -436,14 +436,14 @@ def run_transport_contract_tests() -> None:
     )
     disk_store_java = read(JAVA_SRC / "MediaCacheDiskStore.java")
     lp_http_java = read(JAVA_SRC / "LocalProxyHttpSupport.java")
-    lp_java = read(JAVA_SRC / "LocalProxy.java")
+    lp_java = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/LocalProxy.kt")
     rust_server = read(ROOT / "native/kino-stream-core/src/server.rs")
     check(
         "Phase B MediaCacheDiskStore + LocalProxyHttpSupport + Rust server.rs hardening",
         "MAX_READ_FILE_BYTES" in disk_store_java
         and "tmp.delete()" in disk_store_java
         and "inflater.end()" in lp_http_java
-        and "activeRequests.clear();" in lp_java
+        and "activeRequests.clear()" in lp_java
         and ".unwrap()" not in rust_server
         and 'eq_ignore_ascii_case("bytes=")' in rust_server,
     )
@@ -808,7 +808,7 @@ def main() -> int:
     )
 
     # Stage 1 Batch 2: LocalProxy + MediaDiskCache modularization, RFC 9110 suffix range/416, stream leak & CDN Content-Range corruption guards
-    lp_s2 = read(JAVA_SRC / "LocalProxy.java")
+    lp_s2 = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/LocalProxy.kt")
     lfe_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoLocalFileEndpoints.kt")
     mdc_s2 = read(JAVA_SRC / "MediaDiskCache.java")
     mdcs_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoMediaDiskCacheSupport.kt")
@@ -816,8 +816,8 @@ def main() -> int:
         "Stage 1 Batch 2: KinoLocalFileEndpoints + KinoMediaDiskCacheSupport split, suffix range/416, stream-leak & Content-Range corruption guards",
         "KinoLocalFileEndpoints.serveLocalContentUri(" in lp_s2
         and "KinoLocalFileEndpoints.resolveSandboxedTvFile(" in lp_s2
-        and "closeQuietly(nextResp[2]);" in lp_s2
-        and "closeQuietly(body);" in lp_s2
+        and "closeQuietly(nextResp[2])" in lp_s2
+        and "closeQuietly(body)" in lp_s2
         and "SCRIPT_CONTENT_RANGE_PATTERN" in lp_s2
         and "writeRangeNotSatisfiable(out, total)" in lfe_kt
         and "start = max(0L, total - suffix)" in lfe_kt

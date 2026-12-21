@@ -57,6 +57,7 @@ object SourcePicker {
 
     @JvmStatic
     fun applyEdits(a: MainActivity, config: Cms.Config?, origin: String?) {
+        if (config == null) return
         SourceSiteManager.applyEdits(a, config, origin)
     }
 
@@ -250,7 +251,7 @@ object SourcePicker {
         paint: TextPaint?,
         rows: List<SiteRow>?
     ): Int = KinoSourcePickerOriginAndCardSupport.tvSiteColumns(
-        width, gap, horizontalPadding, minimumCardWidth, paint, rows
+        width, gap, horizontalPadding, minimumCardWidth, paint ?: TextPaint(), rows ?: emptyList()
     )
 
     @JvmStatic
@@ -469,7 +470,7 @@ object SourcePicker {
         @JvmField @Volatile var focusedTag: String = ""
     }
 
-    class PickerShell(
+    internal class PickerShell(
         a: MainActivity,
         @JvmField val panelWidth: Int,
         @JvmField val maxDialogH: Int,
@@ -514,7 +515,7 @@ object SourcePicker {
         @JvmField val refreshTabStyles: Runnable
         @JvmField val updateGroupPills: Runnable
         @JvmField val bindLinesTab: Runnable
-        @JvmField lateinit var reloadSubsTab: Runnable
+        lateinit var reloadSubsTab: Runnable
         @JvmField val switchTab: Runnable
         @JvmField var currentTab: Int = TAB_LINES
         @JvmField var activeGroup: String = "全部"
@@ -582,7 +583,7 @@ object SourcePicker {
             panel.clipChildren = false
             panel.clipToPadding = false
             panel.background =
-                TvGlassTier.createLiquidPanel(a, a.dp(22f), TvGlassTier.currentTier(a))
+                TvGlassTier.createLiquidPanel(a, a.dp(22f).toFloat(), TvGlassTier.currentTier(a))
 
             val topBar = a.row()
             topBar.gravity = Gravity.CENTER_VERTICAL

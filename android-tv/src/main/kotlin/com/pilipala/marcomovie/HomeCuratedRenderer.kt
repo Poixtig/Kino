@@ -954,6 +954,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                 !a.current.home ||
                 host.hasModalDialogOpen()
             ) return@Runnable
+            if (targetArt == null) return@Runnable
             ImmersivePoster.loadOfficialLandscapeInto(
                 a,
                 item,

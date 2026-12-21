@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
 import org.json.JSONObject
 
 /** Recent history above one category-based, vertically browsed library. */
-class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
+internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
 
     private var navigationUntil: Long = 0L
     @JvmField var navigationBusy: Boolean = false
@@ -518,7 +518,7 @@ class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
         val pillPadH = a.dp((14f * navScale).roundToInt().toFloat())
         srcPill.setPadding(pillPadH, 0, pillPadH, 0)
         srcPill.compoundDrawablePadding = a.dp(9f)
-        srcPill.setCompoundDrawables(null, null, KinoSourceChevronDrawable(a.dp(1.4f), a.dp(10f)), null)
+        srcPill.setCompoundDrawables(null, null, KinoSourceChevronDrawable(a.dp(1.4f).toFloat(), a.dp(10f)), null)
         srcPill.onFocusChangeListener = View.OnFocusChangeListener { _, f -> styleSource(f) }
         styleSource(false)
         srcPill.maxWidth = a.dp((220f * maxOf(1f, navScale)).roundToInt().toFloat())
@@ -557,7 +557,7 @@ class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
         catScroll.overScrollMode = View.OVER_SCROLL_NEVER
         catScroll.isFocusable = false
         catScroll.clipToPadding = false
-        catScroll.addView(flow, HorizontalScrollView.LayoutParams(-2, -2))
+        catScroll.addView(flow, FrameLayout.LayoutParams(-2, -2))
         libraryParent.addView(catScroll, LinearLayout.LayoutParams(-1, -2))
 
         val inFilters = InlineFilters(this)
@@ -885,7 +885,7 @@ class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
                 }
                 if (list.videos.isEmpty() && categories.isEmpty()) return@submitPage
                 RequestScope.checkCurrent()
-                val fresh = Snapshot(list.videos, categories, skip, list.pageCount)
+                val fresh = Snapshot(list.videos, ArrayList(categories), skip, list.pageCount)
                 fresh.filterSchema = raw
                 writeDiskSnapshot(a, reqSite.key, fresh)
                 a.ui.post {
@@ -1210,10 +1210,10 @@ class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
         more?.visibility = View.GONE
         val reqGeneration = ticket
         val token = ++request
-        a.loadingGuard.claim(reqSite.key, reqGeneration, token)
+        a.loadingGuard.claim(reqSite.key, reqGeneration, token.toLong())
         a.prefs?.edit()?.putString(Prefs.LOADING_SITE, reqSite.key ?: "")?.apply()
         a.submitPage {
-            if (a.loadingGuard.isOwner(reqSite.key, reqGeneration, token)) {
+            if (a.loadingGuard.isOwner(reqSite.key, reqGeneration, token.toLong())) {
                 commitLoadingSite(a, reqSite.key)
             }
             try {
@@ -1227,7 +1227,7 @@ class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
                     categories.isNotEmpty() &&
                     !SourceController.isConfigOrNetdiskSite(reqSite)
                 ) {
-                    val navigation = Snapshot(ArrayList(), categories, "", 1)
+                    val navigation = Snapshot(ArrayList(), ArrayList(categories), "", 1)
                     navigation.filterSchema = raw
                     navigation.recommendationsPending = true
                     a.ui.post {
@@ -1255,7 +1255,7 @@ class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
                     traceSourcePhase("category_ready")
                     clean(list.videos)
                 }
-                val result = Snapshot(list.videos, categories, skip, list.pageCount)
+                val result = Snapshot(list.videos, ArrayList(categories), skip, list.pageCount)
                 RequestScope.checkCurrent()
                 result.filterSchema = raw
                 if ((!a.reduced ||
@@ -1265,7 +1265,7 @@ class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
                     a.worker.execute { writeDiskSnapshot(a, reqSite.key, result) }
                 }
                 a.ui.post {
-                    if (a.loadingGuard.releaseIfOwner(reqSite.key, reqGeneration, token)) {
+                    if (a.loadingGuard.releaseIfOwner(reqSite.key, reqGeneration, token.toLong())) {
                         a.prefs.edit().putString(Prefs.LOADING_SITE, "").apply()
                     }
                     if (!active() || token != request || reqSite !== site) return@post
@@ -1277,7 +1277,7 @@ class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
             } catch (e: Throwable) {
                 AppLog.w("HomeScreen", "loadHome failed for " + reqSite.key, e)
                 a.ui.post {
-                    if (a.loadingGuard.releaseIfOwner(reqSite.key, reqGeneration, token)) {
+                    if (a.loadingGuard.releaseIfOwner(reqSite.key, reqGeneration, token.toLong())) {
                         a.prefs.edit().putString(Prefs.LOADING_SITE, "").apply()
                     }
                     if (!active() || token != request || reqSite !== site) return@post
@@ -2156,7 +2156,7 @@ class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
             }
         }
 
-        private fun snapshotCacheFile(a: MainActivity, siteKey: String): File {
+        private fun snapshotCacheFile(a: MainActivity, siteKey: String): File? {
             return KinoHomeSnapshotStore.snapshotCacheFile(a, siteKey)
         }
 
@@ -2242,7 +2242,8 @@ class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms.Site) {
         }
 
         @JvmStatic
-        fun navigationKey(a: MainActivity, event: KeyEvent): Boolean {
+        fun navigationKey(a: MainActivity, event: KeyEvent?): Boolean {
+            if (event == null) return false
             return KinoHomeFocusNavigator.navigationKey(a, event)
         }
     }

@@ -314,7 +314,7 @@ class TvMultiSourceStore(configDirectory: File) {
     }
 
     fun interface SiteAvailability {
-        fun isAvailable(config: Cms.Config, site: Cms.Site): Boolean
+        fun isAvailable(config: Cms.Config?, site: Cms.Site?): Boolean
     }
 
     // Keep verification scoped to a single build. Reuse a body only when both the file identity
@@ -1368,7 +1368,7 @@ class TvMultiSourceStore(configDirectory: File) {
                 val sourceObject = arrayOfNulls<JSONObject>(1)
                 val parsed = Cms.parseConfig(raw, rec.origin, sourceObject)
                 val ls = LoadedSub(rec, parsed, sourceObject[0] ?: JSONObject())
-                parsed.raw = null
+                parsed.raw = ""
                 rec.totalSiteCount = ls.realVodSiteCount
                 loaded.add(ls)
                 loadedRawKeysBySubId[rec.id] = ls.allRawKeys
@@ -1534,7 +1534,7 @@ class TvMultiSourceStore(configDirectory: File) {
             else MULTI_TV_ORIGIN_PREFIX + ConfigLibrary.hash(originSig.toString()).substring(0, 16)
         val built: Cms.Config =
             if (mergedSites.length() > 0) {
-                Cms.parseMergedConfig(root, effectiveOrigin, decodedRows)
+                Cms.parseMergedConfig(root, effectiveOrigin, decodedRows.filterNotNull())
             } else {
                 Cms.Config().apply {
                     raw = root.toString()
@@ -1560,7 +1560,7 @@ class TvMultiSourceStore(configDirectory: File) {
             chosenKey = st.currentStableSiteKey
             chosenSub = TvMultiSourceRecoveryAndAliasSupport.mapGet(
                 keyToSub, chosenKey, st.currentSubscriptionId
-            )
+            ) ?: st.currentSubscriptionId
         }
         if (chosenKey.isEmpty() && !preferredSiteKey.isNullOrBlank()) {
             var pref = preferredSiteKey.trim()
@@ -1585,7 +1585,7 @@ class TvMultiSourceStore(configDirectory: File) {
                 )
             ) {
                 chosenKey = prefCandidate
-                chosenSub = TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToSub, chosenKey, "")
+                chosenSub = TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToSub, chosenKey, "") ?: ""
             }
         }
         if (chosenKey.isEmpty() && st.currentSubscriptionId.isNotEmpty()) {
@@ -1606,7 +1606,7 @@ class TvMultiSourceStore(configDirectory: File) {
             for (s in built.sites) {
                 if (s != null && (availability == null || availability.isAvailable(built, s))) {
                     chosenKey = s.key
-                    chosenSub = TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToSub, chosenKey, "")
+                    chosenSub = TvMultiSourceRecoveryAndAliasSupport.mapGet(keyToSub, chosenKey, "") ?: ""
                     break
                 }
             }
@@ -1705,7 +1705,7 @@ class TvMultiSourceStore(configDirectory: File) {
         if (selectionChanged) {
             targetState.currentStableSiteKey = persistedStableKey
             targetState.currentSubscriptionId = effectiveReturnedSub
-            targetState.currentRawSiteKey = persistedRawKey
+            targetState.currentRawSiteKey = persistedRawKey ?: ""
         }
         return effectiveReturnedSub to selectionChanged
     }
@@ -2095,7 +2095,7 @@ class TvMultiSourceStore(configDirectory: File) {
             parsed: Cms.Config?,
             fallback: String
         ): String =
-            KinoMultiSourceValidationAndIoSupport.deriveFriendlyName(origin, parsed, fallback)
+            KinoMultiSourceValidationAndIoSupport.deriveFriendlyName(origin, parsed, fallback) ?: fallback
 
         @JvmStatic
         fun parseRootOrEmpty(raw: String?): JSONObject =

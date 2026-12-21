@@ -32,7 +32,7 @@ import com.poixtig.kino.media.KinoPlaybackStageTracker
 import java.util.Collections
 
 /** Three independent floating regions with one visibility/focus owner. */
-class PlayerChrome @JvmOverloads constructor(
+internal class PlayerChrome @JvmOverloads constructor(
     host: MainActivity,
     video: Cms.Video?,
     episode: Cms.Episode?,
@@ -732,7 +732,7 @@ class PlayerChrome @JvmOverloads constructor(
         errorCard.setPadding(a.dp(22f), a.dp(18f), a.dp(22f), a.dp(16f))
         errorCard.background =
             if (a.isTvDevice()) {
-                TvGlassTier.createLiquidPanel(a, a.dp(22f), TvGlassTier.currentTier(a))
+                TvGlassTier.createLiquidPanel(a, a.dp(22f).toFloat(), TvGlassTier.currentTier(a))
             } else {
                 chromeSurface(0xf0161a24.toInt(), 20f, 0x40ffffff)
             }

@@ -356,7 +356,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                         }
                     }
                 })
-                addView(strip, HorizontalScrollView.LayoutParams(-2, -2))
+                addView(strip, FrameLayout.LayoutParams(-2, -2))
                 parent.addView(this, LinearLayout.LayoutParams(-1, -2))
             }
         } else {
@@ -525,7 +525,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                                     if (!moving) shelfScrollStep[0] = null
                                     moving
                                 }
-                                MotionLoop.add(shelfScrollStep[0])
+                                shelfScrollStep[0]?.let { MotionLoop.add(it) }
                             }
                         }
                     }
@@ -610,9 +610,10 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                 .append(" / ")
                 .append(PlaybackController.formatTime(entry.duration))
         }
-        if (!entry.line.isNullOrBlank()) {
+        val entryLine = entry.line
+        if (!entryLine.isNullOrBlank()) {
             if (desc.isNotEmpty()) desc.append(" · ")
-            desc.append(entry.line.trim())
+            desc.append(entryLine.trim())
         }
         stub.description = if (desc.isNotEmpty()) desc.toString() else "点击卡片即可直接从上次观看进度继续播放"
         return stub
@@ -1459,7 +1460,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             )
         }
         stripRef[0] = strip
-        hsv.addView(strip, HorizontalScrollView.LayoutParams(-2, -2))
+        hsv.addView(strip, FrameLayout.LayoutParams(-2, -2))
         parent.addView(hsv, LinearLayout.LayoutParams(-1, -2))
 
         val plannedScrollX = intArrayOf(0)
@@ -1596,14 +1597,15 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                                     if (!moving) shelfScrollStep[0] = null
                                     moving
                                 }
-                                MotionLoop.add(shelfScrollStep[0])
+                                shelfScrollStep[0]?.let { MotionLoop.add(it) }
                             }
                         }
                     }
                 }
             }
+            val ambientWanted = host.ambient?.wanted
             if (i == 0 && host.ambient != null &&
-                (host.ambient.wanted == null || !host.ambient.wanted.isAttachedToWindow)
+                (ambientWanted == null || !ambientWanted.isAttachedToWindow)
             ) {
                 maybeFollowCardAmbient(art)
             }

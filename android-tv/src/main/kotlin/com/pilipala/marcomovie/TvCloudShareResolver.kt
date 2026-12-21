@@ -599,7 +599,7 @@ internal object TvCloudShareResolver {
 
     @JvmStatic
     @Throws(IOException::class)
-    fun resolveLease(leaseId: String?, requestHeaders: Map<String, String>?): Array<Any?>? =
+    fun resolveLease(leaseId: String?, requestHeaders: Map<String, String>?): Array<Any>? =
         TvCloudLeaseStream.resolveLease(leaseId, requestHeaders)
 
     @JvmStatic
@@ -672,9 +672,8 @@ internal object TvCloudShareResolver {
             val it = LEASES.entries.iterator()
             while (it.hasNext()) {
                 val e = it.next()
-                if (now > e.value.expiresAtMs ||
-                    (e.value.guard != null && !e.value.guard.isCurrent())
-                ) {
+                val g = e.value.guard
+                if (now > e.value.expiresAtMs || (g != null && !g.isCurrent())) {
                     it.remove()
                 }
             }

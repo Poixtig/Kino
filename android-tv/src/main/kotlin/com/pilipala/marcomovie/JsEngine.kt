@@ -1036,7 +1036,7 @@ class JsEngine @JvmOverloads constructor(
         }
     }
 
-    fun isClosed(): Boolean = closed
+    override fun isClosed(): Boolean = closed
 
     override fun close() {
         synchronized(ACTIVE) {
@@ -1539,7 +1539,7 @@ class JsEngine @JvmOverloads constructor(
                 elements = selectStepWithExclusionsAndEq(elements, rawStep)
                 if (elements.isEmpty()) break
                 if (!many && elements.size > 1) {
-                    elements = Elements(elements.first())
+                    elements.first()?.let { elements = Elements(it) }
                 }
             }
             if (many) {
@@ -1565,7 +1565,7 @@ class JsEngine @JvmOverloads constructor(
                         if (s.isEmpty()) continue
                         reSel = selectStepWithExclusionsAndEq(reSel, s)
                         if (reSel.isEmpty()) break
-                        if (reSel.size > 1) reSel = Elements(reSel.first())
+                        if (reSel.size > 1) reSel.first()?.let { reSel = Elements(it) }
                     }
                     if (reSel.isEmpty()) return ""
                     first = reSel.first() ?: return ""
@@ -1822,7 +1822,7 @@ class JsEngine @JvmOverloads constructor(
 
         @JvmStatic
         @Throws(Exception::class)
-        fun proxyFor(params: Map<String, String>): Array<Any> {
+        fun proxyFor(params: Map<String, String>): Array<Any?> {
             val python = "py".equals(params["do"], ignoreCase = true)
             val key = params[if (python) "siteKey" else "site"]
             val engine = if (key == null) null else ACTIVE[key]

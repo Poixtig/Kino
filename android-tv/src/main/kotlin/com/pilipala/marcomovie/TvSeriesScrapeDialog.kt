@@ -1348,7 +1348,7 @@ internal object TvSeriesScrapeDialog {
     ) {
         val cfg = DanmuSettingsPanel.loadConfig(a, a.isTvDevice())
         val provider = cfg.createProvider()
-        if (provider.getConfiguredOrigins().isEmpty()) {
+        if (provider.configuredOrigins.isEmpty()) {
             a.toast("尚未配置弹幕服务源，请先在播放器的「弹幕设置」中填写弹幕服务器地址")
             return
         }

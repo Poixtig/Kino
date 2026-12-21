@@ -321,7 +321,7 @@ class MediaDiskCache(
         fallbackHeaders: Map<String, String>? = null
     ): String {
         LocalProxy.diskCacheRouteHandler =
-            LocalProxy.DiskCacheRouteHandler { path, method, _, reqHeaders, out ->
+            LocalProxy.RouteHandler { path, method, _, reqHeaders, out ->
                 handleRoute(path, method, reqHeaders, out)
             }
         val sid = UUID.randomUUID().toString().replace("-", "").substring(0, 16)
@@ -514,7 +514,7 @@ class MediaDiskCache(
         if (initial != null) {
             // The metadata and the first bytes belong to the same validated 206 response.
             // Feed the player as bytes arrive; the normal block writer keeps completed blocks.
-            val initialBody = initial.response.body()
+            val initialBody = initial.response.body
             if (initialBody == null) {
                 initial.close()
                 throw IOException("Empty initial media body")
@@ -679,7 +679,7 @@ class MediaDiskCache(
         }
 
         openUpstreamCall(session, rangeSpec).use { up ->
-            val code = up.response.code()
+            val code = up.response.code
             if (code == 416) {
                 up.close()
                 return streamMissWithoutRange(
@@ -689,7 +689,7 @@ class MediaDiskCache(
             if (code != 206 && code != 200) {
                 throw IOException("Upstream block HTTP $code")
             }
-            val body = up.response.body() ?: throw IOException("Upstream empty body")
+            val body = up.response.body ?: throw IOException("Upstream empty body")
             if (code == 206) {
                 val cr = LocalProxy.parseContentRange(up.response.header("Content-Range"))
                 if (cr != null && cr[0] != missStart) {
@@ -903,7 +903,7 @@ class MediaDiskCache(
                     }
                     for (fbTry in 0 until 2) {
                         openUpstreamCall(session, fallbackRange).use { up ->
-                            val fbCode = up.response.code()
+                            val fbCode = up.response.code
                             if (fbCode >= 400 && fbCode != 416 &&
                                 !session.directVerified && session.fallbackUrl != null
                             ) {
@@ -918,7 +918,7 @@ class MediaDiskCache(
                                 session.fallbackHeaders = null
                                 return@use
                             }
-                            val fbBody = up.response.body()
+                            val fbBody = up.response.body
                             if ((fbCode == 206 || fbCode == 200) && fbBody != null) {
                                 session.directVerified = true
                                 session.fallbackUrl = null
@@ -993,11 +993,11 @@ class MediaDiskCache(
             throw IOException("Upstream rejected Range for tail offset $missStart")
         }
         openUpstreamCall(session, null).use { retry ->
-            val code = retry.response.code()
+            val code = retry.response.code
             if (code < 200 || code >= 300) {
                 throw IOException("Upstream fallback HTTP $code")
             }
-            val body = retry.response.body() ?: throw IOException("Upstream fallback empty body")
+            val body = retry.response.body ?: throw IOException("Upstream fallback empty body")
             val input = body.byteStream()
             skipExact(input, missStart)
             return pumpUpstreamAndCacheBlocks(
@@ -1116,7 +1116,7 @@ class MediaDiskCache(
             try {
                 up = openUpstreamCall(session, "bytes=0-$requestedEnd")
                 val resp = up.response
-                val code = resp.code()
+                val code = resp.code
                 if (code >= 400 && code != 416 && session.fallbackUrl != null) {
                     AppLog.w("PlaybackRoute", "kcache direct HTTP $code; falling back to proxy URL")
                     session.url = session.fallbackUrl!!
@@ -1133,7 +1133,7 @@ class MediaDiskCache(
                 }
                 val ct = resp.header("Content-Type")
                 if (!ct.isNullOrBlank()) meta.contentType = ct.trim()
-                val body = resp.body()
+                val body = resp.body
                 if (code == 206 && body != null) {
                     val cr = LocalProxy.parseContentRange(resp.header("Content-Range"))
                     if (cr != null && cr[2] > 0) {
@@ -1219,7 +1219,7 @@ class MediaDiskCache(
         method: String?,
         rangeHeader: String?,
         out: OutputStream
-    ): Boolean = KinoMediaDiskCacheSupport.passthroughStream(session, method, rangeHeader, out)
+    ): Boolean = KinoMediaDiskCacheSupport.passthroughStream(session, method ?: "GET", rangeHeader, out)
 
     @Synchronized
     fun trimIfNeeded() {
@@ -1451,8 +1451,8 @@ class MediaDiskCache(
                 }
                 var hedge: Future<ByteArray?>? = null
                 try {
-                    val hedgeTask = object : FutureTask<ByteArray?>({
-                        if (session.cancelled) return@FutureTask null
+                    val hedgeTask = object : FutureTask<ByteArray?>(java.util.concurrent.Callable {
+                        if (session.cancelled) return@Callable null
                         try {
                             val d = readCloudSlice(session, total, head.start, head.len)
                             if (d != null && d.size == head.len) d else null
@@ -1570,12 +1570,12 @@ class MediaDiskCache(
             ).use { up ->
                 up.bindSession(session)
                 val response = up.response
-                val statusCode = response.code()
+                val statusCode = response.code
                 if (statusCode == 429 || statusCode == 503) {
                     throw IOException("Upstream rate limited HTTP $statusCode")
                 }
                 val cr = LocalProxy.parseContentRange(response.header("Content-Range"))
-                val body = response.body()
+                val body = response.body
                 if (statusCode != 206 || cr == null || cr[0] != start || cr[1] < start ||
                     cr[1] > end || cr[2] != total || body == null
                 ) {
@@ -1612,12 +1612,12 @@ class MediaDiskCache(
             val end = start + count - 1
             openUpstreamCall(session, "bytes=$start-$end").use { up ->
                 val response = up.response
-                val statusCode = response.code()
+                val statusCode = response.code
                 if (statusCode == 429 || statusCode == 503) {
                     throw IOException("Upstream rate limited HTTP $statusCode")
                 }
                 val cr = LocalProxy.parseContentRange(response.header("Content-Range"))
-                val body = response.body()
+                val body = response.body
                 if (statusCode != 206 || cr == null || cr[0] != start || cr[1] != end ||
                     cr[2] != total || (etag != null && etag != response.header("ETag")) ||
                     body == null

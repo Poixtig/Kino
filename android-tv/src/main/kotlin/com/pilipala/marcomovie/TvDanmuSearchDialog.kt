@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * independent [TvScrollView] columns with persistent selected-anime highlight, and attaches a
  * QR phone-input button beside the query field.
  */
-object TvDanmuSearchDialog {
+internal object TvDanmuSearchDialog {
     fun interface SelectionCallback {
         fun onEpisodeSelected(candidate: DanmuProvider.Candidate)
     }

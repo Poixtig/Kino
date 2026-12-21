@@ -25,7 +25,7 @@ import java.util.Locale
  * with a gliding spring spotlight while running the vector remote/HUD demonstration inside a Liquid
  * Glass card. Triggers strictly once on first playback entry unless replayed from Settings.
  */
-class TvFirstPlayGuideOverlay(
+internal class TvFirstPlayGuideOverlay(
     private val a: MainActivity,
     private val store: Store?,
     private val buttonLookup: ButtonLookup?,

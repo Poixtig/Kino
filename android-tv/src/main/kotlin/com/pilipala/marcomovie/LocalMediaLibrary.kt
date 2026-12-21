@@ -23,7 +23,7 @@ import org.json.JSONObject
  * integration with [TvSeriesScraper], conversion into standard [Cms.Video] objects for
  * native playback/detail screens, and atomic JSON disk cache.
  */
-object LocalMediaLibrary {
+internal object LocalMediaLibrary {
     const val LOCAL_SITE_KEY = "local_drive"
     private const val CACHE_FILE = "local-drive-library-v1.json"
 

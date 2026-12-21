@@ -24,7 +24,7 @@ import java.util.Locale
  * mounted external drives, scans videos, groups movies & TV series, scrapes posters online (or
  * extracts offline video thumbnails), and launches native TV detail & playback screens.
  */
-class TvLocalDriveScreen(private val a: MainActivity) {
+internal class TvLocalDriveScreen(private val a: MainActivity) {
     private var drives: List<LocalDriveScanner.DriveRoot> = ArrayList()
     private var allItems: List<LocalMediaLibrary.LocalVideoItem> = ArrayList()
     private var selectedDriveId: String = ""

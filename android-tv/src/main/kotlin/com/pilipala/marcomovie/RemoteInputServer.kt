@@ -24,7 +24,7 @@ import org.json.JSONObject
  * credentials, device name, multiline rule/M3U, or numeric PIN). Enforces LAN peer checks, Host
  * header validation, and Origin / Sec-Fetch-Site CSRF guards.
  */
-class RemoteInputServer @Throws(IOException::class) constructor(
+internal class RemoteInputServer @Throws(IOException::class) constructor(
     fieldSpec: FieldSpec?,
     handler: Listener?,
     fileHandler: FileListener?,

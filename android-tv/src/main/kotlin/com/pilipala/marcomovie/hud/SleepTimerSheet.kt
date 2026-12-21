@@ -84,20 +84,20 @@ object SleepTimerSheet {
 
     /** Pure-JVM sleep timer state controller for deterministic unit checks. */
     class Controller {
-        var mode: Int = MODE_OFF
-            private set
+        private var mode: Int = MODE_OFF
         private var deadlineMs: Long = -1L
-        var isExpired: Boolean = false
-            private set
+        private var expired: Boolean = false
 
-        val isActive: Boolean
-            get() = mode != MODE_OFF && !isExpired
+        fun getMode(): Int = mode
 
-        val isEndOfEpisodeMode: Boolean
-            get() = mode == MODE_END_OF_EPISODE && !isExpired
+        fun isActive(): Boolean = mode != MODE_OFF && !expired
+
+        fun isEndOfEpisodeMode(): Boolean = mode == MODE_END_OF_EPISODE && !expired
+
+        fun isExpired(): Boolean = expired
 
         fun selectPreset(presetMode: Int, nowMs: Long) {
-            isExpired = false
+            expired = false
             val clamped =
                 if (presetMode < MODE_OFF || presetMode > MODE_END_OF_EPISODE) MODE_OFF else presetMode
             mode = clamped
@@ -108,7 +108,7 @@ object SleepTimerSheet {
         fun cancel() {
             mode = MODE_OFF
             deadlineMs = -1L
-            isExpired = false
+            expired = false
         }
 
         /**
@@ -130,7 +130,7 @@ object SleepTimerSheet {
                 cancel()
                 return
             }
-            if (isActive && deadlineMs >= 0L && nowMs >= deadlineMs) {
+            if (isActive() && deadlineMs >= 0L && nowMs >= deadlineMs) {
                 cancel()
             }
         }
@@ -140,7 +140,7 @@ object SleepTimerSheet {
                 selectPreset(MODE_15M, nowMs)
                 return
             }
-            isExpired = false
+            expired = false
             if (mode == MODE_END_OF_EPISODE) {
                 mode = MODE_15M
                 deadlineMs = nowMs + EXTEND_STEP_MS
@@ -151,7 +151,7 @@ object SleepTimerSheet {
         }
 
         fun remainingMs(nowMs: Long): Long {
-            if (!isActive || deadlineMs < 0L) return -1L
+            if (!isActive() || deadlineMs < 0L) return -1L
             return Math.max(0L, deadlineMs - nowMs)
         }
 
@@ -162,9 +162,9 @@ object SleepTimerSheet {
 
         /** Returns `true` if the countdown just reached zero and playback should pause. */
         fun tick(nowMs: Long): Boolean {
-            if (!isActive || deadlineMs < 0L) return false
+            if (!isActive() || deadlineMs < 0L) return false
             if (nowMs >= deadlineMs) {
-                isExpired = true
+                expired = true
                 mode = MODE_OFF
                 deadlineMs = -1L
                 return true
@@ -174,8 +174,8 @@ object SleepTimerSheet {
 
         /** Returns `true` if end-of-episode sleep mode should stop playback now. */
         fun onEpisodeCompleted(): Boolean {
-            if (isEndOfEpisodeMode) {
-                isExpired = true
+            if (isEndOfEpisodeMode()) {
+                expired = true
                 mode = MODE_OFF
                 deadlineMs = -1L
                 return true
@@ -184,7 +184,7 @@ object SleepTimerSheet {
         }
 
         fun summaryLabel(nowMs: Long): String {
-            if (!isActive) return "关闭"
+            if (!isActive()) return "关闭"
             if (mode == MODE_END_OF_EPISODE) return "播完本集"
             val rem = remainingMs(nowMs)
             if (rem <= 0L) return "即将停止"
@@ -195,7 +195,7 @@ object SleepTimerSheet {
         }
 
         fun formatLivePillLabel(nowMs: Long): String {
-            if (!isActive) return ""
+            if (!isActive()) return ""
             if (mode == MODE_END_OF_EPISODE) return "定时 · 本集后停"
             val rem = remainingMs(nowMs)
             if (rem <= 0L) return "定时 · 00:00"

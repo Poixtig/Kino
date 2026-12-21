@@ -20,7 +20,7 @@ import java.util.Collections
  * Wrapper around Media3 SubtitleView with full-screen interactive preview, continuous font size &
  * stroke/weight rendering, horizontal/vertical positioning, and center-axis guide lines (中轴线指引).
  */
-class SubtitleOverlayView(context: Context) : FrameLayout(context) {
+internal class SubtitleOverlayView(context: Context) : FrameLayout(context) {
     @JvmField val delegate: SubtitleView
     private var currentCues: List<Cue> = Collections.emptyList()
     private var previewActive = false

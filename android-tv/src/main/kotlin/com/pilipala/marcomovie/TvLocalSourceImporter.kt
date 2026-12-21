@@ -41,7 +41,7 @@ internal class TvLocalSourceImporter(private val activity: MainActivity) {
         return if (fallback.isNullOrEmpty()) "imported" else File(fallback).name
     }
 
-    internal fun active(): Boolean =
+    fun active(): Boolean =
         !activity.isFinishing &&
             !activity.isDestroyed &&
             !activity.switchingPrivacy &&
@@ -53,7 +53,7 @@ internal class TvLocalSourceImporter(private val activity: MainActivity) {
     }
 
     @Throws(Exception::class)
-    internal fun add(name: String, bytes: ByteArray, origin: String, preferLive: Boolean) {
+    fun add(name: String, bytes: ByteArray, origin: String, preferLive: Boolean) {
         checkActive()
         val source =
             LocalSourcePackage.fromDocument(
@@ -103,7 +103,7 @@ internal class TvLocalSourceImporter(private val activity: MainActivity) {
     }
 
     @Throws(Exception::class)
-    internal fun refresh() {
+    fun refresh() {
         val targetStore = store
         val targetLibrary = library
         if (addedSubscription && targetStore != null && targetLibrary != null) {

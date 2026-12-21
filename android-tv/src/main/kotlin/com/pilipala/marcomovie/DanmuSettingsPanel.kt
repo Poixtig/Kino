@@ -300,7 +300,7 @@ object DanmuSettingsPanel {
         )
 
     @JvmStatic
-    internal fun setEnabled(context: Context, series: String, enabled: Boolean) {
+    fun setEnabled(context: Context, series: String, enabled: Boolean) {
         val prefs = preferences(context)
         val editor = prefs.edit()
         if (series.isEmpty()) {
@@ -350,7 +350,7 @@ object DanmuSettingsPanel {
     ): AlertDialog = showLegacyAlertDialog(context, isTv, listener)
 
     @JvmStatic
-    internal fun showAppDialog(
+    fun showAppDialog(
         ma: MainActivity,
         isTv: Boolean,
         listener: OnConfigChangedListener?,
@@ -358,7 +358,7 @@ object DanmuSettingsPanel {
     ): AppDialog = showAppDialog(ma, isTv, "", listener, afterDismiss)
 
     @JvmStatic
-    internal fun showAppDialog(
+    fun showAppDialog(
         ma: MainActivity,
         isTv: Boolean,
         series: String,

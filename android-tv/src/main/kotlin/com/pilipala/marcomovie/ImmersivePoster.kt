@@ -155,8 +155,10 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         fun isTmdbAuthoritative(): Boolean = sourceTag.startsWith("tmdb:")
     }
 
-    fun interface HeroColorsCallback {
+    interface HeroColorsCallback {
         fun onHeroColors(leftColor: Int, rightColor: Int)
+
+        fun onHeroLogo(logoUrl: String?) {}
     }
 
     fun interface LogoListener {
@@ -1148,7 +1150,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         }
 
         @JvmStatic
-        fun encodeArtworkBundlesJson(snapshot: Map<String, ArtworkBundle>?): String =
+        fun encodeArtworkBundlesJson(snapshot: Map<String?, ArtworkBundle?>?): String =
             KinoDetailMatchingPolicy.encodeArtworkBundlesJson(snapshot)
 
         @JvmStatic
@@ -1941,7 +1943,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
             a: MainActivity,
             item: Cms.Video,
             target: ImageView,
-            seq: IntArray,
+            seq: IntArray?,
             token: Int,
             generation: Int,
             frameW: Int,

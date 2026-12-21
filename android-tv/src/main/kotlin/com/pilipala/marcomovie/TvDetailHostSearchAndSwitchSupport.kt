@@ -326,8 +326,9 @@ internal object TvDetailHostSearchAndSwitchSupport {
         val expandSearch = arrayOfNulls<Runnable>(1)
         val expanded = booleanArrayOf(false)
         val onBound = Runnable {
-            if (expanded[0] && session.coordinator != null) {
-                session.coordinator.close()
+            val coord = session.coordinator
+            if (expanded[0] && coord != null) {
+                coord.close()
                 val count = session.snapshot(activeSite[0]?.key).size
                 ui.setPreSearchStatus(if (count == 0) "" else "已聚合 $count 个同名片源")
             }
@@ -569,7 +570,7 @@ internal object TvDetailHostSearchAndSwitchSupport {
             ui.setLoadingStatus("正在继续匹配其余已启用片源…")
             ui.setPreSearchStatus("正在匹配其余 ${remainingSites.size} 个片源…")
             val requestMs = TvDetailHost.cardSearchRequestMs(a, remainingSites.size)
-            session.coordinator =
+            val nextCoord =
                 SearchCoordinator(
                     search,
                     onSource,
@@ -582,7 +583,8 @@ internal object TvDetailHostSearchAndSwitchSupport {
                     8,
                     TvDetailHost.INLINE_PRE_SEARCH_CONCURRENCY
                 )
-            session.coordinator.start(remainingSites, query)
+            session.coordinator = nextCoord
+            nextCoord.start(remainingSites, query)
         }
         val firstRequestMs: Long =
             if (bindFirstPlayable) {

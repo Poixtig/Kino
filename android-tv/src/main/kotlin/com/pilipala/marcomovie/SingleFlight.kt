@@ -10,7 +10,7 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 /** Share in-progress initialization without holding a global lock during plugin work. */
-internal class SingleFlight<T> {
+class SingleFlight<T> {
     private class Pending<T>(val task: FutureTask<T>) {
         val createdAtNanos: Long = System.nanoTime()
     }

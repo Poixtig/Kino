@@ -644,7 +644,7 @@ internal object ImageLoader {
                             options.inPreferredConfig = Bitmap.Config.RGB_565
                         }
                         options.inJustDecodeBounds = false
-                        RequestScope.current().check()
+                        RequestScope.current()?.check()
                         var bitmap = KinoBitmapPool.decodeReusable(bytes, options)
                         bitmap = downscaleTvCardPosterIfOversized(a, bitmap, width, height)
                         if (bitmap != null) {
@@ -663,7 +663,7 @@ internal object ImageLoader {
     }
 
     internal fun interface BitmapCallback {
-        fun onBitmap(bitmap: Bitmap)
+        fun onBitmap(bitmap: Bitmap?)
     }
 
     internal fun interface FocusSizedPoster {
@@ -812,7 +812,7 @@ internal object ImageLoader {
                         options.inPreferredConfig = Bitmap.Config.RGB_565
                     }
                     options.inJustDecodeBounds = false
-                    RequestScope.current().check()
+                    RequestScope.current()?.check()
                     val decoded = KinoBitmapPool.decodeReusable(bytes, options)
                     val bitmap = downscaleTvCardPosterIfOversized(a, decoded, width, height) ?: return@submit
                     if (Thread.currentThread().isInterrupted || !hasActiveWaiters(key, owned, a.generation)) {
@@ -1109,7 +1109,7 @@ internal object ImageLoader {
                         )
                     options.inPreferredConfig = Bitmap.Config.ARGB_8888
                     options.inJustDecodeBounds = false
-                    RequestScope.current().check()
+                    RequestScope.current()?.check()
                     var decoded = KinoBitmapPool.decodeReusable(bytes, options) ?: return@submit
                     if (!normalized.contains("tv_clearlogo_v3_") &&
                         !normalized.contains("tv_clearlogo_v4_")
@@ -1313,7 +1313,7 @@ internal object ImageLoader {
                     options.inPreferredConfig =
                         KinoImageBudget.preferredBitmapConfig(detail, a.isTvDevice())
                     options.inJustDecodeBounds = false
-                    RequestScope.current().check()
+                    RequestScope.current()?.check()
                     val decoded = KinoBitmapPool.decodeReusable(bytes, options)
                     val bitmap =
                         if (!detail) {
@@ -1584,8 +1584,8 @@ internal object ImageLoader {
         ImageLoaderArtworkHttpSupport.upgradePosterUrl(rawUrl, detail, landscape)
 
     @JvmStatic
-    fun defaultArtworkReferer(url: String?): String? =
-        ImageLoaderArtworkHttpSupport.defaultArtworkReferer(url)
+    fun defaultArtworkReferer(url: String?): String =
+        ImageLoaderArtworkHttpSupport.defaultArtworkReferer(url) ?: ""
 
     @JvmStatic
     fun applyArtworkHeaders(

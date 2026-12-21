@@ -452,15 +452,15 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
                     override fun onSessionReady(segmented: Boolean) {
                         if (closed || segmentCache !== cache) return
                         postInvalidate()
-                        hostListener?.onSessionReady(segmented, cache.knownTotalCommentCount)
+                        hostListener?.onSessionReady(segmented, cache.getKnownTotalCommentCount())
                     }
 
                     override fun onError(message: String?) {
                         if (closed || segmentCache !== cache) return
-                        val err = cache.lastError
+                        val err = cache.getLastError()
                         val fi = DanmuProvider.FailureInfo.classify(err)
                         val stage =
-                            if (cache.currentSession == null) "open_session" else "fetch_window"
+                            if (cache.getCurrentSession() == null) "open_session" else "fetch_window"
                         AppLog.w(
                             "DanmakuView",
                             DanmuProvider.FailureInfo.sanitizedDiagnostic(
@@ -657,7 +657,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
 
         val effectiveMs =
             if (cache != null) {
-                DanmuSegmentCache.computeEffectiveMs(rawNow, cache.timeOffsetMs)
+                DanmuSegmentCache.computeEffectiveMs(rawNow, cache.getTimeOffsetMs())
             } else {
                 DanmuSegmentCache.computeEffectiveMs(rawNow, timeOffsetMs)
             }
@@ -682,7 +682,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         strokePaint.alpha = min(255, (alpha * 0.90f).roundToInt())
 
         val rowCap = configuredMaxRows
-        val itemCap = if (tvMode) tvPacingMonitor.effectiveMaxItems else 120
+        val itemCap = if (tvMode) tvPacingMonitor.getEffectiveMaxItems() else 120
         val scrollDurationMs = LayoutEngine.computeScrollDurationMs(tvMode, speedMultiplier)
         val bottomSafeInsetPx = max(MIN_BOTTOM_SAFE_INSET_DP, subtitleBottomClearanceDp) * density
 
@@ -704,14 +704,15 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
             widthMeasurer
         )
 
-        val slots = layoutEngine.slots
+        val slots = layoutEngine.getSlots()
         for (i in slots.indices) {
             val slot = slots[i]
-            if (!slot.active || slot.text == null) continue
-            canvas.drawText(slot.text, slot.x, slot.y, strokePaint)
+            val slotText = slot.text
+            if (!slot.active || slotText == null) continue
+            canvas.drawText(slotText, slot.x, slot.y, strokePaint)
             paint.color = 0xff000000.toInt() or (slot.rgbColor and 0xffffff)
             paint.alpha = alpha
-            canvas.drawText(slot.text, slot.x, slot.y, paint)
+            canvas.drawText(slotText, slot.x, slot.y, paint)
         }
 
         if (playing) postInvalidateOnAnimation()

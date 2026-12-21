@@ -270,7 +270,7 @@ internal class HomeDock(host: MainActivity) {
             )
 
             // Apple tvOS centered floating obsidian-glass capsule around top nav items.
-            rail.background = TvV17Surface.rounded(0x6610141e, a.dp(999f), 0x24ffffff, a.dp(1f))
+            rail.background = TvV17Surface.rounded(0x6610141e, a.dp(999f).toFloat(), 0x24ffffff, a.dp(1f))
             rail.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
         } else if (tvLeft) {
             val theme = TvV17Theme(
@@ -294,12 +294,12 @@ internal class HomeDock(host: MainActivity) {
         } else if (a.isTvDevice()) {
             rail.background = TvGlassTier.createLiquidCapsule(
                 a,
-                a.dp((25f * fitScale).roundToInt().toFloat()),
+                a.dp((25f * fitScale).roundToInt().toFloat()).toFloat(),
                 TvGlassTier.currentTier(a),
                 true
             )
         } else {
-            a.glass(rail, (25f * fitScale).roundToInt())
+            a.glass(rail, (25f * fitScale).roundToInt().toFloat())
         }
         rail.elevation = if (a.isTvDevice()) 0f else a.dp(6f).toFloat()
         val size = when {
@@ -889,7 +889,8 @@ internal class HomeDock(host: MainActivity) {
         if (view != null && tvLeft) view.nextFocusLeftId = items[0].id
     }
 
-    fun key(event: KeyEvent): Boolean {
+    fun key(event: KeyEvent?): Boolean {
+        if (event == null) return false
         val focused = a.currentFocus
         if (!contains(focused)) return false
         val key = event.keyCode

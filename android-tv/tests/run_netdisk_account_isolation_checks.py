@@ -223,10 +223,10 @@ def main():
         prod_sources = [original_source, *extra_sources]
         prod_kt = [p for p in prod_sources if p.suffix == ".kt"]
         prod_java = [p for p in prod_sources if p.suffix == ".java"]
-        fixture_java = Path(__file__).parent / "fixtures/netdisk-account-isolation/NetdiskAccountIsolationChecks.java"
+        fixture_kt = Path(__file__).parent / "fixtures/netdisk-account-isolation/NetdiskAccountIsolationChecks.kt"
         runtime_cp = [str(work), str(json_jar)]
 
-        if prod_kt:
+        if prod_kt or fixture_kt.exists():
             kotlinc = os.environ.get("KOTLINC") or shutil.which("kotlinc")
             if not kotlinc:
                 print(
@@ -240,31 +240,22 @@ def main():
                 raise AssertionError(f"kotlin-stdlib.jar not found next to kotlinc: {kotlin_stdlib}")
             runtime_cp.append(str(kotlin_stdlib))
 
-            # 1. Compile stubs
+            # 1. Compile stubs (and any legacy Java prod sources when --original is used)
             subprocess.run(
                 [
                     str(jdk / ("javac" + SUFFIX)), "-encoding", "UTF-8", "-source", "8", "-target", "8",
                     "-Xlint:-options", "-classpath", str(json_jar), "-d", str(work),
-                    *map(str, paths),
+                    *map(str, paths), *map(str, prod_java),
                 ],
                 check=True,
             )
-            # 2. Compile Kotlin production sources against stubs + org.json
+            # 2. Compile Kotlin production sources + NetdiskAccountIsolationChecks.kt against stubs + org.json
             subprocess.run(
                 [
                     kotlinc, "-jvm-target", "1.8",
                     "-cp", os.pathsep.join((str(work), str(json_jar))),
                     "-d", str(work),
-                    *map(str, prod_kt),
-                ],
-                check=True,
-            )
-            # 3. Compile NetdiskAccountIsolationChecks.java against Kotlin classes
-            subprocess.run(
-                [
-                    str(jdk / ("javac" + SUFFIX)), "-encoding", "UTF-8", "-source", "8", "-target", "8",
-                    "-Xlint:-options", "-classpath", os.pathsep.join(runtime_cp), "-d", str(work),
-                    *map(str, prod_java), str(fixture_java),
+                    *map(str, prod_kt), str(fixture_kt),
                 ],
                 check=True,
             )

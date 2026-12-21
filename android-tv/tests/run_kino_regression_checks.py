@@ -276,7 +276,7 @@ def check_v122_upstream_sync() -> None:
     ncs = read(JAVA_SRC / "NetdiskCookieSync.java")
     cat = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/CatalogScreen.kt")
     qr = read(JAVA_SRC / "TvNetdiskDirectQr.java")
-    nqb = read(JAVA_SRC / "NetdiskQrBubble.java")
+    nqb = read(KOTLIN_MARCOMOVIE / "NetdiskQrBubble.kt")
     norm = read(JAVA_SRC / "TvTitleNormalizer.java")
 
     check(
@@ -305,7 +305,7 @@ def check_v122_upstream_sync() -> None:
     check(
         "TvNetdiskDirectQr wired into NetdiskQrBubble for Quark/UC/Baidu/Ali direct QR login",
         ("static boolean supports(String driveKey)" in qr or "fun supports(driveKey: String?): Boolean" in qr)
-        and "static boolean showNativeDirectQrBubble(" in nqb,
+        and ("static boolean showNativeDirectQrBubble(" in nqb or "fun showNativeDirectQrBubble(" in nqb),
         "Missing TvNetdiskDirectQr or showNativeDirectQrBubble wiring",
     )
     check(
@@ -319,7 +319,7 @@ def check_v122_upstream_sync() -> None:
 
 def check_v123_catpaw_and_uc_tv() -> None:
     ncs = read(JAVA_SRC / "NetdiskCookieSync.java") + "\n" + read(JAVA_SRC / "NetdiskCookiePurgeAndCatPawSupport.java")
-    nqb = read(JAVA_SRC / "NetdiskQrBubble.java")
+    nqb = read(KOTLIN_MARCOMOVIE / "NetdiskQrBubble.kt")
     ap = read(JAVA_SRC / "AccountPanel.java") + "\n" + read(JAVA_SRC / "AccountPanelDriveRoutingSupport.java")
     uctv = read(JAVA_SRC / "TvUcTvOpenApi.java")
     csr = read(JAVA_SRC / "TvCloudShareResolver.java")
@@ -334,7 +334,7 @@ def check_v123_catpaw_and_uc_tv() -> None:
     check(
         "UC TV dual-mode QR (扫码②) wired in TvUcTvOpenApi, NetdiskQrBubble, and AccountPanel",
         ("static QrSession startQrSession(" in uctv or "fun startQrSession(" in uctv)
-        and "static boolean showNativeUcTvQrBubble(" in nqb
+        and ("static boolean showNativeUcTvQrBubble(" in nqb or "fun showNativeUcTvQrBubble(" in nqb)
         and "扫码② UC TV 双端加速" in ap,
         "Missing UC TV 扫码② wiring",
     )
@@ -963,7 +963,7 @@ def check_v173_iso_rampup_and_multi_sub() -> None:
 def check_v174_ui_fluidity_and_log_hardening() -> None:
     sound = read(JAVA_SRC / "TvFocusSound.java")
     nav = read(KT_SRC / "com/pilipala/marcomovie/KinoMainNavigationController.kt")
-    dock = read(JAVA_SRC / "HomeDock.java")
+    dock = read(KOTLIN_MARCOMOVIE / "HomeDock.kt")
     settings = read(JAVA_SRC / "SettingsScreen.java")
     glass = read(JAVA_SRC / "TvGlassTier.java")
     main_act = read(JAVA_SRC / "MainActivity.java")
@@ -979,8 +979,8 @@ def check_v174_ui_fluidity_and_log_hardening() -> None:
         "playAsync(" in sound
         and "invalidateEnabledCache()" in sound
         and "isRapidDpadTap(" in nav
-        and "ownerRoot != null ? ownerRoot : v" in dock
-        and "edgeShade.setPivotX(0f)" in dock
+        and ("ownerRoot != null ? ownerRoot : v" in dock or "ownerRoot ?: v" in dock)
+        and ("edgeShade.setPivotX(0f)" in dock or "edgeShade.pivotX = 0f" in dock or "shade.pivotX = 0f" in dock)
         and "tvCategorySwitchDebounceMs(" in settings
         and "KEYCODE_DPAD_RIGHT" in settings
         and "isWeakTvGpuSignature(" in glass,

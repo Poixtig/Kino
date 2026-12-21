@@ -164,7 +164,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                     )
                 )
                 a.ui.post {
-                    if (token.isCancelled ||
+                    if (token.isCancelled() ||
                         serial != host.danmuSessionSerial ||
                         loadSer != host.danmuLoadSerial ||
                         !host.isDanmuOwnerStillActive(ownerSnap)
@@ -306,7 +306,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                     null
                 )
                 a.ui.post {
-                    if (token.isCancelled ||
+                    if (token.isCancelled() ||
                         serial != host.danmuSessionSerial ||
                         loadSer != host.danmuLoadSerial ||
                         !host.isDanmuOwnerStillActive(ownerSnap)

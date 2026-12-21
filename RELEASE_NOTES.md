@@ -1,15 +1,9 @@
-# Kino v0.1.74 (Build 183)
+# Kino v0.1.75 (Build 184)
 
-## Rust 原生解析与高频文本扫描下沉
-- `libkino_stream_core.so` 新增 9 个纯安全 Rust 原生解析/扫描模块（`xmltv_scan.rs`、`playlist_scan.rs`、`danmaku_scan.rs`、`hls_scan.rs`、`config_scan.rs`、`subtitle_scan.rs`、`nfo_scan.rs`、`html_scan.rs` 等，全仓 Rust 保持零 `unsafe` / 零 `unwrap` / 零 `panic!`），大幅降低 32 位 `armeabi-v7a` 电视盒子解析大型节目单、弹幕、字幕与片源配置时的 JVM 堆分配峰值
-- 预编译全仓 264 处热点正则（Java 与 Kotlin 方法体内常量正则全面清零），并在 CI 门禁加入防回潮静态校验
+## Rust 像素渲染与弹幕解析下沉
+- `libkino_stream_core.so` 新增 `pixel_ops.rs` 与 `jni_pixel.rs`（零 `unsafe` / 零 `unwrap` / 零 `panic!`），将海报 ARGB 盒式模糊（`box_blur_argb`）、磨砂玻璃材质合成（`render_glasswork`）与主色调提取（`extract_ambient_color`）下沉至 Rust 原生层，显著降低首页与详情页切换时的 JVM 堆分配与 GC 抖动，同时保留 Kotlin 自动回退路径
+- 扩展 `danmaku_scan.rs` 新增 Dandanplay JSON 弹幕原生解析（复用 `DMK1` 紧凑二进制协议），打通弹幕 XML 与 JSON 双快路径，减少大体积弹幕加载的瞬时内存峰值
 
-## 全仓 Kotlin 模块化收关与 TV 焦点/渲染性能精修
-- 完成 101 个 Kotlin 业务/UI 支持模块抽离，彻底收关全仓所有非单测锁定的大型 TV Java 类，同步清理 59 处不可达 `!isTvDevice()` 移动端死分支与冗余字段
-- 统一在 `TvV17Surface.applyRounded`、本地磁盘海报墙、外观工作室双色调色盘、直播频道抽屉、选源管理、云同步、睡眠定时与首播导览等 11 处交互焦点路径改为**原地复用 `GradientDrawable`**，消除遥控器快速连按时的对象分配与 GC 抖动
-- 修复 `EpisodeHoldSwitchOverlay`（60fps 长按切集）、`TvArtisticTitleView` 与 `TvSpecBadgeView` 在 `onDraw` 中每帧分配 `Paint.FontMetrics` / 倒计时字符串的问题，严格兑现零分配绘制
-
-## 稳定性与并发安全加固
-- 收敛 `CatPawSettings` 局域网中继（`LanCatPawRelay`）与 `KinoOnlineSubtitleClient` 并发请求至有界线程池，避免局域网突发连接或字幕竞速产生无界线程
-- 修复 `FocusMotion.style()` 潜在空指针、`TvLocalDriveScreen` 刮削回调 `isFinishing()/isDestroyed()` 生命周期防护、`TvAppearanceStudioSupport` 预设数组越界保护、`TvFirstPlayGuideOverlay` 离屏动画泄漏及 `KinoCompanionServer` 套接字关闭竞态
-- 优化 `scripts/build_android_tv.py` Kotlin 编译堆上限（`-J-Xmx2g`），确保多模块增量与全量构建稳定
+## 全仓库 100% 纯 Kotlin + Rust 架构收口
+- 完成最后 39 个自研、共享模块与外部 ABI 兼容层（HUD、Emby/CatPaw/Glasswork、`shared/kotlin`、Media3 FFmpeg 解码与渲染、`TvSubtitleSource`、Sardine WebDAV、CatVod `Spider` 反射层、SMTT X5 垫片）及 CI 活跃测试夹具的 Kotlin 迁移，完整保持 JVM/JNI/Spider JAR 字节码兼容
+- 清理 117 个未接入 CI 的历史旧 Java 测试夹具与 76 个孤立旧测试脚本，并精简全部构建与 CI 门禁脚本至纯 Kotlin 路径，全仓库正式达成 **607 个 `.kt` + 21 个 `.rs` + 0 个 `.java`** 的干净基线

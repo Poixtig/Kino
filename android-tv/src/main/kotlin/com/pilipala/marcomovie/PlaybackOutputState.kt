@@ -10,7 +10,7 @@ package com.pilipala.marcomovie
  * black-screen recovery never conflate audio-only playback, paused state, black-screen intros, or
  * MPV's unconfirmed `FILE_LOADED` event with a genuine "prepared but no picture" fault.
  */
-class PlaybackOutputState(
+internal class PlaybackOutputState(
     @JvmField val sessionId: Int,
     @JvmField val mpvEngine: Boolean,
     @JvmField var foreground: Boolean

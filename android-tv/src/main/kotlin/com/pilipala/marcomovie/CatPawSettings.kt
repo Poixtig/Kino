@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /** Explicit local settings entry; the source owns its login and configuration UI. */
-object CatPawSettings {
+internal object CatPawSettings {
     private const val TV_FOCUS_ASSIST_JS =
         "(function(){try{" +
             "if(!document.getElementById('marco-tv-focus-css')){" +

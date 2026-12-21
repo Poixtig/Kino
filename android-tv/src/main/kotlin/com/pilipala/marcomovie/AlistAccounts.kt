@@ -19,7 +19,7 @@ import org.json.JSONObject
  * without modifying `Prefs.KEYS`. On TV, every text input attaches [TvQrInputHelper] so
  * users can paste AList URLs and credentials from their phone via QR bubble.
  */
-object AlistAccounts {
+internal object AlistAccounts {
     const val PREFS_FILE = "alist_mounts"
     const val KEY_MOUNTS = "mounts_json"
 

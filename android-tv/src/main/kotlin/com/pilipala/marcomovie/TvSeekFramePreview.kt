@@ -404,7 +404,7 @@ internal class TvSeekFramePreview private constructor(
         var retriever: MediaMetadataRetriever? = null
         var remote: MediaDataSource? = null
         return try {
-            if (hls != null) return hls.frame(position, currentBudget, perf)
+            if (hls != null) return hls.frame(position, currentBudget.toLong(), perf)
             retriever = MediaMetadataRetriever()
             if (network) {
                 val file = TvPreviewRangeFile(URL(address), currentBudget, playbackHeaders)

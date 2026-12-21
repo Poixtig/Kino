@@ -326,9 +326,9 @@ internal object VideoFilters {
     @JvmOverloads
     fun remoteValues(
         definitions: List<Definition>?,
-        selected: Map<String, String>?,
+        selected: MutableMap<String, String>?,
         includeHttpCmsFallback: Boolean = false,
-    ): Map<String, String> {
+    ): MutableMap<String, String> {
         val values = LinkedHashMap<String, String>()
         if (definitions == null || selected == null) return values
         for (def in definitions) {

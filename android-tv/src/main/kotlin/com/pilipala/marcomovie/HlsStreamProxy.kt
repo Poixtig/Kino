@@ -253,19 +253,24 @@ object HlsStreamProxy {
         if (nextUrl == null || !Cms.isHttp(nextUrl)) return
         val lower = QUERY_OR_HASH_PAT.split(nextUrl, 2)[0].lowercase(Locale.ROOT)
         if (lower.endsWith(".m3u8") || lower.endsWith(".key") || lower.endsWith(".vtt")) return
-        KinoHlsPrefetcher.prefetch(session.id, nextId, nextUrl) { url ->
-            try {
-                MediaDiskCache.openUpstreamCall(url, session.headers, null).use { up ->
-                    val resp = up.response
-                    val body = resp.body
-                    if (resp.code >= 400 || body == null) return@prefetch null
-                    val ct = resp.header("Content-Type")
-                    var safeCt = if (ct != null && LocalProxy.safe(ct)) ct else "video/mp2t"
-                    val expectedLen = parseOkHttpContentLength(resp)
-                    var bytes = readAllBounded(body.byteStream(), 4 * 1024 * 1024)
-                    if (bytes.isEmpty() || (expectedLen > 0 && bytes.size < expectedLen)) {
-                        return@prefetch null
-                    }
+        KinoHlsPrefetcher.prefetch(
+            session.id,
+            nextId,
+            nextUrl,
+            object : KinoHlsPrefetcher.SegmentFetcher {
+                override fun fetch(url: String): KinoHlsPrefetcher.CachedSegment? {
+                    return try {
+                        MediaDiskCache.openUpstreamCall(url, session.headers, null).use { up ->
+                            val resp = up.response
+                            val body = resp.body
+                            if (resp.code >= 400 || body == null) return null
+                            val ct = resp.header("Content-Type")
+                            var safeCt = if (ct != null && LocalProxy.safe(ct)) ct else "video/mp2t"
+                            val expectedLen = parseOkHttpContentLength(resp)
+                            var bytes = readAllBounded(body.byteStream(), 4 * 1024 * 1024)
+                            if (bytes.isEmpty() || (expectedLen > 0 && bytes.size < expectedLen)) {
+                                return null
+                            }
                     val finalPath =
                         QUERY_OR_HASH_PAT.split(resp.request.url.toString(), 2)[0]
                             .lowercase(Locale.ROOT)
@@ -283,12 +288,14 @@ object HlsStreamProxy {
                             safeCt = "video/mp2t"
                         }
                     }
-                    KinoHlsPrefetcher.CachedSegment(bytes, safeCt)
+                            KinoHlsPrefetcher.CachedSegment(bytes, safeCt)
+                        }
+                    } catch (_: Throwable) {
+                        null
+                    }
                 }
-            } catch (_: Throwable) {
-                null
-            }
-        }
+            },
+        )
     }
 
     @Throws(IOException::class)
@@ -492,7 +499,7 @@ object HlsStreamProxy {
                                 bodyStream.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
                             if (n == -1) break
                             if (n > 0) {
-                                MediaDiskCache.recordUpstreamBytes(n.toLong())
+                                MediaDiskCache.recordUpstreamBytes(n)
                                 out.write(buf, 0, n)
                                 val cap = flightCapture
                                 if (cap != null) {
@@ -513,7 +520,7 @@ object HlsStreamProxy {
                             val n = bodyStream.read(buf)
                             if (n == -1) break
                             if (n == 0) continue
-                            MediaDiskCache.recordUpstreamBytes(n.toLong())
+                            MediaDiskCache.recordUpstreamBytes(n)
                             out.write(
                                 "${Integer.toHexString(n)}\r\n".toByteArray(StandardCharsets.US_ASCII),
                             )

@@ -341,7 +341,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         playSpeed = max(0.5f, min(2.0f, speed))
         smoothClock.setPlaySpeed(
             playSpeed,
-            clock.position().toLong(),
+            clock.position(),
             clock.playing(),
             SystemClock.elapsedRealtime()
         )
@@ -606,7 +606,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
 
     private fun smoothNow(): Long =
         smoothClock.sample(
-            clock.position().toLong(),
+            clock.position(),
             clock.playing(),
             SystemClock.elapsedRealtime()
         )
@@ -692,7 +692,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
             viewW,
             viewH,
             pxSize,
-            paddingTop,
+            paddingTop.toFloat(),
             bottomSafeInsetPx,
             area,
             rowCap,

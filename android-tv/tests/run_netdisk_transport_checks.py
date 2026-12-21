@@ -360,7 +360,7 @@ def run_transport_contract_tests() -> None:
         "NETDISK_TRANSPORT_MODE" in prefs
         and "NETDISK_TRANSPORT_MODE" in settings
         and "NETDISK_TRANSPORT_MODE" in registry
-        and "new int[] {50, 100, 150}" in settings
+        and ("new int[] {50, 100, 150}" in settings or "intArrayOf(50, 100, 150)" in settings)
         and "ranges.put(BUFFER_SECONDS, new int[] {15, 150})" in prefs,
     )
     hls_src = read(JAVA_SRC / "HlsStreamProxy.java")
@@ -507,7 +507,7 @@ def run_transport_contract_tests() -> None:
         and "Pattern.compile(" not in diag_kt
         and "KinoSourcePickerOnboarding.showWelcomeOnboarding(" in sp_java
         and "KinoSourcePickerOnboarding.attachTopToolVectorIcon(" in sp_java
-        and "static Button createLightweightPillButton(" in sp_java
+        and ("static Button createLightweightPillButton(" in sp_java or "fun createLightweightPillButton(" in sp_java)
         and "shield.rewind()" in onboard_kt
         and "fan.rewind()" in onboard_kt,
     )
@@ -517,7 +517,7 @@ def run_transport_contract_tests() -> None:
         "Phase H KinoSourcePickerDepotDialogs + KinoMoviePlayerExtractorSupport split & null/finishing guards",
         "KinoSourcePickerDepotDialogs.showLegacySavedConfigs(" in sp_java
         and "KinoSourcePickerDepotDialogs.showWarehouses(" in sp_java
-        and "static void dismissActivePickerForHandoff(" in sp_java
+        and ("static void dismissActivePickerForHandoff(" in sp_java or "fun dismissActivePickerForHandoff(" in sp_java)
         and "a.config == null || a.configStore == null || a.prefs == null" in depot_kt
         and "if (a.isFinishing) return@post" in depot_kt
         and "KinoMoviePlayerExtractorSupport.wrapDisguisedMp3Extractors(" in mp
@@ -560,8 +560,8 @@ def run_transport_contract_tests() -> None:
     hs_java = read(JAVA_SRC / "HomeScreen.java")
     check(
         "Phase K KinoDetailNameplateRenderer + KinoHomeShelfNavigator split & Kotlin float-dp/null guards",
-        "KinoDetailNameplateRenderer.rebuildNameplateBadges(this);" in dt_java
-        and "KinoHomeShelfNavigator.moveBetweenShelves(this, focus, key);" in hs_java
+        "KinoDetailNameplateRenderer.rebuildNameplateBadges(this)" in dt_java
+        and "KinoHomeShelfNavigator.moveBetweenShelves(this, focus, key)" in hs_java
         and "val host = s.host ?: return" in np_kt
         and "val scroll = home.a.scroll ?: return" in shelf_kt
         and "if (focus == null) return false" in shelf_kt,
@@ -586,7 +586,7 @@ def run_transport_contract_tests() -> None:
     sbe_java = read(JAVA_SRC / "SettingsBackupEngine.java")
     check(
         "Phase M KinoMultiSourceWarehouseResolver + KinoBackupPrefsRestorer split & null/dedup guards",
-        "KinoMultiSourceWarehouseResolver.listSwitchableWarehouses(this, library, activeConfig);" in tms_java
+        "KinoMultiSourceWarehouseResolver.listSwitchableWarehouses(this, library, activeConfig)" in tms_java
         and "KinoMultiSourceWarehouseResolver.switchDepotAndBuild(" in tms_java
         and "private fun selectFirstAvailableSite(" in wh_kt
         and "val activeName = active.name?.trim().orEmpty()" in wh_kt
@@ -671,10 +671,10 @@ def run_transport_contract_tests() -> None:
     hs_java2 = read(JAVA_SRC / "HomeScreen.java")
     check(
         "Phase S KinoDetailMetadataEnricher + KinoHomeCategoryLoader split & null/regex guards",
-        "KinoDetailMetadataEnricher.fetchMdbListRatings(this, explicitOv, anchorDetails);" in det_java2
-        and "KinoDetailMetadataEnricher.prefetchVisibleTmdbEpisodeTitles(this);" in det_java2
+        "KinoDetailMetadataEnricher.fetchMdbListRatings(this, explicitOv, anchorDetails)" in det_java2
+        and "KinoDetailMetadataEnricher.prefetchVisibleTmdbEpisodeTitles(this)" in det_java2
         and "private val DIGITS_REGEX =" in enr_kt
-        and "KinoHomeCategoryLoader.loadCategory(this, first);" in hs_java2
+        and "KinoHomeCategoryLoader.loadCategory(this, first)" in hs_java2
         and "if (v != null && v.id != null && ids.add(v.id))" in cat_kt,
     )
     tog_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPluginToggleAndOvalStyler.kt")
@@ -686,7 +686,7 @@ def run_transport_contract_tests() -> None:
         "KinoPluginToggleAndOvalStyler.styleCompoundToggle(a, v)" in pds_java2
         and "KinoPluginToggleAndOvalStyler.suppressDecorativeOvalIfNeeded(a, v)" in pds_java2
         and "private fun applyToggleTextViewStyle(" in tog_kt
-        and "KinoSourcePickerShellController.showUnified(a, requestedGroup, initialTab, origin);" in sp_java3
+        and "KinoSourcePickerShellController.showUnified(a, requestedGroup, initialTab, origin)" in sp_java3
         and "if (a == null || a.isFinishing || a.isDestroyed) return" in shl_kt
         and "val selectedKey = shell.snap?.selectedKey" in shl_kt,
     )
@@ -722,8 +722,8 @@ def run_transport_contract_tests() -> None:
     ma_java4 = read(JAVA_SRC / "MainActivity.java")
     check(
         "Phase W KinoSettingsAccountRouter + KinoMainSourceBootstrap split & null/destroy guards",
-        "KinoSettingsAccountRouter.accountAction(this, action, explicitConfigSite);" in ss_java2
-        and "KinoSettingsAccountRouter.openDynamicConfigSiteAction(this, targetSite, action);" in ss_java2
+        "KinoSettingsAccountRouter.accountAction(this, action, explicitConfigSite)" in ss_java2
+        and "KinoSettingsAccountRouter.openDynamicConfigSiteAction(this, targetSite, action)" in ss_java2
         and "a.isFinishing || a.isDestroyed || ticket != a.generation" in sar_kt
         and "KinoMainSourceBootstrap.loadStartupSources(this, priorBootCrashes);" in ma_java4
         and "KinoMainSourceBootstrap.applyMultiSourceEffectiveBuild(" in ma_java4
@@ -771,8 +771,8 @@ def main() -> int:
         and "KinoImmersiveLandscapeLoader.prewarmArtworkAndLogo(" in ip_z
         and "a.isFinishing || a.isDestroyed" in il_kt
         and "wideBmp.isRecycled" in il_kt
-        and "KinoHomeGridRenderer.appendCards(this, start, epoch, restore);" in hs_z
-        and "KinoHomeGridRenderer.card(this, video, index);" in hs_z
+        and "KinoHomeGridRenderer.appendCards(this, start, epoch, restore)" in hs_z
+        and "KinoHomeGridRenderer.card(this, video, index)" in hs_z
         and "as? LinearLayout ?: break" in hg_kt
         and "as? ViewGroup ?: continue" in hg_kt,
     )
@@ -897,8 +897,8 @@ def main() -> int:
         and "if (keys.isEmpty()) return false" in saa_kt
         and "catch (rejected: Throwable)" in saa_kt
         and "AUTO_UPDATE_RUNNING.set(false)" in saa_kt
-        and "KinoSourcePickerSnapshotCache.obtainSnapshot(a);" in sp_s3
-        and "KinoSourcePickerSnapshotCache.warmSnapshotAsync(a);" in sp_s3
+        and "KinoSourcePickerSnapshotCache.obtainSnapshot(a)" in sp_s3
+        and "KinoSourcePickerSnapshotCache.warmSnapshotAsync(a)" in sp_s3
         and "clean == cleanNames" in sp_s3
         and "SourceDisplayName.isEnabled(a)" in sps_kt
         and "catch (_: RejectedExecutionException)" in sps_kt,
@@ -911,9 +911,9 @@ def main() -> int:
     dws_kt = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoDetailWarehouseAndSelectionHelper.kt")
     check(
         "Stage 4 Batch 1: KinoDetailWorkbenchLinesHelper + KinoDetailWarehouseAndSelectionHelper split, null-safe tag/row/prefs & lifecycle guards",
-        "KinoDetailWorkbenchLinesHelper.renderTier2Lines(this);" in dt_s4
-        and "KinoDetailWorkbenchLinesHelper.selectInlineLine(this, lineIndex, page, keepLineFocus, focusTag);" in dt_s4
-        and "KinoDetailWorkbenchLinesHelper.wireHorizontalRow(row, upId, downId);" in dt_s4
+        "KinoDetailWorkbenchLinesHelper.renderTier2Lines(this)" in dt_s4
+        and "KinoDetailWorkbenchLinesHelper.selectInlineLine(this, lineIndex, page, keepLineFocus, focusTag)" in dt_s4
+        and "KinoDetailWorkbenchLinesHelper.wireHorizontalRow(row, upId, downId)" in dt_s4
         and "activeTag == btn.tag" in dwl_kt
         and "val valid = row.filterNotNull()" in dwl_kt
         and "!host.isFinishing &&" in dwl_kt
@@ -969,9 +969,9 @@ def main() -> int:
         and "KinoPluginWindowAndCapsuleStyler.styleGenericPluginButton(" in pds_s5
         and "if (a == null || decor == null || a.isFinishing || a.isDestroyed) return" in pwcs_kt
         and "if (a == null || btn == null) return" in pwcs_kt
-        and "KinoSettingsCategoryAndRowHelper.switchTvCategoryInPlace(this, catIndex, moveFocusToRight);" in ss_s5
-        and "KinoSettingsCategoryAndRowHelper.addLinkRow(this, title, detail, key, action);" in ss_s5
-        and "a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)" in ss_s5
+        and "KinoSettingsCategoryAndRowHelper.switchTvCategoryInPlace(this, catIndex, moveFocusToRight)" in ss_s5
+        and "KinoSettingsCategoryAndRowHelper.addLinkRow(this, title, detail, key, action)" in ss_s5
+        and ("a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)" in ss_s5 or "a.prefs?.getBoolean(Prefs.REDUCED_TRANSPARENCY, false) == true" in ss_s5)
         and "if (screen.tvRightHost == null || a.isFinishing || a.isDestroyed) return" in scrh_kt
         and "row.setOnClickListener { action?.run() }" in scrh_kt,
     )

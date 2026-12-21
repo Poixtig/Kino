@@ -65,20 +65,15 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
         a.isTvDevice &&
             home.snapshot != null &&
             !SourceController.isConfigOrNetdiskSite(home.site) &&
-            home.state != null &&
-            home.state.category.isNotEmpty()
+            home.state?.category?.isNotEmpty() == true
 
     fun clearViews() {
         if (hasFocus()) {
             val wasApplying = home.applyingFilters
             home.applyingFilters = true
             try {
-                val safe =
-                    if (home.filterToggle != null && home.filterToggle.isShown) {
-                        home.filterToggle
-                    } else {
-                        home.selectedTab()
-                    }
+                val ft = home.filterToggle
+                val safe = if (ft != null && ft.isShown) ft else home.selectedTab()
                 safe?.requestFocus()
             } finally {
                 home.applyingFilters = wasApplying
@@ -105,8 +100,9 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             visibility = GONE
             return
         }
+        val st = home.state ?: return
         val definitions = home.filterDefinitions()
-        if (home.state.filtersExpanded) {
+        if (st.filtersExpanded) {
             val remoteBacked = VideoFilters.hasRemoteDefinitions(definitions)
             val signature =
                 KinoInlineFiltersPolicySupport.buildSchemaSignature(definitions, remoteBacked)
@@ -162,10 +158,10 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             }
             expandedClearBtn?.let { btn ->
                 btn.text =
-                    if (home.state.selectedFilters.isEmpty()) {
+                    if (st.selectedFilters.isEmpty()) {
                         "清空筛选"
                     } else {
-                        "清空筛选 (${home.state.selectedFilters.size})"
+                        "清空筛选 (${st.selectedFilters.size})"
                     }
                 styleAction(btn)
             }
@@ -174,7 +170,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             for (button in choices.keys) style(button)
             return
         }
-        if (home.state.selectedFilters.isEmpty()) {
+        if (st.selectedFilters.isEmpty()) {
             if (mode != "none") {
                 clearViews()
                 mode = "none"
@@ -184,7 +180,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             return
         }
         val summary = KinoInlineFiltersPolicySupport.buildSummaryText(
-            definitions, home.state.selectedFilters
+            definitions, st.selectedFilters
         )
         if (mode != "summary" || summaryRow == null) {
             clearViews()
@@ -211,7 +207,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 val wasApplying = home.applyingFilters
                 home.applyingFilters = true
                 try {
-                    home.state.filtersExpanded = true
+                    home.state?.filtersExpanded = true
                     render()
                     home.updateTabs()
                     home.wireNavigation()
@@ -226,8 +222,8 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             expandButton = expBtn
 
             val rstBtn = actionChip("清空", "home-filter-reset") {
-                home.state.selectedFilters.clear()
-                home.state.filtersExpanded = false
+                home.state?.selectedFilters?.clear()
+                home.state?.filtersExpanded = false
                 home.applyFilters()
             }
             val resetLp = LayoutParams(-2, a.dp((30 * home.navScale).roundToInt().toFloat()))
@@ -247,8 +243,9 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
         footer.gravity = Gravity.CENTER_VERTICAL
         footer.setPadding(a.dp((82 * home.navScale).roundToInt().toFloat()), a.dp(4f), 0, a.dp(2f))
         val clearBtn = actionChip("清空筛选", "home-filter-reset") {
-            if (home.state.selectedFilters.isNotEmpty()) {
-                home.state.selectedFilters.clear()
+            val stNow = home.state
+            if (stNow != null && stNow.selectedFilters.isNotEmpty()) {
+                stNow.selectedFilters.clear()
                 home.applyFilters()
             }
         }
@@ -258,16 +255,12 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
         expandedClearBtn = clearBtn
 
         val collapseBtn = actionChip("收起筛选", "home-filter-collapse") {
-            home.state.filtersExpanded = false
+            home.state?.filtersExpanded = false
             render()
             home.updateTabs()
             home.wireNavigation()
-            val fallback =
-                if (home.filterToggle != null && home.filterToggle.isShown) {
-                    home.filterToggle
-                } else {
-                    home.selectedTab()
-                }
+            val ft = home.filterToggle
+            val fallback = if (ft != null && ft.isShown) ft else home.selectedTab()
             fallback?.requestFocus()
         }
         footer.addView(collapseBtn, LayoutParams(-2, a.dp((30 * home.navScale).roundToInt().toFloat())))
@@ -323,17 +316,18 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             UiCompat.setDefaultFocusHighlightEnabled(button, false)
             choices[button] = arrayOf(def.dimension, choice.value)
             button.setOnClickListener {
-                val current = home.state.selectedFilters[def.dimension] ?: ""
+                val stNow = home.state ?: return@setOnClickListener
+                val current = stNow.selectedFilters[def.dimension] ?: ""
                 when {
                     choice.value.isEmpty() -> {
                         if (current.isEmpty()) return@setOnClickListener
-                        home.state.selectedFilters.remove(def.dimension)
+                        stNow.selectedFilters.remove(def.dimension)
                     }
                     choice.value == current -> {
-                        home.state.selectedFilters.remove(def.dimension)
+                        stNow.selectedFilters.remove(def.dimension)
                     }
                     else -> {
-                        home.state.selectedFilters[def.dimension] = choice.value
+                        stNow.selectedFilters[def.dimension] = choice.value
                     }
                 }
                 home.applyFilters()
@@ -364,8 +358,9 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
     }
 
     fun style(button: TextView) {
+        val selected = home.state?.selectedFilters ?: return
         KinoInlineFiltersPolicySupport.styleChoice(
-            a, button, choices[button], home.state.selectedFilters
+            a, button, choices[button], selected
         )
     }
 

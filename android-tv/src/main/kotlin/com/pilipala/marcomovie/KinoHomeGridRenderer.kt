@@ -463,9 +463,10 @@ object KinoHomeGridRenderer {
                 h.cancelHeroPreview()
             }
         }
+        val amb = h.ambient
         if (index == 0 &&
-            h.ambient != null &&
-            (h.ambient.wanted?.isAttachedToWindow != true)
+            amb != null &&
+            (amb.wanted?.isAttachedToWindow != true)
         ) {
             h.maybeFollowCardAmbient(art)
         }

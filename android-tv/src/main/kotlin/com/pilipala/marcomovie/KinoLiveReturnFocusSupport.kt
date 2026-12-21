@@ -33,7 +33,7 @@ internal object KinoLiveReturnFocusSupport {
                     if (g == null || LivePreferences.SEARCH_GROUP_NAME == g.name) continue
                     val idx = g.channels.indexOf(channel)
                     if (idx >= 0) {
-                        matchedGroup = g.name
+                        matchedGroup = g.name ?: ""
                         matchedOrderKey = LivePreferences.channelOrderKeyAt(g.channels, idx)
                         break
                     }

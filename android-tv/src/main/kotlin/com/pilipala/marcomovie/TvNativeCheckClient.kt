@@ -278,13 +278,14 @@ internal class TvNativeCheckClient(context: Context) : AutoCloseable {
         @Throws(Exception::class)
         fun fetchPage(
             activity: MainActivity,
-            scope: TvSearchContext,
+            scope: TvSearchContext?,
             site: Cms.Site,
             term: String,
             page: Int,
         ): Cms.Listing {
             val snapshot = activity.config
-            if (!scope.matches(snapshot, activity.privateMode, activity.engineEpoch) ||
+            if (scope == null ||
+                !scope.matches(snapshot, activity.privateMode, activity.engineEpoch) ||
                 Thread.currentThread().isInterrupted
             ) {
                 throw InterruptedException()

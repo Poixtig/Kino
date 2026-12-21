@@ -63,9 +63,8 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
     fun getLoudnessBoostDb(): Int = requestedBoostDb
 
     @Throws(UnhandledAudioFormatException::class)
-    override fun onConfigure(inputAudioFormat: AudioFormat?): AudioFormat {
-        if (inputAudioFormat == null ||
-            inputAudioFormat.sampleRate <= 0 ||
+    override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        if (inputAudioFormat.sampleRate <= 0 ||
             inputAudioFormat.channelCount <= 0 ||
             inputAudioFormat.channelCount > MAX_CHANNELS
         ) {

@@ -203,11 +203,12 @@ internal class TvSeekStoryboard private constructor(@JvmField val index: URI) {
         @JvmOverloads
         @Throws(IOException::class)
         fun download(
-            uri: URI,
+            uri: URI?,
             maxBytes: Int,
             budget: TvPreviewRangeFile.Budget,
             prefix: Boolean = false,
         ): ByteArray {
+            if (uri == null) throw IOException("Preview unavailable")
             if (!budget.active()) throw IOException("Preview cancelled")
             val deadline = System.nanoTime() + if (budget.seekHls) 3_750_000_000L else 3_000_000_000L
             val connection = uri.toURL().openConnection() as HttpURLConnection

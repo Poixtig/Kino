@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
  * - Tier 3: Segmented episode grid (`1-50`, `51-100`, `正序/倒序`, `EqualHeightEpisodeRow`)
  * - Display-only cast strip and optional related multi-season shelf
  */
-class TvV17DetailScreen(
+internal class TvV17DetailScreen(
     a: MainActivity,
     site: Cms.Site,
     video: Cms.Video,
@@ -97,7 +97,7 @@ class TvV17DetailScreen(
      * Pure-JVM testable model of the 3-tier inline workbench state and deterministic DPAD focus
      * navigation chain: `primary <-> tier1 <-> tier2 <-> tier3_controls <-> tier3_grid`.
      */
-    class WorkbenchState : TvV17DetailWorkbenchState()
+    internal class WorkbenchState : TvV17DetailWorkbenchState()
 
     enum class SourceHero(@JvmField val label: String) {
         PLAY(""),
@@ -321,7 +321,7 @@ class TvV17DetailScreen(
         content.setPadding(a.dp(sidePadDp.toFloat()), 0, a.dp(sidePadDp.toFloat()), a.dp(64f))
         content.clipChildren = false
         content.clipToPadding = false
-        scroll.addView(content, ScrollView.LayoutParams(-1, -2))
+        scroll.addView(content, FrameLayout.LayoutParams(-1, -2))
 
         // Pinned top bar + top legibility scrim above scroll (scroll clipped below topBarSafeInsetPx)
         topScrim = View(a)
@@ -1066,7 +1066,7 @@ class TvV17DetailScreen(
             if (details.posterUrl.isNotEmpty() &&
                 cover.visibility == View.VISIBLE &&
                 cover.backdrop.wideBitmap == null &&
-                (cover.backdrop.rawBitmap == null || cover.backdrop.rawBitmap.isRecycled)
+                (cover.backdrop.rawBitmap.let { it == null || it.isRecycled })
             ) {
                 a.poster(details.posterUrl, cover.image, true)
             }
@@ -2001,7 +2001,7 @@ class TvV17DetailScreen(
         if (cover.visibility == View.VISIBLE) {
             val posterUrl = this.video.poster?.trim().orEmpty()
             if (posterUrl.isNotEmpty() &&
-                (cover.backdrop.rawBitmap == null || cover.backdrop.rawBitmap.isRecycled)
+                (cover.backdrop.rawBitmap.let { it == null || it.isRecycled })
             ) {
                 host.poster(posterUrl, cover.image, true)
             }

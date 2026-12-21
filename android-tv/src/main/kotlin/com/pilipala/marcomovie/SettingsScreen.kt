@@ -27,7 +27,7 @@ import java.io.InputStream
 import org.json.JSONObject
 
 /** Remote-friendly settings. Each row changes a setting consumed by the app. */
-class SettingsScreen(@JvmField val a: MainActivity) {
+internal class SettingsScreen(@JvmField val a: MainActivity) {
 
     @JvmField var tvActiveCategoryButton: View? = null
     private var tvFirstRightControl: View? = null
@@ -201,7 +201,7 @@ class SettingsScreen(@JvmField val a: MainActivity) {
         railList.clipChildren = false
         railList.clipToPadding = false
         railList.setPadding(a.dp(4f), a.dp(4f), a.dp(4f), a.dp(2f))
-        railScroll.addView(railList, ScrollView.LayoutParams(-1, -2))
+        railScroll.addView(railList, FrameLayout.LayoutParams(-1, -2))
         navigation.addView(railScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         for (spec in TvSettingsRegistry.CATEGORIES) {
@@ -248,7 +248,7 @@ class SettingsScreen(@JvmField val a: MainActivity) {
 
         val initialScroll = createTvRightScroll()
         val initialPane = createTvCategoryPane()
-        initialScroll.addView(initialPane, ScrollView.LayoutParams(-1, -2))
+        initialScroll.addView(initialPane, FrameLayout.LayoutParams(-1, -2))
         rightHost.addView(initialScroll, FrameLayout.LayoutParams(-1, -1))
         tvActiveScroll = initialScroll
         a.scroll = initialScroll
@@ -332,7 +332,7 @@ class SettingsScreen(@JvmField val a: MainActivity) {
         tvBuildingCategory = catIndex
         val scroller = createTvRightScroll()
         val pane = createTvCategoryPane()
-        scroller.addView(pane, ScrollView.LayoutParams(-1, -2))
+        scroller.addView(pane, FrameLayout.LayoutParams(-1, -2))
         tvCategoryScrolls[catIndex] = scroller
         tvCategoryPanes[catIndex] = pane
         tvCategoryFirstControls[catIndex] = null
@@ -1277,7 +1277,7 @@ class SettingsScreen(@JvmField val a: MainActivity) {
         KinoSettingsAccountRouter.openDynamicConfigCategory(this, targetSite, cat)
     }
 
-    fun openDynamicConfigSiteAction(targetSite: Cms.Site, action: String) {
+    fun openDynamicConfigSiteAction(targetSite: Cms.Site, action: String?) {
         KinoSettingsAccountRouter.openDynamicConfigSiteAction(this, targetSite, action)
     }
 
@@ -1932,7 +1932,8 @@ class SettingsScreen(@JvmField val a: MainActivity) {
 
         @JvmStatic
         @Throws(Exception::class)
-        fun saveWallpaper(a: MainActivity, stream: InputStream) {
+        fun saveWallpaper(a: MainActivity, stream: InputStream?) {
+            if (stream == null) throw IOException("壁纸输入流为空")
             SettingsScreenDriveAndWallpaperSupport.saveWallpaper(a, stream)
         }
 

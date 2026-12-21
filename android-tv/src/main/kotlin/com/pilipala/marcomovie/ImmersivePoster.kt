@@ -155,10 +155,8 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         fun isTmdbAuthoritative(): Boolean = sourceTag.startsWith("tmdb:")
     }
 
-    interface HeroColorsCallback {
+    fun interface HeroColorsCallback {
         fun onHeroColors(leftColor: Int, rightColor: Int)
-
-        fun onHeroLogo(logoUrl: String?) {}
     }
 
     fun interface LogoListener {
@@ -166,7 +164,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
     }
 
     interface HeroArtworkCallback : HeroColorsCallback {
-        fun onHeroLogo(logoUrl: String) {}
+        fun onHeroLogo(logoUrl: String?) {}
     }
 
     class ResolvedWideResult @JvmOverloads constructor(

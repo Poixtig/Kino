@@ -210,7 +210,7 @@ internal object TvGlassTier {
             val wm = a.windowManager ?: return
             if (!wm.isCrossWindowBlurEnabled) return
             val attrs = window.attributes ?: return
-            attrs.blurBehindRadius = a.dp(16)
+            attrs.blurBehindRadius = a.dp(16f)
             attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
             window.attributes = attrs
         }
@@ -242,7 +242,7 @@ internal object TvGlassTier {
 
         val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, baseColors)
         base.cornerRadius = radiusPx
-        val strokePx = maxOf(1, a?.dp(1) ?: 1)
+        val strokePx = maxOf(1, a?.dp(1f) ?: 1)
         base.setStroke(strokePx, rimColor)
         if (specularTop == 0) {
             return base
@@ -268,7 +268,7 @@ internal object TvGlassTier {
         val radial = GradientDrawable()
         radial.gradientType = GradientDrawable.RADIAL_GRADIENT
         radial.setGradientCenter(0.5f, 0.5f)
-        radial.gradientRadius = (a?.dp(84) ?: 168).toFloat()
+        radial.gradientRadius = (a?.dp(84f) ?: 168).toFloat()
         radial.colors = intArrayOf(0x780d1017, 0x3a0d1017, Color.TRANSPARENT)
         return radial
     }

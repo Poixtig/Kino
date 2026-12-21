@@ -19,11 +19,18 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Short-lived, token-scoped LAN HTTP server that receives a phone-selected wallpaper image over
  * Wi-Fi. Pure JVM so offline unit checks can verify LAN/Host/Origin/payload-limit enforcement.
  */
-internal class WallpaperUploadServer @JvmOverloads @Throws(IOException::class) constructor(
+internal class WallpaperUploadServer @Throws(IOException::class) constructor(
     @JvmField val receiver: Receiver,
-    ttl: Long = TimeUnit.MINUTES.toMillis(5),
-    bind: InetSocketAddress = InetSocketAddress("0.0.0.0", 0),
+    ttl: Long,
+    bind: InetSocketAddress,
 ) : Closeable {
+    @Throws(IOException::class)
+    constructor(receiver: Receiver) : this(
+        receiver,
+        TimeUnit.MINUTES.toMillis(5),
+        InetSocketAddress("0.0.0.0", 0),
+    )
+
     fun interface Receiver {
         @Throws(Exception::class)
         fun apply(imageBytes: ByteArray)

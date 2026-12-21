@@ -103,7 +103,7 @@ internal class TvSeekPreviewAnchor(
                 return
             }
         }
-        safe.inset(PlayerChrome.vp(host, 14), PlayerChrome.vp(host, 8))
+        safe.inset(PlayerChrome.vp(host, 14f), PlayerChrome.vp(host, 8f))
     }
 
     private fun normalRailVisible(): Boolean {
@@ -135,8 +135,8 @@ internal class TvSeekPreviewAnchor(
                     layer.addView(this, FrameLayout.LayoutParams(1, 1, Gravity.LEFT or Gravity.TOP))
                     lightRail = this
                 }
-        val width = minOf(safe.width(), PlayerChrome.vp(host, 880))
-        val height = PlayerChrome.vp(host, 18)
+        val width = minOf(safe.width(), PlayerChrome.vp(host, 880f))
+        val height = PlayerChrome.vp(host, 18f)
         val lp = rail.layoutParams as FrameLayout.LayoutParams
         if (lp.width != width || lp.height != height) {
             lp.width = width
@@ -144,7 +144,7 @@ internal class TvSeekPreviewAnchor(
             rail.layoutParams = lp
         }
         rail.x = safe.centerX() - width / 2f
-        rail.y = (safe.bottom - height - PlayerChrome.vp(host, 16)).toFloat()
+        rail.y = (safe.bottom - height - PlayerChrome.vp(host, 16f)).toFloat()
         if (rail.max != duration) rail.max = duration
         if (rail.progress != position) rail.progress = position
         rail.visibility = View.VISIBLE
@@ -195,7 +195,7 @@ internal class TvSeekPreviewAnchor(
             )
             child = container
         }
-        val gap = PlayerChrome.vp(host, 6)
+        val gap = PlayerChrome.vp(host, 6f)
         val nodeTop = floor(thumb.top.toDouble()).toInt()
         val image = panel.getChildAt(0) ?: return
         val caption = panel.getChildAt(1) ?: return
@@ -207,7 +207,7 @@ internal class TvSeekPreviewAnchor(
         }
         val width =
             TvSeekPreviewGeometry.width(
-                PlayerChrome.vp(host, 192),
+                PlayerChrome.vp(host, 192f),
                 safe.width(),
                 safe.top,
                 nodeTop,

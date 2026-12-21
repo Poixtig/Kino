@@ -96,14 +96,20 @@ internal object DanmakuData {
         }
         if (content.startsWith("<")) {
             val nativeStatus =
-                KinoDanmakuNativeBridge.tryParseDanmakuXmlUtf8(content, 20000) { timeMs, mode, color, txt ->
-                    val c = Comment()
-                    c.time = timeMs
-                    c.mode = mode
-                    c.color = color
-                    c.text = txt
-                    out.add(c)
-                }
+                KinoDanmakuNativeBridge.tryParseDanmakuXmlUtf8(
+                    content,
+                    20000,
+                    object : KinoDanmakuNativeBridge.CommentSink {
+                        override fun onComment(timeMs: Long, mode: Int, color: Int, text: String) {
+                            val c = Comment()
+                            c.time = timeMs
+                            c.mode = mode
+                            c.color = color
+                            c.text = text
+                            out.add(c)
+                        }
+                    },
+                )
             if (nativeStatus == KinoDanmakuNativeBridge.STATUS_EXTERNAL_ENTITY) {
                 throw IOException("弹幕不能包含外部实体")
             }

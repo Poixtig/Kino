@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object CloudSyncDialog {
     @JvmField
-    val RUNTIME = CloudSync.SyncRuntime()
+    internal val RUNTIME = CloudSync.SyncRuntime()
 
     private val SYNC_EXEC: ExecutorService = RUNTIME.syncExec
     private val MAIN = Handler(Looper.getMainLooper())
@@ -344,7 +344,7 @@ object CloudSyncDialog {
                 val act = weakAct.get()
                 if (act != null && !act.isFinishing && !act.isDestroyed && !act.privateMode) {
                     runWebdavSync(act, true) {
-                        if (act.current != null && act.current.home && act.player == null) {
+                        if (act.current?.home == true && act.player == null) {
                             act.refresh()
                         }
                     }
@@ -356,7 +356,7 @@ object CloudSyncDialog {
 
     /** Collects non-private subscriptions from [ConfigLibrary] and active config. */
     @JvmStatic
-    fun collectPublicSubscriptions(a: MainActivity?): List<CloudSync.SubscriptionItem> {
+    internal fun collectPublicSubscriptions(a: MainActivity?): List<CloudSync.SubscriptionItem> {
         val out = ArrayList<CloudSync.SubscriptionItem>()
         if (a == null || a.privateMode || a.configStore == null) return out
         try {
@@ -733,7 +733,7 @@ object CloudSyncDialog {
 
     /** Sync handler mounted onto [ConfigTransferServer] for LAN peer-to-peer sync. */
     @JvmStatic
-    fun lanSyncHandler(a: MainActivity): ConfigTransferServer.SyncHandler {
+    internal fun lanSyncHandler(a: MainActivity): ConfigTransferServer.SyncHandler {
         return ConfigTransferServer.SyncHandler { remotePayloadJson ->
             if (a.privateMode) {
                 throw IllegalStateException("隐私空间不允许局域网同步")
@@ -751,7 +751,7 @@ object CloudSyncDialog {
                     .apply()
                 if (!a.isFinishing) {
                     a.toast(summary)
-                    if (a.current != null && a.current.home && a.player == null) {
+                    if (a.current?.home == true && a.player == null) {
                         a.refresh()
                     }
                 }
@@ -761,7 +761,7 @@ object CloudSyncDialog {
     }
 
     @JvmStatic
-    fun lanBindHandler(a: MainActivity?, onBound: Runnable?): ConfigTransferServer.BindHandler {
+    internal fun lanBindHandler(a: MainActivity?, onBound: Runnable?): ConfigTransferServer.BindHandler {
         return ConfigTransferServer.BindHandler { method, bindKey, requestBody ->
             if (a == null || a.privateMode || a.prefs == null) {
                 throw IOException("当前状态不支持 WebDAV 绑定")
@@ -988,8 +988,8 @@ object CloudSyncDialog {
                         }
 
                         @Throws(Exception::class)
-                        override fun applyMergedPayload(remoteMergedPayloadJson: String): CloudSync.MergeResult {
-                            return mergeAndPersistLocal(a, remoteMergedPayloadJson, now)
+                        override fun applyMergedPayload(remoteMergedPayloadJson: String?): CloudSync.MergeResult {
+                            return mergeAndPersistLocal(a, remoteMergedPayloadJson ?: "", now)
                         }
                     },
                 )
@@ -1027,7 +1027,7 @@ object CloudSyncDialog {
         r: CloudSync.MergeResult?,
         includeSubs: Boolean,
     ): String {
-        return KinoCloudSyncDialogSupport.formatCounts(prefix, r, includeSubs)
+        return if (r == null) prefix else KinoCloudSyncDialogSupport.formatCounts(prefix, r, includeSubs)
     }
 
     @JvmStatic
@@ -1160,8 +1160,8 @@ object CloudSyncDialog {
                         }
 
                         @Throws(Exception::class)
-                        override fun applyMergedPayload(remoteMergedPayloadJson: String): CloudSync.MergeResult {
-                            return mergeAndPersistLocal(a, remoteMergedPayloadJson, now)
+                        override fun applyMergedPayload(remoteMergedPayloadJson: String?): CloudSync.MergeResult {
+                            return mergeAndPersistLocal(a, remoteMergedPayloadJson ?: "", now)
                         }
                     },
                 )
@@ -1455,8 +1455,9 @@ object CloudSyncDialog {
             saveToggleOnly(a, autoToggle.checked, subsToggle.checked)
             holder[0]?.dismiss()
             a.phoneConfig?.close()
-            a.phoneConfig = PhoneConfigDialog(a)
-            a.phoneConfig.showLanSyncReceiver(onUpdated ?: Runnable { a.refresh() })
+            val pc = PhoneConfigDialog(a)
+            a.phoneConfig = pc
+            pc.showLanSyncReceiver(onUpdated ?: Runnable { a.refresh() })
         }
         lanRow.addView(openQrBtn, LinearLayout.LayoutParams(-1, a.dp(42)))
         a.gap(lanRow, 8)
@@ -1605,7 +1606,7 @@ object CloudSyncDialog {
             input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
         input.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
-        input.background = a.bg(0xff1e2428.toInt(), 10)
+        input.background = a.bg(0xff1e2428.toInt(), 10f)
         if (!value.isNullOrEmpty()) {
             input.setText(value)
             input.setSelection(value.length)
@@ -1673,7 +1674,7 @@ object CloudSyncDialog {
             TvV17Surface.applyRounded(
                 row,
                 if (focused) 0xff2a303c.toInt() else 0x18ffffff,
-                a.dp(12),
+                a.dp(12).toFloat(),
                 if (focused) 0xffe6e8ec.toInt() else 0x26ffffff,
                 maxOf(1, a.dp(if (focused) 1.8f else 1f)),
             )
@@ -1685,7 +1686,7 @@ object CloudSyncDialog {
                 TvV17Surface.applyRounded(
                     statePill,
                     if (focused) 0x380a84ff else 0x280a84ff,
-                    a.dp(999),
+                    a.dp(999).toFloat(),
                     if (focused) 0x990a84ff.toInt() else 0x660a84ff,
                     1,
                 )
@@ -1694,7 +1695,7 @@ object CloudSyncDialog {
                 TvV17Surface.applyRounded(
                     statePill,
                     0xa63a3a42.toInt(),
-                    a.dp(999),
+                    a.dp(999).toFloat(),
                     0x28ffffff,
                     1,
                 )

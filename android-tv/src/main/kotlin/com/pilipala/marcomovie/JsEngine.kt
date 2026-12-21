@@ -273,7 +273,7 @@ class JsEngine @JvmOverloads constructor(
                     approvedNetdiskCredentials,
                     key,
                     '\n',
-                    storage.getString(key, "")
+                    storage.getString(key, "") ?: ""
                 )
             } else {
                 if (operation == "delete") storage.edit().remove(key).apply()

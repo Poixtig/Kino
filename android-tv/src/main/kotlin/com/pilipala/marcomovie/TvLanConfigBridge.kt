@@ -486,7 +486,7 @@ internal object TvLanConfigBridge {
                     return
                 }
                 val response = try {
-                    resolver.resolve(activeApp, activeConfig, params)
+                    resolver.resolve(activeApp ?: return@SourceResolver null, activeConfig, params)
                 } catch (err: Throwable) {
                     AppLog.w("TvLanConfigBridge", "Spider LAN config failed", err)
                     LocalProxy.simple(out, 502, "Source config failed")

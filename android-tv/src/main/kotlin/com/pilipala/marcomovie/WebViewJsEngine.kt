@@ -118,7 +118,7 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
                     JSONObject.quote(cfg.toString()) + ");"
             evalOnMain(js)
             awaitFuture(callId, future, DEFAULT_TIMEOUT_MS)
-            LocalProxy.webViewJsProxy = LocalProxy.ScriptResolver { params -> proxyFor(params) }
+            LocalProxy.webViewJsProxy = LocalProxy.ScriptResolver { params -> proxyFor(params)?.let { arr -> arrayOfNulls<Any>(arr.size).also { System.arraycopy(arr, 0, it, 0, arr.size) } } }
             ACTIVE[proxyKey] = this
         } catch (error: Exception) {
             close()

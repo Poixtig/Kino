@@ -329,7 +329,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
             if (prepared && mp != null) {
                 val clamped = max(0, position)
                 val prePos = max(0, mp.currentPosition)
-                systemPendingSeekGen = beginSeek(clamped.toLong(), prePos.toLong())
+                systemPendingSeekGen = beginSeek(clamped, prePos)
                 mp.seekTo(clamped)
             }
             caption("")
@@ -821,11 +821,11 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
         }
     }
 
-    internal fun check() {
+    override fun check() {
         if (released) throw IllegalStateException("Player released")
     }
 
-    internal fun <T> onMain(work: Callable<T>): T {
+    override fun <T> onMain(work: Callable<T>): T {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return try {
                 work.call()

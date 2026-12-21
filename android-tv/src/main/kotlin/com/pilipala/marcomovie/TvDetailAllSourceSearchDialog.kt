@@ -114,6 +114,7 @@ internal object TvDetailAllSourceSearchDialog {
 
     @JvmStatic
     fun resultMeta(video: Cms.Video?): String {
+        if (video == null) return ""
         return KinoDetailAllSourceSearchSupport.resultMeta(video)
     }
 

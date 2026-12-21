@@ -603,7 +603,7 @@ object LiveQualityPolicy {
             for (named in inputs) {
                 val cat = named.catalog ?: continue
                 if (!merged.options.containsKey("x-tvg-url") && cat.options.containsKey("x-tvg-url")) {
-                    merged.options["x-tvg-url"] = cat.options["x-tvg-url"]
+                    cat.options["x-tvg-url"]?.let { merged.options["x-tvg-url"] = it }
                 }
                 for (srcGroup in cat.groups) {
                     for (srcCh in srcGroup.channels) {

@@ -1077,7 +1077,7 @@ internal object DetailScreen {
                             f,
                             0xff465c76.toInt(),
                             MainActivity.WHITE,
-                            10f,
+                            10,
                             MainActivity.WHITE,
                             MainActivity.DARK,
                             true,

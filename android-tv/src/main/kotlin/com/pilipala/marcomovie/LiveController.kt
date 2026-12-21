@@ -86,7 +86,7 @@ internal object LiveController {
 
     @JvmStatic
     fun liveFeedId(source: LiveCatalog.Source?): String =
-        KinoLiveControllerPolicySupport.liveFeedId(source)
+        if (source == null) "" else KinoLiveControllerPolicySupport.liveFeedId(source)
 
     @JvmStatic
     fun rawSourcesFor(a: MainActivity?): List<LiveCatalog.Source> {
@@ -720,7 +720,8 @@ internal object LiveController {
         val session = a.liveSession ?: return
         if (index < 0 || index >= session.channels.size) return
         val channel = session.channels[index]
-        playLive(a, session.source, channel, channel.streams[min(stream, channel.streams.size - 1)])
+        val src = session.source ?: return
+        playLive(a, src, channel, channel.streams[min(stream, channel.streams.size - 1)])
     }
 
     @JvmStatic

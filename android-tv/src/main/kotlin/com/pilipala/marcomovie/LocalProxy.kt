@@ -49,7 +49,7 @@ class LocalProxy internal constructor(
     @JvmField val server: ServerSocket
     @JvmField val token: String = UUID.randomUUID().toString().replace("-", "")
     @JvmField val scheduler: KinoProxyScheduler = KinoProxyScheduler()
-    @JvmField val activeRequests: MutableMap<Socket, RequestScope> = ConcurrentHashMap()
+    internal val activeRequests: MutableMap<Socket, RequestScope> = ConcurrentHashMap()
 
     fun interface ScriptResolver {
         @Throws(Exception::class)
@@ -384,7 +384,15 @@ class LocalProxy internal constructor(
             return KinoHttpRouter.dispatch(
                 "HLS proxy",
                 handler?.let { h ->
-                    KinoHttpRouter.Route { p, m, q, hdr, o -> h.handle(p, m, q, hdr, o) }
+                    object : KinoHttpRouter.RouteDelegate {
+                        override fun handle(
+                            path: String,
+                            method: String,
+                            queryParams: Map<String, String>,
+                            headers: Map<String, String>,
+                            out: OutputStream,
+                        ): Boolean = h.handle(path, method, queryParams, headers, out)
+                    }
                 },
                 path, method, queryParams, headers, out
             )
@@ -394,7 +402,15 @@ class LocalProxy internal constructor(
             return KinoHttpRouter.dispatch(
                 "Disk cache",
                 handler?.let { h ->
-                    KinoHttpRouter.Route { p, m, q, hdr, o -> h.handle(p, m, q, hdr, o) }
+                    object : KinoHttpRouter.RouteDelegate {
+                        override fun handle(
+                            path: String,
+                            method: String,
+                            queryParams: Map<String, String>,
+                            headers: Map<String, String>,
+                            out: OutputStream,
+                        ): Boolean = h.handle(path, method, queryParams, headers, out)
+                    }
                 },
                 path, method, queryParams, headers, out
             )
@@ -404,7 +420,15 @@ class LocalProxy internal constructor(
             return KinoHttpRouter.dispatch(
                 "ISO proxy",
                 handler?.let { h ->
-                    KinoHttpRouter.Route { p, m, q, hdr, o -> h.handle(p, m, q, hdr, o) }
+                    object : KinoHttpRouter.RouteDelegate {
+                        override fun handle(
+                            path: String,
+                            method: String,
+                            queryParams: Map<String, String>,
+                            headers: Map<String, String>,
+                            out: OutputStream,
+                        ): Boolean = h.handle(path, method, queryParams, headers, out)
+                    }
                 },
                 path, method, queryParams, headers, out
             )
@@ -683,6 +707,7 @@ class LocalProxy internal constructor(
                         remaining -= firstWrite
                         currentOffset += firstWrite
                     }
+                    var n = 0
                     while (remaining > 0 &&
                         payload.read(buffer, 0, min(buffer.size.toLong(), remaining).toInt()).also { n = it } != -1
                     ) {
@@ -844,8 +869,8 @@ class LocalProxy internal constructor(
 
         /** Only the CSP host's reserved /proxy URLs are relocated, never arbitrary loopback services. */
         @JvmStatic
-        fun rewrite(value: String?): String? =
-            ProxyAddress.rewrite(value, ProxyAddress.port, ProxyAddress.token)
+        fun rewrite(value: String?): String =
+            ProxyAddress.rewrite(value, ProxyAddress.port, ProxyAddress.token) ?: (value ?: "")
 
         @JvmStatic
         @Throws(IOException::class)

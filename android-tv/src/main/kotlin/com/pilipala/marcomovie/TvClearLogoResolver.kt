@@ -523,9 +523,9 @@ internal object TvClearLogoResolver {
     ): Boolean {
         return KinoClearLogoAnalysisAndMatchSupport.matchesClearLogoCaption(
             caption,
-            cleanTitle,
-            normTarget,
-            normBase,
+            cleanTitle ?: "",
+            normTarget ?: "",
+            normBase ?: "",
             false,
         )
     }
@@ -876,12 +876,13 @@ internal object TvClearLogoResolver {
         val futs = ArrayList<Future<CandidateLogoResult?>>(candidates.size)
         for (candUrl in candidates) {
             futs.add(
-                cs.submit<CandidateLogoResult?> {
-                    if (Thread.currentThread().isInterrupted) return@submit null
-                    val validated = loadWebLogo(candUrl, perReqTimeoutMs)
-                    if (validated != null) CandidateLogoResult(candUrl, validated) else null
-                },
-            )
+                cs.submit(
+                    java.util.concurrent.Callable<CandidateLogoResult?> {
+                        if (Thread.currentThread().isInterrupted) return@Callable null
+                        val validated = loadWebLogo(candUrl, perReqTimeoutMs)
+                        if (validated != null) CandidateLogoResult(candUrl, validated) else null
+                    },
+                )
         }
         var winner: CandidateLogoResult? = null
         val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(perReqTimeoutMs + 400L)

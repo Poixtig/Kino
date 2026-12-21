@@ -52,7 +52,7 @@ internal object CatalogScreen {
         search: String?,
     ): String {
         return KinoCatalogScreenPolicySupport.listingCacheKey(
-            a.engineEpoch,
+            a.engineEpoch.toLong(),
             s,
             cat,
             page,
@@ -396,7 +396,7 @@ internal object CatalogScreen {
                             focus,
                             0,
                             TvV17Theme.SURFACE_CARD,
-                            12f,
+                            12,
                             MainActivity.WHITE,
                             MainActivity.WHITE,
                             true,
@@ -754,8 +754,9 @@ internal object CatalogScreen {
         val site = resolvePreferredHistorySite(a, e) ?: return
         val rawId = e.id?.trim() ?: ""
         val id =
-            if ((rawId.isEmpty() || rawId == "0" || rawId == "1") && !e.shareUrl.isNullOrBlank()) {
-                e.shareUrl.trim()
+            val shareUrl = e.shareUrl
+            if ((rawId.isEmpty() || rawId == "0" || rawId == "1") && !shareUrl.isNullOrBlank()) {
+                shareUrl.trim()
             } else {
                 e.id
             }
@@ -790,8 +791,9 @@ internal object CatalogScreen {
         val listing = Cms.Video()
         val rawId = e.id?.trim() ?: ""
         listing.id =
-            if ((rawId.isEmpty() || rawId == "0" || rawId == "1") && !e.shareUrl.isNullOrBlank()) {
-                e.shareUrl.trim()
+            val shareUrl = e.shareUrl
+            if ((rawId.isEmpty() || rawId == "0" || rawId == "1") && !shareUrl.isNullOrBlank()) {
+                shareUrl.trim()
             } else {
                 e.id
             }
@@ -819,7 +821,7 @@ internal object CatalogScreen {
         replaceCurrentScreen: Boolean,
     ) {
         if (a == null || rawBookmark == null || a.isFinishing) return
-        val bookmark = WatchHistory.cloneEntry(rawBookmark)
+        val bookmark = WatchHistory.cloneEntry(rawBookmark) ?: return
         val title = bookmark.title?.trim() ?: ""
         if (title.isEmpty()) {
             a.historyFallbackInFlight = false
@@ -1070,6 +1072,7 @@ internal object CatalogScreen {
 
     @JvmStatic
     fun historyPage(a: MainActivity?) {
+        if (a == null) return
         TvHistoryPage.historyPage(a)
     }
 

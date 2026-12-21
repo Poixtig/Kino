@@ -189,7 +189,7 @@ internal object KinoPlaybackSessionLifecycle {
         if (LiveQualityPolicy.isEmbyLiveUrl(nextUrl)) {
             a.ui.post {
                 if (ticket == a.generation) {
-                    LiveController.playEmbyLiveAsync(a, s, v, ep, nextUrl)
+                    if (v != null) LiveController.playEmbyLiveAsync(a, s, v, ep, nextUrl)
                 }
             }
             return true

@@ -882,7 +882,8 @@ internal object TvClearLogoResolver {
                         val validated = loadWebLogo(candUrl, perReqTimeoutMs)
                         if (validated != null) CandidateLogoResult(candUrl, validated) else null
                     },
-                )
+                ),
+            )
         }
         var winner: CandidateLogoResult? = null
         val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(perReqTimeoutMs + 400L)

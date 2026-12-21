@@ -753,8 +753,8 @@ internal object CatalogScreen {
         if (a == null || e == null || a.privateMode || "live" == e.site) return
         val site = resolvePreferredHistorySite(a, e) ?: return
         val rawId = e.id?.trim() ?: ""
+        val shareUrl = e.shareUrl
         val id =
-            val shareUrl = e.shareUrl
             if ((rawId.isEmpty() || rawId == "0" || rawId == "1") && !shareUrl.isNullOrBlank()) {
                 shareUrl.trim()
             } else {
@@ -790,8 +790,8 @@ internal object CatalogScreen {
         a.historyFallbackInFlight = false
         val listing = Cms.Video()
         val rawId = e.id?.trim() ?: ""
+        val shareUrl = e.shareUrl
         listing.id =
-            val shareUrl = e.shareUrl
             if ((rawId.isEmpty() || rawId == "0" || rawId == "1") && !shareUrl.isNullOrBlank()) {
                 shareUrl.trim()
             } else {

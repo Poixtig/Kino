@@ -1261,7 +1261,7 @@ object LiveCatalog {
                 break
             }
         }
-        if (value != null) target[canonical] = value
+        if (canonical != null && value != null) target[canonical] = value
     }
 
     private fun decode(value: String): String {

@@ -59,7 +59,8 @@ internal object MobileDetailScreen {
     )
 
     class PortraitBackdropView(context: Context) : View(context) {
-        fun getPosterBitmap(): Bitmap? = null
+        val posterBitmap: Bitmap?
+            get() = null
     }
 
     class PosterHookImageView(context: Context) : ImageView(context)

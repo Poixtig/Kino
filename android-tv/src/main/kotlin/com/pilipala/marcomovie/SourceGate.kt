@@ -14,7 +14,8 @@ internal class SourceGate {
     @Volatile
     private var wedged: Boolean = false
 
-    fun isWedged(): Boolean = wedged
+    val isWedged: Boolean
+        get() = wedged
 
     @Synchronized
     fun tripWedged(expectedHolder: Thread?) {

@@ -201,7 +201,7 @@ internal object TvPlayerToolbarOrder {
     }
 
     @JvmStatic
-    fun sanitize(raw: Any?): String = Prefs.sanitizeTvToolbarOrder(raw)
+    fun sanitize(raw: Any?): String? = Prefs.sanitizeTvToolbarOrder(raw)
 
     @JvmStatic
     fun resolveOrder(savedRaw: String?, modernTv: Boolean): MutableList<String> =

@@ -619,7 +619,7 @@ class DanmuSegmentCache @JvmOverloads constructor(
     private fun hasPendingSeek(): Boolean {
         synchronized(lock) {
             val f = pendingSeekFuture
-            return f != null && !f.isDone
+            return f != null && !f.isDone()
         }
     }
 

@@ -1098,7 +1098,7 @@ internal object NetdiskQrBubble {
         cardBg.cornerRadius = a.dp(16f).toFloat()
         cardBg.setStroke(max(1, a.dp(1f)), 0x46ffffff)
         card.background = if (a.isTvDevice()) {
-            TvGlassTier.createLiquidPanel(a, a.dp(16f), TvGlassTier.currentTier(a))
+            TvGlassTier.createLiquidPanel(a, a.dp(16f).toFloat(), TvGlassTier.currentTier(a))
         } else {
             cardBg
         }

@@ -289,7 +289,7 @@ internal object TvNavCustomizeDialog {
                     styleSwitchCapsule(a, wrap, false)
                     wrap.setOnFocusChangeListener { _, focused -> styleSwitchCapsule(a, wrap, focused) }
                     wrap.setOnClickListener {
-                        val nextVisible = !iosSwitch.isChecked
+                        val nextVisible = !iosSwitch.isChecked()
                         iosSwitch.setChecked(nextVisible, !a.reduced)
                         state = TvNavConfig.setVisible(state, m.key, nextVisible)
                         TvNavConfig.save(a, state)

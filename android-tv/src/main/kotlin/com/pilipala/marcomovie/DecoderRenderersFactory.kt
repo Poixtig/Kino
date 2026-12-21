@@ -43,7 +43,7 @@ import java.util.regex.Pattern
 import kotlin.math.abs
 
 /** Keep audio extensions available even when hardware-only video is requested. */
-class DecoderRenderersFactory @JvmOverloads constructor(
+internal class DecoderRenderersFactory @JvmOverloads constructor(
     context: Context,
     private val mode: Int,
     private val audioEffectProcessor: TvAudioEffectProcessor? = null
@@ -77,7 +77,7 @@ class DecoderRenderersFactory @JvmOverloads constructor(
         context: Context,
         enableFloatOutput: Boolean,
         enableAudioTrackPlaybackParams: Boolean
-    ): AudioSink {
+    ): AudioSink? {
         val diag = diagnosticAudioProcessor
         if (audioEffectProcessor == null && diag == null) {
             return super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)

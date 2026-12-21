@@ -38,14 +38,14 @@ import org.json.JSONObject
 import kotlin.math.max
 
 /** Separate network queue; installs only an official same-signed newer APK after explicit user action. */
-class UpdateManager private constructor(
+internal class UpdateManager private constructor(
     c: Context,
     preferences: SharedPreferences,
     connection: Connector?,
     private val useOkHttpFeedRace: Boolean
 ) {
-    class Release(o: JSONObject, channel: String?, mobile: Boolean) :
-        UpdateRelease(o, channel, mobile)
+    internal class Release(o: JSONObject, channel: String?, mobile: Boolean) :
+        UpdateRelease(o, channel ?: "", mobile)
 
     fun interface Connector {
         @Throws(Exception::class)

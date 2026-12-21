@@ -551,13 +551,13 @@ object TvCacheManager {
         val body = a.vertical().apply {
             clipChildren = false
             clipToPadding = false
-            setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4))
+            setPadding(a.dp(4f), a.dp(4f), a.dp(4f), a.dp(4f))
         }
 
         // 1. Live Storage Usage Card
         val meterCard = a.vertical().apply {
-            setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
-            background = a.bg(0x1effffff, 12)
+            setPadding(a.dp(14f), a.dp(12f), a.dp(14f), a.dp(12f))
+            background = a.bg(0x1effffff, 12f)
         }
 
         val meterTop = a.row().apply { gravity = Gravity.CENTER_VERTICAL }
@@ -570,21 +570,21 @@ object TvCacheManager {
         meterCard.addView(meterTop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // Usage progress track
-        val barTrack = FrameLayout(a).apply { background = a.bg(0x28ffffff, 5) }
+        val barTrack = FrameLayout(a).apply { background = a.bg(0x28ffffff, 5f) }
         val barFillBg = GradientDrawable().apply {
             setColor(0xd8ffffff.toInt())
-            cornerRadius = a.dp(5).toFloat()
+            cornerRadius = a.dp(5f).toFloat()
         }
         val barFill = View(a).apply { background = barFillBg }
-        barTrack.addView(barFill, FrameLayout.LayoutParams(a.dp(6), a.dp(8)))
-        val barLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(8)).apply {
-            topMargin = a.dp(8)
-            bottomMargin = a.dp(8)
+        barTrack.addView(barFill, FrameLayout.LayoutParams(a.dp(6f), a.dp(8f)))
+        val barLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(8f)).apply {
+            topMargin = a.dp(8f)
+            bottomMargin = a.dp(8f)
         }
         meterCard.addView(barTrack, barLp)
 
         val breakdownTv = a.text("", 12f, 0xffb8c5d9.toInt()).apply {
-            setLineSpacing(a.dp(2).toFloat(), 1.08f)
+            setLineSpacing(a.dp(2f).toFloat(), 1.08f)
         }
         meterCard.addView(breakdownTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         body.addView(meterCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -636,13 +636,13 @@ object TvCacheManager {
             runManualCleanWithRefresh(a, CATEGORY_MEDIA_TEMP, refreshHolder, onChanged)
         }
 
-        val b1 = LinearLayout.LayoutParams(0, a.dp(42), 1.35f).apply { rightMargin = a.dp(8) }
+        val b1 = LinearLayout.LayoutParams(0, a.dp(42f), 1.35f).apply { rightMargin = a.dp(8f) }
         quickRow.addView(btnAll, b1)
-        val b2 = LinearLayout.LayoutParams(0, a.dp(42), 1f).apply { rightMargin = a.dp(8) }
+        val b2 = LinearLayout.LayoutParams(0, a.dp(42f), 1f).apply { rightMargin = a.dp(8f) }
         quickRow.addView(btnImg, b2)
-        val b3 = LinearLayout.LayoutParams(0, a.dp(42), 1f).apply { rightMargin = a.dp(8) }
+        val b3 = LinearLayout.LayoutParams(0, a.dp(42f), 1f).apply { rightMargin = a.dp(8f) }
         quickRow.addView(btnSnap, b3)
-        quickRow.addView(btnTemp, LinearLayout.LayoutParams(0, a.dp(42), 1f))
+        quickRow.addView(btnTemp, LinearLayout.LayoutParams(0, a.dp(42f), 1f))
         body.addView(quickRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         refreshHolder[0] = Runnable {
@@ -676,7 +676,7 @@ object TvCacheManager {
                         val trackW = barTrack.width
                         if (trackW > 0) {
                             val fillW = max(
-                                if (r.totalBytes > 0L) a.dp(8) else 0,
+                                if (r.totalBytes > 0L) a.dp(8f) else 0,
                                 (trackW * finalRatio).roundToInt()
                             )
                             val flp = barFill.layoutParams as FrameLayout.LayoutParams
@@ -712,7 +712,7 @@ object TvCacheManager {
 
     private fun rowLp(a: MainActivity, bottomDp: Int): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = a.dp(bottomDp)
+            bottomMargin = a.dp((bottomDp).toFloat())
         }
 
     private fun buildPolicyRow(
@@ -727,11 +727,11 @@ object TvCacheManager {
             isFocusable = true
             isClickable = true
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(a.dp(14), a.dp(11), a.dp(14), a.dp(11))
+            setPadding(a.dp(14f), a.dp(11f), a.dp(14f), a.dp(11f))
         }
         val sld = StateListDrawable()
-        val focused = a.bg(0x38ffffff, 10).apply { setStroke(a.dp(2), 0xe6ffffff.toInt()) }
-        val normal = a.bg(0x1affffff, 10).apply { setStroke(a.dp(1), 0x24ffffff) }
+        val focused = a.bg(0x38ffffff, 10f).apply { setStroke(a.dp(2f), 0xe6ffffff.toInt()) }
+        val normal = a.bg(0x1affffff, 10f).apply { setStroke(a.dp(1f), 0x24ffffff) }
         sld.addState(intArrayOf(android.R.attr.state_focused), focused)
         sld.addState(intArrayOf(android.R.attr.state_pressed), focused)
         sld.addState(IntArray(0), normal)
@@ -740,7 +740,7 @@ object TvCacheManager {
         val col = a.vertical()
         val t = a.text(title, 14f, MainActivity.WHITE).apply { setTypeface(null, Typeface.BOLD) }
         col.addView(t)
-        valueTv.setPadding(0, a.dp(2), 0, 0)
+        valueTv.setPadding(0, a.dp(2f), 0, 0)
         col.addView(valueTv)
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val arrow = a.text("修改 ›", 13f, 0xffcbd5e1.toInt())

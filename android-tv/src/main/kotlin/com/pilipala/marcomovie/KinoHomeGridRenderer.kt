@@ -465,7 +465,7 @@ object KinoHomeGridRenderer {
         }
         if (index == 0 &&
             h.ambient != null &&
-            (h.ambient.wanted == null || !h.ambient.wanted.isAttachedToWindow)
+            (h.ambient.wanted?.isAttachedToWindow != true)
         ) {
             h.maybeFollowCardAmbient(art)
         }

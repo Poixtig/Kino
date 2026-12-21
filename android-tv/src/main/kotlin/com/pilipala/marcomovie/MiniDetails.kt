@@ -59,8 +59,8 @@ internal class MiniDetails(host: MainActivity) {
 
         val cover = ImmersivePoster(a, "mini-cover")
         cover.immersiveMode = true
-        val coverSize = FrameLayout.LayoutParams(a.dp(260), a.dp(390), Gravity.TOP or Gravity.LEFT)
-        coverSize.leftMargin = -a.dp(260)
+        val coverSize = FrameLayout.LayoutParams(a.dp(260f), a.dp(390f), Gravity.TOP or Gravity.LEFT)
+        coverSize.leftMargin = -a.dp(260f)
         page.addView(cover, coverSize)
         if (video != null) {
             cover.load(video.poster, video.title, video.year, video.actor, video.director, false)
@@ -118,7 +118,7 @@ internal class MiniDetails(host: MainActivity) {
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(0xb8090c14.toInt(), 0x5c090c14, 0x00090c14),
             )
-        val topScrimLp = FrameLayout.LayoutParams(-1, initialClearancePx + a.dp(18), Gravity.TOP)
+        val topScrimLp = FrameLayout.LayoutParams(-1, initialClearancePx + a.dp(18f), Gravity.TOP)
         page.addView(topBarScrim, topScrimLp)
 
         topBar = a.row()
@@ -126,11 +126,11 @@ internal class MiniDetails(host: MainActivity) {
         topBar.clipChildren = false
         topBar.clipToPadding = false
         topBar.gravity = Gravity.CENTER_VERTICAL
-        topBar.setPadding(a.dp(38), a.dp(18), a.dp(38), a.dp(10))
+        topBar.setPadding(a.dp(38f), a.dp(18f), a.dp(38f), a.dp(10f))
 
         val back = DetailScreen.glassNavButton(a, "‹ 退出播放", "mini-back", false) { a.onBackPressed() }
         back.id = View.generateViewId()
-        topBar.addView(back, LinearLayout.LayoutParams(-2, a.dp(38)))
+        topBar.addView(back, LinearLayout.LayoutParams(-2, a.dp(38f)))
 
         val topSpacer = View(a)
         topBar.addView(topSpacer, LinearLayout.LayoutParams(0, 1, 1f))
@@ -152,7 +152,7 @@ internal class MiniDetails(host: MainActivity) {
         back.nextFocusRightId = favorite.id
         favorite.nextFocusLeftId = back.id
         DetailScreen.bindFavoriteAction(a, site, video, favorite)
-        topBar.addView(favorite, LinearLayout.LayoutParams(-2, a.dp(38)))
+        topBar.addView(favorite, LinearLayout.LayoutParams(-2, a.dp(38f)))
         page.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         topBar.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ ->
@@ -162,7 +162,7 @@ internal class MiniDetails(host: MainActivity) {
             if (listLp.topMargin != nextClearance) {
                 listLp.topMargin = nextClearance
                 list.layoutParams = listLp
-                topScrimLp.height = nextClearance + a.dp(18)
+                topScrimLp.height = nextClearance + a.dp(18f)
                 topBarScrim.layoutParams = topScrimLp
             }
         }
@@ -197,14 +197,14 @@ internal class MiniDetails(host: MainActivity) {
         val videoTouchZone = View(a)
         videoTouchZone.isFocusable = false
         videoTouchZone.setOnClickListener { a.expandPlayback() }
-        content.addView(videoTouchZone, LinearLayout.LayoutParams(-1, a.dp(videoShowcaseDp)))
+        content.addView(videoTouchZone, LinearLayout.LayoutParams(-1, a.dp((videoShowcaseDp).toFloat())))
 
         val hero = a.vertical()
         hero.gravity = Gravity.LEFT
         hero.clipChildren = false
         hero.clipToPadding = false
         val side = TvV17DetailScreen.heroSidePaddingDp(a.windowWidth() / density)
-        hero.setPadding(a.dp(side), a.dp(4), a.dp(side), a.dp(28))
+        hero.setPadding(a.dp((side).toFloat()), a.dp(4f), a.dp((side).toFloat()), a.dp(28f))
         content.addView(hero, LinearLayout.LayoutParams(-1, -2))
 
         val currentEpName =
@@ -218,16 +218,16 @@ internal class MiniDetails(host: MainActivity) {
                 a.text((if (a.playing) "● 正在播放 · " else "Ⅱ 已暂停 · ") + currentEpName, 12f, 0xff90caf9.toInt())
             liveBadge.isSingleLine = true
             liveBadge.ellipsize = TextUtils.TruncateAt.END
-            liveBadge.maxWidth = a.dp(620)
-            liveBadge.setPadding(a.dp(12), a.dp(4), a.dp(12), a.dp(4))
+            liveBadge.maxWidth = a.dp(620f)
+            liveBadge.setPadding(a.dp(12f), a.dp(4f), a.dp(12f), a.dp(4f))
             val badgeBg = GradientDrawable()
-            badgeBg.cornerRadius = a.dp(14).toFloat()
+            badgeBg.cornerRadius = a.dp(14f).toFloat()
             badgeBg.setColor(0x88101826.toInt())
-            badgeBg.setStroke(max(1, a.dp(1)), 0x5564b5f6)
+            badgeBg.setStroke(max(1, a.dp(1f)), 0x5564b5f6)
             liveBadge.background = badgeBg
             val badgeLp = LinearLayout.LayoutParams(-2, -2)
             badgeLp.gravity = Gravity.LEFT
-            badgeLp.bottomMargin = a.dp(6)
+            badgeLp.bottomMargin = a.dp(6f)
             hero.addView(liveBadge, badgeLp)
         }
 
@@ -235,7 +235,7 @@ internal class MiniDetails(host: MainActivity) {
         titleView.tag = "mini-title"
         titleView.setCompactMode(true)
         titleView.setBaseTextSizeSp(28f)
-        titleView.setMaxTextWidthPx(a.dp(620))
+        titleView.setMaxTextWidthPx(a.dp(620f))
         val initLogo = ImmersivePoster.peekResolvedLogoUrl(a, video)
         titleView.setTitleContent(
             video?.title,
@@ -243,7 +243,7 @@ internal class MiniDetails(host: MainActivity) {
             video?.year,
             initLogo,
         )
-        val titleLp = LinearLayout.LayoutParams(a.dp(620), -2)
+        val titleLp = LinearLayout.LayoutParams(a.dp(620f), -2)
         titleLp.gravity = Gravity.LEFT
         hero.addView(titleView, titleLp)
 
@@ -253,20 +253,20 @@ internal class MiniDetails(host: MainActivity) {
         for (i in pills.indices) {
             val pill = DetailScreen.makeGlassMetaPill(a, pills[i])
             val lp = LinearLayout.LayoutParams(-2, -2)
-            if (i > 0) lp.leftMargin = a.dp(8)
+            if (i > 0) lp.leftMargin = a.dp(8f)
             metaRow.addView(pill, lp)
         }
         if (metaRow.childCount > 0) {
             val metaLp = LinearLayout.LayoutParams(-2, -2)
             metaLp.gravity = Gravity.LEFT
-            metaLp.topMargin = a.dp(8)
+            metaLp.topMargin = a.dp(8f)
             hero.addView(metaRow, metaLp)
         }
 
         val ratingRow = buildUnifiedMiniRatingRow(a, video)
         val ratingLp = LinearLayout.LayoutParams(-2, -2)
         ratingLp.gravity = Gravity.LEFT
-        ratingLp.topMargin = a.dp(6)
+        ratingLp.topMargin = a.dp(6f)
         hero.addView(ratingRow, ratingLp)
 
         var synopsisBtn: Button? = null
@@ -275,11 +275,11 @@ internal class MiniDetails(host: MainActivity) {
             synopsisRow.gravity = Gravity.LEFT
             val synopsis = a.text(video.description, 14f, 0xdcebebf5.toInt())
             synopsis.gravity = Gravity.LEFT
-            synopsis.setLineSpacing(a.dp(2).toFloat(), 1.06f)
+            synopsis.setLineSpacing(a.dp(2f).toFloat(), 1.06f)
             synopsis.maxLines = 2
             synopsis.ellipsize = TextUtils.TruncateAt.END
-            synopsis.maxWidth = a.dp(760)
-            UiCompat.setShadowLayer(synopsis, a.dp(6).toFloat(), 0f, a.dp(1).toFloat(), 0x88000000.toInt())
+            synopsis.maxWidth = a.dp(760f)
+            UiCompat.setShadowLayer(synopsis, a.dp(6f).toFloat(), 0f, a.dp(1f).toFloat(), 0x88000000.toInt())
             synopsisRow.addView(synopsis, LinearLayout.LayoutParams(-2, -2))
 
             val moreBtn =
@@ -292,17 +292,17 @@ internal class MiniDetails(host: MainActivity) {
                 }
             moreBtn.id = View.generateViewId()
             moreBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            moreBtn.minHeight = a.dp(28)
-            moreBtn.minimumHeight = a.dp(28)
-            moreBtn.setPadding(a.dp(12), a.dp(3), a.dp(12), a.dp(3))
-            val moreLp = LinearLayout.LayoutParams(-2, a.dp(28))
-            moreLp.topMargin = a.dp(6)
+            moreBtn.minHeight = a.dp(28f)
+            moreBtn.minimumHeight = a.dp(28f)
+            moreBtn.setPadding(a.dp(12f), a.dp(3f), a.dp(12f), a.dp(3f))
+            val moreLp = LinearLayout.LayoutParams(-2, a.dp(28f))
+            moreLp.topMargin = a.dp(6f)
             synopsisRow.addView(moreBtn, moreLp)
             synopsisBtn = moreBtn
 
             val synLp = LinearLayout.LayoutParams(-2, -2)
             synLp.gravity = Gravity.LEFT
-            synLp.topMargin = a.dp(8)
+            synLp.topMargin = a.dp(8f)
             hero.addView(synopsisRow, synLp)
         }
 
@@ -311,17 +311,17 @@ internal class MiniDetails(host: MainActivity) {
         actionRow.clipChildren = false
         actionRow.clipToPadding = false
         val actionRowLp = LinearLayout.LayoutParams(-1, -2)
-        actionRowLp.topMargin = a.dp(14)
+        actionRowLp.topMargin = a.dp(14f)
         hero.addView(actionRow, actionRowLp)
 
         val expand = DetailScreen.heroPlayButton(a, "►  返回全屏播放", "mini-expand") { a.expandPlayback() }
         expand.id = View.generateViewId()
         expand.isSingleLine = true
         expand.ellipsize = TextUtils.TruncateAt.END
-        expand.minWidth = a.dp(168)
-        expand.minimumWidth = a.dp(168)
-        expand.setPadding(a.dp(24), 0, a.dp(24), 0)
-        actionRow.addView(expand, LinearLayout.LayoutParams(-2, a.dp(46)))
+        expand.minWidth = a.dp(168f)
+        expand.minimumWidth = a.dp(168f)
+        expand.setPadding(a.dp(24f), 0, a.dp(24f), 0)
+        actionRow.addView(expand, LinearLayout.LayoutParams(-2, a.dp(46f)))
         hit = expand
 
         val hasEpisodes = video?.lines != null && video.lines.isNotEmpty()
@@ -355,15 +355,15 @@ internal class MiniDetails(host: MainActivity) {
         episodesBtn.isSingleLine = true
         episodesBtn.ellipsize = TextUtils.TruncateAt.END
         episodesBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        episodesBtn.setPadding(a.dp(20), a.dp(10), a.dp(20), a.dp(10))
-        val epBtnLp = LinearLayout.LayoutParams(-2, a.dp(46))
-        epBtnLp.leftMargin = a.dp(12)
+        episodesBtn.setPadding(a.dp(20f), a.dp(10f), a.dp(20f), a.dp(10f))
+        val epBtnLp = LinearLayout.LayoutParams(-2, a.dp(46f))
+        epBtnLp.leftMargin = a.dp(12f)
         actionRow.addView(episodesBtn, epBtnLp)
 
         val switchSourceBtn = TvInPlayerSourceSwitcher.buildMiniSwitchButton(a, controls)
         switchSourceBtn.id = View.generateViewId()
-        val swLp = LinearLayout.LayoutParams(-2, a.dp(46))
-        swLp.leftMargin = a.dp(12)
+        val swLp = LinearLayout.LayoutParams(-2, a.dp(46f))
+        swLp.leftMargin = a.dp(12f)
         actionRow.addView(switchSourceBtn, swLp)
 
         var discoveredSeasons: DetailScreen.RelatedSeasons? = null
@@ -379,9 +379,9 @@ internal class MiniDetails(host: MainActivity) {
         seasonsBtn.isSingleLine = true
         seasonsBtn.ellipsize = TextUtils.TruncateAt.END
         seasonsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        seasonsBtn.setPadding(a.dp(18), a.dp(10), a.dp(18), a.dp(10))
-        val seasonBtnLp = LinearLayout.LayoutParams(-2, a.dp(46))
-        seasonBtnLp.leftMargin = a.dp(12)
+        seasonsBtn.setPadding(a.dp(18f), a.dp(10f), a.dp(18f), a.dp(10f))
+        val seasonBtnLp = LinearLayout.LayoutParams(-2, a.dp(46f))
+        seasonBtnLp.leftMargin = a.dp(12f)
         actionRow.addView(seasonsBtn, seasonBtnLp)
 
         val routeCaption = TvV17DetailScreen.formatEpisodeFileCaption(a.activeLine, a.activeEpisode)
@@ -389,9 +389,9 @@ internal class MiniDetails(host: MainActivity) {
             val captionView = a.text("当前播放：$routeCaption", 12.5f, 0xb8ebebf5.toInt())
             captionView.isSingleLine = true
             captionView.ellipsize = TextUtils.TruncateAt.END
-            UiCompat.setShadowLayer(captionView, a.dp(6).toFloat(), 0f, a.dp(1).toFloat(), 0x80000000.toInt())
+            UiCompat.setShadowLayer(captionView, a.dp(6f).toFloat(), 0f, a.dp(1f).toFloat(), 0x80000000.toInt())
             val capLp = LinearLayout.LayoutParams(-1, -2)
-            capLp.topMargin = a.dp(10)
+            capLp.topMargin = a.dp(10f)
             hero.addView(captionView, capLp)
         }
 
@@ -455,7 +455,7 @@ internal class MiniDetails(host: MainActivity) {
 
         fun setScrollOffset(scrollY: Int) {
             val h = height
-            val range = if (h > 0) h * 0.42f else a.dp(240).toFloat()
+            val range = if (h > 0) h * 0.42f else a.dp(240f).toFloat()
             val next = max(0f, min(1f, scrollY / max(1f, range)))
             if (abs(next - scrollProgress) > 0.004f) {
                 scrollProgress = next
@@ -553,7 +553,7 @@ internal class MiniDetails(host: MainActivity) {
             val render =
                 Runnable {
                     row.removeAllViews()
-                    val gap = a.dp(12)
+                    val gap = a.dp(12f)
                     val addGap = {
                         if (row.childCount > 0) {
                             val last = row.getChildAt(row.childCount - 1)

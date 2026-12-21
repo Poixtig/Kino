@@ -219,7 +219,7 @@ internal object HomeScreenSwitchAndTabSupport {
                 h.snapshot = disk
                 a.homeData[nextSite.key] = disk
                 h.renderSnapshot()
-                if (h.needsLibraryRefresh(disk, a.isTvDevice())) {
+                if (HomeScreen.needsLibraryRefresh(disk, a.isTvDevice())) {
                     h.refreshHomeSilently()
                 }
                 return

@@ -964,7 +964,7 @@ object DanmuSettingsPanel {
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         val wrappedAppId: View =
             if (hostActivity != null) {
-                TvQrInputHelper.wrap(hostActivity, appIdInput, "弹幕 AppId")
+                TvQrInputHelper.wrap(hostActivity, appIdInput, "弹幕 AppId") ?: appIdInput
             } else {
                 appIdInput
             }
@@ -978,7 +978,7 @@ object DanmuSettingsPanel {
                     true,
                     false,
                     null,
-                )
+                ) ?: appSecretInput
             } else {
                 appSecretInput
             }
@@ -1143,7 +1143,7 @@ object DanmuSettingsPanel {
         // =========================================================================
         val refreshAll = Runnable {
             val cfg = state[0]
-            val originCount = cfg.createProvider().getConfiguredOrigins().size
+            val originCount = cfg.createProvider().configuredOrigins.size
 
             summaryLine.text = formatConfigSummary(cfg)
 
@@ -1383,7 +1383,7 @@ object DanmuSettingsPanel {
             b.appSecret = appSecretInput.text.toString().trim()
             state[0] = b.build()
             persistAndNotify(context, state[0], listener)
-            val origins = state[0].createProvider().getConfiguredOrigins().size
+            val origins = state[0].createProvider().configuredOrigins.size
             serverFeedback.text =
                 if (origins > 0) "✓ 已保存，生效 $origins 个服务源" else "已保存（当前未配置服务源）"
             serverFeedback.setTextColor(if (origins > 0) COLOR_GREEN else COLOR_TEXT_SECONDARY)

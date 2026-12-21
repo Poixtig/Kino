@@ -185,7 +185,7 @@ internal object SourceController {
 
     @JvmStatic
     fun siteSupportSummary(a: MainActivity?, cfg: Cms.Config?, s: Cms.Site?): String =
-        KinoSourceFormatAndActionSupport.siteSupportSummary(a, cfg, s)
+        if (a == null) "" else KinoSourceFormatAndActionSupport.siteSupportSummary(a, cfg, s)
 
     /**
      * Detects removed heavy runtimes (CatPaw Node / Drpy / Guard) in this lightweight TV-only build
@@ -834,7 +834,7 @@ internal object SourceController {
                         TvLanConfigBridge.arm(
                             a.application,
                             a.config,
-                            { params -> CspEngine.proxy(params) },
+                            { app, config, params -> CspEngine.proxy(app, config, params) },
                             ProxyAddress.port,
                             TvLanConfigBridge.DEFAULT_ARM_MS
                         )
@@ -875,10 +875,11 @@ internal object SourceController {
     @JvmOverloads
     fun sourceAction(
         a: MainActivity,
-        site: Cms.Site,
+        site: Cms.Site?,
         action: String,
         preferDetail: Boolean = false
     ) {
+        if (site == null) return
         a.detailCache.clear()
         lastConfigActionAt = SystemClock.elapsedRealtime()
         pendingConfigRefreshOnFocus = false
@@ -895,7 +896,7 @@ internal object SourceController {
                         TvLanConfigBridge.arm(
                             a.application,
                             a.config,
-                            { params -> CspEngine.proxy(params) },
+                            { app, config, params -> CspEngine.proxy(app, config, params) },
                             ProxyAddress.port,
                             TvLanConfigBridge.DEFAULT_ARM_MS
                         )
@@ -1078,7 +1079,7 @@ internal object SourceController {
             .create()
         val existingOriginFinal = existingOrigin
         d.setOnShowListener {
-            d.getButton(-1).setOnClickListener {
+            d.getButton(-1)?.setOnClickListener {
                 val rawAddress = input.value()
                 val specs: List<SubscriptionManager.ImportSpec> = try {
                     SubscriptionManager.parseImportSpecsStrict(rawAddress)
@@ -1566,7 +1567,8 @@ internal object SourceController {
 
     @JvmStatic
     @Throws(Exception::class)
-    fun mergeOrSaveConfig(a: MainActivity, incoming: Cms.Config, origin: String?, merge: Boolean) {
+    fun mergeOrSaveConfig(a: MainActivity, incoming: Cms.Config?, origin: String?, merge: Boolean) {
+        if (incoming == null) return
         SourceControllerConfigPersistence.mergeOrSaveConfig(a, incoming, origin, merge)
     }
 

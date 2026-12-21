@@ -74,7 +74,7 @@ class DandanplayProvider(
         val candidates: List<Candidate> = candidates ?: emptyList()
     }
 
-    private val configuredOrigins: List<String> = parseConfiguredOrigins(multilineServerUrls)
+    val configuredOrigins: List<String> = parseConfiguredOrigins(multilineServerUrls)
     private val originWhitelist: Set<String> = Collections.unmodifiableSet(LinkedHashSet(configuredOrigins))
     private val appId: String = appId?.trim() ?: ""
     private val appSecret: String = appSecret?.trim() ?: ""
@@ -97,8 +97,6 @@ class DandanplayProvider(
         DEFAULT_MAX_CONCURRENCY,
         DEFAULT_MIN_REQUEST_INTERVAL_MS,
     )
-
-    fun getConfiguredOrigins(): List<String> = configuredOrigins
 
     @Throws(IOException::class)
     private fun validateSegmentUrl(rawUrl: String?, boundOrigin: String): String {
@@ -147,9 +145,9 @@ class DandanplayProvider(
     // -------------------------------------------------------------------------
 
     @Throws(IOException::class)
-    override fun matchOrSearch(query: MatchQuery?, token: CancellationToken?): List<Candidate> {
-        token?.throwIfCancelled()
-        if (configuredOrigins.isEmpty() || query == null) {
+    override fun matchOrSearch(query: MatchQuery, token: CancellationToken): List<Candidate> {
+        token.throwIfCancelled()
+        if (configuredOrigins.isEmpty()) {
             return emptyList()
         }
         val pool = MATCH_POOL
@@ -417,7 +415,7 @@ class DandanplayProvider(
     }
 
     @Throws(IOException::class)
-    override fun searchAnimes(keyword: String?, token: CancellationToken?): List<AnimeHit> {
+    override fun searchAnimes(keyword: String?, token: CancellationToken): List<AnimeHit> {
         token?.throwIfCancelled()
         val raw = keyword?.trim() ?: ""
         val cleaned = cleanTitle(raw)
@@ -489,7 +487,7 @@ class DandanplayProvider(
     override fun listEpisodes(
         sourceOrigin: String?,
         animeId: String?,
-        token: CancellationToken?,
+        token: CancellationToken,
     ): List<Candidate> {
         token?.throwIfCancelled()
         val normOrigin = normalizeOriginOrNull(sourceOrigin)
@@ -544,7 +542,7 @@ class DandanplayProvider(
     }
 
     @Throws(IOException::class)
-    override fun openSession(boundEpisodeId: String?, token: CancellationToken?): EpisodeSession {
+    override fun openSession(boundEpisodeId: String?, token: CancellationToken): EpisodeSession {
         token?.throwIfCancelled()
         val bound = decodeBoundEpisodeId(boundEpisodeId, originWhitelist)
         val url =
@@ -589,12 +587,11 @@ class DandanplayProvider(
 
     @Throws(IOException::class)
     override fun fetchWindow(
-        session: EpisodeSession?,
+        session: EpisodeSession,
         windowIndex: Int,
-        token: CancellationToken?,
+        token: CancellationToken,
     ): List<DanmuItem> {
-        token?.throwIfCancelled()
-        if (session == null) return emptyList()
+        token.throwIfCancelled()
         require(windowIndex >= 0) { "windowIndex must be >= 0" }
         val windowStartMs = windowIndex.toLong() * WINDOW_DURATION_MS
         val windowEndMs = windowStartMs + WINDOW_DURATION_MS

@@ -368,8 +368,8 @@ object Cms {
         constructor()
 
         constructor(id: String?, name: String?) {
-            this.id = id
-            this.name = name
+            this.id = id ?: ""
+            this.name = name ?: ""
         }
     }
 
@@ -1281,7 +1281,7 @@ object Cms {
                 if (origin != null && origin.startsWith("marco-tv-multi://")) {
                     optSafeString(j, Site.OWNER_SPIDER_FIELD, "")
                 } else {
-                    null
+                    ""
                 }
             if (s.type == -1 && isHttp(s.api) && s.jar.isEmpty() && !isScriptOrJarApi(s.api)) {
                 s.type = if (hasXmlInUrlPath(s.api)) 0 else 1

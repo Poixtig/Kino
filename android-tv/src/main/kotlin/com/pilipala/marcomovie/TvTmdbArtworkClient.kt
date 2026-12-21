@@ -661,7 +661,7 @@ object TvTmdbArtworkClient {
                     "?external_source=imdb_id&language=zh-CN" +
                     if (bearer) "" else "&api_key=${URLEncoder.encode(apiKey, "UTF-8")}"
             val res = httpGetApiJsonDetailed(url, if (bearer) apiKey else "", 2200, 2800)
-            if (res == null || !res.isSuccessJson() || res.body == null || !res.body.trim().startsWith("{")) {
+            if (res == null || !res.isSuccessJson || res.body == null || !res.body.trim().startsWith("{")) {
                 return null
             }
             val root = JSONObject(res.body)
@@ -776,7 +776,7 @@ object TvTmdbArtworkClient {
                     "&include_image_language=zh,en,null,cn,ja" +
                     if (bearer) "" else "&api_key=${URLEncoder.encode(apiKey, "UTF-8")}"
             val detailRes = httpGetApiJsonDetailed(detailUrl, if (bearer) apiKey else "", 2400, 3200)
-            if (detailRes == null || !detailRes.isSuccessJson() || !hasValidTmdbDetailJson(detailRes.body)) {
+            if (detailRes == null || !detailRes.isSuccessJson || !hasValidTmdbDetailJson(detailRes.body)) {
                 return null
             }
             val trimmedTitle = displayedTitle?.trim() ?: ""
@@ -1159,7 +1159,7 @@ object TvTmdbArtworkClient {
                 "$apiBase$pathPrefix/tv/${tmdbId.trim()}/season/$seasonNumber?language=zh-CN" +
                     if (bearer) "" else "&api_key=${URLEncoder.encode(key, "UTF-8")}"
             val res = httpGetApiJsonDetailed(url, if (bearer) key else "", 2200, 2800)
-            if (res != null && res.isSuccessJson() && res.body != null && res.body.trim().startsWith("{")) {
+            if (res != null && res.isSuccessJson && res.body != null && res.body.trim().startsWith("{")) {
                 val root = JSONObject(res.body)
                 val eps = root.optJSONArray("episodes")
                 if (eps != null) {
@@ -1314,11 +1314,11 @@ object TvTmdbArtworkClient {
                     searchRes.interrupted || isCallerCancelled(callerScope)
                 )
             }
-            if (searchRes.isDefinitiveNotFound()) {
+            if (searchRes.isDefinitiveNotFound) {
                 val intr = isCallerCancelled(callerScope)
                 return FetchOutcome(null, !intr, intr)
             }
-            if (!searchRes.isSuccessJson() || !hasValidTmdbSearchResults(searchRes.body)) {
+            if (!searchRes.isSuccessJson || !hasValidTmdbSearchResults(searchRes.body)) {
                 return FetchOutcome(null, false, isCallerCancelled(callerScope))
             }
             var best =
@@ -1404,8 +1404,8 @@ object TvTmdbArtworkClient {
                             altRes.interrupted || isCallerCancelled(callerScope)
                         )
                     }
-                    if (!altRes.isDefinitiveNotFound()) {
-                        if (!altRes.isSuccessJson() || !hasValidTmdbSearchResults(altRes.body)) {
+                    if (!altRes.isDefinitiveNotFound) {
+                        if (!altRes.isSuccessJson || !hasValidTmdbSearchResults(altRes.body)) {
                             return FetchOutcome(null, false, isCallerCancelled(callerScope))
                         }
                         best =
@@ -1460,11 +1460,11 @@ object TvTmdbArtworkClient {
                     detailRes.interrupted || isCallerCancelled(callerScope)
                 )
             }
-            if (detailRes.isDefinitiveNotFound()) {
+            if (detailRes.isDefinitiveNotFound) {
                 val intr = isCallerCancelled(callerScope)
                 return FetchOutcome(null, !intr, intr)
             }
-            if (!detailRes.isSuccessJson() || !hasValidTmdbDetailJson(detailRes.body)) {
+            if (!detailRes.isSuccessJson || !hasValidTmdbDetailJson(detailRes.body)) {
                 return FetchOutcome(null, false, isCallerCancelled(callerScope))
             }
             val parsed =

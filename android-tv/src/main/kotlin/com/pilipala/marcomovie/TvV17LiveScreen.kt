@@ -794,7 +794,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
                 FocusMotion.unclipAncestors(pill)
                 if (focused && activeGroupIdx != gIdx) {
                     activeGroupIdx = gIdx
-                    activeGroupName = group.name
+                    activeGroupName = group.name ?: ""
                     activePage = 0
                     reorderMode = false
                     reorderChannelKey = ""
@@ -1499,8 +1499,9 @@ class TvV17LiveScreen(private val a: MainActivity) {
             orderKey,
             channel
         )
-        if (source != null && rawCatalog != null) {
-            LiveController.playFromCatalog(a, source, rawCatalog, channel, channel.streams[0], ctx)
+        val cat = rawCatalog
+        if (source != null && cat != null) {
+            LiveController.playFromCatalog(a, source, cat, channel, channel.streams[0], ctx)
         }
     }
 
@@ -1667,14 +1668,16 @@ class TvV17LiveScreen(private val a: MainActivity) {
         AppDialog.Builder(a)
             .setTitle("${channel.name} · 选择线路")
             .setItems(labels) { _, index ->
-                if (source != null && rawCatalog != null && context != null) {
+                val cat = rawCatalog
+                val ctx = context
+                if (source != null && cat != null && ctx != null) {
                     LiveController.playFromCatalog(
                         a,
                         source,
-                        rawCatalog,
+                        cat,
                         channel,
                         channel.streams[index],
-                        context
+                        ctx
                     )
                 }
             }

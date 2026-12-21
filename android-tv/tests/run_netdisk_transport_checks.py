@@ -35,8 +35,19 @@ def check(name: str, condition: bool, detail: str = "") -> None:
         FAILURES.append(msg)
 
 
+KOTLIN_MARCOMOVIE = ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie"
+
+
+def resolve_src(path: Path) -> Path:
+    if path.suffix == ".java" and path.parent == JAVA_SRC:
+        kt_path = KOTLIN_MARCOMOVIE / f"{path.stem}.kt"
+        if kt_path.is_file():
+            return kt_path
+    return path
+
+
 def read(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+    return resolve_src(path).read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -232,7 +243,7 @@ def run_transport_contract_tests() -> None:
     )
 
     # Test 3: StartupWatchdog progress-driven rules
-    sw_path = JAVA_SRC / "StartupWatchdog.java"
+    sw_path = resolve_src(JAVA_SRC / "StartupWatchdog.java")
     sw = read(sw_path) if sw_path.is_file() else pc
     check(
         "StartupWatchdog implements 6s no-first-byte, 6s stall, 30s ceiling, +5s track grace and is wired in PlaybackController",
@@ -430,8 +441,8 @@ def run_transport_contract_tests() -> None:
     check(
         "Phase B MediaCacheDiskStore + LocalProxyHttpSupport + Rust server.rs hardening",
         "MAX_READ_FILE_BYTES" in disk_store_java
-        and "tmp.delete();" in disk_store_java
-        and "inflater.end();" in lp_http_java
+        and "tmp.delete()" in disk_store_java
+        and "inflater.end()" in lp_http_java
         and "activeRequests.clear();" in lp_java
         and ".unwrap()" not in rust_server
         and 'eq_ignore_ascii_case("bytes=")' in rust_server,

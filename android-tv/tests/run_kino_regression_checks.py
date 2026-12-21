@@ -32,8 +32,19 @@ def check(name: str, condition: bool, detail: str = "") -> None:
         failures.append(f"FAIL {name}" + (f": {detail}" if detail else ""))
 
 
+KOTLIN_MARCOMOVIE = KT_SRC / "com/pilipala/marcomovie"
+
+
+def resolve_src(path: Path) -> Path:
+    if path.suffix == ".java" and path.parent == JAVA_SRC:
+        kt_path = KOTLIN_MARCOMOVIE / f"{path.stem}.kt"
+        if kt_path.is_file():
+            return kt_path
+    return path
+
+
 def read(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+    return resolve_src(path).read_text(encoding="utf-8")
 
 
 def check_playback_stability() -> None:
@@ -259,7 +270,7 @@ def check_v122_upstream_sync() -> None:
     )
     check(
         "SourcePreferences smart default line picker skips 待补链 and prefers logged-in drives",
-        "static int pickDefaultLineIndex(" in sp and "待补链" in sp and "优汐" in sp,
+        ("static int pickDefaultLineIndex(" in sp or "fun pickDefaultLineIndex(" in sp) and "待补链" in sp and "优汐" in sp,
         "Missing pickDefaultLineIndex in SourcePreferences.java",
     )
     check(

@@ -59,7 +59,7 @@ def check_banned_labels_and_emojis() -> None:
 def check_monochrome_palette() -> None:
     strict_ui_files = [
         "android-tv/src/main/java/com/pilipala/marcomovie/SourcePicker.java",
-        "android-tv/src/main/java/com/pilipala/marcomovie/SourceSiteManager.java",
+        "android-tv/src/main/kotlin/com/pilipala/marcomovie/SourceSiteManager.kt",
         "android-tv/src/main/java/com/pilipala/marcomovie/TvEpisodeFocusCard.java",
         "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvDetailAllSourceSearchDialog.kt",
         "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackToolbarController.kt",

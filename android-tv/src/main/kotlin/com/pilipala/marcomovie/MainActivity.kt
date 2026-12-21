@@ -1065,7 +1065,7 @@ public class MainActivity : Activity() {
     fun addButton(p: LinearLayout?, b: Button) {
         val lp = LinearLayout.LayoutParams(-2, -2)
         lp.setMargins(dp(4), dp(5), dp(10), dp(8))
-        p.addView(b, lp)
+        p?.addView(b, lp)
     }
 
     fun statusBarHeight(): Int {
@@ -1388,11 +1388,11 @@ public class MainActivity : Activity() {
             } else {
                 nextBody.setPadding(dp(34), dp(18), dp(34), dp(36))
             }
-            if (!dock.tvLeft && !dock.tvTopLabeled && title.isNotEmpty()) {
+            if (!dock.tvLeft && !dock.tvTopLabeled && !title.isNullOrEmpty()) {
                 gap(nextBody, 14)
             }
         }
-        if (title.isNotEmpty()) {
+        if (!title.isNullOrEmpty()) {
             if (!isTvDevice() && !eyebrow.isNullOrEmpty()) {
                 val eye = text(eyebrow, 12f, 0xffa9c9f3.toInt())
                 eye.letterSpacing = .15f
@@ -1506,7 +1506,7 @@ public class MainActivity : Activity() {
     @JvmField var tvInitialFocus: View? = null
 
     fun restore(s: Screen?) {
-        KinoMainNavigationController.restore(this, s)
+        if (s != null) KinoMainNavigationController.restore(this, s)
     }
 
     fun refresh() {
@@ -1998,7 +1998,7 @@ public class MainActivity : Activity() {
     }
 
     fun playBookmark(site: Cms.Site?, video: Cms.Video?, bookmark: WatchHistory.Entry?) {
-        if (site != null && video != null) CatalogScreen.playBookmark(this, site, video, bookmark)
+        if (site != null && video != null && bookmark != null) CatalogScreen.playBookmark(this, site, video, bookmark)
     }
 
     fun historyPage() {
@@ -2364,7 +2364,7 @@ public class MainActivity : Activity() {
 
         @JvmStatic
         fun detectFormFactor(base: Context?, widthPixels: Int, heightPixels: Int, densityDpi: Int): Int =
-            KinoMainPoolAndFormFactorSupport.detectFormFactor(base ?: this, widthPixels, heightPixels, densityDpi)
+            KinoMainPoolAndFormFactorSupport.detectFormFactor(base!!, widthPixels, heightPixels, densityDpi)
 
         @JvmStatic
         fun resizeStartupArtworkPool(pool: ThreadPoolExecutor, cap: Int) {

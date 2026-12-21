@@ -2192,7 +2192,7 @@ object PlaybackController {
         ticket: Int,
         sessionId: Int,
         surface: VideoOutput?,
-        activeSurface: Array<Surface?>?,
+        activeSurface: Array<out Surface?>?,
         s: Cms.Site?,
         v: Cms.Video?,
         ep: Cms.Episode?,

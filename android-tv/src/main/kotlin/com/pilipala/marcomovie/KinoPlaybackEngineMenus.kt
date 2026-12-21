@@ -32,7 +32,7 @@ internal object KinoPlaybackEngineMenus {
         }
         c.choose("播放倍速（仅当前剧连播有效）", PLAYBACK_SPEED_LABELS, current) { i ->
             val targetSpeed = PLAYBACK_SPEEDS[i]
-            a.player?.getSpeed() = targetSpeed
+            a.player?.setSpeed(targetSpeed)
             c.onDanmuPlaySpeedChanged(targetSpeed)
             if (a.isTvDevice()) {
                 PlaybackControls.TV_DRAMA_SPEED_SESSION.setSpeedForDrama(

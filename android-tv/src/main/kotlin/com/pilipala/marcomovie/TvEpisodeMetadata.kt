@@ -444,7 +444,7 @@ internal class TvEpisodeMetadata private constructor(
 
         @JvmStatic
         fun lookupNames(video: Cms.Video?): MutableList<String> =
-            KinoEpisodeMetadataMatchSupport.lookupNames(video)
+            if (video == null) ArrayList() else KinoEpisodeMetadataMatchSupport.lookupNames(video)
 
         @JvmStatic
         fun yearOf(raw: String?): String = KinoEpisodeMetadataMatchSupport.yearOf(raw)
@@ -480,7 +480,7 @@ internal class TvEpisodeMetadata private constructor(
 
         @JvmStatic
         fun exactMovie(json: JSONObject?, title: String?, year: String?): String =
-            KinoEpisodeMetadataMatchSupport.exactMovie(json, title, year)
+            if (title == null) "" else KinoEpisodeMetadataMatchSupport.exactMovie(json, title, year)
 
         @JvmStatic
         fun fromMovieJson(
@@ -761,11 +761,11 @@ internal class TvEpisodeMetadata private constructor(
         }
 
         @JvmStatic
-        fun norm(title: String?): String = KinoEpisodeMetadataMatchSupport.norm(title)
+        fun norm(title: String?): String = if (title == null) "" else KinoEpisodeMetadataMatchSupport.norm(title)
 
         @JvmStatic
         fun exactSeries(json: JSONObject?, title: String?, year: String?): String =
-            KinoEpisodeMetadataMatchSupport.exactSeries(json, title, year)
+            if (title == null) "" else KinoEpisodeMetadataMatchSupport.exactSeries(json, title, year)
 
         @JvmStatic
         fun fromSeason(

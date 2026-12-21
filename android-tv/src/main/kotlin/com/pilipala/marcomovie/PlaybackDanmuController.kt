@@ -286,7 +286,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                     cache.bindSession(best.boundEpisodeId)
                     if (a.player != null && a.prepared) {
                         host.danmaku.setPlaySpeed(a.player.speed)
-                        cache.onPlaybackTick(a.player.currentPosition, a.player.isPlaying)
+                        cache.onPlaybackTick(a.player.currentPosition.toLong(), a.player.isPlaying)
                     }
                     if (showFeedback) {
                         a.toast("已匹配本集弹幕：$matchLabel")

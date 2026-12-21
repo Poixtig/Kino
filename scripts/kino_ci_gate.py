@@ -23,19 +23,12 @@ def fail(section: str, detail: str) -> None:
 
 
 def resolve_source_path(rel: str) -> str:
-    norm = rel.replace("\\", "/")
-    if norm.startswith("android-tv/src/main/java/") and norm.endswith(".java"):
-        kt_rel = "android-tv/src/main/kotlin/" + norm[len("android-tv/src/main/java/") : -5] + ".kt"
-        kt_full = os.path.join(ROOT, kt_rel)
-        if os.path.isfile(kt_full):
-            return kt_full
     return os.path.join(ROOT, rel)
 
 
 def iter_sources():
-    for ext in ("*.java", "*.kt"):
-        for path in sorted(glob.glob(os.path.join(SRC_MAIN, "**", ext), recursive=True)):
-            yield path
+    for path in sorted(glob.glob(os.path.join(SRC_MAIN, "**", "*.kt"), recursive=True)):
+        yield path
 
 
 def check_banned_labels_and_emojis() -> None:
@@ -58,15 +51,15 @@ def check_banned_labels_and_emojis() -> None:
 
 def check_monochrome_palette() -> None:
     strict_ui_files = [
-        "android-tv/src/main/java/com/pilipala/marcomovie/SourcePicker.java",
+        "android-tv/src/main/kotlin/com/pilipala/marcomovie/SourcePicker.kt",
         "android-tv/src/main/kotlin/com/pilipala/marcomovie/SourceSiteManager.kt",
-        "android-tv/src/main/java/com/pilipala/marcomovie/TvEpisodeFocusCard.java",
+        "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvEpisodeFocusCard.kt",
         "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvDetailAllSourceSearchDialog.kt",
         "android-tv/src/main/kotlin/com/pilipala/marcomovie/KinoPlaybackToolbarController.kt",
-        "android-tv/src/main/java/com/pilipala/marcomovie/TvNavCustomizeDialog.java",
-        "android-tv/src/main/java/com/pilipala/marcomovie/TvCacheManager.java",
-        "android-tv/src/main/java/com/pilipala/marcomovie/TvSearchPosterAdapter.java",
-        "android-tv/src/main/java/com/pilipala/marcomovie/CrashReportDialog.java",
+        "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvNavCustomizeDialog.kt",
+        "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvCacheManager.kt",
+        "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvSearchPosterAdapter.kt",
+        "android-tv/src/main/kotlin/com/pilipala/marcomovie/CrashReportDialog.kt",
     ]
     hex_re = re.compile(r"0[xX]([0-9a-fA-F]{8})")
 
@@ -129,7 +122,7 @@ def check_api23_and_android14() -> None:
 def check_embedded_web_js_and_security() -> None:
     kcs_path = os.path.join(SRC_MAIN, "kotlin/com/pilipala/marcomovie/KinoCompanionServer.kt")
     comp_html_path = os.path.join(SRC_MAIN, "assets/companion.html")
-    rcs_path = resolve_source_path("android-tv/src/main/java/com/pilipala/marcomovie/TvRemoteConfigServer.java")
+    rcs_path = resolve_source_path("android-tv/src/main/kotlin/com/pilipala/marcomovie/TvRemoteConfigServer.kt")
     rcs_kt_path = os.path.join(SRC_MAIN, "kotlin/com/pilipala/marcomovie/KinoRemoteConfigConsoleHtmlSupport.kt")
     rcd_path = resolve_source_path("android-tv/src/main/kotlin/com/pilipala/marcomovie/TvRemoteConfigDialog.kt")
 
@@ -241,7 +234,7 @@ def check_version_manifest() -> None:
 
 
 def check_settings_no_duplicate_rows() -> None:
-    p = resolve_source_path("android-tv/src/main/java/com/pilipala/marcomovie/SettingsScreen.java")
+    p = resolve_source_path("android-tv/src/main/kotlin/com/pilipala/marcomovie/SettingsScreen.kt")
     with open(p, "r", encoding="utf-8") as f:
         text = f.read()
     current_method = "<top>"
@@ -267,12 +260,12 @@ def check_settings_no_duplicate_rows() -> None:
 def check_tv_ux_and_stability_invariants() -> None:
     required = [
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/TvTitleNormalizer.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvTitleNormalizer.kt",
             "cleanDisplayTitle(",
             "10-foot dirty title cleaner",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/TvSearchMatcher.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/TvSearchMatcher.kt",
             "aggregateMasterHits(",
             "Multi-source search Master Card aggregation",
         ),
@@ -287,22 +280,22 @@ def check_tv_ux_and_stability_invariants() -> None:
             "Silent 1-time VOD startup timeout fallback",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/DecoderRenderersFactory.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/DecoderRenderersFactory.kt",
             "experimentalSetLegacyDecodingEnabled(true)",
             "Legacy PGS decoding enabled in TextRenderer for Blu-ray ISO",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackControls.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackControls.kt",
             "openEpisodesMenu(",
             "Menu key directly opens episodes drawer during playback",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/PlayerChrome.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlayerChrome.kt",
             "扫码导日志",
             "1-click QR diagnostic log export on player error card",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/FocusMotion.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/FocusMotion.kt",
             "isRapidKeyRepeatActive()",
             "Rapid DPAD key-repeat animation downgrade for weak TV GPUs",
         ),
@@ -312,7 +305,7 @@ def check_tv_ux_and_stability_invariants() -> None:
             "MoviePlayer main-looper cleanup on release",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/MoviePlayer.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/MoviePlayer.kt",
             "experimentalParseSubtitlesDuringExtraction(false)",
             "Disable extraction-time PGS bitmap transcoding for Blu-ray ISO (androidx/media#2667)",
         ),
@@ -322,17 +315,17 @@ def check_tv_ux_and_stability_invariants() -> None:
             "CLPI EP_map O(1) SeekMap bridge for Blu-ray ISO",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.kt",
             "BluRayLpcmElementaryStreamReader",
             "HDMV 0x80 LPCM elementary stream reader",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.kt",
             "primaryAvcCreated",
             "Blu-ray 0x1B AVC secondary PiP/MVC stream deduplication",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/BluRayTsPayloadReaderFactory.kt",
             "sniffPgsSegmentHeader(",
             "Zero-bitmap PGS binary header feature sniffer",
         ),
@@ -352,7 +345,7 @@ def check_tv_ux_and_stability_invariants() -> None:
             "Widened 608dp TV loading speed banner preventing MB/s clipping",
         ),
         (
-            "android-tv/src/main/java/com/pilipala/marcomovie/PlaybackTrackController.java",
+            "android-tv/src/main/kotlin/com/pilipala/marcomovie/PlaybackTrackController.kt",
             "SOFTWARE_AUDIO",
             "Auto software-audio compatibility fallback for unsupported ISO audio tracks",
         ),

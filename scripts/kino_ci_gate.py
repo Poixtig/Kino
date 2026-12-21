@@ -22,6 +22,16 @@ def fail(section: str, detail: str) -> None:
     failures.append(f"[{section}] {detail}")
 
 
+def resolve_source_path(rel: str) -> str:
+    norm = rel.replace("\\", "/")
+    if norm.startswith("android-tv/src/main/java/") and norm.endswith(".java"):
+        kt_rel = "android-tv/src/main/kotlin/" + norm[len("android-tv/src/main/java/") : -5] + ".kt"
+        kt_full = os.path.join(ROOT, kt_rel)
+        if os.path.isfile(kt_full):
+            return kt_full
+    return os.path.join(ROOT, rel)
+
+
 def iter_sources():
     for ext in ("*.java", "*.kt"):
         for path in sorted(glob.glob(os.path.join(SRC_MAIN, "**", ext), recursive=True)):
@@ -61,7 +71,7 @@ def check_monochrome_palette() -> None:
     hex_re = re.compile(r"0[xX]([0-9a-fA-F]{8})")
 
     for rel in strict_ui_files:
-        full = os.path.join(ROOT, rel)
+        full = resolve_source_path(rel)
         if not os.path.exists(full):
             fail("MONOCHROME", f"Missing expected file: {rel}")
             continue
@@ -119,9 +129,9 @@ def check_api23_and_android14() -> None:
 def check_embedded_web_js_and_security() -> None:
     kcs_path = os.path.join(SRC_MAIN, "kotlin/com/pilipala/marcomovie/KinoCompanionServer.kt")
     comp_html_path = os.path.join(SRC_MAIN, "assets/companion.html")
-    rcs_path = os.path.join(SRC_MAIN, "java/com/pilipala/marcomovie/TvRemoteConfigServer.java")
+    rcs_path = resolve_source_path("android-tv/src/main/java/com/pilipala/marcomovie/TvRemoteConfigServer.java")
     rcs_kt_path = os.path.join(SRC_MAIN, "kotlin/com/pilipala/marcomovie/KinoRemoteConfigConsoleHtmlSupport.kt")
-    rcd_path = os.path.join(SRC_MAIN, "java/com/pilipala/marcomovie/TvRemoteConfigDialog.java")
+    rcd_path = resolve_source_path("android-tv/src/main/java/com/pilipala/marcomovie/TvRemoteConfigDialog.java")
 
     kcs = open(kcs_path, "r", encoding="utf-8").read()
     comp_html = open(comp_html_path, "r", encoding="utf-8").read() if os.path.isfile(comp_html_path) else kcs
@@ -144,7 +154,7 @@ def check_embedded_web_js_and_security() -> None:
     if "let manualAdminOpen=false;" not in comp_html:
         fail("SECURITY_KCS", "Missing manualAdminOpen poll guard (let manualAdminOpen=false;) in assets/companion.html")
 
-    if "a.isFinishing() || a.isDestroyed()" not in rcd:
+    if "a.isFinishing() || a.isDestroyed()" not in rcd and "a.isFinishing || a.isDestroyed" not in rcd:
         fail("LIFECYCLE_RCD", "TvRemoteConfigDialog.java runOnUiSync missing isFinishing/isDestroyed guard")
 
     for label, needle in [
@@ -227,13 +237,13 @@ def check_version_manifest() -> None:
 
 
 def check_settings_no_duplicate_rows() -> None:
-    p = os.path.join(ROOT, "android-tv/src/main/java/com/pilipala/marcomovie/SettingsScreen.java")
+    p = resolve_source_path("android-tv/src/main/java/com/pilipala/marcomovie/SettingsScreen.java")
     with open(p, "r", encoding="utf-8") as f:
         text = f.read()
     current_method = "<top>"
     seen_toggles = {}
     for idx, line in enumerate(text.splitlines(), 1):
-        mm = re.match(r'^    (?:private |public |protected |static )*void\s+([A-Za-z0-9_]+)\s*\(', line)
+        mm = re.match(r'^    (?:private |public |protected |internal |static )*(?:void|fun)\s+([A-Za-z0-9_]+)\s*\(', line)
         if mm:
             current_method = mm.group(1)
             seen_toggles = {}
@@ -344,7 +354,7 @@ def check_tv_ux_and_stability_invariants() -> None:
         ),
     ]
     for rel, needle, desc in required:
-        full = os.path.join(ROOT, rel)
+        full = resolve_source_path(rel)
         if not os.path.isfile(full):
             fail("TV_UX_INVARIANT", f"Missing file for {desc}: {rel}")
             continue

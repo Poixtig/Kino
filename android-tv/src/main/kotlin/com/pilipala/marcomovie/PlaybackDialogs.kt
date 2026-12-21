@@ -33,7 +33,7 @@ internal object PlaybackDialogs {
         selectedIndex: Int,
         onSelect: PlayerBubble.IntAction?
     ) {
-        KinoPlaybackSubtitleStyleDrawer.showSubtitleStyleDrawer(a, selectedIndex, onSelect)
+        KinoPlaybackSubtitleStyleDrawer.showSubtitleStyleDrawer(a, selectedIndex, onSelect ?: PlayerBubble.IntAction {})
     }
 
     @JvmStatic
@@ -135,7 +135,7 @@ internal object PlaybackDialogs {
             val tvPanel = a.vertical()
             tvPanel.setPadding(a.dp(22f), a.dp(16f), a.dp(22f), a.dp(16f))
             tvPanel.background =
-                TvGlassTier.createLiquidPanel(a, a.dp(20f), TvGlassTier.currentTier(a))
+                TvGlassTier.createLiquidPanel(a, a.dp(20f).toFloat(), TvGlassTier.currentTier(a))
 
             val headerRow = a.row()
             headerRow.gravity = Gravity.CENTER_VERTICAL
@@ -692,7 +692,7 @@ internal object PlaybackDialogs {
         bg.setStroke(max(1, a.dp(0.9f)), 0x36ffffff)
         card.background =
             if (a.isTvDevice()) {
-                TvGlassTier.createLiquidPanel(a, a.dp(20f), TvGlassTier.currentTier(a))
+                TvGlassTier.createLiquidPanel(a, a.dp(20f).toFloat(), TvGlassTier.currentTier(a))
             } else {
                 bg
             }

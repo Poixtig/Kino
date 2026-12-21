@@ -59,6 +59,32 @@ object KinoAmbientExtractor {
         val stepX = max(1, w / 28)
         val stepY = max(1, h / 28)
         val rowPixels = IntArray(w)
+        val startY = (h * 0.12f).toInt().coerceIn(0, h - 1)
+        val endY = (h * 0.94f).toInt().coerceIn(startY + 1, h)
+        val estCols = (w + stepX - 1) / stepX
+        val estRows = (endY - startY + stepY - 1) / stepY
+        val sampled = IntArray(estCols * estRows)
+        var sCount = 0
+        var sy = startY
+        while (sy < endY) {
+            try {
+                bmp.getPixels(rowPixels, 0, w, 0, sy, w, 1)
+            } catch (_: Throwable) {
+                return fallback
+            }
+            var sx = 0
+            while (sx < w && sCount < sampled.size) {
+                sampled[sCount++] = rowPixels[sx]
+                sx += stepX
+            }
+            sy += stepY
+        }
+        if (sCount == 0) return fallback
+        val compactSamples = if (sCount == sampled.size) sampled else sampled.copyOf(sCount)
+        com.poixtig.kino.media.KinoPixelNativeBridge
+            .tryExtractAmbientColor(compactSamples, fallback)
+            ?.let { return it }
+
         val hsv = FloatArray(3)
 
         // Melo-inspired 24-hue-bucket dominant color extraction (instant, accurate static cinema tint)
@@ -72,17 +98,10 @@ object KinoAmbientExtractor {
         var neutralB = 0f
         var neutralW = 0f
 
-        var y = (h * 0.12f).toInt().coerceIn(0, h - 1)
-        val endY = (h * 0.94f).toInt().coerceIn(y + 1, h)
-        while (y < endY) {
-            try {
-                bmp.getPixels(rowPixels, 0, w, 0, y, w, 1)
-            } catch (_: Throwable) {
-                return fallback
-            }
-            var x = 0
-            while (x < w) {
-                val c = rowPixels[x]
+        var idxSample = 0
+        while (idxSample < sCount) {
+            run {
+                val c = compactSamples[idxSample]
                 if (Color.alpha(c) >= 180) {
                     val r = Color.red(c)
                     val g = Color.green(c)
@@ -106,9 +125,8 @@ object KinoAmbientExtractor {
                         }
                     }
                 }
-                x += stepX
             }
-            y += stepY
+            idxSample += 1
         }
 
         var bestIdx = -1

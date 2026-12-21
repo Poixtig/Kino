@@ -301,8 +301,11 @@ pub fn parse_danmaku_xml_utf8(input: &[u8], max_comments: usize) -> Option<Vec<u
         return None;
     }
 
-    entries.sort_by_key(|e| e.time_ms);
+    Some(encode_entries_wire(entries))
+}
 
+fn encode_entries_wire(mut entries: Vec<DanmakuEntry>) -> Vec<u8> {
+    entries.sort_by_key(|e| e.time_ms);
     let mut wire = Vec::with_capacity(9 + entries.len() * 36);
     wire.extend_from_slice(&WIRE_MAGIC);
     wire.push(STATUS_OK);
@@ -316,8 +319,223 @@ pub fn parse_danmaku_xml_utf8(input: &[u8], max_comments: usize) -> Option<Vec<u
         wire.extend_from_slice(&tlen.to_le_bytes());
         wire.extend_from_slice(&tb[..tlen as usize]);
     }
-    Some(wire)
+    wire
 }
+
+fn clean_plain_text(raw: &str) -> Option<String> {
+    let mut out = String::with_capacity(raw.len().min(256));
+    let mut count = 0usize;
+    let mut prev_space = false;
+    for ch in raw.chars() {
+        if count >= MAX_TEXT_CHARS {
+            break;
+        }
+        if ch.is_control() {
+            if ch == '\n' || ch == '\r' || ch == '\t' {
+                if !prev_space && !out.is_empty() {
+                    out.push(' ');
+                    count += 1;
+                    prev_space = true;
+                }
+            }
+            continue;
+        }
+        if ch.is_whitespace() {
+            if !prev_space && !out.is_empty() {
+                out.push(' ');
+                count += 1;
+                prev_space = true;
+            }
+        } else {
+            out.push(ch);
+            count += 1;
+            prev_space = false;
+        }
+    }
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        None
+    } else if trimmed.len() == out.len() {
+        Some(out)
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn normalize_danmu_mode(raw: i32) -> i32 {
+    match raw {
+        4 => 4,
+        5 => 5,
+        _ => 1,
+    }
+}
+
+fn json_val_as_f64(v: &serde_json::Value) -> Option<f64> {
+    if let Some(f) = v.as_f64() {
+        return Some(f);
+    }
+    if let Some(i) = v.as_i64() {
+        return Some(i as f64);
+    }
+    if let Some(u) = v.as_u64() {
+        return Some(u as f64);
+    }
+    v.as_str().and_then(|s| s.trim().parse::<f64>().ok())
+}
+
+fn json_val_as_i32(v: &serde_json::Value) -> Option<i32> {
+    if let Some(i) = v.as_i64() {
+        return Some(i as i32);
+    }
+    if let Some(u) = v.as_u64() {
+        return Some(u as i32);
+    }
+    if let Some(f) = v.as_f64() {
+        return Some(f as i32);
+    }
+    v.as_str().and_then(|s| s.trim().parse::<i32>().ok())
+}
+
+fn csv_field(s: &str, idx: usize) -> &str {
+    s.split(',').nth(idx).map(str::trim).unwrap_or("")
+}
+
+/// Parses Dandanplay / generic JSON danmaku payloads directly in Rust into `DMK1` binary wire.
+pub fn parse_danmaku_json_utf8(input: &[u8], max_comments: usize) -> Option<Vec<u8>> {
+    if input.is_empty() || max_comments == 0 {
+        return None;
+    }
+    let root: serde_json::Value = serde_json::from_slice(input).ok()?;
+    const ARRAY_KEYS: [&str; 6] = ["comments", "danmuku", "danmaku", "danmu", "data", "list"];
+    const INNER_KEYS: [&str; 5] = ["comments", "danmuku", "danmaku", "danmu", "list"];
+
+    let list_opt = if let Some(arr) = root.as_array() {
+        Some(arr)
+    } else if let Some(obj) = root.as_object() {
+        let mut found = None;
+        for k in ARRAY_KEYS {
+            if let Some(arr) = obj.get(k).and_then(|v| v.as_array()) {
+                found = Some(arr);
+                break;
+            }
+        }
+        if found.is_none() {
+            if let Some(inner) = obj.get("data").and_then(|v| v.as_object()) {
+                for k in INNER_KEYS {
+                    if let Some(arr) = inner.get(k).and_then(|v| v.as_array()) {
+                        found = Some(arr);
+                        break;
+                    }
+                }
+            }
+        }
+        found
+    } else {
+        None
+    };
+
+    let list = match list_opt {
+        Some(arr) => arr,
+        None => return Some(encode_entries_wire(Vec::new())),
+    };
+
+    let cap = max_comments.min(20_000);
+    let scan_limit = list.len().min(cap.saturating_mul(2));
+    let mut entries: Vec<DanmakuEntry> = Vec::with_capacity(scan_limit.min(2048));
+
+    for item in list.iter().take(scan_limit) {
+        if entries.len() >= cap {
+            break;
+        }
+        if let Some(arr) = item.as_array() {
+            if arr.len() < 4 {
+                continue;
+            }
+            let Some(sec) = json_val_as_f64(&arr[0]) else {
+                continue;
+            };
+            if !sec.is_finite() || sec < 0.0 {
+                continue;
+            }
+            let time_ms = (sec * 1000.0).round() as i64;
+            let mode = normalize_danmu_mode(json_val_as_i32(&arr[1]).unwrap_or(1));
+            let color = json_val_as_i32(&arr[2]).unwrap_or(0xFF_FFFF) & 0xFF_FFFF;
+            let raw_text = arr[3].as_str().unwrap_or("");
+            if let Some(text) = clean_plain_text(raw_text) {
+                entries.push(DanmakuEntry {
+                    time_ms,
+                    mode,
+                    color,
+                    text,
+                });
+            }
+        } else if let Some(obj) = item.as_object() {
+            let mut time_ms: i64 = if let Some(ms_val) = obj.get("timeMs").and_then(json_val_as_f64) {
+                if ms_val.is_finite() {
+                    ms_val.round() as i64
+                } else {
+                    -1
+                }
+            } else {
+                let sec = obj
+                    .get("time")
+                    .and_then(json_val_as_f64)
+                    .or_else(|| obj.get("t").and_then(json_val_as_f64))
+                    .unwrap_or(0.0);
+                if sec.is_finite() {
+                    (sec * 1000.0).round() as i64
+                } else {
+                    -1
+                }
+            };
+            let mut mode = normalize_danmu_mode(
+                obj.get("mode").and_then(json_val_as_i32).unwrap_or(1),
+            );
+            let mut color = obj
+                .get("color")
+                .and_then(json_val_as_i32)
+                .or_else(|| obj.get("rgbColor").and_then(json_val_as_i32))
+                .unwrap_or(0xFF_FFFF)
+                & 0xFF_FFFF;
+            let raw_text = obj
+                .get("m")
+                .and_then(|v| v.as_str())
+                .or_else(|| obj.get("text").and_then(|v| v.as_str()))
+                .or_else(|| obj.get("content").and_then(|v| v.as_str()))
+                .unwrap_or("");
+            if let Some(p_str) = obj.get("p").and_then(|v| v.as_str()) {
+                let p0 = csv_field(p_str, 0);
+                if let Ok(sec) = p0.parse::<f64>() {
+                    if sec.is_finite() {
+                        time_ms = (sec * 1000.0).round() as i64;
+                    }
+                }
+                let p1 = csv_field(p_str, 1);
+                let p2 = csv_field(p_str, 2);
+                if let Ok(m_val) = p1.parse::<i32>() {
+                    mode = normalize_danmu_mode(m_val);
+                }
+                if let Ok(c_val) = p2.parse::<i32>() {
+                    color = c_val & 0xFF_FFFF;
+                }
+            }
+            if time_ms < 0 {
+                continue;
+            }
+            if let Some(text) = clean_plain_text(raw_text) {
+                entries.push(DanmakuEntry {
+                    time_ms,
+                    mode,
+                    color,
+                    text,
+                });
+            }
+        }
+    }
+
+    Some(encode_entries_wire(entries))
+}
+
 
 #[cfg(test)]
 mod tests {

@@ -314,7 +314,7 @@ def check_v123_catpaw_and_uc_tv() -> None:
     )
     check(
         "UC TV dual-mode QR (扫码②) wired in TvUcTvOpenApi, NetdiskQrBubble, and AccountPanel",
-        "static QrSession startQrSession(" in uctv
+        ("static QrSession startQrSession(" in uctv or "fun startQrSession(" in uctv)
         and "static boolean showNativeUcTvQrBubble(" in nqb
         and "扫码② UC TV 双端加速" in ap,
         "Missing UC TV 扫码② wiring",
@@ -387,6 +387,22 @@ def check_v164_scraper_and_ssot() -> None:
         return text[i:j]
 
     query_parser = read(JAVA_SRC / "TvSeriesQueryParser.java")
+    if "fun extractEmbeddedTmdbId(" in query_parser:
+        check(
+            "v0.1.55 Kotlin TvSeriesQueryParser retains ID extraction, bilingual split, tech boundary, and Trad->Simp CJK",
+            "EMBEDDED_TMDB_ID_PATTERN" in query_parser
+            and "EMBEDDED_IMDB_ID_PATTERN" in query_parser
+            and "fun extractEmbeddedTmdbId(" in query_parser
+            and "fun extractEmbeddedImdbId(" in query_parser
+            and "fun truncateAtTechnicalBoundary(" in query_parser
+            and "fun splitBilingualTitle(" in query_parser
+            and "fun toSimplifiedCjk(" in query_parser
+            and "fun parseScrapeQuery(" in query_parser
+            and "慶" in query_parser
+            and "權" in query_parser,
+            "Missing Kotlin TvSeriesQueryParser helper definitions",
+        )
+        return
     block = extract_block(
         query_parser,
         "    private static final Pattern EMBEDDED_TMDB_ID_PATTERN =",
@@ -666,7 +682,7 @@ def check_v168_catpaw_bundle_import() -> None:
     check(
         "v0.1.59 LocalSourcePackage & TvLocalSourceImporter install CatPaw dist.zip / index.js bundles",
         "CheckedScript.isBundle(" in local_pkg
-        and "new com.pilipala.catpaw.CatPawHost(context)" in local_pkg
+        and "com.pilipala.catpaw.CatPawHost(context)" in local_pkg
         and "LocalSourcePackage.fromDocument(" in importer and "activity," in importer,
         "LocalSourcePackage or TvLocalSourceImporter missing CatPaw bundle import wiring",
     )
@@ -845,7 +861,7 @@ def check_v172_iso_kaiser_and_online_sub_ui() -> None:
     check(
         "v0.1.63 TvOnlineSubtitleDialog provides TMDB-scrape-style editable search, QR input, and language filter pills",
         "TvQrInputHelper.wrapWithFileUpload(" in sub_dlg
-        and "new AppDialog.Builder(a)" in sub_dlg
+        and "AppDialog.Builder(a)" in sub_dlg
         and ".setWide(true)" in sub_dlg
         and '"全部语言"' in sub_dlg
         and '"简体"' in sub_dlg

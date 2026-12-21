@@ -751,7 +751,7 @@ def run_transport_contract_tests() -> None:
         "KinoMovieTrackAndReleaseController.selectTrack(this, type, index);" in mp_java5
         and "KinoMovieTrackAndReleaseController.release(this);" in mp_java5
         and "KinoMovieTrackAndReleaseController.computeRetryDelayMs(" in mp_java5
-        and "KinoMultiSourceRouteSignature.extractSiteRoutes(subId, rawJson, origin);" in ms_java2
+        and "KinoMultiSourceRouteSignature.extractSiteRoutes(subId, rawJson, origin)" in ms_java2
         and "private val HEADER_NAME_REGEX =" in msr_kt
         and "dc?.cancelSessionByUrl(kcacheUrlToAbort)" in mtr_kt,
     )

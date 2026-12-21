@@ -690,8 +690,8 @@ internal object TvInPlayerSourceSwitcher {
                         }
                     }
                 },
-                TvDetailHost.INLINE_PRE_SEARCH_SITE_TIMEOUT_MS,
-                TvDetailHost.INLINE_PRE_SEARCH_SESSION_TIMEOUT_MS,
+                TvDetailHost.INLINE_PRE_SEARCH_SITE_TIMEOUT_MS.toLong(),
+                TvDetailHost.INLINE_PRE_SEARCH_SESSION_TIMEOUT_MS.toLong(),
                 8,
                 TvDetailHost.INLINE_PRE_SEARCH_CONCURRENCY,
             )

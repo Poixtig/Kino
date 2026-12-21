@@ -537,8 +537,8 @@ internal object TvNavCustomizeDialog {
             KinoNavCustomizeDialogUiSupport.drawEditIcon(
                 a,
                 c,
-                width,
-                height,
+                width.toFloat(),
+                height.toFloat(),
                 focused,
                 bgPaint,
                 strokePaint,

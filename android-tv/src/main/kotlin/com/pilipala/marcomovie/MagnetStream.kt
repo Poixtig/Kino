@@ -615,10 +615,11 @@ class MagnetStream @Throws(IOException::class) constructor(
             KinoMagnetHttpAndPathSupport.validateRelativePath(root, path)
 
         @JvmStatic
-        fun videoName(name: String?): Boolean = KinoMagnetHttpAndPathSupport.videoName(name)
+        fun videoName(name: String?): Boolean =
+            name != null && KinoMagnetHttpAndPathSupport.videoName(name)
 
         @JvmStatic
-        fun mime(name: String?): String = KinoMagnetHttpAndPathSupport.mime(name)
+        fun mime(name: String?): String = KinoMagnetHttpAndPathSupport.mime(name ?: "")
 
         @JvmStatic
         fun cleanStaleSessions(context: Context?) {

@@ -475,18 +475,18 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
     override fun homeVideos(): String = invoke("homeVod")
 
     @Throws(Exception::class)
-    override fun category(categoryId: String, page: Int): String = category(categoryId, page, null)
+    override fun category(categoryId: String?, page: Int): String = category(categoryId, page, null)
 
     @Throws(Exception::class)
     override fun category(
-        categoryId: String,
+        categoryId: String?,
         page: Int,
         filters: Map<String, String>?,
     ): String {
         val ext = if (filters == null) JSONObject() else JSONObject(filters)
         return invoke(
             "category",
-            categoryId,
+            categoryId ?: "",
             page.toString(),
             !filters.isNullOrEmpty(),
             ext,
@@ -494,18 +494,18 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
     }
 
     @Throws(Exception::class)
-    override fun detail(videoId: String): String = invoke("detail", videoId)
+    override fun detail(videoId: String?): String = invoke("detail", videoId ?: "")
 
     @Throws(Exception::class)
-    override fun search(keyword: String, page: Int): String =
-        invoke("search", keyword, false, page.toString())
+    override fun search(keyword: String?, page: Int): String =
+        invoke("search", keyword ?: "", false, page.toString())
 
     @Throws(Exception::class)
-    override fun player(flag: String, id: String): String =
-        invoke("play", flag, id, JSONArray())
+    override fun player(flag: String?, id: String?): String =
+        invoke("play", flag ?: "", id ?: "", JSONArray())
 
     @Throws(Exception::class)
-    override fun action(action: String): String = invoke("action", action)
+    override fun action(action: String?): String = invoke("action", action ?: "")
 
     @Throws(Exception::class)
     fun proxy(params: Map<String, String>): Array<Any> {

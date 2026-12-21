@@ -52,28 +52,28 @@ class HttpT4Engine(private val site: Cms.Site) : SourceEngine {
     override fun home(): String = call("filter", "true")
 
     @Throws(Exception::class)
-    override fun category(id: String, page: Int): String = category(id, page, emptyMap())
+    override fun category(id: String?, page: Int): String = category(id, page, emptyMap())
 
     @Throws(Exception::class)
-    override fun category(id: String, page: Int, filters: Map<String, String>): String {
+    override fun category(id: String?, page: Int, filters: Map<String, String>?): String {
         // Android 6 has no java.util.Base64. The shared codec is API-23 safe.
         val encoded =
-            Cms.basicAuthorization(JSONObject(filters).toString())
+            Cms.basicAuthorization(JSONObject(filters ?: emptyMap<String, String>()).toString())
                 .substring(6)
                 .replace('+', '-')
                 .replace('/', '_')
-        return call("ac", "detail", "t", id, "pg", page.toString(), "ext", encoded)
+        return call("ac", "detail", "t", id ?: "", "pg", page.toString(), "ext", encoded)
     }
 
     @Throws(Exception::class)
-    override fun detail(id: String): String = call("ac", "detail", "ids", id)
+    override fun detail(id: String?): String = call("ac", "detail", "ids", id ?: "")
 
     @Throws(Exception::class)
-    override fun search(keyword: String, page: Int): String =
-        call("wd", keyword, "quick", "false", "pg", page.toString())
+    override fun search(keyword: String?, page: Int): String =
+        call("wd", keyword ?: "", "quick", "false", "pg", page.toString())
 
     @Throws(Exception::class)
-    override fun player(flag: String, id: String): String = call("play", id, "flag", flag)
+    override fun player(flag: String?, id: String?): String = call("play", id ?: "", "flag", flag ?: "")
 
     override fun requiresExternalRuntime(): Boolean = false
 

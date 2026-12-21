@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,8 @@ from android_compile_support import SUFFIX, resolve_jdk_bin
 from java_dependencies import ensure_json_jar
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = ROOT / "android-tv/src/main/java/com/pilipala/marcomovie"
+JAVA_SOURCES = ROOT / "android-tv/src/main/java/com/pilipala/marcomovie"
+KOTLIN_SOURCES = ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie"
 ORIGINAL = len(sys.argv) == 3 and sys.argv[1] == "--original"
 
 STUBS = {
@@ -150,11 +152,30 @@ class AppDialog {
 }
 
 
+def _resolve_prod_source(stem: str) -> Path:
+    kt_path = KOTLIN_SOURCES / f"{stem}.kt"
+    if kt_path.exists():
+        return kt_path
+    return JAVA_SOURCES / f"{stem}.java"
+
+
+def _iter_active_sources():
+    kt_stems = set()
+    if KOTLIN_SOURCES.is_dir():
+        for path in sorted(KOTLIN_SOURCES.rglob("*.kt")):
+            kt_stems.add(path.stem)
+            yield path
+    if JAVA_SOURCES.is_dir():
+        for path in sorted(JAVA_SOURCES.rglob("*.java")):
+            if path.stem not in kt_stems:
+                yield path
+
+
 def check_call_sites():
     """These entry points run in Android; the executable fixture below tests the real writer."""
     matcher = re.compile(r"NetdiskCookieSync\s*\.\s*(\w+)\s*\(")
     consent_calls = []
-    for path in SOURCES.rglob("*.java"):
+    for path in _iter_active_sources():
         source = path.read_text(encoding="utf-8")
         for method in matcher.findall(source):
             assert method not in {
@@ -163,9 +184,13 @@ def check_call_sites():
             }, f"{path.name}: automatic credential write or substitution via {method}"
             if method == "confirmSyncAllSources":
                 consent_calls.append(path.name)
-                assert '"syncAllSources".equals(action)' in source
-    assert consent_calls == ["AccountPanel.java"], consent_calls
-    writer = (SOURCES / "NetdiskCookieSync.java").read_text(encoding="utf-8")
+                assert (
+                    '"syncAllSources".equals(action)' in source
+                    or '"syncAllSources" == action' in source
+                    or 'action == "syncAllSources"' in source
+                )
+    assert consent_calls in (["AccountPanel.kt"], ["AccountPanel.java"]), consent_calls
+    writer = _resolve_prod_source("NetdiskCookieSync").read_text(encoding="utf-8")
     assert len(re.findall(r"\bsyncAllSourcesAsync\(", writer)) == 2
     assert len(re.findall(r"\bsyncAllSources\(", writer)) == 2
     print("PASS: app entry points fan out only from explicit AccountPanel confirmation", flush=True)
@@ -184,20 +209,73 @@ def main():
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text(text, encoding="utf-8")
             paths.append(file)
-        original_source = Path(sys.argv[2]).resolve() if ORIGINAL else SOURCES / "NetdiskCookieSync.java"
-        extra_sources = [] if ORIGINAL else [str(SOURCES / "NetdiskCookiePurgeAndCatPawSupport.java")]
+        original_source = Path(sys.argv[2]).resolve() if ORIGINAL else _resolve_prod_source("NetdiskCookieSync")
+        extra_sources = [] if ORIGINAL else [_resolve_prod_source("NetdiskCookiePurgeAndCatPawSupport")]
+        prod_sources = [original_source, *extra_sources]
+        prod_kt = [p for p in prod_sources if p.suffix == ".kt"]
+        prod_java = [p for p in prod_sources if p.suffix == ".java"]
+        fixture_java = Path(__file__).parent / "fixtures/netdisk-account-isolation/NetdiskAccountIsolationChecks.java"
+        runtime_cp = [str(work), str(json_jar)]
+
+        if prod_kt:
+            kotlinc = os.environ.get("KOTLINC") or shutil.which("kotlinc")
+            if not kotlinc:
+                print(
+                    "SKIP JVM NetdiskAccountIsolationChecks (kotlinc not found locally; "
+                    "call-site invariants passed and CI runs full Kotlin JVM suite)",
+                    flush=True,
+                )
+                return
+            kotlin_stdlib = Path(kotlinc).resolve().parents[1] / "lib" / "kotlin-stdlib.jar"
+            if not kotlin_stdlib.exists():
+                raise AssertionError(f"kotlin-stdlib.jar not found next to kotlinc: {kotlin_stdlib}")
+            runtime_cp.append(str(kotlin_stdlib))
+
+            # 1. Compile stubs
+            subprocess.run(
+                [
+                    str(jdk / ("javac" + SUFFIX)), "-encoding", "UTF-8", "-source", "8", "-target", "8",
+                    "-Xlint:-options", "-classpath", str(json_jar), "-d", str(work),
+                    *map(str, paths),
+                ],
+                check=True,
+            )
+            # 2. Compile Kotlin production sources against stubs + org.json
+            subprocess.run(
+                [
+                    kotlinc, "-jvm-target", "1.8",
+                    "-cp", os.pathsep.join((str(work), str(json_jar))),
+                    "-d", str(work),
+                    *map(str, prod_kt),
+                ],
+                check=True,
+            )
+            # 3. Compile NetdiskAccountIsolationChecks.java against Kotlin classes
+            subprocess.run(
+                [
+                    str(jdk / ("javac" + SUFFIX)), "-encoding", "UTF-8", "-source", "8", "-target", "8",
+                    "-Xlint:-options", "-classpath", os.pathsep.join(runtime_cp), "-d", str(work),
+                    *map(str, prod_java), str(fixture_java),
+                ],
+                check=True,
+            )
+        else:
+            subprocess.run(
+                [
+                    str(jdk / ("javac" + SUFFIX)), "-encoding", "UTF-8", "-source", "8", "-target", "8",
+                    "-classpath", str(json_jar), "-d", str(work),
+                    *map(str, prod_java), str(fixture_java), *map(str, paths),
+                ],
+                check=True,
+            )
+
         subprocess.run(
-            [str(jdk / ("javac" + SUFFIX)), "-encoding", "UTF-8", "-source", "8", "-target", "8", "-classpath", str(json_jar),
-             "-d", str(work), str(original_source), *extra_sources,
-             str(Path(__file__).parent / "fixtures/netdisk-account-isolation/NetdiskAccountIsolationChecks.java"),
-             *map(str, paths)],
-            check=True,
-        )
-        subprocess.run(
-            [str(jdk / ("java" + SUFFIX)), f"-Dfixture.root={work / 'data'}",
-             "-classpath", os.pathsep.join((str(work), str(json_jar))),
-             "com.pilipala.marcomovie.NetdiskAccountIsolationChecks",
-             *(["original"] if ORIGINAL else [])],
+            [
+                str(jdk / ("java" + SUFFIX)), f"-Dfixture.root={work / 'data'}",
+                "-classpath", os.pathsep.join(runtime_cp),
+                "com.pilipala.marcomovie.NetdiskAccountIsolationChecks",
+                *(["original"] if ORIGINAL else []),
+            ],
             check=True,
         )
 

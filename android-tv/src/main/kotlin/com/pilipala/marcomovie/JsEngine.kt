@@ -993,25 +993,25 @@ class JsEngine @JvmOverloads constructor(
     override fun homeVideos(): String = call("homeVod")
 
     @Throws(Exception::class)
-    override fun liveContent(url: String): String = call("liveContent", url)
+    override fun liveContent(url: String?): String = call("liveContent", url ?: "")
 
     @Throws(Exception::class)
-    override fun category(id: String, page: Int): String = category(id, page, Collections.emptyMap())
+    override fun category(id: String?, page: Int): String = category(id, page, Collections.emptyMap())
 
     @Throws(Exception::class)
-    override fun category(id: String, page: Int, filters: Map<String, String>): String =
-        call("category", id, page, true, JSONObject(filters))
+    override fun category(id: String?, page: Int, filters: Map<String, String>?): String =
+        call("category", id ?: "", page, true, JSONObject(filters ?: emptyMap<String, String>()))
 
     @Throws(Exception::class)
-    override fun detail(id: String): String =
-        call("detail", if (catApi) JSONArray().put(id) else id)
+    override fun detail(id: String?): String =
+        call("detail", if (catApi) JSONArray().put(id ?: "") else (id ?: ""))
 
     @Throws(Exception::class)
-    override fun search(keyword: String, page: Int): String = call("search", keyword, false, page)
+    override fun search(keyword: String?, page: Int): String = call("search", keyword ?: "", false, page)
 
     @Throws(Exception::class)
-    override fun player(flag: String, id: String): String =
-        normalizePlayerResult(call("play", flag, id, JSONArray()))
+    override fun player(flag: String?, id: String?): String =
+        normalizePlayerResult(call("play", flag ?: "", id ?: "", JSONArray()))
 
     override fun requiresExternalRuntime(): Boolean = true
 

@@ -847,7 +847,7 @@ def check_v171_iso_lpcm_and_stutter_fix() -> None:
         "v0.1.62 NetdiskAheadPrefetcher pauses on buffering/low-buffer and AppLog capacity is 4000",
         "fun onPlaybackState(" in pf
         and "MIN_HEALTHY_BUFFER_MS = 8_000L" in pf
-        and "static final int CAPACITY = 4000;" in al,
+        and ("static final int CAPACITY = 4000;" in al or "const val CAPACITY: Int = 4000" in al or "const val CAPACITY = 4000" in al),
         "NetdiskAheadPrefetcher or AppLog missing v0.1.62 updates",
     )
 

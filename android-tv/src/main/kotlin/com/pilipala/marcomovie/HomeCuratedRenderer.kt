@@ -37,7 +37,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         fun append(index: Int)
     }
 
-    internal fun renderCuratedSection(catalog: TvCuratedHome.Catalog?) {
+    fun renderCuratedSection(catalog: TvCuratedHome.Catalog?) {
         if (host.curatedHost == null || catalog == null) return
         cancelHeroPreview()
         host.pendingColdMovieShelf = null
@@ -187,7 +187,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
     private fun heroItemHeightPx(): Int =
         if (host.curatedHeroHeightPx > 0) host.curatedHeroHeightPx else a.dp(256f)
 
-    internal fun completeColdMovieShelf() {
+    fun completeColdMovieShelf() {
         if (host.pendingColdMovieShelf == null ||
             !host.active() ||
             a.current == null ||
@@ -199,7 +199,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         fill?.run()
     }
 
-    internal fun renderCuratedFirstShelfRow(hotDramas: List<Cms.Video>?) {
+    fun renderCuratedFirstShelfRow(hotDramas: List<Cms.Video>?) {
         val firstHost = host.curatedFirstShelfHost ?: return
         firstHost.removeAllViews()
         host.curatedHistoryCards.clear()
@@ -554,7 +554,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             heroVisibleForArtwork(scrollY, host.heroBackdropStageHeightPx, topLibraryRow)
     }
 
-    internal fun syncBackdropScrollState(scrollY: Int) {
+    fun syncBackdropScrollState(scrollY: Int) {
         val stage = host.heroBackdropStage ?: return
         var alpha = computeBackdropScrollAlpha(scrollY, host.heroBackdropStageHeightPx)
         var parallaxY = computeBackdropParallaxY(scrollY, host.heroBackdropStageHeightPx)
@@ -585,7 +585,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         }
     }
 
-    internal fun maybeFollowCardAmbient(art: ImageView?) {
+    fun maybeFollowCardAmbient(art: ImageView?) {
         if (host.ambient == null || art == null) return
         val sy = a.scroll?.scrollY ?: 0
         if (shouldAllowCardAmbientFollow(host.fullBleedTvHero, sy, host.heroBackdropStageHeightPx)) {
@@ -730,7 +730,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             .start()
     }
 
-    internal fun cancelHeroPreview() {
+    fun cancelHeroPreview() {
         host.heroPreviewToken[0]++
         host.pendingHeroPreview?.let {
             a.ui.removeCallbacks(it)
@@ -740,11 +740,11 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         host.deferredHeroDisplay = null
     }
 
-    internal fun scheduleHeroPreview(item: Cms.Video?, eyebrowLabel: String?) {
+    fun scheduleHeroPreview(item: Cms.Video?, eyebrowLabel: String?) {
         scheduleHeroPreview(a.currentFocus, item, eyebrowLabel, false)
     }
 
-    internal fun scheduleHeroPreview(
+    fun scheduleHeroPreview(
         anchorView: View?,
         item: Cms.Video?,
         eyebrowLabel: String?,
@@ -1661,7 +1661,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
 
     companion object {
         @JvmStatic
-        internal fun initialDramaCards(
+        fun initialDramaCards(
             count: Int,
             initialHero: Boolean,
             viewportWidth: Int,
@@ -1671,7 +1671,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         )
 
         @JvmStatic
-        internal fun deferStartupMovieShelf(
+        fun deferStartupMovieShelf(
             cold: Boolean,
             firstRowPresent: Boolean,
             abovePx: Int,
@@ -1683,7 +1683,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
 
         @JvmStatic
         @JvmOverloads
-        internal fun selectCuratedRecentHistory(
+        fun selectCuratedRecentHistory(
             all: List<WatchHistory.Entry>?,
             privateMode: Boolean,
             maxCount: Int = 2
@@ -1691,15 +1691,15 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             KinoHomeCuratedLayoutAndMetaSupport.selectCuratedRecentHistory(all, privateMode, maxCount)
 
         @JvmStatic
-        internal fun formatCuratedHistoryBadge(e: WatchHistory.Entry?): String =
+        fun formatCuratedHistoryBadge(e: WatchHistory.Entry?): String =
             KinoHomeCuratedLayoutAndMetaSupport.formatCuratedHistoryBadge(e)
 
         @JvmStatic
-        internal fun buildCuratedHistorySignature(entries: List<WatchHistory.Entry>?): String =
+        fun buildCuratedHistorySignature(entries: List<WatchHistory.Entry>?): String =
             KinoHomeCuratedLayoutAndMetaSupport.buildCuratedHistorySignature(entries)
 
         @JvmStatic
-        internal fun computeCuratedHeroHeightDp(
+        fun computeCuratedHeroHeightDp(
             winHDp: Int,
             fullBleedTvHero: Boolean,
             tvTopBar: Boolean
@@ -1708,15 +1708,15 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         )
 
         @JvmStatic
-        internal fun computeImmersiveBackdropStageHeightDp(winHDp: Int): Int =
+        fun computeImmersiveBackdropStageHeightDp(winHDp: Int): Int =
             KinoHomeCuratedLayoutAndMetaSupport.computeImmersiveBackdropStageHeightDp(winHDp)
 
         @JvmStatic
-        internal fun computeBottomFeatherAlpha(yNorm: Float): Float =
+        fun computeBottomFeatherAlpha(yNorm: Float): Float =
             KinoHeroBackdropStageView.computeBottomFeatherAlpha(yNorm)
 
         @JvmStatic
-        internal fun shouldAllowCardAmbientFollow(
+        fun shouldAllowCardAmbientFollow(
             fullBleedTvHero: Boolean,
             scrollY: Int,
             stageHeightPx: Int
@@ -1725,15 +1725,15 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         )
 
         @JvmStatic
-        internal fun computeBackdropScrollAlpha(scrollY: Int, stageHeightPx: Int): Float =
+        fun computeBackdropScrollAlpha(scrollY: Int, stageHeightPx: Int): Float =
             KinoHomeCuratedLayoutAndMetaSupport.computeBackdropScrollAlpha(scrollY, stageHeightPx)
 
         @JvmStatic
-        internal fun computeBackdropParallaxY(scrollY: Int, stageHeightPx: Int): Float =
+        fun computeBackdropParallaxY(scrollY: Int, stageHeightPx: Int): Float =
             KinoHomeCuratedLayoutAndMetaSupport.computeBackdropParallaxY(scrollY, stageHeightPx)
 
         @JvmStatic
-        internal fun estimateCuratedHeroMaxInfoHeightDp(
+        fun estimateCuratedHeroMaxInfoHeightDp(
             winHDp: Int,
             fullBleedTvHero: Boolean
         ): Int = KinoHomeCuratedLayoutAndMetaSupport.estimateCuratedHeroMaxInfoHeightDp(
@@ -1741,7 +1741,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         )
 
         @JvmStatic
-        internal fun heroVisibleForArtwork(
+        fun heroVisibleForArtwork(
             scrollY: Int,
             height: Int,
             topLibraryRow: Boolean
@@ -1755,7 +1755,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         }
 
         @JvmStatic
-        internal fun resolveCuratedHeroLeftIndex(
+        fun resolveCuratedHeroLeftIndex(
             tvLeftDock: Boolean,
             currentIndex: Int,
             heroCount: Int
@@ -1764,15 +1764,15 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         )
 
         @JvmStatic
-        internal fun formatCuratedHeroMeta(item: Cms.Video?): String =
+        fun formatCuratedHeroMeta(item: Cms.Video?): String =
             KinoHomeCuratedLayoutAndMetaSupport.formatCuratedHeroMeta(item)
 
         @JvmStatic
-        internal fun formatCuratedHeroSummary(item: Cms.Video?): String =
+        fun formatCuratedHeroSummary(item: Cms.Video?): String =
             KinoHomeCuratedLayoutAndMetaSupport.formatCuratedHeroSummary(item)
 
         @JvmStatic
-        internal fun computeShelfScrollX(
+        fun computeShelfScrollX(
             currentScrollX: Int,
             cardLeft: Int,
             slotStepPx: Int,
@@ -1783,14 +1783,14 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         )
 
         @JvmStatic
-        internal fun curatedCatalogRefreshDelayMs(live: Boolean, stale: Boolean): Long = 0L
+        fun curatedCatalogRefreshDelayMs(live: Boolean, stale: Boolean): Long = 0L
 
         @JvmStatic
-        internal fun acceptHeroRepeat(repeatCount: Int, elapsedMs: Long): Boolean =
+        fun acceptHeroRepeat(repeatCount: Int, elapsedMs: Long): Boolean =
             KinoHomeCuratedLayoutAndMetaSupport.acceptHeroRepeat(repeatCount, elapsedMs)
 
         @JvmStatic
-        internal fun carouselHandlesKey(
+        fun carouselHandlesKey(
             key: Int,
             count: Int,
             index: Int,
@@ -1800,7 +1800,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         )
 
         @JvmStatic
-        internal fun shouldEagerLoadCuratedCard(
+        fun shouldEagerLoadCuratedCard(
             tvDevice: Boolean,
             scrollY: Int,
             firstShelf: Boolean,
@@ -1810,6 +1810,6 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         )
 
         @JvmStatic
-        internal fun curatedShelfHydrateDelayMs(firstShelf: Boolean): Long = 0L
+        fun curatedShelfHydrateDelayMs(firstShelf: Boolean): Long = 0L
     }
 }

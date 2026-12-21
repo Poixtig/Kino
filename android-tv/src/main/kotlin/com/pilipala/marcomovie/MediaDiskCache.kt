@@ -280,7 +280,7 @@ class MediaDiskCache(
         }
     }
 
-    internal fun cachedContentLength(url: String?): Long {
+    fun cachedContentLength(url: String?): Long {
         if (url == null || rootDir == null) return -1L
         val entryDir = File(rootDir, cacheKeyFor(url))
         if (!entryDir.isDirectory) return -1L
@@ -288,7 +288,7 @@ class MediaDiskCache(
         return if (meta != null && meta.contentLength > 0) meta.contentLength else -1L
     }
 
-    internal fun readCachedRange(
+    fun readCachedRange(
         url: String?,
         position: Long,
         dest: ByteArray,
@@ -344,9 +344,9 @@ class MediaDiskCache(
         return sb.toString()
     }
 
-    internal fun getSession(sid: String?): Session? = if (sid == null) null else sessions[sid]
+    fun getSession(sid: String?): Session? = if (sid == null) null else sessions[sid]
 
-    internal fun cancelSessionByUrl(kcacheUrl: String?) {
+    fun cancelSessionByUrl(kcacheUrl: String?) {
         val sid = extractSid(kcacheUrl) ?: return
         val s = sessions.remove(sid)
         if (s != null) {
@@ -412,7 +412,7 @@ class MediaDiskCache(
     }
 
     @Throws(IOException::class)
-    internal fun handle(
+    fun handle(
         path: String?,
         method: String?,
         requestHeaders: Map<String, String>?,
@@ -435,7 +435,7 @@ class MediaDiskCache(
     }
 
     @Throws(IOException::class)
-    internal fun serveSession(
+    fun serveSession(
         session: Session,
         method: String?,
         rangeHeader: String?,
@@ -578,7 +578,7 @@ class MediaDiskCache(
         KinoDiskCachePolicy.scheduleTrim(key) { trimIfNeeded() }
     }
 
-    internal fun hasCachedBlock(entryDir: File, blockIndex: Long): Boolean {
+    fun hasCachedBlock(entryDir: File, blockIndex: Long): Boolean {
         if (pendingBlocks.containsKey(pendingBlockKey(entryDir, blockIndex))) return true
         val blockFile = File(entryDir, "b_$blockIndex.bin")
         return blockFile.isFile && blockFile.length() > 0
@@ -603,7 +603,7 @@ class MediaDiskCache(
         return null
     }
 
-    internal fun enqueueBlockWrite(entryDir: File, blockIndex: Long, data: ByteArray?) {
+    fun enqueueBlockWrite(entryDir: File, blockIndex: Long, data: ByteArray?) {
         if (maxBytes <= 0 || data == null || data.isEmpty()) return
         val key = pendingBlockKey(entryDir, blockIndex)
         if (pendingBlocks.containsKey(key)) return
@@ -1231,7 +1231,7 @@ class MediaDiskCache(
         MediaCacheDiskStore.clear(rootDir)
     }
 
-    internal fun totalCachedBytes(): Long = MediaCacheDiskStore.directoryBytes(rootDir)
+    fun totalCachedBytes(): Long = MediaCacheDiskStore.directoryBytes(rootDir)
 
     companion object {
         const val BLOCK_SIZE = 2 * 1024 * 1024
@@ -1349,10 +1349,10 @@ class MediaDiskCache(
         }
 
         @JvmStatic
-        internal fun totalUpstreamBytes(): Long = UPSTREAM_BYTES_TRANSFERRED.get()
+        fun totalUpstreamBytes(): Long = UPSTREAM_BYTES_TRANSFERRED.get()
 
         @JvmStatic
-        internal fun recordUpstreamBytes(bytes: Int) {
+        fun recordUpstreamBytes(bytes: Int) {
             if (bytes > 0) UPSTREAM_BYTES_TRANSFERRED.addAndGet(bytes.toLong())
         }
 
@@ -1390,10 +1390,10 @@ class MediaDiskCache(
         }
 
         @JvmStatic
-        internal fun currentInstance(): MediaDiskCache? = shared
+        fun currentInstance(): MediaDiskCache? = shared
 
         @JvmStatic
-        internal fun cacheKeyFor(url: String?): String = MediaCacheDiskStore.cacheKeyFor(url)
+        fun cacheKeyFor(url: String?): String = MediaCacheDiskStore.cacheKeyFor(url)
 
         @JvmStatic
         fun isCacheableDirectUrl(url: String?, declaredMime: String?): Boolean =
@@ -1404,7 +1404,7 @@ class MediaDiskCache(
 
         @JvmStatic
         @Throws(IOException::class)
-        internal fun handleRoute(
+        fun handleRoute(
             path: String?,
             method: String?,
             requestHeaders: Map<String, String>?,
@@ -1664,7 +1664,7 @@ class MediaDiskCache(
 
         @JvmStatic
         @Throws(IOException::class)
-        internal fun openUpstreamCall(session: Session?, rangeHeader: String?): UpstreamCall {
+        fun openUpstreamCall(session: Session?, rangeHeader: String?): UpstreamCall {
             if (session != null && session.cancelled) {
                 throw InterruptedIOException("kcache session cancelled")
             }
@@ -1679,7 +1679,7 @@ class MediaDiskCache(
 
         @JvmStatic
         @Throws(IOException::class)
-        internal fun openUpstreamCall(
+        fun openUpstreamCall(
             url: String,
             headers: Map<String, String>?,
             rangeHeader: String?
@@ -1697,15 +1697,15 @@ class MediaDiskCache(
 
         @JvmStatic
         @Throws(IOException::class)
-        internal fun openCloudParallelSlice(session: Session, rangeHeader: String?): UpstreamCall =
+        fun openCloudParallelSlice(session: Session, rangeHeader: String?): UpstreamCall =
             openUpstreamCallWithClient(getCloudParallelClient(), session.url, session.headers, rangeHeader)
 
         @JvmStatic
-        internal fun parseOkHttpContentLength(resp: Response): Long =
+        fun parseOkHttpContentLength(resp: Response): Long =
             MediaUpstreamClient.parseOkHttpContentLength(resp)
 
         @JvmStatic
-        internal fun parseRangeHeader(rangeHeader: String?, total: Long): LongArray? =
+        fun parseRangeHeader(rangeHeader: String?, total: Long): LongArray? =
             MediaCacheDiskStore.parseRangeHeader(rangeHeader, total)
 
         private fun loadMeta(entryDir: File): Meta? = MediaCacheDiskStore.loadMeta(entryDir)

@@ -403,7 +403,9 @@ internal object CatPawSettings {
                 if (reqBytes == null || reqBytes.isEmpty()) {
                     return
                 }
-                if (!isAllowedRelayHost(reqBytes, lanIp, port)) {
+                if (!isAllowedRelayHost(reqBytes, lanIp, port) ||
+                    !KinoCatPawRelayHttpSupport.isAllowedRelayOrigin(reqBytes, lanIp, port)
+                ) {
                     val cliOut = client.getOutputStream()
                     cliOut.write(
                         ("HTTP/1.1 403 Forbidden\r\n" +
@@ -428,10 +430,22 @@ internal object CatPawSettings {
                 upOut.write(rewrittenReq)
                 upOut.flush()
 
-                val rawResp = readAllBounded(upstream.getInputStream(), 512 * 1024)
+                val rawResp =
+                    KinoCatPawRelayHttpSupport.readAllBoundedOrNull(upstream.getInputStream(), 512 * 1024)
+                val cliOut = client.getOutputStream()
+                if (rawResp == null) {
+                    cliOut.write(
+                        ("HTTP/1.1 502 Bad Gateway\r\n" +
+                            "Content-Type: text/plain; charset=utf-8\r\n" +
+                            "Content-Length: 18\r\n" +
+                            "Connection: close\r\n\r\n" +
+                            "Response too large").toByteArray(StandardCharsets.ISO_8859_1)
+                    )
+                    cliOut.flush()
+                    return
+                }
                 val finalResp =
                     rewriteResponseHost(rawResp, "127.0.0.1:$targetPort", "$lanIp:$port")
-                val cliOut = client.getOutputStream()
                 cliOut.write(finalResp)
                 cliOut.flush()
             } catch (_: Throwable) {

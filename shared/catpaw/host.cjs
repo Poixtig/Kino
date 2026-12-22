@@ -64,8 +64,12 @@ if (!isMainThread) {
 } else {
   const net = require('node:net');
   const embedded = process.argv.includes('--embedded');
-  process.on('uncaughtException', () => {});
-  process.on('unhandledRejection', () => {});
+  process.on('uncaughtException', (err) => {
+    try { process.stderr.write('[catpaw-host] uncaughtException: ' + (err && err.message ? err.message : String(err)) + '\n'); } catch (_) {}
+  });
+  process.on('unhandledRejection', (reason) => {
+    try { process.stderr.write('[catpaw-host] unhandledRejection: ' + (reason && reason.message ? reason.message : String(reason)) + '\n'); } catch (_) {}
+  });
   const MAX_RUNTIMES = 6;
   const root = path.resolve(process.argv[2]);
   const readyFile = path.resolve(process.argv[3]);
@@ -398,10 +402,15 @@ if (!isMainThread) {
         try { existing = JSON.parse(fs.readFileSync(dstFile, 'utf8')) || {}; } catch (_) {}
       }
       if (!existing.pan || typeof existing.pan !== 'object') existing.pan = {};
+      const isUnsafeKey = (name) => name === '__proto__' || name === 'constructor' || name === 'prototype';
       for (const [k, v] of Object.entries(pan)) {
-        if (v && typeof v === 'object') {
-          existing.pan[k] = { ...(existing.pan[k] || {}), ...v };
+        if (isUnsafeKey(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+        const base = existing.pan[k] && typeof existing.pan[k] === 'object' ? existing.pan[k] : Object.create(null);
+        const merged = Object.assign(Object.create(null), base);
+        for (const [fk, fv] of Object.entries(v)) {
+          if (!isUnsafeKey(fk)) merged[fk] = fv;
         }
+        existing.pan[k] = merged;
       }
       fs.writeFileSync(dstFile, JSON.stringify(existing, null, 2) + '\n', 'utf8');
       return pan;

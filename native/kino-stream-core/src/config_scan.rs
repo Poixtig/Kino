@@ -162,12 +162,17 @@ pub fn strip_jsonc_utf8(raw: &[u8]) -> Vec<u8> {
         return out;
     }
 
+    const MAX_JSONC_OUT_BYTES: usize = 32 * 1024 * 1024;
     let len = src.len();
-    let mut clean = Vec::with_capacity(len);
+    let mut clean = Vec::with_capacity(len.saturating_add(1).min(MAX_JSONC_OUT_BYTES));
+    clean.push(JSONC_STATUS_STRIPPED);
     let mut quoted = false;
     let mut escaped = false;
     let mut i = 0usize;
     while i < len {
+        if clean.len().saturating_add(6) > MAX_JSONC_OUT_BYTES {
+            return vec![JSONC_STATUS_UNCLOSED_COMMENT];
+        }
         let b = src[i];
         if quoted {
             if escaped {
@@ -226,13 +231,12 @@ pub fn strip_jsonc_utf8(raw: &[u8]) -> Vec<u8> {
         i += 1;
     }
 
-    // Second in-place pass: remove trailing commas before '}' or ']' outside string literals.
+    // Second truly in-place pass (skipping status byte at index 0): remove trailing commas before '}' or ']'.
     let c_len = clean.len();
-    let mut out = Vec::with_capacity(c_len + 1);
-    out.push(JSONC_STATUS_STRIPPED);
+    let mut write = 1usize;
     quoted = false;
     escaped = false;
-    let mut k = 0usize;
+    let mut k = 1usize;
     while k < c_len {
         let b = clean[k];
         if quoted {
@@ -243,13 +247,15 @@ pub fn strip_jsonc_utf8(raw: &[u8]) -> Vec<u8> {
             } else if b == b'"' {
                 quoted = false;
             }
-            out.push(b);
+            clean[write] = b;
+            write += 1;
             k += 1;
             continue;
         }
         if b == b'"' {
             quoted = true;
-            out.push(b);
+            clean[write] = b;
+            write += 1;
             k += 1;
             continue;
         }
@@ -263,10 +269,12 @@ pub fn strip_jsonc_utf8(raw: &[u8]) -> Vec<u8> {
                 continue;
             }
         }
-        out.push(b);
+        clean[write] = b;
+        write += 1;
         k += 1;
     }
-    out
+    clean.truncate(write);
+    clean
 }
 
 #[cfg(test)]

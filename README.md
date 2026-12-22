@@ -120,7 +120,7 @@
 | **音频编码** | Dolby TrueHD / Atmos、Dolby Digital Plus (E-AC-3)、Dolby Digital (AC-3)、DTS-HD MA、DTS、LPCM、FLAC、AAC、Opus |
 | **字幕与弹幕** | 内封/外挂 ASS、SSA、SRT、VTT、PGS 图形字幕；自动编码探测（UTF-8 / BOM / UTF-16 / GB18030 / GBK）；兼容弹幕池 |
 | **网络与片源协议** | HTTP/HTTPS（支持 Range 并发预读）、HLS (M3U8)、DASH、WebDAV、Emby、主流网盘分享/直连、磁力链接 / BT（jlibtorrent）、IPTV M3U/TXT 直播源 |
-| **本地脚本与扩展** | 兼容用户自行导入的 CatPaw（Node 运行时）、Drpy / QuickJS、Python（Skulpt）与多仓订阅配置 |
+| **本地脚本与扩展** | 兼容用户自行导入的 CatPaw（Node 运行时）、Drpy / QuickJS、Python（内嵌 CPython 3.11）与多仓订阅配置 |
 
 ---
 
@@ -187,16 +187,16 @@ flowchart LR
 Kino/
 ├── android-tv/                  # Android TV 主工程（纯 Kotlin，0 Java 生产代码）
 │   ├── src/main/kotlin/         # 大屏 UI、焦点导航、双内核播放器、ISO/IPTV/网盘/字幕引擎
-│   ├── src/main/cpp/            # 超薄 C FFI 胶水（QuickJS / Python / Node 桥接）
+│   ├── src/main/cpp/            # 超薄 C FFI 胶水（QuickJS / Python 桥接）
 │   ├── src/main/assets/         # 47 枚中性液态玻璃规格徽标、词典与第三方许可文本
 │   ├── src/main/res/            # 品牌图标、16:9 TV Banner 与资源配置
 │   └── tests/                   # 回归断言、网盘传输、账号隔离、安全存储与 API 23 校验
 ├── native/kino-stream-core/     # Rust 2021 流式引擎（tokio + hyper + reqwest + dashmap）
-├── shared/                      # 跨端共享 Kotlin 模块、动效 Token 规范与 CatPaw 运行时配置
+├── shared/                      # 跨端共享 Kotlin 模块、动效 Token 规范与 CatPaw 运行时（含 node_bridge.c）
 └── scripts/                     # 自动化构建打包脚本（build_android_tv.py）与 CI 安全质量门禁
 ```
 
-- **核心语言**：Kotlin 2.5.0（Coroutines）+ Rust 2021 Edition（零 `unsafe` / `unwrap` / `panic!` 约束）
+- **核心语言**：Kotlin 2.5.0（Coroutines）+ Rust 2021 Edition（生产代码零 `unsafe` / `unwrap` / `panic!`；单元测试使用 `unwrap`/`expect`）
 - **播放与解码**：AndroidX Media3 1.11.1、ExoPlayer FFmpeg 6.1.6、libmpv 1.1.0（mpv 0.42.0 / FFmpeg 9.0.2）
 - **网络与协议**：OkHttp 4.12、Rust `hyper`/`reqwest`/`rustls`、FrostWire `jlibtorrent`、QuickJS
 
@@ -215,7 +215,7 @@ Kino/
 # 1. 静态质量与安全门禁（SPDX、无内联正则、隐私脱敏与安全基线）
 python3 scripts/kino_ci_gate.py
 
-# 2. 核心回归校验（80 项架构、播放、刮削与交互断言）
+# 2. 核心回归校验（架构、播放、刮削与交互断言）
 python3 android-tv/tests/run_kino_regression_checks.py
 
 # 3. 网盘传输、滑窗预读与看门狗回归校验

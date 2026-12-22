@@ -1,7 +1,10 @@
 
 
-Gson 2.10.1
-Source: https://raw.githubusercontent.com/google/gson/gson-parent-2.10.1/LICENSE
+Gson 2.15.0
+Source: https://raw.githubusercontent.com/google/gson/gson-parent-2.15.0/LICENSE
+
+Kotlinx Coroutines Core JVM 1.11.0 & Kotlinx Coroutines Android 1.11.0 — Apache-2.0
+Source: https://github.com/Kotlin/kotlinx.coroutines/blob/1.11.0/LICENSE.txt
 
 
                                  Apache License
@@ -207,8 +210,8 @@ Source: https://raw.githubusercontent.com/google/gson/gson-parent-2.10.1/LICENSE
    limitations under the License.
 
 
-jsoup 1.15.4
-Source: https://raw.githubusercontent.com/jhy/jsoup/jsoup-1.15.4/LICENSE
+jsoup 1.24.1
+Source: https://raw.githubusercontent.com/jhy/jsoup/jsoup-1.24.1/LICENSE
 
 The MIT License
 

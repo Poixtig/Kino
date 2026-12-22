@@ -10,6 +10,8 @@ import java.net.SocketAddress
 import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 /** Pure URL routing and request validation for the reserved source proxy endpoint. */
 internal object ProxyAddress {
@@ -211,20 +213,45 @@ internal object ProxyAddress {
             else -> null
         }
 
+    private fun isValidIpv4Loopback(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4 || parts[0] != "127") return false
+        for (i in 1..3) {
+            val seg = parts[i]
+            if (seg.isEmpty() || seg.length > 3) return false
+            var valNum = 0
+            for (ch in seg) {
+                if (ch < '0' || ch > '9') return false
+                valNum = valNum * 10 + (ch - '0')
+            }
+            if (valNum > 255) return false
+        }
+        return true
+    }
+
     @JvmStatic
     fun isLoopbackHost(host: String?): Boolean {
         if (host.isNullOrEmpty()) return false
         var bare = host.trim()
-        if (bare == "::1") return true
         if (bare.startsWith("[")) {
             val close = bare.indexOf(']')
             if (close < 0) return false
-            bare = bare.substring(0, close + 1)
+            bare = bare.substring(1, close)
         } else {
-            val colon = bare.indexOf(':')
-            if (colon >= 0) bare = bare.substring(0, colon)
+            val firstColon = bare.indexOf(':')
+            if (firstColon >= 0 && bare.indexOf(':', firstColon + 1) < 0) {
+                bare = bare.substring(0, firstColon)
+            }
         }
-        return bare == "127.0.0.1" || bare.equals("localhost", ignoreCase = true) || bare == "[::1]"
+        val lower = bare.lowercase(java.util.Locale.ROOT)
+        if (lower == "localhost" || lower.endsWith(".localhost")) return true
+        if (isValidIpv4Loopback(lower)) return true
+        if (lower == "::1" || lower == "0:0:0:0:0:0:0:1") return true
+        if (lower.startsWith("::ffff:")) {
+            val mapped = lower.substring("::ffff:".length)
+            if (isValidIpv4Loopback(mapped)) return true
+        }
+        return false
     }
 
     @JvmStatic
@@ -305,8 +332,14 @@ internal object ProxyAddress {
             return false
         }
         if (!expectedToken.isNullOrEmpty()) {
-            if (requireToken) return expectedToken == requestToken
-            if (!requestToken.isNullOrEmpty()) return expectedToken == requestToken
+            val expectedBytes = expectedToken.toByteArray(StandardCharsets.UTF_8)
+            val requestBytes = requestToken?.toByteArray(StandardCharsets.UTF_8)
+            if (requireToken) {
+                return requestBytes != null && MessageDigest.isEqual(expectedBytes, requestBytes)
+            }
+            if (!requestToken.isNullOrEmpty()) {
+                return requestBytes != null && MessageDigest.isEqual(expectedBytes, requestBytes)
+            }
         }
         return true
     }

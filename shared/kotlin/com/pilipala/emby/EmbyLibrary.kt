@@ -264,7 +264,7 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
             var currentUrl = url
             val originUri = URI(url)
             val authHeader =
-                "MediaBrowser Client=\"Marco Movie\", Device=\"Android\", DeviceId=\"$device\", Version=\"1.0.0\"" +
+                "MediaBrowser Client=\"Kino\", Device=\"Android\", DeviceId=\"$device\", Version=\"1.0.0\"" +
                     if (token.isNotEmpty()) ", Token=\"$token\"" else ""
             for (hop in 0 until 6) {
                 val c = URL(currentUrl).openConnection() as HttpURLConnection
@@ -274,7 +274,7 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
                     c.readTimeout = 15000
                     c.setRequestProperty("Authorization", authHeader)
                     c.setRequestProperty("X-Emby-Authorization", authHeader)
-                    c.setRequestProperty("User-Agent", "MarcoMovie/1.0")
+                    c.setRequestProperty("User-Agent", "Kino/1.0")
                     if (token.isNotEmpty()) c.setRequestProperty("X-Emby-Token", token)
                     c.setRequestProperty("Accept", "application/json")
                     if (body != null) {
@@ -450,7 +450,7 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
         val q = query(original.rawQuery)
         val wanted = q["MediaSourceId"] ?: id
         val profile = JSONObject()
-            .put("Name", "Marco Movie")
+            .put("Name", "Kino")
             .put("MaxStreamingBitrate", 80000000)
             .put(
                 "DirectPlayProfiles",
@@ -658,7 +658,7 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
         }
         id = segment(id)
         val profile = JSONObject()
-            .put("Name", "Marco Movie Live")
+            .put("Name", "Kino Live")
             .put("MaxStreamingBitrate", 80000000)
             .put(
                 "DirectPlayProfiles",

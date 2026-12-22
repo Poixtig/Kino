@@ -393,22 +393,23 @@ class GlassworkSurface private constructor(
                 try {
                     val rendered = GlassworkMaterial.render(pixels, width, height, radius * sx, density, true)
                     result = Bitmap.createBitmap(rendered, width, height, Bitmap.Config.ARGB_8888)
-                } catch (_: RuntimeException) {
-                }
-                val ready = result
-                mainHandler().post {
-                    if (generation != token || !attached) return@post
-                    pending = false
-                    if (ready != null && ready !== material) {
-                        prevMaterial = material
-                        prevShaderBitmap = null
-                        prevMaterialShader = null
-                        crossfadeStartMs = SystemClock.uptimeMillis()
+                } catch (_: Throwable) {
+                } finally {
+                    val ready = result
+                    mainHandler().post {
+                        if (generation != token || !attached) return@post
+                        pending = false
+                        if (ready != null && ready !== material) {
+                            prevMaterial = material
+                            prevShaderBitmap = null
+                            prevMaterialShader = null
+                            crossfadeStartMs = SystemClock.uptimeMillis()
+                        }
+                        material = ready
+                        if (frames != null && frames.glassFrameAdvancing()) dirty = true
+                        invalidateSelf()
+                        schedule()
                     }
-                    material = ready
-                    if (frames != null && frames.glassFrameAdvancing()) dirty = true
-                    invalidateSelf()
-                    schedule()
                 }
             }
         } catch (_: RejectedExecutionException) {

@@ -665,7 +665,6 @@ def _install_requests_fallback():
             return json.loads(self.text)
 
     def _do_request(method: str, url: str, params=None, data=None, json=None, headers=None, cookies=None, timeout=15, verify=True, allow_redirects=True, **kw):
-        import gzip as _gzip
         import json as _json
         import ssl as _ssl
         import zlib as _zlib
@@ -695,6 +694,28 @@ def _install_requests_fallback():
                 body = str(data).encode("utf-8")
         request = urllib.request.Request(url, data=body, headers=req_headers, method=method.upper())
         ctx = _ssl._create_unverified_context() if verify is False else None
+        max_body_bytes = 8 * 1024 * 1024
+        def _read_bounded(stream):
+            chunks = []
+            total = 0
+            while True:
+                piece = stream.read(65536)
+                if not piece:
+                    break
+                total += len(piece)
+                if total > max_body_bytes:
+                    raise ValueError(f"HTTP response exceeds {max_body_bytes} bytes")
+                chunks.append(piece)
+            return b"".join(chunks)
+        def _decompress_bounded(raw_bytes, wbits):
+            dec = _zlib.decompressobj(wbits)
+            out = dec.decompress(raw_bytes, max_body_bytes + 1)
+            if len(out) > max_body_bytes or dec.unconsumed_tail:
+                raise ValueError(f"Decompressed HTTP body exceeds {max_body_bytes} bytes")
+            out += dec.flush()
+            if len(out) > max_body_bytes:
+                raise ValueError(f"Decompressed HTTP body exceeds {max_body_bytes} bytes")
+            return out
         def _decompress(raw_bytes, hdrs):
             enc = ""
             for k, v in (hdrs or {}).items():
@@ -703,25 +724,31 @@ def _install_requests_fallback():
                     break
             if "gzip" in enc:
                 try:
-                    return _gzip.decompress(raw_bytes)
+                    return _decompress_bounded(raw_bytes, 16 + _zlib.MAX_WBITS)
+                except ValueError:
+                    raise
                 except Exception:
                     pass
             elif "deflate" in enc:
                 try:
-                    return _zlib.decompress(raw_bytes)
+                    return _decompress_bounded(raw_bytes, _zlib.MAX_WBITS)
+                except ValueError:
+                    raise
                 except Exception:
                     try:
-                        return _zlib.decompress(raw_bytes, -_zlib.MAX_WBITS)
+                        return _decompress_bounded(raw_bytes, -_zlib.MAX_WBITS)
+                    except ValueError:
+                        raise
                     except Exception:
                         pass
             return raw_bytes
         try:
             with urllib.request.urlopen(request, timeout=timeout or 15, context=ctx) as resp:
                 hdrs = dict(resp.headers.items())
-                return _Response(resp.status, hdrs, _decompress(resp.read(), hdrs), resp.geturl())
+                return _Response(resp.status, hdrs, _decompress(_read_bounded(resp), hdrs), resp.geturl())
         except urllib.error.HTTPError as err:
             hdrs = dict(err.headers.items()) if err.headers else {}
-            return _Response(err.code, hdrs, _decompress(err.read(), hdrs), url)
+            return _Response(err.code, hdrs, _decompress(_read_bounded(err), hdrs), url)
 
     class Session:
         def __init__(self):

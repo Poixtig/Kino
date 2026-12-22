@@ -280,7 +280,7 @@ fn parse_extinf_duration(trimmed: &str) -> Option<f64> {
     if end == 0 {
         return None;
     }
-    rest[..end].parse::<f64>().ok()
+    rest[..end].parse::<f64>().ok().filter(|d| d.is_finite() && *d >= 0.0)
 }
 
 fn has_ad_url_hint(resolved: &str) -> bool {
@@ -379,7 +379,7 @@ fn strip_minority_cluster_ads<'a>(
                         Some(comma) => after[..comma].trim(),
                         None => after.trim(),
                     };
-                    pending_dur = num_str.parse::<f64>().unwrap_or(0.0);
+                    pending_dur = num_str.parse::<f64>().ok().filter(|d| d.is_finite() && *d >= 0.0).unwrap_or(0.0);
                 }
                 pending.push(line);
             }
@@ -390,7 +390,7 @@ fn strip_minority_cluster_ads<'a>(
             entry.push(line);
             pending.clear();
             seg_lines.push(entry);
-            seg_durs.push(if pending_dur > 0.0 { pending_dur } else { 4.0 });
+            seg_durs.push(if pending_dur.is_finite() && pending_dur > 0.0 { pending_dur } else { 4.0 });
             pending_dur = 0.0;
             let resolved = resolve_url(base, t);
             seg_sigs.push(segment_stem_signature(&resolved));
@@ -450,7 +450,12 @@ fn strip_minority_cluster_ads<'a>(
             removed_count += run_len;
         }
     }
-    if removed_count == 0 || removed_dur > total_dur * 0.20 || removed_count * 100 > n * 15 {
+    if removed_count == 0
+        || !total_dur.is_finite()
+        || total_dur <= 0.0
+        || removed_dur > total_dur * 0.20
+        || removed_count * 100 > n * 15
+    {
         return None;
     }
 
@@ -458,8 +463,15 @@ fn strip_minority_cluster_ads<'a>(
     rebuilt.extend_from_slice(&header);
     let mut had_kept_before = false;
     let mut skipped_since_last_kept = false;
+    let mut carried_state: Vec<&'a str> = Vec::new();
     for idx in 0..n {
         if drop_flags[idx] {
+            for &l in &seg_lines[idx] {
+                let lt = l.trim();
+                if lt.starts_with("#EXT-X-KEY:") || lt.starts_with("#EXT-X-MAP:") {
+                    carried_state.push(l);
+                }
+            }
             if had_kept_before {
                 skipped_since_last_kept = true;
             }
@@ -468,6 +480,10 @@ fn strip_minority_cluster_ads<'a>(
         if skipped_since_last_kept {
             rebuilt.push("#EXT-X-DISCONTINUITY");
             skipped_since_last_kept = false;
+        }
+        if !carried_state.is_empty() {
+            rebuilt.extend_from_slice(&carried_state);
+            carried_state.clear();
         }
         rebuilt.extend_from_slice(&seg_lines[idx]);
         had_kept_before = true;
@@ -583,7 +599,7 @@ pub fn strip_vod_ads_utf8(raw: &[u8], base_url: &str) -> Option<Vec<u8>> {
                 .or_insert((b.duration_sec, idx));
         }
     }
-    if total_duration <= 0.0 {
+    if !total_duration.is_finite() || total_duration <= 0.0 {
         return Some(vec![STATUS_UNCHANGED]);
     }
 
@@ -600,6 +616,7 @@ pub fn strip_vod_ads_utf8(raw: &[u8], base_url: &str) -> Option<Vec<u8>> {
         }
     }
 
+    let mut drop_block = vec![false; blocks.len()];
     let mut kept_indices: Vec<usize> = Vec::with_capacity(blocks.len());
     let mut removed_duration = 0.0f64;
     for (i, b) in blocks.iter().enumerate() {
@@ -609,6 +626,7 @@ pub fn strip_vod_ads_utf8(raw: &[u8], base_url: &str) -> Option<Vec<u8>> {
             && dominant_prefix != b.host_path_prefix.as_str();
         let likely_ad = short_block && (b.ad_url_hint || (i > 0 && foreign_prefix));
         if likely_ad {
+            drop_block[i] = true;
             removed_duration += b.duration_sec;
         } else {
             kept_indices.push(i);
@@ -616,6 +634,7 @@ pub fn strip_vod_ads_utf8(raw: &[u8], base_url: &str) -> Option<Vec<u8>> {
     }
 
     if kept_indices.is_empty()
+        || !removed_duration.is_finite()
         || removed_duration <= 0.0
         || removed_duration > total_duration * 0.40
     {
@@ -627,11 +646,27 @@ pub fn strip_vod_ads_utf8(raw: &[u8], base_url: &str) -> Option<Vec<u8>> {
 
     let mut rebuilt: Vec<&str> = Vec::with_capacity(lines.len());
     rebuilt.extend_from_slice(&header);
-    for (pos, &b_idx) in kept_indices.iter().enumerate() {
-        if pos > 0 {
+    let mut emitted_any = false;
+    let mut carried_state: Vec<&str> = Vec::new();
+    for (i, b) in blocks.iter().enumerate() {
+        if drop_block[i] {
+            for &l in &b.lines {
+                let lt = l.trim();
+                if lt.starts_with("#EXT-X-KEY:") || lt.starts_with("#EXT-X-MAP:") {
+                    carried_state.push(l);
+                }
+            }
+            continue;
+        }
+        if emitted_any {
             rebuilt.push("#EXT-X-DISCONTINUITY");
         }
-        rebuilt.extend_from_slice(&blocks[b_idx].lines);
+        if !carried_state.is_empty() {
+            rebuilt.extend_from_slice(&carried_state);
+            carried_state.clear();
+        }
+        rebuilt.extend_from_slice(&b.lines);
+        emitted_any = true;
     }
     rebuilt.extend_from_slice(&footer);
     Some(encode_rebuilt(&rebuilt, raw.len()))

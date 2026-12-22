@@ -63,6 +63,30 @@ jobs:
           rustup target add armv7-linux-androideabi aarch64-linux-android
           command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
 
+      - name: Verify Tag, Version & Release Notes Consistency
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KINO_SIGNING_KEY_B64: ${{ secrets.KINO_SIGNING_KEY_B64 }}
+          KINO_KEY_PASSWORD: ${{ secrets.KINO_KEY_PASSWORD }}
+          KINO_SIGNER_SHA256: ${{ secrets.KINO_SIGNER_SHA256 }}
+        run: |
+          if [ -z "$KINO_SIGNING_KEY_B64" ] || [ -z "$KINO_KEY_PASSWORD" ] || [ -z "$KINO_SIGNER_SHA256" ]; then
+            echo "::error::Tag release requires KINO_SIGNING_KEY_B64, KINO_KEY_PASSWORD, and KINO_SIGNER_SHA256 secrets"
+            exit 1
+          fi
+          python3 - << 'EOF'
+          import json, os, pathlib
+          ver = json.loads(pathlib.Path("android-tv/edition-versions.json").read_text(encoding="utf-8"))["android-tv"]
+          vname = str(ver["versionName"])
+          vcode = int(ver["versionCode"])
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          if ref_name != f"v{vname}":
+              raise SystemExit(f"Tag {ref_name!r} does not match edition-versions.json version v{vname}")
+          first_line = pathlib.Path("RELEASE_NOTES.md").read_text(encoding="utf-8").splitlines()[0].strip()
+          if f"v{vname}" not in first_line or f"Build {vcode}" not in first_line:
+              raise SystemExit(f"RELEASE_NOTES.md header {first_line!r} does not match v{vname} (Build {vcode})")
+          EOF
+
       - name: Build Kino Android TV APK
         env:
           KINO_SIGNING_KEY_B64: ${{ secrets.KINO_SIGNING_KEY_B64 }}
@@ -73,24 +97,32 @@ jobs:
           export MARCOMOVIE_BUILD_TOOLS="$BUILD_TOOLS"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           SIGNING_KEY_FILE=""
+          cleanup_key() {
+            if [ -n "$SIGNING_KEY_FILE" ] && [ -f "$SIGNING_KEY_FILE" ]; then
+              rm -f "$SIGNING_KEY_FILE"
+            fi
+          }
+          trap cleanup_key EXIT
           if [ -n "$KINO_SIGNING_KEY_B64" ]; then
             SIGNING_KEY_FILE="/tmp/kino-release-signing.p12"
             printf '%s' "$KINO_SIGNING_KEY_B64" | base64 -d > "$SIGNING_KEY_FILE"
             chmod 600 "$SIGNING_KEY_FILE"
             export MARCOMOVIE_SIGNING_KEY="$SIGNING_KEY_FILE"
-            export MARCOMOVIE_KEY_PASSWORD="$KINO_KEY_PASSWORD"
-            export MARCOMOVIE_EXPECTED_SIGNER_SHA256="$KINO_SIGNER_SHA256"
+            if [ -n "$KINO_KEY_PASSWORD" ]; then
+              export MARCOMOVIE_KEY_PASSWORD="$KINO_KEY_PASSWORD"
+            fi
+            if [ -n "$KINO_SIGNER_SHA256" ]; then
+              export MARCOMOVIE_EXPECTED_SIGNER_SHA256="$KINO_SIGNER_SHA256"
+            fi
             export MARCOMOVIE_RELEASE=1
           fi
           set +e
-          python scripts/build_android_tv.py > /tmp/kino_build.log 2>&1
+          python3 scripts/build_android_tv.py > /tmp/kino_build.log 2>&1
           RC=$?
-          if [ -n "$SIGNING_KEY_FILE" ] && [ -f "$SIGNING_KEY_FILE" ]; then
-            rm -f "$SIGNING_KEY_FILE"
-          fi
+          cleanup_key
           cat /tmp/kino_build.log
           if [ "$RC" -ne 0 ]; then
-            ERR=$(tail -n 30 /tmp/kino_build.log | tr '\n' ' | ' | cut -c1-1200)
+            ERR=$(tail -n 30 /tmp/kino_build.log | paste -sd ' ' - | sed 's/  */ /g' | cut -c1-1200)
             echo "::error::Build failed (rc=$RC): $ERR"
             exit "$RC"
           fi
@@ -140,7 +172,7 @@ jobs:
               "minSdk": 23,
               "size": arm32["size"],
               "sha256": arm32["sha256"],
-              "prerelease": False,
+              "prerelease": "-" in version_name,
               "url": arm32["url"],
               "githubUrl": arm32["githubUrl"],
               "abis": {

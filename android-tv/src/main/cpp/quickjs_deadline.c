@@ -66,13 +66,27 @@ JNIEXPORT jlong JNICALL
 Java_com_pilipala_marcomovie_QuickJsDeadline_attach0(JNIEnv *env, jclass type, jobject context) {
     (void) type;
     jclass expected = (*env)->FindClass(env, "com/whl/quickjs/wrapper/QuickJSContext");
+    if (!expected) return 0; /* Preserve pending NoClassDefFoundError from FindClass. */
     jclass actual = context ? (*env)->GetObjectClass(env, context) : NULL;
-    if (!expected || !actual || !(*env)->IsSameObject(env, expected, actual)) {
+    if (!actual) {
+        (*env)->DeleteLocalRef(env, expected);
+        if (!(*env)->ExceptionCheck(env)) {
+            fail(env, "Unsupported QuickJS wrapper class; expected 3.2.3");
+        }
+        return 0;
+    }
+    if (!(*env)->IsSameObject(env, expected, actual)) {
+        (*env)->DeleteLocalRef(env, actual);
+        (*env)->DeleteLocalRef(env, expected);
         fail(env, "Unsupported QuickJS wrapper class; expected 3.2.3");
         return 0;
     }
     jfieldID field = (*env)->GetFieldID(env, expected, "runtime", "J");
-    if (!field) return 0; /* JNI's missing-field exception fails closed. */
+    if (!field) {
+        (*env)->DeleteLocalRef(env, actual);
+        (*env)->DeleteLocalRef(env, expected);
+        return 0; /* JNI's missing-field exception fails closed. */
+    }
     JSRuntime *runtime = (JSRuntime *) (intptr_t) (*env)->GetLongField(env, context, field);
     (*env)->DeleteLocalRef(env, actual);
     (*env)->DeleteLocalRef(env, expected);

@@ -324,7 +324,7 @@ pre.logbox{background:#070709;border:1px solid var(--line);border-radius:12px;pa
     <div class="ro-title" id="routeTitle">已同步电视操作页</div>
     <button class="btn btn-sec btn-sm" onclick="exitRoute()">返回伴侣</button>
   </div>
-  <iframe id="routeFrame"></iframe>
+  <iframe id="routeFrame" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"></iframe>
 </div>
 
 <div id="promptSheet">
@@ -352,7 +352,26 @@ let lastRouteObj=null;
 let dismissedRouteToken='';
 let verifyTimer=null;
 
-function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function isSafeRouteUrl(raw){
+  if(typeof raw!=='string')return false;
+  const u=raw.trim();
+  if(!u||u[0]!=='/'||u.startsWith('//')||/[\\\u0000-\u001f]/.test(u))return false;
+  try{
+    const parsed=new URL(u,location.origin);
+    if(parsed.protocol!=='http:'&&parsed.protocol!=='https:')return false;
+    if('Origin' in globalThis){
+      return Origin.from(parsed).isSameOrigin(Origin.from(self));
+    }
+    return parsed.origin!=='null'&&parsed.origin===location.origin;
+  }catch(_){return false;}
+}
+function el(tag,cls,text){
+  const n=document.createElement(tag);
+  if(cls)n.className=cls;
+  if(text!==undefined&&text!==null)n.textContent=String(text);
+  return n;
+}
 function msg(s){const el=document.getElementById('toast');el.textContent=s;el.classList.add('show');clearTimeout(window._t);window._t=setTimeout(()=>el.classList.remove('show'),2300);}
 
 function swTab(tab){
@@ -425,19 +444,43 @@ function renderSubs(){
   if(!adminData)return;
   const subs=Array.isArray(adminData.subs)?adminData.subs:((adminData.subs&&adminData.subs.items)||[]);
   document.getElementById('subsSummary').textContent='共 '+subs.length+' 个订阅源';
-  if(!subs.length){listEl.innerHTML='<div class="empty">暂无订阅源，可在上方粘贴网址或上传本地文件</div>';return;}
-  listEl.innerHTML=subs.map(s=>{
-    const id=esc(s.id||'');const en=!!s.enabled;
+  listEl.replaceChildren();
+  if(!subs.length){listEl.appendChild(el('div','empty','暂无订阅源，可在上方粘贴网址或上传本地文件'));return;}
+  const frag=document.createDocumentFragment();
+  subs.forEach(s=>{
+    const id=String(s.id||'');const name=String(s.name||'');const en=!!s.enabled;
     const kind=s.http?'在线':'本地';
-    const cnt=(s.loadedSiteCount!=null?s.loadedSiteCount:s.totalSiteCount)!=null?((s.loadedSiteCount!=null?s.loadedSiteCount:s.totalSiteCount)+' 条线路'):'';
-    return '<div class="item"><div class="item-top"><div style="min-width:0"><div class="item-name">'+esc(s.name||s.url||'未命名订阅')+'</div><div class="item-meta">'+kind+(cnt?' · '+cnt:'')+(s.currentDepot?' · 子仓：'+esc(s.currentDepot):'')+'</div></div>'
-      +'<label class="switch"><input type="checkbox" '+(en?'checked':'')+' onchange="subAction(\'toggle\',{id:\''+id+'\',enabled:this.checked})"><span class="slider"></span></label></div>'
-      +'<div class="item-acts">'
-      +'<button class="btn btn-sec btn-sm" onclick="subAction(\'refresh\',{id:\''+id+'\'})">刷新</button>'
-      +'<button class="btn btn-sec btn-sm" onclick="renameSub(\''+id+'\',\''+esc(s.name||'')+'\')">重命名</button>'
-      +'<button class="btn btn-danger btn-sm" onclick="delSub(\''+id+'\',\''+esc(s.name||'')+'\')">删除</button>'
-      +'</div></div>';
-  }).join('');
+    const rawCnt=s.loadedSiteCount!=null?s.loadedSiteCount:s.totalSiteCount;
+    const cnt=rawCnt!=null?(rawCnt+' 条线路'):'';
+    const metaText=kind+(cnt?' · '+cnt:'')+(s.currentDepot?' · 子仓：'+String(s.currentDepot):'');
+
+    const item=el('div','item');
+    const top=el('div','item-top');
+    const info=el('div');info.style.minWidth='0';
+    info.appendChild(el('div','item-name',name||String(s.url||'')||'未命名订阅'));
+    info.appendChild(el('div','item-meta',metaText));
+    top.appendChild(info);
+
+    const sw=el('label','switch');
+    const chk=el('input');chk.type='checkbox';chk.checked=en;
+    chk.addEventListener('change',()=>subAction('toggle',{id:id,enabled:chk.checked}));
+    sw.appendChild(chk);
+    sw.appendChild(el('span','slider'));
+    top.appendChild(sw);
+    item.appendChild(top);
+
+    const acts=el('div','item-acts');
+    const bRef=el('button','btn btn-sec btn-sm','刷新');
+    bRef.addEventListener('click',()=>subAction('refresh',{id:id}));
+    const bRen=el('button','btn btn-sec btn-sm','重命名');
+    bRen.addEventListener('click',()=>renameSub(id,name));
+    const bDel=el('button','btn btn-danger btn-sm','删除');
+    bDel.addEventListener('click',()=>delSub(id,name));
+    acts.append(bRef,bRen,bDel);
+    item.appendChild(acts);
+    frag.appendChild(item);
+  });
+  listEl.appendChild(frag);
 }
 
 async function subAction(action,payload){
@@ -458,41 +501,88 @@ function renderSites(){
   document.getElementById('sitesSummary').textContent='共 '+sites.length+' 条可用线路'+(removed.length?(' · 回收站 '+removed.length+' 条'):'');
 
   const groups=['全部'];
-  sites.forEach(x=>{const g=x.group||'默认';if(groups.indexOf(g)<0)groups.push(g);});
+  sites.forEach(x=>{const g=String(x.group||'默认');if(groups.indexOf(g)<0)groups.push(g);});
   if(groups.indexOf(selectedGroup)<0)selectedGroup='全部';
-  document.getElementById('groupChips').innerHTML=groups.map(g=>'<button class="chip '+(g===selectedGroup?'active':'')+'" onclick="pickGroup(\''+esc(g)+'\')">'+esc(g)+'</button>').join('');
+  const chipsEl=document.getElementById('groupChips');
+  chipsEl.replaceChildren();
+  const chipsFrag=document.createDocumentFragment();
+  groups.forEach(g=>{
+    const chip=el('button','chip'+(g===selectedGroup?' active':''),g);
+    chip.addEventListener('click',()=>pickGroup(g));
+    chipsFrag.appendChild(chip);
+  });
+  chipsEl.appendChild(chipsFrag);
 
   const q=(document.getElementById('siteSearch').value||'').trim().toLowerCase();
   const filtered=sites.filter(x=>{
-    if(selectedGroup!=='全部'&&(x.group||'默认')!==selectedGroup)return false;
+    if(selectedGroup!=='全部'&&String(x.group||'默认')!==selectedGroup)return false;
     if(q&&String(x.name||'').toLowerCase().indexOf(q)<0)return false;
     return true;
   });
   const listEl=document.getElementById('sitesList');
-  if(!filtered.length){listEl.innerHTML='<div class="empty">当前筛选下没有线路</div>';}
+  listEl.replaceChildren();
+  if(!filtered.length){listEl.appendChild(el('div','empty','当前筛选下没有线路'));}
   else{
-    listEl.innerHTML=filtered.slice(0,120).map(x=>{
-      const k=esc(x.key||'');const isAct=!!x.current||(activeKey&&x.key===activeKey);const isPref=!!x.preferred;
-      const meta=[x.group||'默认',x.originName||''].filter(Boolean).join(' · ');
-      return '<div class="item"><div class="item-top"><div style="min-width:0"><div class="item-name">'+(isPref?'★ ':'')+esc(x.name||k)+'</div><div class="item-meta">'+esc(meta)+'</div></div>'
-        +(isAct?'<span class="tag acc">使用中</span>':'<button class="btn btn-pri btn-sm" onclick="siteAction(\'select\',{key:\''+k+'\'})">切换</button>')
-        +'</div><div class="item-acts">'
-        +'<button class="btn btn-sec btn-sm" onclick="siteAction(\'prefer\',{key:\''+k+'\'})">'+(isPref?'取消置顶':'置顶优先')+'</button>'
-        +'<button class="btn btn-sec btn-sm" onclick="siteAction(\'move\',{key:\''+k+'\',direction:\'up\'})">上移</button>'
-        +'<button class="btn btn-sec btn-sm" onclick="siteAction(\'move\',{key:\''+k+'\',direction:\'down\'})">下移</button>'
-        +'<button class="btn btn-danger btn-sm" onclick="siteAction(\'delete\',{keys:[\''+k+'\']})">删除</button>'
-        +'</div></div>';
-    }).join('');
+    const frag=document.createDocumentFragment();
+    filtered.slice(0,120).forEach(x=>{
+      const k=String(x.key||'');const isAct=!!x.current||(activeKey&&x.key===activeKey);const isPref=!!x.preferred;
+      const meta=[String(x.group||'默认'),String(x.originName||'')].filter(Boolean).join(' · ');
+
+      const item=el('div','item');
+      const top=el('div','item-top');
+      const info=el('div');info.style.minWidth='0';
+      info.appendChild(el('div','item-name',(isPref?'★ ':'')+String(x.name||k)));
+      info.appendChild(el('div','item-meta',meta));
+      top.appendChild(info);
+      if(isAct){
+        top.appendChild(el('span','tag acc','使用中'));
+      }else{
+        const bSel=el('button','btn btn-pri btn-sm','切换');
+        bSel.addEventListener('click',()=>siteAction('select',{key:k}));
+        top.appendChild(bSel);
+      }
+      item.appendChild(top);
+
+      const acts=el('div','item-acts');
+      const bPref=el('button','btn btn-sec btn-sm',isPref?'取消置顶':'置顶优先');
+      bPref.addEventListener('click',()=>siteAction('prefer',{key:k}));
+      const bUp=el('button','btn btn-sec btn-sm','上移');
+      bUp.addEventListener('click',()=>siteAction('move',{key:k,direction:'up'}));
+      const bDn=el('button','btn btn-sec btn-sm','下移');
+      bDn.addEventListener('click',()=>siteAction('move',{key:k,direction:'down'}));
+      const bDel=el('button','btn btn-danger btn-sm','删除');
+      bDel.addEventListener('click',()=>siteAction('delete',{keys:[k]}));
+      acts.append(bPref,bUp,bDn,bDel);
+      item.appendChild(acts);
+      frag.appendChild(item);
+    });
+    if(filtered.length>120){
+      frag.appendChild(el('div','item-meta','已显示前 120 条（共 '+filtered.length+' 条），请使用搜索或分组缩小范围'));
+    }
+    listEl.appendChild(frag);
   }
 
   const rc=document.getElementById('removedCard');
+  const remEl=document.getElementById('removedList');
+  remEl.replaceChildren();
   if(removed.length){
     rc.style.display='block';
-    document.getElementById('removedList').innerHTML=removed.map(r=>{
-      const rid=esc(r.id||r.key||'');
-      return '<div class="item"><div class="item-top"><div style="min-width:0"><div class="item-name">'+esc(r.name||rid)+'</div><div class="item-meta">'+esc(r.group||'已删除')+'</div></div>'
-        +'<button class="btn btn-acc btn-sm" onclick="restoreSite(\''+rid+'\')">恢复</button></div></div>';
-    }).join('');
+    const remFrag=document.createDocumentFragment();
+    removed.forEach(r=>{
+      const rid=String(r.id||r.key||'');
+      const item=el('div','item');
+      const top=el('div','item-top');
+      const info=el('div');info.style.minWidth='0';
+      info.appendChild(el('div','item-name',String(r.name||rid)));
+      info.appendChild(el('div','item-meta',String(r.group||'已删除')));
+      top.appendChild(info);
+      const bRes=el('button','btn btn-acc btn-sm','恢复');
+      bRes.addEventListener('click',()=>restoreSite(rid));
+      top.appendChild(bRes);
+      item.appendChild(top);
+      remFrag.appendChild(item);
+    });
+    remEl.appendChild(remFrag);
   }else{rc.style.display='none';}
 }
 
@@ -546,16 +636,21 @@ async function testTmdb(){
   }catch(e){el.textContent='✕ 请求失败';}
 }
 function renderOverview(){
-  const el=document.getElementById('overviewList');
+  const listEl=document.getElementById('overviewList');
   if(!adminData)return;
   const subs=Array.isArray(adminData.subs)?adminData.subs:((adminData.subs&&adminData.subs.items)||[]);
   const sObj=adminData.sites||{};
   const sites=Array.isArray(sObj)?sObj:(sObj.items||[]);
   const removed=sObj.removed||adminData.removedSites||[];
-  el.innerHTML=''
-    +'<div class="item"><div class="item-top"><span class="item-name">订阅源总数</span><span class="tag">'+subs.length+' 个</span></div></div>'
-    +'<div class="item"><div class="item-top"><span class="item-name">有效线路数</span><span class="tag ok">'+sites.length+' 条</span></div></div>'
-    +'<div class="item"><div class="item-top"><span class="item-name">回收站屏蔽线路</span><span class="tag">'+removed.length+' 条</span></div></div>';
+  listEl.replaceChildren();
+  [['订阅源总数',subs.length+' 个','tag'],['有效线路数',sites.length+' 条','tag ok'],['回收站屏蔽线路',removed.length+' 条','tag']].forEach(row=>{
+    const item=el('div','item');
+    const top=el('div','item-top');
+    top.appendChild(el('span','item-name',row[0]));
+    top.appendChild(el('span',row[2],row[1]));
+    item.appendChild(top);
+    listEl.appendChild(item);
+  });
 }
 
 function crashQuery(raw){
@@ -634,13 +729,19 @@ function exitRoute(){
   updateSyncBanner();
 }
 function reopenActiveRoute(){
-  if(!lastRouteObj||!lastRouteObj.subUrl)return;
+  if(!lastRouteObj||!isSafeRouteUrl(lastRouteObj.subUrl))return;
   manualAdminOpen=false;
   dismissedRouteToken='';
   openRouteFrame('同步：'+lastRouteObj.title,lastRouteObj.subUrl);
   updateSyncBanner();
 }
 function openRouteFrame(title,url){
+  if(!isSafeRouteUrl(url)){
+    document.getElementById('routeFrame').src='about:blank';
+    document.getElementById('routeOverlay').style.display='none';
+    msg('已拦截不安全的页面地址');
+    return;
+  }
   document.getElementById('routeTitle').textContent=title||'已同步电视操作页';
   document.getElementById('routeOverlay').style.display='flex';
   document.getElementById('routeFrame').src=url;
@@ -651,7 +752,7 @@ function openAdmin(tab,title){
 }
 function updateSyncBanner(){
   const b=document.getElementById('syncBanner');
-  if(lastRouteObj&&lastRouteObj.subUrl&&dismissedRouteToken===lastRouteObj.token){
+  if(lastRouteObj&&isSafeRouteUrl(lastRouteObj.subUrl)&&dismissedRouteToken===lastRouteObj.token){
     b.style.display='flex';
     document.getElementById('syncBannerTxt').textContent='电视正在显示：'+lastRouteObj.title;
   }else{b.style.display='none';}
@@ -674,7 +775,7 @@ async function poll(){
     if(s.focusedInput)h+=' ｜ 输入框就绪';
     document.getElementById('tvState').textContent=h;
 
-    if(s.activeTab&&s.activeTab.token&&s.activeTab.token!==lastTabToken){const firstInit=!lastTabToken;lastTabToken=s.activeTab.token;if(!firstInit&&s.activeTab.tab){go(s.activeTab.tab);if(s.activeTab.tab==='tools')loadCrash();}}
+    if(s.activeTab&&s.activeTab.token&&s.activeTab.token!==lastTabToken){const firstInit=!lastTabToken;lastTabToken=s.activeTab.token;if(!firstInit&&s.activeTab.tab){swTab(s.activeTab.tab);if(s.activeTab.tab==='tools')loadCrash();}}
     const ps=document.getElementById('promptSheet'),pi=document.getElementById('promptInput');
     if(s.activePrompt){
       ps.style.display='block';
@@ -687,7 +788,7 @@ async function poll(){
     }else{ps.style.display='none';lastPromptToken='';}
 
     const ro=document.getElementById('routeOverlay'),rf=document.getElementById('routeFrame');
-    if(s.activeRoute&&s.activeRoute.subUrl){
+    if(s.activeRoute&&isSafeRouteUrl(s.activeRoute.subUrl)){
       lastRouteObj=s.activeRoute;
       if(s.activeRoute.token!==lastRouteToken){
         lastRouteToken=s.activeRoute.token;

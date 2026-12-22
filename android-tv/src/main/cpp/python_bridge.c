@@ -1,13 +1,18 @@
 // Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 #include <jni.h>
+#include <limits.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <pthread.h>
 #include <Python.h>
 
+#define MAX_ERROR_JSON_INPUT_BYTES 65536
+
 static pthread_mutex_t g_init_lock = PTHREAD_MUTEX_INITIALIZER;
-static int g_initialized = 0;
+static _Atomic int g_initialized = 0;
 static PyObject *g_runner_mod = NULL;
 
 static char *jbytes_to_cstr(JNIEnv *env, jbyteArray arr, jsize *out_len) {
@@ -30,6 +35,7 @@ static char *jbytes_to_cstr(JNIEnv *env, jbyteArray arr, jsize *out_len) {
 
 static jbyteArray cstr_to_jbytes(JNIEnv *env, const char *data, Py_ssize_t len) {
     if (!data || len < 0) len = 0;
+    if (len > (Py_ssize_t)INT32_MAX) len = (Py_ssize_t)INT32_MAX;
     jbyteArray arr = (*env)->NewByteArray(env, (jsize)len);
     if (arr && len > 0) {
         (*env)->SetByteArrayRegion(env, arr, 0, (jsize)len, (const jbyte *)data);
@@ -37,27 +43,76 @@ static jbyteArray cstr_to_jbytes(JNIEnv *env, const char *data, Py_ssize_t len) 
     return arr;
 }
 
+static char *append_json_escaped(char *w, const char *src, size_t len) {
+    static const char HEX[] = "0123456789abcdef";
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)src[i];
+        switch (c) {
+            case '"':
+                *w++ = '\\';
+                *w++ = '"';
+                break;
+            case '\\':
+                *w++ = '\\';
+                *w++ = '\\';
+                break;
+            case '\b':
+                *w++ = '\\';
+                *w++ = 'b';
+                break;
+            case '\f':
+                *w++ = '\\';
+                *w++ = 'f';
+                break;
+            case '\n':
+            case '\r':
+                *w++ = ' ';
+                break;
+            case '\t':
+                *w++ = '\\';
+                *w++ = 't';
+                break;
+            default:
+                if (c < 0x20) {
+                    *w++ = '\\';
+                    *w++ = 'u';
+                    *w++ = '0';
+                    *w++ = '0';
+                    *w++ = HEX[(c >> 4) & 0x0f];
+                    *w++ = HEX[c & 0x0f];
+                } else {
+                    *w++ = (char)c;
+                }
+                break;
+        }
+    }
+    return w;
+}
+
 static jbyteArray error_json_jbytes(JNIEnv *env, const char *prefix, const char *detail) {
     const char *p = prefix ? prefix : "Python error";
     const char *d = detail ? detail : "";
-    size_t cap = strlen(p) + strlen(d) * 2 + 64;
+    size_t p_len = strlen(p);
+    size_t d_len = strlen(d);
+    if (p_len > MAX_ERROR_JSON_INPUT_BYTES) p_len = MAX_ERROR_JSON_INPUT_BYTES;
+    if (d_len > MAX_ERROR_JSON_INPUT_BYTES) d_len = MAX_ERROR_JSON_INPUT_BYTES;
+    /* Each input byte expands to at most 6 bytes (\u00XX); inputs are capped to avoid overflow. */
+    size_t cap = (p_len + d_len) * 6 + 64;
     char *buf = (char *)malloc(cap);
     if (!buf) return NULL;
     char *w = buf;
-    w += sprintf(w, "{\"ok\":false,\"error\":\"");
-    for (const char *s = p; *s; s++) {
-        if (*s == '"' || *s == '\\') *w++ = '\\';
-        *w++ = (*s == '\n' || *s == '\r') ? ' ' : *s;
-    }
-    if (*d) {
+    static const char HEAD[] = "{\"ok\":false,\"error\":\"";
+    memcpy(w, HEAD, sizeof(HEAD) - 1);
+    w += sizeof(HEAD) - 1;
+    w = append_json_escaped(w, p, p_len);
+    if (d_len > 0) {
         *w++ = ':';
         *w++ = ' ';
-        for (const char *s = d; *s; s++) {
-            if (*s == '"' || *s == '\\') *w++ = '\\';
-            *w++ = (*s == '\n' || *s == '\r') ? ' ' : *s;
-        }
+        w = append_json_escaped(w, d, d_len);
     }
-    w += sprintf(w, "\"}");
+    *w++ = '"';
+    *w++ = '}';
+    *w = '\0';
     jbyteArray out = cstr_to_jbytes(env, buf, (Py_ssize_t)(w - buf));
     free(buf);
     return out;
@@ -114,7 +169,7 @@ Java_com_pilipala_marcomovie_NativePythonEngine_nativeInit(
         jbyteArray cacertPath) {
     (void)cls;
     pthread_mutex_lock(&g_init_lock);
-    if (g_initialized) {
+    if (atomic_load_explicit(&g_initialized, memory_order_acquire)) {
         pthread_mutex_unlock(&g_init_lock);
         return cstr_to_jbytes(env, "{\"ok\":true}", 11);
     }
@@ -155,13 +210,16 @@ Java_com_pilipala_marcomovie_NativePythonEngine_nativeInit(
         PyConfig_Clear(&config);
         PyGILState_STATE gstate = PyGILState_Ensure();
         g_runner_mod = PyImport_ImportModule("android_runner");
-        if (!g_runner_mod) {
+        int ready = g_runner_mod != NULL;
+        if (!ready) {
             out = fetch_py_exception_jbytes(env, "Failed to import android_runner");
         } else {
-            g_initialized = 1;
             out = cstr_to_jbytes(env, "{\"ok\":true}", 11);
         }
         PyGILState_Release(gstate);
+        if (ready) {
+            atomic_store_explicit(&g_initialized, 1, memory_order_release);
+        }
     } else if (path_err != 0) {
         PyConfig_Clear(&config);
         out = error_json_jbytes(env, "PyConfig path setup failed", "");
@@ -176,8 +234,8 @@ Java_com_pilipala_marcomovie_NativePythonEngine_nativeInit(
                 out = fetch_py_exception_jbytes(env, "Failed to import android_runner");
                 PyEval_SaveThread();
             } else {
-                g_initialized = 1;
                 PyEval_SaveThread();
+                atomic_store_explicit(&g_initialized, 1, memory_order_release);
                 out = cstr_to_jbytes(env, "{\"ok\":true}", 11);
             }
         }
@@ -204,7 +262,7 @@ Java_com_pilipala_marcomovie_NativePythonEngine_nativeCall(
         jbyteArray methodName,
         jbyteArray argsJson) {
     (void)cls;
-    if (!g_initialized || !g_runner_mod) {
+    if (!atomic_load_explicit(&g_initialized, memory_order_acquire) || !g_runner_mod) {
         return error_json_jbytes(env, "Python runtime not initialized", "");
     }
     PyGILState_STATE gstate = PyGILState_Ensure();
@@ -258,7 +316,7 @@ Java_com_pilipala_marcomovie_NativePythonEngine_nativeProxy(
         jbyteArray siteKey,
         jbyteArray paramsJson) {
     (void)cls;
-    if (!g_initialized || !g_runner_mod) {
+    if (!atomic_load_explicit(&g_initialized, memory_order_acquire) || !g_runner_mod) {
         return error_json_jbytes(env, "Python runtime not initialized", "");
     }
     PyGILState_STATE gstate = PyGILState_Ensure();
@@ -299,7 +357,7 @@ Java_com_pilipala_marcomovie_NativePythonEngine_nativeRelease(
         jclass cls,
         jbyteArray siteKey) {
     (void)cls;
-    if (!g_initialized || !g_runner_mod) return;
+    if (!atomic_load_explicit(&g_initialized, memory_order_acquire) || !g_runner_mod) return;
     PyGILState_STATE gstate = PyGILState_Ensure();
     PyObject *fn = PyObject_GetAttrString(g_runner_mod, "release_spider");
     if (fn) {

@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal object TvUcTvOpenApi {
     const val OPEN_API_BASE = "https://open-api-drive.uc.cn"
-    const val TOKEN_EXCHANGE_URL = "http://api.extscreen.com/ucdrive/token"
+    const val TOKEN_EXCHANGE_URL = "https://api.extscreen.com/ucdrive/token"
     const val CLIENT_ID = "5acf882d27b74502b7040b0c65519aa7"
     const val SIGN_KEY = "l3srvtd7p42l0d0x1u8d7yc8ye9kki4d"
     const val APP_VER = "1.6.8"

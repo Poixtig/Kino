@@ -188,6 +188,8 @@ pub fn parse_nfo_metadata_utf8(input: &[u8]) -> Vec<u8> {
 
     let n = input.len();
     let mut i = 0usize;
+    // Bitmask of target tags already known to have no closing tag left in input.
+    let mut no_close_mask: u8 = 0;
 
     while i < n {
         if input[i] != b'<' {
@@ -241,10 +243,14 @@ pub fn parse_nfo_metadata_utf8(input: &[u8]) -> Vec<u8> {
             continue;
         }
 
-        let want_title = title.is_none() && eq_ignore_ascii_case(tag_name, b"title");
-        let want_year = year.is_none() && eq_ignore_ascii_case(tag_name, b"year");
-        let want_plot = plot.is_none() && eq_ignore_ascii_case(tag_name, b"plot");
-        let want_rating = rating.is_none() && eq_ignore_ascii_case(tag_name, b"rating");
+        let want_title =
+            title.is_none() && (no_close_mask & 1) == 0 && eq_ignore_ascii_case(tag_name, b"title");
+        let want_year =
+            year.is_none() && (no_close_mask & 2) == 0 && eq_ignore_ascii_case(tag_name, b"year");
+        let want_plot =
+            plot.is_none() && (no_close_mask & 4) == 0 && eq_ignore_ascii_case(tag_name, b"plot");
+        let want_rating =
+            rating.is_none() && (no_close_mask & 8) == 0 && eq_ignore_ascii_case(tag_name, b"rating");
 
         if want_title || want_year || want_plot || want_rating {
             let content_start = tag_end + 1;
@@ -275,6 +281,16 @@ pub fn parse_nfo_metadata_utf8(input: &[u8]) -> Vec<u8> {
                     break;
                 }
                 continue;
+            } else {
+                if want_title {
+                    no_close_mask |= 1;
+                } else if want_year {
+                    no_close_mask |= 2;
+                } else if want_plot {
+                    no_close_mask |= 4;
+                } else if want_rating {
+                    no_close_mask |= 8;
+                }
             }
         }
         i = tag_end + 1;

@@ -146,14 +146,25 @@ object KinoCompanionServer {
         val dlHref = "/export/$cleanSlot/download"
         val gh = githubUrl.orEmpty().trim()
         val safeFilename = KinoCompanionApiHandlers.sanitizeDownloadFilename(downloadFilename)
+        val safeBodyText =
+            if (bodyText.length > 1024 * 1024) {
+                bodyText.substring(0, 1024 * 1024) + "\n\n[内容过长，已截断]"
+            } else {
+                bodyText
+            }
         val html = KinoCompanionApiHandlers.buildExportHtml(
-            activityRef?.get(), pageHeading, subtitle, bodyText, dlHref, gh
+            activityRef?.get(), pageHeading, subtitle, safeBodyText, dlHref, gh
         )
+        val nowMs = System.currentTimeMillis()
+        val it = exportPayloads.entries.iterator()
+        while (it.hasNext()) {
+            if (nowMs - it.next().value.createdAtMs > 30L * 60L * 1000L) it.remove()
+        }
         if (exportPayloads.size >= MAX_EXPORT_SLOTS && !exportPayloads.containsKey(cleanSlot)) {
             val oldestKey = exportPayloads.entries.minByOrNull { it.value.createdAtMs }?.key
             if (oldestKey != null) exportPayloads.remove(oldestKey)
         }
-        exportPayloads[cleanSlot] = ExportPayload(html, bodyText, safeFilename, System.currentTimeMillis())
+        exportPayloads[cleanSlot] = ExportPayload(html, safeBodyText, safeFilename, nowMs)
         activeRoute = ActiveRoute(
             token = UUID.randomUUID().toString(),
             route = "export-$cleanSlot",
@@ -198,6 +209,7 @@ object KinoCompanionServer {
         if (token.isNullOrEmpty()) return
         val cur = activeRoute
         if (cur != null && cur.token == token) {
+            if (cur.targetPort > 0) routePortMap.remove(cur.route, cur.targetPort)
             activeRoute = null
         }
     }
@@ -358,7 +370,14 @@ object KinoCompanionServer {
         running = false
         pairToken = ""
         pairTokenExpiresAtMs = 0L
+        activityRef = null
+        cachedAdminHost = null
+        cachedAdminDelegate = null
         activePrompt = null
+        activeRoute = null
+        activeTabToken = ""
+        activeTabName = ""
+        routePortMap.clear()
         exportPayloads.clear()
         val ss = serverSocket
         serverSocket = null
@@ -447,6 +466,10 @@ object KinoCompanionServer {
                 return
             }
             val req = readHttpRequest(input) ?: return
+            if (req.unsupportedTransferEncoding) {
+                writeJson(output, 415, JSONObject().put("ok", false).put("error", "unsupported_transfer_encoding"))
+                return
+            }
             if (req.bodyTooLarge) {
                 writeJson(output, 413, JSONObject().put("ok", false).put("error", "上传内容超过大小限制（单次最大 32 MB）"))
                 return
@@ -533,9 +556,11 @@ object KinoCompanionServer {
             }
             (req.method == "GET" || req.method == "HEAD") && req.path.startsWith("/export/") -> {
                 val rest = req.path.removePrefix("/export/")
+                val nowMs = System.currentTimeMillis()
                 if (rest.endsWith("/download")) {
                     val slot = rest.removeSuffix("/download").trim('/')
-                    val payload = exportPayloads[slot]
+                    val payload = exportPayloads[slot]?.takeIf { nowMs - it.createdAtMs <= 30L * 60L * 1000L }
+                    if (payload == null) exportPayloads.remove(slot)
                     if (payload != null) {
                         if (req.method == "HEAD") {
                             writeResponse(output, 200, "text/plain; charset=utf-8", ByteArray(0))
@@ -554,7 +579,8 @@ object KinoCompanionServer {
                     }
                 } else {
                     val slot = rest.trim('/')
-                    val payload = exportPayloads[slot]
+                    val payload = exportPayloads[slot]?.takeIf { nowMs - it.createdAtMs <= 30L * 60L * 1000L }
+                    if (payload == null) exportPayloads.remove(slot)
                     if (payload != null) {
                         val bytes = if (req.method == "HEAD") ByteArray(0) else payload.html.toByteArray(StandardCharsets.UTF_8)
                         writeResponse(output, 200, "text/html; charset=utf-8", bytes)
@@ -618,6 +644,10 @@ object KinoCompanionServer {
                 writeResponse(output, statusAndJson.first, "application/json; charset=utf-8", statusAndJson.second.toByteArray(StandardCharsets.UTF_8))
             }
             req.path.startsWith("/sub/") -> {
+                if (a != null && a.privateMode) {
+                    writeJson(output, 403, JSONObject().put("ok", false).put("error", "private_mode_locked"))
+                    return
+                }
                 val rest = req.rawPath.removePrefix("/sub/")
                 val slash = rest.indexOf('/')
                 val routeName = if (slash >= 0) rest.substring(0, slash) else rest.substringBefore('?')
@@ -634,6 +664,10 @@ object KinoCompanionServer {
                 }
             }
             else -> {
+                if (a != null && a.privateMode) {
+                    writeJson(output, 403, JSONObject().put("ok", false).put("error", "private_mode_locked"))
+                    return
+                }
                 val curRoute = activeRoute
                 if (curRoute != null && curRoute.targetPort > 0) {
                     proxyToLocalServer(output, curRoute.targetPort, req.method, req.rawPath, req.contentType, req.bodyBytes)

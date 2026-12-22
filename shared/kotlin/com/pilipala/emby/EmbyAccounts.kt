@@ -196,6 +196,7 @@ object EmbyAccounts {
                 prefs.edit().putString("device", existing).apply()
             }
             val device = existing
+            val activityRef = java.lang.ref.WeakReference(a)
             Thread(
                 {
                     try {
@@ -208,8 +209,9 @@ object EmbyAccounts {
                             .put("name", "Emby · $name")
                             .put("type", 1)
                             .put("api", api)
-                        a.runOnUiThread {
-                            if (!dlg.isShowing || a.isFinishing) return@runOnUiThread
+                        val act = activityRef.get() ?: return@Thread
+                        act.runOnUiThread {
+                            if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@runOnUiThread
                             try {
                                 if (!prefs.edit().putString(api, session.toString()).commit()) {
                                     throw IOException("无法保存 Emby 登录状态")
@@ -223,8 +225,9 @@ object EmbyAccounts {
                             }
                         }
                     } catch (ex: Exception) {
-                        a.runOnUiThread {
-                            if (dlg.isShowing) {
+                        val act = activityRef.get() ?: return@Thread
+                        act.runOnUiThread {
+                            if (!act.isFinishing && !act.isDestroyed && dlg.isShowing) {
                                 submit.isEnabled = true
                                 status.text = ex.message
                             }

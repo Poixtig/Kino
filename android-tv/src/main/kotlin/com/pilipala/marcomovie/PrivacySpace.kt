@@ -41,9 +41,14 @@ internal object PrivacySpace {
         val tvContext =
             if (a.isTvDevice()) TvSearchContext(a.config, a.privateMode, a.engineEpoch) else null
         val lock = a.getSharedPreferences("private-lock", Context.MODE_PRIVATE)
-        if (System.currentTimeMillis() < lock.getLong("retry_at", 0L)) {
-            a.toast("尝试次数较多，请稍后再输入密码")
-            return
+        val retryAtElapsed = lock.getLong("retry_at_elapsed", 0L)
+        if (retryAtElapsed > 0L) {
+            val remainingMs = retryAtElapsed - android.os.SystemClock.elapsedRealtime()
+            if (remainingMs in 1L..30_000L) {
+                a.toast("尝试次数较多，请稍后再输入密码")
+                return
+            }
+            lock.edit().remove("retry_at_elapsed").remove("retry_at").apply()
         }
         val setup = !lock.contains("hash")
         val panel = a.vertical()
@@ -173,14 +178,15 @@ internal object PrivacySpace {
                                 lock.edit()
                                     .putInt("failures", failures)
                                     .putLong(
-                                        "retry_at",
-                                        if (failures >= 5) System.currentTimeMillis() + 30000L else 0L,
+                                        "retry_at_elapsed",
+                                        if (failures >= 5) android.os.SystemClock.elapsedRealtime() + 30_000L else 0L,
                                     )
+                                    .remove("retry_at")
                                     .apply()
                                 pin.setText("")
                                 a.toast("密码错误，请重新输入")
                             } else {
-                                val save = lock.edit().remove("failures").remove("retry_at")
+                                val save = lock.edit().remove("failures").remove("retry_at").remove("retry_at_elapsed")
                                 if (setup) {
                                     save.putString(
                                         "salt",

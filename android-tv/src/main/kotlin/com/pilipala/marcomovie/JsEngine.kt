@@ -266,7 +266,9 @@ class JsEngine @JvmOverloads constructor(
             }
         )
         bind(global, "__hostStorage") { a ->
-            val key = string(a, 1) + "\n" + string(a, 2)
+            val ns = string(a, 1)
+            val field = string(a, 2)
+            val key = ns + "\n" + field
             val operation = string(a, 0)
             if (operation == "get") {
                 NetdiskCookieSync.readScriptCredential(
@@ -276,9 +278,16 @@ class JsEngine @JvmOverloads constructor(
                     storage.getString(key, "") ?: ""
                 )
             } else {
-                if (operation == "delete") storage.edit().remove(key).apply()
-                else storage.edit().putString(key, string(a, 3)).apply()
-                ""
+                val isReservedCredential =
+                    NetdiskCookieSync.readScriptCredential(approvedNetdiskCredentials, key, '\n', "\u0000") != "\u0000"
+                val valStr = if (operation == "delete") "" else string(a, 3)
+                if (isReservedCredential || key.length > 256 || valStr.length > 65536) {
+                    ""
+                } else {
+                    if (operation == "delete") storage.edit().remove(key).apply()
+                    else storage.edit().putString(key, valStr).apply()
+                    ""
+                }
             }
         }
         bind(global, "__hostHtml") { a -> html(string(a, 0), string(a, 1), string(a, 2)) }
@@ -930,6 +939,9 @@ class JsEngine @JvmOverloads constructor(
                 when (bufferMode) {
                     2 -> response.put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
                     1 -> {
+                        if (bytes.size > 1024 * 1024) {
+                            throw IOException("Binary array response exceeds 1 MiB limit; use buffer=2")
+                        }
                         val numbers = JSONArray()
                         for (b in bytes) numbers.put(b.toInt() and 255)
                         response.put("content", numbers)

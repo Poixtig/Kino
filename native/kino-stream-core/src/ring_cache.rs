@@ -51,11 +51,15 @@ impl RingBlockCache {
             .get_key_value(sid)
             .map(|(k, _)| Arc::clone(k))
             .unwrap_or_else(|| Arc::from(sid));
-        let replaced = guard
-            .map
-            .entry(Arc::clone(&sid_key))
-            .or_default()
-            .insert(block_idx, data);
+        let replaced = {
+            let blocks = guard.map.entry(Arc::clone(&sid_key)).or_default();
+            if let Some(existing) = blocks.get(&block_idx) {
+                if data_len < existing.len() {
+                    return;
+                }
+            }
+            blocks.insert(block_idx, data)
+        };
         let key = (sid_key, block_idx);
         if let Some(old) = replaced {
             guard.current_bytes = guard.current_bytes.saturating_sub(old.len());

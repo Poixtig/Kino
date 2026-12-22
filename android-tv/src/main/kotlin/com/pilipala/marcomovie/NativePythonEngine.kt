@@ -207,16 +207,19 @@ class NativePythonEngine @Throws(Exception::class) constructor(
         if (closed) return
         closed = true
         ACTIVE.remove(proxyKey)
-        executor.shutdownNow()
         if (runtimeReady) {
             val keyToRelease = instanceKey
-            com.poixtig.kino.core.KinoExecutors.executeCleanup {
-                try {
-                    nativeRelease(utf8(keyToRelease))
-                } catch (_: Throwable) {
+            try {
+                executor.execute {
+                    try {
+                        nativeRelease(utf8(keyToRelease))
+                    } catch (_: Throwable) {
+                    }
                 }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
             }
         }
+        executor.shutdown()
     }
 
     companion object {

@@ -133,43 +133,74 @@ pub async fn probe_session(
                         .and_then(|v| v.to_str().ok())
                         .unwrap_or("application/octet-stream")
                         .to_string();
-                    let total_len = if status == 206 {
-                        resp.headers()
+                    let (cr_start, total_len) = if status == 206 {
+                        let parsed = resp
+                            .headers()
                             .get(CONTENT_RANGE)
                             .and_then(|v| v.to_str().ok())
-                            .and_then(parse_content_range)
-                            .map(|(_, _, total)| total)
+                            .and_then(parse_content_range);
+                        match parsed {
+                            Some((start, _end, total)) if start == 0 => (start, Some(total)),
+                            Some(_) => {
+                                if attempt == 0 && session.try_switch_to_fallback() {
+                                    continue;
+                                }
+                                return Err("probe unexpected non-zero Content-Range start".to_string());
+                            }
+                            None => (0, None),
+                        }
                     } else {
-                        resp.content_length()
+                        (0, resp.content_length())
                     };
-                    let Some(total) = total_len.filter(|&n| n > 0) else {
+                    let Some(total) = total_len.filter(|&n| n > 0 && n <= i64::MAX as u64) else {
                         if attempt == 0 && session.try_switch_to_fallback() {
                             continue;
                         }
-                        return Err(format!("probe missing content length (HTTP {status})"));
+                        return Err(format!("probe missing or invalid content length (HTTP {status})"));
                     };
+                    let _ = cr_start;
                     session.mark_direct_verified(Some(&final_url));
                     session.content_length.store(total as i64, Ordering::SeqCst);
                     if let Ok(mut g) = session.content_type.lock() {
                         *g = ct.clone();
                     }
-                    // Consume small 64 KiB cold probe cleanly for reuse if requested at offset 0.
+                    // Consume small 64 KiB cold probe cleanly with a strict cap to prevent OOM if upstream ignores Range.
+                    const MAX_PROBE_BYTES: usize = 128 * 1024;
                     let first_chunk = if status == 206 {
-                        let bytes_res = tokio::select! {
-                            biased;
-                            _ = wait_cancelled(&mut cancel_rx) => {
-                                return Err("session cancelled".to_string());
+                        let mut stream = resp.bytes_stream();
+                        let mut buf = Vec::with_capacity(64 * 1024);
+                        let mut overflowed = false;
+                        let mut cancelled = false;
+                        loop {
+                            let next_item = tokio::select! {
+                                biased;
+                                _ = wait_cancelled(&mut cancel_rx) => {
+                                    cancelled = true;
+                                    break;
+                                }
+                                item = stream.next() => item,
+                            };
+                            match next_item {
+                                Some(Ok(chunk)) => {
+                                    if buf.len().saturating_add(chunk.len()) > MAX_PROBE_BYTES {
+                                        overflowed = true;
+                                        break;
+                                    }
+                                    buf.extend_from_slice(&chunk);
+                                }
+                                Some(Err(_)) | None => break,
                             }
-                            res = resp.bytes() => res,
-                        };
-                        match bytes_res {
-                            Ok(b) if !b.is_empty() => {
-                                let n = b.len() as u64;
-                                session.upstream_bytes.fetch_add(n, Ordering::Relaxed);
-                                global_bytes.fetch_add(n, Ordering::Relaxed);
-                                Some(b)
-                            }
-                            _ => None,
+                        }
+                        if cancelled {
+                            return Err("session cancelled".to_string());
+                        }
+                        if !overflowed && !buf.is_empty() {
+                            let n = buf.len() as u64;
+                            session.upstream_bytes.fetch_add(n, Ordering::Relaxed);
+                            global_bytes.fetch_add(n, Ordering::Relaxed);
+                            Some(Bytes::from(buf))
+                        } else {
+                            None
                         }
                     } else {
                         None
@@ -491,8 +522,10 @@ pub fn spawn_sliding_stream(
             match data {
                 Some(bytes) if !bytes.is_empty() => {
                     let chunk_len = bytes.len() as u64;
-                    let is_eof_tail = pos.saturating_add(chunk_len) > end_pos;
-                    if chunk_len < expected_len && !is_eof_tail {
+                    let known_len = session.content_length.load(Ordering::Relaxed);
+                    let reached_eof = known_len > 0 && pos.saturating_add(chunk_len) >= known_len as u64;
+                    let is_range_end = pos.saturating_add(chunk_len) > end_pos;
+                    if chunk_len < expected_len && !is_range_end && !reached_eof {
                         let _ = tx.send(Err(format!(
                             "rust short slice at offset {pos}: got {chunk_len}, expected {expected_len}"
                         ))).await;
@@ -504,7 +537,7 @@ pub fn spawn_sliding_stream(
                         while off < bytes.len() {
                             let rem = bytes.len() - off;
                             let step = rem.min(BLOCK_SIZE as usize);
-                            if step == BLOCK_SIZE as usize || (is_eof_tail && off + step == bytes.len()) {
+                            if step == BLOCK_SIZE as usize || (reached_eof && off + step == bytes.len()) {
                                 cache.put(&session.sid, blk, bytes.slice(off..off + step));
                             }
                             off += step;

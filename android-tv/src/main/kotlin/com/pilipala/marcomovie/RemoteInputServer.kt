@@ -207,12 +207,16 @@ internal class RemoteInputServer @Throws(IOException::class) constructor(
                 val qIdx = rawTarget.indexOf('?')
                 val reqPath = if (qIdx >= 0) rawTarget.substring(0, qIdx) else rawTarget
                 val queryString = if (qIdx >= 0) rawTarget.substring(qIdx + 1) else ""
-                val loopback = peer.isLoopbackAddress
-                val isMain = reqPath == path || (loopback && (reqPath == "/" || reqPath.isEmpty()))
-                val isPush = reqPath == "$path/push" || (loopback && reqPath == "/push")
+                val proxied =
+                    peer.isLoopbackAddress &&
+                        ConfigTransferServer.isValidInternalProxySecret(
+                            headers["x-kino-proxy-secret"]
+                        )
+                val isMain = reqPath == path || (proxied && (reqPath == "/" || reqPath.isEmpty()))
+                val isPush = reqPath == "$path/push" || (proxied && reqPath == "/push")
                 val isUpload =
                     fileListener != null &&
-                        (reqPath == "$path/upload" || (loopback && reqPath == "/upload"))
+                        (reqPath == "$path/upload" || (proxied && reqPath == "/upload"))
                 if (!isMain && !isPush && !isUpload) {
                     reply(out, 404, "text/plain", "页面不存在")
                     return
@@ -240,18 +244,25 @@ internal class RemoteInputServer @Throws(IOException::class) constructor(
                     reply(out, 405, "text/plain", "请求方式不支持")
                     return
                 }
-                val secFetchSite = headers["sec-fetch-site"]
-                if (secFetchSite != null &&
-                    !secFetchSite.equals("same-origin", ignoreCase = true) &&
-                    !secFetchSite.equals("none", ignoreCase = true)
-                ) {
-                    reply(out, 403, "text/plain", "跨站请求已拦截")
-                    return
-                }
-                val origin = headers["origin"]
-                if (origin != null && origin != "http://$host") {
-                    reply(out, 403, "text/plain", "来源校验未通过")
-                    return
+                if (!proxied) {
+                    val secFetchSite = headers["sec-fetch-site"]
+                    if (secFetchSite != null &&
+                        !secFetchSite.equals("same-origin", ignoreCase = true) &&
+                        !secFetchSite.equals("none", ignoreCase = true)
+                    ) {
+                        reply(out, 403, "text/plain", "跨站请求已拦截")
+                        return
+                    }
+                    val origin = headers["origin"]
+                    if (origin != null) {
+                        if (origin != "http://$host") {
+                            reply(out, 403, "text/plain", "来源校验未通过")
+                            return
+                        }
+                    } else if (!secFetchSite.equals("same-origin", ignoreCase = true)) {
+                        reply(out, 403, "text/plain", "缺少来源校验信息")
+                        return
+                    }
                 }
                 if (headers.containsKey("transfer-encoding")) {
                     reply(out, 415, "text/plain", "不支持分块编码")

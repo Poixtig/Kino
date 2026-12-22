@@ -426,7 +426,8 @@ internal object TvRemoteConfigDialog {
             s.put("live_udpxy_url", safeStr(all, Prefs.LIVE_UDPXY_URL, ""))
             s.put("live_high_quality", safeBool(all, Prefs.LIVE_HIGH_QUALITY, true))
             s.put("live_merge_sources", safeBool(all, Prefs.LIVE_MERGE_SOURCES, true))
-            s.put("tmdb_api_key", TvTmdbArtworkClient.getApiKey(host))
+            s.put("tmdb_api_key", "")
+            s.put("tmdb_api_key_set", TvTmdbArtworkClient.hasValidApiKey(host))
             s.put("tmdb_api_proxy", TvTmdbArtworkClient.getApiProxy(host))
             s.put("tmdb_image_proxy", TvTmdbArtworkClient.getImageProxy(host))
             s.put("player_prewarm", safeBool(all, Prefs.PLAYER_PREWARM, true))
@@ -938,11 +939,12 @@ internal object TvRemoteConfigDialog {
                 if (body.has("webdav_user")) {
                     ed.putString(Prefs.WEBDAV_USER, body.optString("webdav_user", "").trim())
                 }
-                if (body.has("webdav_pass")) {
-                    val pw = body.optString("webdav_pass", "")
-                    if (pw.isNotEmpty()) ed.putString(Prefs.WEBDAV_PASS, pw)
-                }
+                val newWebdavPass =
+                    if (body.has("webdav_pass")) body.optString("webdav_pass", "") else ""
                 ed.apply()
+                if (newWebdavPass.isNotEmpty()) {
+                    SecureStorage.setWebdavPass(host, newWebdavPass)
+                }
 
                 if (body.has("community_skip_enabled")) {
                     TvCommunitySkipClient.setEnabled(host, body.optBoolean("community_skip_enabled", true))
@@ -957,9 +959,11 @@ internal object TvRemoteConfigDialog {
                     PlayerHudPrefs.setStartSpecHudEnabled(host, body.optBoolean("player_start_spec_hud", true))
                 }
                 if (body.has("tmdb_api_key") || body.has("tmdb_api_proxy") || body.has("tmdb_image_proxy")) {
+                    val incomingKey =
+                        if (body.has("tmdb_api_key")) body.optString("tmdb_api_key", "").trim() else ""
                     TvTmdbArtworkClient.saveConfig(
                         host,
-                        if (body.has("tmdb_api_key")) body.optString("tmdb_api_key", "") else TvTmdbArtworkClient.getApiKey(host),
+                        if (incomingKey.isNotEmpty()) incomingKey else TvTmdbArtworkClient.getApiKey(host),
                         if (body.has("tmdb_api_proxy")) body.optString("tmdb_api_proxy", "") else TvTmdbArtworkClient.getApiProxy(host),
                         if (body.has("tmdb_image_proxy")) body.optString("tmdb_image_proxy", "") else TvTmdbArtworkClient.getImageProxy(host),
                     )
@@ -1030,7 +1034,8 @@ internal object TvRemoteConfigDialog {
 
         @Throws(Exception::class)
         override fun handleTmdbTest(body: JSONObject): JSONObject {
-            val key = body.optString("apiKey", "").trim()
+            val rawKey = body.optString("apiKey", "").trim()
+            val key = if (rawKey.isNotEmpty()) rawKey else a?.let { TvTmdbArtworkClient.getApiKey(it) }.orEmpty()
             val proxy = body.optString("apiProxy", "").trim()
             val connected = TvTmdbArtworkClient.testConnectivity(key, proxy)
             return JSONObject()

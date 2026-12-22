@@ -232,13 +232,13 @@ object NodeRuntime {
         if (isCurrentProcessArm32() && !checkArm32CpuFeaturesSupported(readProcCpuInfo())) {
             throw RuntimeUnavailableException("当前设备处理器指令集不兼容 CatPaw Node 组件，已自动改用原生插件引擎")
         }
-        recordBootAttemptOrThrow(context, root)
         try {
             System.loadLibrary("node")
             System.loadLibrary("marco_node")
         } catch (_: UnsatisfiedLinkError) {
             throw RuntimeUnavailableException("安装包缺少兼容的 CatPaw 本机运行组件")
         }
+        recordBootAttemptOrThrow(context, root)
         File(ready).delete()
         rootPath = root
         started = true

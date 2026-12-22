@@ -59,9 +59,43 @@ internal object KinoCatPawRelayHttpSupport {
         }
         if (hostVal.isNullOrEmpty()) return false
         return hostVal.equals("$lanIp:$relayPort", ignoreCase = true) ||
-            hostVal.equals(lanIp, ignoreCase = true) ||
-            hostVal.equals("127.0.0.1:$relayPort", ignoreCase = true) ||
-            hostVal.equals("localhost:$relayPort", ignoreCase = true)
+            hostVal.equals(lanIp, ignoreCase = true)
+    }
+
+    @JvmStatic
+    fun isAllowedRelayOrigin(rawReq: ByteArray?, lanIp: String?, relayPort: Int): Boolean {
+        if (rawReq == null || lanIp == null) return false
+        val headerEnd = findHeaderEnd(rawReq)
+        if (headerEnd < 0) return false
+        val hdrStr = String(rawReq, 0, headerEnd, StandardCharsets.ISO_8859_1)
+        val lines = RX_CRLF.split(hdrStr)
+        var originVal: String? = null
+        var secFetchSite: String? = null
+        for (i in 1 until lines.size) {
+            val line = lines[i]
+            val lower = line.lowercase(Locale.ROOT)
+            if (lower.startsWith("origin:")) {
+                originVal = line.substring("origin:".length).trim()
+            } else if (lower.startsWith("sec-fetch-site:")) {
+                secFetchSite = line.substring("sec-fetch-site:".length).trim()
+            }
+        }
+        if (!secFetchSite.isNullOrEmpty() &&
+            !secFetchSite.equals("same-origin", ignoreCase = true) &&
+            !secFetchSite.equals("none", ignoreCase = true)
+        ) {
+            return false
+        }
+        if (!originVal.isNullOrEmpty()) {
+            val expectedPort = "http://$lanIp:$relayPort"
+            val expectedBare = "http://$lanIp"
+            if (!originVal.equals(expectedPort, ignoreCase = true) &&
+                !(relayPort == 80 && originVal.equals(expectedBare, ignoreCase = true))
+            ) {
+                return false
+            }
+        }
+        return true
     }
 
     @JvmStatic
@@ -245,6 +279,22 @@ internal object KinoCatPawRelayHttpSupport {
             }
         }
         return 0
+    }
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun readAllBoundedOrNull(input: InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     @JvmStatic

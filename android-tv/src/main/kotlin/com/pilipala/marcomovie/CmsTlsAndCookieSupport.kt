@@ -221,7 +221,11 @@ object CmsTlsAndCookieSupport {
     }
 
     @JvmStatic
-    fun buildCompositeIsrgSocketFactory(): SSLSocketFactory? {
+    fun buildCompositeIsrgSocketFactory(): SSLSocketFactory? =
+        buildCompositeIsrgSslPair()?.first
+
+    @JvmStatic
+    fun buildCompositeIsrgSslPair(): Pair<SSLSocketFactory, X509TrustManager>? {
         return try {
             var systemTm: X509TrustManager? = null
             val sysTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
@@ -281,7 +285,7 @@ object CmsTlsAndCookieSupport {
             }
             val ctx = SSLContext.getInstance("TLS")
             ctx.init(null, arrayOf<TrustManager>(composite), null)
-            SniOverrideSocketFactory(ctx.socketFactory, null)
+            Pair(SniOverrideSocketFactory(ctx.socketFactory, null), composite)
         } catch (_: Exception) {
             null
         }
@@ -385,6 +389,7 @@ object CmsTlsAndCookieSupport {
             var domain = reqHost
             var hostOnly = true
             var path = "/"
+            var secure = false
             var expired = value.isEmpty()
 
             for (i in 1 until parts.size) {
@@ -404,6 +409,7 @@ object CmsTlsAndCookieSupport {
                         }
                     }
                     aKey == "path" && aVal.startsWith("/") -> path = aVal
+                    aKey == "secure" -> secure = true
                     aKey == "max-age" -> {
                         try {
                             if (aVal.toLong() <= 0L) expired = true
@@ -413,7 +419,7 @@ object CmsTlsAndCookieSupport {
                 }
             }
             if (!expired) {
-                result.add(Cms.RedirectCookie(name, value, domain, hostOnly, path))
+                result.add(Cms.RedirectCookie(name, value, domain, hostOnly, path, secure))
             }
         }
         return result

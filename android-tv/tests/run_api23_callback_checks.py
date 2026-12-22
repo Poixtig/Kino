@@ -13,7 +13,14 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-UNAVAILABLE = ("java/util/function/", "java/util/stream/")
+UNAVAILABLE = ("java/util/function/", "java/util/stream/", "java/util/Base64")
+APP_PREFIXES = (
+    "com/pilipala/",
+    "com/poixtig/",
+    "androidx/media3/exoplayer/source/TvSubtitleSource",
+    "com/github/catvod/",
+    "com/fongmi/",
+)
 
 
 def utf8_constants(data):
@@ -51,8 +58,7 @@ def check_jar(path):
         if "com/pilipala/marcomovie/PlaybackControls.class" not in names:
             raise ValueError("Build does not include PlaybackControls")
         for name in names:
-            if not name.startswith(("com/pilipala/marcomovie/",
-                                    "androidx/media3/exoplayer/source/TvSubtitleSource")) or not name.endswith(".class"):
+            if not name.startswith(APP_PREFIXES) or not name.endswith(".class"):
                 continue
             inspected += 1
             for value in utf8_constants(jar.read(name)):

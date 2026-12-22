@@ -43,15 +43,21 @@ pub async fn start_loopback_server(state: Arc<ServerState>) -> Result<u16, Strin
         .map_err(|e| format!("local_addr failed: {e}"))?
         .port();
 
+    let conn_limit = Arc::new(tokio::sync::Semaphore::new(64));
     tokio::spawn(async move {
         loop {
             let Ok((stream, _peer)) = listener.accept().await else {
+                continue;
+            };
+            let Ok(permit) = conn_limit.clone().try_acquire_owned() else {
+                drop(stream);
                 continue;
             };
             let _ = stream.set_nodelay(true);
             let io = TokioIo::new(stream);
             let st = state.clone();
             tokio::spawn(async move {
+                let _permit = permit;
                 let svc = service_fn(move |req| handle_request(req, st.clone()));
                 let _ = http1::Builder::new()
                     .keep_alive(true)
@@ -114,6 +120,17 @@ fn extract_query_param<'a>(query: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = a.len() ^ b.len();
+    let max_len = a.len().max(b.len());
+    for i in 0..max_len {
+        let ba = a.get(i).copied().unwrap_or(0);
+        let bb = b.get(i).copied().unwrap_or(0);
+        diff |= (ba ^ bb) as usize;
+    }
+    diff == 0
+}
+
 async fn handle_request(
     req: Request<hyper::body::Incoming>,
     state: Arc<ServerState>,
@@ -129,7 +146,7 @@ async fn handle_request(
     let Some(token) = extract_query_param(query, "_rs_token") else {
         return Ok(text_response(StatusCode::FORBIDDEN, "Missing token"));
     };
-    if token != state.auth_token {
+    if !ct_eq(token.as_bytes(), state.auth_token.as_bytes()) {
         return Ok(text_response(StatusCode::FORBIDDEN, "Invalid token"));
     }
 

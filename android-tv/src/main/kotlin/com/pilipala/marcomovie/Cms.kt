@@ -1558,9 +1558,11 @@ object Cms {
         @JvmField val value: String,
         @JvmField val domain: String,
         @JvmField val hostOnly: Boolean,
-        @JvmField val path: String
+        @JvmField val path: String,
+        @JvmField val secure: Boolean = false,
     ) {
         fun matches(target: URL): Boolean {
+            if (secure && !target.protocol.equals("https", ignoreCase = true)) return false
             val targetHost = target.host.lowercase(Locale.ROOT)
             if (hostOnly) {
                 if (targetHost != domain) return false

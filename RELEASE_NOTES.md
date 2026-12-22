@@ -1,9 +1,11 @@
-# Kino v0.1.75 (Build 184)
+# Kino v0.1.76 (Build 185)
 
-## Rust 像素渲染与弹幕解析下沉
-- `libkino_stream_core.so` 新增 `pixel_ops.rs` 与 `jni_pixel.rs`（零 `unsafe` / 零 `unwrap` / 零 `panic!`），将海报 ARGB 盒式模糊（`box_blur_argb`）、磨砂玻璃材质合成（`render_glasswork`）与主色调提取（`extract_ambient_color`）下沉至 Rust 原生层，显著降低首页与详情页切换时的 JVM 堆分配与 GC 抖动，同时保留 Kotlin 自动回退路径
-- 扩展 `danmaku_scan.rs` 新增 Dandanplay JSON 弹幕原生解析（复用 `DMK1` 紧凑二进制协议），打通弹幕 XML 与 JSON 双快路径，减少大体积弹幕加载的瞬时内存峰值
+## 全局液态玻璃统一与品牌资产升级
+- 全局统一中性暗黑液态玻璃视觉体系，上线 47 枚官方规格徽标（`assets/badges/obsidian/`）并在后台异步预热常用徽标，同时更新品牌图标、16:9 TV Banner 与 `MiniDetails` 细节展示
+- 优化 `KinoApertureRenderer` 与 `KinoHomeHeroViews` 合成层次
 
-## 全仓库 100% 纯 Kotlin + Rust 架构收口
-- 完成最后 39 个自研、共享模块与外部 ABI 兼容层（HUD、Emby/CatPaw/Glasswork、`shared/kotlin`、Media3 FFmpeg 解码与渲染、`TvSubtitleSource`、Sardine WebDAV、CatVod `Spider` 反射层、SMTT X5 垫片）及 CI 活跃测试夹具的 Kotlin 迁移，完整保持 JVM/JNI/Spider JAR 字节码兼容
-- 清理 117 个未接入 CI 的历史旧 Java 测试夹具与 76 个孤立旧测试脚本，并精简全部构建与 CI 门禁脚本至纯 Kotlin 路径，全仓库正式达成 **607 个 `.kt` + 21 个 `.rs` + 0 个 `.java`** 的干净基线
+## TV GPU 流畅度调优与遥控器交互升级
+- 移除 `KinoHomeHeroStageView` 全屏离屏 `saveLayer`/FBO，改用单层 `#0E0E11` 渐变遮罩与快速连按直切
+- `PlayerChrome` 与 `TvLiveChannelDrawer` 阴影层按 `TvGlassTier.isWeakTvGpu()` 自动降级，并修复抽屉阴影调用点；快速连按 DPAD 时跳过 160ms 海报淡入，Hero 防抖调优至 180ms
+- 电视播放交互升级：返回键支持 2 秒内双击干净退回详情页；方向上键直达选集/换源抽屉、下键切换底部控制栏；长按快进触发阈值由 500ms 缩短至 300ms
+- 设置页支持分层返回（右侧设置项先退回左侧分类栏）；首页支持返回顶部及零延迟双击退出提示

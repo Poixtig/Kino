@@ -128,28 +128,31 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStr
 
 #[no_mangle]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFindBdav192SyncOffset(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     buf: JByteArray,
     len: jint,
     max_scan_bytes: jint,
 ) -> jint {
     let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_ISO_SCAN_BYTES: usize = 2 * 1024 * 1024;
         if buf.is_null() || len <= 0 || max_scan_bytes < 0 {
             return -1;
         }
         let Ok(arr_len) = env.get_array_length(&buf) else {
+            let _ = env.exception_clear();
             return -2;
         };
         if arr_len <= 0 {
             return -1;
         }
-        let clamped_len = (len as usize).min(arr_len as usize);
+        let clamped_len = (len as usize).min(arr_len as usize).min(MAX_ISO_SCAN_BYTES);
         ISO_JNI_SCRATCH.with(|cell| {
             let mut guard = cell.borrow_mut();
             let s = &mut *guard;
             s.raw_i8.resize(clamped_len, 0);
             if env.get_byte_array_region(&buf, 0, &mut s.raw_i8).is_err() {
+                let _ = env.exception_clear();
                 s.maybe_trim();
                 return -2;
             }
@@ -165,7 +168,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFin
 
 #[no_mangle]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeScanTsPatPmtAndCodec(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     buf: JByteArray,
     len: jint,
@@ -173,21 +176,24 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeSca
     sync_offset: jint,
 ) -> jstring {
     let result = catch_unwind(AssertUnwindSafe(|| {
+        const MAX_ISO_SCAN_BYTES: usize = 2 * 1024 * 1024;
         if buf.is_null() || len <= 0 || sync_offset < 0 {
             return std::ptr::null_mut();
         }
         let Ok(arr_len) = env.get_array_length(&buf) else {
+            let _ = env.exception_clear();
             return std::ptr::null_mut();
         };
         if arr_len <= 0 {
             return std::ptr::null_mut();
         }
-        let clamped_len = (len as usize).min(arr_len as usize);
+        let clamped_len = (len as usize).min(arr_len as usize).min(MAX_ISO_SCAN_BYTES);
         ISO_JNI_SCRATCH.with(|cell| {
             let mut guard = cell.borrow_mut();
             let s = &mut *guard;
             s.raw_i8.resize(clamped_len, 0);
             if env.get_byte_array_region(&buf, 0, &mut s.raw_i8).is_err() {
+                let _ = env.exception_clear();
                 s.maybe_trim();
                 return std::ptr::null_mut();
             }
@@ -207,9 +213,13 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeSca
                 scan.aacs_packets,
                 scan.scrambled_packets
             );
-            env.new_string(wire)
-                .map(|s| s.into_raw())
-                .unwrap_or(std::ptr::null_mut())
+            match env.new_string(wire) {
+                Ok(s) => s.into_raw(),
+                Err(_) => {
+                    let _ = env.exception_clear();
+                    std::ptr::null_mut()
+                }
+            }
         })
     }));
     result.unwrap_or(std::ptr::null_mut())

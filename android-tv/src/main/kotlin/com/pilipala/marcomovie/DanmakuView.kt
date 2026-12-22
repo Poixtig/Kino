@@ -101,9 +101,27 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         private fun describeUrlForLog(url: String?): String =
             KinoDanmakuNetAndHeaderSupport.describeUrlForLog(url)
 
+        private fun localDanmakuRoots(context: Context): List<File> {
+            val roots = ArrayList<File>(6)
+            for (base in listOfNotNull(context.cacheDir, context.filesDir, context.externalCacheDir)) {
+                roots.add(File(base, "danmaku"))
+                roots.add(File(base, "danmu"))
+            }
+            return roots
+        }
+
         @JvmStatic
         @Throws(Exception::class)
-        fun fetchDanmaku(candidate: String?, headers: Map<String, String>?): String {
+        fun fetchDanmaku(candidate: String?, headers: Map<String, String>?): String =
+            fetchDanmaku(candidate, headers, emptyList())
+
+        @JvmStatic
+        @Throws(Exception::class)
+        fun fetchDanmaku(
+            candidate: String?,
+            headers: Map<String, String>?,
+            allowedRoots: Collection<File>
+        ): String {
             var input = candidate?.trim() ?: ""
             if (input.startsWith("[") || input.startsWith("{")) {
                 try {
@@ -112,15 +130,28 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
                 } catch (_: Exception) {
                 }
             }
-            // Support local XML/JSON danmaku files pushed by CSP plugins (file:// or absolute path).
+            // Support local XML/JSON danmaku files strictly under app-owned danmaku directories.
             if (input.startsWith("file://") || input.startsWith("/")) {
+                if (allowedRoots.isEmpty()) {
+                    throw IOException("本地弹幕路径未授权")
+                }
                 val filePath =
                     if (input.startsWith("file://")) {
                         URLDecoder.decode(input.substring(7), "UTF-8")
                     } else {
                         input
                     }
-                val file = File(filePath)
+                if (filePath.indexOf('\u0000') >= 0) {
+                    throw IOException("非法本地弹幕路径")
+                }
+                val file = File(filePath).canonicalFile
+                val allowed = allowedRoots.any { root ->
+                    val prefix = root.canonicalFile.path.trimEnd(File.separatorChar) + File.separator
+                    file.path.startsWith(prefix)
+                }
+                if (!allowed) {
+                    throw IOException("本地弹幕路径超出允许目录")
+                }
                 if (!file.isFile || !file.canRead()) {
                     throw IOException("本地弹幕文件不可读: ${file.name}")
                 }
@@ -520,7 +551,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         try {
             loader.execute {
                 try {
-                    val body = fetchDanmaku(url, headers)
+                    val body = fetchDanmaku(url, headers, localDanmakuRoots(context))
                     val values = DanmakuData.parse(body)
                     val filterSnap = blockFilter
                     val converted = convertLegacyComments(values)

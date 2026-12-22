@@ -168,8 +168,7 @@ internal class HttpRangeIsoReader(
     private fun rewriteProxyThreadParam(rawUrl: String, targetThreads: Int): String {
         if (!isLocalMultiThreadProxy || targetThreads <= 0) return rawUrl
         if (proxyOriginalThreads in 1..targetThreads) return rawUrl
-        val pattern = Regex("([?&]thread=)\\d+")
-        val match = pattern.find(rawUrl) ?: return rawUrl
+        val match = THREAD_PARAM_REGEX.find(rawUrl) ?: return rawUrl
         return rawUrl.replaceRange(match.range, "${match.groupValues[1]}$targetThreads")
     }
 
@@ -1292,5 +1291,9 @@ internal class HttpRangeIsoReader(
         runCatching { prefetchJob.cancel() }
         runCatching { abortActiveCalls() }
         synchronized(cache) { cache.clear() }
+    }
+
+    companion object {
+        private val THREAD_PARAM_REGEX = Regex("([?&]thread=)\\d+")
     }
 }

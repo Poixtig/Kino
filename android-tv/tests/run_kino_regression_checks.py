@@ -49,9 +49,13 @@ def check_playback_stability() -> None:
     check(
         "MpvPlayer offloads loadfile/props onto bounded serial mpvCmdExecutor",
         'KinoExecutors.newBoundedPool("kino-mpv-cmd", 1, 30L)' in mpv
-        and ("mpvCmdExecutor.execute(" in mpv or "mpvCmdExecutor.execute {" in mpv)
+        and (
+            "LIFECYCLE.enqueueCommand(lifecycleGen, mpvCmdExecutor)" in mpv
+            or "mpvCmdExecutor.execute(" in mpv
+            or "mpvCmdExecutor.execute {" in mpv
+        )
         and "mpvCmdExecutor.shutdownNow()" in mpv,
-        "Missing serial mpvCmdExecutor lifecycle in MpvPlayer.java",
+        "Missing serial mpvCmdExecutor lifecycle in MpvPlayer.kt",
     )
 
     main_act = read(KOTLIN_MARCOMOVIE / "MainActivity.kt")

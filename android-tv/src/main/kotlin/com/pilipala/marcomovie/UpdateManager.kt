@@ -236,10 +236,9 @@ internal class UpdateManager private constructor(
                     }
                     AppLog.w(MIRROR_LOG_TAG, "新版不兼容本机 minSdk=${r.minSdk} sdk=${Build.VERSION.SDK_INT}")
                 } else {
+                    if (taskGen.get() != myGen) throw InterruptedIOException()
                     available = r
-                    if (taskGen.get() == myGen) {
-                        message = "发现新版 ${r.version}"
-                    }
+                    message = "发现新版 ${r.version}"
                     prefs.edit().putString("metadata", data.toString()).apply()
                     AppLog.i(
                         MIRROR_LOG_TAG,
@@ -521,7 +520,7 @@ internal class UpdateManager private constructor(
         openInternal(address, offset, this)
 
     @Throws(Exception::class)
-    private fun fetchFeedOkHttp(startUrl: String, myGen: Int): ByteArray {
+    private fun fetchFeedOkHttp(startUrl: String, myGen: Int, raceCalls: MutableSet<Call>): ByteArray {
         var address = startUrl
         for (hops in 0 until 6) {
             if (cancel || taskGen.get() != myGen) throw InterruptedIOException()
@@ -533,15 +532,24 @@ internal class UpdateManager private constructor(
                 .header("Cache-Control", "no-cache")
                 .build()
             val call = FEED_CLIENT.newCall(req)
+            raceCalls.add(call)
             activeCalls.add(call)
             try {
                 call.execute().use { resp ->
                     val code = resp.code
                     if (code == 200) {
                         val body = resp.body ?: throw IOException("empty body")
-                        val raw = body.bytes()
-                        if (raw.size > 32768) throw IOException("feed limit")
-                        return raw
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(4096)
+                        body.byteStream().use { input ->
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                if (out.size() + n > 32768) throw IOException("feed limit")
+                                out.write(buf, 0, n)
+                            }
+                        }
+                        return out.toByteArray()
                     }
                     if (KinoUpdateVerifyAndErrorSupport.isRedirectStatus(code)) {
                         val next = resp.header("Location") ?: throw IOException("redirect")
@@ -551,6 +559,7 @@ internal class UpdateManager private constructor(
                     }
                 }
             } finally {
+                raceCalls.remove(call)
                 activeCalls.remove(call)
             }
         }
@@ -591,6 +600,7 @@ internal class UpdateManager private constructor(
         val lastErr = AtomicReference<Throwable?>()
         val remaining = AtomicInteger(feeds.size)
         val done = CountDownLatch(1)
+        val raceCalls = CopyOnWriteArraySet<Call>()
         AppLog.i(MIRROR_LOG_TAG, "启动并发竞速探测 ${feeds.size} 个更新源")
         for (i in feeds.indices) {
             val address = feeds[i]
@@ -599,7 +609,7 @@ internal class UpdateManager private constructor(
                 val t0 = SystemClock.elapsedRealtime()
                 try {
                     if (winner.get() != null || cancel || taskGen.get() != myGen) return@Thread
-                    val raw = fetchFeedOkHttp(address, myGen)
+                    val raw = fetchFeedOkHttp(address, myGen, raceCalls)
                     val data = JSONObject(String(raw, StandardCharsets.UTF_8))
                     val parsed = Release(data, channel, mobile)
                     if (winner.compareAndSet(null, data)) {
@@ -608,7 +618,7 @@ internal class UpdateManager private constructor(
                             MIRROR_LOG_TAG,
                             "并发竞速命中 $label 耗时=${elapsed}ms version=${parsed.version}(${parsed.code})"
                         )
-                        for (c in activeCalls) {
+                        for (c in raceCalls) {
                             try {
                                 c.cancel()
                             } catch (_: Throwable) {
@@ -643,13 +653,14 @@ internal class UpdateManager private constructor(
             Thread.currentThread().interrupt()
             throw InterruptedIOException()
         } finally {
-            for (c in activeCalls) {
+            for (c in raceCalls) {
                 try {
                     c.cancel()
                 } catch (_: Throwable) {
                 }
+                activeCalls.remove(c)
             }
-            activeCalls.clear()
+            raceCalls.clear()
         }
     }
 

@@ -19,7 +19,6 @@ import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
-import java.security.KeyStore
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -28,8 +27,6 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509TrustManager
 import kotlin.math.abs
 
 /**
@@ -283,19 +280,9 @@ object TvTmdbArtworkClient {
                     .connectionPool(ConnectionPool(6, 3, TimeUnit.MINUTES))
             if (Build.VERSION.SDK_INT < 24) {
                 try {
-                    val compat = Cms.buildCompositeIsrgSocketFactory()
-                    if (compat != null) {
-                        val tmf =
-                            TrustManagerFactory.getInstance(
-                                TrustManagerFactory.getDefaultAlgorithm()
-                            )
-                        tmf.init(null as KeyStore?)
-                        for (tm in tmf.trustManagers) {
-                            if (tm is X509TrustManager) {
-                                b.sslSocketFactory(compat, tm)
-                                break
-                            }
-                        }
+                    val sslPair = CmsTlsAndCookieSupport.buildCompositeIsrgSslPair()
+                    if (sslPair != null) {
+                        b.sslSocketFactory(sslPair.first, sslPair.second)
                     }
                 } catch (_: Throwable) {
                 }

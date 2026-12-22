@@ -36,6 +36,7 @@ internal object KinoCompanionHttpSupport {
         val hostHeader: String = "",
         val originHeader: String = "",
         val secFetchSite: String = "",
+        val unsupportedTransferEncoding: Boolean = false,
     )
 
     internal fun constantTimeEquals(a: String?, b: String?): Boolean {
@@ -213,6 +214,7 @@ internal object KinoCompanionHttpSupport {
         var hostHeader = ""
         var originHeader = ""
         var secFetchSite = ""
+        var unsupportedTransferEncoding = false
         for (i in 1 until lines.size) {
             val line = lines[i]
             val idx = line.indexOf(':')
@@ -222,6 +224,10 @@ internal object KinoCompanionHttpSupport {
                 if (k.equals("Content-Length", ignoreCase = true)) {
                     val parsedLen = v.toLongOrNull()
                     contentLength = if (parsedLen == null || parsedLen < 0L) Long.MAX_VALUE else parsedLen
+                } else if (k.equals("Transfer-Encoding", ignoreCase = true)) {
+                    if (v.isNotEmpty() && !v.equals("identity", ignoreCase = true)) {
+                        unsupportedTransferEncoding = true
+                    }
                 } else if (k.equals("Content-Type", ignoreCase = true)) {
                     contentType = v
                 } else if (k.equals("Cookie", ignoreCase = true)) {
@@ -238,6 +244,14 @@ internal object KinoCompanionHttpSupport {
             }
         }
         val queryPair = extractQueryParam(rawPath, "pair")
+        if (unsupportedTransferEncoding) {
+            return HttpRequest(
+                method, path, rawPath, contentType, "", ByteArray(0),
+                bodyTooLarge = false, cookieHeader = cookieHeader, authHeader = authHeader,
+                queryPair = queryPair, hostHeader = hostHeader, originHeader = originHeader,
+                secFetchSite = secFetchSite, unsupportedTransferEncoding = true,
+            )
+        }
         val bodyLimit = if (path.startsWith("/sub/") || path == "/api/upload-files") maxUploadBytes else maxBodyBytes
         if (contentLength > bodyLimit.toLong()) {
             return HttpRequest(

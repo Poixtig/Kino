@@ -27,8 +27,11 @@ def resolve_source_path(rel: str) -> str:
 
 
 def iter_sources():
-    for path in sorted(glob.glob(os.path.join(SRC_MAIN, "**", "*.kt"), recursive=True)):
-        yield path
+    for root in (os.path.join(SRC_MAIN, "kotlin"), os.path.join(ROOT, "shared", "kotlin")):
+        if not os.path.isdir(root):
+            continue
+        for path in sorted(glob.glob(os.path.join(root, "**", "*.kt"), recursive=True)):
+            yield path
 
 
 def check_banned_labels_and_emojis() -> None:
@@ -87,16 +90,6 @@ def check_api23_and_android14() -> None:
     if 'android:allowBackup="false"' not in manifest:
         fail("ANDROID14_MANIFEST", 'AndroidManifest.xml must lock android:allowBackup="false"')
 
-    forbidden_java = [
-        (r"\.removeIf\s*\(", "Collection.removeIf (API 24+)"),
-        (r"\.getOrDefault\s*\(", "Map.getOrDefault (API 24+)"),
-        (r"\.computeIfAbsent\s*\(", "Map.computeIfAbsent (API 24+)"),
-        (r"\bList\.of\s*\(", "List.of (API 30+)"),
-        (r"\bMap\.of\s*\(", "Map.of (API 30+)"),
-        (r"\bSet\.of\s*\(", "Set.of (API 30+)"),
-        (r"\.isBlank\s*\(", "String.isBlank (API 33+ in Java)"),
-    ]
-
     for path in iter_sources():
         rel = os.path.relpath(path, ROOT)
         with open(path, "r", encoding="utf-8", errors="ignore") as f:
@@ -113,10 +106,6 @@ def check_api23_and_android14() -> None:
                 ctx = "".join(lines[max(0, idx - 1) : min(len(lines), idx + 3)])
                 if "FLAG_IMMUTABLE" not in ctx and "FLAG_MUTABLE" not in ctx:
                     fail("ANDROID14_PENDING_INTENT", f"{rel}:{idx}: PendingIntent missing mutability flag")
-            if path.endswith(".java"):
-                for pat, desc in forbidden_java:
-                    if re.search(pat, line):
-                        fail("API23_COMPAT", f"{rel}:{idx}: {desc} -> {stripped[:100]}")
 
 
 def check_embedded_web_js_and_security() -> None:
@@ -156,7 +145,7 @@ def check_embedded_web_js_and_security() -> None:
         ("selSites pruning", "const validKeys=new Set(sites.map(x=>x.key));"),
     ]:
         if needle not in rcs:
-            fail("CONSOLE_RCS", f"Missing {label} in TvRemoteConfigServer.java")
+            fail("CONSOLE_RCS", f"Missing {label} in KinoRemoteConfigConsoleHtmlSupport.kt")
 
     # Node.js syntax check for inline JS in both web consoles
     idx = comp_html.rfind("<script>")
@@ -228,6 +217,17 @@ def check_version_manifest() -> None:
                 "VERSIONING",
                 f"AndroidManifest.xml ({mn.group(1)}/{mc.group(1)}) != edition-versions.json ({vname}/{vcode})",
             )
+        rn_path = os.path.join(ROOT, "RELEASE_NOTES.md")
+        if os.path.isfile(rn_path):
+            rn_lines = open(rn_path, "r", encoding="utf-8").read().splitlines()
+            rn_head = rn_lines[0].strip() if rn_lines else ""
+            if f"v{vname}" not in rn_head or f"Build {vcode}" not in rn_head:
+                fail(
+                    "VERSIONING",
+                    f"RELEASE_NOTES.md header {rn_head!r} != v{vname} (Build {vcode})",
+                )
+        else:
+            fail("VERSIONING", "Missing RELEASE_NOTES.md")
     except Exception as exc:
         fail("VERSIONING", f"Failed to parse version metadata: {exc}")
 
@@ -251,7 +251,7 @@ def check_settings_no_duplicate_rows() -> None:
             if key in seen_toggles:
                 fail(
                     "SETTINGS_DUPLICATE",
-                    f"SettingsScreen.java:{current_method}() duplicate toggle {key[0]!r} ({key[1]}) "
+                    f"SettingsScreen.kt:{current_method}() duplicate toggle {key[0]!r} ({key[1]}) "
                     f"at lines {seen_toggles[key]} and {idx}",
                 )
             seen_toggles[key] = idx
@@ -360,11 +360,34 @@ def check_tv_ux_and_stability_invariants() -> None:
             fail("TV_UX_INVARIANT", f"{rel}: missing {desc} ({needle})")
 
 
+def strip_line_comment(line: str) -> str:
+    in_str = False
+    escaped = False
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+        else:
+            if ch == '"':
+                in_str = True
+            elif ch == "/" and i + 1 < n and line[i + 1] == "/":
+                return line[:i]
+        i += 1
+    return line
+
+
 def check_kotlin_no_inline_regex() -> None:
     """Prevent re-introducing per-call Regex(...) allocations inside Kotlin functions."""
     kt_roots = [
-        os.path.join(ROOT, "android-tv/src/main/kotlin/com/pilipala"),
-        os.path.join(ROOT, "shared/kotlin/com/pilipala"),
+        os.path.join(ROOT, "android-tv/src/main/kotlin"),
+        os.path.join(ROOT, "shared/kotlin"),
     ]
     pat = re.compile(r"\bRegex\(")
     for kt_root in kt_roots:
@@ -380,7 +403,7 @@ def check_kotlin_no_inline_regex() -> None:
                 in_fun = False
                 fun_depth = 0
                 for idx, line in enumerate(lines, 1):
-                    code = line.split("//")[0]
+                    code = strip_line_comment(line)
                     stripped = code.strip()
                     if not in_fun and re.match(r"^(?:(?:private|internal|public|override|inline|suspend)\s+)*fun\b", stripped):
                         if "{" in code:

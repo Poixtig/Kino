@@ -3,6 +3,7 @@
 package com.github.catvod.crawler
 
 import android.content.Context
+import android.os.Build
 import okhttp3.ConnectionPool
 import okhttp3.ConnectionSpec
 import okhttp3.Dispatcher
@@ -16,10 +17,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.IDN
 import java.net.InetAddress
-import java.net.Socket
 import java.net.UnknownHostException
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.Arrays
 import java.util.Collections
 import java.util.Locale
@@ -30,12 +28,6 @@ import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.HostnameVerifier
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 import kotlin.math.max
 import kotlin.math.min
 
@@ -172,7 +164,6 @@ open class Spider {
                     .connectionSpecs(
                         Arrays.asList(
                             ConnectionSpec.MODERN_TLS,
-                            ConnectionSpec.COMPATIBLE_TLS,
                             ConnectionSpec.CLEARTEXT,
                         ),
                     )
@@ -199,61 +190,15 @@ open class Spider {
                 }
                 resp
             }
-            configureCompatibleSsl(builder)
-            return builder.build()
-        }
-    }
-
-    private class TlsCompatSocketFactory(private val delegate: SSLSocketFactory) :
-        SSLSocketFactory() {
-        private fun enableModernTls(socket: Socket): Socket {
-            if (socket is SSLSocket) {
-                val supported = Arrays.asList(*socket.supportedProtocols)
-                val enabled = ArrayList<String>()
-                for (proto in arrayOf("TLSv1.3", "TLSv1.2", "TLSv1.1", "TLSv1")) {
-                    if (supported.contains(proto)) enabled.add(proto)
-                }
-                if (enabled.isNotEmpty()) {
-                    socket.enabledProtocols = enabled.toTypedArray()
+            if (Build.VERSION.SDK_INT in 14..23) {
+                val sslPair =
+                    com.pilipala.marcomovie.CmsTlsAndCookieSupport.buildCompositeIsrgSslPair()
+                if (sslPair != null) {
+                    builder.sslSocketFactory(sslPair.first, sslPair.second)
                 }
             }
-            return socket
+            return builder.build()
         }
-
-        override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
-
-        override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
-
-        @Throws(IOException::class)
-        override fun createSocket(): Socket = enableModernTls(delegate.createSocket())
-
-        @Throws(IOException::class)
-        override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket =
-            enableModernTls(delegate.createSocket(s, host, port, autoClose))
-
-        @Throws(IOException::class)
-        override fun createSocket(host: String, port: Int): Socket =
-            enableModernTls(delegate.createSocket(host, port))
-
-        @Throws(IOException::class)
-        override fun createSocket(
-            host: String,
-            port: Int,
-            localHost: InetAddress,
-            localPort: Int,
-        ): Socket = enableModernTls(delegate.createSocket(host, port, localHost, localPort))
-
-        @Throws(IOException::class)
-        override fun createSocket(host: InetAddress, port: Int): Socket =
-            enableModernTls(delegate.createSocket(host, port))
-
-        @Throws(IOException::class)
-        override fun createSocket(
-            address: InetAddress,
-            port: Int,
-            localAddress: InetAddress,
-            localPort: Int,
-        ): Socket = enableModernTls(delegate.createSocket(address, port, localAddress, localPort))
     }
 
     companion object {
@@ -705,23 +650,6 @@ open class Spider {
                 out.write(buf, 0, n)
             }
             return out.toByteArray()
-        }
-
-        private fun configureCompatibleSsl(builder: OkHttpClient.Builder) {
-            try {
-                val trustAll =
-                    object : X509TrustManager {
-                        override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                        override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-                    }
-                val sslContext = SSLContext.getInstance("TLS")
-                sslContext.init(null, arrayOf<TrustManager>(trustAll), SecureRandom())
-                val compatFactory: SSLSocketFactory = TlsCompatSocketFactory(sslContext.socketFactory)
-                val allowAllHost = HostnameVerifier { hostname, _ -> !hostname.isNullOrEmpty() }
-                builder.sslSocketFactory(compatFactory, trustAll).hostnameVerifier(allowAllHost)
-            } catch (_: Exception) {
-            }
         }
     }
 }

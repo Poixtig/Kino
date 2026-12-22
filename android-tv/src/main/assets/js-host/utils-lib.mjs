@@ -54,18 +54,24 @@ export function urlJoin(base = '', part = '') {
 }
 export const joinUrl = urlJoin;
 
+function safeDecodeComponent(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch (_) {
+    return value;
+  }
+}
+
 export function parseQuery(queryStr = '') {
-  const out = {};
+  const out = Object.create(null);
   const q = String(queryStr || '').replace(/^[?#]/, '');
   if (!q) return out;
   for (const part of q.split('&')) {
     if (!part) continue;
     const eq = part.indexOf('=');
-    if (eq >= 0) {
-      out[decodeURIComponent(part.slice(0, eq))] = decodeURIComponent(part.slice(eq + 1));
-    } else {
-      out[decodeURIComponent(part)] = '';
-    }
+    const key = safeDecodeComponent(eq >= 0 ? part.slice(0, eq) : part);
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    out[key] = eq >= 0 ? safeDecodeComponent(part.slice(eq + 1)) : '';
   }
   return out;
 }

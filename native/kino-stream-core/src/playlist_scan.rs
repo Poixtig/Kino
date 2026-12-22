@@ -12,6 +12,8 @@
 //! - Zero `unsafe`, zero `.unwrap()`, zero `.expect()`, zero `panic!()`.
 //! - Strict bounds checks on line count, channel count, and per-field byte lengths.
 
+use std::collections::HashMap;
+
 const WIRE_MAGIC: [u8; 4] = *b"M3U1";
 
 pub const STATUS_OK: u8 = 0;
@@ -24,6 +26,8 @@ const FLAG_IS_M3U: u8 = 1 << 1;
 const MAX_FIELD_BYTES: usize = 4096;
 const MAX_URL_BYTES: usize = 16384;
 const MAX_KV_PER_ENTRY: usize = 64;
+const MAX_CHANNELS_HARD_CAP: usize = 50_000;
+const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 
 struct PendingM3u {
     name: Vec<u8>,
@@ -33,7 +37,7 @@ struct PendingM3u {
 }
 
 struct ParsedEntry {
-    group: Vec<u8>,
+    group_idx: usize,
     name: Vec<u8>,
     id: Vec<u8>,
     logo: Vec<u8>,
@@ -72,13 +76,6 @@ fn clamp_utf8(bytes: &[u8], max_bytes: usize) -> &[u8] {
         end -= 1;
     }
     &bytes[..end]
-}
-
-fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return false;
-    }
-    haystack.windows(needle.len()).any(|w| w == needle)
 }
 
 fn unquoted_comma(line: &[u8]) -> Option<usize> {
@@ -209,6 +206,37 @@ fn encode_error_wire(status: u8) -> Vec<u8> {
     out
 }
 
+fn has_extinf_line(body: &[u8]) -> bool {
+    let mut pos = 0usize;
+    let n = body.len();
+    while pos < n {
+        let mut end = pos;
+        while end < n && body[end] != b'\n' {
+            end += 1;
+        }
+        if trim_ascii(&body[pos..end]).starts_with(b"#EXTINF:") {
+            return true;
+        }
+        pos = end + 1;
+    }
+    false
+}
+
+fn intern_group(
+    groups: &mut Vec<Vec<u8>>,
+    group_map: &mut HashMap<Vec<u8>, usize>,
+    name: &[u8],
+) -> usize {
+    if let Some(&idx) = group_map.get(name) {
+        return idx;
+    }
+    let idx = groups.len();
+    let owned = name.to_vec();
+    groups.push(owned.clone());
+    group_map.insert(owned, idx);
+    idx
+}
+
 pub fn parse_playlist_utf8(
     input: &[u8],
     max_lines: usize,
@@ -217,6 +245,7 @@ pub fn parse_playlist_utf8(
     if input.is_empty() || max_lines == 0 || max_channels == 0 {
         return None;
     }
+    let channel_cap = max_channels.min(MAX_CHANNELS_HARD_CAP);
     // Strip UTF-8 BOM if present.
     let body = if input.len() >= 3 && input[0] == 0xEF && input[1] == 0xBB && input[2] == 0xBF {
         &input[3..]
@@ -224,12 +253,13 @@ pub fn parse_playlist_utf8(
         input
     };
     let trimmed_body = trim_ascii(body);
-    let is_m3u =
-        trimmed_body.starts_with(b"#EXTM3U") || contains_subslice(trimmed_body, b"#EXTINF:");
+    let is_m3u = trimmed_body.starts_with(b"#EXTM3U") || has_extinf_line(trimmed_body);
 
     let mut catalog_opts: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     let mut entries: Vec<ParsedEntry> = Vec::new();
-    let mut current_group: Vec<u8> = "默认".as_bytes().to_vec();
+    let mut groups: Vec<Vec<u8>> = Vec::with_capacity(16);
+    let mut group_map: HashMap<Vec<u8>, usize> = HashMap::with_capacity(16);
+    let mut current_group_idx = intern_group(&mut groups, &mut group_map, "默认".as_bytes());
     let mut pending: Option<PendingM3u> = None;
     let mut local_headers: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     let mut opts: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
@@ -267,6 +297,9 @@ pub fn parse_playlist_utf8(
                 upsert_kv(&mut catalog_opts, k, v);
             }
         } else if line.starts_with(b"#EXTINF:") {
+            // Reset per-channel headers/opts so dropped #EXTINF entries cannot bleed cookies to the next channel.
+            local_headers.clear();
+            opts.clear();
             let comma = unquoted_comma(line);
             let metadata = match comma {
                 Some(idx) => &line[..idx],
@@ -291,10 +324,11 @@ pub fn parse_playlist_utf8(
             };
             let logo = get_kv(&attrs, b"tvg-logo").unwrap_or(&[]).to_vec();
             let id = get_kv(&attrs, b"tvg-id").unwrap_or(&[]).to_vec();
-            current_group = match get_kv(&attrs, b"group-title") {
-                Some(g) => g.to_vec(),
-                None => "默认".as_bytes().to_vec(),
+            let grp = match get_kv(&attrs, b"group-title") {
+                Some(g) => g,
+                None => "默认".as_bytes(),
             };
+            current_group_idx = intern_group(&mut groups, &mut group_map, grp);
             pending = Some(PendingM3u {
                 name,
                 id,
@@ -302,8 +336,8 @@ pub fn parse_playlist_utf8(
                 attrs,
             });
         } else if line.starts_with(b"#EXTGRP:") {
-            let grp = trim_ascii(&line[8..]);
-            current_group = clamp_utf8(grp, MAX_FIELD_BYTES).to_vec();
+            let grp = clamp_utf8(trim_ascii(&line[8..]), MAX_FIELD_BYTES);
+            current_group_idx = intern_group(&mut groups, &mut group_map, grp);
         } else if line.starts_with(b"#EXTVLCOPT:") {
             let option = &line[11..];
             if let Some(eq) = option.iter().position(|&b| b == b'=') {
@@ -345,11 +379,11 @@ pub fn parse_playlist_utf8(
                     attrs: Vec::new(),
                 },
             };
-            if entries.len() >= max_channels {
+            if entries.len() >= channel_cap {
                 return Some(encode_error_wire(STATUS_TOO_MANY_CHANNELS));
             }
             entries.push(ParsedEntry {
-                group: current_group.clone(),
+                group_idx: current_group_idx,
                 name: p.name,
                 id: p.id,
                 logo: p.logo,
@@ -363,13 +397,14 @@ pub fn parse_playlist_utf8(
                 let name = trim_ascii(&line[..comma]);
                 let address = trim_ascii(&line[comma + 1..]);
                 if address.eq_ignore_ascii_case(b"#genre#") {
-                    current_group = clamp_utf8(name, MAX_FIELD_BYTES).to_vec();
+                    let grp = clamp_utf8(name, MAX_FIELD_BYTES);
+                    current_group_idx = intern_group(&mut groups, &mut group_map, grp);
                 } else {
-                    if entries.len() >= max_channels {
+                    if entries.len() >= channel_cap {
                         return Some(encode_error_wire(STATUS_TOO_MANY_CHANNELS));
                     }
                     entries.push(ParsedEntry {
-                        group: current_group.clone(),
+                        group_idx: current_group_idx,
                         name: clamp_utf8(name, MAX_FIELD_BYTES).to_vec(),
                         id: Vec::new(),
                         logo: Vec::new(),
@@ -395,7 +430,10 @@ pub fn parse_playlist_utf8(
         flags |= FLAG_IS_M3U;
     }
 
-    let mut wire = Vec::with_capacity(64 + entries.len() * 96);
+    let est = 64usize
+        .saturating_add(entries.len().saturating_mul(96))
+        .min(MAX_OUTPUT_BYTES);
+    let mut wire = Vec::with_capacity(est);
     wire.extend_from_slice(&WIRE_MAGIC);
     wire.push(STATUS_OK);
     wire.push(flags);
@@ -403,11 +441,18 @@ pub fn parse_playlist_utf8(
     push_u32_le(&mut wire, entries.len() as u32);
 
     for (k, v) in &catalog_opts {
+        if wire.len() > MAX_OUTPUT_BYTES {
+            return Some(encode_error_wire(STATUS_TOO_MANY_CHANNELS));
+        }
         push_len_bytes(&mut wire, k);
         push_len_bytes(&mut wire, v);
     }
     for e in &entries {
-        push_len_bytes(&mut wire, &e.group);
+        if wire.len() > MAX_OUTPUT_BYTES {
+            return Some(encode_error_wire(STATUS_TOO_MANY_CHANNELS));
+        }
+        let grp = groups.get(e.group_idx).map(Vec::as_slice).unwrap_or(&[]);
+        push_len_bytes(&mut wire, grp);
         push_len_bytes(&mut wire, &e.name);
         push_len_bytes(&mut wire, &e.id);
         push_len_bytes(&mut wire, &e.logo);
@@ -432,6 +477,9 @@ pub fn parse_playlist_utf8(
         }
     }
 
+    if wire.len() > MAX_OUTPUT_BYTES {
+        return Some(encode_error_wire(STATUS_TOO_MANY_CHANNELS));
+    }
     Some(wire)
 }
 

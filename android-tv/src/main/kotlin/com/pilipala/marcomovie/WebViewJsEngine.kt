@@ -16,6 +16,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -141,8 +142,8 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
 
     @Throws(Exception::class)
     private fun initWebView() {
-        val cryptoJs = readAsset("js-host/crypto-js.js")
-        val hostJs = readAsset("js-host/webview-drpy-host.js")
+        val cryptoJs = readAssetCached(app, "js-host/crypto-js.js")
+        val hostJs = readAssetCached(app, "js-host/webview-drpy-host.js")
         val ready = PendingSlot()
         main.post {
             try {
@@ -249,20 +250,6 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
         }
     }
 
-    @Throws(IOException::class)
-    private fun readAsset(path: String): String {
-        app.assets.open(path).use { input ->
-            val out = ByteArrayOutputStream(8192)
-            val buf = ByteArray(8192)
-            while (true) {
-                val n = input.read(buf)
-                if (n == -1) break
-                out.write(buf, 0, n)
-            }
-            return String(out.toByteArray(), StandardCharsets.UTF_8)
-        }
-    }
-
     private inner class HostBridge {
         private fun isBlockedLocalTarget(targetUrl: String): Boolean {
             return try {
@@ -306,13 +293,12 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
                 val bufferMode = opt.optInt("buffer", 0)
                 val redirect = opt.optInt("redirect", 1)
                 val timeoutMs = maxOf(2000, minOf(20000, opt.optInt("timeout", 15000)))
+                val baseClient = if (redirect != 0) followClient() else noFollowClient()
                 val client =
-                    MoviePlayer.mediaHttpClient()
+                    baseClient
                         .newBuilder()
                         .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
                         .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-                        .followRedirects(redirect != 0)
-                        .followSslRedirects(redirect != 0)
                         .build()
                 val reqBuilder = Request.Builder().url(url)
                 val hdrs = opt.optJSONObject("headers")
@@ -362,6 +348,9 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
                     when (bufferMode) {
                         2 -> out.put("content", Base64.encodeToString(raw, Base64.NO_WRAP))
                         1 -> {
+                            if (raw.size > 1024 * 1024) {
+                                throw java.io.IOException("Binary array response exceeds 1 MiB limit; use buffer=2")
+                            }
                             val arr = JSONArray()
                             for (b in raw) arr.put(b.toInt() and 0xFF)
                             out.put("content", arr)
@@ -388,14 +377,22 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
             )
         }
 
+        private fun isReservedKey(key: String): Boolean =
+            NetdiskCookieSync.readScriptCredential(approvedNetdiskCredentials, key, ':', "\u0000") != "\u0000"
+
         @JavascriptInterface
         fun localSet(key: String?, value: String?) {
-            storage.edit().putString(key, value ?: "").apply()
+            val k = key ?: return
+            val v = value ?: ""
+            if (k.isEmpty() || k.length > 256 || v.length > 65536 || isReservedKey(k)) return
+            storage.edit().putString(k, v).apply()
         }
 
         @JavascriptInterface
         fun localDelete(key: String?) {
-            storage.edit().remove(key).apply()
+            val k = key ?: return
+            if (k.isEmpty() || k.length > 256 || isReservedKey(k)) return
+            storage.edit().remove(k).apply()
         }
 
         @JavascriptInterface
@@ -537,6 +534,7 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
 
     override fun isClosed(): Boolean = closed
 
+    @Synchronized
     override fun close() {
         if (closed) return
         closed = true
@@ -547,6 +545,7 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
             webView = null
             if (wv != null) {
                 try {
+                    wv.removeJavascriptInterface("__mmBridge")
                     wv.stopLoading()
                     wv.loadUrl("about:blank")
                     wv.destroy()
@@ -560,6 +559,51 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
         private const val DEFAULT_TIMEOUT_MS = 25000L
         private const val MAX_RESPONSE_BYTES = 12 * 1024 * 1024
         private val ACTIVE = ConcurrentHashMap<String, WebViewJsEngine>()
+        @Volatile private var cachedFollowClient: OkHttpClient? = null
+        @Volatile private var cachedNoFollowClient: OkHttpClient? = null
+        private val ASSET_CACHE = ConcurrentHashMap<String, String>()
+
+        private fun followClient(): OkHttpClient {
+            cachedFollowClient?.let { return it }
+            return synchronized(this) {
+                cachedFollowClient ?: MoviePlayer.mediaHttpClient()
+                    .newBuilder()
+                    .followRedirects(true)
+                    .followSslRedirects(true)
+                    .build()
+                    .also { cachedFollowClient = it }
+            }
+        }
+
+        private fun noFollowClient(): OkHttpClient {
+            cachedNoFollowClient?.let { return it }
+            return synchronized(this) {
+                cachedNoFollowClient ?: MoviePlayer.mediaHttpClient()
+                    .newBuilder()
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .build()
+                    .also { cachedNoFollowClient = it }
+            }
+        }
+
+        @Throws(IOException::class)
+        private fun readAssetCached(app: Application, path: String): String {
+            ASSET_CACHE[path]?.let { return it }
+            val loaded =
+                app.assets.open(path).use { input ->
+                    val out = ByteArrayOutputStream(8192)
+                    val buf = ByteArray(8192)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n == -1) break
+                        out.write(buf, 0, n)
+                    }
+                    String(out.toByteArray(), StandardCharsets.UTF_8)
+                }
+            ASSET_CACHE.putIfAbsent(path, loaded)
+            return loaded
+        }
 
         @JvmStatic
         fun shouldFallbackFromJsError(error: Throwable?): Boolean {

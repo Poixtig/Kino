@@ -173,7 +173,9 @@ def main():
             archive.add(target, arcname=name + '-source.tar')
         archive.add(Path(__file__).parent, arcname='build')
         archive.add(OUT / 'provenance.json', arcname='provenance.json')
-    for item in list(OUT.iterdir()):
+    for item in sorted(OUT.iterdir()):
+        if not item.is_file() or item.suffix == '.sha256':
+            continue
         item.with_name(item.name + '.sha256').write_text(hashlib.sha256(item.read_bytes()).hexdigest() + '  ' + item.name + '\n')
 
 if __name__ == '__main__': main()

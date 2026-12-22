@@ -257,9 +257,9 @@ internal object KinoImmersiveArtworkCacheStore {
             ImmersivePoster.WIDE_MEM_CACHE.evictAll()
             ImmersivePoster.PORTRAIT_HD_MEM_CACHE.evictAll()
         } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            ImmersivePoster.WIDE_MEM_CACHE.trimToSize(ImmersivePoster.WIDE_MEM_CACHE_MAX_BYTES / 2)
+            ImmersivePoster.WIDE_MEM_CACHE.trimToSize(ImmersivePoster.WIDE_MEM_CACHE.maxSize() / 2)
             ImmersivePoster.PORTRAIT_HD_MEM_CACHE.trimToSize(
-                ImmersivePoster.PORTRAIT_HD_MEM_CACHE_MAX_BYTES / 2,
+                ImmersivePoster.PORTRAIT_HD_MEM_CACHE.maxSize() / 2,
             )
         }
         TvClearLogoResolver.trimMemory(level)

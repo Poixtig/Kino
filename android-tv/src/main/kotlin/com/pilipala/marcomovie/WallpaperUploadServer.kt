@@ -116,7 +116,12 @@ internal class WallpaperUploadServer @Throws(IOException::class) constructor(
                 var reqPath = first[1]
                 val qIdx = reqPath.indexOf('?')
                 if (qIdx >= 0) reqPath = reqPath.substring(0, qIdx)
-                val loopbackProxy = peer.isLoopbackAddress && (reqPath == "/" || reqPath.isEmpty())
+                val proxied =
+                    peer.isLoopbackAddress &&
+                        ConfigTransferServer.isValidInternalProxySecret(
+                            headers["x-kino-proxy-secret"]
+                        )
+                val loopbackProxy = proxied && (reqPath == "/" || reqPath.isEmpty())
                 if (reqPath != path && !loopbackProxy) {
                     reply(out, 404, "text/plain", "页面不存在")
                     return
@@ -131,11 +136,6 @@ internal class WallpaperUploadServer @Throws(IOException::class) constructor(
                     reply(out, 403, "text/plain", "请使用电视上的二维码地址")
                     return
                 }
-                val origin = headers["origin"]
-                if (origin != null && origin != "http://$host") {
-                    reply(out, 403, "text/plain", "页面来源不匹配")
-                    return
-                }
                 if (first[0] == "GET") {
                     reply(out, 200, "text/html", uploadHtmlPage())
                     return
@@ -143,6 +143,26 @@ internal class WallpaperUploadServer @Throws(IOException::class) constructor(
                 if (first[0] != "POST") {
                     reply(out, 405, "text/plain", "请求方式不支持")
                     return
+                }
+                if (!proxied) {
+                    val secFetchSite = headers["sec-fetch-site"]
+                    if (secFetchSite != null &&
+                        !secFetchSite.equals("same-origin", ignoreCase = true) &&
+                        !secFetchSite.equals("none", ignoreCase = true)
+                    ) {
+                        reply(out, 403, "text/plain", "跨站请求已拦截")
+                        return
+                    }
+                    val origin = headers["origin"]
+                    if (origin != null) {
+                        if (origin != "http://$host") {
+                            reply(out, 403, "text/plain", "页面来源不匹配")
+                            return
+                        }
+                    } else if (!secFetchSite.equals("same-origin", ignoreCase = true)) {
+                        reply(out, 403, "text/plain", "缺少来源校验信息")
+                        return
+                    }
                 }
                 if (headers.containsKey("transfer-encoding")) {
                     reply(out, 411, "text/plain", "请使用标准图片上传")

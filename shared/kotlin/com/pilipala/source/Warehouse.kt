@@ -42,7 +42,10 @@ object Warehouse {
             val rows = root.optJSONArray(field) ?: continue
             for (i in 0 until min(256, rows.length())) {
                 val row = rows.optJSONObject(i) ?: continue
-                val raw = row.optString("url", row.optString("sourceUrl", row.optString("api", ""))).trim()
+                val raw =
+                    Json.str(row, "url", "")
+                        .ifEmpty { Json.str(row, "sourceUrl", "") }
+                        .ifEmpty { Json.str(row, "api", "") }
                 if (raw.isEmpty() ||
                     !(raw.startsWith("http://") ||
                         raw.startsWith("https://") ||
@@ -63,7 +66,9 @@ object Warehouse {
                     }
                     val url = URL(u.protocol, IDN.toASCII(u.host), u.port, u.file).toString()
                     if (!seen.add(url)) continue
-                    val name = row.optString("name", row.optString("sourceName", "仓库 ${out.length() + 1}"))
+                    val name =
+                        Json.str(row, "name", "")
+                            .ifEmpty { Json.str(row, "sourceName", "仓库 ${out.length() + 1}") }
                     out.put(JSONObject().put("name", name).put("url", url))
                 } catch (_: IllegalArgumentException) {
                 } catch (_: MalformedURLException) {

@@ -22,7 +22,13 @@ const LIGHT_INK: i32 = 0xff1d_1d1f_u32 as i32;
 
 #[inline]
 fn clamp_f64(v: f64, lo: f64, hi: f64) -> f64 {
-    if v < lo {
+    if !v.is_finite() {
+        if v.is_nan() || v.is_sign_negative() {
+            lo
+        } else {
+            hi
+        }
+    } else if v < lo {
         lo
     } else if v > hi {
         hi
@@ -313,7 +319,12 @@ pub fn render_glasswork(
     let mut output = vec![0i32; total];
     let half_w = width as f64 / 2.0;
     let half_h = height as f64 / 2.0;
-    let corner = (radius as f64).min(half_w.min(half_h));
+    let r_f = if radius.is_finite() && radius > 0.0 {
+        radius as f64
+    } else {
+        0.0
+    };
+    let corner = r_f.min(half_w.min(half_h));
     let min_dim = width.min(height) as f64;
     let rim = (40.0 * pixels_per_dp as f64).min(min_dim / 3.5).max(1.0);
     let mut brightest: u32 = 0;

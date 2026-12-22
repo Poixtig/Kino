@@ -45,10 +45,11 @@ pub fn parse_xmltv_utf8(
     let mut channels: Vec<ChannelRec> = Vec::with_capacity(256);
     let mut programs: Vec<ProgramRec> = Vec::with_capacity(1024);
 
+    const MAX_CHANNELS: usize = 20_000;
     // 1. Parse <channel id="..."> ... <display-name>...</display-name> </channel>
     let mut pos = 0usize;
     let len = input.len();
-    while pos < len {
+    while pos < len && channels.len() < MAX_CHANNELS {
         let Some(ch_start) = find_open_tag(input, b"<channel", pos) else {
             break;
         };
@@ -147,7 +148,11 @@ pub fn parse_xmltv_utf8(
 }
 
 fn encode_wire(channels: &[ChannelRec], programs: &[ProgramRec]) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(4 + 8 + channels.len() * 32 + programs.len() * 64);
+    let est = 12usize
+        .saturating_add(channels.len().saturating_mul(32))
+        .saturating_add(programs.len().saturating_mul(64))
+        .min(MAX_OUTPUT_BYTES);
+    let mut out = Vec::with_capacity(est);
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&(channels.len() as u32).to_le_bytes());
     out.extend_from_slice(&(programs.len() as u32).to_le_bytes());

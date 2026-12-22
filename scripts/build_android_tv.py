@@ -212,7 +212,11 @@ def main():
     if badge_rules_src.exists():
         (ui_spec_assets / 'ui-spec').mkdir(parents=True, exist_ok=True)
         (ui_spec_assets / 'ui-spec/badge-rules.json').write_bytes(badge_rules_src.read_bytes())
-    ui_spec_asset_args = ['-A', ui_spec_assets] if (ui_spec_assets / 'ui-spec/badge-rules.json').exists() else []
+    notices_src = ROOT / 'THIRD_PARTY_NOTICES.md'
+    if notices_src.exists():
+        ui_spec_assets.mkdir(parents=True, exist_ok=True)
+        (ui_spec_assets / 'THIRD_PARTY_NOTICES.md').write_bytes(notices_src.read_bytes())
+    ui_spec_asset_args = ['-A', ui_spec_assets] if ui_spec_assets.exists() and any(ui_spec_assets.iterdir()) else []
 
     for p in (exe(JDK / 'bin', 'java'), exe(SDK, 'aapt2'), android_jar):
         if not p.exists():
@@ -347,10 +351,13 @@ def main():
     )
 
     key = resolve_signing_key(MODULE)
-    expected_signer = os.environ.get(
-        'MARCOMOVIE_EXPECTED_SIGNER_SHA256',
-        RELEASE_SIGNER_SHA256 if os.environ.get('MARCOMOVIE_RELEASE', '') == '1' else '',
-    ).strip().lower()
+    release_mode = os.environ.get('MARCOMOVIE_RELEASE', '') == '1'
+    expected_signer = (
+        os.environ.get('MARCOMOVIE_EXPECTED_SIGNER_SHA256', '').strip()
+        or (RELEASE_SIGNER_SHA256 if release_mode else '')
+    ).lower()
+    if release_mode and not expected_signer:
+        raise RuntimeError('Release build requires a non-empty expected signer SHA-256 digest')
 
     git_commit = ''
     git_dirty = False

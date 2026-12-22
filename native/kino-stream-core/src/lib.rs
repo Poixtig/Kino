@@ -55,7 +55,13 @@ pub(crate) fn read_jstring(env: &mut JNIEnv, s: JString) -> Option<String> {
     if s.is_null() {
         return None;
     }
-    env.get_string(&s).ok().map(|js| js.into())
+    match env.get_string(&s) {
+        Ok(js) => Some(js.into()),
+        Err(_) => {
+            let _ = env.exception_clear();
+            None
+        }
+    }
 }
 
 fn parse_headers_json(raw: Option<String>) -> HashMap<String, String> {

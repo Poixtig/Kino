@@ -877,19 +877,20 @@ class MpvPlayer private constructor(
             engine.setPropertyString("http-header-fields", "")
             for ((key, value) in mpvHeaders) {
                 if (value.isEmpty()) continue
+                val cleanKey = key.replace("\r", "").replace("\n", "").trim()
+                val cleanVal = value.replace("\r", "").replace("\n", "").trim()
+                if (cleanKey.isEmpty() || cleanVal.isEmpty()) continue
                 when {
-                    key.equals("User-Agent", ignoreCase = true) -> userAgent = value
-                    key.equals("Referer", ignoreCase = true) -> referer = value
-                    !key.equals("Host", ignoreCase = true) ->
+                    cleanKey.equals("User-Agent", ignoreCase = true) -> userAgent = cleanVal
+                    cleanKey.equals("Referer", ignoreCase = true) -> referer = cleanVal
+                    !cleanKey.equals("Host", ignoreCase = true) ->
                         engine.command(
-                            arrayOf("change-list", "http-header-fields", "append", "$key: $value"),
+                            arrayOf("change-list", "http-header-fields", "append", "$cleanKey: $cleanVal"),
                         )
                 }
             }
             engine.setPropertyString("user-agent", userAgent)
-            if (referer.isNotEmpty()) {
-                engine.setPropertyString("referrer", referer)
-            }
+            engine.setPropertyString("referrer", referer)
             engine.setPropertyBoolean("pause", true)
 
             val sourceHeaders = LinkedHashMap(mpvHeaders)
@@ -940,13 +941,13 @@ class MpvPlayer private constructor(
                     }
                     val finalPath =
                         if (!mountedFinal.isNullOrEmpty()) mountedFinal else resolveMpvTarget(sourceUri)
-                    mpvCmdExecutor.execute {
+                    LIFECYCLE.enqueueCommand(lifecycleGen, mpvCmdExecutor) {
                         val instance = mpv
                         if (mpvReleased || instance == null || requestedSeekSerial != isoTicket) {
                             if (!mountedFinal.isNullOrEmpty()) {
                                 BlurayIsoProxy.abort(mountedFinal)
                             }
-                            return@execute
+                            return@enqueueCommand
                         }
                         try {
                             instance.setPropertyString("deinterlace", "auto")
@@ -963,10 +964,10 @@ class MpvPlayer private constructor(
             val targetPath = resolveMpvTarget(sourceUri)
             val loadTicket = requestedSeekSerial
             val liveDeinterlace = isLive && prefs.getBoolean(Prefs.LIVE_DEINTERLACE_1080I, true)
-            mpvCmdExecutor.execute {
+            LIFECYCLE.enqueueCommand(lifecycleGen, mpvCmdExecutor) {
                 val instance = mpv
                 if (mpvReleased || instance == null || requestedSeekSerial != loadTicket) {
-                    return@execute
+                    return@enqueueCommand
                 }
                 try {
                     instance.setPropertyString("deinterlace", if (liveDeinterlace) "yes" else "auto")

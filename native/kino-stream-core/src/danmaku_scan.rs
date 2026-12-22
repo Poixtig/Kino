@@ -266,29 +266,27 @@ pub fn parse_danmaku_xml_utf8(input: &[u8], max_comments: usize) -> Option<Vec<u
             && (input[i + 1] == b'd' || input[i + 1] == b'D')
             && input[i + 2].is_ascii_whitespace()
         {
-            if let Some(tag_end) = find_tag_end(input, i + 3) {
-                let attrs = &input[i + 3..tag_end];
-                if let Some(close_pos) = find_closing_d_tag(input, tag_end + 1) {
-                    if let Some(p_val) = extract_p_attr(attrs) {
-                        if let Some((time_ms, mode, color)) = parse_p_fields(p_val) {
-                            if let Some(text) = unescape_and_clean_text(&input[tag_end + 1..close_pos])
-                            {
-                                entries.push(DanmakuEntry {
-                                    time_ms,
-                                    mode,
-                                    color,
-                                    text,
-                                });
-                            }
-                        }
+            let Some(tag_end) = find_tag_end(input, i + 3) else {
+                break;
+            };
+            let attrs = &input[i + 3..tag_end];
+            let Some(close_pos) = find_closing_d_tag(input, tag_end + 1) else {
+                break;
+            };
+            if let Some(p_val) = extract_p_attr(attrs) {
+                if let Some((time_ms, mode, color)) = parse_p_fields(p_val) {
+                    if let Some(text) = unescape_and_clean_text(&input[tag_end + 1..close_pos]) {
+                        entries.push(DanmakuEntry {
+                            time_ms,
+                            mode,
+                            color,
+                            text,
+                        });
                     }
-                    i = close_pos + 4;
-                    continue;
-                } else {
-                    i = tag_end + 1;
-                    continue;
                 }
             }
+            i = close_pos + 4;
+            continue;
         }
         i += 1;
     }
@@ -454,7 +452,7 @@ pub fn parse_danmaku_json_utf8(input: &[u8], max_comments: usize) -> Option<Vec<
             let Some(sec) = json_val_as_f64(&arr[0]) else {
                 continue;
             };
-            if !sec.is_finite() || sec < 0.0 {
+            if !sec.is_finite() || sec < 0.0 || sec > 86_400_000.0 {
                 continue;
             }
             let time_ms = (sec * 1000.0).round() as i64;
@@ -471,7 +469,7 @@ pub fn parse_danmaku_json_utf8(input: &[u8], max_comments: usize) -> Option<Vec<
             }
         } else if let Some(obj) = item.as_object() {
             let mut time_ms: i64 = if let Some(ms_val) = obj.get("timeMs").and_then(json_val_as_f64) {
-                if ms_val.is_finite() {
+                if ms_val.is_finite() && ms_val >= 0.0 && ms_val <= 86_400_000_000.0 {
                     ms_val.round() as i64
                 } else {
                     -1
@@ -482,7 +480,7 @@ pub fn parse_danmaku_json_utf8(input: &[u8], max_comments: usize) -> Option<Vec<
                     .and_then(json_val_as_f64)
                     .or_else(|| obj.get("t").and_then(json_val_as_f64))
                     .unwrap_or(0.0);
-                if sec.is_finite() {
+                if sec.is_finite() && sec >= 0.0 && sec <= 86_400_000.0 {
                     (sec * 1000.0).round() as i64
                 } else {
                     -1
@@ -506,7 +504,7 @@ pub fn parse_danmaku_json_utf8(input: &[u8], max_comments: usize) -> Option<Vec<
             if let Some(p_str) = obj.get("p").and_then(|v| v.as_str()) {
                 let p0 = csv_field(p_str, 0);
                 if let Ok(sec) = p0.parse::<f64>() {
-                    if sec.is_finite() {
+                    if sec.is_finite() && sec >= 0.0 && sec <= 86_400_000.0 {
                         time_ms = (sec * 1000.0).round() as i64;
                     }
                 }

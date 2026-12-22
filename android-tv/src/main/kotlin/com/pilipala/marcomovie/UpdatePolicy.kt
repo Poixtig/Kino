@@ -189,20 +189,15 @@ internal object UpdatePolicy {
         if (value == null) return false
         return try {
             val u = URI(value)
-            val h = u.host ?: return false
-            u.scheme == "https" &&
+            val h = u.host?.lowercase(java.util.Locale.ROOT) ?: return false
+            u.scheme?.equals("https", ignoreCase = true) == true &&
                 u.userInfo == null &&
                 u.port == -1 &&
                 (h == "gh-proxy.org" ||
-                    h.endsWith(".gh-proxy.org") ||
                     h == "ghfast.top" ||
-                    h.endsWith(".ghfast.top") ||
                     h == "gh-proxy.com" ||
-                    h.endsWith(".gh-proxy.com") ||
                     h == "ghproxy.net" ||
-                    h.endsWith(".ghproxy.net") ||
                     h == "mirror.ghproxy.com" ||
-                    h.endsWith(".ghproxy.com") ||
                     h == "raw.githubusercontent.com" ||
                     h == "github.com" ||
                     h == "release-assets.githubusercontent.com" ||

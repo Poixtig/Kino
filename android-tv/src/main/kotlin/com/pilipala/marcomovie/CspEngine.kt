@@ -1968,7 +1968,12 @@ class CspEngine @Throws(Exception::class) constructor(
                 }
                 val temp = File.createTempFile("incoming-", ".tmp", folder)
                 try {
-                    var mirrorCandidates = KinoSourceResilience.expandGithubProxyCandidates(address)
+                    var mirrorCandidates =
+                        if (expected.isNotEmpty()) {
+                            KinoSourceResilience.expandGithubProxyCandidates(address)
+                        } else {
+                            Collections.singletonList(address)
+                        }
                     if (mirrorCandidates.isEmpty()) {
                         mirrorCandidates = Collections.singletonList(address)
                     }

@@ -31,9 +31,13 @@ impl RateWindow {
     }
 
     pub fn record(&self, total_bytes: u64) {
+        const MAX_RATE_SAMPLES: usize = 256;
         let now = Instant::now();
         if let Ok(mut q) = self.samples.lock() {
             q.push_back((now, total_bytes));
+            while q.len() > MAX_RATE_SAMPLES {
+                q.pop_front();
+            }
             while q.len() > 2 {
                 if let Some((t0, _)) = q.front() {
                     if now.duration_since(*t0).as_millis() > 5_000 {
@@ -152,13 +156,22 @@ impl StreamSession {
             });
         if let Ok(ru) = self.resolved_url.lock() {
             if let Some(ref direct) = *ru {
-                let orig_host = extract_host(&base.url);
-                let direct_host = extract_host(direct);
-                if !orig_host.is_empty()
-                    && !direct_host.is_empty()
-                    && !orig_host.eq_ignore_ascii_case(&direct_host)
+                let orig_origin = extract_origin(&base.url);
+                let direct_origin = extract_origin(direct);
+                if !orig_origin.is_empty()
+                    && !direct_origin.is_empty()
+                    && orig_origin != direct_origin
                 {
-                    base.headers.retain(|k, _| !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("authorization"));
+                    base.headers.retain(|k, _| {
+                        !k.eq_ignore_ascii_case("cookie")
+                            && !k.eq_ignore_ascii_case("cookie2")
+                            && !k.eq_ignore_ascii_case("authorization")
+                            && !k.eq_ignore_ascii_case("proxy-authorization")
+                            && !k.eq_ignore_ascii_case("referer")
+                            && !k.eq_ignore_ascii_case("x-emby-token")
+                            && !k.eq_ignore_ascii_case("x-api-key")
+                            && !k.eq_ignore_ascii_case("x-plex-token")
+                    });
                 }
                 base.url = direct.clone();
             }
@@ -183,7 +196,7 @@ impl StreamSession {
                 if let Ok(mut host) = self.resolved_host.lock() {
                     *host = h.clone();
                 }
-                if h != "127.0.0.1" && h != "localhost" {
+                if !is_loopback_host(&h) {
                     if let Ok(mut ru) = self.resolved_url.lock() {
                         *ru = Some(u.to_string());
                     }
@@ -309,6 +322,42 @@ pub fn extract_host(url: &str) -> String {
         .ok()
         .and_then(|u| u.host_str().map(|s| s.to_string()))
         .unwrap_or_default()
+}
+
+pub fn extract_origin(url: &str) -> String {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| {
+            let h = u.host_str()?.to_ascii_lowercase();
+            let port = u.port_or_known_default().unwrap_or(0);
+            Some(format!("{}://{h}:{port}", u.scheme().to_ascii_lowercase()))
+        })
+        .unwrap_or_default()
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    let h = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if h == "localhost" {
+        return true;
+    }
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_unspecified(),
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || matches!(
+                        v6.octets(),
+                        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 127, _, _, _]
+                    )
+            }
+        };
+    }
+    false
 }
 
 fn detect_provider(url: &str) -> String {

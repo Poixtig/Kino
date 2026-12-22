@@ -523,7 +523,8 @@ class CatPawHost(context: Context) {
             }
             if (status != 200) throw IOException("CatPaw 线路请求失败（HTTP $status）")
             val raw = String(bytes(connection.inputStream, 16 * 1024 * 1024), charset("UTF-8"))
-            return raw.replace("${endpoint}/${logical.host}", "catpaw://${logical.host}")
+            val needle = "${endpoint}/${logical.host}"
+            return if (raw.contains(needle)) raw.replace(needle, "catpaw://${logical.host}") else raw
         } finally {
             observer?.closed(connection)
             connection.disconnect()

@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie
 
@@ -80,14 +81,35 @@ internal object KinoSeekFramePreviewPolicySupport {
     }
 
     @JvmStatic
+    fun toCompactRgb565(src: Bitmap?): Bitmap? {
+        if (src == null || src.isRecycled) return null
+        if (src.config == Bitmap.Config.RGB_565) return src
+        return try {
+            val compact = src.copy(Bitmap.Config.RGB_565, false)
+            if (compact != null) {
+                src.recycle()
+                compact
+            } else {
+                src
+            }
+        } catch (_: OutOfMemoryError) {
+            src
+        } catch (_: RuntimeException) {
+            src
+        }
+    }
+
+    @JvmStatic
     fun decodeStill(retriever: MediaMetadataRetriever, micros: Long): Bitmap? {
         if (Build.VERSION.SDK_INT >= 27) {
-            return retriever.getScaledFrameAtTime(
-                micros,
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                256,
-                144,
-            )
+            val raw =
+                retriever.getScaledFrameAtTime(
+                    micros,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    256,
+                    144,
+                )
+            return toCompactRgb565(raw)
         }
         val wStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) ?: return null
         val hStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT) ?: return null
@@ -104,7 +126,7 @@ internal object KinoSeekFramePreviewPolicySupport {
                 true,
             )
         if (small != full) full.recycle()
-        return small
+        return toCompactRgb565(small)
     }
 
     @JvmStatic

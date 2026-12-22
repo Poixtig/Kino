@@ -1,13 +1,9 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -16,12 +12,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.LruCache
 import android.util.SparseBooleanArray
-import android.view.Gravity
-import android.view.View
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
 import com.poixtig.kino.core.KinoArtworkRuntime
 import java.io.IOException
 import java.lang.ref.WeakReference
@@ -29,7 +19,14 @@ import java.net.URL
 import java.util.Collections
 import kotlin.math.abs
 
-/** One playback session. Only this passive overlay and its worker read preview frames. */
+/**
+ * Session-persistent seek frame preview engine:
+ * - Reuses a single [MediaMetadataRetriever] + [TvPreviewRangeFile] across the entire playback
+ *   session so container indexes (`moov`/`Cues`) are parsed once instead of cold-booting per tap.
+ * - 32-slot RGB_565 LRU cache (~2 MiB max) with smart exponential backoff (no 15s lockout).
+ * - Progressive adjacent-bucket warm-up for local/storyboard sources.
+ * - Drives [TvSeekPreviewAnchor] directly with zero legacy duplicate views.
+ */
 internal class TvSeekFramePreview private constructor(
     host: MainActivity,
     private val address: String,
@@ -42,7 +39,6 @@ internal class TvSeekFramePreview private constructor(
     private val app: Context = host.applicationContext
     private val hostRef = WeakReference(host)
     private val ui = Handler(Looper.getMainLooper())
-    private val layer: FrameLayout = host.playbackLayer!!
     private val perf: TvSeekPerf =
         TvSeekPerf(
             when {
@@ -54,18 +50,23 @@ internal class TvSeekFramePreview private constructor(
         )
     private val commit = TvSeekCommitWindow()
     private val expireCommit = Runnable { endCommit() }
+    private val width: Int = PlayerChrome.vp(host, 240f)
+    private val height: Int = PlayerChrome.vp(host, 135f)
+    private val cache = LruCache<Int, Bitmap>(32)
+    private val dispatch = Runnable { startLatest() }
+    private val missing = SparseBooleanArray()
+
+    // Session-persistent decoder & Range reader (guarded by retrieverLock on worker thread)
+    private val retrieverLock = Any()
+    private var persistentRetriever: MediaMetadataRetriever? = null
+    private var persistentRemote: MediaDataSource? = null
+    private var persistentBudget: TvPreviewRangeFile.Budget? = null
+
     private var readingKey = -1
     private var readingGesture = 0
     private var readingIndex = false
     @Volatile private var transientFailure = false
-    private val width: Int = PlayerChrome.vp(host, 192f)
-    private val height: Int = PlayerChrome.vp(host, 108f)
-    private val cache = LruCache<Int, Bitmap>(12)
-    private val dispatch = Runnable { startLatest() }
-    private val missing = SparseBooleanArray()
-    private var panel: LinearLayout? = null
-    private var image: ImageView? = null
-    private var caption: TextView? = null
+    private var consecutiveFailures = 0
     private var closed = false
     private var busy = false
     private var wanted = -1
@@ -75,12 +76,11 @@ internal class TvSeekFramePreview private constructor(
     private var duration = 0
     private var nextRead = 0L
     private var retryAfter = 0L
-    // HLS reads include a segment fetch and a cold TS decoder, unlike progressive Range reads.
     private var readMs: Long =
         when {
-            hls != null -> 1800L
-            network -> 400L
-            else -> 100L
+            hls != null -> 1400L
+            network -> 280L
+            else -> 80L
         }
     private var remoteGesture: SeekGesture? = null
     @Volatile private var gesture = 0
@@ -103,7 +103,7 @@ internal class TvSeekFramePreview private constructor(
     }
 
     fun settle(positionMs: Int, durationMs: Int) {
-        if (closed || durationMs <= 0 || budget == null) {
+        if (closed || durationMs <= 0) {
             cancel()
             return
         }
@@ -117,14 +117,15 @@ internal class TvSeekFramePreview private constructor(
             sameRead && readingIndex,
             sameRead && !readingIndex && readingKey == keyAt(point),
         )
-        if (transientFailure) retryAfter = 0
+        // Reset failure backoff on settle so the final landed timestamp gets a fresh attempt
+        consecutiveFailures = 0
+        retryAfter = 0L
         nextRead = now
         ui.removeCallbacks(dispatch)
         anchor.update(positionMs, durationMs)
         perf.report(TvSeekPerf.Event.COMMIT, "remote_release", point, durationMs, 0L, 0, 0)
         ui.postAtTime(expireCommit, commit.expiresAt())
         update(point, durationMs)
-        if (shown >= 0) panel?.postInvalidateOnAnimation()
     }
 
     fun holdingCommit(): Boolean = commit.active()
@@ -161,8 +162,20 @@ internal class TvSeekFramePreview private constructor(
     }
 
     private fun near(key: Int, now: Long): Boolean {
+        if (key < 0) return false
         val rg = remoteGesture
-        return key >= 0 && rg != null && rg.nearFrame(sampleTime(key), now)
+        if (rg != null && rg.nearFrame(sampleTime(key), now)) return true
+        return abs(sampleTime(key).toLong() - target) <= 20_000L
+    }
+
+    private fun ensureSessionBudget(): TvPreviewRangeFile.Budget {
+        val existing = budget
+        if (existing != null && existing.active()) return existing
+        val created = TvPreviewRangeFile.Budget(hls?.userAgent, hls != null)
+        // Preserve shared range pages across seeks so container header/Cues stay warm in RAM
+        existing?.sharedPages?.let { created.sharedPages = it }
+        budget = created
+        return created
     }
 
     private fun update(positionMs: Int, durationMs: Int) {
@@ -173,10 +186,14 @@ internal class TvSeekFramePreview private constructor(
         }
         duration = durationMs
         target = maxOf(0, minOf(positionMs, durationMs - 1))
+        val prevWanted = wanted
         wanted = keyAt(target)
+        if (wanted != prevWanted && consecutiveFailures < 3) {
+            // Allow immediate retry when user moves to a different keyframe bucket
+            retryAfter = minOf(retryAfter, SystemClock.uptimeMillis() + 300L)
+        }
         if (budget == null) {
-            budget = TvPreviewRangeFile.Budget(hls?.userAgent, hls != null)
-            // Unified Scheme A: TvSeekPreviewAnchor owns the single 16:9 preview box.
+            ensureSessionBudget()
             perf.report(
                 TvSeekPerf.Event.REQUEST,
                 if (remoteGesture == null) "touch" else "remote",
@@ -202,16 +219,11 @@ internal class TvSeekFramePreview private constructor(
             } else if (storyboard != null) {
                 perf.report(TvSeekPerf.Event.FAILURE, "cue_gap", target, duration, 0L, 0, 0)
             }
-            hide()
             return
         }
         val hit = cache.get(wanted)
-        if (hit != null) {
-            if (!commit.active() || abs(sampleTime(wanted).toLong() - target) <= SeekGesture.TAP_MS) {
-                show(wanted, hit)
-            } else {
-                hide()
-            }
+        if (hit != null && !hit.isRecycled) {
+            show(wanted, hit)
             val rg = remoteGesture
             if (rg == null || !rg.accelerated(SystemClock.uptimeMillis())) return
         } else {
@@ -225,23 +237,23 @@ internal class TvSeekFramePreview private constructor(
                 closest = lastReady
             }
             val nearby = if (closest < 0) null else cache.get(closest)
-            if (nearby != null) show(closest, nearby) else if (shown >= 0) hide()
+            if (nearby != null && !nearby.isRecycled) {
+                show(closest, nearby)
+            } else if (shown < 0) {
+                anchor.setFrameLoading(true)
+            }
         }
         if (!busy && !missing.get(wanted) && SystemClock.uptimeMillis() >= retryAfter) {
-            // Keep a single pending dispatch. Repeated key pulses replace the target, never queue
-            // work.
             ui.removeCallbacks(dispatch)
             val time = SystemClock.uptimeMillis()
-            if (nextRead == 0L) nextRead = time + (if (network) 175L else 32L)
+            if (nextRead == 0L) nextRead = time + (if (network) 90L else 16L)
             ui.postAtTime(dispatch, maxOf(time, nextRead))
         }
     }
 
     private fun startLatest() {
-        val currentBudget = budget
-        if (closed || busy || wanted < 0 || currentBudget == null ||
-            SystemClock.uptimeMillis() < retryAfter
-        ) {
+        val currentBudget = ensureSessionBudget()
+        if (closed || busy || wanted < 0 || SystemClock.uptimeMillis() < retryAfter) {
             return
         }
         if (!currentBudget.active()) {
@@ -258,20 +270,18 @@ internal class TvSeekFramePreview private constructor(
         }
         val token = gesture
         val now = SystemClock.uptimeMillis()
-        // Aim half a remote pulse past decoder completion. The sample still has to match the
-        // current cursor before display, including if a fast decoder returns a future segment.
         val rg = remoteGesture
         val requested =
             if (rg == null) target
             else rg.frameReadPosition(now, readMs + (if (hls != null) 60L else 0L))
         val predicted = keyAt(minOf(requested, duration - 1))
         val key = if (predicted < 0) wanted else predicted
-        if (cache.get(key) != null || missing.get(key)) return
+        val cached = cache.get(key)
+        if ((cached != null && !cached.isRecycled) || missing.get(key)) return
         val index = (storyboard != null && !storyboard.ready()) || (hls != null && !hls.ready())
         if (network && storyboard == null && !index && isPlayerBuffering()) {
-            // Yield upstream bandwidth while primary playback is actively buffering.
             ui.removeCallbacks(dispatch)
-            ui.postDelayed(dispatch, 180L)
+            ui.postDelayed(dispatch, 160L)
             return
         }
         if (!commit.reserve(index, now)) return
@@ -308,9 +318,11 @@ internal class TvSeekFramePreview private constructor(
                     if (closed || wanted < 0) return@post
                     if (token == gesture) {
                         if (cues == null && !(hls != null && hls.ready())) {
-                            retryAfter = SystemClock.uptimeMillis() + 15000L
+                            consecutiveFailures++
+                            retryAfter = SystemClock.uptimeMillis() + backoffDelayMs()
                             return@post
                         }
+                        consecutiveFailures = 0
                         if (cues != null) storyboard?.install(cues)
                         perf.report(
                             TvSeekPerf.Event.INDEX,
@@ -329,13 +341,14 @@ internal class TvSeekFramePreview private constructor(
             return
         }
         val started = now
-        nextRead = now + (if (network && storyboard == null) 650L else 130L)
+        nextRead = now + (if (network && storyboard == null) 260L else 80L)
         KinoArtworkRuntime.launchSeekPreview {
             val frame = if (token == gesture) extract(key, currentBudget) else null
             ui.post {
                 busy = false
                 if (!closed && token == gesture) {
-                    if (frame != null) {
+                    if (frame != null && !frame.isRecycled) {
+                        consecutiveFailures = 0
                         cache.put(key, frame)
                         lastReady = key
                         perf.report(
@@ -347,40 +360,110 @@ internal class TvSeekFramePreview private constructor(
                             frame.width,
                             frame.height,
                         )
-                        if (key != wanted && !near(key, SystemClock.uptimeMillis())) {
-                            perf.report(
-                                TvSeekPerf.Event.DROPPED,
-                                "outside_cursor",
-                                sampleTime(key),
-                                target,
-                                started,
-                                0,
-                                0,
-                            )
+                        readMs = minOf(2000L, maxOf(40L, SystemClock.uptimeMillis() - started))
+                        show(key, frame)
+                        // Progressive warm-up of adjacent bucket for local/storyboard sources
+                        if (!network || storyboard != null) {
+                            warmAdjacentBucket(key)
                         }
-                        readMs = minOf(3000L, SystemClock.uptimeMillis() - started)
                     } else if (network) {
-                        // One failure must not trigger a request storm on a server without Range.
+                        consecutiveFailures++
                         retryAfter =
                             if (transientFailure && commit.active() && key != wanted) 0L
-                            else SystemClock.uptimeMillis() + 15000L
+                            else SystemClock.uptimeMillis() + backoffDelayMs()
                     } else {
                         missing.put(key, true)
                     }
-                } else if (frame != null) {
-                    perf.report(
-                        TvSeekPerf.Event.DROPPED,
-                        "gesture_ended",
-                        sampleTime(key),
-                        target,
-                        started,
-                        0,
-                        0,
-                    )
                 }
-                if (!closed && wanted >= 0) update(target, duration)
+                if (!closed && wanted >= 0 && wanted != key && cache.get(wanted) == null) {
+                    update(target, duration)
+                }
             }
         }
+    }
+
+    private fun backoffDelayMs(): Long =
+        when (consecutiveFailures) {
+            1 -> 1200L
+            2 -> 2500L
+            else -> 5000L
+        }
+
+    private fun warmAdjacentBucket(centerKey: Int) {
+        if (closed || busy || duration <= 0) return
+        val nextPos = minOf(duration - 1, sampleTime(centerKey) + 30_000)
+        val nextKey = keyAt(nextPos)
+        if (nextKey < 0 || nextKey == centerKey || cache.get(nextKey) != null || missing.get(nextKey)) {
+            return
+        }
+        val b = ensureSessionBudget()
+        if (!b.active()) return
+        KinoArtworkRuntime.launchSeekPreview {
+            if (closed) return@launchSeekPreview
+            val frame = extract(nextKey, b)
+            if (frame != null && !frame.isRecycled) {
+                ui.post {
+                    if (!closed) cache.put(nextKey, frame)
+                }
+            }
+        }
+    }
+
+    private fun ensurePersistentRetrieverLocked(currentBudget: TvPreviewRangeFile.Budget): MediaMetadataRetriever {
+        val existing = persistentRetriever
+        if (existing != null && (!network || persistentBudget === currentBudget)) {
+            return existing
+        }
+        releasePersistentRetrieverLocked()
+        val retriever = MediaMetadataRetriever()
+        if (network) {
+            val file = TvPreviewRangeFile(URL(address), currentBudget, playbackHeaders)
+            val remote =
+                object : MediaDataSource() {
+                    @Synchronized
+                    @Throws(IOException::class)
+                    override fun readAt(p: Long, b: ByteArray, off: Int, n: Int): Int {
+                        return file.read(p, b, off, n)
+                    }
+
+                    @Synchronized
+                    @Throws(IOException::class)
+                    override fun getSize(): Long {
+                        return file.size()
+                    }
+
+                    @Synchronized
+                    override fun close() {
+                        file.close()
+                    }
+                }
+            retriever.setDataSource(remote)
+            persistentRemote = remote
+            persistentBudget = currentBudget
+        } else {
+            val uri = Uri.parse(address)
+            when {
+                uri.scheme == null -> retriever.setDataSource(address)
+                "file".equals(uri.scheme, ignoreCase = true) -> retriever.setDataSource(uri.path)
+                else -> retriever.setDataSource(app, uri)
+            }
+        }
+        persistentRetriever = retriever
+        return retriever
+    }
+
+    private fun releasePersistentRetrieverLocked() {
+        try {
+            persistentRetriever?.release()
+        } catch (_: Exception) {
+        }
+        persistentRetriever = null
+        try {
+            persistentRemote?.close()
+        } catch (_: IOException) {
+        }
+        persistentRemote = null
+        persistentBudget = null
     }
 
     private fun extract(position: Int, currentBudget: TvPreviewRangeFile.Budget): Bitmap? {
@@ -399,153 +482,50 @@ internal class TvSeekFramePreview private constructor(
                     0,
                 )
             }
-            return picture
+            return KinoSeekFramePreviewPolicySupport.toCompactRgb565(picture)
         }
-        var retriever: MediaMetadataRetriever? = null
-        var remote: MediaDataSource? = null
-        return try {
-            if (hls != null) return hls.frame(position.toLong(), currentBudget, perf)
-            retriever = MediaMetadataRetriever()
-            if (network) {
-                val file = TvPreviewRangeFile(URL(address), currentBudget, playbackHeaders)
-                remote =
-                    object : MediaDataSource() {
-                        @Synchronized
-                        @Throws(IOException::class)
-                        override fun readAt(p: Long, b: ByteArray, off: Int, n: Int): Int {
-                            return file.read(p, b, off, n)
-                        }
-
-                        @Synchronized
-                        @Throws(IOException::class)
-                        override fun getSize(): Long {
-                            return file.size()
-                        }
-
-                        @Synchronized
-                        override fun close() {
-                            file.close()
-                        }
-                    }
-                retriever.setDataSource(remote)
-            } else {
-                val uri = Uri.parse(address)
-                when {
-                    uri.scheme == null -> retriever.setDataSource(address)
-                    "file".equals(uri.scheme, ignoreCase = true) -> retriever.setDataSource(uri.path)
-                    else -> retriever.setDataSource(app, uri)
+        if (hls != null) {
+            return KinoSeekFramePreviewPolicySupport.toCompactRgb565(
+                hls.frame(position.toLong(), currentBudget, perf),
+            )
+        }
+        return synchronized(retrieverLock) {
+            if (closed) return@synchronized null
+            try {
+                val retriever = ensurePersistentRetrieverLocked(currentBudget)
+                val result = decodeStill(retriever, position * 1000L)
+                if (result == null) {
+                    perf.report(TvSeekPerf.Event.FAILURE, "decoder_frame", position, 0, started, 0, 0)
                 }
-            }
-            val result = decodeStill(retriever, position * 1000L)
-            if (result == null) {
-                perf.report(TvSeekPerf.Event.FAILURE, "decoder_frame", position, 0, started, 0, 0)
-            }
-            result
-        } catch (unreadable: Exception) {
-            if (!currentBudget.cancelled()) transientFailure = TvSeekPerf.isTransient(unreadable)
-            perf.report(
-                TvSeekPerf.Event.FAILURE,
-                TvSeekPerf.failure(unreadable),
-                position,
-                0,
-                started,
-                0,
-                0,
-            )
-            null
-        } catch (unreadable: OutOfMemoryError) {
-            if (!currentBudget.cancelled()) transientFailure = TvSeekPerf.isTransient(unreadable)
-            perf.report(
-                TvSeekPerf.Event.FAILURE,
-                TvSeekPerf.failure(unreadable),
-                position,
-                0,
-                started,
-                0,
-                0,
-            )
-            null
-        } finally {
-            try {
-                retriever?.release()
-            } catch (_: Exception) {
-            }
-            try {
-                remote?.close()
-            } catch (_: IOException) {
+                result
+            } catch (unreadable: Exception) {
+                releasePersistentRetrieverLocked()
+                if (!currentBudget.cancelled()) transientFailure = TvSeekPerf.isTransient(unreadable)
+                perf.report(
+                    TvSeekPerf.Event.FAILURE,
+                    TvSeekPerf.failure(unreadable),
+                    position,
+                    0,
+                    started,
+                    0,
+                    0,
+                )
+                null
+            } catch (unreadable: OutOfMemoryError) {
+                releasePersistentRetrieverLocked()
+                if (!currentBudget.cancelled()) transientFailure = TvSeekPerf.isTransient(unreadable)
+                perf.report(
+                    TvSeekPerf.Event.FAILURE,
+                    TvSeekPerf.failure(unreadable),
+                    position,
+                    0,
+                    started,
+                    0,
+                    0,
+                )
+                null
             }
         }
-    }
-
-    private fun ensurePanel() {
-        if (panel != null) return
-        val context = layer.context
-        val created =
-            object : LinearLayout(context) {
-                private var lastDrawn = -1
-
-                override fun dispatchDraw(canvas: Canvas) {
-                    val now = SystemClock.uptimeMillis()
-                    if (commit.expired(now)) return
-                    super.dispatchDraw(canvas)
-                    if (shown >= 0 && commit.drew(now)) {
-                        perf.report(
-                            TvSeekPerf.Event.COMMIT_DRAW,
-                            "drawn",
-                            sampleTime(shown),
-                            target,
-                            commit.startedAt(),
-                            width,
-                            height,
-                        )
-                        ui.removeCallbacks(expireCommit)
-                        ui.postAtTime(expireCommit, commit.expiresAt())
-                    }
-                    if (shown >= 0 && shown != lastDrawn) {
-                        lastDrawn = shown
-                        perf.report(
-                            TvSeekPerf.Event.SHOWN,
-                            "drawn",
-                            sampleTime(shown),
-                            target,
-                            0L,
-                            width,
-                            height,
-                        )
-                    }
-                }
-            }
-        created.tag = "tv-seek-frame-preview"
-        created.orientation = LinearLayout.VERTICAL
-        created.gravity = Gravity.CENTER_HORIZONTAL
-        created.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        val background = GradientDrawable()
-        background.setColor(0xEE12151C.toInt())
-        background.cornerRadius = maxOf(4, width / 20).toFloat()
-        created.background = background
-        created.clipToOutline = true
-
-        val iv = ImageView(context)
-        iv.scaleType = ImageView.ScaleType.FIT_CENTER
-        iv.setBackgroundColor(0xff0f1115.toInt())
-        created.addView(iv, LinearLayout.LayoutParams(-1, height))
-
-        val tv = TextView(context)
-        tv.gravity = Gravity.CENTER
-        tv.setTextColor(Color.WHITE)
-        tv.textSize = 13f
-        tv.typeface = Typeface.MONOSPACE
-        tv.setSingleLine()
-        tv.text = "00:00"
-        created.addView(tv, LinearLayout.LayoutParams(-1, -2))
-
-        val lp = FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.LEFT)
-        created.visibility = View.INVISIBLE
-        layer.addView(created, lp)
-
-        panel = created
-        image = iv
-        caption = tv
     }
 
     private fun show(key: Int, frame: Bitmap) {
@@ -565,36 +545,32 @@ internal class TvSeekFramePreview private constructor(
         shown = key
     }
 
-    private fun hide() {
-        anchor.clearPicture()
-        val p = panel
-        if (p != null) {
-            if (budget == null) p.visibility = View.GONE
-            image?.setImageDrawable(null)
-        }
-        shown = -1
-    }
-
     fun cancel() {
         commit.clear()
         transientFailure = false
         ui.removeCallbacks(expireCommit)
         gesture++
         ui.removeCallbacks(dispatch)
-        budget?.cancel()
-        budget = null
+        // Keep persistent retriever & shared range pages alive across gestures in the same video;
+        // only reset per-gesture transient state.
         wanted = -1
-        lastReady = -1
+        shown = -1
         remoteGesture = null
         nextRead = 0L
-        hide()
+        anchor.clearPicture()
     }
 
     fun close() {
         if (closed) return
         closed = true
         cancel()
-        panel?.let { layer.removeView(it) }
+        budget?.cancel()
+        budget = null
+        KinoArtworkRuntime.launchSeekPreview {
+            synchronized(retrieverLock) {
+                releasePersistentRetrieverLocked()
+            }
+        }
         cache.evictAll()
     }
 

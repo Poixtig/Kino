@@ -2,9 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -21,15 +27,18 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Unified Scheme A seek preview anchor & floating 16:9 preview box.
- * Single consistent preview box above the timeline across both direct-key seeking
- * (slim lightRail) and expanded progress-bar seeking (timeline):
- * - Direct rail-ratio X positioning (never drops on knob.bounds.isEmpty / await_layout).
- * - Soft-dimmed backdrop/poster fallback until a real decoded video frame arrives.
- * - Placement cache in onPreDraw() for zero redundant relayout/text writes on 32-bit TV.
+ * Unified Scheme A seek preview anchor & floating 16:9 cinema preview box
+ * (inspired by Jellybeam Glide Seek + PreviewSeekBar):
+ * - Crisp 240x135dp 16:9 obsidian glass frame with 1.25dp luminous hairline border.
+ * - Dual-layer ImageView crossfade (110ms) between decoded video keyframes — zero flash.
+ * - Sleek native 60fps shimmer skeleton + centered tabular timecode/direction when a real frame
+ *   is decoding or unavailable (never shows a fake static movie poster).
+ * - Smooth horizontal glide X interpolation + onPreDraw() placement cache for 32-bit TV.
  */
 internal class TvSeekPreviewAnchor(
     private val host: MainActivity,
@@ -44,20 +53,27 @@ internal class TvSeekPreviewAnchor(
     private val railLoc = IntArray(2)
     private val layerLoc = IntArray(2)
     private val fadeInterp = DecelerateInterpolator(1.6f)
+    private val glideInterp = DecelerateInterpolator(1.4f)
 
     private var lightRail: SeekBar? = null
     private var lightTimeLeft: TextView? = null
     private var lightTimeRight: TextView? = null
+
     private var unifiedCard: LinearLayout? = null
     private var unifiedFrameBox: FrameLayout? = null
-    private var unifiedFallbackImage: ImageView? = null
-    private var unifiedImage: ImageView? = null
+    private var shimmerView: SeekShimmerView? = null
+    private var prevFrameView: ImageView? = null
+    private var currFrameView: ImageView? = null
+    private var currentBitmap: Bitmap? = null
+    private var skeletonOverlay: LinearLayout? = null
+    private var skeletonTimeLabel: TextView? = null
+    private var skeletonDeltaLabel: TextView? = null
     private var unifiedSpeedBadge: TextView? = null
+    private var bottomScrim: LinearLayout? = null
     private var unifiedDirectionLabel: TextView? = null
     private var unifiedDeltaLabel: TextView? = null
     private var unifiedTimeLabel: TextView? = null
 
-    private var fallbackArtUrl: String = ""
     private var hasRealFrame: Boolean = false
     private var placement: String = "inactive"
     private var active: Boolean = false
@@ -67,7 +83,6 @@ internal class TvSeekPreviewAnchor(
     private var deltaMs: Int = 0
     private var speedMultiplier: Int = 1
 
-    // Placement cache to avoid redundant relayout/text writes in onPreDraw()
     private var lastPlacedPos: Int = -1
     private var lastPlacedDur: Int = -1
     private var lastPlacedRailLeft: Int = Int.MIN_VALUE
@@ -78,6 +93,85 @@ internal class TvSeekPreviewAnchor(
     private var lastPlacedCardH: Int = -1
 
     private val delayedEndTask = Runnable { end() }
+
+    /** Zero-allocation 60fps subtle diagonal shimmer inside the 16:9 frame while decoding. */
+    private class SeekShimmerView(ctx: Context) : View(ctx) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val matrix = Matrix()
+        private var gradient: LinearGradient? = null
+        private var phase = 0f
+        private var active = false
+        private var running = false
+        private val step = MotionLoop.Step { dt ->
+            if (!active || visibility != VISIBLE || !UiCompat.isAttached(this)) {
+                running = false
+                false
+            } else {
+                phase = (phase + min(dt, 0.05f) / 1.35f) % 1f
+                invalidate()
+                true
+            }
+        }
+
+        fun setShimmerActive(on: Boolean) {
+            if (active == on) return
+            active = on
+            visibility = if (on) VISIBLE else GONE
+            sync()
+        }
+
+        private fun sync() {
+            val shouldRun = active && visibility == VISIBLE && UiCompat.isAttached(this)
+            if (shouldRun && !running) {
+                running = true
+                MotionLoop.add(step)
+            } else if (!shouldRun && running) {
+                running = false
+                MotionLoop.remove(step)
+            }
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w > 0 && h > 0) {
+                val band = max(60f, w * 0.55f)
+                gradient = LinearGradient(
+                    0f,
+                    0f,
+                    band,
+                    h * 0.25f,
+                    intArrayOf(0x00FFFFFF, 0x16FFFFFF, 0x26FFFFFF, 0x16FFFFFF, 0x00FFFFFF),
+                    floatArrayOf(0f, 0.35f, 0.50f, 0.65f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                paint.shader = gradient
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val grad = gradient ?: return
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val offset = -w * 0.6f + w * 2.2f * phase
+            matrix.setTranslate(offset, 0f)
+            grad.setLocalMatrix(matrix)
+            canvas.drawRect(0f, 0f, w, h, paint)
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            sync()
+        }
+
+        override fun onDetachedFromWindow() {
+            if (running) {
+                running = false
+                MotionLoop.remove(step)
+            }
+            super.onDetachedFromWindow()
+        }
+    }
 
     fun update(position: Int, duration: Int) {
         update(position, duration, deltaMs, speedMultiplier)
@@ -91,7 +185,6 @@ internal class TvSeekPreviewAnchor(
         this.deltaMs = deltaMs
         this.speedMultiplier = speedMultiplier.coerceAtLeast(1)
         ensureUnifiedCard()
-        ensureFallbackArtwork()
         syncUnifiedCardText()
         if (!active) {
             active = true
@@ -103,13 +196,46 @@ internal class TvSeekPreviewAnchor(
         place()
     }
 
+    fun setFrameLoading(loading: Boolean) {
+        if (!hasRealFrame && !host.reduced) {
+            shimmerView?.setShimmerActive(loading)
+        }
+    }
+
     fun updatePreviewBitmap(frame: Bitmap?) {
         ensureUnifiedCard()
         if (frame != null && !frame.isRecycled) {
+            val prev = currentBitmap
+            currentBitmap = frame
+            val wasShowing = hasRealFrame
             hasRealFrame = true
-            unifiedImage?.setImageBitmap(frame)
-            unifiedImage?.visibility = View.VISIBLE
-            unifiedFallbackImage?.visibility = View.INVISIBLE
+            shimmerView?.setShimmerActive(false)
+            skeletonOverlay?.visibility = View.GONE
+            bottomScrim?.visibility = View.VISIBLE
+
+            val currIv = currFrameView
+            val prevIv = prevFrameView
+            if (currIv != null && prevIv != null) {
+                if (wasShowing && prev != null && !prev.isRecycled && prev !== frame && !host.reduced) {
+                    prevIv.setImageBitmap(prev)
+                    prevIv.visibility = View.VISIBLE
+                    currIv.animate().cancel()
+                    currIv.alpha = 0f
+                    currIv.setImageBitmap(frame)
+                    currIv.visibility = View.VISIBLE
+                    currIv.animate()
+                        .alpha(1f)
+                        .setDuration(110L)
+                        .setInterpolator(fadeInterp)
+                        .start()
+                } else {
+                    prevIv.visibility = View.INVISIBLE
+                    currIv.animate().cancel()
+                    currIv.alpha = 1f
+                    currIv.setImageBitmap(frame)
+                    currIv.visibility = View.VISIBLE
+                }
+            }
         } else {
             clearPreviewBitmap()
         }
@@ -118,9 +244,15 @@ internal class TvSeekPreviewAnchor(
 
     fun clearPreviewBitmap() {
         hasRealFrame = false
-        unifiedImage?.setImageDrawable(null)
-        unifiedImage?.visibility = View.INVISIBLE
-        unifiedFallbackImage?.visibility = View.VISIBLE
+        currentBitmap = null
+        prevFrameView?.setImageDrawable(null)
+        prevFrameView?.visibility = View.INVISIBLE
+        currFrameView?.animate()?.cancel()
+        currFrameView?.setImageDrawable(null)
+        currFrameView?.visibility = View.INVISIBLE
+        skeletonOverlay?.visibility = View.VISIBLE
+        bottomScrim?.visibility = View.GONE
+        shimmerView?.setShimmerActive(false)
     }
 
     fun preparePicture(panel: LinearLayout) {
@@ -160,39 +292,12 @@ internal class TvSeekPreviewAnchor(
         lastPlacedCardH = -1
     }
 
-    private fun ensureFallbackArtwork() {
-        val video = host.playbackControls?.video
-        val art =
-            sequenceOf(video?.backdrop, video?.poster, host.playingBookmark?.poster)
-                .mapNotNull { it?.trim() }
-                .firstOrNull { it.isNotEmpty() }
-                .orEmpty()
-        if (art.isEmpty() || art == fallbackArtUrl) return
-        fallbackArtUrl = art
-        val cardW = PlayerChrome.vp(host, 200f)
-        val frameH = cardW * 9 / 16
-        ImageLoader.loadPosterBitmap(
-            host,
-            art,
-            cardW,
-            frameH,
-            host.generation,
-        ) { bmp ->
-            if (bmp != null && !bmp.isRecycled && fallbackArtUrl == art) {
-                unifiedFallbackImage?.setImageBitmap(bmp)
-                if (!hasRealFrame) {
-                    unifiedFallbackImage?.visibility = View.VISIBLE
-                }
-            }
-        }
-    }
-
     private fun ensureUnifiedCard() {
         if (unifiedCard != null) return
         val ctx = layer.context
-        val cardWidth = PlayerChrome.vp(host, 200f)
+        val cardWidth = PlayerChrome.vp(host, if (host.isTvDevice()) 240f else 184f)
         val frameHeight = cardWidth * 9 / 16
-        val cornerPx = PlayerChrome.vp(host, 12f).toFloat()
+        val cornerPx = PlayerChrome.vp(host, 14f).toFloat()
 
         val card = LinearLayout(ctx).apply {
             tag = "tv-seek-unified-preview"
@@ -206,26 +311,61 @@ internal class TvSeekPreviewAnchor(
         val frameBox = FrameLayout(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xF21B1D24.toInt(), 0xF2101116.toInt()),
+                intArrayOf(0xF01C1D24.toInt(), 0xF2101116.toInt()),
             ).apply {
                 cornerRadius = cornerPx
-                setStroke(maxOf(1, host.dp(1f)), 0x52F5F5F7)
+                setStroke(maxOf(1, host.dp(1.25f)), 0x66FFFFFF)
             }
             clipToOutline = true
         }
 
-        val fallbackIv = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = 0.58f
-            visibility = View.VISIBLE
+        val shimmer = SeekShimmerView(ctx).apply {
+            visibility = View.GONE
         }
-        frameBox.addView(fallbackIv, FrameLayout.LayoutParams(-1, -1))
+        frameBox.addView(shimmer, FrameLayout.LayoutParams(-1, -1))
 
-        val iv = ImageView(ctx).apply {
+        val prevIv = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.INVISIBLE
         }
-        frameBox.addView(iv, FrameLayout.LayoutParams(-1, -1))
+        frameBox.addView(prevIv, FrameLayout.LayoutParams(-1, -1))
+
+        val currIv = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            visibility = View.INVISIBLE
+        }
+        frameBox.addView(currIv, FrameLayout.LayoutParams(-1, -1))
+
+        // Clean centered cinema timecode skeleton when real video frame is loading/unavailable
+        val skel = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.VISIBLE
+        }
+        val skelTime = TextView(ctx).apply {
+            textSize = if (host.isTvDevice()) 19f else 16f
+            setTextColor(0xFFF5F5F7.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+            fontFeatureSettings = "tnum"
+            includeFontPadding = false
+            setSingleLine(true)
+            gravity = Gravity.CENTER
+        }
+        skel.addView(skelTime, LinearLayout.LayoutParams(-2, -2))
+
+        val skelDelta = TextView(ctx).apply {
+            textSize = if (host.isTvDevice()) 12f else 11f
+            setTextColor(0xB8E5E5EA.toInt())
+            fontFeatureSettings = "tnum"
+            includeFontPadding = false
+            setSingleLine(true)
+            gravity = Gravity.CENTER
+        }
+        val skelDeltaLp = LinearLayout.LayoutParams(-2, -2).apply {
+            topMargin = host.dp(5f)
+        }
+        skel.addView(skelDelta, skelDeltaLp)
+        frameBox.addView(skel, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
 
         val speedBadge = TextView(ctx).apply {
             textSize = 10.5f
@@ -234,41 +374,42 @@ internal class TvSeekPreviewAnchor(
             fontFeatureSettings = "tnum"
             includeFontPadding = false
             setSingleLine(true)
-            setPadding(host.dp(6f), host.dp(2f), host.dp(6f), host.dp(2f))
+            setPadding(host.dp(7f), host.dp(2.5f), host.dp(7f), host.dp(2.5f))
             background = GradientDrawable().apply {
-                setColor(0xB8000000.toInt())
-                cornerRadius = host.dp(5f).toFloat()
-                setStroke(maxOf(1, host.dp(0.75f)), 0x45FFFFFF)
+                setColor(0xC4000000.toInt())
+                cornerRadius = host.dp(6f).toFloat()
+                setStroke(maxOf(1, host.dp(0.75f)), 0x4DFFFFFF)
             }
             visibility = View.GONE
         }
         val speedLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            topMargin = host.dp(6f)
-            rightMargin = host.dp(6f)
+            topMargin = host.dp(7f)
+            rightMargin = host.dp(7f)
         }
         frameBox.addView(speedBadge, speedLp)
 
-        val bottomScrim = LinearLayout(ctx).apply {
+        val scrim = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(host.dp(9f), host.dp(14f), host.dp(9f), host.dp(6f))
+            setPadding(host.dp(10f), host.dp(16f), host.dp(10f), host.dp(7f))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(0x00000000, 0x99000000.toInt(), 0xE6000000.toInt()),
             )
+            visibility = View.GONE
         }
 
         val dirLabel = TextView(ctx).apply {
-            textSize = 10.5f
+            textSize = 11f
             setTextColor(0xE6E5E5EA.toInt())
             includeFontPadding = false
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
         }
-        bottomScrim.addView(dirLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        scrim.addView(dirLabel, LinearLayout.LayoutParams(0, -2, 1f))
 
         val dLabel = TextView(ctx).apply {
-            textSize = 11f
+            textSize = 11.5f
             setTextColor(0xFFF5F5F7.toInt())
             typeface = Typeface.DEFAULT_BOLD
             fontFeatureSettings = "tnum"
@@ -276,20 +417,20 @@ internal class TvSeekPreviewAnchor(
             setSingleLine(true)
             gravity = Gravity.END
         }
-        bottomScrim.addView(dLabel, LinearLayout.LayoutParams(-2, -2))
+        scrim.addView(dLabel, LinearLayout.LayoutParams(-2, -2))
 
-        frameBox.addView(bottomScrim, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        frameBox.addView(scrim, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         card.addView(frameBox, LinearLayout.LayoutParams(-1, frameHeight))
 
         val timeLabel = TextView(ctx).apply {
-            textSize = 12.5f
+            textSize = 13f
             setTextColor(0xFFF5F5F7.toInt())
             typeface = Typeface.DEFAULT_BOLD
             fontFeatureSettings = "tnum"
             includeFontPadding = false
             setSingleLine(true)
             gravity = Gravity.CENTER
-            setPadding(0, host.dp(5f), 0, 0)
+            setPadding(0, host.dp(6f), 0, 0)
             UiCompat.setShadowLayer(this, host.dp(4f).toFloat(), 0f, host.dp(1.5f).toFloat(), 0xE6000000.toInt())
         }
         card.addView(timeLabel, LinearLayout.LayoutParams(-2, -2))
@@ -297,9 +438,14 @@ internal class TvSeekPreviewAnchor(
         layer.addView(card, FrameLayout.LayoutParams(cardWidth, -2, Gravity.TOP or Gravity.LEFT))
         unifiedCard = card
         unifiedFrameBox = frameBox
-        unifiedFallbackImage = fallbackIv
-        unifiedImage = iv
+        shimmerView = shimmer
+        prevFrameView = prevIv
+        currFrameView = currIv
+        skeletonOverlay = skel
+        skeletonTimeLabel = skelTime
+        skeletonDeltaLabel = skelDelta
         unifiedSpeedBadge = speedBadge
+        bottomScrim = scrim
         unifiedDirectionLabel = dirLabel
         unifiedDeltaLabel = dLabel
         unifiedTimeLabel = timeLabel
@@ -310,9 +456,21 @@ internal class TvSeekPreviewAnchor(
         unifiedTimeLabel?.let { tv ->
             if (!timeText.contentEquals(tv.text)) tv.text = timeText
         }
+        skeletonTimeLabel?.let { tv ->
+            if (!timeText.contentEquals(tv.text)) tv.text = timeText
+        }
         val deltaText = formatSeekDelta(deltaMs)
         unifiedDeltaLabel?.let { tv ->
             if (!deltaText.contentEquals(tv.text)) tv.text = deltaText
+        }
+        val dirArrow =
+            when {
+                deltaMs > 0 -> "» $deltaText"
+                deltaMs < 0 -> "« $deltaText"
+                else -> "松开跳转"
+            }
+        skeletonDeltaLabel?.let { tv ->
+            if (!dirArrow.contentEquals(tv.text)) tv.text = dirArrow
         }
         val dirText =
             when {
@@ -562,12 +720,12 @@ internal class TvSeekPreviewAnchor(
                     View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                 )
-                maxOf(timeLabel.measuredHeight, host.dp(20f))
+                maxOf(timeLabel.measuredHeight, host.dp(22f))
             }
 
         val width =
             TvSeekPreviewGeometry.width(
-                PlayerChrome.vp(host, 200f),
+                PlayerChrome.vp(host, if (host.isTvDevice()) 240f else 184f),
                 safe.width(),
                 safe.top,
                 railTopPx,
@@ -591,7 +749,6 @@ internal class TvSeekPreviewAnchor(
             panel.layoutParams = params
         }
 
-        // Measure synchronously if Android hasn't run a layout pass yet so Frame 1 shows immediately
         var cardHeight = panel.height
         if (cardHeight <= 0 || panel.width != width) {
             panel.measure(
@@ -608,10 +765,10 @@ internal class TvSeekPreviewAnchor(
         val targetX = TvSeekPreviewGeometry.left(thumbCenterX, width, safe.left, safe.right).toFloat()
         val targetY = maxOf(safe.top, railTopPx - gap - cardHeight).toFloat()
 
-        panel.x = targetX
-        panel.y = targetY
         if (!cardShown || panel.visibility != View.VISIBLE) {
             panel.animate().cancel()
+            panel.x = targetX
+            panel.y = targetY
             panel.visibility = View.VISIBLE
             if (host.reduced) {
                 panel.alpha = 1f
@@ -622,11 +779,22 @@ internal class TvSeekPreviewAnchor(
                 panel.animate()
                     .alpha(1f)
                     .translationY(0f)
-                    .setDuration(150L)
+                    .setDuration(140L)
                     .setInterpolator(fadeInterp)
                     .start()
             }
             cardShown = true
+        } else {
+            panel.y = targetY
+            if (host.reduced || abs(panel.x - targetX) < 2f) {
+                panel.x = targetX
+            } else {
+                panel.animate()
+                    .x(targetX)
+                    .setDuration(85L)
+                    .setInterpolator(glideInterp)
+                    .start()
+            }
         }
 
         lastPlacedPos = position
@@ -660,13 +828,17 @@ internal class TvSeekPreviewAnchor(
 
     fun close() {
         end()
-        fallbackArtUrl = ""
         unifiedCard?.let { layer.removeView(it) }
         unifiedCard = null
         unifiedFrameBox = null
-        unifiedFallbackImage = null
-        unifiedImage = null
+        shimmerView = null
+        prevFrameView = null
+        currFrameView = null
+        skeletonOverlay = null
+        skeletonTimeLabel = null
+        skeletonDeltaLabel = null
         unifiedSpeedBadge = null
+        bottomScrim = null
         unifiedDirectionLabel = null
         unifiedDeltaLabel = null
         unifiedTimeLabel = null

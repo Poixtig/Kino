@@ -873,7 +873,7 @@ internal object ImageLoader {
         tv: Boolean,
     ) {
         target.setImageBitmap(bitmap)
-        if (tv && !a.reduced && target.isAttachedToWindow) {
+        if (tv && !a.reduced && target.isAttachedToWindow && !FocusMotion.isRapidKeyRepeatActive()) {
             target.animate().cancel()
             target.alpha = 0f
             target.animate().alpha(1f).setDuration(160L).start()

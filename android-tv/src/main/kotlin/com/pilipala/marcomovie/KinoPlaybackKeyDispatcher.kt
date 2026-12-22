@@ -143,9 +143,20 @@ internal object KinoPlaybackKeyDispatcher {
             return true
         }
         if ((!a.controlsVisible || (chrome != null && chrome.progressOnlyMode)) &&
-            (key == KeyEvent.KEYCODE_DPAD_UP ||
-                key == KeyEvent.KEYCODE_DPAD_DOWN ||
-                key == KeyEvent.KEYCODE_MENU)
+            key == KeyEvent.KEYCODE_DPAD_UP
+        ) {
+            if (down && event.repeatCount == 0) {
+                if (!a.isLive() && controls != null) {
+                    controls.openEpisodesMenu()
+                } else {
+                    PlaybackController.showControls(a, true, false)
+                    controls?.focusPrimaryAction()
+                }
+            }
+            return true
+        }
+        if ((!a.controlsVisible || (chrome != null && chrome.progressOnlyMode)) &&
+            (key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_MENU)
         ) {
             if (down) {
                 PlaybackController.showControls(a, true, false)

@@ -109,6 +109,29 @@ internal object KinoObsidianBadges {
     )
 
     private val CACHE = LruCache<String, Bitmap>(64)
+    private val PREWARM_STARTED = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val COMMON_PREWARM_KEYS = arrayOf(
+        "dolby_vision", "dolby_atmos", "hdr10_plus", "hdr10",
+        "4k", "uhd", "bluray", "dts_hd_ma", "dts", "imax",
+        "hevc", "av1", "1080p", "remux",
+    )
+
+    @JvmStatic
+    fun prewarmCommonAsync(context: Context?) {
+        val appCtx = context?.applicationContext ?: return
+        if (!PREWARM_STARTED.compareAndSet(false, true)) return
+        val t = Thread(
+            {
+                for (key in COMMON_PREWARM_KEYS) {
+                    loadBitmap(appCtx, key)
+                }
+            },
+            "kino-badge-prewarm",
+        )
+        t.isDaemon = true
+        t.priority = Thread.MIN_PRIORITY
+        t.start()
+    }
 
     @JvmStatic
     fun resolveAssetFile(idOrLabel: String?): String? {

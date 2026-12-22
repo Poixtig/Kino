@@ -53,7 +53,7 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
     private val lineFm = Paint.FontMetrics()
     private val wrappedLines = ArrayList<String>(8)
     private val wrappedIsSecondary = BooleanArray(16)
-    private val cinemaTypeface: Typeface = KinoSubtitleTypeface.get(context)
+    private var cinemaTypeface: Typeface = KinoSubtitleTypeface.get(context, DEFAULT_WEIGHT)
 
     init {
         setWillNotDraw(true)
@@ -147,6 +147,7 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         val w = Prefs.clampSubtitleWeight(weight)
         currentStylePreset = idx
         currentWeight = w
+        cinemaTypeface = KinoSubtitleTypeface.get(context, w)
         delegate.setApplyEmbeddedStyles(false)
 
         val fg = STYLE_COLORS[idx]
@@ -275,7 +276,7 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
 
     private fun computeBaseTextPx(h: Int): Float {
         // Unified formula shared by live playback and preview: default size=38 -> 3.8% of height
-        return max(dp(13f), min(dp(46f), h * (currentSize / 1000f)))
+        return max(dp(15f), min(dp(56f), h * (currentSize / 1000f)))
     }
 
     private fun wrapLinesInto(
@@ -336,10 +337,10 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
     ) {
         if (lines.isEmpty()) return
         val baseTextPx = computeBaseTextPx(h)
-        val subTextPx = baseTextPx * 0.72f
+        val subTextPx = baseTextPx * 0.56f
         val maxTextW = max(dp(140f), w * 0.86f)
 
-        val fakeBold = currentWeight >= 72
+        val fakeBold = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O && currentWeight >= 75
         val hasPillBg = currentStylePreset == 3
         val pureShadow = currentStylePreset == 4
         val useBilingualTint = currentStylePreset == 0 || currentStylePreset == 3 || currentStylePreset == 4
@@ -347,19 +348,19 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         val baseStrokeDp =
             when {
                 pureShadow -> 0f
-                hasPillBg -> 0.45f + (currentWeight / 100f) * 0.65f
-                else -> 0.55f + (currentWeight / 100f) * 1.45f
+                hasPillBg -> 0.45f + (currentWeight / 100f) * 0.75f
+                else -> 0.75f + (currentWeight / 100f) * 1.75f
             }
         val strokeWidthPx = dp(baseStrokeDp)
-        val shadowRadius = dp(if (pureShadow) 5.5f else if (hasPillBg) 2.2f else 3.8f)
+        val shadowRadius = dp(if (pureShadow) 5.5f else if (hasPillBg) 2.2f else 4.2f)
         val shadowDy = dp(if (pureShadow) 1.8f else 1.2f)
-        val shadowColor = if (pureShadow) 0xE6000000.toInt() else 0xB8000000.toInt()
+        val shadowColor = if (pureShadow) 0xE6000000.toInt() else 0xD4000000.toInt()
 
         fillPaint.typeface = cinemaTypeface
         fillPaint.isFakeBoldText = fakeBold
         fillPaint.textAlign = Paint.Align.CENTER
         fillPaint.color = STYLE_COLORS[currentStylePreset]
-        fillPaint.letterSpacing = 0.02f
+        fillPaint.letterSpacing = -0.01f
         fillPaint.setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
 
         strokePaint.typeface = cinemaTypeface
@@ -368,14 +369,14 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         strokePaint.style = Paint.Style.STROKE
         strokePaint.strokeJoin = Paint.Join.ROUND
         strokePaint.strokeCap = Paint.Cap.ROUND
-        strokePaint.letterSpacing = 0.02f
-        strokePaint.color = 0xE208080C.toInt()
+        strokePaint.letterSpacing = -0.01f
+        strokePaint.color = 0xF2040408.toInt()
         strokePaint.clearShadowLayer()
 
         val count = wrapLinesInto(lines, maxTextW, baseTextPx, subTextPx)
         if (count == 0) return
 
-        val lineGap = max(dp(3.5f), baseTextPx * 0.14f)
+        val lineGap = max(dp(1.5f), baseTextPx * 0.06f)
         var totalTextH = 0f
         var maxLineW = 0f
         for (i in 0 until count) {
@@ -496,7 +497,7 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
             val pctText = String.format(java.util.Locale.US, "%.1f%%", (bottomMarginPx / h) * 100f)
             val alignText =
                 (if (alignedX) "中轴居中" else "水平 ${if (currentOffsetX > 0) "+" else ""}$currentOffsetX") +
-                    "  ·  高度 $pctText  ·  字号 $currentSize  ·  思源黑体 VF"
+                    "  ·  高度 $pctText  ·  字号 $currentSize  ·  字重 ${KinoSubtitleTypeface.weightPercentToAxis(currentWeight)}  ·  思源黑体 VF"
             badgePaint.textSize = dp(11f)
             badgePaint.typeface = cinemaTypeface
             badgePaint.textAlign = Paint.Align.CENTER
@@ -518,12 +519,12 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
     }
 
     companion object {
-        const val DEFAULT_SIZE: Int = 38
+        const val DEFAULT_SIZE: Int = 46
         const val DEFAULT_BOTTOM_DP: Int = 36
-        const val DEFAULT_WEIGHT: Int = 45
+        const val DEFAULT_WEIGHT: Int = 80
         const val DEFAULT_STYLE: Int = 0
-        private const val BILINGUAL_PRIMARY_WHITE: Int = 0xFFF2F2F5.toInt()
-        private const val BILINGUAL_FOREIGN_YELLOW: Int = 0xFFFFCE54.toInt()
+        private const val BILINGUAL_PRIMARY_WHITE: Int = 0xFFFFFFFF.toInt()
+        private const val BILINGUAL_FOREIGN_YELLOW: Int = 0xFFFFD84A.toInt()
 
         @JvmField
         val STYLE_NAMES: Array<String> =
@@ -541,7 +542,7 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         @JvmField
         val STYLE_COLORS: IntArray =
             intArrayOf(
-                0xFFF2F2F5.toInt(),
+                0xFFFFFFFF.toInt(),
                 0xFFF2F2F5.toInt(),
                 0xFFF5DC82.toInt(),
                 0xFFF2F2F5.toInt(),

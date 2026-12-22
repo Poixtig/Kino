@@ -1476,6 +1476,7 @@ public class PlaybackControls internal constructor(
         subtitle.setSubtitleSizeValue(size)
         subtitle.setSubtitleBottomDp(bottomDp)
         subtitle.setHorizontalOffsetPercent(offsetX)
+        (a.player as? MpvPlayer)?.applySubtitleAppearance(size, weight, bottomDp, stylePreset)
         danmaku.setSubtitleBottomClearanceDp(bottomDp + 28f)
         visible(a.controlsVisible)
     }

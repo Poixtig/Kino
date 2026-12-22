@@ -474,7 +474,20 @@ class MpvPlayer private constructor(
                 engine.setOptionString("sub-ass-override", "scale")
                 engine.setOptionString("sub-scale-by-window", "yes")
                 engine.setOptionString("embeddedfonts", "yes")
-                engine.setOptionString("sub-font-size", "44")
+                val initSubSize = Prefs.clampSubtitleSize(prefs.getInt(Prefs.SUBTITLE_SIZE, SubtitleOverlayView.DEFAULT_SIZE))
+                val initSubWeight = Prefs.clampSubtitleWeight(prefs.getInt(Prefs.SUBTITLE_WEIGHT, SubtitleOverlayView.DEFAULT_WEIGHT))
+                val initSubBottom = Prefs.clampSubtitleBottom(prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP))
+                val initSubStyle = Prefs.clampSubtitleStyle(prefs.getInt(Prefs.SUBTITLE_STYLE, SubtitleOverlayView.DEFAULT_STYLE))
+                engine.setOptionString("sub-font-size", Math.round(initSubSize * 1.16f).toString())
+                engine.setOptionString("sub-scale", String.format(Locale.US, "%.2f", initSubSize / 46f))
+                engine.setOptionString("sub-bold", if (initSubWeight >= 60) "yes" else "no")
+                engine.setOptionString("sub-margin-y", Math.round(14f + (initSubBottom / 650f) * 720f).toString())
+                engine.setOptionString("sub-color", mpvHexColor(SubtitleOverlayView.STYLE_COLORS[initSubStyle]))
+                engine.setOptionString("sub-back-color", if (initSubStyle == 3) "#9E0A0C10" else "#00000000")
+                engine.setOptionString("sub-border-color", "#F2040408")
+                engine.setOptionString("sub-border-size", mpvBorderSize(initSubStyle, initSubWeight))
+                engine.setOptionString("sub-shadow-offset", if (initSubStyle == 4) "2.2" else "1.4")
+                engine.setOptionString("sub-shadow-color", if (initSubStyle == 4) "#E6000000" else "#B8000000")
                 engine.setOptionString("keep-open", "no")
                 engine.setOptionString("idle", "yes")
                 engine.setOptionString("force-window", "no")
@@ -694,6 +707,47 @@ class MpvPlayer private constructor(
         // libmpv renders styled ASS/SRT/PGS subtitles natively on its GPU output.
         view?.setCues(Collections.emptyList())
         setSubtitleListener(textCallback)
+    }
+
+    /**
+     * Synchronizes Kino's subtitle appearance preferences (size, weight, bottom margin, style preset)
+     * directly into the live libmpv subtitle renderer for text subtitles (SRT/ASS/WebVTT).
+     */
+    fun applySubtitleAppearance(
+        sizeValue: Int,
+        weightPercent: Int,
+        bottomDp: Int,
+        stylePreset: Int,
+    ) {
+        onMain {
+            val engine = mpv
+            if (mpvReleased || !initialized || engine == null) return@onMain null
+            val sz = Prefs.clampSubtitleSize(sizeValue)
+            val wt = Prefs.clampSubtitleWeight(weightPercent)
+            val bt = Prefs.clampSubtitleBottom(bottomDp)
+            val st = Prefs.clampSubtitleStyle(stylePreset)
+            setMpvPropSafe(engine, "sub-scale-by-window", "yes")
+            setMpvPropSafe(engine, "sub-ass-override", "scale")
+            setMpvPropSafe(engine, "sub-font-size", Math.round(sz * 1.16f).toString())
+            setMpvPropSafe(engine, "sub-scale", String.format(Locale.US, "%.2f", sz / 46f))
+            setMpvPropSafe(engine, "sub-bold", if (wt >= 60) "yes" else "no")
+            setMpvPropSafe(engine, "sub-margin-y", Math.round(14f + (bt / 650f) * 720f).toString())
+            setMpvPropSafe(engine, "sub-color", mpvHexColor(SubtitleOverlayView.STYLE_COLORS[st]))
+            setMpvPropSafe(engine, "sub-back-color", if (st == 3) "#9E0A0C10" else "#00000000")
+            setMpvPropSafe(engine, "sub-border-color", "#F2040408")
+            setMpvPropSafe(engine, "sub-border-size", mpvBorderSize(st, wt))
+            setMpvPropSafe(engine, "sub-shadow-offset", if (st == 4) "2.2" else "1.4")
+            setMpvPropSafe(engine, "sub-shadow-color", if (st == 4) "#E6000000" else "#B8000000")
+            null
+        }
+    }
+
+    private fun setMpvPropSafe(engine: MPVLib, name: String, value: String) {
+        try {
+            engine.setPropertyString(name, value)
+        } catch (_: Throwable) {
+            // Ignore unsupported properties on older libmpv builds.
+        }
     }
 
     override fun setDataSource(
@@ -1723,6 +1777,22 @@ class MpvPlayer private constructor(
             )
 
         @JvmStatic fun isApiSupported(sdkInt: Int): Boolean = sdkInt >= 24
+
+        @JvmStatic
+        internal fun mpvHexColor(argb: Int): String =
+            String.format(Locale.US, "#%02X%02X%02X", (argb ushr 16) and 0xFF, (argb ushr 8) and 0xFF, argb and 0xFF)
+
+        @JvmStatic
+        internal fun mpvBorderSize(stylePreset: Int, weightPercent: Int): String {
+            val wt = Prefs.clampSubtitleWeight(weightPercent)
+            val border =
+                when (Prefs.clampSubtitleStyle(stylePreset)) {
+                    4 -> 0f
+                    3 -> 0.6f + (wt / 100f) * 1.0f
+                    else -> 1.4f + (wt / 100f) * 2.4f
+                }
+            return String.format(Locale.US, "%.1f", border)
+        }
 
         @JvmStatic
         fun isAvailable(): Boolean {

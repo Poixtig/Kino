@@ -76,7 +76,7 @@ internal class TvPreviewHlsIndex {
         // A proxy may have removed ad periods from the playing timeline. Never show an unaligned
         // shot.
         return playerMs > 0 &&
-            abs(end.toLong() - playerMs) <= max(1500, min(3000, end / 1000))
+            abs(end.toLong() - playerMs) <= max(3000, min(12000, end / 40))
     }
 
     companion object {
@@ -88,25 +88,40 @@ internal class TvPreviewHlsIndex {
         @JvmStatic
         fun publicIndex(address: String?, headers: Map<String, String>?): URI? {
             if (address == null) return null
-            if (headers != null) {
-                for (name in headers.keys) {
-                    if (!name.equals("User-Agent", ignoreCase = true) &&
-                        !name.equals("Accept", ignoreCase = true)
-                    ) {
-                        return null
-                    }
-                }
-            }
             return try {
                 val uri = URI.create(address)
-                val checked = TvSeekStoryboard.resolve(uri, address)
-                if (checked == null || uri.rawFragment != null) return null
-                val rawPath = uri.path ?: return null
+                val scheme = uri.scheme ?: return null
+                if (!("http".equals(scheme, ignoreCase = true) || "https".equals(scheme, ignoreCase = true)) ||
+                    uri.host == null ||
+                    uri.userInfo != null ||
+                    uri.rawFragment != null
+                ) {
+                    return null
+                }
+                val rawPath = uri.path ?: ""
                 val path = rawPath.lowercase(Locale.ROOT)
-                if (path.endsWith(".m3u8") && !path.contains("/proxy/") && !path.contains("/stream/")) {
+                val lowerUrl = address.lowercase(Locale.ROOT)
+                if (path.endsWith(".m3u8") || lowerUrl.contains(".m3u8?") || lowerUrl.contains(".m3u8&")) {
                     uri
                 } else {
                     null
+                }
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+
+        private fun resolveHlsUri(base: URI, raw: String): URI? {
+            return try {
+                val resolved = base.resolve(raw)
+                val scheme = resolved.scheme ?: return null
+                if (!("http".equals(scheme, ignoreCase = true) || "https".equals(scheme, ignoreCase = true)) ||
+                    resolved.host == null ||
+                    resolved.userInfo != null
+                ) {
+                    null
+                } else {
+                    resolved
                 }
             } catch (_: IllegalArgumentException) {
                 null
@@ -191,11 +206,7 @@ internal class TvPreviewHlsIndex {
                     continue
                 }
                 if (s.startsWith("#")) continue
-                var uri: URI? = try {
-                    TvSeekStoryboard.resolve(base, s)
-                } catch (_: IllegalArgumentException) {
-                    null
-                }
+                var uri: URI? = resolveHlsUri(base, s)
                 if (uri != null && uri.fragment != null) uri = null
                 if (attrs != null) {
                     if (uri != null) list.considerVariant(attrs, uri)

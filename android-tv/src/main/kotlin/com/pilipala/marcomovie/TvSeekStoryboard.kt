@@ -211,20 +211,50 @@ internal class TvSeekStoryboard private constructor(@JvmField val index: URI) {
             if (uri == null) throw IOException("Preview unavailable")
             if (!budget.active()) throw IOException("Preview cancelled")
             val deadline = System.nanoTime() + if (budget.seekHls) 3_750_000_000L else 3_000_000_000L
-            val connection = uri.toURL().openConnection() as HttpURLConnection
-            try {
-                budget.attach(connection)
-                connection.instanceFollowRedirects = false
-                val timeout = if (budget.seekHls) 2000 else 1500
-                connection.connectTimeout = timeout
-                connection.readTimeout = timeout
-                connection.useCaches = false
-                connection.setRequestProperty("Accept-Encoding", "identity")
-                if (prefix) connection.setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
-                if (budget.userAgent != null) {
-                    connection.setRequestProperty("User-Agent", budget.userAgent)
+            fun openDownloadConn(target: java.net.URL): HttpURLConnection {
+                val c = target.openConnection() as HttpURLConnection
+                c.instanceFollowRedirects = false
+                val timeout = if (budget.seekHls) 2500 else 1800
+                c.connectTimeout = timeout
+                c.readTimeout = timeout
+                c.useCaches = false
+                for ((name, value) in budget.headers) {
+                    if (name.equals("User-Agent", ignoreCase = true) ||
+                        name.equals("Referer", ignoreCase = true) ||
+                        name.equals("Origin", ignoreCase = true) ||
+                        name.equals("Authorization", ignoreCase = true) ||
+                        name.equals("Cookie", ignoreCase = true) ||
+                        name.equals("Accept", ignoreCase = true)
+                    ) {
+                        c.setRequestProperty(name, value)
+                    }
                 }
-                val status = connection.responseCode
+                c.setRequestProperty("Accept-Encoding", "identity")
+                if (prefix) c.setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
+                if (budget.userAgent != null) {
+                    c.setRequestProperty("User-Agent", budget.userAgent)
+                }
+                return c
+            }
+            var currentUrl = uri.toURL()
+            var connection = openDownloadConn(currentUrl)
+            try {
+                var hops = 0
+                var status = -1
+                while (hops < 4) {
+                    budget.attach(connection)
+                    status = connection.responseCode
+                    if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                        val loc = connection.getHeaderField("Location") ?: break
+                        budget.detach(connection)
+                        connection.disconnect()
+                        currentUrl = java.net.URL(currentUrl, loc)
+                        connection = openDownloadConn(currentUrl)
+                        hops++
+                        continue
+                    }
+                    break
+                }
                 if (status != 200 && !(prefix && status == 206)) throw HttpFailure(status)
                 var length = connection.contentLength
                 if (status == 206) {

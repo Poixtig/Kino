@@ -61,6 +61,7 @@ internal class TvSeekFramePreview private constructor(
     private var persistentRetriever: MediaMetadataRetriever? = null
     private var persistentRemote: MediaDataSource? = null
     private var persistentBudget: TvPreviewRangeFile.Budget? = null
+    @Volatile private var useDirectRetrieverFallback: Boolean = false
 
     private var readingKey = -1
     private var readingGesture = 0
@@ -150,7 +151,7 @@ internal class TvSeekFramePreview private constructor(
     private fun keyAt(time: Int): Int {
         return KinoSeekFramePreviewPolicySupport.computeKeyAt(
             storyboard,
-            hls,
+            if (useDirectRetrieverFallback) null else hls,
             network,
             time,
             duration,
@@ -171,7 +172,7 @@ internal class TvSeekFramePreview private constructor(
     private fun ensureSessionBudget(): TvPreviewRangeFile.Budget {
         val existing = budget
         if (existing != null && existing.active()) return existing
-        val created = TvPreviewRangeFile.Budget(hls?.userAgent, hls != null)
+        val created = TvPreviewRangeFile.Budget(hls?.userAgent, hls != null, playbackHeaders)
         // Preserve shared range pages across seeks so container header/Cues stay warm in RAM
         existing?.sharedPages?.let { created.sharedPages = it }
         budget = created
@@ -278,8 +279,9 @@ internal class TvSeekFramePreview private constructor(
         val key = if (predicted < 0) wanted else predicted
         val cached = cache.get(key)
         if ((cached != null && !cached.isRecycled) || missing.get(key)) return
-        val index = (storyboard != null && !storyboard.ready()) || (hls != null && !hls.ready())
-        if (network && storyboard == null && !index && isPlayerBuffering()) {
+        val index = (storyboard != null && !storyboard.ready()) ||
+            (hls != null && !hls.ready() && !useDirectRetrieverFallback)
+        if (network && storyboard == null && !index && !commit.active() && isPlayerBuffering()) {
             ui.removeCallbacks(dispatch)
             ui.postDelayed(dispatch, 160L)
             return
@@ -318,6 +320,15 @@ internal class TvSeekFramePreview private constructor(
                     if (closed || wanted < 0) return@post
                     if (token == gesture) {
                         if (cues == null && !(hls != null && hls.ready())) {
+                            if (hls != null && !useDirectRetrieverFallback) {
+                                // Encrypted or non-standard HLS playlist: fall back to native MediaMetadataRetriever HTTP/HLS
+                                useDirectRetrieverFallback = true
+                                consecutiveFailures = 0
+                                retryAfter = 0L
+                                wanted = -1
+                                update(target, duration)
+                                return@post
+                            }
                             consecutiveFailures++
                             retryAfter = SystemClock.uptimeMillis() + backoffDelayMs()
                             return@post
@@ -409,37 +420,69 @@ internal class TvSeekFramePreview private constructor(
         }
     }
 
+    private fun safeNetworkHeaders(): HashMap<String, String> {
+        val map = HashMap<String, String>()
+        for ((name, value) in playbackHeaders) {
+            if (name.equals("User-Agent", ignoreCase = true) ||
+                name.equals("Referer", ignoreCase = true) ||
+                name.equals("Origin", ignoreCase = true) ||
+                name.equals("Authorization", ignoreCase = true) ||
+                name.equals("Cookie", ignoreCase = true) ||
+                name.equals("Accept", ignoreCase = true)
+            ) {
+                map[name] = value
+            }
+        }
+        return map
+    }
+
     private fun ensurePersistentRetrieverLocked(currentBudget: TvPreviewRangeFile.Budget): MediaMetadataRetriever {
         val existing = persistentRetriever
-        if (existing != null && (!network || persistentBudget === currentBudget)) {
+        if (existing != null && (!network || useDirectRetrieverFallback || persistentBudget === currentBudget)) {
             return existing
         }
         releasePersistentRetrieverLocked()
         val retriever = MediaMetadataRetriever()
         if (network) {
-            val file = TvPreviewRangeFile(URL(address), currentBudget, playbackHeaders)
-            val remote =
-                object : MediaDataSource() {
-                    @Synchronized
-                    @Throws(IOException::class)
-                    override fun readAt(p: Long, b: ByteArray, off: Int, n: Int): Int {
-                        return file.read(p, b, off, n)
-                    }
+            if (useDirectRetrieverFallback) {
+                retriever.setDataSource(address, safeNetworkHeaders())
+                persistentBudget = currentBudget
+            } else {
+                try {
+                    val file = TvPreviewRangeFile(URL(address), currentBudget, playbackHeaders)
+                    val remote =
+                        object : MediaDataSource() {
+                            @Synchronized
+                            @Throws(IOException::class)
+                            override fun readAt(p: Long, b: ByteArray, off: Int, n: Int): Int {
+                                return file.read(p, b, off, n)
+                            }
 
-                    @Synchronized
-                    @Throws(IOException::class)
-                    override fun getSize(): Long {
-                        return file.size()
-                    }
+                            @Synchronized
+                            @Throws(IOException::class)
+                            override fun getSize(): Long {
+                                return file.size()
+                            }
 
-                    @Synchronized
-                    override fun close() {
-                        file.close()
-                    }
+                            @Synchronized
+                            override fun close() {
+                                file.close()
+                            }
+                        }
+                    retriever.setDataSource(remote)
+                    persistentRemote = remote
+                    persistentBudget = currentBudget
+                } catch (_: Exception) {
+                    // Range MediaDataSource failed (non-206 server, chunked stream, or HLS): fall back to fresh native HTTP retriever
+                    try { retriever.release() } catch (_: Exception) {}
+                    useDirectRetrieverFallback = true
+                    val fallback = MediaMetadataRetriever()
+                    fallback.setDataSource(address, safeNetworkHeaders())
+                    persistentBudget = currentBudget
+                    persistentRetriever = fallback
+                    return fallback
                 }
-            retriever.setDataSource(remote)
-            persistentRemote = remote
-            persistentBudget = currentBudget
+            }
         } else {
             val uri = Uri.parse(address)
             when {
@@ -484,10 +527,16 @@ internal class TvSeekFramePreview private constructor(
             }
             return KinoSeekFramePreviewPolicySupport.toCompactRgb565(picture)
         }
-        if (hls != null) {
-            return KinoSeekFramePreviewPolicySupport.toCompactRgb565(
-                hls.frame(position.toLong(), currentBudget, perf),
-            )
+        if (hls != null && !useDirectRetrieverFallback) {
+            try {
+                val hlsFrame = hls.frame(position.toLong(), currentBudget, perf)
+                if (hlsFrame != null) {
+                    return KinoSeekFramePreviewPolicySupport.toCompactRgb565(hlsFrame)
+                }
+            } catch (_: Exception) {
+                // Segment download or TS decode failed: fall back to native MediaMetadataRetriever HTTP/HLS
+                useDirectRetrieverFallback = true
+            }
         }
         return synchronized(retrieverLock) {
             if (closed) return@synchronized null

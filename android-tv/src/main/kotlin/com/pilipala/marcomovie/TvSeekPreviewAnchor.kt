@@ -212,6 +212,8 @@ internal class TvSeekPreviewAnchor(
             shimmerView?.setShimmerActive(false)
             skeletonOverlay?.visibility = View.GONE
             bottomScrim?.visibility = View.VISIBLE
+            unifiedTimeLabel?.visibility = View.VISIBLE
+            invalidatePlacementCache()
 
             val currIv = currFrameView
             val prevIv = prevFrameView
@@ -252,7 +254,9 @@ internal class TvSeekPreviewAnchor(
         currFrameView?.visibility = View.INVISIBLE
         skeletonOverlay?.visibility = View.VISIBLE
         bottomScrim?.visibility = View.GONE
+        unifiedTimeLabel?.visibility = View.GONE
         shimmerView?.setShimmerActive(false)
+        invalidatePlacementCache()
     }
 
     fun preparePicture(panel: LinearLayout) {
@@ -432,6 +436,7 @@ internal class TvSeekPreviewAnchor(
             gravity = Gravity.CENTER
             setPadding(0, host.dp(6f), 0, 0)
             UiCompat.setShadowLayer(this, host.dp(4f).toFloat(), 0f, host.dp(1.5f).toFloat(), 0xE6000000.toInt())
+            visibility = View.GONE
         }
         card.addView(timeLabel, LinearLayout.LayoutParams(-2, -2))
 
@@ -713,7 +718,9 @@ internal class TvSeekPreviewAnchor(
 
         val gap = PlayerChrome.vp(host, 10f)
         val captionH =
-            if (timeLabel.measuredHeight > 0) {
+            if (timeLabel.visibility != View.VISIBLE) {
+                0
+            } else if (timeLabel.measuredHeight > 0) {
                 timeLabel.measuredHeight
             } else {
                 timeLabel.measure(
@@ -749,13 +756,14 @@ internal class TvSeekPreviewAnchor(
             panel.layoutParams = params
         }
 
+        val expectedCardH = imageHeight + captionH
         var cardHeight = panel.height
-        if (cardHeight <= 0 || panel.width != width) {
+        if (cardHeight <= 0 || panel.width != width || abs(cardHeight - expectedCardH) > host.dp(4f)) {
             panel.measure(
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(safe.height(), View.MeasureSpec.AT_MOST),
             )
-            cardHeight = maxOf(panel.measuredHeight, imageHeight + captionH)
+            cardHeight = maxOf(panel.measuredHeight, expectedCardH)
         }
 
         val usableTrackW = maxOf(1, railWidthPx - trackPadLeft - trackPadRight)
@@ -772,26 +780,27 @@ internal class TvSeekPreviewAnchor(
             panel.visibility = View.VISIBLE
             if (host.reduced) {
                 panel.alpha = 1f
-                panel.translationY = 0f
             } else {
                 panel.alpha = 0f
-                panel.translationY = host.dp(6f).toFloat()
                 panel.animate()
                     .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(140L)
+                    .setDuration(130L)
                     .setInterpolator(fadeInterp)
                     .start()
             }
             cardShown = true
         } else {
-            panel.y = targetY
             if (host.reduced || abs(panel.x - targetX) < 2f) {
+                panel.animate().cancel()
                 panel.x = targetX
+                panel.y = targetY
+                panel.alpha = 1f
             } else {
                 panel.animate()
                     .x(targetX)
-                    .setDuration(85L)
+                    .y(targetY)
+                    .alpha(1f)
+                    .setDuration(75L)
                     .setInterpolator(glideInterp)
                     .start()
             }
@@ -820,7 +829,6 @@ internal class TvSeekPreviewAnchor(
         unifiedCard?.let { card ->
             card.animate().cancel()
             card.alpha = 0f
-            card.translationY = 0f
             card.visibility = View.GONE
         }
         hideLightRail()

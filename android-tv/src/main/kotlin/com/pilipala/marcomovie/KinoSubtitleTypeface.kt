@@ -4,16 +4,18 @@ package com.pilipala.marcomovie
 
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Build
 
 /**
  * Shared singleton typeface loader for Kino's bundled open-source cinema subtitle & danmaku font
- * (Resource Han Rounded CN Medium / 思源柔黑 Medium, SIL OFL 1.1).
+ * (Source Han Sans SC / Noto Sans SC Variable Font, SIL OFL 1.1, optical wght=500 Medium).
  *
  * Avoids Android TV OEM system font inconsistencies and double-bold smudging while keeping
  * onDraw() strictly zero-allocation.
  */
 internal object KinoSubtitleTypeface {
-    private const val ASSET_PATH = "fonts/kino_sub_rounded_medium.ttf"
+    private const val ASSET_PATH = "fonts/kino_sub_sans_vf.ttf"
+    private const val SUBTITLE_WEIGHT_SETTINGS = "'wght' 500"
 
     @Volatile
     private var cachedMedium: Typeface? = null
@@ -27,8 +29,10 @@ internal object KinoSubtitleTypeface {
             cachedMedium?.let { return it }
             val loaded =
                 try {
-                    if (context != null) {
-                        Typeface.createFromAsset(context.applicationContext.assets, ASSET_PATH)
+                    if (context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        Typeface.Builder(context.applicationContext.assets, ASSET_PATH)
+                            .setFontVariationSettings(SUBTITLE_WEIGHT_SETTINGS)
+                            .build()
                     } else {
                         null
                     }

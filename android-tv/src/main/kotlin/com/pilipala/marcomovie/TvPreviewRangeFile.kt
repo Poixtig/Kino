@@ -66,6 +66,7 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
     internal class Budget @JvmOverloads constructor(
         @JvmField val userAgent: String? = null,
         @JvmField val seekHls: Boolean = false,
+        @JvmField val headers: Map<String, String> = emptyMap(),
     ) {
         @Volatile internal var available: Int = 8 * 1024 * 1024
         @Volatile internal var cancelledFlag: Boolean = false
@@ -184,28 +185,24 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
         val limit = minOf(BLOCK, budget.available)
         var end = at + limit - 1L
         if (length >= 0L) end = minOf(end, length - 1L)
-        val con = url.openConnection() as HttpURLConnection
+        var currentUrl = url
+        var con = openRangeConnection(currentUrl, at, end)
         try {
-            budget.attach(con)
-            con.connectTimeout = 1500
-            con.readTimeout = 1500
-            con.instanceFollowRedirects = false
-            con.useCaches = false
-            for ((name, value) in playbackHeaders) {
-                if (name.equals("User-Agent", ignoreCase = true) ||
-                    name.equals("Referer", ignoreCase = true) ||
-                    name.equals("Origin", ignoreCase = true) ||
-                    name.equals("Authorization", ignoreCase = true) ||
-                    name.equals("Cookie", ignoreCase = true) ||
-                    name.equals("Accept", ignoreCase = true)
-                ) {
-                    con.setRequestProperty(name, value)
+            var hops = 0
+            while (hops < 4) {
+                budget.attach(con)
+                val code = con.responseCode
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    val loc = con.getHeaderField("Location") ?: break
+                    budget.detach(con)
+                    con.disconnect()
+                    currentUrl = URL(currentUrl, loc)
+                    con = openRangeConnection(currentUrl, at, end)
+                    hops++
+                    continue
                 }
+                break
             }
-            con.setRequestProperty("Range", "bytes=$at-$end")
-            con.setRequestProperty("Accept-Encoding", "identity")
-            if (budget.userAgent != null) con.setRequestProperty("User-Agent", budget.userAgent)
-            if (validator != null) con.setRequestProperty("If-Range", validator)
             if (con.responseCode != 206) throw IOException("Range unavailable")
             val range = con.getHeaderField("Content-Range") ?: ""
             val coding = con.getHeaderField("Content-Encoding")
@@ -266,6 +263,30 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
         }
     }
 
+    private fun openRangeConnection(targetUrl: URL, at: Long, end: Long): HttpURLConnection {
+        val con = targetUrl.openConnection() as HttpURLConnection
+        con.connectTimeout = 2000
+        con.readTimeout = 2000
+        con.instanceFollowRedirects = false
+        con.useCaches = false
+        for ((name, value) in playbackHeaders) {
+            if (name.equals("User-Agent", ignoreCase = true) ||
+                name.equals("Referer", ignoreCase = true) ||
+                name.equals("Origin", ignoreCase = true) ||
+                name.equals("Authorization", ignoreCase = true) ||
+                name.equals("Cookie", ignoreCase = true) ||
+                name.equals("Accept", ignoreCase = true)
+            ) {
+                con.setRequestProperty(name, value)
+            }
+        }
+        con.setRequestProperty("Range", "bytes=$at-$end")
+        con.setRequestProperty("Accept-Encoding", "identity")
+        if (budget.userAgent != null) con.setRequestProperty("User-Agent", budget.userAgent)
+        if (validator != null) con.setRequestProperty("If-Range", validator)
+        return con
+    }
+
     override fun close() {
         bytes = ByteArray(0)
     }
@@ -310,27 +331,11 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
             if (address == null) return false
             return try {
                 val uri = URI.create(address)
-                val path = (uri.path ?: return false).lowercase(Locale.ROOT)
                 ("http".equals(uri.scheme, ignoreCase = true) ||
                     "https".equals(uri.scheme, ignoreCase = true)) &&
                     uri.host != null &&
                     uri.userInfo == null &&
-                    uri.rawFragment == null &&
-                    (path.endsWith(".mp4") ||
-                        path.endsWith(".m4v") ||
-                        path.endsWith(".mkv") ||
-                        path.endsWith(".webm") ||
-                        path.endsWith(".mov") ||
-                        path.endsWith(".ts") ||
-                        path.endsWith(".m2ts") ||
-                        path == "/proxy" ||
-                        path.startsWith("/rstream/") ||
-                        path.contains("/videos/") ||
-                        path.contains("/stream") ||
-                        path.contains("/download") ||
-                        path.contains("/file") ||
-                        path.contains("/s/") ||
-                        path.contains("/p/"))
+                    uri.rawFragment == null
             } catch (_: RuntimeException) {
                 false
             }

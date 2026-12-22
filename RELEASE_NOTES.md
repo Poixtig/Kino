@@ -1,10 +1,9 @@
-# Kino v0.1.82 (Build 191)
+# Kino v0.1.83 (Build 192)
 
-### 全新重做快进/快退悬浮预览引擎（借鉴 Jellybeam · PreviewSeekBar · 渐进预热架构）
-- **会话级常驻抽帧引擎（告别每次按键冷启动）**：`TvSeekFramePreview` 改为整个播放会话复用单一 `MediaMetadataRetriever` 与共享 HTTP Range 索引缓存（`moov`/`Cues` 仅解析一次），大幅降低连续快进/快退时的抽帧延迟。
-- **32 帧 `RGB_565` 紧凑缓存与渐进预热**：将预览帧统一压缩为 `RGB_565`（内存减半、纹理上传提速），LRU 缓存扩容至 32 帧（总占用约 2 MiB），并对本地/雪碧图源自动低优先级预热相邻时间片；移除旧版「单次失败锁死 15 秒」的粗暴退避，改为轻量指数退避并在切换时间段或松手落点时立即重试。
-- **电影级 16:9 悬浮预览框交互升级**：
-  - 升级为 **240×135dp** 16:9 黑曜石玻璃画框与 `1.25dp` 精炼微光描边；
-  - 新增**双层 ImageView 110ms 平滑帧间交叉淡入（Crossfade）**，切帧零闪烁、零黑屏；
-  - 新增 **85ms 水平丝滑跟手滑行（Glide X）**，游标连续移动时预览框顺滑跟随而非生硬跳变；
-  - 移除静态剧照/海报兜底，真实帧解码中或不支持抽帧时改为极简原生 60fps 扫光骨架 + 居中大号等宽时间码与方向差值，真实画面就绪后平滑显现。
+## Highlights
+- **Subtitle & Danmaku Typography (Source Han Sans SC Variable Font)**: Replaced the previous bundled rounded font with open-source **Source Han Sans SC / Noto Sans SC Variable Font** (`SIL OFL 1.1`) configured at optical `wght=500` Medium on Android 8.0+ for crisp, balanced cinema subtitle clarity.
+- **Seek Preview Positioning & Layout Fix**: Fixed a bug where resetting `translationY` after setting `panel.y` caused the seek preview frame to jump to the top of the screen on first reveal; removed the duplicate timecode shown beneath the skeleton card when no video frame is loaded yet.
+- **Real Video Frame Preview Compatibility**:
+  - Enabled HTTP 301/302/307/308 redirect following and full playback header forwarding (`Referer`, `Origin`, `Cookie`, `Authorization`, `User-Agent`) across both HLS `.m3u8`/`.ts` and progressive Range preview fetches.
+  - Relaxed HLS and progressive VOD URL matching so signed CDN streams with query parameters or opaque paths are no longer rejected.
+  - Added an automatic native `MediaMetadataRetriever` HTTP/HLS fallback whenever custom Range or TS-segment extraction fails (such as non-206 servers, chunked streams, or encrypted HLS playlists).

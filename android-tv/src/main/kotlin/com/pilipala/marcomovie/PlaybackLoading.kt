@@ -119,7 +119,7 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
     }
 
     private fun buildLaunchTitle(a: MainActivity): String {
-        val vTitle = a.activeVideo?.title?.trim().orEmpty()
+        val vTitle = (a.playbackControls?.video?.title ?: a.playingBookmark?.title)?.trim().orEmpty()
         val epName = a.activeEpisode?.name?.trim().orEmpty()
         if (vTitle.isEmpty()) return epName
         if (epName.isEmpty() || vTitle.equals(epName, ignoreCase = true) || epName.equals("正片", ignoreCase = true)) {

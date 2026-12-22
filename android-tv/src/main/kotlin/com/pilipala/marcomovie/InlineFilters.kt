@@ -57,7 +57,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
         orientation = VERTICAL
         tag = "home-inline-filters"
         setPadding(a.dp(12f), a.dp(8f), a.dp(10f), a.dp(8f))
-        background = a.bg(0x66222833, 18f)
+        background = a.bg(0x7216161a, 18f)
         visibility = GONE
     }
 
@@ -117,7 +117,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 mode = "expanded"
                 schema = signature
                 setPadding(a.dp(12f), a.dp(8f), a.dp(10f), a.dp(8f))
-                val panelBg = a.bg(0x70212734, 18f)
+                val panelBg = a.bg(0x8216161a, 18f)
                 panelBg.setStroke(max(1, a.dp(0.8f)), 0x26ffffff)
                 background = panelBg
 
@@ -127,12 +127,12 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 val badge = a.text(
                     if (remoteBacked) "片源筛选" else "智能筛选",
                     10.5f * home.navScale,
-                    if (remoteBacked) 0xFFE8ECF2.toInt() else 0xff7dd3fc.toInt()
+                    0xFFF0F0F3.toInt()
                 )
                 badge.setTypeface(null, Typeface.BOLD)
                 badge.isSingleLine = true
                 badge.setPadding(a.dp(8f), a.dp(2.5f), a.dp(8f), a.dp(2.5f))
-                badge.background = a.bg(if (remoteBacked) 0x2AFFFFFF else 0x2a38bdf8, 999f)
+                badge.background = a.bg(0x26FFFFFF, 999f)
                 header.addView(badge, LayoutParams(-2, -2))
 
                 val hint = a.text(
@@ -142,7 +142,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                         "  自动匹配子分类或本地资料 · 片单中连按三次上键回到分类"
                     },
                     11f * home.navScale,
-                    0xb8cbd5e1.toInt()
+                    0xb8cfcfd6.toInt()
                 )
                 hint.isSingleLine = true
                 hint.ellipsize = TextUtils.TruncateAt.END
@@ -187,7 +187,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             mode = "summary"
             schema = ""
             setPadding(a.dp(14f), a.dp(5f), a.dp(8f), a.dp(5f))
-            val barBg = a.bg(0x66222833, 16f)
+            val barBg = a.bg(0x7616161a, 16f)
             barBg.setStroke(max(1, a.dp(0.8f)), 0x26ffffff)
             background = barBg
             val row = a.row()
@@ -195,7 +195,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             row.gravity = Gravity.CENTER_VERTICAL
             summaryRow = row
 
-            val label = a.text("", 12f * home.navScale, 0xffe4ecf7.toInt())
+            val label = a.text("", 12f * home.navScale, 0xffefeff2.toInt())
             label.tag = "home-filter-summary-text"
             label.isSingleLine = true
             label.includeFontPadding = false

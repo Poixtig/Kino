@@ -34,7 +34,7 @@ internal object KinoDanmuSearchDialogUiSupport {
     @JvmStatic
     fun stylePaneScroll(a: MainActivity, sv: TvScrollView) {
         sv.background =
-            TvV17Surface.rounded(0x36141a24, a.dp(10f).toFloat(), 0x28ffffff, max(1, a.dp(1f)))
+            TvV17Surface.rounded(0x4016161a, a.dp(10f).toFloat(), 0x28ffffff, max(1, a.dp(1f)))
         val pad = a.dp(6f)
         sv.setPadding(pad, pad, pad, pad)
         sv.clipChildren = false
@@ -65,9 +65,9 @@ internal object KinoDanmuSearchDialogUiSupport {
         } else if (selected) {
             tv.background =
                 TvV17Surface.rounded(
-                    0x380a84ff,
+                    0x2effffff,
                     a.dp(8f).toFloat(),
-                    0xff5ac8fa.toInt(),
+                    0xfff5f5f7.toInt(),
                     max(1, a.dp(1.5f)),
                 )
             tv.setTextColor(Color.WHITE)

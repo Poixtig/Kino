@@ -74,7 +74,7 @@ internal object KinoPluginDialogWidgetStyler {
                 a,
                 "alert:$id",
                 a.dp(999f),
-                if (primary) 0xff0a84ff.toInt() else 0x8c3a3a42.toInt(),
+                if (primary) 0x38ffffff else 0x1cffffff,
                 if (primary) 0 else 0x26ffffff,
                 0.8f,
                 if (primary) 0xff309cff.toInt() else 0xcc505664.toInt(),

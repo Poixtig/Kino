@@ -48,7 +48,7 @@ internal object KinoNavCustomizeDialogUiSupport {
         input.setText(module.label)
         input.hint = "默认：${module.defaultLabel}（最多 ${TvNavConfig.MAX_LABEL_LEN} 字）"
         input.setTextColor(MainActivity.WHITE)
-        input.setHintTextColor(0x88cbd5e1.toInt())
+        input.setHintTextColor(0x88cfcfd6.toInt())
         input.setSingleLine(true)
         input.filters = arrayOf<InputFilter>(InputFilter.LengthFilter(TvNavConfig.MAX_LABEL_LEN))
         input.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))

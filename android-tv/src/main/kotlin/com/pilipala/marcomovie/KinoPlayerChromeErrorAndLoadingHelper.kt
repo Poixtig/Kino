@@ -222,10 +222,13 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
             loadingPill.orientation = LinearLayout.HORIZONTAL
             loadingPill.gravity = Gravity.CENTER_VERTICAL
             loadingPill.setPadding(a.dp(14f), a.dp(9f), a.dp(16f), a.dp(9f))
-            loadingPill.background = chrome.chromeSurface(0xd8121620.toInt(), 16f, 0x33ffffff)
+            loadingPill.background = chrome.chromeSurface(0xd8141418.toInt(), 18f, 0x38ffffff)
+            val compactSize = a.dp(26f)
             chrome.loadingIndicatorSlot?.let { slot ->
-                val s = a.dp(20f)
-                slot.layoutParams = LinearLayout.LayoutParams(s, s)
+                slot.layoutParams = LinearLayout.LayoutParams(compactSize, compactSize)
+            }
+            chrome.brandLoader?.let { loader ->
+                loader.layoutParams = FrameLayout.LayoutParams(compactSize, compactSize, Gravity.CENTER)
             }
             chrome.loadingSpeedText?.let { spd ->
                 val spdLp = LinearLayout.LayoutParams(-2, -2)
@@ -241,9 +244,12 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
             loadingPill.gravity = Gravity.CENTER_HORIZONTAL
             loadingPill.setPadding(a.dp(28f), a.dp(22f), a.dp(28f), a.dp(20f))
             loadingPill.background = TvGlassTier.framelessLoadingScrim(a)
+            val centerSize = a.dp(if (a.isTvDevice()) 58f else 46f)
             chrome.loadingIndicatorSlot?.let { slot ->
-                val s = a.dp(42f)
-                slot.layoutParams = LinearLayout.LayoutParams(s, s)
+                slot.layoutParams = LinearLayout.LayoutParams(centerSize, centerSize)
+            }
+            chrome.brandLoader?.let { loader ->
+                loader.layoutParams = FrameLayout.LayoutParams(centerSize, centerSize, Gravity.CENTER)
             }
             chrome.loadingSpeedText?.let { spd ->
                 val spdLp = LinearLayout.LayoutParams(-2, -2)

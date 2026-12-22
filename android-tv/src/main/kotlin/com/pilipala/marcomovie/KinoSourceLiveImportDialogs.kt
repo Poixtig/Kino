@@ -188,7 +188,7 @@ internal object KinoSourceLiveImportDialogs {
         if (primary) btn.setTypeface(null, Typeface.BOLD)
         btn.gravity = Gravity.CENTER
         btn.setPadding(a.dp(14f), a.dp(11f), a.dp(14f), a.dp(11f))
-        btn.background = a.bg(if (primary) 0xff0a84ff.toInt() else 0xff1e2623.toInt(), 999f)
+        btn.background = a.bg(if (primary) 0x36ffffff else 0x18ffffff, 999f)
         MobileDetailScreen.bindTouchFeedback(btn)
         btn.setOnClickListener { onClick.run() }
         return btn

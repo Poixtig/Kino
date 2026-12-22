@@ -232,8 +232,7 @@ internal class ConfigTransferServer private constructor(
                     return
                 }
                 val host = headers["host"] ?: ""
-                val expected = "${s.localAddress.hostAddress}:${socket.localPort}"
-                if (host != expected) {
+                if (!KinoCompanionHttpSupport.isAllowedLanHostHeader(host, s.localAddress?.hostAddress, socket.localPort)) {
                     reply(out, 403, "text/plain", "请使用设备上的二维码地址")
                     return
                 }

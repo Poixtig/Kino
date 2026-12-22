@@ -900,7 +900,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         )
         val dotColor =
             when {
-                focused -> 0xff0a84ff.toInt()
+                focused -> 0xfff5f5f7.toInt()
                 isFavGroup -> 0xfffbbf24.toInt()
                 selected -> 0xfff5f5f7.toInt()
                 else -> Color.TRANSPARENT

@@ -41,7 +41,7 @@ object KinoMainNavigationController {
     }
 
     private const val TV_DPAD_REPEAT_THROTTLE_MS = 85L
-    internal const val TV_DPAD_RAPID_TAP_WINDOW_MS = 220L
+    internal const val TV_DPAD_RAPID_TAP_WINDOW_MS = 95L
     private var lastDpadRepeatAtMs: Long = 0L
     private var lastDpadTapAtMs: Long = 0L
 

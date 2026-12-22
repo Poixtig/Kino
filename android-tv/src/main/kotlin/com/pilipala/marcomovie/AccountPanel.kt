@@ -1376,7 +1376,7 @@ object AccountPanel {
                 styleTvCompatPill(
                     a,
                     tabBtn,
-                    if (isCurrent) 0x420a84ff else 0x1affffff,
+                    if (isCurrent) 0x36ffffff else 0x16ffffff,
                     if (isCurrent) 0xffffffff.toInt() else 0xffd9d9dc.toInt(),
                 )
                 val tlp = LinearLayout.LayoutParams(-2, a.dp(34))
@@ -1459,14 +1459,14 @@ object AccountPanel {
         alistBtn.setSingleLine(true)
         alistBtn.ellipsize = TextUtils.TruncateAt.END
         alistBtn.textSize = 14f
-        alistBtn.background = a.bg(0x240a84ff, 14f)
+        alistBtn.background = a.bg(0x26ffffff, 14f)
         alistBtn.setTextColor(0xffcce6ff.toInt())
         alistBtn.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
                 a,
                 alistBtn,
                 f,
-                0x240a84ff,
+                0x26ffffff,
                 MainActivity.WHITE,
                 14,
                 0xffcce6ff.toInt(),
@@ -1624,7 +1624,7 @@ object AccountPanel {
                                     dialog.dismiss()
                                     SourceController.mergeSavedSubscriptions(a, mergeable)
                                 }
-                                styleTvCompatPill(a, mergeAllBtn, 0x300a84ff, 0xffececef.toInt())
+                                styleTvCompatPill(a, mergeAllBtn, 0x30ffffff, 0xffececef.toInt())
                                 val mlp = LinearLayout.LayoutParams(-1, a.dp(38))
                                 mlp.bottomMargin = a.dp(10)
                                 multiSubMergeSlot.addView(mergeAllBtn, mlp)

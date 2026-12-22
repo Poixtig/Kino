@@ -100,10 +100,14 @@ internal object PlayerBubble {
         var anchorTag = (anchor?.tag as? String) ?: ""
         if (modernTv && title != null) {
             when {
-                title.startsWith("字幕") -> anchorTag = "subtitles"
+                title.startsWith("字幕") || title.contains("字幕") -> anchorTag = "subtitles"
                 title.startsWith("音轨") -> anchorTag = "audio-tracks"
                 title.startsWith("弹幕") -> anchorTag = "danmaku"
-                title.startsWith("线路") -> anchorTag = "lines"
+                title.startsWith("线路") || title.contains("换源") -> anchorTag = "lines"
+                title.startsWith("倍速") || title.contains("倍速") -> anchorTag = "speed"
+                title.startsWith("选集") || title.contains("剧集") -> anchorTag = "episodes"
+                title.contains("片头") -> anchorTag = "skip-intro-tool"
+                title.contains("片尾") -> anchorTag = "skip-outro-tool"
             }
         }
         val iconContext = anchorTag
@@ -138,7 +142,7 @@ internal object PlayerBubble {
         val glass = GradientDrawable().apply {
             setColor(
                 if (modernTv) {
-                    if (reducedTrans) 0xff161922.toInt() else 0xf6151922.toInt()
+                    if (reducedTrans) 0xff141418.toInt() else 0xf4141418.toInt()
                 } else {
                     0xfa29292e.toInt()
                 }
@@ -146,7 +150,7 @@ internal object PlayerBubble {
             cornerRadius = if (modernTv) u * 18f else a.dp(26f).toFloat()
             setStroke(
                 if (modernTv) max(1, (u * 0.75f).roundToInt()) else a.dp(1f),
-                if (modernTv) 0xff3b4456.toInt() else 0x38ffffff
+                if (modernTv) 0x28ffffff else 0x38ffffff
             )
         }
         panel.background = if (modernTv) {
@@ -192,7 +196,7 @@ internal object PlayerBubble {
         }
 
         if (safeBanner.isNotEmpty()) {
-            val bannerView = a.text(safeBanner, if (modernTv) 12f else 13f, 0xffe4ecfb.toInt())
+            val bannerView = a.text(safeBanner, if (modernTv) 12f else 13f, 0xffeaeaf0.toInt())
             bannerView.tag = "player-bubble-status"
             bannerView.isFocusable = false
             bannerView.isClickable = false
@@ -276,7 +280,7 @@ internal object PlayerBubble {
         }
         viewport.tag = "scroll-viewport-clip"
         viewport.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        val rowStride = if (modernTv) PlayerChrome.vp(a, 34f) else a.dp(44f)
+        val rowStride = if (modernTv) PlayerChrome.vp(a, 36f) else a.dp(44f)
         val headerStride = if (modernTv) PlayerChrome.vp(a, 24f) else a.dp(30f)
         val desiredListHeight = actionRowCount * rowStride +
             headerCount * headerStride +
@@ -302,7 +306,7 @@ internal object PlayerBubble {
         hint.maxLines = 2
         hint.ellipsize = TextUtils.TruncateAt.END
         val useModernRows = modernTv && actionRowCount > 1
-        val rowH = if (modernTv) PlayerChrome.vp(a, 32f) else a.dp(40f)
+        val rowH = if (modernTv) PlayerChrome.vp(a, 34f) else a.dp(40f)
         val modernCornerDp = max(
             12,
             ((rowH * 0.5f) / a.resources.displayMetrics.density).roundToInt()
@@ -313,7 +317,7 @@ internal object PlayerBubble {
         for (i in safeRows.indices) {
             val r = safeRows[i]
             if (r.header) {
-                val sectionHead = a.text(r.label, if (modernTv) 11f else 12f, 0x99d6dff0.toInt())
+                val sectionHead = a.text(r.label, if (modernTv) 11f else 12f, 0x99a5a5ae.toInt())
                 sectionHead.tag = "player-section-header:${r.label}"
                 sectionHead.isFocusable = false
                 sectionHead.isClickable = false
@@ -362,17 +366,17 @@ internal object PlayerBubble {
             item.minHeight = 0
             item.minimumHeight = 0
             val rowIcon = if (useModernRows) {
-                KinoPlayerBubbleIconDrawable(a, iconContext, isChecked)
+                KinoPlayerBubbleIconDrawable(a, iconContext, isChecked, displayLabel)
             } else {
                 null
             }
             val padL = if (modernTv) PlayerChrome.vp(a, 10f) else a.dp(12f)
             val padR = if (modernTv) PlayerChrome.vp(a, 12f) else a.dp(12f)
             if (rowIcon != null) {
-                val iconSz = PlayerChrome.vp(a, 15f)
-                rowIcon.setBounds(0, 0, iconSz, iconSz)
+                val iconSize = PlayerChrome.vp(a, 16f)
+                rowIcon.setBounds(0, 0, iconSize, iconSize)
                 item.setCompoundDrawables(rowIcon, null, null, null)
-                item.compoundDrawablePadding = PlayerChrome.vp(a, 8f)
+                item.compoundDrawablePadding = PlayerChrome.vp(a, 9f)
                 item.setPadding(padL, 0, padR, 0)
                 item.gravity = Gravity.LEFT or Gravity.CENTER_VERTICAL
                 item.typeface = if (isChecked) TV_MEDIUM_TYPEFACE else TV_REGULAR_TYPEFACE
@@ -385,7 +389,7 @@ internal object PlayerBubble {
                 item.hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
             }
             val idleBg = if (isChecked) {
-                if (modernTv) 0x20ffffff else 0x30ffffff
+                if (modernTv) 0x18ffffff else 0x2cffffff
             } else {
                 0x00ffffff
             }

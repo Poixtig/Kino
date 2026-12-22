@@ -823,16 +823,17 @@ class DandanplayProvider(
 
         private val SEASON_EP_PAT: Pattern =
             Pattern.compile(
-                "(?i)(?:s|season\\s*)0*(\\d{1,2})\\s*[._\\-\\s]*e(?:p)?\\.?\\s*0*(\\d{1,4})(?:$|[^0-9])",
+                "(?i)(?:(?:s|season\\s*)0*(\\d{1,2})\\s*[._\\-\\s]*(?:episode|ep|e)\\.?\\s*0*(\\d{1,4})|(?:^|[^0-9a-z])0*(\\d{1,2})x0*(\\d{1,4}))(?:$|[^0-9])",
             )
         private val SEASON_TAG_PAT: Pattern =
             Pattern.compile(
-                "(?i)(?:第\\s*0*(\\d{1,2})\\s*季|第\\s*([一二三四五六七八九十两兩]{1,3})\\s*季|season\\s*0*(\\d{1,2})|(?:^|[^a-z0-9])s0*(\\d{1,2})(?:$|[^a-z0-9]))",
+                "(?i)(?:第\\s*0*(\\d{1,2})\\s*[季部]|第\\s*([一二三四五六七八九十两兩]{1,3})\\s*[季部]|(?:season|part)\\s*0*(\\d{1,2})|(?:^|[^a-z0-9])s0*(\\d{1,2})(?:$|[^a-z0-9]))",
             )
         private val SPECIAL_PAT: Pattern =
             Pattern.compile(
-                "(?i)(?:第\\s*0+\\s*[集话話回期]|(?:^|[^a-z0-9])ep?\\.?\\s*0+(?:$|[^0-9])|(?:^|[^a-z0-9])s00e?\\d*(?:$|[^a-z0-9])|(?:^|[^a-z0-9])(?:sp|ova|oad|pv|cm|op|ed|ncop|nced|extra|bonus|trailer|preview|making)(?:\\s*\\d{0,3})(?:$|[^a-z0-9])|预告|先导|花絮|番外|特别篇|特典|总集篇|总集|幕后|彩蛋|片花|小剧场|抢先看)",
+                "(?i)(?:第\\s*0+\\s*[集话話回期]|(?:^|[^a-z0-9])ep?\\.?\\s*0+(?:$|[^0-9])|(?:^|[^a-z0-9])s00e?\\d*(?:$|[^a-z0-9])|(?:^|[^a-z0-9])(?:sp|ova|oad|pv|cm|op|ed|ncop|nced|extra|bonus|trailer|teaser|preview|recap|making|menu|interview)(?:[\\s._-]*\\d{0,3})(?:$|[^a-z0-9])|预告|先导|花絮|番外|特别篇|特典|总集篇|总集|幕后|彩蛋|片花|小剧场|抢先看|访谈)",
             )
+        private val YEAR_4_PAT: Pattern = Pattern.compile("(?:^|[^0-9])(19[4-9]\\d|20[0-3]\\d)(?:$|[^0-9])")
         private val CN_ARABIC_EP_PAT: Pattern =
             Pattern.compile("第\\s*0*(\\d{1,4})\\s*[集话話回期篇章]")
         private val CN_NUM_EP_PAT: Pattern =
@@ -844,7 +845,7 @@ class DandanplayProvider(
         private val LOOSE_EP_PAT: Pattern = Pattern.compile("(?<![0-9])0*(\\d{1,4})(?![0-9])")
         private val TECH_NOISE_PAT: Pattern =
             Pattern.compile(
-                "(?i)(?:\\d{3,4}\\s*[xX×]\\s*\\d{3,4}|(?:2160|1440|1080|720|576|480|360)[pi]|(?:2k|4k|8k)|(?:8|10|12)\\s*bit|(?:24|25|30|48|50|60|120)\\s*(?:fps|帧|hz)|h\\.?265|h\\.?264|x\\.?265|x\\.?264|5\\.1|7\\.1|2\\.0|(?:19[4-9]\\d|20[0-3]\\d))",
+                "(?i)(?:\\d{3,4}\\s*[xX×]\\s*\\d{3,4}|(?:4320|2160|1440|1080|720|576|480|360)[pi]|(?:2k|4k|8k)|hdr\\s*10\\+?|hevc\\s*10|(?:8|10|12|16|24)\\s*-?\\s*bits?|(?:24|25|30|48|50|60|120)\\s*(?:fps|帧|hz)|(?:44\\.1|48|96|192)\\s*khz|h\\.?266|h\\.?265|h\\.?264|x\\.?265|x\\.?264|av0?1|vp0?9|ddp?\\s*[257]\\.1(?:\\.\\d)?|e?ac-?[34]|7\\.1\\.4|5\\.1\\.2|7\\.1|6\\.1|5\\.1|2\\.0|1\\.0|(?:^|[^a-z0-9])(?:p[578]|dv|3d)(?:$|[^a-z0-9])|(?:19[4-9]\\d|20[0-3]\\d))",
             )
 
         // ---------------------------------------------------------------------
@@ -1417,7 +1418,7 @@ class DandanplayProvider(
             val se = SEASON_EP_PAT.matcher(raw)
             if (se.find()) {
                 try {
-                    val v = se.group(1)?.toInt() ?: -1
+                    val v = (se.group(1) ?: se.group(3))?.toInt() ?: -1
                     return if (v > 0) v else -1
                 } catch (_: NumberFormatException) {
                 }
@@ -1446,7 +1447,7 @@ class DandanplayProvider(
             val se = SEASON_EP_PAT.matcher(trimmed)
             if (se.find()) {
                 try {
-                    val v = se.group(2)?.toInt() ?: -1
+                    val v = (se.group(2) ?: se.group(4))?.toInt() ?: -1
                     if (v > 0) return v
                 } catch (_: NumberFormatException) {
                 }
@@ -1555,6 +1556,18 @@ class DandanplayProvider(
             return l.contains("动态漫画") || l.contains("动态漫")
         }
 
+        private fun isTheatricalMovieTitle(title: String?): Boolean {
+            if (title == null) return false
+            val l = title.lowercase(Locale.ROOT)
+            return l.contains("剧场版") || l.contains("劇場版") || l.contains("电影版") || l.contains("電影版")
+        }
+
+        private fun extractYear(raw: String?): Int {
+            if (raw.isNullOrBlank()) return -1
+            val m = YEAR_4_PAT.matcher(raw)
+            return if (m.find()) m.group(1)?.toIntOrNull() ?: -1 else -1
+        }
+
         @JvmStatic
         internal fun isCandidateCompatible(
             query: MatchQuery?,
@@ -1578,6 +1591,15 @@ class DandanplayProvider(
                 !candAnimeTitle.isNullOrEmpty() &&
                 query.title.isNotEmpty() &&
                 isMotionComic(query.title) != isMotionComic(candAnimeTitle)
+            ) {
+                return false
+            }
+            if (!matchesBoundAnime &&
+                !query.isMovie &&
+                !candAnimeTitle.isNullOrEmpty() &&
+                isTheatricalMovieTitle(candAnimeTitle) &&
+                !isTheatricalMovieTitle(query.title) &&
+                !isTheatricalMovieTitle(query.episodeTitle)
             ) {
                 return false
             }
@@ -1662,6 +1684,11 @@ class DandanplayProvider(
                 score += 0.12
             } else if (querySeason == 1 && (candSeason == 1 || candSeason <= 0)) {
                 score += 0.05
+            }
+            val qYear = extractYear(cleanQueryTitle)
+            val cYear = extractYear(candAnimeTitle)
+            if (qYear > 0 && cYear > 0) {
+                if (qYear == cYear) score += 0.12 else score -= 0.22
             }
             if (queryEp > 0 && !candEpTitle.isNullOrBlank()) {
                 val candEp = extractEpisodeNum(candEpTitle)

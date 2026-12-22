@@ -247,7 +247,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         brandFoot.tag = "tv-settings-brand-foot"
         brandFoot.setPadding(a.dp(14f), a.dp(12f), a.dp(14f), a.dp(12f))
         brandFoot.background =
-            TvV17Surface.rounded(0x4d141822, a.dp(16f).toFloat(), 0x1cffffff, a.dp(1f))
+            TvV17Surface.rounded(TvV17Theme.SURFACE_GROUP, a.dp(16f).toFloat(), 0x1cffffff, a.dp(1f))
         val brandTitle =
             a.text("Kino  " + UpdateManager.installedVersion(a), 14f, 0xd8f5f5f7.toInt())
         brandTitle.setTypeface(null, Typeface.BOLD)
@@ -423,7 +423,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
     }
 
     fun tvSectionHeader(title: String) {
-        val head = a.text(title, 14f, 0x99d6dff0.toInt())
+        val head = a.text(title, 14f, 0x99a5a5ae.toInt())
         head.tag = "settings-section:$title"
         head.setTypeface(null, Typeface.BOLD)
         head.isFocusable = false
@@ -1052,8 +1052,8 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         val dmCfg = DanmuSettingsPanel.loadConfig(a, a.isTvDevice())
         val dmSummary = DanmuSettingsPanel.formatConfigSummary(dmCfg)
         link("弹幕服务与偏好", dmSummary, "setting-danmu-panel", Runnable(::openDanmuPanelFromSettings))
-        val subSize = Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, 45))
-        val subBottom = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, 24))
+        val subSize = Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, SubtitleOverlayView.DEFAULT_SIZE))
+        val subBottom = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP))
         val subStyle = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0))
         link(
             "字幕大小与位置（全屏预览调校）",
@@ -1385,8 +1385,8 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         b.minHeight = a.dp(40f)
         b.minimumHeight = a.dp(40f)
         b.setPadding(a.dp(16f), a.dp(8f), a.dp(16f), a.dp(8f))
-        val restBg = if (active) 0xff0a84ff.toInt() else 0x70262c38
-        val restStroke = if (active) 0x9980c2ff.toInt() else 0x26ffffff
+        val restBg = if (active) 0x36FFFFFF else 0x16FFFFFF
+        val restStroke = if (active) 0x88F5F5F7.toInt() else 0x24FFFFFF
         val strokePx = maxOf(1, a.dp(1f))
         val pillBg = TvV17Surface.rounded(restBg, a.dp(20f).toFloat(), restStroke, strokePx)
         b.background = pillBg
@@ -1542,8 +1542,8 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             Runnable(::showUnifiedSkipSettingsMenu),
         )
         ints("循环", Prefs.REPEAT_MODE, arrayOf("关闭", "单集循环", "列表循环"), intArrayOf(0, 1, 2), 0)
-        val subSize = Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, 45))
-        val subBottom = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, 24))
+        val subSize = Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, SubtitleOverlayView.DEFAULT_SIZE))
+        val subBottom = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP))
         val subStyle = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0))
         link(
             if (a.isTvDevice()) "字幕大小与位置（全屏预览调校）" else "字幕全屏调试（双指缩放 · 按住拖拽）",

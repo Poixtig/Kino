@@ -893,7 +893,7 @@ object SourcePicker {
             focusPreview.setLineSpacing(a.dp(1f).toFloat(), 1.06f)
             applyFastTextProps(focusPreview)
             focusPreview.setPadding(a.dp(12f), a.dp(3f), a.dp(12f), a.dp(3f))
-            focusPreview.background = a.bg(0xff1e2a38.toInt(), 10f)
+            focusPreview.background = a.bg(0xff1e1e24.toInt(), 10f)
             val fpLp = LinearLayout.LayoutParams(innerWidth, a.dp(if (tv) 42f else 38f))
             fpLp.topMargin = a.dp(6f)
             panel.addView(focusPreview, fpLp)
@@ -1489,7 +1489,7 @@ object SourcePicker {
             subsPaneInitialized = true
             val a = activity
             val subsNotice =
-                a.text("启用的订阅可参与选线路与跨源搜索。按确定键可停用、启用、管理单条线路或设为当前浏览源。", 12.5f, 0xffc9d6e2.toInt())
+                a.text("启用的订阅可参与选线路与跨源搜索。按确定键可停用、启用、管理单条线路或设为当前浏览源。", 12.5f, 0xffcfcfd6.toInt())
             subsNotice.setPadding(a.dp(2f), a.dp(4f), a.dp(2f), a.dp(10f))
             applyFastTextProps(subsNotice)
             val snLp = LinearLayout.LayoutParams(-1, -2)

@@ -110,7 +110,7 @@ internal object KinoMainToastAndExitController {
         tip.maxLines = 3
         tip.setLineSpacing(a.dp(2.5f).toFloat(), 1f)
         tip.setPadding(a.dp(24f), a.dp(12f), a.dp(24f), a.dp(12f))
-        val pillBg = a.bg(0xeb141922.toInt(), 999f)
+        val pillBg = a.bg(0xee16161a.toInt(), 999f)
         pillBg.setStroke(maxOf(1, a.dp(1f)), 0x3bffffff)
         tip.background = pillBg
         UiCompat.setElevation(tip, a.dp(20f).toFloat())

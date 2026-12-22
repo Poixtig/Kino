@@ -571,6 +571,8 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
                 MimeTypes.AUDIO_DTS_EXPRESS == mime ||
                 MimeTypes.AUDIO_DTS_X == mime ||
                 MimeTypes.AUDIO_TRUEHD == mime ||
+                MimeTypes.AUDIO_AC4 == mime ||
+                "audio/ac4" == mime ||
                 "audio/mlp" == mime
         }
 

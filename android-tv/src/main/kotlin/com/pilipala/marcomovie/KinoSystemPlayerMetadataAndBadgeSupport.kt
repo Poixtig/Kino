@@ -20,9 +20,10 @@ internal object KinoSystemPlayerMetadataAndBadgeSupport {
         if (width <= 0 || height <= 0) return "分辨率未知"
         val longEdge = maxOf(width, height)
         val tier = when {
-            longEdge >= 3800 -> "4K "
-            longEdge >= 2500 -> "2K "
-            longEdge >= 1900 -> "1080P "
+            longEdge >= 7200 -> "8K "
+            longEdge >= 3600 -> "4K "
+            longEdge >= 2400 -> "2K "
+            longEdge >= 1800 -> "1080P "
             longEdge >= 1200 -> "720P "
             else -> ""
         }
@@ -66,15 +67,18 @@ internal object KinoSystemPlayerMetadataAndBadgeSupport {
         val meta = metaLower ?: ""
         if (meta.contains("dolby vision") ||
             meta.contains("dolby.vision") ||
-            meta.contains("dovi") ||
-            meta.contains("杜比视界") ||
-            meta.contains("dv.")
+            KinoSubtitleTrackPolicy.hasWord(meta, "dovi") ||
+            KinoSubtitleTrackPolicy.hasWord(meta, "dv") ||
+            meta.contains("杜比视界")
         ) {
             return "DOLBY VISION"
         }
+        if (meta.contains("hdr vivid") || meta.contains("hdr.vivid") || meta.contains("菁彩视界") || meta.contains("臻彩")) {
+            return "HDR VIVID"
+        }
         if (meta.contains("hdr10+") || meta.contains("hdr10plus")) return "HDR10+"
-        if (meta.contains("hdr")) return "HDR10"
-        if (meta.contains("hlg")) return "HLG HDR"
+        if (KinoSubtitleTrackPolicy.hasWord(meta, "hlg")) return "HLG"
+        if (KinoSubtitleTrackPolicy.hasWord(meta, "hdr10") || KinoSubtitleTrackPolicy.hasWord(meta, "hdr")) return "HDR10"
         return codecLabel ?: ""
     }
 
@@ -82,7 +86,9 @@ internal object KinoSystemPlayerMetadataAndBadgeSupport {
     fun formatAudioLabel(mimeLower: String?, channelCount: Int): String {
         val ml = mimeLower ?: ""
         val chTag = when {
+            channelCount >= 12 -> " 7.1.4"
             channelCount >= 8 -> " 7.1"
+            channelCount == 7 -> " 6.1"
             channelCount == 6 -> " 5.1"
             channelCount == 2 -> " 2.0"
             channelCount == 1 -> " 1.0"
@@ -90,12 +96,20 @@ internal object KinoSystemPlayerMetadataAndBadgeSupport {
             else -> ""
         }
         return when {
-            ml.contains("eac3-joc") -> "DD+ ATMOS$chTag"
-            ml.contains("eac3") -> "DD+$chTag"
-            ml.contains("ac3") -> "DOLBY AUDIO$chTag"
+            ml.contains("eac3-joc") || (ml.contains("eac3") && ml.contains("atmos")) -> "DD+ ATMOS$chTag"
+            ml.contains("truehd") && ml.contains("atmos") -> "TRUEHD ATMOS$chTag"
             ml.contains("truehd") -> "TRUEHD$chTag"
+            ml.contains("dts:x") || ml.contains("dts-x") || ml.contains("dtsx") -> "DTS:X$chTag"
+            ml.contains("dts-hd") || ml.contains("dtshd") -> "DTS-HD$chTag"
             ml.contains("dts") -> "DTS$chTag"
+            ml.contains("av3a") || ml.contains("audio vivid") -> "AUDIO VIVID$chTag"
+            ml.contains("ac-4") || ml.contains("ac4") -> "AC-4$chTag"
+            ml.contains("eac3") -> "DD+$chTag"
+            ml.contains("ac3") -> "DD$chTag"
             ml.contains("flac") -> "FLAC$chTag"
+            ml.contains("alac") -> "ALAC$chTag"
+            ml.contains("pcm") -> "LPCM$chTag"
+            ml.contains("opus") -> "OPUS$chTag"
             ml.contains("mp4a") || ml.contains("aac") -> "AAC$chTag"
             else -> ""
         }
@@ -106,8 +120,11 @@ internal object KinoSystemPlayerMetadataAndBadgeSupport {
         if (mime == null) return false
         return mime.startsWith("text/") ||
             mime == "application/x-subrip" ||
+            mime == "application/x-ssa" ||
             mime == "application/ttml+xml" ||
-            mime == "application/x-quicktime-tx3g"
+            mime == "application/x-quicktime-tx3g" ||
+            mime == "application/pgs" ||
+            mime == "application/dvbsubs"
     }
 
     @JvmStatic
@@ -139,10 +156,11 @@ internal object KinoSystemPlayerMetadataAndBadgeSupport {
         isExternal: Boolean,
         isSelected: Boolean,
     ): String {
-        val lang = if (language == null || language == "und") {
+        val readable = KinoMediaCodecFormatter.readableLanguage(language)
+        val lang = if (readable.isEmpty()) {
             if (type == 1) "音轨" else "字幕"
         } else {
-            language
+            readable
         }
         val base = if (isExternal) "外挂SRT · $lang" else "$lang $ordinal"
         return if (isSelected) "✓ $base" else base
@@ -158,9 +176,10 @@ internal object KinoSystemPlayerMetadataAndBadgeSupport {
         val out = ArrayList<String>(4)
         val longEdge = maxOf(width, height)
         val tier = when {
-            longEdge >= 3800 -> "4K"
-            longEdge >= 2500 -> "2K"
-            longEdge >= 1900 -> "1080P"
+            longEdge >= 7200 -> "8K"
+            longEdge >= 3600 -> "4K"
+            longEdge >= 2400 -> "2K"
+            longEdge >= 1800 -> "1080P"
             longEdge >= 1200 -> "720P"
             width > 0 && height > 0 -> "${height}P"
             else -> ""

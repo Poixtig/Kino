@@ -352,7 +352,7 @@ class KinoCastViewHolder(host: MainActivity, card: LinearLayout) : RecyclerView.
         nameLp.topMargin = host.dp(8f)
         card.addView(nameTv, nameLp)
 
-        roleTv = host.text("", 11f, 0x9cd4dae6.toInt())
+        roleTv = host.text("", 11f, 0x9cd4d4dc.toInt())
         roleTv.isSingleLine = true
         roleTv.ellipsize = TextUtils.TruncateAt.END
         roleTv.gravity = Gravity.CENTER

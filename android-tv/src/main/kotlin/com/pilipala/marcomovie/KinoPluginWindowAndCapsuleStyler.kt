@@ -114,9 +114,9 @@ internal object KinoPluginWindowAndCapsuleStyler {
             focusFill = 0xcc505664.toInt()
             textCol = 0xe6f5f5f7.toInt()
         } else {
-            fill = 0x280a84ff
-            stroke = 0x660a84ff
-            focusFill = 0x5c0a84ff
+            fill = 0x24ffffff
+            stroke = 0x55ffffff
+            focusFill = 0x3cffffff
             textCol = 0xff82c4ff.toInt()
         }
 
@@ -129,7 +129,7 @@ internal object KinoPluginWindowAndCapsuleStyler {
                 stroke,
                 0.8f,
                 focusFill,
-                if (highlightPrimary && !cancel) 0xff0a84ff.toInt() else 0xffffffff.toInt()
+                if (highlightPrimary && !cancel) 0xe6f5f5f7.toInt() else 0xffffffff.toInt()
             )
 
         btn.isAllCaps = false

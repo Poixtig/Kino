@@ -70,7 +70,7 @@ internal object KinoInlineFiltersPolicySupport {
         if (button == null) return
         val focused = button.hasFocus()
         button.setTextColor(if (focused) 0xff16161a.toInt() else 0xffdbdbde.toInt())
-        val bg = a.bg(if (focused) MainActivity.WHITE else 0x443c4758, 15f)
+        val bg = a.bg(if (focused) MainActivity.WHITE else 0x24ffffff, 15f)
         if (focused) {
             bg.setStroke(maxOf(2, a.dp(1.5f)), 0xfff5f5f7.toInt())
         } else {

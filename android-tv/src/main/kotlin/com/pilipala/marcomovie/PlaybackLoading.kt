@@ -32,18 +32,20 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
             UiCompat.setElevation(this, 0f)
         }
 
-        val logoSize = a.dp(if (a.isTvDevice()) 42f else 34f)
+        val loaderW = a.dp(if (a.isTvDevice()) 192f else 142f)
+        val loaderH = a.dp(if (a.isTvDevice()) 36f else 30f)
         loader = BrandLogoLoaderView(a).apply {
             tag = "playback-loading-logo"
+            setStyle(BrandLogoLoaderView.Style.WIDESCREEN_FILAMENTS)
             setReducedMotion(a.reduced)
             setActive(true)
         }
-        pill.addView(loader, LinearLayout.LayoutParams(logoSize, logoSize))
+        pill.addView(loader, LinearLayout.LayoutParams(loaderW, loaderH))
 
         speedView = a.text(
             NetworkSpeedMonitor.formatSpeedLabel(0L),
             if (a.isTvDevice()) 13f else 12f,
-            0xffd7e5f5.toInt(),
+            0xffe5e5ea.toInt(),
         ).apply {
             tag = "playback-loading-speed"
             fontFeatureSettings = "tnum"

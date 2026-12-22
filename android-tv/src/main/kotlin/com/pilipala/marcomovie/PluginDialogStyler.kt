@@ -1757,7 +1757,7 @@ object PluginDialogStyler {
             val bg: Int
             val strokeCol: Int
             if (checked) {
-                bg = if (drawFocusStroke) 0xFF0A84FF.toInt() else 0xCC0A84FF.toInt()
+                bg = if (drawFocusStroke) 0x3CFFFFFF else 0x2CFFFFFF
                 strokeCol = if (drawFocusStroke) 0xffffffff.toInt() else 0x8860A5FA.toInt()
             } else {
                 bg = if (drawFocusStroke) 0xd04f5564.toInt() else 0xa63a3a42.toInt()
@@ -1938,10 +1938,10 @@ object PluginDialogStyler {
                 a,
                 stateKey,
                 a.dp(999f),
-                if (enabled) 0xCC0A84FF.toInt() else 0xa63a3a42.toInt(),
+                if (enabled) 0x36FFFFFF else 0x18FFFFFF,
                 if (enabled) 0x8860A5FA.toInt() else 0x24ffffff,
                 0.6f,
-                if (enabled) 0xFF0A84FF.toInt() else 0xd04f5564.toInt(),
+                if (enabled) 0x44FFFFFF else 0x24FFFFFF,
                 0xffffffff.toInt()
             )
 

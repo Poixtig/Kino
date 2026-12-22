@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -51,13 +54,64 @@ internal object KinoCompanionHttpSupport {
         return "$url$sep$key=$value"
     }
 
-    internal fun findLanIpv4(): String {
+    internal fun isIgnoredInterfaceName(rawName: String?): Boolean {
+        val name = rawName?.lowercase(Locale.ROOT)?.trim().orEmpty()
+        if (name.isEmpty() || name == "lo") return true
+        return name.startsWith("tun") || name.startsWith("tap") || name.startsWith("utun") ||
+            name.startsWith("wg") || name.startsWith("tailscale") || name.startsWith("zt") ||
+            name.startsWith("clash") || name.startsWith("mihomo") || name.startsWith("meta") ||
+            name.startsWith("sing") || name.startsWith("ppp") || name.startsWith("dummy") ||
+            name.startsWith("rmnet") || name.startsWith("docker") || name.startsWith("veth") ||
+            name.startsWith("p2p") || name.startsWith("ap") || name.startsWith("softap") ||
+            name.startsWith("br") || name.startsWith("virbr") || name.startsWith("usb") ||
+            name.startsWith("rndis")
+    }
+
+    internal fun normalizeHostIp(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        var s = raw.trim()
+        if (s.startsWith("[") && s.endsWith("]") && s.length > 2) {
+            s = s.substring(1, s.length - 1)
+        }
+        val zoneIdx = s.indexOf('%')
+        if (zoneIdx > 0) s = s.substring(0, zoneIdx)
+        if (s.regionMatches(0, "::ffff:", 0, 7, ignoreCase = true)) {
+            s = s.substring(7)
+        }
+        return s.trim()
+    }
+
+    internal fun findLanIpv4Candidates(context: Context? = null): List<String> {
+        val ordered = LinkedHashSet<String>()
+        if (context != null) {
+            try {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val active = cm?.activeNetwork
+                if (active != null) {
+                    val caps = cm.getNetworkCapabilities(active)
+                    val isVpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                    if (!isVpn) {
+                        val lp = cm.getLinkProperties(active)
+                        if (lp != null && !isIgnoredInterfaceName(lp.interfaceName)) {
+                            for (la in lp.linkAddresses) {
+                                val addr = la.address
+                                if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                                    val host = normalizeHostIp(addr.hostAddress)
+                                    if (isPrivateLanIpv4(host)) ordered.add(host)
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
         try {
-            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return ""
-            var preferredExact = ""
-            var preferredPrefix = ""
-            var fallback = ""
-            while (ifaces.hasMoreElements()) {
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            val preferredExact = ArrayList<String>()
+            val preferredPrefix = ArrayList<String>()
+            val fallback = ArrayList<String>()
+            while (ifaces != null && ifaces.hasMoreElements()) {
                 val iface = ifaces.nextElement()
                 val ok = try {
                     iface.isUp && !iface.isLoopback && !iface.isVirtual
@@ -66,34 +120,30 @@ internal object KinoCompanionHttpSupport {
                 }
                 if (!ok) continue
                 val name = iface.name?.lowercase(Locale.ROOT).orEmpty()
-                if (name.startsWith("tun") || name.startsWith("tap") || name.startsWith("ppp") ||
-                    name.startsWith("dummy") || name.startsWith("rmnet") || name.startsWith("docker") ||
-                    name.startsWith("veth") || name.startsWith("p2p") || name == "lo"
-                ) {
-                    continue
-                }
+                if (isIgnoredInterfaceName(name)) continue
                 val addrs = iface.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
                     if (addr !is Inet4Address || addr.isLoopbackAddress) continue
-                    val host = addr.hostAddress ?: continue
+                    val host = normalizeHostIp(addr.hostAddress)
                     if (!isPrivateLanIpv4(host)) continue
                     when {
-                        name == "wlan0" || name == "eth0" -> if (preferredExact.isEmpty()) preferredExact = host
-                        name.startsWith("wlan") || name.startsWith("eth") -> if (preferredPrefix.isEmpty()) preferredPrefix = host
-                        else -> if (fallback.isEmpty()) fallback = host
+                        name == "eth0" || name == "wlan0" -> preferredExact.add(host)
+                        name.startsWith("eth") || name.startsWith("wlan") -> preferredPrefix.add(host)
+                        else -> fallback.add(host)
                     }
                 }
             }
-            return when {
-                preferredExact.isNotEmpty() -> preferredExact
-                preferredPrefix.isNotEmpty() -> preferredPrefix
-                else -> fallback
-            }
+            ordered.addAll(preferredExact)
+            ordered.addAll(preferredPrefix)
+            ordered.addAll(fallback)
         } catch (_: Exception) {
-            return ""
         }
+        return ordered.toList()
     }
+
+    internal fun findLanIpv4(context: Context? = null): String =
+        findLanIpv4Candidates(context).firstOrNull().orEmpty()
 
     private fun isPrivateLanIpv4(host: String): Boolean {
         val parts = host.split('.')
@@ -147,25 +197,42 @@ internal object KinoCompanionHttpSupport {
         }
     }
 
+    internal fun isAllowedLanHostHeader(hostHeader: String?, localRawIp: String?, boundPort: Int): Boolean {
+        val host = hostHeader?.trim().orEmpty()
+        if (host.isEmpty() || boundPort <= 0) return false
+        val normalizedLocal = normalizeHostIp(localRawIp).ifEmpty { "127.0.0.1" }
+        val expectedHost = "$normalizedLocal:$boundPort"
+        if (host.equals(expectedHost, ignoreCase = true) ||
+            host.equals("127.0.0.1:$boundPort", ignoreCase = true) ||
+            host.equals("localhost:$boundPort", ignoreCase = true)
+        ) {
+            return true
+        }
+        val colon = host.lastIndexOf(':')
+        if (colon > 0 && host.substring(colon + 1) == boundPort.toString()) {
+            val reqIp = normalizeHostIp(host.substring(0, colon))
+            if (isPrivateLanIpv4(reqIp) && findLanIpv4Candidates(null).any { it == reqIp }) {
+                return true
+            }
+        }
+        return false
+    }
+
     internal fun isAllowedHostAndOrigin(socket: Socket, boundPort: Int, req: HttpRequest): Boolean {
-        val localIp = socket.localAddress?.hostAddress ?: "127.0.0.1"
-        val expectedHost = "$localIp:$boundPort"
-        val host = req.hostHeader
-        if (host.isEmpty()) return false
-        val hostOk =
-            host.equals(expectedHost, ignoreCase = true) ||
-                host.equals("127.0.0.1:$boundPort", ignoreCase = true) ||
-                host.equals("localhost:$boundPort", ignoreCase = true)
-        if (!hostOk) return false
+        val localRawIp = socket.localAddress?.hostAddress
+        val host = req.hostHeader.trim()
+        if (!isAllowedLanHostHeader(host, localRawIp, boundPort)) return false
         if (req.method == "POST" || req.method == "PUT" || req.method == "DELETE") {
             val sf = req.secFetchSite
             if (sf.isNotEmpty() && !sf.equals("same-origin", ignoreCase = true) && !sf.equals("none", ignoreCase = true)) {
                 return false
             }
-            val origin = req.originHeader
+            val origin = req.originHeader.trim()
             if (origin.isNotEmpty()) {
+                val normalizedLocal = normalizeHostIp(localRawIp).ifEmpty { "127.0.0.1" }
                 val originOk =
-                    origin.equals("http://$expectedHost", ignoreCase = true) ||
+                    origin.equals("http://$host", ignoreCase = true) ||
+                        origin.equals("http://$normalizedLocal:$boundPort", ignoreCase = true) ||
                         origin.equals("http://127.0.0.1:$boundPort", ignoreCase = true) ||
                         origin.equals("http://localhost:$boundPort", ignoreCase = true)
                 if (!originOk) return false

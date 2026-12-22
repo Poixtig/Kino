@@ -310,7 +310,7 @@ internal object CatPawSettings {
         }
         box.addView(iv, LinearLayout.LayoutParams(sz + pad * 2, sz + pad * 2))
 
-        val urlView = a.text(lanUrl, 12f, 0xff5ac8fa.toInt())
+        val urlView = a.text(lanUrl, 12f, 0xffe6e8ec.toInt())
         urlView.gravity = Gravity.CENTER
         urlView.setPadding(0, a.dp(8f), 0, 0)
         box.addView(urlView, LinearLayout.LayoutParams(-1, -2))

@@ -418,7 +418,11 @@ object KinoPlayerChromeSupport {
     }
 }
 
-/** Subtle unobtrusive frosted pause circle shown when TV pauses without opening HUD. */
+/**
+ * Pure frameless cinema pause glyph (Apple TV+ / Disney+ / Max style).
+ * Floats crisp translucent pearl-white bars directly over the frame with a soft diffused
+ * ambient drop shadow for bright-scene legibility—no heavy dark circular backing puck.
+ */
 class KinoMinimalPauseBadge(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
@@ -430,19 +434,18 @@ class KinoMinimalPauseBadge(context: Context) : View(context) {
         val cx = w * 0.5f
         val cy = h * 0.5f
         val r = min(w, h) * 0.5f
+
+        val bw = r * 0.205f
+        val bh = r * 0.48f
+        val gap = r * 0.145f
+        val cr = bw * 0.42f
+
+        paint.reset()
+        paint.isAntiAlias = true
         paint.style = Paint.Style.FILL
-        paint.color = 0x99141822.toInt()
-        canvas.drawCircle(cx, cy, r - 1f, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = max(1.2f, r * 0.045f)
-        paint.color = 0x38FFFFFF
-        canvas.drawCircle(cx, cy, r - paint.strokeWidth, paint)
-        paint.style = Paint.Style.FILL
-        paint.color = 0xF2FFFFFF.toInt()
-        val bw = r * 0.17f
-        val bh = r * 0.33f
-        val gap = r * 0.12f
-        val cr = r * 0.07f
+        paint.color = 0xF2F5F5F7.toInt()
+        paint.setShadowLayer(max(6f, r * 0.28f), 0f, max(1.5f, r * 0.05f), 0x8A000000.toInt())
+
         rect.set(cx - gap - bw, cy - bh, cx - gap, cy + bh)
         canvas.drawRoundRect(rect, cr, cr, paint)
         rect.set(cx + gap, cy - bh, cx + gap + bw, cy + bh)
@@ -450,57 +453,54 @@ class KinoMinimalPauseBadge(context: Context) : View(context) {
     }
 }
 
-/** Center playback state glyph (loading ring / pause bars / play triangle). */
+/**
+ * Pure frameless cinema center playback state glyph (pause bars / optically centered play triangle).
+ * Never draws a duplicate loading spinner when `!host.prepared`—loading & buffering are handled
+ * exclusively by [BrandLogoLoaderView] (`WIDESCREEN_FILAMENTS` / `OPTICAL_RING`).
+ */
 class KinoStateGlyph(
     private val host: MainActivity
 ) : View(host) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val barRect = RectF()
     private val playPath = Path()
 
     override fun onDraw(canvas: Canvas) {
+        if (!host.prepared) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val cx = w * 0.5f
         val cy = h * 0.5f
-        paint.color = 0x99303034.toInt()
-        canvas.drawCircle(cx, cy, w * 0.5f, paint)
-        paint.color = MainActivity.WHITE
-        if (!host.prepared) {
-            paint.strokeWidth = host.dp(3f).toFloat()
-            paint.style = Paint.Style.STROKE
-            canvas.drawCircle(cx, cy, host.dp(12f).toFloat(), paint)
-            paint.style = Paint.Style.FILL
-            return
-        }
+        val r = min(w, h) * 0.5f
+
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.color = 0xF2F5F5F7.toInt()
+        paint.setShadowLayer(max(7f, r * 0.28f), 0f, max(1.5f, r * 0.05f), 0x8A000000.toInt())
+
         if (host.playing) {
-            barRect.set(
-                cx - host.dp(10f),
-                cy - host.dp(13f),
-                cx - host.dp(3f),
-                cy + host.dp(13f)
-            )
-            canvas.drawRoundRect(barRect, host.dp(2f).toFloat(), host.dp(2f).toFloat(), paint)
-            barRect.set(
-                cx + host.dp(3f),
-                cy - host.dp(13f),
-                cx + host.dp(10f),
-                cy + host.dp(13f)
-            )
-            canvas.drawRoundRect(barRect, host.dp(2f).toFloat(), host.dp(2f).toFloat(), paint)
+            paint.style = Paint.Style.FILL
+            val bw = r * 0.195f
+            val bh = r * 0.45f
+            val gap = r * 0.14f
+            val cr = bw * 0.42f
+            barRect.set(cx - gap - bw, cy - bh, cx - gap, cy + bh)
+            canvas.drawRoundRect(barRect, cr, cr, paint)
+            barRect.set(cx + gap, cy - bh, cx + gap + bw, cy + bh)
+            canvas.drawRoundRect(barRect, cr, cr, paint)
         } else {
             val p = playPath
             p.rewind()
-            p.moveTo(cx - host.dp(8f), cy - host.dp(14f))
-            p.lineTo(cx + host.dp(15f), cy)
-            p.lineTo(cx - host.dp(8f), cy + host.dp(14f))
+            p.moveTo(cx - r * 0.24f, cy - r * 0.42f)
+            p.lineTo(cx + r * 0.42f, cy)
+            p.lineTo(cx - r * 0.24f, cy + r * 0.42f)
             p.close()
             paint.strokeJoin = Paint.Join.ROUND
-            paint.strokeWidth = host.dp(3f).toFloat()
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeWidth = max(3.2f, r * 0.125f)
             paint.style = Paint.Style.FILL_AND_STROKE
             canvas.drawPath(p, paint)
-            paint.style = Paint.Style.FILL
         }
     }
 }

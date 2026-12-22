@@ -583,7 +583,7 @@ object TvCacheManager {
         }
         meterCard.addView(barTrack, barLp)
 
-        val breakdownTv = a.text("", 12f, 0xffb8c5d9.toInt()).apply {
+        val breakdownTv = a.text("", 12f, 0xffc2c2ca.toInt()).apply {
             setLineSpacing(a.dp(2f).toFloat(), 1.08f)
         }
         meterCard.addView(breakdownTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

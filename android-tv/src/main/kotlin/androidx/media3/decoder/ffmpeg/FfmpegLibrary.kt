@@ -68,13 +68,17 @@ object FfmpegLibrary {
     internal fun getCodecName(mimeType: String): String? = when (mimeType) {
         MimeTypes.AUDIO_AAC -> "aac"
         MimeTypes.AUDIO_MPEG,
-        MimeTypes.AUDIO_MPEG_L1,
-        MimeTypes.AUDIO_MPEG_L2 -> "mp3"
+        MimeTypes.AUDIO_MPEG_L1 -> "mp3"
+        MimeTypes.AUDIO_MPEG_L2,
+        "audio/mp2" -> "mp2"
         MimeTypes.AUDIO_AC3 -> "ac3"
         MimeTypes.AUDIO_E_AC3,
         MimeTypes.AUDIO_E_AC3_JOC -> "eac3"
+        MimeTypes.AUDIO_AC4,
+        "audio/ac4" -> "ac4"
         MimeTypes.AUDIO_TRUEHD -> "truehd"
         "audio/mlp" -> "mlp"
+        "audio/x-ms-wma" -> "wmav2"
         MimeTypes.AUDIO_DTS,
         MimeTypes.AUDIO_DTS_HD,
         MimeTypes.AUDIO_DTS_EXPRESS,

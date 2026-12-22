@@ -40,7 +40,7 @@ internal object KinoTmdbSettingsDialog {
             a.text(
                 "配置个人 TMDB v3 API Key（或 v4 Token）后，首页与详情页将优先拉取官方高清横版剧照与透明艺术字（ClearLogo）。内置 DoH 防 DNS 污染，反代域名可选留空。",
                 13.5f,
-                0xffcbd5e1.toInt(),
+                0xffcfcfd6.toInt(),
             )
         desc.setLineSpacing(a.dp(3f).toFloat(), 1.05f)
         body.addView(desc)

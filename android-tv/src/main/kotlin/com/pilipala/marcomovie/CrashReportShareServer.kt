@@ -177,12 +177,7 @@ internal class CrashReportShareServer @Throws(IOException::class) constructor(
                         )
                 val reqHost = headers["host"]
                 val localPort = socket.localPort
-                val expectedHost = "${s.localAddress.hostAddress}:$localPort"
-                if (reqHost == null ||
-                    (!reqHost.equals(expectedHost, ignoreCase = true) &&
-                        !reqHost.equals("127.0.0.1:$localPort", ignoreCase = true) &&
-                        !reqHost.equals("localhost:$localPort", ignoreCase = true))
-                ) {
+                if (!KinoCompanionHttpSupport.isAllowedLanHostHeader(reqHost, s.localAddress?.hostAddress, localPort)) {
                     reply(out, 403, "text/plain; charset=utf-8", "Host 校验失败", null)
                     return
                 }

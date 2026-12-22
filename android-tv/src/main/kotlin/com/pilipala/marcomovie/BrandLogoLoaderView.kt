@@ -13,8 +13,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Kino A1 Optical-Balance `K` + upper-right red dot loader backed by Kotlin
- * [KinoApertureRenderer].
+ * Monochrome Liquid Glass video loader backed by [KinoApertureRenderer]:
+ * - [Style.WIDESCREEN_FILAMENTS]: 2.39:1 widescreen light filaments for initial playback launch.
+ * - [Style.OPTICAL_RING]: dual counter-rotating optical lens focus ring for mid-playback buffering.
  */
 class BrandLogoLoaderView(context: Context) : View(context) {
     enum class Style {
@@ -41,6 +42,7 @@ class BrandLogoLoaderView(context: Context) : View(context) {
     fun setStyle(style: Style) {
         if (this.style == style) return
         this.style = style
+        requestLayout()
         invalidate()
     }
 
@@ -81,22 +83,36 @@ class BrandLogoLoaderView(context: Context) : View(context) {
         }
     }
 
+    private fun cycleSeconds(): Float =
+        if (style == Style.OPTICAL_RING) CYCLE_OPTICAL_SECONDS else CYCLE_FILAMENTS_SECONDS
+
     private fun advanceFrame(dtSeconds: Float): Boolean {
         if (!canAnimate()) {
             loopRunning = false
             return false
         }
-        phase = (phase + min(dtSeconds, 0.05f) / CYCLE_SECONDS) % 1f
+        phase = (phase + min(dtSeconds, 0.05f) / cycleSeconds()) % 1f
         invalidate()
         return true
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val density = resources?.displayMetrics?.density ?: 1f
-        val defaultPx = max(1, (46f * density).roundToInt())
+        val defaultW =
+            if (style == Style.OPTICAL_RING) {
+                max(1, (92f * density).roundToInt())
+            } else {
+                max(1, (184f * density).roundToInt())
+            }
+        val defaultH =
+            if (style == Style.OPTICAL_RING) {
+                max(1, (28f * density).roundToInt())
+            } else {
+                max(1, (36f * density).roundToInt())
+            }
         setMeasuredDimension(
-            resolveSize(defaultPx, widthMeasureSpec),
-            resolveSize(defaultPx, heightMeasureSpec),
+            resolveSize(defaultW, widthMeasureSpec),
+            resolveSize(defaultH, heightMeasureSpec),
         )
     }
 
@@ -160,7 +176,8 @@ class BrandLogoLoaderView(context: Context) : View(context) {
         @JvmField
         val SPROCKET_RATIOS = floatArrayOf(0.16f, 0.27f, 0.38f, 0.72f, 0.84f)
 
-        private const val CYCLE_SECONDS = 0.68f
+        private const val CYCLE_FILAMENTS_SECONDS = 2.20f
+        private const val CYCLE_OPTICAL_SECONDS = 1.80f
 
         private fun clamp01(v: Float): Float = max(0f, min(1f, v))
 
@@ -200,9 +217,7 @@ class BrandLogoLoaderView(context: Context) : View(context) {
         ): Boolean = attached && viewVisible && windowVisible && active
 
         @JvmStatic
-        fun resolveEffectiveReducedMotion(
-            explicitOverride: Boolean?,
-            hostReduced: Boolean,
-        ): Boolean = explicitOverride ?: hostReduced
+        fun resolveEffectiveReducedMotion(override: Boolean?, activityReduced: Boolean): Boolean =
+            override ?: activityReduced
     }
 }

@@ -25,43 +25,73 @@ internal object KinoOnlineSubtitleFormatSupport {
     fun classifyLangBucket(title: String?, langHint: String?): String {
         val combined =
             ((title ?: "") + " " + (langHint ?: "")).lowercase(Locale.ROOT)
+        val w = KinoSubtitleTrackPolicy::hasWord
         val hasChs =
             combined.contains("简体") ||
                 combined.contains("简中") ||
-                combined.contains("chs") ||
+                combined.contains("官简") ||
+                combined.contains("大陆") ||
                 combined.contains("zh-cn") ||
+                combined.contains("zh_cn") ||
+                combined.contains("zh-sg") ||
                 combined.contains("zh-hans") ||
-                combined.contains("sc") ||
-                combined.contains("gb")
+                combined.contains("hans") ||
+                w(combined, "chs") ||
+                w(combined, "sc") ||
+                w(combined, "gb") ||
+                w(combined, "gbk")
         val hasCht =
             combined.contains("繁体") ||
                 combined.contains("繁體") ||
                 combined.contains("繁中") ||
-                combined.contains("cht") ||
+                combined.contains("港繁") ||
+                combined.contains("台繁") ||
+                combined.contains("正体") ||
+                combined.contains("正體") ||
                 combined.contains("zh-tw") ||
+                combined.contains("zh_tw") ||
+                combined.contains("zh-hk") ||
                 combined.contains("zh-hant") ||
-                combined.contains("big5")
+                combined.contains("hant") ||
+                w(combined, "cht") ||
+                w(combined, "tc") ||
+                w(combined, "big5")
         val hasZhGeneric =
             combined.contains("中文") ||
+                combined.contains("中字") ||
                 combined.contains("chinese") ||
-                combined.contains("zho") ||
-                combined.contains("chi") ||
-                combined.contains("zh")
+                w(combined, "zho") ||
+                w(combined, "chi") ||
+                w(combined, "cmn") ||
+                w(combined, "zh")
         val hasEng =
             combined.contains("英文") ||
                 combined.contains("英语") ||
                 combined.contains("english") ||
-                combined.contains("eng") ||
-                combined.contains("en")
+                w(combined, "eng") ||
+                w(combined, "en")
         val explicitBilingual =
             combined.contains("双语") ||
                 combined.contains("雙語") ||
+                combined.contains("双字") ||
+                combined.contains("雙字") ||
                 combined.contains("中英") ||
+                combined.contains("英中") ||
                 combined.contains("简英") ||
                 combined.contains("繁英") ||
+                combined.contains("中日") ||
+                combined.contains("中韩") ||
+                combined.contains("bilingual") ||
                 combined.contains("chs&eng") ||
+                combined.contains("chs+eng") ||
                 combined.contains("chs.eng") ||
-                combined.contains("cht&eng")
+                combined.contains("chs_eng") ||
+                combined.contains("cht&eng") ||
+                combined.contains("cht+eng") ||
+                combined.contains("cht.eng") ||
+                combined.contains("cht_eng") ||
+                combined.contains("sc+en") ||
+                combined.contains("tc+en")
         if (explicitBilingual || ((hasChs || hasCht || hasZhGeneric) && hasEng)) {
             return KinoOnlineSubtitleClient.LANG_BILINGUAL
         }

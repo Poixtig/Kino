@@ -99,7 +99,7 @@ internal class TvFirstPlayGuideOverlay(
         scrimPaint.color = 0x9a05070c.toInt()
         clearPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         haloPaint.style = Paint.Style.STROKE
-        haloPaint.color = 0x485ac8fa
+        haloPaint.color = 0x42f5f5f7
         ringPaint.style = Paint.Style.STROKE
         ringPaint.color = 0xf4ffffff.toInt()
 

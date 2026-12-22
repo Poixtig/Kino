@@ -333,7 +333,7 @@ object KinoSourcePickerSubscriptionActions {
                         input.setSingleLine(true)
                         input.setTextColor(MainActivity.WHITE)
                         input.setHintTextColor(0xff9299a8.toInt())
-                        input.setBackgroundColor(0xff232834.toInt())
+                        input.setBackgroundColor(0xff202026.toInt())
                         input.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
                         input.setSelection(input.text?.length ?: 0)
                         AppDialog.Builder(a)

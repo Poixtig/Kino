@@ -105,7 +105,7 @@ internal object MobileShell {
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
             val radius = h / 2f
-            val trackColor = blendColor(0x58787880, 0xFF0A84FF.toInt(), progress)
+            val trackColor = blendColor(0x44585862, 0x7AFFFFFF, progress)
             paint.style = Paint.Style.FILL
             paint.color = trackColor
             trackRect.set(0f, 0f, w, h)
@@ -217,7 +217,7 @@ internal object MobileShell {
 
             paint.style = Paint.Style.STROKE
             paint.color = strokeColor
-            paint.strokeWidth = dp(1.65f)
+            paint.strokeWidth = dp(1.75f)
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeJoin = Paint.Join.ROUND
 
@@ -288,15 +288,15 @@ internal object MobileShell {
                 }
                 ICON_FOLDER_FILE -> {
                     val folder = path1()
-                    folder.moveTo(cx - dp(8.2f), cy - dp(6.8f))
-                    folder.lineTo(cx - dp(2.2f), cy - dp(6.8f))
+                    folder.moveTo(cx - dp(8.2f), cy - dp(6.6f))
+                    folder.lineTo(cx - dp(2.2f), cy - dp(6.6f))
                     folder.lineTo(cx + dp(0.2f), cy - dp(4.2f))
                     folder.lineTo(cx + dp(8.2f), cy - dp(4.2f))
-                    folder.lineTo(cx + dp(8.2f), cy + dp(7.2f))
-                    folder.lineTo(cx - dp(8.2f), cy + dp(7.2f))
+                    folder.lineTo(cx + dp(8.2f), cy + dp(7f))
+                    folder.lineTo(cx - dp(8.2f), cy + dp(7f))
                     folder.close()
                     c.drawPath(folder, paint)
-                    c.drawLine(cx - dp(8f), cy - dp(0.8f), cx + dp(8f), cy - dp(0.8f), paint)
+                    c.drawCircle(cx, cy + dp(1.4f), dp(1.9f), paint)
                 }
                 ICON_LIVE_TV -> {
                     val tv = rect(cx - dp(8f), cy - dp(3.8f), cx + dp(8f), cy + dp(7.5f))
@@ -319,20 +319,10 @@ internal object MobileShell {
                     c.drawLine(lx + dp(3f), by + dp(2.6f), lx, by, paint)
                 }
                 ICON_PLUGIN_EXT -> {
-                    val s = dp(5.6f)
-                    val g = dp(1.4f)
-                    val r = dp(1.5f)
-                    c.drawRoundRect(rect(cx - g - s, cy - g - s, cx - g, cy - g), r, r, paint)
-                    c.drawRoundRect(rect(cx - g - s, cy + g, cx - g, cy + g + s), r, r, paint)
-                    c.drawRoundRect(rect(cx + g, cy + g, cx + g + s, cy + g + s), r, r, paint)
-                    paint.style = Paint.Style.FILL
-                    val off = dp(0.8f)
-                    c.drawRoundRect(
-                        rect(cx + g + off, cy - g - s - off, cx + g + s + off, cy - g - off),
-                        r,
-                        r,
-                        paint
-                    )
+                    // Jigsaw puzzle piece (top & right tabs)
+                    c.drawRoundRect(rect(cx - dp(6.8f), cy - dp(3.8f), cx + dp(3.8f), cy + dp(6.8f)), dp(2.2f), dp(2.2f), paint)
+                    c.drawArc(rect(cx - dp(3.8f), cy - dp(8.2f), cx + dp(0.8f), cy - dp(3.6f)), 180f, 180f, false, paint)
+                    c.drawArc(rect(cx + dp(3.6f), cy - dp(0.8f), cx + dp(8.2f), cy + dp(3.8f)), -90f, 180f, false, paint)
                 }
                 ICON_ENGINE_CORE -> {
                     c.drawCircle(cx, cy, dp(8.5f), paint)
@@ -367,13 +357,13 @@ internal object MobileShell {
                     )
                 }
                 ICON_HDR_TUNNEL -> {
-                    val scr = rect(cx - dp(8.5f), cy - dp(6.5f), cx + dp(8.5f), cy + dp(6.5f))
-                    c.drawRoundRect(scr, dp(2.5f), dp(2.5f), paint)
-                    c.drawCircle(cx, cy, dp(2.4f), paint)
-                    c.drawLine(cx, cy - dp(4.6f), cx, cy - dp(3.8f), paint)
-                    c.drawLine(cx, cy + dp(3.8f), cx, cy + dp(4.6f), paint)
-                    c.drawLine(cx - dp(4.8f), cy, cx - dp(3.8f), cy, paint)
-                    c.drawLine(cx + dp(3.8f), cy, cx + dp(4.8f), cy, paint)
+                    // Double concentric tunnel arches
+                    c.drawArc(rect(cx - dp(7.2f), cy - dp(7.6f), cx + dp(7.2f), cy + dp(6.8f)), 180f, 180f, false, paint)
+                    c.drawLine(cx - dp(7.2f), cy - dp(0.4f), cx - dp(7.2f), cy + dp(7.2f), paint)
+                    c.drawLine(cx + dp(7.2f), cy - dp(0.4f), cx + dp(7.2f), cy + dp(7.2f), paint)
+                    c.drawArc(rect(cx - dp(3.6f), cy - dp(3.4f), cx + dp(3.6f), cy + dp(3.8f)), 180f, 180f, false, paint)
+                    c.drawLine(cx - dp(3.6f), cy + dp(0.2f), cx - dp(3.6f), cy + dp(7.2f), paint)
+                    c.drawLine(cx + dp(3.6f), cy + dp(0.2f), cx + dp(3.6f), cy + dp(7.2f), paint)
                 }
                 ICON_AUTO_NEXT -> {
                     paint.style = Paint.Style.FILL
@@ -393,24 +383,21 @@ internal object MobileShell {
                     c.drawLine(cx + dp(6.8f), cy - dp(4.5f), cx + dp(6.8f), cy + dp(4.5f), paint)
                 }
                 ICON_SKIP_TIMELINE -> {
-                    c.drawLine(cx - dp(8f), cy + dp(5f), cx + dp(8f), cy + dp(5f), paint)
-                    c.drawLine(cx - dp(5f), cy + dp(2.5f), cx - dp(5f), cy + dp(7.2f), paint)
-                    c.drawLine(cx + dp(5f), cy + dp(2.5f), cx + dp(5f), cy + dp(7.2f), paint)
-                    c.drawArc(
-                        rect(cx - dp(6.5f), cy - dp(6.5f), cx + dp(6.5f), cy + dp(3.5f)),
-                        195f,
-                        150f,
-                        false,
-                        paint
-                    )
-                    c.drawLine(cx + dp(3.6f), cy - dp(3.2f), cx + dp(6.5f), cy - dp(1f), paint)
-                    c.drawLine(cx + dp(3.2f), cy - dp(0.4f), cx + dp(6.5f), cy - dp(1f), paint)
+                    // Left start marker + baseline + arcing skip arrow
+                    c.drawLine(cx - dp(7.5f), cy - dp(5.8f), cx - dp(7.5f), cy + dp(5.8f), paint)
+                    c.drawLine(cx - dp(7.5f), cy + dp(5.8f), cx + dp(7.5f), cy + dp(5.8f), paint)
+                    c.drawArc(rect(cx - dp(5.6f), cy - dp(6.2f), cx + dp(7f), cy + dp(5.2f)), 200f, 145f, false, paint)
+                    c.drawLine(cx + dp(4.2f), cy - dp(3f), cx + dp(7f), cy - dp(0.2f), paint)
+                    c.drawLine(cx + dp(4.5f), cy + dp(2.6f), cx + dp(7f), cy - dp(0.2f), paint)
                 }
                 ICON_SUBTITLE -> {
                     val box = rect(cx - dp(8.5f), cy - dp(6.5f), cx + dp(8.5f), cy + dp(6.5f))
-                    c.drawRoundRect(box, dp(2.5f), dp(2.5f), paint)
-                    c.drawLine(cx - dp(5.2f), cy + dp(0.5f), cx + dp(5.2f), cy + dp(0.5f), paint)
-                    c.drawLine(cx - dp(3.6f), cy + dp(3.5f), cx + dp(3.6f), cy + dp(3.5f), paint)
+                    c.drawRoundRect(box, dp(2.6f), dp(2.6f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawRoundRect(rect(cx - dp(5.5f), cy - dp(0.6f), cx + dp(1.5f), cy + dp(1.3f)), dp(0.9f), dp(0.9f), paint)
+                    c.drawRoundRect(rect(cx + dp(3f), cy - dp(0.6f), cx + dp(5.5f), cy + dp(1.3f)), dp(0.9f), dp(0.9f), paint)
+                    c.drawRoundRect(rect(cx - dp(5.5f), cy + dp(2.5f), cx - dp(1.5f), cy + dp(4.4f)), dp(0.9f), dp(0.9f), paint)
+                    c.drawRoundRect(rect(cx + dp(0.2f), cy + dp(2.5f), cx + dp(5.5f), cy + dp(4.4f)), dp(0.9f), dp(0.9f), paint)
                 }
                 ICON_HERO_CARD -> {
                     val card = rect(cx - dp(8.5f), cy - dp(6.5f), cx + dp(8.5f), cy + dp(6.5f))
@@ -441,12 +428,9 @@ internal object MobileShell {
                     c.drawLine(cx + dp(3f), cy + dp(3f), cx + d - dp(0.6f), cy + d - dp(0.6f), paint)
                 }
                 ICON_NAV_FONT -> {
-                    c.drawLine(cx - dp(3.5f), cy - dp(6.5f), cx - dp(7.2f), cy + dp(3f), paint)
-                    c.drawLine(cx - dp(3.5f), cy - dp(6.5f), cx + dp(0.2f), cy + dp(3f), paint)
-                    c.drawLine(cx - dp(6f), cy - dp(0.2f), cx - dp(1f), cy - dp(0.2f), paint)
-                    c.drawCircle(cx + dp(4.8f), cy + dp(0.2f), dp(2.6f), paint)
-                    c.drawLine(cx + dp(7.4f), cy - dp(2.4f), cx + dp(7.4f), cy + dp(3f), paint)
-                    c.drawLine(cx - dp(7.5f), cy + dp(7f), cx + dp(7.5f), cy + dp(7f), paint)
+                    c.drawRoundRect(rect(cx - dp(8.2f), cy - dp(6f), cx + dp(8.2f), cy - dp(1f)), dp(2.5f), dp(2.5f), paint)
+                    c.drawLine(cx - dp(5.5f), cy + dp(3f), cx + dp(5.5f), cy + dp(3f), paint)
+                    c.drawLine(cx - dp(3f), cy + dp(6.4f), cx + dp(3f), cy + dp(6.4f), paint)
                 }
                 ICON_GLASS_BLUR -> {
                     c.drawCircle(cx - dp(2.6f), cy - dp(2.2f), dp(5.4f), paint)
@@ -458,15 +442,11 @@ internal object MobileShell {
                     c.drawCircle(cx + dp(2.8f), cy + dp(2.4f), dp(5.4f), paint)
                 }
                 ICON_MOTION_SPARK -> {
-                    val bolt = path1()
-                    bolt.moveTo(cx + dp(1.2f), cy - dp(8.2f))
-                    bolt.lineTo(cx - dp(5.2f), cy + dp(0.6f))
-                    bolt.lineTo(cx + dp(0.2f), cy + dp(0.6f))
-                    bolt.lineTo(cx - dp(1.2f), cy + dp(8.2f))
-                    bolt.lineTo(cx + dp(5.2f), cy - dp(0.6f))
-                    bolt.lineTo(cx - dp(0.2f), cy - dp(0.6f))
-                    bolt.close()
-                    c.drawPath(bolt, paint)
+                    // 3 motion trail lines + circle
+                    c.drawLine(cx - dp(8f), cy - dp(3.5f), cx - dp(2f), cy - dp(3.5f), paint)
+                    c.drawLine(cx - dp(6.2f), cy, cx - dp(1f), cy, paint)
+                    c.drawLine(cx - dp(8f), cy + dp(3.5f), cx - dp(2.5f), cy + dp(3.5f), paint)
+                    c.drawCircle(cx + dp(3.8f), cy, dp(3.8f), paint)
                 }
                 ICON_TRASH_CLEAR -> {
                     c.drawLine(cx - dp(7.2f), cy - dp(5.2f), cx + dp(7.2f), cy - dp(5.2f), paint)
@@ -567,30 +547,31 @@ internal object MobileShell {
                     c.drawLine(cx + dp(1.2f), cy + dp(3.2f), cx + dp(3.2f), cy + dp(1.2f), paint)
                 }
                 ICON_DANMAKU -> {
-                    c.drawRoundRect(
-                        rect(cx - dp(8.2f), cy - dp(6f), cx + dp(8.2f), cy + dp(6f)),
-                        dp(2.8f),
-                        dp(2.8f),
-                        paint
-                    )
-                    c.drawLine(cx - dp(5.2f), cy - dp(2.5f), cx + dp(1.8f), cy - dp(2.5f), paint)
-                    c.drawLine(cx - dp(1.2f), cy, cx + dp(5.4f), cy, paint)
-                    c.drawLine(cx - dp(4.5f), cy + dp(2.5f), cx + dp(0.5f), cy + dp(2.5f), paint)
+                    // Frameless 3 staggered dot+line danmaku streaks (matches player danmaku icon)
+                    paint.style = Paint.Style.FILL
+                    val dr = dp(1.4f)
+                    c.drawCircle(cx - dp(7f), cy - dp(4.2f), dr, paint)
+                    c.drawCircle(cx - dp(3.5f), cy, dr, paint)
+                    c.drawCircle(cx - dp(7f), cy + dp(4.2f), dr, paint)
+                    paint.style = Paint.Style.STROKE
+                    c.drawLine(cx - dp(4f), cy - dp(4.2f), cx + dp(4.8f), cy - dp(4.2f), paint)
+                    c.drawLine(cx - dp(0.5f), cy, cx + dp(7.6f), cy, paint)
+                    c.drawLine(cx - dp(4f), cy + dp(4.2f), cx + dp(2.8f), cy + dp(4.2f), paint)
                 }
                 ICON_TOOLBAR_ORDER -> {
                     c.drawRoundRect(
-                        rect(cx - dp(8.5f), cy - dp(4.2f), cx + dp(8.5f), cy + dp(4.2f)),
-                        dp(4.2f),
-                        dp(4.2f),
+                        rect(cx - dp(8.4f), cy - dp(3.2f), cx + dp(8.4f), cy + dp(4f)),
+                        dp(3.6f),
+                        dp(3.6f),
                         paint
                     )
                     paint.style = Paint.Style.FILL
-                    c.drawCircle(cx - dp(4.2f), cy, dp(1.5f), paint)
-                    c.drawCircle(cx, cy, dp(1.5f), paint)
-                    c.drawCircle(cx + dp(4.2f), cy, dp(1.5f), paint)
+                    c.drawCircle(cx - dp(4f), cy + dp(0.4f), dp(1.4f), paint)
+                    c.drawCircle(cx, cy + dp(0.4f), dp(1.4f), paint)
+                    c.drawCircle(cx + dp(4f), cy + dp(0.4f), dp(1.4f), paint)
                     paint.style = Paint.Style.STROKE
-                    c.drawLine(cx - dp(3.5f), cy - dp(7.2f), cx + dp(3.5f), cy - dp(7.2f), paint)
-                    c.drawLine(cx + dp(1.8f), cy - dp(8.6f), cx + dp(3.5f), cy - dp(7.2f), paint)
+                    c.drawLine(cx - dp(3f), cy - dp(6.2f), cx, cy - dp(8f), paint)
+                    c.drawLine(cx, cy - dp(8f), cx + dp(3f), cy - dp(6.2f), paint)
                 }
                 ICON_RESTORE_IMPORT -> {
                     c.drawLine(cx - dp(7.5f), cy + dp(2.5f), cx - dp(7.5f), cy + dp(6.8f), paint)
@@ -712,10 +693,24 @@ internal object MobileShell {
                     c.drawLine(cx + dp(5.8f), cy + dp(5.5f), cx + dp(5.8f), cy - dp(5.5f), paint)
                 }
                 ICON_TMDB_KEY -> {
-                    c.drawCircle(cx - dp(3.6f), cy, dp(3.8f), paint)
-                    c.drawLine(cx + dp(0.2f), cy, cx + dp(8f), cy, paint)
-                    c.drawLine(cx + dp(4.5f), cy, cx + dp(4.5f), cy + dp(3.2f), paint)
-                    c.drawLine(cx + dp(7.5f), cy, cx + dp(7.5f), cy + dp(2.5f), paint)
+                    // Cinema film frame with center star (TMDB artwork)
+                    c.drawRoundRect(rect(cx - dp(8.2f), cy - dp(6.6f), cx + dp(8.2f), cy + dp(6.6f)), dp(2.2f), dp(2.2f), paint)
+                    c.drawLine(cx - dp(4.6f), cy - dp(6.6f), cx - dp(4.6f), cy + dp(6.6f), paint)
+                    c.drawLine(cx + dp(4.6f), cy - dp(6.6f), cx + dp(4.6f), cy + dp(6.6f), paint)
+                    paint.style = Paint.Style.FILL
+                    val st = path1()
+                    st.moveTo(cx, cy - dp(3.2f))
+                    st.lineTo(cx + dp(1.1f), cy - dp(1f))
+                    st.lineTo(cx + dp(3.4f), cy - dp(0.7f))
+                    st.lineTo(cx + dp(1.7f), cy + dp(0.9f))
+                    st.lineTo(cx + dp(2.1f), cy + dp(3.2f))
+                    st.lineTo(cx, cy + dp(2f))
+                    st.lineTo(cx - dp(2.1f), cy + dp(3.2f))
+                    st.lineTo(cx - dp(1.7f), cy + dp(0.9f))
+                    st.lineTo(cx - dp(3.4f), cy - dp(0.7f))
+                    st.lineTo(cx - dp(1.1f), cy - dp(1f))
+                    st.close()
+                    c.drawPath(st, paint)
                 }
                 ICON_REMOTE_KEY -> {
                     c.drawRoundRect(
@@ -1097,15 +1092,15 @@ internal object MobileShell {
                     paint.style = Paint.Style.FILL
                     c.drawCircle(cx, cy - dp(1.4f), dp(1.5f), paint)
                 }
-                else -> {
+                ICON_UPDATE_CLOUD, else -> {
                     c.drawArc(
-                        rect(dp(9.5f), dp(9.5f), w - dp(9.5f), h - dp(9.5f)),
+                        rect(cx - dp(7.4f), cy - dp(7.4f), cx + dp(7.4f), cy + dp(7.4f)),
                         -30f,
                         300f,
                         false,
                         paint
                     )
-                    c.drawLine(cx, dp(13f), cx, cy + dp(3.5f), paint)
+                    c.drawLine(cx, cy - dp(3.6f), cx, cy + dp(3.6f), paint)
                     c.drawLine(cx - dp(2.8f), cy + dp(0.8f), cx, cy + dp(3.6f), paint)
                     c.drawLine(cx + dp(2.8f), cy + dp(0.8f), cx, cy + dp(3.6f), paint)
                 }
@@ -1223,25 +1218,95 @@ internal object MobileShell {
             fun kindForSetting(key: String?, title: String?): Int {
                 val k = key ?: ""
                 val t = title ?: ""
-                // Sidebar categories
+
+                // 1. Sidebar primary categories (exact key match)
+                if (k == "settings-sources" || k == "settings-data") return ICON_SOURCES
+                if (k == "settings-playback") return ICON_PLAYBACK
+                if (k == "settings-subtitle-danmu") return ICON_SUBTITLE
+                if (k == "settings-appearance") return ICON_APPEARANCE
+                if (k == "settings-data-sync") return ICON_BACKUP_SAFE
+                if (k == "settings-updates") return ICON_UPDATE_CLOUD
+
+                // 2. Exact Prefs.* & settings-* / setting-* tag bindings (100% deterministic, zero collisions)
+                when (k) {
+                    "settings-import" -> return ICON_IMPORT_SUB
+                    "settings-source-manager" -> return ICON_MANAGE_SUB
+                    "settings-library-view" -> return ICON_GRID_COLS
+                    "settings-source-check" -> return ICON_SOURCE_CHECK
+                    "settings-qr-remote-console" -> return ICON_QR_COMPANION
+                    Prefs.COMPANION_AUTO_START -> return ICON_COMPANION_BOOT
+                    Prefs.SUBSCRIPTION_AUTO_UPDATE -> return ICON_DAILY_AUTO
+                    "settings-live-import" -> return ICON_LIVE_TV
+                    "settings-accounts" -> return ICON_NETDISK
+                    Prefs.WEBVIEW_JS_FALLBACK -> return ICON_LINK_CODE
+                    Prefs.EXPERIMENTAL_CSP -> return ICON_PLUGIN_EXT
+                    Prefs.ONLY_ALLOW_HTTPS_PLUGINS -> return ICON_HTTPS_LOCK
+                    Prefs.LIVE_HIGH_QUALITY -> return ICON_LIVE_SIGNAL
+                    Prefs.LIVE_MERGE_SOURCES -> return ICON_LIVE_MERGE
+                    Prefs.LIVE_DEINTERLACE_1080I -> return ICON_LIVE_DEINT
+                    Prefs.TV_LIVE_TOP_RIGHT_CLOCK -> return ICON_LIVE_CLOCK
+                    Prefs.TV_MPV_PASSTHROUGH -> return ICON_HDMI_PASS
+                    Prefs.PLAYER_PREWARM -> return ICON_PREWARM_BOLT
+                    Prefs.AUTO_PLAY_DETAIL -> return ICON_AUTO_PLAY
+                    Prefs.AUTO_NEXT -> return ICON_AUTO_NEXT
+                    Prefs.CLEAN_SOURCE_NAMES -> return ICON_PURE_NAME
+                    Prefs.TV_PAUSE_SCREENSAVER -> return ICON_SCREENSAVER
+                    Prefs.TUNNELED_PLAYBACK -> return ICON_HDR_TUNNEL
+                    Prefs.ANIME4K_ENABLED -> return ICON_ANIME4K
+                    Prefs.HLS_PROXY_ENABLED -> return ICON_HLS_PROXY
+                    Prefs.HLS_AD_STRIP -> return ICON_AD_SCISSORS
+                    Prefs.RUST_STREAM_ENGINE -> return ICON_RUST_ENGINE
+                    Prefs.SOFTWARE_AUDIO -> return ICON_AUDIO_WAVE
+                    Prefs.PREFER_AAC -> return ICON_AAC_TRACK
+                    "settings-decoders" -> return ICON_DECODER_CHIP
+                    Prefs.DANMAKU_DEFAULT -> return ICON_DANMAKU
+                    "setting-danmu-panel" -> return ICON_DANMAKU_SRV
+                    Prefs.TV_EPISODE_CARDS -> return ICON_EP_CARDS
+                    Prefs.TV_SEEK_PREVIEW -> return ICON_SEEK_THUMB
+                    Prefs.TV_EPISODE_METADATA -> return ICON_EP_META
+                    "setting-episode-credits" -> return ICON_EP_SOURCE
+                    Prefs.TV_DETAIL_ARTWORK, "settings-wallpaper" -> return ICON_WALLPAPER
+                    Prefs.TV_FOCUS_SOUND -> return ICON_FOCUS_SOUND
+                    Prefs.REDUCED_TRANSPARENCY -> return ICON_GLASS_BLUR
+                    Prefs.REDUCED -> return ICON_MOTION_SPARK
+                    Prefs.TV_PLAYER_TOP_RIGHT_HUD -> return ICON_HUD_CLOCK
+                    "setting-ui_scale_percent", Prefs.UI_SCALE_PERCENT -> return ICON_UI_SCALE
+                    "settings-history" -> return ICON_HISTORY_CLOCK
+                    "settings-cloud-sync" -> return ICON_CLOUD_SYNC
+                    "settings-backup" -> return ICON_BACKUP_SAFE
+                    "settings-restore", "settings-restore-safe-copy" -> return ICON_RESTORE_IMPORT
+                    "settings-cache-manager", "settings-clear-images" -> return ICON_CACHE_BROOM
+                    "settings-clear-history", "settings-reset-history" -> return ICON_TRASH_CLEAR
+                    "settings-reset" -> return ICON_FACTORY_RESET
+                    "settings-logs" -> return ICON_DIAGNOSTIC_LOG
+                    "settings-crash-feedback" -> return ICON_CRASH_MAIL
+                    "settings-update-full" -> return ICON_UPDATE_CENTER
+                }
+
+                // Prefix/contains key checks for dynamic setting-* tags
+                if (k.contains(Prefs.TV_GLASS_TIER)) return ICON_GLASS_TIER
+                if (k.contains(Prefs.TV_DOCK_POSITION)) return ICON_DOCK_POS
+                if (k.contains(Prefs.TV_PLAYER_TOOLBAR_ORDER)) return ICON_TOOLBAR_ORDER
+                if (k.contains(Prefs.SUBTITLE_SIZE) || k.contains(Prefs.SUBTITLE_STYLE)) return ICON_SUBTITLE
                 if (k.contains("settings-appearance")) return ICON_APPEARANCE
                 if (k.contains("settings-subtitle-danmu")) return ICON_SUBTITLE
                 if (k.contains("settings-playback")) return ICON_PLAYBACK
                 if (k.contains("settings-data-sync")) return ICON_BACKUP_SAFE
-                if (k.contains("settings-sources") || k.contains("settings-data")) return ICON_SOURCES
                 if (k.contains("settings-updates")) return ICON_UPDATE_CLOUD
 
-                // Cat 1: 片源与直播 (24 bespoke icons)
-                if (t.contains("导入订阅")) return ICON_IMPORT_SUB
-                if (t.contains("管理订阅")) return ICON_MANAGE_SUB
+                // 3. Semantic Chinese title fallbacks (Cat 1-6)
+                if (t.contains("导入订阅") || t.contains("导入或更新配置源")) return ICON_IMPORT_SUB
+                if (t.contains("管理订阅") || t.contains("已添加源")) return ICON_MANAGE_SUB
+                if (t.contains("片库视图")) return ICON_GRID_COLS
                 if (t.contains("搜索源核验") || t.contains("连通性")) return ICON_SOURCE_CHECK
-                if (t.contains("开机自启") && t.contains("伴侣")) return ICON_COMPANION_BOOT
+                if ((t.contains("开机自启") || t.contains("开机自动")) && t.contains("伴侣")) return ICON_COMPANION_BOOT
                 if (t.contains("手机伴侣") || t.contains("扫码")) return ICON_QR_COMPANION
                 if (t.contains("立即刷新")) return ICON_REFRESH_SUBS
                 if (t.contains("每天自动更新")) return ICON_DAILY_AUTO
                 if (t.contains("节目单") || t.contains("EPG")) return ICON_LIVE_EPG
                 if (t.contains("AList") || t.contains("alist")) return ICON_ALIST_SERVER
                 if (t.contains("存储权限") || t.contains("Cookie")) return ICON_FOLDER_FILE
+                if (t.contains("TMDB") || t.contains("刮削")) return ICON_TMDB_KEY
                 if (t.contains("MDBList") || t.contains("评分")) return ICON_MDBLIST_STAR
                 if (t.contains("WebView") || t.contains("JS 源")) return ICON_LINK_CODE
                 if (t.contains("HTTPS")) return ICON_HTTPS_LOCK
@@ -1251,67 +1316,56 @@ internal object MobileShell {
                 if (t.contains("1080i") || t.contains("抗撕裂")) return ICON_LIVE_DEINT
                 if (t.contains("常显时间") || (t.contains("直播") && t.contains("时间"))) return ICON_LIVE_CLOCK
 
-                // Cat 2: 播放 (16 bespoke icons)
                 if (t.contains("HDMI") || t.contains("直通")) return ICON_HDMI_PASS
                 if (t.contains("纯净片源") || t.contains("纯净名称")) return ICON_PURE_NAME
                 if (t.contains("屏保")) return ICON_SCREENSAVER
-                if (t.contains("色调映射") || t.contains("tonemap")) return ICON_HDR_TONEMAP
+                if (t.contains("色调映射") || t.contains("libplacebo")) return ICON_HDR_TONEMAP
                 if (t.contains("Anime4K") || t.contains("超分")) return ICON_ANIME4K
-                if (t.contains("HLS") || t.contains("分片代理")) return ICON_HLS_PROXY
+                if (t.contains("HLS") || t.contains("分片代理") || t.contains("伪装分片")) return ICON_HLS_PROXY
                 if (t.contains("Rust")) return ICON_RUST_ENGINE
-                if (k.contains(Prefs.PREFER_AAC) || t.contains("AAC")) return ICON_AAC_TRACK
+                if (t.contains("AAC")) return ICON_AAC_TRACK
 
-                // Cat 3: 字幕与弹幕 (6 bespoke icons)
-                if (t.contains("弹幕服务") || t.contains("弹幕源")) return ICON_DANMAKU_SRV
+                if (t.contains("弹幕服务") || t.contains("弹幕设置")) return ICON_DANMAKU_SRV
                 if (t.contains("屏蔽") || t.contains("过滤")) return ICON_DANMU_FILTER
                 if (t.contains("弹幕字号") || (t.contains("弹幕") && t.contains("样式"))) return ICON_DANMU_STYLE
                 if (t.contains("显示区域") || t.contains("弹幕区域")) return ICON_DANMU_AREA
+                if (t.contains("弹幕")) return ICON_DANMAKU
 
-                // Cat 4: 外观与遥控 (16 bespoke icons)
                 if (t.contains("选集详情卡")) return ICON_EP_CARDS
                 if (t.contains("快进预览")) return ICON_SEEK_THUMB
                 if (t.contains("补充分集")) return ICON_EP_META
                 if (t.contains("分集资料来源")) return ICON_EP_SOURCE
                 if (t.contains("轻触音效") || t.contains("焦点音效")) return ICON_FOCUS_SOUND
-                if (t.contains("右上角进度") || (t.contains("进度") && t.contains("时间"))) return ICON_HUD_CLOCK
+                if (t.contains("右上角") && t.contains("时间")) return ICON_HUD_CLOCK
                 if (t.contains("细进度条") || t.contains("常驻")) return ICON_SLIM_BAR
                 if (t.contains("规格提示") || t.contains("画质规格")) return ICON_START_SPEC
                 if (t.contains("导航栏位置")) return ICON_DOCK_POS
                 if (t.contains("毛玻璃质感") || t.contains("质感等级")) return ICON_GLASS_TIER
 
-                // Cat 6: 更新与诊断 (4 bespoke icons)
                 if (t.contains("崩溃") || t.contains("反馈")) return ICON_CRASH_MAIL
                 if (t.contains("更新中心")) return ICON_UPDATE_CENTER
+                if (t.contains("自动更新策略") || t.contains("更新")) return ICON_UPDATE_CLOUD
 
-                if (k.contains("settings-appearance")) return ICON_APPEARANCE
-                if (k.contains("settings-subtitle-danmu")) return ICON_SUBTITLE
-                if (k.contains("setting-danmu") || k.contains(Prefs.DANMAKU_DEFAULT) || t.contains("弹幕")) return ICON_DANMAKU
-                if (k.contains("settings-playback")) return ICON_PLAYBACK
-                if (k.contains("settings-data-sync")) return ICON_BACKUP_SAFE
-                if (k.contains("settings-sources") || k.contains("settings-data")) return ICON_SOURCES
-                if (k.contains("settings-updates") || t.contains("更新")) return ICON_UPDATE_CLOUD
-                if (k.contains("tmdb") || t.contains("TMDB") || t.contains("刮削")) return ICON_TMDB_KEY
-                if (k.contains("settings-cloud-sync") || t.contains("同步") || t.contains("WebDAV")) return ICON_CLOUD_SYNC
-                if (k.contains("settings-accounts") || t.contains("网盘")) return ICON_NETDISK
-                if (k.contains("settings-live-import") || t.contains("直播")) return ICON_LIVE_TV
-                if (k.contains("settings-import") || t.contains("配置源") || t.contains("订阅")) return ICON_LINK_CODE
-                if (k.contains(Prefs.TV_PLAYER_TOOLBAR_ORDER) || t.contains("工具条") || t.contains("按钮顺序")) return ICON_TOOLBAR_ORDER
-                if (k.contains("settings-depots") || t.contains("线路") || t.contains("切换")) return ICON_SWITCH_SOURCE
-                if (k.contains(Prefs.EXPERIMENTAL_CSP) || t.contains("扩展")) return ICON_PLUGIN_EXT
-                if (k.contains("settings-restore") || t.contains("还原") || t.contains("导入")) return ICON_RESTORE_IMPORT
-                if (k.contains("settings-backup") || t.contains("备份") || t.contains("导出")) return ICON_BACKUP_SAFE
-                if (k.contains("settings-logs") || t.contains("日志") || t.contains("诊断")) return ICON_DIAGNOSTIC_LOG
-                if (k.contains("clear-images") || t.contains("缓存")) return ICON_CACHE_BROOM
-                if (k.contains("clear-history") || t.contains("清除") || t.contains("清空")) return ICON_TRASH_CLEAR
-                if (k.contains("settings-reset") || t.contains("恢复默认") || t.contains("重置")) return ICON_FACTORY_RESET
-                if (k.contains("settings-history") || t.contains("历史")) return ICON_HISTORY_CLOCK
+                if (t.contains("同步") || t.contains("WebDAV")) return ICON_CLOUD_SYNC
+                if (t.contains("网盘")) return ICON_NETDISK
+                if (t.contains("直播")) return ICON_LIVE_TV
+                if (t.contains("工具条") || t.contains("按钮顺序")) return ICON_TOOLBAR_ORDER
+                if (t.contains("线路") || t.contains("切换")) return ICON_SWITCH_SOURCE
+                if (t.contains("扩展")) return ICON_PLUGIN_EXT
+                if (t.contains("还原") || t.contains("导入")) return ICON_RESTORE_IMPORT
+                if (t.contains("备份") || t.contains("导出")) return ICON_BACKUP_SAFE
+                if (t.contains("日志") || t.contains("诊断")) return ICON_DIAGNOSTIC_LOG
+                if (t.contains("缓存")) return ICON_CACHE_BROOM
+                if (t.contains("清除") || t.contains("清空") || t.contains("重置观看历史")) return ICON_TRASH_CLEAR
+                if (t.contains("恢复") || t.contains("重置")) return ICON_FACTORY_RESET
+                if (t.contains("历史")) return ICON_HISTORY_CLOCK
                 if (k.contains(Prefs.REPEAT_MODE) || t.contains("循环")) return ICON_REPEAT_LOOP
                 if (k.contains(Prefs.SHOW_HERO_BANNER) || t.contains("推荐卡片") || t.contains("首推") || t.contains("巨幕")) return ICON_HERO_CARD
                 if (k.contains(Prefs.UI_SCALE_PERCENT) || t.contains("界面大小") || t.contains("缩放")) return ICON_UI_SCALE
                 if (k.contains(Prefs.NAV_SCALE_PERCENT) || t.contains("导航栏")) return ICON_NAV_FONT
-                if (k.contains(Prefs.HOME_COLUMNS) || t.contains("每行海报") || t.contains("片库视图")) return ICON_GRID_COLS
+                if (k.contains(Prefs.HOME_COLUMNS) || t.contains("每行海报")) return ICON_GRID_COLS
                 if (k.contains(Prefs.HOME_AMBIENT) || t.contains("柔光") || t.contains("压暗")) return ICON_AMBIENT_GLOW
-                if (k.contains("wallpaper") || t.contains("壁纸") || t.contains("图片")) return ICON_WALLPAPER
+                if (k.contains("wallpaper") || t.contains("壁纸") || t.contains("海报背景")) return ICON_WALLPAPER
                 if (k.contains(Prefs.REDUCED_TRANSPARENCY) || t.contains("透明") || t.contains("玻璃")) return ICON_GLASS_BLUR
                 if (k.contains(Prefs.REDUCED) || k.contains(Prefs.STARTUP_ANIMATION) || t.contains("动画") || t.contains("动态")) return ICON_MOTION_SPARK
                 if (k.contains(Prefs.VIDEO_OUTPUT) || k.contains(Prefs.TUNNELED_PLAYBACK) || t.contains("HDR") || t.contains("画面输出")) return ICON_HDR_TUNNEL
@@ -1319,7 +1373,7 @@ internal object MobileShell {
                 if (k.contains(Prefs.PLAYER_ENGINE) || t.contains("播放器")) return ICON_ENGINE_CORE
                 if (k.contains(Prefs.DECODER_MODE) || k.contains("decoders") || t.contains("解码")) return ICON_DECODER_CHIP
                 if (k.contains(Prefs.AUDIO_EFFECT) || k.contains(Prefs.LOUDNESS_BOOST) || t.contains("音效") || t.contains("响度")) return ICON_AUDIO_BOOST
-                if (k.contains(Prefs.SOFTWARE_AUDIO) || k.contains(Prefs.PREFER_AAC) || t.contains("音轨") || t.contains("音频")) return ICON_AUDIO_WAVE
+                if (k.contains(Prefs.SOFTWARE_AUDIO) || t.contains("音轨") || t.contains("音频")) return ICON_AUDIO_WAVE
                 if (k.contains(Prefs.PICTURE_EFFECT) || t.contains("色彩") || t.contains("画质")) return ICON_COLOR_PALETTE
                 if (k.contains(Prefs.ASPECT) || t.contains("画面比例")) return ICON_ASPECT_RATIO
                 if (k.contains(Prefs.BUFFER_SECONDS) || t.contains("缓冲")) return ICON_BUFFER_WAVES
@@ -1330,7 +1384,7 @@ internal object MobileShell {
                 if (k.contains(Prefs.AUTO_NEXT) || t.contains("下一集") || t.contains("连播")) return ICON_AUTO_NEXT
                 if (k.contains(Prefs.HLS_AD_STRIP) || t.contains("m3u8") || t.contains("广告")) return ICON_AD_SCISSORS
                 if (k.contains(Prefs.SKIP_INTRO) || k.contains(Prefs.SKIP_OUTRO) || t.contains("跳过片")) return ICON_SKIP_TIMELINE
-                if (k.contains(Prefs.SUBTITLE_SIZE) || k.contains(Prefs.SUBTITLE_STYLE) || t.contains("字幕")) return ICON_SUBTITLE
+                if (t.contains("字幕")) return ICON_SUBTITLE
                 if (t.contains("遥控") || t.contains("按键") || t.contains("快捷")) return ICON_REMOTE_KEY
                 return ICON_SOURCES
             }

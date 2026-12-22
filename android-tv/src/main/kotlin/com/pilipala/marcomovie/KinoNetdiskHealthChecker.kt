@@ -211,7 +211,7 @@ object KinoNetdiskHealthChecker {
             val pad = a.dp(24f)
             setPadding(pad, a.dp(20f), pad, a.dp(20f))
             background = GradientDrawable().apply {
-                setColor(0xFF141821.toInt())
+                setColor(0xFF141418.toInt())
                 cornerRadius = a.dp(18f).toFloat()
                 setStroke(a.dp(1f), 0x33FFFFFF)
             }

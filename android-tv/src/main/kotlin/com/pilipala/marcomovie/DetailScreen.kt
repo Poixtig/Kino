@@ -121,7 +121,7 @@ internal object DetailScreen {
                 b.elevation = a.dp(6f).toFloat()
             }
         } else {
-            d.setColor(0x68242b3a)
+            d.setColor(0x681c1c22)
             d.setStroke(max(1, a.dp(1.25f)), 0x68ffffff)
             b.setTextColor(0xfff5f5f7.toInt())
             applyButtonFocusScale(a, b, 1f, 140)
@@ -342,14 +342,16 @@ internal object DetailScreen {
                     }
                     val heroSpec = a.root!!.findViewWithTag<View>("detail-spec-badges")
                     if (heroSpec is ViewGroup) {
-                        MediaBadgeView.populateRow(
+                        heroSpec.removeAllViews()
+                        val specs = MediaBadgeView.extractForHero(a, video.remarks, video.lines[index], null)
+                        val added = KinoObsidianBadges.populateSpecsIntoRow(
                             a,
                             heroSpec,
-                            MediaBadgeView.extractForHero(a, video.remarks, video.lines[index], null),
+                            specs,
                             MediaBadgeView.HERO_MAX_BADGES,
-                            false,
-                            a.isTvDevice(),
+                            a.dp(22f),
                         )
+                        heroSpec.visibility = if (added > 0) View.VISIBLE else View.GONE
                     }
                     panel.findViewWithTag<View>("detail-line:$index")?.requestFocus()
                 }

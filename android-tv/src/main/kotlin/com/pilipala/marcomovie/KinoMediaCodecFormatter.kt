@@ -37,7 +37,10 @@ object KinoMediaCodecFormatter {
     @JvmStatic
     fun formatChannelLayout(ch: Int): String {
         return when {
+            ch == 12 -> "7.1.4"
+            ch == 10 -> "5.1.4"
             ch == 8 -> "7.1"
+            ch == 7 -> "6.1"
             ch == 6 -> "5.1"
             ch == 2 -> "2.0"
             ch == 1 -> "1.0"
@@ -47,28 +50,86 @@ object KinoMediaCodecFormatter {
     }
 
     @JvmStatic
-    fun detailedAudioCodec(mime: String?, codecs: String?): String {
+    fun parseChannelLayoutString(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val s = raw.trim().lowercase(Locale.ROOT)
+        return when {
+            s.contains("7.1.4") -> "7.1.4"
+            s.contains("5.1.4") -> "5.1.4"
+            s.contains("5.1.2") -> "5.1.2"
+            s.contains("7.1") -> "7.1"
+            s.contains("6.1") -> "6.1"
+            s.contains("5.1") -> "5.1"
+            s.contains("5.0") -> "5.0"
+            s.contains("4.0") || s.contains("quad") -> "4.0"
+            s.contains("2.1") -> "2.1"
+            s.contains("stereo") || s.contains("2.0") -> "2.0"
+            s.contains("mono") || s.contains("1.0") -> "1.0"
+            else -> ""
+        }
+    }
+
+    @JvmStatic
+    @JvmOverloads
+    fun detailedAudioCodec(mime: String?, codecs: String?, titleHint: String? = null): String {
         val m = mime?.lowercase(Locale.ROOT) ?: ""
         val c = codecs?.lowercase(Locale.ROOT) ?: ""
-        if (m.contains("truehd") || c.contains("truehd") || c.contains("mlp")) return "杜比 TrueHD"
-        if (m.contains("eac3-joc") || c.contains("ec+3")) return "杜比全景声"
-        if (m.contains("eac3") || c.contains("ec-3")) return "杜比 E-AC-3"
-        if (m.contains("ac3") || c.contains("ac-3")) return "杜比 AC-3"
-        if (m.contains("dts.hd")
-            || m.contains("dts-hd")
-            || m.contains("dtshd")
-            || c.contains("dtsh")
-            || c.contains("dtsl")
+        val t = titleHint?.lowercase(Locale.ROOT) ?: ""
+        val all = "$m $c $t"
+        val mc = "$m $c"
+        val hasAtmos = all.contains("atmos") || all.contains("joc") || all.contains("ec+3") || all.contains("全景声")
+        if (mc.contains("truehd") || mc.contains("true-hd") || mc.contains("a_truehd") || mc.contains("mlp")) {
+            return if (hasAtmos) "杜比 TrueHD 全景声" else "杜比 TrueHD"
+        }
+        if (mc.contains("eac3-joc") || mc.contains("ec+3") ||
+            ((mc.contains("eac3") || mc.contains("e-ac-3") || mc.contains("ec-3") || mc.contains("mp4a.a6")) && hasAtmos)
+        ) {
+            return "杜比全景声 DD+"
+        }
+        if (mc.contains("eac3") || mc.contains("e-ac-3") || mc.contains("ec-3") || mc.contains("ec3") ||
+            mc.contains("a_eac3") || mc.contains("mp4a.a6")
+        ) {
+            return "杜比 Digital Plus"
+        }
+        if (mc.contains("ac-4") || mc.contains("ac4")) return "杜比 AC-4"
+        if (mc.contains("ac3") || mc.contains("ac-3") || mc.contains("a_ac3") || mc.contains("mp4a.a5")) {
+            return "杜比 Digital"
+        }
+        if (all.contains("dts-x") || all.contains("dts:x") || all.contains("dtsx")) return "DTS:X"
+        if (all.contains("dts-hd ma") || all.contains("dtshd ma") || all.contains("dts-hd.ma") ||
+            all.contains("dts-hd_ma") || all.contains("master audio") || c.contains("dtsl")
+        ) {
+            return "DTS-HD MA"
+        }
+        if (all.contains("dts-hd hr") || all.contains("dtshd hr") || all.contains("high resolution") || c.contains("dtsh")) {
+            return "DTS-HD HR"
+        }
+        if (mc.contains("dts.hd") || mc.contains("dts-hd") || mc.contains("dtshd") ||
+            ((mc.contains("dts") || m == "dca" || c.contains("dca")) && t.contains("dts-hd"))
         ) {
             return "DTS-HD"
         }
-        if (m.contains("dts-x") || c.contains("dtsx")) return "DTS:X"
-        if (m.contains("dts") || c.contains("dtsc")) return "DTS"
-        if (m.contains("pcm") || m.contains("raw")) return "LPCM 无损"
-        if (m.contains("flac")) return "FLAC 无损"
-        if (m.contains("opus")) return "Opus"
-        if (m.contains("mp4a") || m.contains("aac")) return "AAC"
-        if (m.contains("mpeg") || m.contains("mp3")) return "MP3"
+        if (mc.contains("dts") || m == "dca" || c.contains("dca") || c.contains("dtsc") || c.contains("dtse")) {
+            return "DTS"
+        }
+        if (all.contains("av3a") || all.contains("audio vivid") || all.contains("菁彩声")) return "Audio Vivid 菁彩声"
+        if (all.contains("auro")) return "Auro-3D"
+        if (mc.contains("alac") || mc.contains("a_alac")) return "ALAC 无损"
+        if (mc.contains("pcm") || mc.contains("raw") || mc.contains("a_pcm")) {
+            return when {
+                mc.contains("32") || mc.contains("s32") || mc.contains("f32") -> "LPCM 32-bit"
+                mc.contains("24") || mc.contains("s24") -> "LPCM 24-bit"
+                else -> "LPCM 无损"
+            }
+        }
+        if (mc.contains("flac") || mc.contains("a_flac")) return "FLAC 无损"
+        if (mc.contains("opus") || mc.contains("a_opus")) return "Opus"
+        if (mc.contains("vorbis") || mc.contains("a_vorbis")) return "Vorbis"
+        if (mc.contains("wma")) return "WMA"
+        if (mc.contains("mp4a.40.5") || mc.contains("mp4a.40.29") || all.contains("he-aac")) return "HE-AAC"
+        if (mc.contains("mp4a") || mc.contains("aac") || mc.contains("a_aac")) return "AAC"
+        if (mc.contains("mp2") || mc.contains("mpeg-l2")) return "MP2"
+        if (mc.contains("mpeg") || mc.contains("mp3")) return "MP3"
         return ""
     }
 
@@ -108,23 +169,38 @@ object KinoMediaCodecFormatter {
     @JvmStatic
     fun readableLanguage(lang: String?): String {
         if (lang == null) return ""
-        val l = lang.trim().lowercase(Locale.ROOT)
-        if (l.isEmpty() || l == "und" || l == "unknown") return ""
-        if (l == "zh-hans" || l == "zh-cn" || l == "zh_cn" || l == "chs") return "简体中文"
-        if (l == "zh-hant" || l == "zh-tw" || l == "zh_tw" || l == "zh-hk" || l == "cht") {
+        val l = lang.trim().lowercase(Locale.ROOT).replace('_', '-')
+        if (l.isEmpty() || l == "und" || l == "unknown" || l == "zxx" || l == "mis" || l == "qaa") return ""
+        if (l == "mul") return "多语言"
+        if (l == "zh-hans" || l == "zh-cn" || l == "zh-sg" || l == "zho-hans" || l == "cmn-hans" || l == "chs" || l == "sc") {
+            return "简体中文"
+        }
+        if (l == "zh-hant" || l == "zh-tw" || l == "zh-hk" || l == "zh-mo" || l == "zho-hant" || l == "cmn-hant" || l == "cht" || l == "tc") {
             return "繁体中文"
         }
-        if (l == "yue" || l.startsWith("yue-")) return "粤语"
-        if (l == "zh" || l.startsWith("zh-") || l == "zho" || l == "chi" || l == "cmn") return "中文"
+        if (l == "yue" || l.startsWith("yue-") || l == "zh-yue") return "粤语"
+        if (l == "zh" || l.startsWith("zh-") || l == "zho" || l == "chi" || l == "cmn" || l.startsWith("cmn-")) return "中文"
         if (l == "en" || l.startsWith("en-") || l == "eng") return "英语"
-        if (l == "ja" || l.startsWith("ja-") || l == "jpn") return "日语"
+        if (l == "ja" || l.startsWith("ja-") || l == "jpn" || l == "jp") return "日语"
         if (l == "ko" || l.startsWith("ko-") || l == "kor") return "韩语"
-        if (l == "fr" || l == "fre" || l == "fra") return "法语"
-        if (l == "de" || l == "ger" || l == "deu") return "德语"
-        if (l == "es" || l == "spa") return "西班牙语"
-        if (l == "ru" || l == "rus") return "俄语"
-        if (l == "th" || l == "tha") return "泰语"
-        if (l == "vi" || l == "vie") return "越南语"
+        if (l == "fr" || l.startsWith("fr-") || l == "fre" || l == "fra") return "法语"
+        if (l == "de" || l.startsWith("de-") || l == "ger" || l == "deu") return "德语"
+        if (l == "es" || l.startsWith("es-") || l == "spa") return "西班牙语"
+        if (l == "it" || l.startsWith("it-") || l == "ita") return "意大利语"
+        if (l == "pt" || l.startsWith("pt-") || l == "por") return "葡萄牙语"
+        if (l == "ru" || l.startsWith("ru-") || l == "rus") return "俄语"
+        if (l == "ar" || l.startsWith("ar-") || l == "ara") return "阿拉伯语"
+        if (l == "hi" || l.startsWith("hi-") || l == "hin") return "印地语"
+        if (l == "th" || l.startsWith("th-") || l == "tha") return "泰语"
+        if (l == "vi" || l.startsWith("vi-") || l == "vie") return "越南语"
+        if (l == "nl" || l.startsWith("nl-") || l == "nld" || l == "dut") return "荷兰语"
+        if (l == "pl" || l.startsWith("pl-") || l == "pol") return "波兰语"
+        if (l == "tr" || l.startsWith("tr-") || l == "tur") return "土耳其语"
+        if (l == "sv" || l.startsWith("sv-") || l == "swe") return "瑞典语"
+        if (l == "id" || l.startsWith("id-") || l == "ind") return "印尼语"
+        if (l == "ms" || l.startsWith("ms-") || l == "msa" || l == "may") return "马来语"
+        if (l == "uk" || l.startsWith("uk-") || l == "ukr") return "乌克兰语"
+        if (l == "cs" || l.startsWith("cs-") || l == "ces" || l == "cze") return "捷克语"
         return lang.trim()
     }
 

@@ -45,7 +45,7 @@ internal object KinoSourcePickerOnboarding {
             a.text(
                 "当前还未添加影视订阅或接口。推荐用手机扫码一次性推送多个源链接，也可以直接用遥控器粘贴地址或导入本地配置文件。",
                 13.5f,
-                0xffcbd5e1.toInt(),
+                0xffcfcfd6.toInt(),
             )
         desc.setLineSpacing(a.dp(3f).toFloat(), 1.0f)
         val descLp = LinearLayout.LayoutParams(-1, -2)

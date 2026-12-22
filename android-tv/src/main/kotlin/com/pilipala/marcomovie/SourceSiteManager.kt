@@ -490,7 +490,7 @@ internal object SourceSiteManager {
             a.text(
                 "按「确认键」抓取线路，↑ / ↓ 连续移动，← 置顶 / → 置底，再按「确认键」放下。",
                 12.5f,
-                0xffcbd5e1.toInt(),
+                0xffcfcfd6.toInt(),
             )
         hint.setPadding(a.dp(6f), a.dp(2f), a.dp(6f), a.dp(10f))
         container.addView(hint, LinearLayout.LayoutParams(-1, -2))

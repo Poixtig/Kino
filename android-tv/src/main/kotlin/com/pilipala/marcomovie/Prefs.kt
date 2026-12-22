@@ -358,7 +358,13 @@ object Prefs {
     fun clampSubtitleBottom(dp: Int): Int = dp.coerceIn(0, 180)
 
     @JvmStatic
-    fun clampSubtitleStyle(style: Int): Int = style.coerceIn(0, 7)
+    fun clampSubtitleStyle(style: Int): Int =
+        when (style) {
+            5 -> 2
+            6 -> 3
+            7 -> 4
+            else -> style.coerceIn(0, 4)
+        }
 
     @JvmStatic
     fun clampSubtitleWeight(weight: Int): Int = weight.coerceIn(0, 100)

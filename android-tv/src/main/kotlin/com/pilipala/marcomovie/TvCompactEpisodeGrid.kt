@@ -172,7 +172,7 @@ internal class TvCompactEpisodeGrid private constructor(
                     b.animate().scaleX(scale).scaleY(scale).setDuration(duration).start()
                 }
                 activeBookmark -> {
-                    d.setColor(0x340a84ff)
+                    d.setColor(0x2effffff)
                     d.setStroke(max(1, a.dp(1f)), 0x88f5f5f7.toInt())
                     b.setTextColor(0xfff5f5f7.toInt())
                     b.setTypeface(null, Typeface.BOLD)

@@ -1439,10 +1439,10 @@ public class PlaybackControls internal constructor(
 
     fun applySubtitleStyle() {
         val prefs = a.prefs
-        val size = Prefs.clampSubtitleSize(prefs?.getInt(Prefs.SUBTITLE_SIZE, 45) ?: 45)
-        val bottomDp = Prefs.clampSubtitleBottom(prefs?.getInt(Prefs.SUBTITLE_BOTTOM, 24) ?: 24)
-        val stylePreset = Prefs.clampSubtitleStyle(prefs?.getInt(Prefs.SUBTITLE_STYLE, 0) ?: 0)
-        val weight = Prefs.clampSubtitleWeight(prefs?.getInt(Prefs.SUBTITLE_WEIGHT, 50) ?: 50)
+        val size = Prefs.clampSubtitleSize(prefs?.getInt(Prefs.SUBTITLE_SIZE, SubtitleOverlayView.DEFAULT_SIZE) ?: SubtitleOverlayView.DEFAULT_SIZE)
+        val bottomDp = Prefs.clampSubtitleBottom(prefs?.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP) ?: SubtitleOverlayView.DEFAULT_BOTTOM_DP)
+        val stylePreset = Prefs.clampSubtitleStyle(prefs?.getInt(Prefs.SUBTITLE_STYLE, SubtitleOverlayView.DEFAULT_STYLE) ?: SubtitleOverlayView.DEFAULT_STYLE)
+        val weight = Prefs.clampSubtitleWeight(prefs?.getInt(Prefs.SUBTITLE_WEIGHT, SubtitleOverlayView.DEFAULT_WEIGHT) ?: SubtitleOverlayView.DEFAULT_WEIGHT)
         val offsetX = Prefs.clampSubtitleOffsetX(prefs?.getInt(Prefs.SUBTITLE_OFFSET_X, 0) ?: 0)
         subtitle.applyStylePreset(stylePreset, weight)
         subtitle.setSubtitleSizeValue(size)
@@ -2062,7 +2062,7 @@ public class PlaybackControls internal constructor(
             skipCountdownPill.onExternalControlsShown()
         }
         lastControlsVisibleForSkip = visible
-        val bottomDp = Prefs.clampSubtitleBottom(prefs?.getInt(Prefs.SUBTITLE_BOTTOM, 24) ?: 24)
+        val bottomDp = Prefs.clampSubtitleBottom(prefs?.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP) ?: SubtitleOverlayView.DEFAULT_BOTTOM_DP)
         val basePx = a.dp(bottomDp.toFloat())
         val lp = subtitle.layoutParams as? FrameLayout.LayoutParams
         if (lp != null && lp.bottomMargin != basePx) {
@@ -2132,9 +2132,9 @@ public class PlaybackControls internal constructor(
          */
         @JvmField val TV_DRAMA_SPEED_SESSION: TvDramaSpeedSession = TvDramaSpeedSession()
 
-        @JvmField val SUBTITLE_SIZES = intArrayOf(28, 35, 45, 55, 65)
+        @JvmField val SUBTITLE_SIZES = intArrayOf(28, 33, 38, 46, 56)
         @JvmField val SUBTITLE_SIZE_LABELS = arrayOf("极小", "小", "标准", "大", "超大")
-        @JvmField val SUBTITLE_BOTTOMS = intArrayOf(8, 24, 48, 76, 110, 148)
+        @JvmField val SUBTITLE_BOTTOMS = intArrayOf(12, 36, 56, 80, 112, 148)
         @JvmField val SUBTITLE_BOTTOM_LABELS = arrayOf("贴底", "标准", "略高", "中下", "偏高", "较高")
 
         @JvmStatic

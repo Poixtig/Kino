@@ -28,7 +28,7 @@ internal object KinoLiveDrawerChannelUiSupport {
         if (u.contains("体育") || u.contains("NBA") || u.contains("足球") || u.contains("电竞")) {
             return 0x3e047857
         }
-        return 0x28334155
+        return 0x24ffffff
     }
 
     @JvmStatic

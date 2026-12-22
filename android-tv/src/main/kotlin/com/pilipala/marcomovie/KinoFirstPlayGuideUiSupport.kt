@@ -49,7 +49,7 @@ internal object KinoFirstPlayGuideUiSupport {
             val bg =
                 GradientDrawable().apply {
                     cornerRadius = radius
-                    setColor(if (i == active) 0xff0a84ff.toInt() else 0x48ffffff)
+                    setColor(if (i == active) 0xfff5f5f7.toInt() else 0x44ffffff)
                 }
             UiCompat.setBackground(dot, bg)
             val lp = LinearLayout.LayoutParams(a.dp(if (i == active) 18f else 6f), dotH)
@@ -120,7 +120,7 @@ internal object KinoFirstPlayGuideUiSupport {
                 btn.setTextColor(0xff101218.toInt())
             }
             primary -> {
-                bg.setColor(0xff0a84ff.toInt())
+                bg.setColor(0x38ffffff)
                 bg.setStroke(maxOf(1, a.dp(1f)), 0x55ffffff)
                 btn.setTextColor(0xffffffff.toInt())
             }

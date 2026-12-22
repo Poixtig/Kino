@@ -57,6 +57,9 @@ object KinoCompanionServer {
     private var running: Boolean = false
 
     @Volatile
+    private var lastClientConnectedAtMs: Long = 0L
+
+    @Volatile
     private var activityRef: WeakReference<MainActivity>? = null
     @Volatile
     private var cachedAdminHost: WeakReference<MainActivity>? = null
@@ -393,7 +396,25 @@ object KinoCompanionServer {
     }
 
     @JvmStatic
-    fun findLanIpv4(): String = KinoCompanionHttpSupport.findLanIpv4()
+    fun findLanIpv4(): String = KinoCompanionHttpSupport.findLanIpv4(activityRef?.get())
+
+    @JvmStatic
+    fun lastClientConnectedAt(): Long = lastClientConnectedAtMs
+
+    @JvmStatic
+    fun allLanUrls(initialTab: String? = null): List<String> {
+        val port = listeningPort()
+        if (port <= 0) return emptyList()
+        val ips = KinoCompanionHttpSupport.findLanIpv4Candidates(activityRef?.get()).toMutableList()
+        val fallback = TvLanConfigBridge.findSiteLocalIpv4()
+        if (!fallback.isNullOrBlank() && !ips.contains(fallback)) ips.add(fallback)
+        val tok = pairToken
+        val cleanTab = initialTab?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return ips.map { ip ->
+            val base = if (tok.isNotEmpty()) "http://$ip:$port/?pair=$tok" else "http://$ip:$port/"
+            if (cleanTab.isNotEmpty()) appendQueryParam(base, "tab", cleanTab) else base
+        }
+    }
 
     @JvmStatic
     fun currentUrl(): String {
@@ -428,7 +449,8 @@ object KinoCompanionServer {
         } else {
             baseUrl
         }
-        KinoCompanionQrDialog.show(a, url)
+        val urls = allLanUrls(cleanTab).ifEmpty { if (url.isNotEmpty()) listOf(url) else emptyList() }
+        KinoCompanionQrDialog.show(a, urls)
     }
 
     private fun acceptLoop(ss: ServerSocket) {
@@ -479,7 +501,12 @@ object KinoCompanionServer {
                 return
             }
             if (!isAllowedHostAndOrigin(socket, req)) {
-                writeJson(output, 403, JSONObject().put("ok", false).put("error", "forbidden_origin"))
+                if (req.path.startsWith("/api/") || req.path.startsWith("/admin/api/")) {
+                    writeJson(output, 403, JSONObject().put("ok", false).put("error", "forbidden_origin"))
+                } else {
+                    val denied = "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><body style='background:#09090b;color:#f5f5f7;font-family:-apple-system,sans-serif;padding:32px;text-align:center'><h3>请使用电视上的最新二维码访问</h3><p style='color:#a1a1aa;font-size:14px'>检测到局域网访问地址不匹配，请确认手机与电视在同一 Wi-Fi / 路由器下并重新扫码。</p></body></html>"
+                    writeResponse(output, 403, "text/html; charset=utf-8", denied.toByteArray(StandardCharsets.UTF_8))
+                }
                 return
             }
             if (!isAuthorizedRequest(req)) {
@@ -491,6 +518,7 @@ object KinoCompanionServer {
                 }
                 return
             }
+            lastClientConnectedAtMs = System.currentTimeMillis()
             val setPairCookie = if (constantTimeEquals(req.queryPair, pairToken)) pairCookieHeader() else ""
             dispatchAuthorizedRequest(output, req, setPairCookie)
         } catch (e: Exception) {

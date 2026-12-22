@@ -72,7 +72,7 @@ internal class GlassSelection(
                     0f,
                     1f,
                     1f,
-                    intArrayOf(0x65ffffff, 0x239bb7de, 0x3aacc5ed),
+                    intArrayOf(0x58ffffff, 0x24f0f0f3, 0x36e6e6eb),
                     floatArrayOf(0f, 0.52f, 1f),
                     Shader.TileMode.CLAMP,
                 )
@@ -85,7 +85,7 @@ internal class GlassSelection(
                     1f,
                     1f,
                     if (navigationLens) {
-                        intArrayOf(0xb8f5faff.toInt(), 0x45c2d7ef, 0x789db9d6)
+                        intArrayOf(0xb8f5f5f7.toInt(), 0x44dcdce2, 0x72c8c8d0)
                     } else {
                         intArrayOf(0x54ffffff, 0x1effffff, 0x32ffffff)
                     },
@@ -98,7 +98,7 @@ internal class GlassSelection(
                     0f,
                     1f,
                     1f,
-                    intArrayOf(0xeeffffff.toInt(), 0x3888bbef, 0x9bd5e5ff.toInt()),
+                    intArrayOf(0xeeffffff.toInt(), 0x38e2e2e8, 0x96f0f0f5.toInt()),
                     null,
                     Shader.TileMode.CLAMP,
                 )
@@ -200,11 +200,11 @@ internal class GlassSelection(
         if (navigationLens && (a.reduced || reducedTransparency)) {
             paint.shader = null
             paint.style = Paint.Style.FILL
-            paint.color = 0xff354353.toInt()
+            paint.color = 0xff2a2a30.toInt()
             canvas.drawRoundRect(drawing, radius, radius, paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = maxOf(1, a.dp(1.25f)).toFloat()
-            paint.color = 0xffd5e4f5.toInt()
+            paint.color = 0xfff0f0f3.toInt()
             canvas.drawRoundRect(drawing, radius, radius, paint)
             return
         }
@@ -216,7 +216,7 @@ internal class GlassSelection(
             paint.style = Paint.Style.FILL
             paint.color =
                 if (navigationLens) {
-                    if (activeFocus) 0x56eef6ff else 0x24e8f2ff
+                    if (activeFocus) 0x48f5f5f7 else 0x20ffffff
                 } else {
                     if (activeFocus) 0x38ffffff else 0x24ffffff
                 }
@@ -227,7 +227,7 @@ internal class GlassSelection(
                     .toFloat()
             paint.color =
                 if (navigationLens) {
-                    if (activeFocus) 0xf2f5faff.toInt() else 0x5ce8f2ff
+                    if (activeFocus) 0xe6f5f5f7.toInt() else 0x4cffffff
                 } else {
                     if (activeFocus) 0xa0ffffff.toInt() else 0x54ffffff
                 }

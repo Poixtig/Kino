@@ -367,7 +367,7 @@ object KinoSearchPaneController {
             }
             bubble.setPadding(a.dp(15f), a.dp(8f), a.dp(16f), a.dp(8f))
             val bg = GradientDrawable()
-            bg.setColor(0xeb161c26.toInt())
+            bg.setColor(0xee16161a.toInt())
             bg.cornerRadius = a.dp(18f).toFloat()
             bg.setStroke(max(1, a.dp(1f)), 0x36ffffff)
             bubble.background = bg

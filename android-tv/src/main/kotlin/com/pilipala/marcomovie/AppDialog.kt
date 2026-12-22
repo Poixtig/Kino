@@ -98,10 +98,10 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             button.setOnFocusChangeListener { _, focused -> applyLiquidButtonState(button, focused) }
             return
         }
-        val restColor = if (button.isSelected) 0xff283040.toInt() else 0xff262b36.toInt()
+        val restColor = if (button.isSelected) 0xff2a2a30.toInt() else 0xff202026.toInt()
         button.background = a.bg(restColor, (TvV17Theme.RADIUS_PILL_DP).toFloat())
         button.setOnFocusChangeListener { _, focused ->
-            val baseColor = if (button.isSelected) 0xff283040.toInt() else 0xff262b36.toInt()
+            val baseColor = if (button.isSelected) 0xff2a2a30.toInt() else 0xff202026.toInt()
             FocusMotion.style(
                 a,
                 button,
@@ -478,18 +478,18 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                     isFocusableInTouchMode = false
                 }
                 val wheelHint =
-                    a.text("按 OK 进入滚轮浏览  ·  按 ↓ 跳至底部操作", 11.5f, 0x99d0d8e8.toInt()).apply {
+                    a.text("按 OK 进入滚轮浏览  ·  按 ↓ 跳至底部操作", 11.5f, 0x99d4d4dc.toInt()).apply {
                         gravity = Gravity.CENTER
                         setPadding(a.dp(8f), a.dp(4f), a.dp(8f), a.dp(2f))
                     }
                 val syncWheelStyle = Runnable {
                     val focused = clip.isFocused
                     val strokeColor =
-                        if (readingWheelActive) 0xff0a84ff.toInt()
+                        if (readingWheelActive) 0xfff5f5f7.toInt()
                         else if (focused) 0xd8ffffff.toInt()
                         else 0x26ffffff
                     val fillColor =
-                        if (readingWheelActive) 0x1e0a84ff
+                        if (readingWheelActive) 0x22ffffff
                         else if (focused) 0x16ffffff
                         else 0x0a000000
                     clip.background = TvV17Surface.rounded(
@@ -501,15 +501,15 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                     when {
                         readingWheelActive -> {
                             wheelHint.text = "↑↓ 滚轮浏览中  ·  按返回键退出回到框选"
-                            wheelHint.setTextColor(0xff5ac8fa.toInt())
+                            wheelHint.setTextColor(0xffe6e8ec.toInt())
                         }
                         focused -> {
                             wheelHint.text = "按 OK 进入滚轮浏览  ·  按 ↓ 跳至底部操作"
-                            wheelHint.setTextColor(0xffe2e8f0.toInt())
+                            wheelHint.setTextColor(0xffefeff2.toInt())
                         }
                         else -> {
                             wheelHint.text = "按 OK 进入滚轮浏览  ·  按 ↑ 回到浏览框"
-                            wheelHint.setTextColor(0x88b8c2d2.toInt())
+                            wheelHint.setTextColor(0x88a5a5ae.toInt())
                         }
                     }
                 }

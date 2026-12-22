@@ -193,8 +193,8 @@ internal object CrashReportDialog {
                 val focused = toggleBox.hasFocus()
                 val checked = selected[idx]
                 checkView.text = if (checked) "[✓]" else "[ ]"
-                checkView.setTextColor(if (checked) 0xFFF2F4F8.toInt() else 0x88cbd5e1.toInt())
-                val bg = a.bg(if (focused) 0x38FFFFFF else 0x1a1e293b, 12f)
+                checkView.setTextColor(if (checked) 0xFFF2F4F8.toInt() else 0x88cfcfd6.toInt())
+                val bg = a.bg(if (focused) 0x38FFFFFF else 0x1e202026, 12f)
                 bg.setStroke(
                     maxOf(1, a.dp(if (focused) 1.5f else 0.8f)),
                     if (focused) 0xFFE8ECF2.toInt()
@@ -223,7 +223,7 @@ internal object CrashReportDialog {
                     if (f) 0xffe6e8ec.toInt() else 0x33ffffff,
                 )
                 previewBtn.background = bg
-                previewBtn.setTextColor(if (f) 0xffe6e8ec.toInt() else 0xffcfd6e2.toInt())
+                previewBtn.setTextColor(if (f) 0xffe6e8ec.toInt() else 0xffd4d4dc.toInt())
             }
             restylePreview()
             previewBtn.setOnFocusChangeListener { _, _ -> restylePreview() }

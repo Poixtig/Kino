@@ -447,6 +447,7 @@ class MpvPlayer private constructor(
                     }
                 if (passthrough.isEmpty()) {
                     engine.setOptionString("af", "scaletempo")
+                    engine.setOptionString("audio-normalize-downmix", "yes")
                     if (!is64Bit) engine.setOptionString("audio-channels", "stereo")
                 } else {
                     engine.setOptionString("audio-spdif", passthrough)
@@ -455,15 +456,16 @@ class MpvPlayer private constructor(
                 engine.setOptionString(
                     "alang",
                     if (initAudioPref == 1) {
-                        "zh,chi,zho,cmn,yue,en,eng,ja,jpn"
+                        "zh,zh-hans,zh-cn,chi,zho,cmn,zh-hant,zh-tw,zh-hk,yue,en,eng,ja,jpn"
                     } else {
-                        "en,eng,ja,jpn,zh,chi,zho,cmn"
+                        "en,eng,ja,jpn,zh,chi,zho,cmn,yue"
                     },
                 )
                 engine.setOptionString(
                     "slang",
-                    "zh,chi,zho,chs,cht,zh-cn,zh-tw,zh-hans,zh-hant,en,eng",
+                    "zh-hans,zh-cn,zh-sg,chs,sc,zh,chi,zho,cmn,zh-hant,zh-tw,zh-hk,cht,tc,en,eng",
                 )
+                engine.setOptionString("sub-codepage", "auto")
                 engine.setOptionString("subs-fallback", "yes")
                 engine.setOptionString("sub-auto", "fuzzy")
                 engine.setOptionString("sub-visibility", "yes")

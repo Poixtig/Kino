@@ -14,7 +14,9 @@ import kotlin.math.abs
  */
 internal object KinoSubtitleCueNormalizer {
 
+    private val ASS_DRAWING_BLOCK: Pattern = Pattern.compile("\\{\\\\[^}]*\\bp[1-9][^}]*\\}.*?(?:\\{\\\\[^}]*\\bp0[^}]*\\}|$)")
     private val RESIDUAL_ASS_TAG: Pattern = Pattern.compile("\\{\\\\[^}]*\\}")
+    private val RESIDUAL_HTML_TAG: Pattern = Pattern.compile("</?(?:i|b|u|s|font|c|v|ruby|rt|span)(?:[\\s.>][^>]*)?>", Pattern.CASE_INSENSITIVE)
 
     private class TextCueSlot(
         val order: Int,
@@ -42,7 +44,13 @@ internal object KinoSubtitleCueNormalizer {
         }
         var s = rawStr.replace("\r\n", "\n").replace('\r', '\n')
         s = s.replace("\\N", "\n").replace("\\n", "\n")
-        s = RESIDUAL_ASS_TAG.matcher(s).replaceAll("")
+        if (s.contains("{\\")) {
+            s = ASS_DRAWING_BLOCK.matcher(s).replaceAll("")
+            s = RESIDUAL_ASS_TAG.matcher(s).replaceAll("")
+        }
+        if (s.contains('<')) {
+            s = RESIDUAL_HTML_TAG.matcher(s).replaceAll("")
+        }
         val lines = s.split('\n')
         val out = StringBuilder(s.length)
         for (line in lines) {

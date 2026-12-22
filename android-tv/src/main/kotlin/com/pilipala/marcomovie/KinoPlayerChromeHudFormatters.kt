@@ -55,7 +55,7 @@ object KinoPlayerChromeHudFormatters {
                     paint: Paint,
                 ) {
                     val prevColor = paint.color
-                    paint.color = 0x68c4d0e2
+                    paint.color = 0x68d4d4dc
                     val totalW = (paint.measureText("/") + paint.measureText("0") * 0.62f).roundToInt().toFloat()
                     val sw = paint.measureText("/")
                     canvas.drawText("/", x + (totalW - sw) * 0.5f, y.toFloat(), paint)
@@ -67,7 +67,7 @@ object KinoPlayerChromeHudFormatters {
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
         )
         sp.setSpan(
-            ForegroundColorSpan(0xa0c8d4e6.toInt()),
+            ForegroundColorSpan(0xa8e4e4ec.toInt()),
             slash + 1,
             raw.length,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,

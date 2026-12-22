@@ -453,13 +453,18 @@ public open class MoviePlayer private constructor(
                             .setExceedVideoConstraintsIfNecessary(true)
                             .setExceedAudioConstraintsIfNecessary(true)
                             .setPreferredTextLanguages(
-                                "zh-Hans", "zh-CN", "zh", "zho", "chi", "zh-Hant", "zh-TW"
+                                "zh-Hans", "zh-CN", "zh-SG", "cmn-Hans", "chs",
+                                "zh", "zho", "chi", "cmn",
+                                "zh-Hant", "zh-TW", "zh-HK", "zh-MO", "cmn-Hant", "cht"
                             )
+                            .setPreferredTextRoleFlags(C.ROLE_FLAG_MAIN)
+                            .setSelectUndeterminedTextLanguage(true)
                     val audioPrefMode = initialPrefs.getInt(Prefs.AUDIO_TRACK_PREFERENCE, 0)
                     trackParams.setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN)
                     if (audioPrefMode == SubtitlePreferenceStore.AUDIO_PREF_CHINESE) {
                         trackParams.setPreferredAudioLanguages(
-                            "zh-Hans", "zh-CN", "zh", "zho", "chi", "cmn"
+                            "zh-Hans", "zh-CN", "zh-SG", "cmn", "zh", "zho", "chi",
+                            "zh-Hant", "zh-TW", "zh-HK", "yue"
                         )
                     }
                     if (initialPrefs.getBoolean(Prefs.PREFER_AAC, false)) {

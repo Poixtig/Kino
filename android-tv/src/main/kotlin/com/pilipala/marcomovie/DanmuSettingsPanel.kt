@@ -48,39 +48,39 @@ object DanmuSettingsPanel {
     const val KEY_MAX_ROWS = "danmu_max_rows"
     const val KEY_BLOCK_RULES = "danmu_block_rules"
 
-    const val DEFAULT_OPACITY = 0.85f
-    const val DEFAULT_DISPLAY_AREA = 0.50f
+    const val DEFAULT_OPACITY = 0.72f
+    const val DEFAULT_DISPLAY_AREA = 0.35f
     const val DEFAULT_MOBILE_FONT_SIZE = 20f
-    const val DEFAULT_TV_FONT_SIZE = 24f
+    const val DEFAULT_TV_FONT_SIZE = 22f
     const val DEFAULT_SPEED_MULTIPLIER = 1.0f
     const val DEFAULT_TIME_OFFSET_MS = 0L
     const val DEFAULT_MOBILE_MAX_ROWS = 14
-    const val DEFAULT_TV_MAX_ROWS = 6
+    const val DEFAULT_TV_MAX_ROWS = 5
 
-    @JvmField val AREA_OPTIONS = floatArrayOf(0.25f, 0.50f, 0.75f, 1.00f)
+    @JvmField val AREA_OPTIONS = floatArrayOf(0.25f, 0.35f, 0.50f, 0.75f, 1.00f)
     @JvmField val SPEED_OPTIONS = floatArrayOf(0.75f, 1.00f, 1.25f, 1.50f)
 
-    @JvmField val TV_ROW_PRESETS = intArrayOf(3, 5, 6, 8)
+    @JvmField val TV_ROW_PRESETS = intArrayOf(3, 4, 5, 8)
     @JvmField val MOBILE_ROW_PRESETS = intArrayOf(4, 6, 10, 14)
-    @JvmField val TV_FONT_PRESETS = floatArrayOf(20f, 24f, 28f, 32f)
+    @JvmField val TV_FONT_PRESETS = floatArrayOf(18f, 22f, 26f, 30f)
     @JvmField val MOBILE_FONT_PRESETS = floatArrayOf(16f, 20f, 24f, 28f)
-    @JvmField val OPACITY_PRESETS = floatArrayOf(0.40f, 0.65f, 0.85f, 1.00f)
+    @JvmField val OPACITY_PRESETS = floatArrayOf(0.45f, 0.72f, 0.85f, 1.00f)
     @JvmField val FONT_PRESET_LABELS = arrayOf("小", "标准", "大", "特大")
     @JvmField val SPEED_PRESET_LABELS = arrayOf("慢", "标准", "较快", "快")
-    @JvmField val AREA_PRESET_LABELS = arrayOf("1/4屏", "半屏", "3/4屏", "全屏")
+    @JvmField val AREA_PRESET_LABELS = arrayOf("1/4屏", "影院上区", "半屏", "3/4屏", "全屏")
 
     private const val COLOR_MODAL_BG = 0xfa16161a.toInt()
     private const val COLOR_MODAL_OPAQUE = 0xff16161a.toInt()
-    private const val COLOR_CARD_BG = 0x14FFFFFF
-    private const val COLOR_CARD_STROKE = 0x22FFFFFF
+    private const val COLOR_CARD_BG = 0x10FFFFFF
+    private const val COLOR_CARD_STROKE = 0x1EFFFFFF
     private const val COLOR_TRACK_BG = 0x36000000
     private const val COLOR_TRACK_STROKE = 0x1CFFFFFF
     private const val COLOR_DIVIDER = 0x1AFFFFFF
-    private const val COLOR_ACCENT = 0xFF0A84FF.toInt()
-    private const val COLOR_ACCENT_SOFT = 0x240A84FF
+    private const val COLOR_ACCENT = 0xFFF5F5F7.toInt()
+    private const val COLOR_ACCENT_SOFT = 0x24FFFFFF
     private const val COLOR_ACCENT_TEXT = 0xfff5f5f7.toInt()
-    private const val COLOR_GREEN = 0xFF0A84FF.toInt()
-    private const val COLOR_GREEN_SOFT = 0x2B0A84FF
+    private const val COLOR_GREEN = 0xFFF5F5F7.toInt()
+    private const val COLOR_GREEN_SOFT = 0x24FFFFFF
     private const val COLOR_GREEN_STROKE = 0x73f5f5f7
     private const val COLOR_FOCUS_FILL = 0xFFF5F5F7.toInt()
     private const val COLOR_FOCUS_TEXT = 0xFF101013.toInt()
@@ -589,7 +589,7 @@ object DanmuSettingsPanel {
         val titleCol = LinearLayout(context)
         titleCol.orientation = LinearLayout.VERTICAL
         val titleView = TextView(context)
-        titleView.text = "弹幕设置"
+        titleView.text = "弹幕偏好 · 思源柔黑"
         titleView.setTextColor(COLOR_TEXT_PRIMARY)
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isTv) 19f else 18f)
         titleView.setTypeface(null, Typeface.BOLD)
@@ -1694,24 +1694,24 @@ object DanmuSettingsPanel {
                 textColor = COLOR_TEXT_SECONDARY
             }
         } else if (style == PillStyle.PRIMARY) {
-            bg = roundedShape(0xEB0A84FF.toInt(), 999f * d, 0x55FFFFFF, maxOf(1, dp(d, 1f)))
-            textColor = 0xFFFFFFFF.toInt()
+            bg = roundedShape(0x32FFFFFF, 999f * d, 0x7AFFFFFF, maxOf(1, dp(d, 1f)))
+            textColor = COLOR_TEXT_PRIMARY
         } else if (style == PillStyle.SUBTLE) {
             bg = roundedShape(COLOR_PILL_IDLE, 999f * d, COLOR_CARD_STROKE, maxOf(1, dp(d, 1f)))
             textColor = COLOR_PILL_IDLE_TEXT
         } else if (style == PillStyle.CHIP) {
             if (selected) {
-                bg = roundedShape(0xDF0A84FF.toInt(), 999f * d, 0x66FFFFFF, maxOf(1, dp(d, 1f)))
-                textColor = 0xFFFFFFFF.toInt()
+                bg = roundedShape(0x2EFFFFFF, 999f * d, 0x88F5F5F7.toInt(), maxOf(1, dp(d, 1f)))
+                textColor = COLOR_TEXT_PRIMARY
             } else {
-                bg = roundedShape(0x28000000, 999f * d, COLOR_TRACK_STROKE, maxOf(1, dp(d, 1f)))
+                bg = roundedShape(0x22000000, 999f * d, COLOR_TRACK_STROKE, maxOf(1, dp(d, 1f)))
                 textColor = COLOR_TEXT_SECONDARY
             }
         } else {
             // SEGMENT
             if (selected) {
-                bg = roundedShape(COLOR_ACCENT, 999f * d, 0x55FFFFFF, maxOf(1, dp(d, 1f)))
-                textColor = 0xFFFFFFFF.toInt()
+                bg = roundedShape(0x28FFFFFF, 999f * d, 0x66F5F5F7, maxOf(1, dp(d, 1f)))
+                textColor = COLOR_TEXT_PRIMARY
             } else {
                 bg = roundedShape(0x00000000, 999f * d, 0, 0)
                 textColor = COLOR_PILL_IDLE_TEXT

@@ -72,11 +72,31 @@ internal object KinoSubtitleTrackPolicy {
                 s.contains("chs+eng") ||
                 s.contains("chs.eng") ||
                 s.contains("chs_eng") ||
+                s.contains("cht&eng") ||
+                s.contains("cht+eng") ||
+                s.contains("cht.eng") ||
+                s.contains("cht_eng") ||
                 s.contains("sc+en") ||
                 s.contains("sc&en") ||
                 s.contains("sc_en") ||
+                s.contains("sc.en") ||
+                s.contains("tc+en") ||
+                s.contains("tc&en") ||
+                s.contains("tc_en") ||
+                s.contains("tc.en") ||
                 s.contains("zh+en") ||
-                s.contains("chi+eng")
+                s.contains("zh_en") ||
+                s.contains("zh.en") ||
+                s.contains("chi+eng") ||
+                s.contains("简繁双语") ||
+                s.contains("简繁") ||
+                s.contains("chs_cht") ||
+                s.contains("chs&cht") ||
+                s.contains("特效双语") ||
+                s.contains("繁日") ||
+                s.contains("中德") ||
+                s.contains("中俄") ||
+                s.contains("中西")
         val hasSimp =
             s.contains("简") ||
                 s.contains("簡") ||
@@ -85,9 +105,18 @@ internal object KinoSubtitleTrackPolicy {
                 s.contains("zh_cn") ||
                 s.contains("zh-hans") ||
                 s.contains("hans") ||
+                s.contains("zh-sg") ||
+                s.contains("zh_sg") ||
+                s.contains("大陆") ||
+                s.contains("官简") ||
+                s.contains("国配") ||
+                s.contains("chi-hans") ||
+                s.contains("zho-cn") ||
                 hasWord(s, "chs") ||
                 hasWord(s, "sc") ||
-                hasWord(s, "gb")
+                hasWord(s, "gb") ||
+                hasWord(s, "gbk") ||
+                hasWord(s, "gb2312")
         val hasTrad =
             s.contains("繁") ||
                 s.contains("traditional") ||
@@ -96,6 +125,18 @@ internal object KinoSubtitleTrackPolicy {
                 s.contains("zh-hk") ||
                 s.contains("zh-hant") ||
                 s.contains("hant") ||
+                s.contains("zh_hk") ||
+                s.contains("zh-mo") ||
+                s.contains("zh_mo") ||
+                s.contains("港版") ||
+                s.contains("台版") ||
+                s.contains("港繁") ||
+                s.contains("台繁") ||
+                s.contains("台配") ||
+                s.contains("chi-hant") ||
+                s.contains("zho-tw") ||
+                s.contains("正体") ||
+                s.contains("正體") ||
                 hasWord(s, "cht") ||
                 hasWord(s, "tc") ||
                 hasWord(s, "big5")
@@ -178,6 +219,15 @@ internal object KinoSubtitleTrackPolicy {
         if (s.contains("越南") || s.contains("vietnamese") || hasWord(s, "vi") || hasWord(s, "vie")) {
             return "vi"
         }
+        if (s.contains("意大利") || s.contains("italian") || hasWord(s, "it") || hasWord(s, "ita")) {
+            return "it"
+        }
+        if (s.contains("葡萄牙") || s.contains("portuguese") || hasWord(s, "pt") || hasWord(s, "por")) {
+            return "pt"
+        }
+        if (s.contains("印地") || s.contains("hindi") || hasWord(s, "hi") || hasWord(s, "hin")) {
+            return "hi"
+        }
         return ""
     }
 
@@ -199,7 +249,11 @@ internal object KinoSubtitleTrackPolicy {
             s.contains("descriptive") ||
             s.contains("视觉描述") ||
             s.contains("视觉辅助") ||
+            s.contains("视障") ||
             s.contains("盲人") ||
+            s.contains("visual impaired") ||
+            s.contains("visually impaired") ||
+            s.contains("制作人") ||
             hasWord(s, "ad")
     }
 
@@ -211,7 +265,14 @@ internal object KinoSubtitleTrackPolicy {
             s.contains("强制") ||
             s.contains("強制") ||
             s.contains("signs") ||
-            s.contains("songs")
+            s.contains("songs") ||
+            s.contains("招牌") ||
+            s.contains("仅特效") ||
+            s.contains("karaoke") ||
+            s.contains("歌词") ||
+            s.contains("仅标题") ||
+            s.contains("signs & songs") ||
+            s.contains("only signs")
     }
 
     @JvmStatic
@@ -223,7 +284,8 @@ internal object KinoSubtitleTrackPolicy {
             s.contains("hearing") ||
             s.contains("听障") ||
             s.contains("聽障") ||
-            s.contains("closed caption")
+            s.contains("closed caption") ||
+            hasWord(s, "hoh")
     }
 
     @JvmStatic
@@ -231,8 +293,11 @@ internal object KinoSubtitleTrackPolicy {
         val lower = clean.lowercase(Locale.ROOT)
         var bonus = 0
         if (lower.contains("国语") || lower.contains("國語") || lower.contains("普通话")) bonus += 8
-        if (lower.contains("5.1") || lower.contains("6 声道")) bonus += 4
-        else if (lower.contains("7.1") || lower.contains("8 声道")) bonus += 3
+        if (lower.contains("atmos") || lower.contains("全景声")) bonus += 7
+        else if (lower.contains("truehd") || lower.contains("dts:x") || lower.contains("dts-hd ma")) bonus += 6
+        else if (lower.contains("audio vivid") || lower.contains("flac") || lower.contains("lpcm")) bonus += 5
+        if (lower.contains("7.1") || lower.contains("8 声道")) bonus += 4
+        else if (lower.contains("5.1") || lower.contains("6 声道")) bonus += 3
         return bonus
     }
 

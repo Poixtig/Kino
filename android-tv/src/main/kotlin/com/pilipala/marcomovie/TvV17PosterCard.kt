@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
 
 /** Presentation only: callers own image loading, identity, actions and focus restoration. */
 internal object TvV17PosterCard {
-    const val FOCUS_SCALE = 1.064f
+    const val FOCUS_SCALE = 1.072f
     private const val IDLE_TITLE_COLOR = TvV17Theme.MUTED
     private const val FOCUSED_TITLE_COLOR = TvV17Theme.TEXT
     private const val TAG_POSTER_VIEW = 0x5f505354 // "PST"
@@ -89,7 +89,7 @@ internal object TvV17PosterCard {
 
             contrastPaint.style = Paint.Style.STROKE
             contrastPaint.strokeWidth = this.focusStrokePx * 1.85f
-            contrastPaint.color = 0xff0a0d12.toInt()
+            contrastPaint.color = 0xff0b0b0e.toInt()
 
             ambientHaloPaint.style = Paint.Style.STROKE
             ambientHaloPaint.strokeWidth = this.focusStrokePx * 2.1f
@@ -154,7 +154,7 @@ internal object TvV17PosterCard {
         val badge: TextView?,
         val rim: PosterRimDrawable?
     ) {
-        val progress = MotionSpring(0f, 17.5f, 0.002f)
+        val progress = MotionSpring(0f, 15.5f, 0.002f)
         var reducedMotion = false
         var maxTyPx = 0f
         var liftedTzPx = 0f
@@ -170,7 +170,7 @@ internal object TvV17PosterCard {
             maxTyPx = maxTy
             liftedTzPx = liftedTz
             reducedMotion = reduced
-            if (title != null) {
+            if (title != null && (immediate || reduced)) {
                 val targetTitleColor = if (focused) FOCUSED_TITLE_COLOR else IDLE_TITLE_COLOR
                 if (title.currentTextColor != targetTitleColor) {
                     title.setTextColor(targetTitleColor)
@@ -226,6 +226,12 @@ internal object TvV17PosterCard {
                 }
             }
             rim?.setFocusProgress(clamped)
+            if (title != null) {
+                val titleColor = FocusMotion.lerpColor(IDLE_TITLE_COLOR, FOCUSED_TITLE_COLOR, clamped)
+                if (title.currentTextColor != titleColor) {
+                    title.setTextColor(titleColor)
+                }
+            }
             if (badge != null) {
                 badge.alpha = 0.82f + 0.18f * clamped
             }
@@ -264,7 +270,7 @@ internal object TvV17PosterCard {
         val padV = a.dp(2.5f)
         badge.setPadding(padH, padV, padH, padV)
         val bg = GradientDrawable()
-        bg.setColor(0xd60e121a.toInt())
+        bg.setColor(0xd8121216.toInt())
         bg.cornerRadius = a.dp(6f).toFloat()
         bg.setStroke(maxOf(1, a.dp(0.8f)), 0x38f2c55c)
         badge.background = bg
@@ -457,13 +463,9 @@ internal object TvV17PosterCard {
             }
             card.setTag(TAG_LIFT_CTRL, ctrl)
         }
-        val immediate =
-            FocusMotion.isRapidKeyRepeatActive() ||
-                ((Build.VERSION.SDK_INT <= 28 || TvGlassTier.isWeakTvGpu()) &&
-                    a.current != null &&
-                    a.current!!.home &&
-                    a.current!!.retainedHome != null &&
-                    a.current!!.retainedHome!!.isNavigating())
-        ctrl.update(focused, reduced, immediate, a.dp(4.5f).toFloat(), a.dp(4f).toFloat())
+        // Pure GPU matrix scaleX/scaleY + rim alpha is lightweight even during shelf scrolling;
+        // only fast-snap on sustained D-pad key-repeat hold so normal movie browsing always keeps smooth spring lift.
+        val immediate = FocusMotion.isRapidKeyRepeatActive()
+        ctrl.update(focused, reduced, immediate, a.dp(5.5f).toFloat(), a.dp(4f).toFloat())
     }
 }

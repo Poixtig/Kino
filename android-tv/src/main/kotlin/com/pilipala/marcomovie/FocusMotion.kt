@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 internal object FocusMotion {
     const val TV_SPRING_FREQ = 17.5f
     const val TV_SPRING_THRESH = 0.002f
-    const val RAPID_KEY_REPEAT_WINDOW_MS = 160L
+    const val RAPID_KEY_REPEAT_WINDOW_MS = 105L
     private const val BOUNDARY_NUDGE_COOLDOWN_MS = 220L
 
     @Volatile

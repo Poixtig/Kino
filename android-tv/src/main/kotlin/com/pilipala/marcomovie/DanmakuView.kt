@@ -60,7 +60,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
     }
 
     companion object {
-        private val DANMAKU_TYPEFACE: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        private val DANMAKU_TYPEFACE: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         private const val MIN_BOTTOM_SAFE_INSET_DP: Float = 44f
 
         private fun createLoaderExecutor(): ExecutorService {
@@ -339,9 +339,11 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        paint.typeface = DANMAKU_TYPEFACE
+        val cinemaTf = KinoSubtitleTypeface.get(context)
+        paint.typeface = cinemaTf
+        paint.setShadowLayer(2.4f * resources.displayMetrics.density, 0f, 1.0f * resources.displayMetrics.density, 0x88000000.toInt())
         paint.style = Paint.Style.FILL
-        strokePaint.typeface = DANMAKU_TYPEFACE
+        strokePaint.typeface = cinemaTf
         strokePaint.style = Paint.Style.STROKE
         strokePaint.strokeJoin = Paint.Join.ROUND
         strokePaint.strokeCap = Paint.Cap.ROUND
@@ -707,10 +709,10 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         val pxSize = textSize * if (scaledDensity > 0f) scaledDensity else density
         paint.textSize = pxSize
         strokePaint.textSize = pxSize
-        strokePaint.strokeWidth = max(2f, 2.4f * density)
+        strokePaint.strokeWidth = max(1.1f, 1.05f * density)
 
         val alpha = max(0, min(255, (opacity * 255f).roundToInt()))
-        strokePaint.alpha = min(255, (alpha * 0.90f).roundToInt())
+        strokePaint.alpha = min(255, (alpha * 0.72f).roundToInt())
 
         val rowCap = configuredMaxRows
         val itemCap = if (tvMode) tvPacingMonitor.getEffectiveMaxItems() else 120
@@ -741,7 +743,8 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
             val slotText = slot.text
             if (!slot.active || slotText == null) continue
             canvas.drawText(slotText, slot.x, slot.y, strokePaint)
-            paint.color = 0xff000000.toInt() or (slot.rgbColor and 0xffffff)
+            val rawRgb = slot.rgbColor and 0xffffff
+            paint.color = if (rawRgb == 0xffffff) 0xfff2f2f5.toInt() else (0xff000000.toInt() or rawRgb)
             paint.alpha = alpha
             canvas.drawText(slotText, slot.x, slot.y, paint)
         }

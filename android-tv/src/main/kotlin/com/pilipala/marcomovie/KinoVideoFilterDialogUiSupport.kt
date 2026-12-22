@@ -70,7 +70,7 @@ internal object KinoVideoFilterDialogUiSupport {
         } else {
             tv.background =
                 TvV17Surface.rounded(0x18ffffff, a.dp(999f).toFloat(), 0x28ffffff, max(1, a.dp(1f)))
-            tv.setTextColor(0xffb8c2d0.toInt())
+            tv.setTextColor(0xffc2c2ca.toInt())
         }
         val s = if (focused && !a.reduced) 1.03f else 1f
         tv.scaleX = s
@@ -92,7 +92,7 @@ internal object KinoVideoFilterDialogUiSupport {
         } else if (selected) {
             pill.background =
                 TvV17Surface.rounded(
-                    0xdf0a84ff.toInt(),
+                    0x38ffffff,
                     a.dp(999f).toFloat(),
                     0x66ffffff,
                     max(1, a.dp(1f)),

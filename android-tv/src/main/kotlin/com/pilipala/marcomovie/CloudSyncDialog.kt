@@ -1358,7 +1358,7 @@ object CloudSyncDialog {
             a,
             syncNowBtn,
             syncNowBtn.hasFocus(),
-            0xff0a84ff.toInt(),
+            0x34ffffff,
             MainActivity.WHITE,
             12,
             Color.WHITE,
@@ -1371,7 +1371,7 @@ object CloudSyncDialog {
                 a,
                 syncNowBtn,
                 f,
-                0xff0a84ff.toInt(),
+                0x34ffffff,
                 MainActivity.WHITE,
                 12,
                 Color.WHITE,
@@ -1680,14 +1680,14 @@ object CloudSyncDialog {
             )
             row.scaleX = if (focused && !a.reduced) 1.012f else 1f
             row.scaleY = if (focused && !a.reduced) 1.012f else 1f
-            titleTv.setTextColor(if (focused) 0xffe6e8ec.toInt() else 0xffcfd6e2.toInt())
+            titleTv.setTextColor(if (focused) 0xffe6e8ec.toInt() else 0xffd4d4dc.toInt())
             statePill.text = if (checked) "已开启" else "已关闭"
             if (checked) {
                 TvV17Surface.applyRounded(
                     statePill,
-                    if (focused) 0x380a84ff else 0x280a84ff,
+                    if (focused) 0x38ffffff else 0x24ffffff,
                     a.dp(999).toFloat(),
-                    if (focused) 0x990a84ff.toInt() else 0x660a84ff,
+                    if (focused) 0x99f5f5f7.toInt() else 0x55ffffff,
                     1,
                 )
                 statePill.setTextColor(0xffe6e8ec.toInt())

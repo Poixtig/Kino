@@ -2220,7 +2220,9 @@ public class MainActivity : Activity() {
             session.dialog?.dismiss()
         }
         CrashReportDialog.closeActiveShareSession()
-        KinoCompanionServer.stop()
+        if (isFinishing || privateMode) {
+            KinoCompanionServer.stop()
+        }
         TvQrInputHelper.dismissActive()
         searchScreen?.let { ss ->
             ss.closeQrServer()
@@ -2256,6 +2258,7 @@ public class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        KinoCompanionServer.stop()
         CloudSyncDialog.cancel(this)
         if (privateMode && !switchingPrivacy) {
             VideoMarkerRepository.clearPrivate()

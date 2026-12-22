@@ -55,7 +55,7 @@ internal object KinoToolbarOrderDialogUiSupport {
             2 -> {
                 rowView.background =
                     TvV17Surface.rounded(
-                        0xff0a84ff.toInt(),
+                        0x38ffffff,
                         a.dp(13f).toFloat(),
                         0x9980c2ff.toInt(),
                         a.dp(1f),
@@ -101,7 +101,7 @@ internal object KinoToolbarOrderDialogUiSupport {
             2 -> {
                 chipView.background =
                     TvV17Surface.rounded(
-                        0xff0a84ff.toInt(),
+                        0x38ffffff,
                         a.dp(999f).toFloat(),
                         0x9980c2ff.toInt(),
                         a.dp(1f),

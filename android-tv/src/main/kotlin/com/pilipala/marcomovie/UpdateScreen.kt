@@ -185,7 +185,7 @@ internal class UpdateScreen(
         val track = FrameLayout(a)
         track.background = a.bg(0x33ffffff, 999f)
         val fill = View(a)
-        fill.background = a.bg(0xff0a84ff.toInt(), 999f)
+        fill.background = a.bg(0xfff5f5f7.toInt(), 999f)
         track.addView(fill, FrameLayout.LayoutParams(0, a.dp(6f), Gravity.LEFT))
         progressFill = fill
         progContainer.addView(track, LinearLayout.LayoutParams(-1, a.dp(6f)))
@@ -219,13 +219,13 @@ internal class UpdateScreen(
         pBtn.setTextColor(MainActivity.WHITE)
         pBtn.minHeight = a.dp(46f)
         pBtn.minimumHeight = a.dp(46f)
-        pBtn.background = a.bg(0xff0a84ff.toInt(), 14f)
+        pBtn.background = a.bg(0x34ffffff, 14f)
         pBtn.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
                 a,
                 pBtn,
                 f,
-                0xff0a84ff.toInt(),
+                0x34ffffff,
                 MainActivity.WHITE,
                 14,
                 MainActivity.WHITE,

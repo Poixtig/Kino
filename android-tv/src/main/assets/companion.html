@@ -344,6 +344,18 @@ pre.logbox{background:#070709;border:1px solid var(--line);border-radius:12px;pa
 <script>
 let manualAdminOpen=false;let lastTabToken='';
 let activeTab='remote';
+const PAIR_TOKEN=(function(){
+  try{
+    const q=new URLSearchParams(location.search).get('pair')||'';
+    if(q){try{sessionStorage.setItem('kino_pair',q);}catch(_){}return q;}
+    return (sessionStorage.getItem('kino_pair')||'');
+  }catch(_){return '';}
+})();
+function authHeaders(extra){
+  const h=Object.assign({},extra||{});
+  if(PAIR_TOKEN)h['Authorization']='Bearer '+PAIR_TOKEN;
+  return h;
+}
 let adminData=null;
 let selectedGroup='全部';
 let lastPromptToken='';
@@ -384,7 +396,7 @@ function swTab(tab){
 
 async function post(u,d){
   try{
-    const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d||{})});
+    const r=await fetch(u,{method:'POST',credentials:'same-origin',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(d||{})});
     const j=await r.json();
     msg(j.ok?(j.message||'已同步到电视'):(j.error||'操作失败'));
     return j;
@@ -393,7 +405,7 @@ async function post(u,d){
 
 async function adminApi(path,body){
   const opt=body===undefined?{method:'GET'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
-  const r=await fetch('/admin/api/'+path,opt);
+  opt=Object.assign({credentials:'same-origin'},opt||{});opt.headers=authHeaders(opt.headers);const r=await fetch('/admin/api/'+path,opt);
   return await r.json();
 }
 
@@ -416,7 +428,7 @@ function sendFiles(){
   }
   if(!parts.length){const tip=errors.join('\n')||'请先选择要导入的本地文件';out.style.display='block';out.textContent=tip;return msg(errors.length?'文件超出限制':'请先选择文件');}
   btn.disabled=true;out.style.display='block';out.textContent='正在上传并导入到电视…';
-  const xhr=new XMLHttpRequest();xhr.open('POST','/api/upload-files');xhr.setRequestHeader('Content-Type','application/octet-stream');
+  const xhr=new XMLHttpRequest();xhr.open('POST','/api/upload-files');if(PAIR_TOKEN)xhr.setRequestHeader('Authorization','Bearer '+PAIR_TOKEN);xhr.setRequestHeader('Content-Type','application/octet-stream');
   xhr.upload.onprogress=function(e){if(e.lengthComputable&&e.total>0)out.textContent='正在上传 '+Math.min(99,Math.round(e.loaded*100/e.total))+'%…';};
   xhr.onloadend=function(){
     btn.disabled=false;
@@ -660,7 +672,7 @@ function crashQuery(raw){
 }
 async function loadCrash(raw){
   try{
-    const r=await fetch('/api/crash?'+crashQuery(!!raw),{credentials:'same-origin'});
+    const r=await fetch('/api/crash?'+crashQuery(!!raw),{credentials:'same-origin',headers:authHeaders()});
     const j=await r.json();
     document.getElementById('crashBox').textContent=j.report||'暂无运行与崩溃日志记录';
   }catch(e){
@@ -679,7 +691,7 @@ function fallbackCopy(t,label){
 async function copyCrash(raw){
   const label=raw?'无损完整日志':'脱敏日志';
   try{
-    const r=await fetch('/api/crash?'+crashQuery(!!raw),{credentials:'same-origin'});
+    const r=await fetch('/api/crash?'+crashQuery(!!raw),{credentials:'same-origin',headers:authHeaders()});
     const j=await r.json();
     const t=(j&&j.report)||'';
     if(!t)return msg('暂无日志可复制');
@@ -699,7 +711,7 @@ async function downloadCrash(raw){
   const fname=raw?'Kino-log-raw.txt':'Kino-log-sanitized.txt';
   if(btn)btn.disabled=true;
   try{
-    const r=await fetch('/api/crash?'+crashQuery(!!raw),{credentials:'same-origin'});
+    const r=await fetch('/api/crash?'+crashQuery(!!raw),{credentials:'same-origin',headers:authHeaders()});
     if(!r.ok)throw new Error('http_'+r.status);
     const j=await r.json();
     const txt=(j&&j.report)||'暂无运行与崩溃日志记录';
@@ -713,7 +725,7 @@ async function downloadCrash(raw){
     setTimeout(()=>{try{URL.revokeObjectURL(url);}catch(_){}},4000);
     msg('已开始下载 '+fname);
   }catch(e){
-    const pair=new URLSearchParams(location.search).get('pair')||'';
+    const pair=PAIR_TOKEN||new URLSearchParams(location.search).get('pair')||'';
     const dlUrl='/api/crash/download?'+crashQuery(!!raw)+(pair?('&pair='+encodeURIComponent(pair)):'');
     window.location.href=dlUrl;
   }finally{
@@ -767,7 +779,7 @@ function sendPrompt(clr){
 
 async function poll(){
   try{
-    const r=await fetch('/api/state');if(r.status===401){document.getElementById('connDot').className='dot off';document.getElementById('ver').textContent='配对已失效，请重扫';return;}const s=await r.json();if(!s.ok)return;
+    const r=await fetch('/api/state',{credentials:'same-origin',headers:authHeaders()});if(r.status===401){document.getElementById('connDot').className='dot off';document.getElementById('ver').textContent='配对已失效，请重扫';return;}const s=await r.json();if(!s.ok)return;
     document.getElementById('connDot').className='dot on';
     document.getElementById('ver').textContent='v'+s.version+' · 在线';
     let h='电视：'+(s.screen||'主页');

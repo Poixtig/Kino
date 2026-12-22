@@ -28,12 +28,13 @@ internal object KinoMpvTrackAndBadgeSupport {
         hwdecCurrent: String?,
         anime4kActive: Boolean,
     ): List<String> {
-        val out = ArrayList<String>(4)
+        val out = ArrayList<String>(6)
         val longEdge = max(width, height)
         val tier = when {
-            longEdge >= 3800 -> "4K"
-            longEdge >= 2500 -> "2K"
-            longEdge >= 1900 -> "1080P"
+            longEdge >= 7200 -> "8K"
+            longEdge >= 3600 -> "4K"
+            longEdge >= 2400 -> "2K"
+            longEdge >= 1800 -> "1080P"
             longEdge >= 1200 -> "720P"
             width > 0 && height > 0 -> "${height}P"
             else -> ""
@@ -42,26 +43,40 @@ internal object KinoMpvTrackAndBadgeSupport {
 
         val vc = videoCodec?.trim()?.lowercase(Locale.ROOT) ?: ""
         val g = videoGamma?.trim()?.lowercase(Locale.ROOT) ?: ""
+        // Dynamic range (independent from video codec so DV/HDR + HEVC/AV1 both emit cleanly)
         when {
             vc.contains("dolby") || vc.contains("dovi") || vc.contains("dvhe") || vc.contains("dvh1") ->
                 out.add("DOLBY VISION")
-            g.contains("hlg") || g.contains("arib-std-b67") -> out.add("HLG HDR")
+            g.contains("hdr10+") || g.contains("hdr10plus") -> out.add("HDR10+")
+            g.contains("vivid") -> out.add("HDR VIVID")
+            g.contains("hlg") || g.contains("arib-std-b67") -> out.add("HLG")
             g.contains("pq") || g.contains("smpte2084") || g.contains("st2084") -> out.add("HDR10")
+        }
+        // Video codec
+        when {
+            vc.contains("vvc") || vc.contains("h.266") || vc.contains("h266") -> out.add("VVC")
+            vc.contains("av1") || vc.contains("av01") -> out.add("AV1")
             vc.contains("hevc") || vc.contains("h.265") || vc.contains("h265") -> out.add("HEVC")
             vc.contains("h.264") || vc.contains("h264") || vc.contains("avc") -> out.add("H.264")
-            vc.contains("av1") || vc.contains("av01") -> out.add("AV1")
-            vc.contains("vp9") -> out.add("VP9")
-            vc.contains("mpeg4") || vc.contains("mp4v") -> out.add("MPEG4")
+            vc.contains("vp9") || vc.contains("vp09") -> out.add("VP9")
         }
 
         val ac = audioCodec?.trim()?.lowercase(Locale.ROOT) ?: ""
         when {
-            ac.contains("eac3") || ac.contains("ec-3") -> out.add("DD+")
-            ac.contains("ac3") || ac.contains("ac-3") -> out.add("DOLBY AUDIO")
-            ac.contains("truehd") -> out.add("TRUEHD")
+            ac.contains("atmos") || ac.contains("eac3-joc") || ac.contains("joc") -> out.add("ATMOS")
+            ac.contains("truehd") || ac.contains("mlp") -> out.add("TRUEHD")
+            ac.contains("dts:x") || ac.contains("dts-x") || ac.contains("dtsx") -> out.add("DTS:X")
+            (ac.contains("dts-hd") || ac.contains("dtshd")) && (ac.contains("ma") || ac.contains("master")) -> out.add("DTS-HD MA")
+            (ac.contains("dts-hd") || ac.contains("dtshd")) && (ac.contains("hr") || ac.contains("high res")) -> out.add("DTS-HD HR")
             ac.contains("dts-hd") || ac.contains("dtshd") -> out.add("DTS-HD")
             ac.contains("dts") -> out.add("DTS")
+            ac.contains("av3a") || ac.contains("audio vivid") -> out.add("AUDIO VIVID")
+            ac.contains("ac-4") || ac.contains("ac4") -> out.add("AC-4")
+            ac.contains("eac3") || ac.contains("ec-3") -> out.add("DD+")
+            ac.contains("ac3") || ac.contains("ac-3") -> out.add("DD")
             ac.contains("flac") -> out.add("FLAC")
+            ac.contains("alac") -> out.add("ALAC")
+            ac.contains("pcm") -> out.add("LPCM")
             ac.contains("opus") -> out.add("OPUS")
             ac.contains("aac") || ac.contains("mp4a") -> out.add("AAC")
             ac.contains("mp3") -> out.add("MP3")
@@ -104,7 +119,7 @@ internal object KinoMpvTrackAndBadgeSupport {
                     AudioFormat.ENCODING_AC3 -> supported.add("ac3")
                     AudioFormat.ENCODING_E_AC3, AudioFormat.ENCODING_E_AC3_JOC -> supported.add("eac3")
                     AudioFormat.ENCODING_DTS -> supported.add("dts")
-                    AudioFormat.ENCODING_DTS_HD -> supported.add("dts-hd")
+                    AudioFormat.ENCODING_DTS_HD, 27 -> supported.add("dts-hd") // 27 = ENCODING_DTS_UHD_P1 (API 33+)
                     AudioFormat.ENCODING_DOLBY_TRUEHD -> supported.add("truehd")
                 }
             }
@@ -144,14 +159,8 @@ internal object KinoMpvTrackAndBadgeSupport {
 
             var score = 0
             val isAdOrComm = visualImpaired ||
-                title.contains("comment") ||
-                title.contains("descript") ||
-                title.contains("visual") ||
+                KinoSubtitleTrackPolicy.isCommentaryOrAdTrack(title) ||
                 title.contains("narrat") ||
-                title.contains("视障") ||
-                title.contains("口述") ||
-                title.contains("解说") ||
-                title.contains("评论") ||
                 role.isNotEmpty()
             if (isAdOrComm) score -= 800
             if (ch >= 6) score += 60 else if (ch >= 2) score += 20
@@ -164,9 +173,19 @@ internal object KinoMpvTrackAndBadgeSupport {
                 lang.startsWith("chi") ||
                 lang.startsWith("zho") ||
                 lang.startsWith("cmn") ||
+                lang.startsWith("yue") ||
                 title.contains("国语") ||
+                title.contains("國語") ||
+                title.contains("普通话") ||
+                title.contains("华语") ||
+                title.contains("華語") ||
+                title.contains("粤语") ||
+                title.contains("粵語") ||
+                title.contains("台配") ||
+                title.contains("港配") ||
                 title.contains("中文") ||
-                title.contains("mandarin")
+                title.contains("mandarin") ||
+                title.contains("cantonese")
             if (prefMode == 1 && isChinese) score += 120
             if (prefMode == 2 && i == 0 && !isAdOrComm) score += 80
             score -= i * 2
@@ -205,27 +224,25 @@ internal object KinoMpvTrackAndBadgeSupport {
             val meta = matchIsoMeta(isoSub, demuxId, i)
             if (lang.isEmpty() && meta != null) lang = meta.languageCode.lowercase(Locale.ROOT)
 
-            val isCn = lang.startsWith("zh") ||
-                lang.startsWith("chi") ||
-                lang.startsWith("zho") ||
-                lang.contains("chs") ||
-                lang.contains("cht") ||
-                title.contains("中") ||
-                title.contains("简") ||
-                title.contains("繁") ||
-                title.contains("chs") ||
-                title.contains("cht")
+            val bucket = KinoSubtitleTrackPolicy.detectLangBucket("$lang $title")
+            val isCn = bucket.startsWith("zh")
+            val isForced = tr.optBoolean("forced", false) || KinoSubtitleTrackPolicy.isForcedSubtitle(title)
+            val isSdh = tr.optBoolean("hearing-impaired", false) || KinoSubtitleTrackPolicy.isSdhSubtitle(title)
+            val isComm = KinoSubtitleTrackPolicy.isCommentaryOrAdTrack(title)
             isCnFlags[i] = isCn
             if (tr.optBoolean("selected", false)) {
                 anySelected = true
                 currentSid = id
-                if (isCn) selectedIsCn = true
+                if (isCn && !isForced && !isComm) selectedIsCn = true
             }
             var score = if (isCn) 200 else 10
-            if (title.contains("简") || title.contains("chs") || lang.contains("hans")) score += 30
-            if (title.contains("双语")) score += 20
-            if (tr.optBoolean("forced", false)) score -= 40
-            if (tr.optBoolean("hearing-impaired", false)) score -= 20
+            if (bucket == "zh-hans-bi") score += 45
+            else if (bucket == "zh-hans") score += 35
+            else if (bucket == "zh-hant-bi") score += 28
+            else if (bucket == "zh-hant") score += 20
+            if (isForced) score -= 90
+            if (isComm) score -= 120
+            if (isSdh) score -= 20
             scores[i] = score
         }
 
@@ -304,53 +321,98 @@ internal object KinoMpvTrackAndBadgeSupport {
                         if (meta != null && meta.codecName.isNotEmpty()) {
                             meta.codecName
                         } else {
-                            MoviePlayer.detailedAudioCodec(codecRaw, decoderDesc)
+                            KinoMediaCodecFormatter.detailedAudioCodec(codecRaw, decoderDesc, title)
                         }
                     if (prettyCodec.isEmpty() && codecRaw.isNotEmpty()) {
                         prettyCodec = codecRaw.uppercase(Locale.ROOT)
                     }
                     if ((lowerTitle.contains("atmos") || decoderDesc.lowercase(Locale.ROOT).contains("atmos")) &&
-                        !prettyCodec.contains("Atmos")
+                        !prettyCodec.contains("Atmos") && !prettyCodec.contains("全景声")
                     ) {
-                        prettyCodec += " Atmos"
+                        prettyCodec += " 全景声"
                     }
                     if (prettyCodec.isNotEmpty() && !label.contains(prettyCodec)) {
                         label += " · $prettyCodec"
                     }
                     val ch = t.optInt("demux-channel-count", 0)
-                    val chStr =
-                        if (ch > 0) {
-                            MoviePlayer.formatChannelLayout(ch)
-                        } else {
-                            meta?.channelLayout ?: ""
-                        }
+                    val chRaw = t.optString("demux-channels", "")
+                    val chStr = when {
+                        KinoMediaCodecFormatter.parseChannelLayoutString(chRaw).isNotEmpty() ->
+                            KinoMediaCodecFormatter.parseChannelLayoutString(chRaw)
+                        ch > 0 -> MoviePlayer.formatChannelLayout(ch)
+                        else -> meta?.channelLayout ?: ""
+                    }
                     if (chStr.isNotEmpty() && !label.contains(chStr)) {
                         label += " · $chStr"
                     }
+                    val sr = t.optInt("demux-samplerate", 0)
+                    if (sr >= 96000) {
+                        val khz = "${sr / 1000}kHz"
+                        if (!label.contains(khz)) label += " · $khz"
+                    }
                 }
                 else -> {
+                    val isExternal = t.optBoolean("external", false)
+                    val extFile = t.optString("external-filename", "").trim()
+                    val extBase = if (extFile.isNotEmpty()) extFile.substringAfterLast('/').substringAfterLast('\\') else ""
                     var langName = MoviePlayer.readableLanguage(langRaw)
                     if (langName.isEmpty() && meta != null) {
                         langName = MoviePlayer.readableLanguage(meta.languageCode)
                     }
+                    val clueText = "$title $extBase"
+                    if (langName.isEmpty() && clueText.isNotBlank()) {
+                        langName = when (KinoSubtitleTrackPolicy.detectLangBucket(clueText)) {
+                            "zh-hans-bi" -> "简英双语"
+                            "zh-hant-bi" -> "繁英双语"
+                            "zh-hans" -> "简体中文"
+                            "zh-hant" -> "繁体中文"
+                            "zh-yue" -> "粤语"
+                            "zh" -> "中文"
+                            "en" -> "英语"
+                            "ja" -> "日语"
+                            "ko" -> "韩语"
+                            else -> ""
+                        }
+                    }
+                    val displayTitle = if (title.isNotEmpty()) title else extBase
                     label = when {
-                        title.isNotEmpty() && langName.isNotEmpty() && !title.contains(langName) ->
-                            "$langName · $title"
-                        title.isNotEmpty() -> title
+                        displayTitle.isNotEmpty() && langName.isNotEmpty() && !displayTitle.contains(langName) -> {
+                            val tBucket = KinoSubtitleTrackPolicy.detectLangBucket(displayTitle)
+                            val lBucket = KinoSubtitleTrackPolicy.detectLangBucket(langName)
+                            if (tBucket.isNotEmpty() && tBucket == lBucket) displayTitle
+                            else "$langName · $displayTitle"
+                        }
+                        displayTitle.isNotEmpty() -> displayTitle
                         langName.isNotEmpty() -> langName
                         else -> "字幕 ${i + 1}"
                     }
-                    if (t.optBoolean("forced", false) && !label.contains("强制")) {
+                    if (isExternal && !label.contains("外挂")) {
+                        label = "外挂 · $label"
+                    }
+                    if ((t.optBoolean("forced", false) || KinoSubtitleTrackPolicy.isForcedSubtitle(clueText)) &&
+                        !label.contains("强制")
+                    ) {
                         label += " (强制)"
                     }
-                    if (t.optBoolean("hearing-impaired", false) && !label.contains("听障")) {
+                    if ((t.optBoolean("hearing-impaired", false) || KinoSubtitleTrackPolicy.isSdhSubtitle(clueText)) &&
+                        !label.contains("听障") && !label.contains("SDH")
+                    ) {
                         label += " (听障)"
+                    }
+                    if (KinoSubtitleTrackPolicy.isCommentaryOrAdTrack(clueText) && !label.contains("评论")) {
+                        label += " (评论)"
                     }
                     val lowerCodec = codecRaw.lowercase(Locale.ROOT)
                     val subFmt = when {
                         lowerCodec.contains("pgs") -> "PGS 图形字幕"
-                        lowerCodec.contains("ass") -> "ASS 特效字幕"
-                        lowerCodec.contains("dvd") -> "DVD 图形字幕"
+                        lowerCodec.contains("ass") || lowerCodec.contains("ssa") || lowerCodec.contains("substation") -> "ASS 特效字幕"
+                        lowerCodec.contains("subrip") || lowerCodec == "srt" -> "SRT 字幕"
+                        lowerCodec.contains("webvtt") || lowerCodec == "vtt" -> "VTT 字幕"
+                        lowerCodec.contains("dvd") || lowerCodec.contains("vobsub") -> "VobSub 图形字幕"
+                        lowerCodec.contains("dvb") -> "DVB 图形字幕"
+                        lowerCodec.contains("mov_text") || lowerCodec.contains("tx3g") -> "MP4 字幕"
+                        lowerCodec.contains("608") || lowerCodec.contains("708") || lowerCodec.contains("arib") -> "CC 隐藏字幕"
+                        lowerCodec.contains("sami") -> "SAMI 字幕"
                         meta != null && meta.codecName.isNotEmpty() -> meta.codecName
                         else -> codecRaw.uppercase(Locale.ROOT)
                     }

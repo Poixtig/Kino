@@ -63,9 +63,9 @@ class KinoModernIconButton(
             PlaybackControls.ICON_PLAY_PAUSE -> {
                 if (host.a.playing) {
                     p.style = Paint.Style.FILL
-                    val bw = r * 0.155f
-                    val bh = r * 0.30f
-                    val gap = r * 0.095f
+                    val bw = r * 0.125f
+                    val bh = r * 0.305f
+                    val gap = r * 0.10f
                     val cr = bw * 0.5f
                     box.set(cx - gap - bw, cy - bh, cx - gap, cy + bh)
                     c.drawRoundRect(box, cr, cr, p)

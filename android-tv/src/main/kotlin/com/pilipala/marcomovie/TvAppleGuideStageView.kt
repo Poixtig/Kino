@@ -283,7 +283,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
             val ky = keyTop + row * (keyH + dp(2f))
             pillRect.set(kx, ky, kx + keyW, ky + keyH)
             val lit = idx == activeKey
-            fillPaint.color = if (lit) 0xff0a84ff.toInt() else 0x24ffffff
+            fillPaint.color = if (lit) 0xfff5f5f7.toInt() else 0x24ffffff
             canvas.drawRoundRect(pillRect, dp(4f), dp(4f), fillPaint)
             textPaint.textSize = dp(8f)
             textPaint.color = if (lit) 0xffffffff.toInt() else 0xccededf0.toInt()
@@ -300,7 +300,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         for (c in 0 until 2) {
             val cx = gridLeft + c * (cardW + dp(6f))
             tempRect.set(cx, bodyTop, cx + cardW, stageRect.bottom - inset)
-            fillPaint.color = if (c == 0 && chipActive) 0x520a84ff else 0x28ffffff
+            fillPaint.color = if (c == 0 && chipActive) 0x44ffffff else 0x22ffffff
             canvas.drawRoundRect(tempRect, dp(8f), dp(8f), fillPaint)
             if (c == 0 && chipActive) {
                 strokePaint.color = 0xf4ffffff.toInt()
@@ -492,7 +492,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
                 min(stageRect.right - inset - callW, spotCenterX - callW * 0.5f),
             )
         calloutRect.set(cl, dockRect.top - dp(26f), cl + callW, dockRect.top - dp(6f))
-        fillPaint.color = 0xe60a84ff.toInt()
+        fillPaint.color = 0xd8f5f5f7.toInt()
         canvas.drawRoundRect(calloutRect, dp(10f), dp(10f), fillPaint)
         strokePaint.color = 0x88ffffff.toInt()
         strokePaint.strokeWidth = max(1f, dp(0.85f))
@@ -551,7 +551,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         if (pressRight) {
             val px = ringCx + ringR * 0.64f
             val py = ringCy
-            fillPaint.color = if (longHold) 0xaa0a84ff.toInt() else 0x70f5f5f7
+            fillPaint.color = if (longHold) 0xccf5f5f7.toInt() else 0x70f5f5f7
             canvas.drawCircle(px, py, dp(if (longHold) 7f + pulse * 3f else 6.5f), fillPaint)
             if (longHold) {
                 strokePaint.color = 0xfff5f5f7.toInt()

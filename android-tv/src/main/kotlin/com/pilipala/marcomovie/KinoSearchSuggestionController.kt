@@ -23,7 +23,7 @@ import kotlin.math.min
  */
 object KinoSearchSuggestionController {
 
-    private const val COLOR_LEFT_SUG_BG = 0xff202836.toInt()
+    private const val COLOR_LEFT_SUG_BG = 0xff1e1e24.toInt()
     private const val COLOR_LEFT_SUG_BORDER = 0x16ffffff
     private const val COLOR_GUIDE_BG = 0x10ffffff
 

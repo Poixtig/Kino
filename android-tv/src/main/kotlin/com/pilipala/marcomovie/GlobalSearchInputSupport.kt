@@ -317,7 +317,7 @@ internal object GlobalSearchInputSupport {
             val exact = g.exactMatchMode
             val baseFill = if (exact) GlobalSearchScreen.BG_FILTER_SELECTED else 0x1effffff
             val baseStroke = if (exact) GlobalSearchScreen.BORDER_FILTER_SELECTED else 0x26ffffff
-            val baseText = if (exact) GlobalSearchScreen.TEXT_PRIMARY else 0xffd5dce8.toInt()
+            val baseText = if (exact) GlobalSearchScreen.TEXT_PRIMARY else 0xffd8d8e0.toInt()
             bg.setColor(FocusMotion.lerpColor(baseFill, TvV17Theme.FOCUS, p))
             bg.setStroke(strokePx, FocusMotion.lerpColor(baseStroke, Color.TRANSPARENT, p))
             b.setTextColor(FocusMotion.lerpColor(baseText, GlobalSearchScreen.TEXT_ON_LIGHT, p))

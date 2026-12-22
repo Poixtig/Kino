@@ -167,7 +167,7 @@ internal object KinoSourceActionAndAutoUpdater {
                 et.setText(value)
                 et.hint = hint
                 et.setTextColor(MainActivity.WHITE)
-                et.setHintTextColor(0x88cbd5e1.toInt())
+                et.setHintTextColor(0x88cfcfd6.toInt())
                 et.isSingleLine = true
                 et.setPadding(a.dp(12f), a.dp(9f), a.dp(12f), a.dp(9f))
                 val bg = GradientDrawable()
@@ -210,7 +210,7 @@ internal object KinoSourceActionAndAutoUpdater {
         et.setText(initVal)
         et.hint = tip
         et.setTextColor(MainActivity.WHITE)
-        et.setHintTextColor(0x88cbd5e1.toInt())
+        et.setHintTextColor(0x88cfcfd6.toInt())
         et.isSingleLine = false
         et.maxLines = 4
         et.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))

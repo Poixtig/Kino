@@ -33,7 +33,7 @@ object KinoToolbarTooltipController {
         val arrowHalfW = if (modernTv) u * 5f else a.dp(5f).toFloat()
         val cornerRadius = if (modernTv) u * 8.5f else a.dp(8.5f).toFloat()
         val strokeW = max(1f, if (modernTv) u * 0.75f else a.dp(0.8f).toFloat())
-        val fillColor = if (reducedTrans) 0xf61d212a.toInt() else 0xec1b1f29.toInt()
+        val fillColor = if (reducedTrans) 0xf61a1a20.toInt() else 0xec16161c.toInt()
         host.buttonTooltipBg = KinoTooltipBubbleDrawable(
             fillColor,
             0x3dffffff,

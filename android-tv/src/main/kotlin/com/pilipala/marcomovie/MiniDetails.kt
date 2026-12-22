@@ -258,16 +258,8 @@ internal class MiniDetails(host: MainActivity) {
         }
         val miniSpecs = MediaBadgeView.extractForHero(a, video.remarks, a.activeLine, a.activeEpisode)
         if (miniSpecs != null) {
-            val maxSpecs = min(4, miniSpecs.size)
             val badgeH = a.dp(22f)
-            for (i in 0 until maxSpecs) {
-                val sp = miniSpecs[i]
-                var bv: View? = KinoObsidianBadges.createBadgeView(a, sp.id, badgeH)
-                if (bv == null) bv = KinoObsidianBadges.createBadgeView(a, sp.label, badgeH)
-                if (bv != null) {
-                    metaRow.addView(bv, bv.layoutParams ?: LinearLayout.LayoutParams(-2, badgeH))
-                }
-            }
+            KinoObsidianBadges.populateSpecsIntoRow(a, metaRow, miniSpecs, 5, badgeH)
         }
         if (metaRow.childCount > 0) {
             val metaLp = LinearLayout.LayoutParams(-1, -2)

@@ -636,7 +636,8 @@ internal class PlayerChrome @JvmOverloads constructor(
         loadingPill.setPadding(a.dp(28f), a.dp(22f), a.dp(28f), a.dp(20f))
         loadingPill.background = TvGlassTier.framelessLoadingScrim(a)
         UiCompat.setElevation(loadingPill, 0f)
-        val logoSize = a.dp(42f)
+        val loaderW = a.dp(if (a.isTvDevice()) 96f else 78f)
+        val loaderH = a.dp(if (a.isTvDevice()) 28f else 24f)
         loadingIndicatorSlot = FrameLayout(a)
         loadingIndicatorSlot.tag = "player-loading-indicator-slot"
         brandLoader = BrandLogoLoaderView(a)
@@ -645,21 +646,21 @@ internal class PlayerChrome @JvmOverloads constructor(
         brandLoader.setReducedMotion(a.reduced)
         brandLoader.setActive(true)
         loadingIndicatorSlot.addView(
-            brandLoader, FrameLayout.LayoutParams(logoSize, logoSize, Gravity.CENTER)
+            brandLoader, FrameLayout.LayoutParams(loaderW, loaderH, Gravity.CENTER)
         )
-        loadingPill.addView(loadingIndicatorSlot, LinearLayout.LayoutParams(logoSize, logoSize))
+        loadingPill.addView(loadingIndicatorSlot, LinearLayout.LayoutParams(loaderW, loaderH))
 
         loadingText = a.text(resolveInitialLoadingHeadline(episode), 14.5f, MainActivity.WHITE)
         loadingSubText = a.text(
             formatLoadingSubtitle(video?.title ?: "", episode?.name ?: ""),
             12f,
-            0xffb4c0d0.toInt()
+            0xffaeaeb2.toInt()
         )
 
         loadingSpeedText = a.text(
             NetworkSpeedMonitor.formatSpeedLabel(0L),
             if (a.isTvDevice()) 14f else 12f,
-            0xffd7e5f5.toInt()
+            0xffe5e5ea.toInt()
         )
         loadingSpeedText.tag = "player-loading-speed"
         loadingSpeedText.fontFeatureSettings = "tnum"
@@ -735,7 +736,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             if (a.isTvDevice()) {
                 TvGlassTier.createLiquidPanel(a, a.dp(22f).toFloat(), TvGlassTier.currentTier(a))
             } else {
-                chromeSurface(0xf0161a24.toInt(), 20f, 0x40ffffff)
+                chromeSurface(0xf0141418.toInt(), 20f, 0x38ffffff)
             }
         UiCompat.setElevation(errorCard, a.dp(14f).toFloat())
 
@@ -745,7 +746,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         errorTitleView.gravity = Gravity.CENTER
         errorCard.addView(errorTitleView, LinearLayout.LayoutParams(-2, -2))
 
-        errorDetailView = a.text("", if (a.isTvDevice()) 13f else 12.5f, 0xffd0d7e6.toInt())
+        errorDetailView = a.text("", if (a.isTvDevice()) 13f else 12.5f, 0xffd4d4dc.toInt())
         errorDetailView.tag = "player-error-detail"
         errorDetailView.gravity = Gravity.CENTER
         errorDetailView.maxLines = 3

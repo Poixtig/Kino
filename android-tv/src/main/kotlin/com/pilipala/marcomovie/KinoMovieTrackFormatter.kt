@@ -84,7 +84,7 @@ internal object KinoMovieTrackFormatter {
                     }
                     val codec =
                         if (meta != null && meta.codecName.isNotEmpty()) meta.codecName
-                        else MoviePlayer.detailedAudioCodec(f.sampleMimeType, f.codecs)
+                        else KinoMediaCodecFormatter.detailedAudioCodec(f.sampleMimeType, f.codecs, rawLbl)
                     if (codec.isNotEmpty() && !label.contains(codec)) {
                         label += " · $codec"
                     }
@@ -93,6 +93,10 @@ internal object KinoMovieTrackFormatter {
                         else meta?.channelLayout.orEmpty()
                     if (ch.isNotEmpty() && !label.contains(ch)) {
                         label += " · $ch"
+                    }
+                    if (f.sampleRate >= 96000) {
+                        val khz = "${f.sampleRate / 1000}kHz"
+                        if (!label.contains(khz)) label += " · $khz"
                     }
                     if (!supported && !label.contains("兼容解码")) {
                         label += " (需兼容解码)"
@@ -109,19 +113,43 @@ internal object KinoMovieTrackFormatter {
                     if (pgsFeat.isNotEmpty() && !label.contains(pgsFeat)) {
                         label += " ($pgsFeat)"
                     }
+                    if (KinoSubtitleTrackPolicy.isForcedSubtitle(rawLbl) && !label.contains("强制")) {
+                        label += " (强制)"
+                    }
+                    if (((f.roleFlags and (C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND or C.ROLE_FLAG_TRANSCRIBES_DIALOG or C.ROLE_FLAG_CAPTION)) != 0 ||
+                            KinoSubtitleTrackPolicy.isSdhSubtitle(rawLbl)) &&
+                        !label.contains("听障") &&
+                        !label.contains("SDH")
+                    ) {
+                        label += " (听障)"
+                    }
+                    if (((f.roleFlags and C.ROLE_FLAG_COMMENTARY) != 0 ||
+                            KinoSubtitleTrackPolicy.isCommentaryOrAdTrack(rawLbl)) &&
+                        !label.contains("评论")
+                    ) {
+                        label += " (评论)"
+                    }
                     val subMime = f.sampleMimeType?.lowercase(Locale.ROOT).orEmpty()
                     val subTag =
                         when {
                             MimeTypes.APPLICATION_PGS == subMime || subMime.contains("pgs") ->
                                 "PGS 图形字幕"
-                            subMime.contains("textst") || MimeTypes.APPLICATION_DVBSUBS == subMime ->
+                            subMime.contains("vobsub") || subMime.contains("dvd") ->
+                                "VobSub 图形字幕"
+                            MimeTypes.APPLICATION_DVBSUBS == subMime || subMime.contains("dvb") ->
+                                "DVB 图形字幕"
+                            subMime.contains("textst") ->
                                 "TextST 字幕"
                             MimeTypes.TEXT_SSA == subMime ||
                                 subMime.contains("ssa") ||
-                                subMime.contains("ass") -> "ASS 特效字幕"
+                                subMime.contains("ass") ||
+                                subMime.contains("substation") -> "ASS 特效字幕"
                             MimeTypes.APPLICATION_SUBRIP == subMime ||
                                 subMime.contains("subrip") -> "SRT 字幕"
                             MimeTypes.TEXT_VTT == subMime -> "VTT 字幕"
+                            subMime.contains("ttml") -> "TTML 字幕"
+                            subMime.contains("tx3g") -> "MP4 字幕"
+                            subMime.contains("cea-608") || subMime.contains("cea-708") -> "CC 隐藏字幕"
                             meta != null && meta.codecName.isNotEmpty() -> meta.codecName
                             else -> ""
                         }

@@ -132,22 +132,8 @@ internal object KinoDetailNameplateRenderer {
                 nameplateRow.addView(metaText, ViewGroup.LayoutParams(-2, -2))
             }
             if (specs != null) {
-                val maxSpecs = min(4, specs.size)
                 val badgeH = host.dp(22f)
-                for (i in 0 until maxSpecs) {
-                    val sp = specs[i]
-                    var badgeView: View? = KinoObsidianBadges.createBadgeView(host, sp.id, badgeH)
-                    if (badgeView == null) {
-                        badgeView = KinoObsidianBadges.createBadgeView(host, sp.label, badgeH)
-                    }
-                    if (badgeView == null) {
-                        badgeView = MediaBadgeView.createPill(host, sp, false, true)
-                    }
-                    nameplateRow.addView(
-                        badgeView,
-                        ViewGroup.LayoutParams(-2, if (badgeView is ImageView) badgeH else -2),
-                    )
-                }
+                KinoObsidianBadges.populateSpecsIntoRow(host, nameplateRow, specs, 5, badgeH)
             }
             if (skipSource.isNotEmpty()) {
                 val skipPill =

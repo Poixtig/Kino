@@ -60,7 +60,7 @@ internal object PlaybackDialogs {
         }
 
         val fullRoot = FrameLayout(a)
-        fullRoot.setBackgroundColor(if (liveSub == null) 0xee080e0c.toInt() else 0x28000000)
+        fullRoot.setBackgroundColor(if (liveSub == null) 0xf00e0e11.toInt() else 0x28000000)
 
         val previewCanvas = SubtitleOverlayView(a)
         previewCanvas.setPreviewActive(true)
@@ -90,10 +90,10 @@ internal object PlaybackDialogs {
         }
 
         val syncState = Runnable {
-            val sz = Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, 45))
-            val bt = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, 24))
-            val st = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0))
-            val wt = Prefs.clampSubtitleWeight(a.prefs.getInt(Prefs.SUBTITLE_WEIGHT, 50))
+            val sz = Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, SubtitleOverlayView.DEFAULT_SIZE))
+            val bt = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP))
+            val st = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, SubtitleOverlayView.DEFAULT_STYLE))
+            val wt = Prefs.clampSubtitleWeight(a.prefs.getInt(Prefs.SUBTITLE_WEIGHT, SubtitleOverlayView.DEFAULT_WEIGHT))
             val ox = Prefs.clampSubtitleOffsetX(a.prefs.getInt(Prefs.SUBTITLE_OFFSET_X, 0))
 
             previewCanvas.applyStylePreset(st, wt)
@@ -121,9 +121,9 @@ internal object PlaybackDialogs {
         val resetDefaults = Runnable {
             a.prefs
                 .edit()
-                .putInt(Prefs.SUBTITLE_SIZE, 45)
-                .putInt(Prefs.SUBTITLE_BOTTOM, 24)
-                .putInt(Prefs.SUBTITLE_WEIGHT, 50)
+                .putInt(Prefs.SUBTITLE_SIZE, SubtitleOverlayView.DEFAULT_SIZE)
+                .putInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP)
+                .putInt(Prefs.SUBTITLE_WEIGHT, SubtitleOverlayView.DEFAULT_WEIGHT)
                 .putInt(Prefs.SUBTITLE_OFFSET_X, 0)
                 .putInt(Prefs.SUBTITLE_STYLE, 0)
                 .apply()
@@ -139,7 +139,7 @@ internal object PlaybackDialogs {
 
             val headerRow = a.row()
             headerRow.gravity = Gravity.CENTER_VERTICAL
-            val title = a.text("全屏字幕实时预览与调节", 17f, MainActivity.WHITE)
+            val title = a.text("字幕实时预览 · 思源柔黑", 16.5f, MainActivity.WHITE)
             title.setTypeface(null, Typeface.BOLD)
             headerRow.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
             val posStatus = a.text("", 14f, 0xFFE6E8EC.toInt())
@@ -152,7 +152,7 @@ internal object PlaybackDialogs {
             val posDpadActive = booleanArrayOf(false)
             val posRow = a.row()
             posRow.gravity = Gravity.CENTER_VERTICAL
-            val posDpadBtn = a.button("十字方向键调位置（点击进入全向微调）", "tv-sub-pos-mode") {}
+            val posDpadBtn = a.button("方向键全向微调位置", "tv-sub-pos-mode") {}
             posDpadBtn.id = View.generateViewId()
             posDpadBtn.nextFocusUpId = posDpadBtn.id
             posDpadBtn.nextFocusLeftId = posDpadBtn.id
@@ -165,7 +165,7 @@ internal object PlaybackDialogs {
                 val active = posDpadActive[0]
                 posDpadBtn.text =
                     if (active) "● 正在用 ▲▼◀▶ 调节位置（按确认键或返回键退出位置模式）"
-                    else "十字方向键调位置（点击进入全向微调）"
+                    else "方向键全向微调位置"
                 val selfId = posDpadBtn.id
                 posDpadBtn.nextFocusUpId = selfId
                 posDpadBtn.nextFocusLeftId = selfId
@@ -187,7 +187,7 @@ internal object PlaybackDialogs {
                         if (action == KeyEvent.ACTION_DOWN) {
                             val bt =
                                 Prefs.clampSubtitleBottom(
-                                    a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, 24) + 4
+                                    a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP) + 4
                                 )
                             a.prefs.edit().putInt(Prefs.SUBTITLE_BOTTOM, bt).apply()
                             syncState.run()
@@ -198,7 +198,7 @@ internal object PlaybackDialogs {
                         if (action == KeyEvent.ACTION_DOWN) {
                             val bt =
                                 Prefs.clampSubtitleBottom(
-                                    a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, 24) - 4
+                                    a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP) - 4
                                 )
                             a.prefs.edit().putInt(Prefs.SUBTITLE_BOTTOM, bt).apply()
                             syncState.run()
@@ -254,7 +254,7 @@ internal object PlaybackDialogs {
             posRow.addView(posDpadBtn, posBtnLp)
 
             val upBtn = a.button("▲ 上移", "tv-sub-up") {
-                val bt = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, 24) + 6)
+                val bt = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP) + 6)
                 a.prefs.edit().putInt(Prefs.SUBTITLE_BOTTOM, bt).apply()
                 syncState.run()
             }
@@ -268,7 +268,7 @@ internal object PlaybackDialogs {
             posRow.addView(upBtn, upLp)
 
             val downBtn = a.button("▼ 下移", "tv-sub-down") {
-                val bt = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, 24) - 6)
+                val bt = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP) - 6)
                 a.prefs.edit().putInt(Prefs.SUBTITLE_BOTTOM, bt).apply()
                 syncState.run()
             }
@@ -287,22 +287,22 @@ internal object PlaybackDialogs {
             val sizeRow = a.row()
             sizeRow.gravity = Gravity.CENTER_VERTICAL
             sizeRow.setPadding(a.dp(12f), a.dp(6f), a.dp(12f), a.dp(6f))
-            sizeRow.background = a.bg(0x1fffffff, 12f)
-            val sizeLbl = a.text("字幕大小（◀ ▶ 滑动）", 14f, MainActivity.WHITE)
+            sizeRow.background = a.bg(0x14FFFFFF, 12f)
+            val sizeLbl = a.text("字号（◀ ▶ 微调）", 13.5f, 0xFFF5F5F7.toInt())
             sizeRow.addView(sizeLbl, LinearLayout.LayoutParams(a.dp(150f), -2))
             val tvSizeBar = SeekBar(a)
             tvSizeBar.max = 40
             tvSizeBar.keyProgressIncrement = 2
             UiCompat.setDefaultFocusHighlightEnabled(tvSizeBar, false)
             tvSizeBar.isFocusable = true
-            UiCompat.tintSeekBar(tvSizeBar, 0xFF0A84FF.toInt(), Color.WHITE)
+            UiCompat.tintSeekBar(tvSizeBar, 0xFFF5F5F7.toInt(), 0xFFF5F5F7.toInt())
             tvSizeBar.setOnFocusChangeListener { _, f ->
                 FocusMotion.style(
                     a,
                     sizeRow,
                     f,
-                    0x1fffffff,
-                    0x330A84FF,
+                    0x14FFFFFF,
+                    0x2CFFFFFF,
                     12,
                     MainActivity.WHITE,
                     MainActivity.WHITE,
@@ -324,22 +324,22 @@ internal object PlaybackDialogs {
             val weightRow = a.row()
             weightRow.gravity = Gravity.CENTER_VERTICAL
             weightRow.setPadding(a.dp(12f), a.dp(6f), a.dp(12f), a.dp(6f))
-            weightRow.background = a.bg(0x1fffffff, 12f)
-            val weightLbl = a.text("字体粗细（◀ ▶ 滑动）", 14f, MainActivity.WHITE)
+            weightRow.background = a.bg(0x14FFFFFF, 12f)
+            val weightLbl = a.text("描边与粗细", 13.5f, 0xFFF5F5F7.toInt())
             weightRow.addView(weightLbl, LinearLayout.LayoutParams(a.dp(150f), -2))
             val tvWeightBar = SeekBar(a)
             tvWeightBar.max = 100
             tvWeightBar.keyProgressIncrement = 5
             UiCompat.setDefaultFocusHighlightEnabled(tvWeightBar, false)
             tvWeightBar.isFocusable = true
-            UiCompat.tintSeekBar(tvWeightBar, 0xFF0A84FF.toInt(), Color.WHITE)
+            UiCompat.tintSeekBar(tvWeightBar, 0xFFF5F5F7.toInt(), 0xFFF5F5F7.toInt())
             tvWeightBar.setOnFocusChangeListener { _, f ->
                 FocusMotion.style(
                     a,
                     weightRow,
                     f,
-                    0x1fffffff,
-                    0x330A84FF,
+                    0x14FFFFFF,
+                    0x2CFFFFFF,
                     12,
                     MainActivity.WHITE,
                     MainActivity.WHITE,
@@ -384,26 +384,64 @@ internal object PlaybackDialogs {
 
             a.gap(tvPanel, 8)
 
-            // 4. Drawer Menu Button for Subtitle Color & Style + Reset & Done Buttons
-            val bottomRow = a.row()
-            bottomRow.gravity = Gravity.CENTER_VERTICAL
-            val styleDrawerBtn = a.button("字幕颜色与样式", "tv-sub-style-drawer") {
-                val curSt = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0))
-                showSubtitleStyleDrawer(a, curSt) { idx ->
-                    a.prefs.edit().putInt(Prefs.SUBTITLE_STYLE, idx).apply()
+            // 4. Inline 5 Cinema Style Presets Row (no secondary drawer jump needed)
+            val shortPresetLabels = arrayOf("柔白细边", "暖黄细边", "柔白黑底", "暖黄黑底", "极简柔影")
+            val presetRow = a.row()
+            presetRow.gravity = Gravity.CENTER_VERTICAL
+            val presetButtons = ArrayList<Button>(shortPresetLabels.size)
+            for (pi in shortPresetLabels.indices) {
+                val pIdx = pi
+                val pb = a.button(shortPresetLabels[pi], "tv-sub-preset-$pi") {
+                    a.prefs.edit().putInt(Prefs.SUBTITLE_STYLE, pIdx).apply()
                     syncState.run()
                 }
+                pb.id = View.generateViewId()
+                pb.textSize = 12.5f
+                pb.minHeight = a.dp(36f)
+                pb.minimumHeight = a.dp(36f)
+                pb.setSingleLine(true)
+                pb.setPadding(a.dp(6f), 0, a.dp(6f), 0)
+                pb.setOnFocusChangeListener { _, focused ->
+                    val isCur = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0)) == pIdx
+                    FocusMotion.style(
+                        a, pb, focused,
+                        if (isCur) 0x2EFFFFFF else 0x14FFFFFF,
+                        0xFFF5F5F7.toInt(),
+                        12,
+                        SubtitleOverlayView.STYLE_COLORS[pIdx],
+                        0xFF121216.toInt(),
+                        false,
+                        1.02f,
+                    )
+                    if (focused) {
+                        a.prefs.edit().putInt(Prefs.SUBTITLE_STYLE, pIdx).apply()
+                        syncState.run()
+                    }
+                }
+                presetButtons.add(pb)
+                val pLp = LinearLayout.LayoutParams(0, a.dp(36f), 1f)
+                if (pi < shortPresetLabels.lastIndex) pLp.rightMargin = a.dp(6f)
+                presetRow.addView(pb, pLp)
             }
-            styleDrawerBtn.id = View.generateViewId()
-            styleDrawerBtn.nextFocusDownId = styleDrawerBtn.id
-            styleDrawerBtn.nextFocusLeftId = styleDrawerBtn.id
-            styleDrawerBtn.textSize = 13f
-            styleDrawerBtn.minHeight = a.dp(42f)
-            styleDrawerBtn.minimumHeight = a.dp(42f)
-            styleBtnTextRef[0] = styleDrawerBtn
-            val styleLp = LinearLayout.LayoutParams(0, a.dp(42f), 1f)
-            styleLp.rightMargin = a.dp(8f)
-            bottomRow.addView(styleDrawerBtn, styleLp)
+            tvPanel.addView(presetRow, LinearLayout.LayoutParams(-1, -2))
+            a.gap(tvPanel, 8)
+
+            // 5. Compact Bottom Actions Row (Center Reset + Cinema Default + Done)
+            val bottomRow = a.row()
+            bottomRow.gravity = Gravity.CENTER_VERTICAL
+            val centerBtn = a.button("水平归中", "tv-sub-center") {
+                a.prefs.edit().putInt(Prefs.SUBTITLE_OFFSET_X, 0).apply()
+                syncState.run()
+            }
+            centerBtn.id = View.generateViewId()
+            centerBtn.nextFocusDownId = centerBtn.id
+            centerBtn.nextFocusLeftId = centerBtn.id
+            centerBtn.textSize = 13f
+            centerBtn.minHeight = a.dp(40f)
+            centerBtn.minimumHeight = a.dp(40f)
+            val centerLp = LinearLayout.LayoutParams(0, a.dp(40f), 1f)
+            centerLp.rightMargin = a.dp(8f)
+            bottomRow.addView(centerBtn, centerLp)
 
             val resetBtn = a.button("恢复默认", "tv-sub-reset", resetDefaults)
             resetBtn.id = View.generateViewId()
@@ -743,7 +781,7 @@ internal object PlaybackDialogs {
         bar.id = View.generateViewId()
         bar.max = VideoSkipStore.MAX_SKIP_SECONDS
         bar.keyProgressIncrement = 5
-        UiCompat.tintSeekBar(bar, 0xFF0A84FF.toInt(), Color.WHITE)
+        UiCompat.tintSeekBar(bar, 0xFFF5F5F7.toInt(), 0xFFF5F5F7.toInt())
         UiCompat.setDefaultFocusHighlightEnabled(bar, false)
         bar.progress = savedSec
         val barLp = LinearLayout.LayoutParams(0, a.dp(30f), 1f)

@@ -1333,7 +1333,7 @@ internal class HomeDock(host: MainActivity) {
             paint.shader = null
             paint.style = Paint.Style.FILL
             if (reducedTrans) {
-                paint.color = if (activeFocus) 0xff3b4656.toInt() else 0xff1e1e22.toInt()
+                paint.color = if (activeFocus) 0xff2c2c32.toInt() else 0xff1e1e22.toInt()
                 canvas.drawRoundRect(drawing, radius, radius, paint)
                 if (activeFocus) {
                     paint.style = Paint.Style.STROKE

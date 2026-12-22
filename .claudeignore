@@ -1,0 +1,31 @@
+# 将核心源码、原生层、脚本与敏感文件排除在 Anthropic Claude Code 上下文索引之外。
+# 范围：仅针对 Claude Code 等 Anthropic 客户端；不影响 Cursor / Windsurf / Cline / Gemini CLI / Antigravity。
+# 一键回滚：sh scripts/rollback-no-claude.sh
+
+# 默认排除全仓内容，再通过下方 ! 规则显式保留合规与声明文件可见
+*
+
+# 核心源码与脚本目录（显式标注便于安全审查）
+android-tv/
+native/
+shared/
+scripts/
+
+# 敏感文件与签名材料
+*.jks
+*.keystore
+*.p12
+keystore.properties
+local.properties
+.env
+.env.*
+*.pem
+*.key
+
+# 保留许可证、版权声明与拒绝授权说明可见
+!LICENSE
+!NOTICE
+!THIRD_PARTY_NOTICES.md
+!CLAUDE.md
+!CONTRIBUTING.md
+!README.md

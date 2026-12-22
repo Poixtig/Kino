@@ -69,8 +69,8 @@ object DanmuSettingsPanel {
     @JvmField val SPEED_PRESET_LABELS = arrayOf("慢", "标准", "较快", "快")
     @JvmField val AREA_PRESET_LABELS = arrayOf("1/4屏", "半屏", "3/4屏", "全屏")
 
-    private const val COLOR_MODAL_BG = 0xFA131822.toInt()
-    private const val COLOR_MODAL_OPAQUE = 0xFF151B24.toInt()
+    private const val COLOR_MODAL_BG = 0xfa16161a.toInt()
+    private const val COLOR_MODAL_OPAQUE = 0xff16161a.toInt()
     private const val COLOR_CARD_BG = 0x14FFFFFF
     private const val COLOR_CARD_STROKE = 0x22FFFFFF
     private const val COLOR_TRACK_BG = 0x36000000
@@ -78,16 +78,16 @@ object DanmuSettingsPanel {
     private const val COLOR_DIVIDER = 0x1AFFFFFF
     private const val COLOR_ACCENT = 0xFF0A84FF.toInt()
     private const val COLOR_ACCENT_SOFT = 0x240A84FF
-    private const val COLOR_ACCENT_TEXT = 0xFF7AC0FF.toInt()
+    private const val COLOR_ACCENT_TEXT = 0xfff5f5f7.toInt()
     private const val COLOR_GREEN = 0xFF0A84FF.toInt()
     private const val COLOR_GREEN_SOFT = 0x2B0A84FF
-    private const val COLOR_GREEN_STROKE = 0x7360A5FA
+    private const val COLOR_GREEN_STROKE = 0x73f5f5f7
     private const val COLOR_FOCUS_FILL = 0xFFF5F5F7.toInt()
     private const val COLOR_FOCUS_TEXT = 0xFF101013.toInt()
     private const val COLOR_TEXT_PRIMARY = 0xFFF5F5F7.toInt()
-    private const val COLOR_TEXT_SECONDARY = 0xFF9EA9B8.toInt()
+    private const val COLOR_TEXT_SECONDARY = 0xffaaaaad.toInt()
     private const val COLOR_PILL_IDLE = 0x1AFFFFFF
-    private const val COLOR_PILL_IDLE_TEXT = 0xFFD8E0EA.toInt()
+    private const val COLOR_PILL_IDLE_TEXT = 0xffe0e0e3.toInt()
 
     private const val SERIES_PREFIX = "danmu_series_enabled:"
 
@@ -1683,12 +1683,12 @@ object DanmuSettingsPanel {
         val bold = focused || selected || style == PillStyle.PRIMARY
 
         if (focused) {
-            bg = roundedShape(COLOR_FOCUS_FILL, 999f * d, 0xFFE6E8EC.toInt(), maxOf(2, dp(d, 2f)))
+            bg = roundedShape(COLOR_FOCUS_FILL, 999f * d, 0xffe8e8eb.toInt(), maxOf(2, dp(d, 2f)))
             textColor = COLOR_FOCUS_TEXT
         } else if (style == PillStyle.SWITCH) {
             if (selected) {
                 bg = roundedShape(COLOR_GREEN_SOFT, 999f * d, COLOR_GREEN_STROKE, maxOf(1, dp(d, 1f)))
-                textColor = 0xFFE9FFF0.toInt()
+                textColor = 0xfff2f2f5.toInt()
             } else {
                 bg = roundedShape(COLOR_PILL_IDLE, 999f * d, COLOR_CARD_STROKE, maxOf(1, dp(d, 1f)))
                 textColor = COLOR_TEXT_SECONDARY

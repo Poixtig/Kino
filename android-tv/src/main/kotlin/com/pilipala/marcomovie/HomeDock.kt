@@ -254,10 +254,10 @@ internal class HomeDock(host: MainActivity) {
             val scrimBg = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    0xe8080a0f.toInt(),
-                    0xb8080a0f.toInt(),
-                    0x74080a0f,
-                    0x2c080a0f,
+                    0xe80e0e11.toInt(),
+                    0xb80e0e11.toInt(),
+                    0x740e0e11,
+                    0x2c0e0e11,
                     0x00080a0f
                 )
             )
@@ -270,7 +270,7 @@ internal class HomeDock(host: MainActivity) {
             )
 
             // Apple tvOS centered floating obsidian-glass capsule around top nav items.
-            rail.background = TvV17Surface.rounded(0x6610141e, a.dp(999f).toFloat(), 0x24ffffff, a.dp(1f))
+            rail.background = TvV17Surface.rounded(0x6616161a, a.dp(999f).toFloat(), 0x24ffffff, a.dp(1f))
             rail.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
         } else if (tvLeft) {
             val theme = TvV17Theme(
@@ -419,7 +419,7 @@ internal class HomeDock(host: MainActivity) {
                 val lbl = a.text(
                     labels[i],
                     12.8f * fitScale,
-                    if (isHomeSlot) MainActivity.WHITE else 0xbce2ebf7.toInt()
+                    if (isHomeSlot) MainActivity.WHITE else 0xbcececef.toInt()
                 )
                 lbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, a.dp(12.8f * fitScale).toFloat())
                 lbl.setTypeface(null, Typeface.BOLD)
@@ -438,7 +438,7 @@ internal class HomeDock(host: MainActivity) {
                 rail.addView(pillItem, cell)
                 pillItem.setOnClickListener { actions[i].run() }
                 val pillSpring = FocusMotion.bindCustomSpring(a, pillItem, 1.05f) { p ->
-                    val base = if (pillItem.isSelected) MainActivity.WHITE else 0xbce2ebf7.toInt()
+                    val base = if (pillItem.isSelected) MainActivity.WHITE else 0xbcececef.toInt()
                     val next = FocusMotion.lerpColor(base, MainActivity.WHITE, p)
                     if (lbl.currentTextColor != next) lbl.setTextColor(next)
                     glyph.alpha = if (pillItem.isSelected) 1f else (0.72f + 0.28f * p)
@@ -863,7 +863,7 @@ internal class HomeDock(host: MainActivity) {
     }
 
     private fun addLeftWarehouseStatus() {
-        val status = a.text(buildLeftWarehouseStatus(), 11.5f * fitScale, 0xa8d6e2f2.toInt())
+        val status = a.text(buildLeftWarehouseStatus(), 11.5f * fitScale, 0xa8e3e3e6.toInt())
         status.tag = "home-dock-warehouse"
         status.isFocusable = false
         status.isClickable = false
@@ -999,7 +999,7 @@ internal class HomeDock(host: MainActivity) {
                 2,
                 a.dp((if (tvTopLabeled) 1.65f else if (a.isTvDevice()) 2.0f else 1.75f) * fitScale)
             )
-            val fg = if (hasFocus()) MainActivity.WHITE else 0xffedf2f8.toInt()
+            val fg = if (hasFocus()) MainActivity.WHITE else 0xfff2f2f5.toInt()
             p.reset()
             p.isAntiAlias = true
             p.color = fg
@@ -1206,7 +1206,7 @@ internal class HomeDock(host: MainActivity) {
             }
             if (tvLeft && expanded) {
                 p.style = Paint.Style.FILL
-                p.color = if (hasFocus()) MainActivity.WHITE else 0xffc5ced8.toInt()
+                p.color = if (hasFocus()) MainActivity.WHITE else 0xffceced1.toInt()
                 p.textSize = a.dp(15f * fitScale).toFloat()
                 p.typeface = labelTypeface
                 c.drawText(
@@ -1333,7 +1333,7 @@ internal class HomeDock(host: MainActivity) {
             paint.shader = null
             paint.style = Paint.Style.FILL
             if (reducedTrans) {
-                paint.color = if (activeFocus) 0xff3b4656.toInt() else 0xff222a36.toInt()
+                paint.color = if (activeFocus) 0xff3b4656.toInt() else 0xff1e1e22.toInt()
                 canvas.drawRoundRect(drawing, radius, radius, paint)
                 if (activeFocus) {
                     paint.style = Paint.Style.STROKE

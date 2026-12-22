@@ -25,8 +25,8 @@ internal object KinoLocalDriveUiSupport {
 
     @JvmStatic
     fun stylePill(a: MainActivity, btn: Button, focused: Boolean, active: Boolean) {
-        val bg = if (focused) 0xf8ffffff.toInt() else if (active) 0x38818cf8 else 0x20ffffff
-        val stroke = if (focused) 0xffffffff.toInt() else if (active) 0x88818cf8.toInt() else 0x26ffffff
+        val bg = if (focused) 0xf8ffffff.toInt() else if (active) 0x38f5f5f7 else 0x20ffffff
+        val stroke = if (focused) 0xffffffff.toInt() else if (active) 0x88f5f5f7.toInt() else 0x26ffffff
         val strokePx = maxOf(1, a.dp(1f))
         val existing = btn.background as? GradientDrawable
         if (existing != null) {
@@ -35,7 +35,7 @@ internal object KinoLocalDriveUiSupport {
         } else {
             btn.background = TvV17Surface.rounded(bg, a.dp(18f).toFloat(), stroke, strokePx)
         }
-        btn.setTextColor(if (focused) 0xff0d1016.toInt() else if (active) Color.WHITE else 0xdcebebf5.toInt())
+        btn.setTextColor(if (focused) 0xff0e0e11.toInt() else if (active) Color.WHITE else 0xdceeeef1.toInt())
         val scale = if (focused) (if (a.reduced) 1f else 1.035f) else 1f
         btn.scaleX = scale
         btn.scaleY = scale
@@ -120,7 +120,7 @@ internal object KinoLocalDriveUiSupport {
         scrim.background =
             GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(0xd8080b10.toInt(), 0x44080b10, 0x00080b10),
+                intArrayOf(0xd80e0e11.toInt(), 0x440e0e11, 0x00080b10),
             )
         artFrame.addView(scrim, FrameLayout.LayoutParams(-1, a.dp(56f), Gravity.BOTTOM))
 
@@ -132,7 +132,7 @@ internal object KinoLocalDriveUiSupport {
             )
         ratingBadge.setTypeface(null, Typeface.BOLD)
         ratingBadge.setPadding(a.dp(6f), a.dp(2f), a.dp(6f), a.dp(2f))
-        ratingBadge.background = TvV17Surface.rounded(0xcc12161e.toInt(), a.dp(6f).toFloat(), 0x44fbbf24, 1)
+        ratingBadge.background = TvV17Surface.rounded(0xcc16161a.toInt(), a.dp(6f).toFloat(), 0x44fbbf24, 1)
         ratingBadge.visibility = if (item.doubanScore > 0.1) View.VISIBLE else View.GONE
         val ratLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
         ratLp.topMargin = a.dp(7f)
@@ -145,7 +145,7 @@ internal object KinoLocalDriveUiSupport {
         kindBadge.setPadding(a.dp(6f), a.dp(2f), a.dp(6f), a.dp(2f))
         kindBadge.background =
             TvV17Surface.rounded(
-                if (item.isSeries) 0xcc4f46e5.toInt() else 0xcc0284c7.toInt(),
+                if (item.isSeries) 0xccf5f5f7.toInt() else 0xccf5f5f7.toInt(),
                 a.dp(6f).toFloat(),
                 0,
                 0,
@@ -175,7 +175,7 @@ internal object KinoLocalDriveUiSupport {
         val meta =
             (if (item.year.isNotEmpty()) "${item.year} · " else "") +
                 (item.driveLabel.ifEmpty { "移动硬盘" })
-        val metaTv = a.text(meta, 11f, 0x99ebebf5.toInt())
+        val metaTv = a.text(meta, 11f, 0x99eeeef1.toInt())
         metaTv.setSingleLine(true)
         metaTv.ellipsize = TextUtils.TruncateAt.END
         metaTv.setPadding(a.dp(2f), a.dp(2f), a.dp(2f), 0)

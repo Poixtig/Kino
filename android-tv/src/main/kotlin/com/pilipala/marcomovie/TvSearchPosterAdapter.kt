@@ -162,7 +162,7 @@ internal class TvSearchPosterAdapter(
             }
             val wideBg = GradientDrawable().apply {
                 cornerRadius = a.dp(10f).toFloat()
-                setColor(0xaa161c26.toInt())
+                setColor(0xaa1e1e22.toInt())
             }
             card.background = wideBg
             UiCompat.setDefaultFocusHighlightEnabled(card, false)
@@ -175,7 +175,7 @@ internal class TvSearchPosterAdapter(
             val colLp = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = a.dp(12f) }
             card.addView(infoCol, colLp)
 
-            val title = a.text("", 14f, 0xffeef4fc.toInt()).apply {
+            val title = a.text("", 14f, 0xfff4f4f7.toInt()).apply {
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 3
                 ellipsize = TextUtils.TruncateAt.END
@@ -184,7 +184,7 @@ internal class TvSearchPosterAdapter(
             }
             infoCol.addView(title, LinearLayout.LayoutParams(-1, -2))
 
-            val specs = a.text("", 14f, 0xffd0d7e2.toInt()).apply {
+            val specs = a.text("", 14f, 0xffd8d8db.toInt()).apply {
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -247,7 +247,7 @@ internal class TvSearchPosterAdapter(
         }
         card.addView(posterArt, posterLp)
 
-        val title = a.text("", 14.5f, 0xffd7e0ec.toInt()).apply {
+        val title = a.text("", 14.5f, 0xffe1e1e4.toInt()).apply {
             setTypeface(null, Typeface.BOLD)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -496,8 +496,8 @@ internal class TvSearchPosterAdapter(
                 }
             }
             posterArt.setFocusProgress(clamped)
-            title.setTextColor(FocusMotion.lerpColor(0xff9aa5b5.toInt(), 0xfff5f5f7.toInt(), clamped))
-            meta.setTextColor(FocusMotion.lerpColor(GlobalSearchScreen.TEXT_MUTED, 0xffc6d4e6.toInt(), clamped))
+            title.setTextColor(FocusMotion.lerpColor(0xffa6a6a9.toInt(), 0xfff5f5f7.toInt(), clamped))
+            meta.setTextColor(FocusMotion.lerpColor(GlobalSearchScreen.TEXT_MUTED, 0xffd5d5d8.toInt(), clamped))
             val ty = a.dp(4f) * clamped
             title.translationY = ty
             meta.translationY = ty
@@ -507,14 +507,14 @@ internal class TvSearchPosterAdapter(
             if (wideBg != null) {
                 stopFocusSpring()
                 posterArt.setArtFocused(focused)
-                wideBg.setColor(if (focused) 0xff1e2634.toInt() else 0xaa161c26.toInt())
+                wideBg.setColor(if (focused) 0xff1e1e22.toInt() else 0xaa1e1e22.toInt())
                 wideBg.setStroke(
                     if (focused) max(2, a.dp(1.8f)) else 0,
                     if (focused) TvV17Theme.FOCUS else Color.TRANSPARENT
                 )
-                title.setTextColor(if (focused) 0xfff5f5f7.toInt() else 0xff9aa5b5.toInt())
-                specs?.setTextColor(if (focused) 0xffe6e8ec.toInt() else 0xffd0d7e2.toInt())
-                meta.setTextColor(if (focused) 0xffc6d4e6.toInt() else GlobalSearchScreen.TEXT_MUTED)
+                title.setTextColor(if (focused) 0xfff5f5f7.toInt() else 0xffa6a6a9.toInt())
+                specs?.setTextColor(if (focused) 0xffe8e8eb.toInt() else 0xffd8d8db.toInt())
+                meta.setTextColor(if (focused) 0xffd5d5d8.toInt() else GlobalSearchScreen.TEXT_MUTED)
                 return
             }
             val reduced = a.reduced
@@ -529,7 +529,7 @@ internal class TvSearchPosterAdapter(
                 if (reduced && focused) {
                     posterArt.setFocusProgress(1f)
                     title.setTextColor(0xfff5f5f7.toInt())
-                    meta.setTextColor(0xffc6d4e6.toInt())
+                    meta.setTextColor(0xffd5d5d8.toInt())
                 }
             } else {
                 liftProgress.target(targetP)

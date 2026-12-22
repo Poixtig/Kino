@@ -498,7 +498,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 mProgRow.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
             }
 
-            seekHint = a.text("", 11f, 0xffe2e8f2.toInt())
+            seekHint = a.text("", 11f, 0xfff5f5f7.toInt())
             seekHint.tag = "player-seek-hint"
             seekHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 11.0f)
             seekHint.includeFontPadding = false
@@ -1573,11 +1573,12 @@ internal class PlayerChrome @JvmOverloads constructor(
             modernHeaderRow?.visibility = if (resolved) View.GONE else View.VISIBLE
             modernProgressRow?.visibility = View.VISIBLE
             actionHost?.visibility = if (resolved) View.GONE else View.VISIBLE
+            actionHost?.alpha = if (resolved) 0.28f else 1f
         } else {
             dock.visibility = otherVis
             lockBtn?.visibility = otherVis
         }
-        seekHint.visibility = if (resolved) View.VISIBLE else View.GONE
+        seekHint.visibility = if (resolved && !modernTv) View.VISIBLE else View.GONE
         if (!modernTv) {
             scheduleLayout()
         }

@@ -36,14 +36,14 @@ internal object KinoEpisodeHoldRendererSupport {
         fun dp(v: Float): Float = v * density
 
         cardPaint.style = Paint.Style.FILL
-        cardPaint.color = 0xe6121620.toInt()
+        cardPaint.color = 0xeb16161a.toInt()
 
         borderPaint.style = Paint.Style.STROKE
         borderPaint.strokeWidth = maxOf(1f, dp(1.1f))
         borderPaint.color = 0x40ffffff
 
         innerCirclePaint.style = Paint.Style.FILL
-        innerCirclePaint.color = 0x78090c12
+        innerCirclePaint.color = 0x800e0e11.toInt()
 
         trackPaint.style = Paint.Style.STROKE
         trackPaint.strokeWidth = dp(4.8f)
@@ -57,7 +57,7 @@ internal object KinoEpisodeHoldRendererSupport {
         spinnerPaint.style = Paint.Style.STROKE
         spinnerPaint.strokeWidth = dp(2.6f)
         spinnerPaint.strokeCap = Paint.Cap.ROUND
-        spinnerPaint.color = 0xd87dd3fc.toInt()
+        spinnerPaint.color = 0xd8f5f5f7.toInt()
 
         orbPaint.style = Paint.Style.FILL
         orbPaint.color = 0xfff0fdf4.toInt()
@@ -129,9 +129,9 @@ internal object KinoEpisodeHoldRendererSupport {
         canvas.drawRoundRect(cardRect, radius, radius, borderPaint)
 
         val hasTarget = controller.hasTarget()
-        progressPaint.color = if (hasTarget) 0xFFF2F4F8.toInt() else 0xfff59e0b.toInt()
-        spinnerPaint.color = if (hasTarget) 0xe07dd3fc.toInt() else 0xd8fde68a.toInt()
-        orbHaloPaint.color = if (hasTarget) 0x55FFFFFF else 0x55f59e0b
+        progressPaint.color = if (hasTarget) 0xFFF2F4F8.toInt() else 0xff8e8e93.toInt()
+        spinnerPaint.color = if (hasTarget) 0xe0f5f5f7.toInt() else 0xb8d1d1d6.toInt()
+        orbHaloPaint.color = if (hasTarget) 0x55FFFFFF else 0x38ffffff
 
         val cx = w * 0.5f
         val cy = dp(78f)
@@ -183,7 +183,7 @@ internal object KinoEpisodeHoldRendererSupport {
             } else {
                 if (controller.direction < 0) "切换上一集" else "切换下一集"
             }
-        titlePaint.color = if (hasTarget) 0xfff8fafc.toInt() else 0xfffde68a.toInt()
+        titlePaint.color = if (hasTarget) 0xfff8fafc.toInt() else 0xfff5f5f7.toInt()
         canvas.drawText(title, cx, dp(164f), titlePaint)
         canvas.drawText(subEllipsized, cx, dp(188f), subPaint)
     }

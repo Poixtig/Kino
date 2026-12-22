@@ -108,7 +108,7 @@ internal object TvInPlayerSourceSwitcher {
     @JvmStatic
     fun buildMiniSwitchButton(a: MainActivity, controls: PlaybackControls): Button {
         val btn =
-            DetailScreen.glassNavButton(a, "⇄ 换源/线路", "mini-switch-source", false) {
+            DetailScreen.glassNavButton(a, "换源 / 线路", "mini-switch-source", false) {
                 chooseLineOrSource(a, controls, null)
             }
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)

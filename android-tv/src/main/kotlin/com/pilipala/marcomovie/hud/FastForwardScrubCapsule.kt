@@ -53,6 +53,7 @@ class FastForwardScrubCapsule(context: Context) : LinearLayout(context) {
         detailLine = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTextColor(0xffd1d1d6.toInt())
+            if (android.os.Build.VERSION.SDK_INT >= 21) fontFeatureSettings = "tnum"
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setSingleLine(true)
             includeFontPadding = false

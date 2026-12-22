@@ -314,10 +314,10 @@ public object MotionTokens {
                 put(
                     "uhdGold",
                     BadgeStyle(
-                        0x2EFF9F0A,
-                        0x66FF9F0A,
-                        0xFFFFB340.toInt(),
-                        0xEB3A2810.toInt(),
+                        0x2EFFFFFF,
+                        0x42FFFFFF,
+                        0xFFF5F5F7.toInt(),
+                        0xEB1E1E22.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFF101013.toInt()
@@ -326,10 +326,10 @@ public object MotionTokens {
                 put(
                     "hdCyan",
                     BadgeStyle(
-                        0x2964D2FF,
-                        0x5C64D2FF,
-                        0xFF70D7FF.toInt(),
-                        0xEB142C38.toInt(),
+                        0x29FFFFFF,
+                        0x42FFFFFF,
+                        0xFFF5F5F7.toInt(),
+                        0xEB1E1E22.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFF101013.toInt()
@@ -350,10 +350,10 @@ public object MotionTokens {
                 put(
                     "premiumCombo",
                     BadgeStyle(
-                        0x335E5CE6,
-                        0x73BF5AF2,
-                        0xFFE5C7FF.toInt(),
-                        0xEB261F42.toInt(),
+                        0x33FFFFFF,
+                        0x4DFFFFFF,
+                        0xFFF5F5F7.toInt(),
+                        0xEB1E1E22.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFF101013.toInt()
@@ -362,10 +362,10 @@ public object MotionTokens {
                 put(
                     "visionPurple",
                     BadgeStyle(
-                        0x2EBF5AF2,
-                        0x66BF5AF2,
-                        0xFFDEB0FF.toInt(),
-                        0xEB2D1B38.toInt(),
+                        0x2EFFFFFF,
+                        0x42FFFFFF,
+                        0xFFF5F5F7.toInt(),
+                        0xEB1E1E22.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFF101013.toInt()
@@ -374,10 +374,10 @@ public object MotionTokens {
                 put(
                     "hdrBlue",
                     BadgeStyle(
-                        0x2E0A84FF,
-                        0x660A84FF,
-                        0xFF64D2FF.toInt(),
-                        0xEB122640.toInt(),
+                        0x2EFFFFFF,
+                        0x42FFFFFF,
+                        0xFFF5F5F7.toInt(),
+                        0xEB1E1E22.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFF101013.toInt()
@@ -388,8 +388,8 @@ public object MotionTokens {
                     BadgeStyle(
                         0x29FFFFFF,
                         0x5CFFFFFF,
-                        0xFF63E682.toInt(),
-                        0xEB142E1C.toInt(),
+                        0xFFF5F5F7.toInt(),
+                        0xEB1E1E22.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFF101013.toInt()
@@ -398,10 +398,10 @@ public object MotionTokens {
                 put(
                     "streamTeal",
                     BadgeStyle(
-                        0x265AC8FA,
-                        0x525AC8FA,
-                        0xFF82D7FF.toInt(),
-                        0xEB152936.toInt(),
+                        0x26FFFFFF,
+                        0x3DFFFFFF,
+                        0xFFF5F5F7.toInt(),
+                        0xEB1E1E22.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFF101013.toInt()
@@ -410,10 +410,10 @@ public object MotionTokens {
                 put(
                     "spatialAudio",
                     BadgeStyle(
-                        0x2E0A84FF,
-                        0x665AC8FA,
-                        0xFF8AE0FF.toInt(),
-                        0xEB13283D.toInt(),
+                        0x2EFFFFFF,
+                        0x42FFFFFF,
+                        0xFFF5F5F7.toInt(),
+                        0xEB1E1E22.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFFF5F5F7.toInt(),
                         0xFF101013.toInt()
@@ -459,7 +459,7 @@ public object MotionTokens {
         )
 
     const val LITE_BADGE_SEPARATOR: String = " · "
-    const val LITE_BADGE_META_TEXT_ARGB: Int = 0xFF64D2FF.toInt()
+    const val LITE_BADGE_META_TEXT_ARGB: Int = 0xFFF5F5F7.toInt()
     const val LITE_BADGE_CHIP_IDLE_TEXT_ARGB: Int = 0xFFEEEEF2.toInt()
     const val LITE_BADGE_CHIP_SELECTED_FILL_ARGB: Int = 0xFF0A84FF.toInt()
     const val LITE_BADGE_CHIP_FOCUSED_FILL_ARGB: Int = 0xFFF5F5F7.toInt()

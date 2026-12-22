@@ -310,7 +310,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         host.single(h)
         header.addView(h)
         if (entries.size >= 2 || standalone) {
-            val sub = a.text("  ·  直达上次进度", 12f, 0x99ebebf5.toInt())
+            val sub = a.text("  ·  直达上次进度", 12f, 0x99eeeef1.toInt())
             host.single(sub)
             header.addView(sub)
         }
@@ -386,7 +386,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
 
             val artWrap = FrameLayout(a).apply {
                 background = TvV17Surface.rounded(
-                    0xff252c35.toInt(), radiusPx.toFloat(), Color.TRANSPARENT, 0
+                    0xff1e1e22.toInt(), radiusPx.toFloat(), Color.TRANSPARENT, 0
                 )
                 clipToOutline = true
             }
@@ -400,13 +400,13 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             val bottomScrim = View(a).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(0x000b0e14, 0x940b0e14.toInt(), 0xde0b0e14.toInt())
+                    intArrayOf(0x000b0e14, 0x940e0e11.toInt(), 0xde0e0e11.toInt())
                 )
             }
             artWrap.addView(bottomScrim, FrameLayout.LayoutParams(-1, a.dp(56f), Gravity.BOTTOM))
 
             val badgeBg = GradientDrawable().apply {
-                setColor(0xb810141c.toInt())
+                setColor(0xb816161a.toInt())
                 cornerRadius = a.dp(6f).toFloat()
                 setStroke(Math.max(1, a.dp(0.8f)), 0x38ffffff)
             }
@@ -450,7 +450,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
 
             card.addView(artWrap, LinearLayout.LayoutParams(cardWPx, cardH))
 
-            val name = a.text(entry.title ?: "", 13f, 0xffd0d4df.toInt()).apply {
+            val name = a.text(entry.title ?: "", 13f, 0xffd6d6d9.toInt()).apply {
                 host.single(this)
                 setPadding(a.dp(2f), a.dp(7f), a.dp(2f), 0)
             }
@@ -862,7 +862,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         val cachedArt = ImmersivePoster.peekMemoryArtwork(item)
         host.heroAmbientPlaceholder?.let { placeholder ->
             val heroBase = MobileDetailScreen.defaultAmbientForTitle(item.title)
-            placeholder.setColors(heroBase, HomeAmbient.harmonizeSecondary(heroBase, 0xff283548.toInt()))
+            placeholder.setColors(heroBase, HomeAmbient.harmonizeSecondary(heroBase, 0xff1e1e22.toInt()))
             if (cachedArt != null && cachedArt.leftColor != 0) {
                 placeholder.setColors(cachedArt.leftColor, cachedArt.rightColor)
             }
@@ -1072,7 +1072,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             detachBackdropStageFromRoot()
             hero.clipToOutline = true
             val fallbackBg = GradientDrawable().apply {
-                setColor(0xff141822.toInt())
+                setColor(0xff16161a.toInt())
                 cornerRadius = a.dp(20f).toFloat()
             }
             hero.background = fallbackBg
@@ -1127,7 +1127,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         } else {
             heroList[Math.max(0, Math.min(heroList.size - 1, host.curatedHeroIndex))]
         }
-        val eyebrow = a.text(TvCuratedHome.heroEyebrowFor(initialHero), 12f, 0xdceef4ff.toInt()).apply {
+        val eyebrow = a.text(TvCuratedHome.heroEyebrowFor(initialHero), 12f, 0xdcf5f5f8.toInt()).apply {
             setTypeface(null, Typeface.BOLD)
             UiCompat.setShadowLayer(this, a.dp(6f).toFloat(), 0f, a.dp(1f).toFloat(), 0xb0000000.toInt())
         }
@@ -1153,14 +1153,14 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         val metaRow = a.row().apply {
             gravity = Gravity.CENTER_VERTICAL
         }
-        val metaTv = a.text("", 14f, 0xe8ebebf5.toInt()).apply {
+        val metaTv = a.text("", 14f, 0xe8eeeef1.toInt()).apply {
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             UiCompat.setShadowLayer(this, a.dp(6f).toFloat(), 0f, a.dp(1f).toFloat(), 0xaa000000.toInt())
         }
         metaRow.addView(metaTv)
 
-        val scorePill = a.text("", 12f, 0xff101218.toInt()).apply {
+        val scorePill = a.text("", 12f, 0xff16161a.toInt()).apply {
             setTypeface(null, Typeface.BOLD)
             isSingleLine = true
             setPadding(a.dp(9f), a.dp(2.5f), a.dp(9f), a.dp(2.5f))
@@ -1173,7 +1173,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         info.addView(metaRow, LinearLayout.LayoutParams(-2, -2))
         a.gap(info, 6)
 
-        val descTv = a.text("", 13.5f, 0xd8dce4f2.toInt()).apply {
+        val descTv = a.text("", 13.5f, 0xd8e6e6e9.toInt()).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setLineSpacing(a.dp(2f).toFloat(), 1.05f)
@@ -1193,18 +1193,18 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             setPadding(a.dp(34f), 0, a.dp(34f), 0)
             host.focusable(this, "home-curated-hero-play")
             background = TvV17Surface.rounded(
-                0x70242b3a, a.dp(22f).toFloat(), 0x66ffffff, Math.max(1, a.dp(1.25f))
+                0x701e1e22, a.dp(22f).toFloat(), 0x66ffffff, Math.max(1, a.dp(1.25f))
             )
             setOnFocusChangeListener { _, f ->
                 FocusMotion.style(
                     a,
                     this,
                     f,
-                    0x70242b3a,
+                    0x701e1e22,
                     0xffffffff.toInt(),
                     999,
                     0xfff5f5f7.toInt(),
-                    0xff090c14.toInt(),
+                    0xff0e0e11.toInt(),
                     false,
                     1.055f
                 )
@@ -1224,7 +1224,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         }
         actionRow.addView(dotsRow, dotsLp)
 
-        val swipeHint = a.text("◀ ▶ 切换热门", 11.5f, 0xaaebebf5.toInt())
+        val swipeHint = a.text("◀ ▶ 切换热门", 11.5f, 0xaaeeeef1.toInt())
         val shLp = LinearLayout.LayoutParams(-2, -2).apply {
             leftMargin = a.dp(14f)
         }
@@ -1375,7 +1375,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
             host.single(this)
         }
         header.addView(h)
-        val sub = a.text("  ·  点击查看详情与片源", 12f, 0x99ebebf5.toInt()).apply {
+        val sub = a.text("  ·  点击查看详情与片源", 12f, 0x99eeeef1.toInt()).apply {
             host.single(this)
         }
         header.addView(sub)
@@ -1523,7 +1523,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                 art.requestCuratedArt()
             }
 
-            val name = a.text(item.title, 13f, 0xffd0d4df.toInt()).apply {
+            val name = a.text(item.title, 13f, 0xffd6d6d9.toInt()).apply {
                 host.single(this)
                 setPadding(a.dp(2f), a.dp(7f), a.dp(2f), 0)
             }

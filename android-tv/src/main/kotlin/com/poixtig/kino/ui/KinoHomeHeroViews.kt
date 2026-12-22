@@ -322,8 +322,8 @@ class KinoHeroCoverImageView @JvmOverloads constructor(
 
 class KinoHeroAmbientPlaceholderView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var c0 = 0xff162032.toInt()
-    private var c1 = 0xff1f1930.toInt()
+    private var c0 = 0xff1e1e22.toInt()
+    private var c1 = 0xff1e1e22.toInt()
     private var cachedW = -1
     private var cachedH = -1
     private var cachedC0 = 0
@@ -416,9 +416,9 @@ class KinoHeroFeatherScrimView(context: Context) : View(context) {
                     0f,
                     intArrayOf(
                         LEFT_SCRIM_MAX_COLOR,
-                        0x990b0e14.toInt(),
-                        0x5c0b0e14,
-                        0x240b0e14,
+                        0x990e0e11.toInt(),
+                        0x5c0e0e11,
+                        0x240e0e11,
                         0x000b0e14,
                     ),
                     floatArrayOf(0f, 0.28f, 0.56f, 0.80f, 1f),
@@ -430,7 +430,7 @@ class KinoHeroFeatherScrimView(context: Context) : View(context) {
                     0f,
                     0f,
                     max(1f, cachedTopH),
-                    intArrayOf(0x5c0b0e14, 0x240b0e14, 0x000b0e14),
+                    intArrayOf(0x5c0e0e11, 0x240e0e11, 0x000b0e14),
                     floatArrayOf(0f, 0.55f, 1f),
                     Shader.TileMode.CLAMP,
                 )
@@ -444,7 +444,7 @@ class KinoHeroFeatherScrimView(context: Context) : View(context) {
 
     companion object {
         const val LEFT_SCRIM_WIDTH_RATIO = 0.48f
-        const val LEFT_SCRIM_MAX_COLOR = 0xbe0b0e14.toInt()
+        const val LEFT_SCRIM_MAX_COLOR = 0xbe0e0e11.toInt()
         const val TOP_SCRIM_MAX_DP = 64
     }
 }
@@ -452,7 +452,7 @@ class KinoHeroFeatherScrimView(context: Context) : View(context) {
 class KinoSourceChevronDrawable(strokeWidthPx: Float, sizePx: Int) : Drawable() {
     private val paint =
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            color = 0xffd7e2ed.toInt()
+            color = 0xffe2e2e5.toInt()
             style = Paint.Style.STROKE
             strokeWidth = strokeWidthPx
             strokeCap = Paint.Cap.ROUND

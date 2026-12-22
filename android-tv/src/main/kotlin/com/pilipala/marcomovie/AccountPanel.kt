@@ -209,7 +209,7 @@ object AccountPanel {
         val row = a.row()
         row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(a.dp(2), a.dp(4), a.dp(2), a.dp(6))
-        val t = a.text(title, 12.5f, 0xffd8e4f8.toInt())
+        val t = a.text(title, 12.5f, 0xffe6e6e9.toInt())
         t.setTypeface(null, Typeface.BOLD)
         t.setSingleLine(true)
         row.addView(t)
@@ -773,7 +773,7 @@ object AccountPanel {
         panel.clipToPadding = false
         val cardBg = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xf724242b.toInt(), 0xfa15161b.toInt()),
+            intArrayOf(0xf71e1e22.toInt(), 0xfa16161a.toInt()),
         )
         cardBg.cornerRadius = a.dp(24).toFloat()
         cardBg.setStroke(maxOf(1, a.dp(0.9f)), 0x34ffffff)
@@ -818,7 +818,7 @@ object AccountPanel {
         permBtn.minHeight = a.dp(34)
         permBtn.minimumHeight = a.dp(34)
         val permNormalBg = if (permOk) 0x2EFFFFFF else 0x38ff453a
-        val permNormalFg = if (permOk) 0xFFE8ECF2.toInt() else 0xffff8a80.toInt()
+        val permNormalFg = if (permOk) 0xffececef.toInt() else 0xffff8a80.toInt()
         permBtn.background = a.bg(permNormalBg, 999f)
         permBtn.setTextColor(permNormalFg)
         permBtn.setOnFocusChangeListener { _, f ->
@@ -1185,7 +1185,7 @@ object AccountPanel {
                     folderStack.removeAt(folderStack.size - 1)
                     reloadEmbeddedConfigRef[0]?.run()
                 }
-                styleTvCompatPill(a, backFolder, 0x285ac8fa, 0xffd8f3ff.toInt())
+                styleTvCompatPill(a, backFolder, 0x28f5f5f7, 0xffeeeef1.toInt())
                 val blp = LinearLayout.LayoutParams(-2, a.dp(34))
                 blp.rightMargin = a.dp(8)
                 embedCatsRow.addView(backFolder, blp)
@@ -1201,8 +1201,8 @@ object AccountPanel {
                     styleTvCompatPill(
                         a,
                         homePill,
-                        if (homeSel) 0x385ac8fa else 0x18ffffff,
-                        if (homeSel) 0xffffffff.toInt() else 0xffcfd8e6.toInt(),
+                        if (homeSel) 0x38f5f5f7 else 0x18ffffff,
+                        if (homeSel) 0xffffffff.toInt() else 0xffd9d9dc.toInt(),
                     )
                     val hlp = LinearLayout.LayoutParams(-2, a.dp(34))
                     hlp.rightMargin = a.dp(6)
@@ -1222,8 +1222,8 @@ object AccountPanel {
                     styleTvCompatPill(
                         a,
                         pill,
-                        if (sel) 0x385ac8fa else 0x18ffffff,
-                        if (sel) 0xffffffff.toInt() else 0xffcfd8e6.toInt(),
+                        if (sel) 0x38f5f5f7 else 0x18ffffff,
+                        if (sel) 0xffffffff.toInt() else 0xffd9d9dc.toInt(),
                     )
                     val clp = LinearLayout.LayoutParams(-2, a.dp(34))
                     clp.rightMargin = a.dp(6)
@@ -1253,7 +1253,7 @@ object AccountPanel {
                         || rem.contains("VIP")
                         || titleLine.contains("已登录")
                     val cBg = if (cardLogged) 0x24FFFFFF else 0x16ffffff
-                    val cFg = if (cardLogged) 0xffdcfce7.toInt() else MainActivity.WHITE
+                    val cFg = if (cardLogged) 0xffeaeaed.toInt() else MainActivity.WHITE
                     val actBtn = a.button(cardLabel, "account-embed-item:$idx") {}
                     actBtn.setOnClickListener {
                         val cs = activeSiteRef[0] ?: return@setOnClickListener
@@ -1377,7 +1377,7 @@ object AccountPanel {
                     a,
                     tabBtn,
                     if (isCurrent) 0x420a84ff else 0x1affffff,
-                    if (isCurrent) 0xffffffff.toInt() else 0xffcfd8e6.toInt(),
+                    if (isCurrent) 0xffffffff.toInt() else 0xffd9d9dc.toInt(),
                 )
                 val tlp = LinearLayout.LayoutParams(-2, a.dp(34))
                 tlp.rightMargin = a.dp(8)
@@ -1396,7 +1396,7 @@ object AccountPanel {
                     "订阅源配置中心 · 全部功能自动兼容"
                 },
                 13.5f,
-                0xffd8e4f8.toInt(),
+                0xffe6e6e9.toInt(),
             )
             embedTitle.setTypeface(null, Typeface.BOLD)
             embedHeader.addView(embedTitle, LinearLayout.LayoutParams(0, -2, 1f))
@@ -1408,7 +1408,7 @@ object AccountPanel {
                     dialog.dismiss()
                     showConfigCenterSwitcher(a, allConfigCenters, activeSiteRef[0], anchor)
                 }
-                styleTvCompatPill(a, switchCenterBtn, 0x265ac8fa, 0xffd8f3ff.toInt())
+                styleTvCompatPill(a, switchCenterBtn, 0x26f5f5f7, 0xffeeeef1.toInt())
                 embedHeader.addView(switchCenterBtn, LinearLayout.LayoutParams(-2, a.dp(34)))
             }
             configEmbedBox.addView(embedHeader, LinearLayout.LayoutParams(-1, -2))
@@ -1624,7 +1624,7 @@ object AccountPanel {
                                     dialog.dismiss()
                                     SourceController.mergeSavedSubscriptions(a, mergeable)
                                 }
-                                styleTvCompatPill(a, mergeAllBtn, 0x300a84ff, 0xffd8eeff.toInt())
+                                styleTvCompatPill(a, mergeAllBtn, 0x300a84ff, 0xffececef.toInt())
                                 val mlp = LinearLayout.LayoutParams(-1, a.dp(38))
                                 mlp.bottomMargin = a.dp(10)
                                 multiSubMergeSlot.addView(mergeAllBtn, mlp)

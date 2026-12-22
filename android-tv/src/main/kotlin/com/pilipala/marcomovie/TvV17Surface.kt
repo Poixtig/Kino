@@ -75,15 +75,15 @@ internal object TvV17Surface {
         if (theme.reducedTransparency) {
             return GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xff161c26.toInt(), 0xff161c26.toInt(), 0xff161c26.toInt(), 0x00161c26),
+                intArrayOf(0xff1e1e22.toInt(), 0xff1e1e22.toInt(), 0xff1e1e22.toInt(), 0x00161c26),
             )
         }
         return GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
             if (expanded) {
-                intArrayOf(0xf40d1017.toInt(), 0xde0d1017.toInt(), 0x990d1017.toInt(), 0x000d1017)
+                intArrayOf(0xf40e0e11.toInt(), 0xde0e0e11.toInt(), 0x990e0e11.toInt(), 0x000d1017)
             } else {
-                intArrayOf(0x880d1017.toInt(), 0x380d1017, 0x000d1017)
+                intArrayOf(0x880e0e11.toInt(), 0x380e0e11, 0x000d1017)
             },
         )
     }

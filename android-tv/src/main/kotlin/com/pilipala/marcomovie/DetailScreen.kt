@@ -165,7 +165,7 @@ internal object DetailScreen {
         tv.setPadding(a.dp(11f), a.dp(4f), a.dp(11f), a.dp(4f))
         val bg = GradientDrawable().apply {
             cornerRadius = a.dp(8f).toFloat()
-            setColor(0x52181c26)
+            setColor(0x521e1e22)
             setStroke(max(1, a.dp(1f)), 0x33ffffff)
         }
         tv.background = bg

@@ -30,7 +30,7 @@ internal object KinoAppearanceStudioUiSupport {
         card.setPadding(a.dp(18f), a.dp(16f), a.dp(18f), a.dp(16f))
         card.background =
             TvV17Surface.rounded(
-                if (reducedTrans) 0xee1c212b.toInt() else 0x991a1f29.toInt(),
+                if (reducedTrans) 0xee1e1e22.toInt() else 0x991e1e22.toInt(),
                 a.dp(18f).toFloat(),
                 0x24ffffff,
                 a.dp(1f),
@@ -42,7 +42,7 @@ internal object KinoAppearanceStudioUiSupport {
         titleView.setTypeface(null, Typeface.BOLD)
         head.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f))
 
-        val countBadge = a.text(TvHomeSections.summaryLabel(a), 11.5f, 0xd8d8e6ff.toInt())
+        val countBadge = a.text(TvHomeSections.summaryLabel(a), 11.5f, 0xd8e9e9ec.toInt())
         countBadge.setTypeface(null, Typeface.BOLD)
         countBadge.setSingleLine(true)
         countBadge.setPadding(a.dp(10f), a.dp(4f), a.dp(10f), a.dp(4f))
@@ -54,7 +54,7 @@ internal object KinoAppearanceStudioUiSupport {
             a.text(
                 "自由控制首页各板块的显示与收起（关闭「近期热剧」并保留「未完待续」时，未完待续将自动铺满整行）",
                 12f,
-                0xa6ebebf5.toInt(),
+                0xa6eeeef1.toInt(),
             )
         subView.setPadding(0, a.dp(5f), 0, a.dp(14f))
         card.addView(subView, LinearLayout.LayoutParams(-1, -2))
@@ -89,7 +89,7 @@ internal object KinoAppearanceStudioUiSupport {
                 capsule.isClickable = true
                 capsule.contentDescription = "${spec.title}，${if (enabled) "已开启" else "已关闭"}"
 
-                val nameTv = a.text(spec.title, 14f, if (enabled) MainActivity.WHITE else 0x99d0d6e4.toInt())
+                val nameTv = a.text(spec.title, 14f, if (enabled) MainActivity.WHITE else 0x99d8d8db.toInt())
                 nameTv.setTypeface(null, Typeface.BOLD)
                 nameTv.setSingleLine(true)
                 nameTv.ellipsize = TextUtils.TruncateAt.END
@@ -102,18 +102,18 @@ internal object KinoAppearanceStudioUiSupport {
 
                 val capBg =
                     TvV17Surface.rounded(
-                        if (enabled) 0x2a80c2ff else 0x16ffffff,
+                        if (enabled) 0x2af5f5f7 else 0x16ffffff,
                         a.dp(999f).toFloat(),
-                        if (enabled) 0x5880c2ff else 0x22ffffff,
+                        if (enabled) 0x58f5f5f7 else 0x22ffffff,
                         idleStrokePx,
                     )
                 capsule.background = capBg
 
                 val capSpring =
                     FocusMotion.bindCustomSpring(a, capsule, 1.032f) { p ->
-                        val baseFill = if (enabled) 0x2a80c2ff else 0x16ffffff
-                        val baseStroke = if (enabled) 0x5880c2ff else 0x22ffffff
-                        val baseText = if (enabled) MainActivity.WHITE else 0x99d0d6e4.toInt()
+                        val baseFill = if (enabled) 0x2af5f5f7 else 0x16ffffff
+                        val baseStroke = if (enabled) 0x58f5f5f7 else 0x22ffffff
+                        val baseText = if (enabled) MainActivity.WHITE else 0x99d8d8db.toInt()
                         capBg.setColor(FocusMotion.lerpColor(baseFill, 0xfff5f5f7.toInt(), p))
                         capBg.setStroke(
                             idleStrokePx,
@@ -191,7 +191,7 @@ internal object KinoAppearanceStudioUiSupport {
             val badge = a.text("✓ 当前", 10.5f, MainActivity.WHITE)
             badge.setTypeface(null, Typeface.BOLD)
             badge.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
-            badge.background = a.bg(0xbb101318.toInt(), 10f)
+            badge.background = a.bg(0xbb16161a.toInt(), 10f)
             val blp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
             blp.topMargin = a.dp(6f)
             blp.rightMargin = a.dp(6f)
@@ -218,14 +218,14 @@ internal object KinoAppearanceStudioUiSupport {
         titleRow.addView(titleView)
         card.addView(titleRow)
 
-        val subView = a.text(subtitle, 11f, 0xa8ebebf5.toInt())
+        val subView = a.text(subtitle, 11f, 0xa8eeeef1.toInt())
         subView.setSingleLine(true)
         subView.ellipsize = TextUtils.TruncateAt.END
         subView.setPadding(0, a.dp(3f), 0, 0)
         card.addView(subView)
 
-        val restBg = if (selected) 0x36ffffff else 0x5512161f
-        val restStroke = if (selected) 0x9980c2ff.toInt() else 0x22ffffff
+        val restBg = if (selected) 0x36ffffff else 0x5516161a
+        val restStroke = if (selected) 0x99f5f5f7.toInt() else 0x22ffffff
         val idleStrokePx = maxOf(1, a.dp(1f))
         val focusStrokePx = maxOf(2, a.dp(2f))
         val cardBg = TvV17Surface.rounded(restBg, a.dp(14f).toFloat(), restStroke, idleStrokePx)
@@ -238,7 +238,7 @@ internal object KinoAppearanceStudioUiSupport {
                     FocusMotion.lerpColor(restStroke, 0xffffffff.toInt(), p),
                 )
                 titleView.setTextColor(FocusMotion.lerpColor(MainActivity.WHITE, 0xff101013.toInt(), p))
-                subView.setTextColor(FocusMotion.lerpColor(0xa8ebebf5.toInt(), 0xff48484a.toInt(), p))
+                subView.setTextColor(FocusMotion.lerpColor(0xa8eeeef1.toInt(), 0xff48484a.toInt(), p))
             }
         card.setOnFocusChangeListener { _, focused ->
             cardSpring.setFocused(focused)
@@ -289,10 +289,10 @@ internal object KinoAppearanceStudioUiSupport {
         pLp.bottomMargin = a.dp(14f)
         panel.addView(previewBar, pLp)
 
-        val leftHueVal = a.text("", 13f, 0xd8ebebf5.toInt())
-        val leftSatVal = a.text("", 13f, 0xd8ebebf5.toInt())
-        val rightHueVal = a.text("", 13f, 0xd8ebebf5.toInt())
-        val rightSatVal = a.text("", 13f, 0xd8ebebf5.toInt())
+        val leftHueVal = a.text("", 13f, 0xd8eeeef1.toInt())
+        val leftSatVal = a.text("", 13f, 0xd8eeeef1.toInt())
+        val rightHueVal = a.text("", 13f, 0xd8eeeef1.toInt())
+        val rightSatVal = a.text("", 13f, 0xd8eeeef1.toInt())
 
         val colorPair = IntArray(2)
         val syncPreview = Runnable {

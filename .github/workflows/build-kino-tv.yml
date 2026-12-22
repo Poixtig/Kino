@@ -200,10 +200,22 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: "Kino ${{ github.ref_name }}"
+          prerelease: ${{ contains(github.ref_name, '-') }}
           body_path: RELEASE_NOTES.md
           files: |
             dist/Kino-v*-armeabi-v7a-tv.apk
             dist/Kino-v*-armeabi-v7a-tv.apk.sha256
             dist/Kino-v*-arm64-v8a-tv.apk
             dist/Kino-v*-arm64-v8a-tv.apk.sha256
+            dist/android-tv.json
+
+      - name: Update Rolling Preview Feed (preview-feed)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: preview-feed
+          name: "Kino Preview Feed"
+          prerelease: true
+          body: "Rolling update metadata feed for the Kino TV preview (beta) channel."
+          files: |
             dist/android-tv.json

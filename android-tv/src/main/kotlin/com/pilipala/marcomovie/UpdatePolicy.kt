@@ -21,6 +21,10 @@ internal object UpdatePolicy {
         "https://github.com/$REPO/releases/latest/download/android-tv.json"
     const val RAW_FEED_DIRECT: String =
         "https://raw.githubusercontent.com/$REPO/main/dist/android-tv.json"
+    const val PREVIEW_FEED_DIRECT: String =
+        "https://github.com/$REPO/releases/download/preview-feed/android-tv.json"
+    const val RAW_PREVIEW_FEED_DIRECT: String =
+        "https://raw.githubusercontent.com/$REPO/main/dist/android-tv-preview.json"
 
     @JvmField
     val MIRROR_PREFIXES: Array<String> =
@@ -41,14 +45,16 @@ internal object UpdatePolicy {
         if (channel != "stable" && channel != "preview") {
             throw IllegalArgumentException("channel")
         }
+        val primary = if (channel == "preview") PREVIEW_FEED_DIRECT else LATEST_FEED_DIRECT
+        val rawFallback = if (channel == "preview") RAW_PREVIEW_FEED_DIRECT else RAW_FEED_DIRECT
         return arrayOf(
-            MIRROR_PREFIXES[0] + LATEST_FEED_DIRECT,
-            MIRROR_PREFIXES[1] + LATEST_FEED_DIRECT,
-            MIRROR_PREFIXES[2] + LATEST_FEED_DIRECT,
-            MIRROR_PREFIXES[3] + LATEST_FEED_DIRECT,
-            MIRROR_PREFIXES[4] + LATEST_FEED_DIRECT,
-            LATEST_FEED_DIRECT,
-            RAW_FEED_DIRECT,
+            MIRROR_PREFIXES[0] + primary,
+            MIRROR_PREFIXES[1] + primary,
+            MIRROR_PREFIXES[2] + primary,
+            MIRROR_PREFIXES[3] + primary,
+            MIRROR_PREFIXES[4] + primary,
+            primary,
+            rawFallback,
         )
     }
 
@@ -196,6 +202,7 @@ internal object UpdatePolicy {
                 (h == "gh-proxy.org" ||
                     h == "ghfast.top" ||
                     h == "gh-proxy.com" ||
+                    h == "hk.gh-proxy.com" ||
                     h == "ghproxy.net" ||
                     h == "mirror.ghproxy.com" ||
                     h == "raw.githubusercontent.com" ||

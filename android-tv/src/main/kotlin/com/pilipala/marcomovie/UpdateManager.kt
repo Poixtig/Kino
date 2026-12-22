@@ -121,7 +121,25 @@ internal class UpdateManager private constructor(
 
     private fun mobileEdition(): Boolean = mobileEdition(context)
 
-    fun channel(): String = prefs.getString("channel", "preview") ?: "preview"
+    fun channel(): String =
+        when (prefs.getString("channel", "stable")) {
+            "preview" -> "preview"
+            else -> "stable"
+        }
+
+    @Synchronized
+    fun setChannel(value: String?) {
+        if (value != "stable" && value != "preview") return
+        if (channel() == value) return
+        if (busy) cancel()
+        prefs.edit().putString("channel", value).apply()
+        clearOffer()
+        noticedCode = 0L
+        lastCheckFailed = false
+        message = "已切换至${KinoUpdateScreenPolicySupport.channelName(value)}，正在检查更新…"
+        changed()
+        check(true)
+    }
 
     fun mode(): String = prefs.getString("mode", "notify") ?: "notify"
 
@@ -226,7 +244,7 @@ internal class UpdateManager private constructor(
                 if (!UpdatePolicy.newer(r.code, installedCode(context))) {
                     clearOffer()
                     if (taskGen.get() == myGen) {
-                        message = "当前渠道暂无更高版本（本机 ${installedVersion(context)}）"
+                        message = "当前${KinoUpdateScreenPolicySupport.channelName(ch)}暂无更高版本（本机 ${installedVersion(context)}）"
                     }
                     AppLog.i(MIRROR_LOG_TAG, "当前已是最新 remote=${r.version}(${r.code})")
                 } else if (r.minSdk > Build.VERSION.SDK_INT) {

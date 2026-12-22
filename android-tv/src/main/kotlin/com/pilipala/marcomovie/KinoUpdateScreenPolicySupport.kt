@@ -48,6 +48,14 @@ internal object KinoUpdateScreenPolicySupport {
         }
 
     @JvmStatic
+    fun channelName(channel: String?): String =
+        if (channel == "preview") "测试版渠道" else "正式版渠道"
+
+    @JvmStatic
+    fun channelShortName(channel: String?): String =
+        if (channel == "preview") "测试版" else "正式版"
+
+    @JvmStatic
     fun unknownSourcesSettingsActionOrder(
         tvDevice: Boolean,
         xiaomiTvSecurityAction: String

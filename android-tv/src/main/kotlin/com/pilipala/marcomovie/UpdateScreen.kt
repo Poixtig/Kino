@@ -60,6 +60,7 @@ internal class UpdateScreen(
     private var primaryBtn: Button? = null
     private var secondaryActionBtn: Button? = null
     private var modeValueView: TextView? = null
+    private var channelValueView: TextView? = null
     private var currentRawNotes: String = ""
 
     internal class PreviewNotes(
@@ -153,7 +154,7 @@ internal class UpdateScreen(
         titleCol.addView(hv)
         heroVersionTitle = hv
 
-        val hm = a.text("Android TV 端 · 正式版渠道", 12.5f, 0xffa4a4a7.toInt())
+        val hm = a.text("Android TV 端 · ${KinoUpdateScreenPolicySupport.channelName(updates.channel())}", 12.5f, 0xffa4a4a7.toInt())
         hm.setPadding(0, a.dp(3f), 0, 0)
         hm.isSingleLine = true
         hm.ellipsize = TextUtils.TruncateAt.END
@@ -420,9 +421,36 @@ internal class UpdateScreen(
         instLp.rightMargin = a.dp(8f)
         bottomStrip.addView(installRow, instLp)
 
-        val sourceVal = a.text("线路：镜像站优先 · GitHub 备用", 12f, 0xfff4f4f7.toInt())
-        sourceVal.setPadding(a.dp(10f), 0, a.dp(10f), 0)
-        bottomStrip.addView(sourceVal, LinearLayout.LayoutParams(-2, -2))
+        val channelRow = a.row()
+        channelRow.id = View.generateViewId()
+        channelRow.tag = "update-channel"
+        channelRow.gravity = Gravity.CENTER_VERTICAL
+        channelRow.setPadding(a.dp(14f), a.dp(12f), a.dp(14f), a.dp(12f))
+        channelRow.isClickable = true
+        channelRow.isFocusable = true
+        channelRow.isFocusableInTouchMode = true
+        channelRow.setOnFocusChangeListener { _, f ->
+            FocusMotion.style(
+                a,
+                channelRow,
+                f,
+                0x00000000,
+                0x28ffffff,
+                12,
+                MainActivity.WHITE,
+                MainActivity.WHITE,
+                true,
+                1.01f,
+            )
+        }
+        val chTitle = a.text("更新通道", 13.5f, MainActivity.WHITE)
+        chTitle.setTypeface(null, Typeface.BOLD)
+        channelRow.addView(chTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        val cv = a.text("${KinoUpdateScreenPolicySupport.channelShortName(updates.channel())}  ›", 12.5f, MainActivity.MUTED)
+        channelRow.addView(cv, LinearLayout.LayoutParams(-2, -2))
+        channelValueView = cv
+        channelRow.setOnClickListener { channelDialog() }
+        bottomStrip.addView(channelRow, LinearLayout.LayoutParams(0, -2, 0.9f))
 
         a.body!!.addView(bottomStrip, LinearLayout.LayoutParams(-1, -2))
 
@@ -431,11 +459,14 @@ internal class UpdateScreen(
         sBtn.nextFocusLeftId = pBtn.id
         sBtn.nextFocusRightId = vAll.id
         sBtn.nextFocusDownId = modeRow.id
-        vAll.nextFocusDownId = installRow.id
+        vAll.nextFocusDownId = channelRow.id
         modeRow.nextFocusUpId = pBtn.id
         modeRow.nextFocusRightId = installRow.id
         installRow.nextFocusLeftId = modeRow.id
-        installRow.nextFocusUpId = vAll.id
+        installRow.nextFocusRightId = channelRow.id
+        installRow.nextFocusUpId = pBtn.id
+        channelRow.nextFocusLeftId = installRow.id
+        channelRow.nextFocusUpId = vAll.id
 
         a.tvInitialFocus = pBtn
         refresh()
@@ -481,9 +512,11 @@ internal class UpdateScreen(
         val platformLabel = if (tv) "Android TV 端" else "Android 手机端"
         val rel = updates.available
 
+        val chShort = KinoUpdateScreenPolicySupport.channelShortName(updates.channel())
+        val chFull = KinoUpdateScreenPolicySupport.channelName(updates.channel())
         status?.let { st ->
             st.text =
-                "当前版本 $installedVer · 正式版\n" +
+                "当前版本 $installedVer · $chShort\n" +
                     updates.message +
                     (if (updates.percent >= 0) " · ${updates.percent}%" else "") +
                     "\n" +
@@ -501,9 +534,10 @@ internal class UpdateScreen(
         heroMetaSubtitle?.text =
             if (rel != null && rel.size > 0) {
                 val sizeMb = String.format(Locale.US, "%.1f MB", rel.size / (1024f * 1024f))
-                "$platformLabel · 新版本可用 · $sizeMb"
+                val relTag = if (rel.preview) "测试版可用" else "新版本可用"
+                "$platformLabel · $relTag · $sizeMb"
             } else {
-                "$platformLabel · 已安装当前版本 $installedVer"
+                "$platformLabel · $chFull · 已安装 $installedVer"
             }
 
         val pw = progressWrap
@@ -594,6 +628,23 @@ internal class UpdateScreen(
         }
 
         modeValueView?.text = "${modeName(updates.mode())}  ›"
+        channelValueView?.text = "$chShort  ›"
+    }
+
+    fun channelDialog() {
+        val channels = arrayOf("stable", "preview")
+        AppDialog.Builder(a)
+            .setTitle("更新通道")
+            .setMessage("正式版仅推送稳定发布；测试版可抢先体验新界面与实验功能，随时可切回正式版。")
+            .setSingleChoiceItems(
+                arrayOf<String?>("正式版（稳定发布）", "测试版（抢先体验）"),
+                channels.indexOf(updates.channel()),
+            ) { _, n ->
+                updates.setChannel(channels[n])
+                refresh()
+            }
+            .setNegativeButton("返回", null)
+            .show()
     }
 
     fun mode() {

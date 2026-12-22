@@ -29,6 +29,20 @@ internal object KinoIsoPlanBuilder {
     private const val MIN_CLUSTER_EPISODE_MS = 12L * 60L * 1000L // 12 minutes for standard episodes
     private const val MIN_SHORT_EPISODE_MS = 5L * 60L * 1000L // 5 minutes for short-form series
     private const val MIN_FEATURE_BYTES = 16L * 1024L * 1024L // 16 MiB floor for non-tiny discs
+    private const val MIN_SPLIT_PLAYALL_TOTAL_MS = 100L * 60L * 1000L // 100 minutes Play-All floor
+    private const val MIN_SPLIT_EPISODE_SEG_MS = 20L * 60L * 1000L // 20 minutes per distinct segment
+    private const val VIRTUAL_SEG_MARKER = "__SEG_"
+
+    /**
+     * Detects looping interactive menu/background playlists that repeat the same 1..4 short clips
+     * dozens or hundreds of times (e.g. 30x 1m walking loops or 502x 30s MPEG-2 menu loops).
+     * Seamless-branching features use mostly distinct .m2ts clips and are never flagged.
+     */
+    internal fun isLoopingMenuPlaylist(clips: List<MplsClip>, uniqueClipCount: Int): Boolean {
+        val total = clips.size
+        if (total < 6 || uniqueClipCount <= 0) return false
+        return (uniqueClipCount * 3 <= total) || (total >= 20 && uniqueClipCount <= 4)
+    }
 
     private data class RawPlaylistCandidate(
         val mplsName: String,
@@ -143,22 +157,26 @@ internal object KinoIsoPlanBuilder {
             }
         }
 
-        // 2. Separate obvious short/menu clips from substantive candidates
+        // 2. Separate looping menus and obvious short/menu clips from substantive candidates
         val minBytesFloor = if (largestStreamBytes >= 128L * 1024L * 1024L) MIN_FEATURE_BYTES else 0L
         val substantive = ArrayList<RawPlaylistCandidate>()
         val extras = ArrayList<RawPlaylistCandidate>()
+        val loopingMenus = ArrayList<RawPlaylistCandidate>()
         for (c in uniqueCandidates) {
-            if (c.durationMs >= MIN_FEATURE_DURATION_MS && c.totalBytes >= minBytesFloor) {
+            if (isLoopingMenuPlaylist(c.info.clips, c.clipNamesSet.size)) {
+                loopingMenus.add(c)
+            } else if (c.durationMs >= MIN_FEATURE_DURATION_MS && c.totalBytes >= minBytesFloor) {
                 substantive.add(c)
             } else {
                 extras.add(c)
             }
         }
         if (substantive.isEmpty()) {
-            // Fallback: disc only has short clips, promote the longest one
-            val longest = uniqueCandidates.maxByOrNull { it.durationMs }
+            // Fallback: disc only has short clips, promote the longest non-looping clip first
+            val longest = extras.maxByOrNull { it.durationMs } ?: loopingMenus.maxByOrNull { it.durationMs }
             if (longest != null) {
                 extras.remove(longest)
+                loopingMenus.remove(longest)
                 substantive.add(longest)
             }
         }
@@ -251,7 +269,59 @@ internal object KinoIsoPlanBuilder {
             hasMultipleEpisodes = substantialFeatures.size >= 2
             featureCount = substantialFeatures.size
             if (substantialFeatures.size == 1) {
-                items.add(toPlaylistItem(substantialFeatures[0], "主正片", IsoPlaylistRole.FEATURE))
+                val single = substantialFeatures[0]
+                val longSegments =
+                    if (single.durationMs >= MIN_SPLIT_PLAYALL_TOTAL_MS && single.info.clips.size >= 2) {
+                        val seenSegClips = HashSet<String>()
+                        single.info.clips.mapIndexedNotNull { idx, clip ->
+                            val segDurMs =
+                                if (clip.outTime45k > clip.inTime45k) {
+                                    ((clip.outTime45k - clip.inTime45k) * 1000L) / 45_000L
+                                } else {
+                                    0L
+                                }
+                            if (segDurMs >= MIN_SPLIT_EPISODE_SEG_MS && seenSegClips.add(clip.name)) {
+                                Triple(idx, clip, segDurMs)
+                            } else {
+                                null
+                            }
+                        }
+                    } else {
+                        emptyList()
+                    }
+                if (longSegments.size >= 2) {
+                    hasMultipleEpisodes = true
+                    featureCount = longSegments.size
+                    longSegments.forEachIndexed { epIdx, (segIdx, clip, segDurMs) ->
+                        val segBytes = streamMap["${clip.name}.M2TS"]?.size ?: 0L
+                        items.add(
+                            IsoPlaylistItem(
+                                mplsName = "${single.mplsName}$VIRTUAL_SEG_MARKER$segIdx",
+                                displayLabel = "第 ${epIdx + 1} 集",
+                                role = IsoPlaylistRole.EPISODE,
+                                durationMs = segDurMs,
+                                totalBytes = segBytes,
+                                clips = listOf(
+                                    IsoPlaylistClipInfo(
+                                        name = clip.name,
+                                        inTimeMs = (clip.inTime45k * 1000L) / 45_000L,
+                                        outTimeMs = (clip.outTime45k * 1000L) / 45_000L,
+                                    )
+                                ),
+                                audioCount = single.info.audioStreams.size,
+                                subtitleCount = single.info.pgsStreams.size,
+                                videoSummary = single.info.videoSummary,
+                                isMultiAngle = single.info.isMultiAngle,
+                                numAngles = single.info.numAngles,
+                                audioSummary = summarizeStreamLangs(single.info.audioStreams),
+                                subtitleSummary = summarizeStreamLangs(single.info.pgsStreams),
+                            )
+                        )
+                    }
+                    items.add(toPlaylistItem(single, "全碟连播 (Play All)", IsoPlaylistRole.PLAY_ALL))
+                } else {
+                    items.add(toPlaylistItem(single, "主正片", IsoPlaylistRole.FEATURE))
+                }
             } else {
                 val displayOrdered = substantialFeatures.sortedWith(
                     compareBy<RawPlaylistCandidate> { it.firstClipNumber }.thenBy { it.mplsNumber }
@@ -270,6 +340,9 @@ internal object KinoIsoPlanBuilder {
 
         for (e in extras.sortedByDescending { it.durationMs }) {
             items.add(toPlaylistItem(e, "短片 / 菜单", IsoPlaylistRole.EXTRA))
+        }
+        for (m in loopingMenus.sortedBy { it.mplsNumber }) {
+            items.add(toPlaylistItem(m, "菜单循环 / 背景", IsoPlaylistRole.EXTRA))
         }
         for (d in duplicateCandidates.sortedBy { it.mplsNumber }) {
             items.add(toPlaylistItem(d, "重复列表", IsoPlaylistRole.DUPLICATE))
@@ -373,17 +446,32 @@ internal object KinoIsoPlanBuilder {
 
         val normalizedReq = requestedPlaylistId?.trim()?.uppercase(Locale.ROOT).orEmpty()
         if (normalizedReq.isNotEmpty()) {
-            val targetName = if (normalizedReq.endsWith(".MPLS")) normalizedReq else "$normalizedReq.MPLS"
+            val segPos = normalizedReq.indexOf(VIRTUAL_SEG_MARKER)
+            val baseReq = if (segPos > 0) normalizedReq.substring(0, segPos) else normalizedReq
+            val requestedSegIdx = if (segPos > 0) normalizedReq.substring(segPos + VIRTUAL_SEG_MARKER.length).toIntOrNull() else null
+            val targetName = if (baseReq.endsWith(".MPLS")) baseReq else "$baseReq.MPLS"
             val targetEntry = playlistDir.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
             if (targetEntry != null) {
                 val info = runCatching { KinoBlurayMetadataParser.parseMpls(fs.readFile(targetEntry)) }.getOrNull()
-                if (info != null && info.clips.isNotEmpty() && info.clips.all { streamMap.containsKey("${it.name}.M2TS") }) {
-                    bestClips = info.clips
-                    bestMplsName = targetEntry.name.uppercase(Locale.ROOT)
-                    bestAudioStreams = info.audioStreams
-                    bestPgsStreams = info.pgsStreams
-                    bestTicks = info.durationTicks
-                    bestBytes = info.clips.map { it.name }.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
+                if (info != null && info.clips.isNotEmpty()) {
+                    if (requestedSegIdx != null && requestedSegIdx in info.clips.indices) {
+                        val segClip = info.clips[requestedSegIdx]
+                        if (streamMap.containsKey("${segClip.name}.M2TS")) {
+                            bestClips = listOf(segClip)
+                            bestMplsName = "${targetEntry.name.uppercase(Locale.ROOT)}$VIRTUAL_SEG_MARKER$requestedSegIdx"
+                            bestAudioStreams = info.audioStreams
+                            bestPgsStreams = info.pgsStreams
+                            bestTicks = max(0L, segClip.outTime45k - segClip.inTime45k)
+                            bestBytes = streamMap["${segClip.name}.M2TS"]?.size ?: 0L
+                        }
+                    } else if (info.clips.all { streamMap.containsKey("${it.name}.M2TS") }) {
+                        bestClips = info.clips
+                        bestMplsName = targetEntry.name.uppercase(Locale.ROOT)
+                        bestAudioStreams = info.audioStreams
+                        bestPgsStreams = info.pgsStreams
+                        bestTicks = info.durationTicks
+                        bestBytes = info.clips.map { it.name }.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
+                    }
                 }
             }
         }
@@ -400,7 +488,9 @@ internal object KinoIsoPlanBuilder {
 
             fun considerPlaylist(p: FsEntry, info: MplsInfo) {
                 if (info.clips.isEmpty() || !info.clips.all { streamMap.containsKey("${it.name}.M2TS") }) return
-                val totalBytes = info.clips.map { it.name }.distinct().sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
+                val distinctClipNames = info.clips.map { it.name }.distinct()
+                if (isLoopingMenuPlaylist(info.clips, distinctClipNames.size)) return
+                val totalBytes = distinctClipNames.sumOf { streamMap["$it.M2TS"]?.size ?: 0L }
                 if (totalBytes <= 0L) return
                 if (info.durationTicks < minFeatureTicks && totalBytes < halfLargestBytes) return
                 if (largestStreamBytes >= 256L * 1024L * 1024L && totalBytes < halfLargestBytes) return
@@ -514,7 +604,7 @@ internal object KinoIsoPlanBuilder {
         }
 
         if (chosen.isEmpty()) return null
-        val virtualBase = if (bestMplsName.isNotEmpty()) bestMplsName.removeSuffix(".MPLS").lowercase(Locale.ROOT) else "main"
+        val virtualBase = if (bestMplsName.isNotEmpty()) bestMplsName.replace(".MPLS", "").lowercase(Locale.ROOT) else "main"
         val rawPlan = buildPlan("BDMV", "$virtualBase.m2ts", "video/mp2t", chosen).copy(
             mplsName = bestMplsName,
             durationMinutes = durationMinutes,

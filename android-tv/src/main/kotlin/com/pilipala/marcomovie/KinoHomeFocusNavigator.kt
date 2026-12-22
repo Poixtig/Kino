@@ -206,7 +206,6 @@ internal object KinoHomeFocusNavigator {
         val heroBtn = home.curatedHeroBtn
         if (heroBtn != null) {
             heroBtn.nextFocusUpId = if (topDockHomeId != View.NO_ID) topDockHomeId else heroBtn.id
-            heroBtn.setOnKeyListener(revealTopBarOnUp)
             heroBtn.nextFocusDownId =
                 if (firstAfterHeroId != View.NO_ID) firstAfterHeroId else heroBtn.id
             if (tvLeftDock && home.curatedHeroIndex <= 0) {

@@ -28,6 +28,13 @@ internal object KinoMainToastAndExitController {
             return false
         }
         if (event.action != KeyEvent.ACTION_UP || event.isCanceled) return false
+        if ((a.current != null && a.current!!.player) ||
+            a.playbackLoading != null ||
+            (a.appDialog != null && a.appDialog!!.isShowing)
+        ) {
+            a.quickBackCount = 0
+            return false
+        }
         val now = event.eventTime
         if (now == a.lastBackUp) return false
         if (a.quickBackCount == 0 || now - a.lastBackUp > 420L || now - a.firstBackUp > 800L) {

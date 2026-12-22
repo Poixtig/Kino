@@ -641,6 +641,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         loadingIndicatorSlot.tag = "player-loading-indicator-slot"
         brandLoader = BrandLogoLoaderView(a)
         brandLoader.tag = "player-loading-logo"
+        brandLoader.setStyle(BrandLogoLoaderView.Style.OPTICAL_RING)
         brandLoader.setReducedMotion(a.reduced)
         brandLoader.setActive(true)
         loadingIndicatorSlot.addView(

@@ -729,6 +729,374 @@ internal object MobileShell {
                     c.drawCircle(cx - dp(1.6f), cy + dp(3.2f), dp(1f), paint)
                     c.drawCircle(cx + dp(1.6f), cy + dp(3.2f), dp(1f), paint)
                 }
+                ICON_IMPORT_SUB -> {
+                    // Download tray + down arrow
+                    c.drawArc(rect(cx - dp(7.5f), cy + dp(1f), cx + dp(7.5f), cy + dp(8f)), 0f, 180f, false, paint)
+                    c.drawLine(cx - dp(7.5f), cy + dp(2.2f), cx - dp(7.5f), cy + dp(4.5f), paint)
+                    c.drawLine(cx + dp(7.5f), cy + dp(2.2f), cx + dp(7.5f), cy + dp(4.5f), paint)
+                    c.drawLine(cx, cy - dp(7.5f), cx, cy + dp(2.2f), paint)
+                    c.drawLine(cx - dp(3.2f), cy - dp(1f), cx, cy + dp(2.2f), paint)
+                    c.drawLine(cx + dp(3.2f), cy - dp(1f), cx, cy + dp(2.2f), paint)
+                }
+                ICON_MANAGE_SUB -> {
+                    // Bookmark ribbon
+                    val bm = path1()
+                    bm.moveTo(cx - dp(6f), cy - dp(7.5f))
+                    bm.lineTo(cx + dp(6f), cy - dp(7.5f))
+                    bm.lineTo(cx + dp(6f), cy + dp(8f))
+                    bm.lineTo(cx, cy + dp(4f))
+                    bm.lineTo(cx - dp(6f), cy + dp(8f))
+                    bm.close()
+                    c.drawPath(bm, paint)
+                }
+                ICON_SOURCE_CHECK -> {
+                    // Shield with checkmark
+                    val sh = path1()
+                    sh.moveTo(cx, cy - dp(8.2f))
+                    sh.lineTo(cx + dp(7f), cy - dp(5.2f))
+                    sh.lineTo(cx + dp(7f), cy + dp(0.5f))
+                    sh.cubicTo(cx + dp(7f), cy + dp(5f), cx + dp(3.5f), cy + dp(7.5f), cx, cy + dp(8.5f))
+                    sh.cubicTo(cx - dp(3.5f), cy + dp(7.5f), cx - dp(7f), cy + dp(5f), cx - dp(7f), cy + dp(0.5f))
+                    sh.lineTo(cx - dp(7f), cy - dp(5.2f))
+                    sh.close()
+                    c.drawPath(sh, paint)
+                    c.drawLine(cx - dp(2.8f), cy + dp(0.2f), cx - dp(0.6f), cy + dp(2.4f), paint)
+                    c.drawLine(cx - dp(0.6f), cy + dp(2.4f), cx + dp(3.4f), cy - dp(2f), paint)
+                }
+                ICON_QR_COMPANION -> {
+                    // 3 QR finder squares + 4 bottom-right matrix dots
+                    c.drawRoundRect(rect(cx - dp(7.5f), cy - dp(7.5f), cx - dp(2f), cy - dp(2f)), dp(1.2f), dp(1.2f), paint)
+                    c.drawRoundRect(rect(cx + dp(2f), cy - dp(7.5f), cx + dp(7.5f), cy - dp(2f)), dp(1.2f), dp(1.2f), paint)
+                    c.drawRoundRect(rect(cx - dp(7.5f), cy + dp(2f), cx - dp(2f), cy + dp(7.5f)), dp(1.2f), dp(1.2f), paint)
+                    paint.style = Paint.Style.FILL
+                    val dr = dp(1.25f)
+                    c.drawCircle(cx + dp(3.2f), cy + dp(3.2f), dr, paint)
+                    c.drawCircle(cx + dp(6.8f), cy + dp(3.2f), dr, paint)
+                    c.drawCircle(cx + dp(3.2f), cy + dp(6.8f), dr, paint)
+                    c.drawCircle(cx + dp(6.8f), cy + dp(6.8f), dr, paint)
+                }
+                ICON_COMPANION_BOOT -> {
+                    // Power symbol
+                    c.drawLine(cx, cy - dp(7.8f), cx, cy - dp(1.5f), paint)
+                    c.drawArc(rect(cx - dp(6.8f), cy - dp(6.2f), cx + dp(6.8f), cy + dp(7.4f)), -55f, 290f, false, paint)
+                }
+                ICON_REFRESH_SUBS -> {
+                    // Dual circular refresh arrows
+                    c.drawArc(rect(cx - dp(7.2f), cy - dp(7.2f), cx + dp(7.2f), cy + dp(7.2f)), 200f, 140f, false, paint)
+                    c.drawArc(rect(cx - dp(7.2f), cy - dp(7.2f), cx + dp(7.2f), cy + dp(7.2f)), 20f, 140f, false, paint)
+                    c.drawLine(cx - dp(5.5f), cy - dp(7.4f), cx - dp(5.5f), cy - dp(4f), paint)
+                    c.drawLine(cx - dp(5.5f), cy - dp(4f), cx - dp(2.2f), cy - dp(4f), paint)
+                    c.drawLine(cx + dp(5.5f), cy + dp(7.4f), cx + dp(5.5f), cy + dp(4f), paint)
+                    c.drawLine(cx + dp(5.5f), cy + dp(4f), cx + dp(2.2f), cy + dp(4f), paint)
+                }
+                ICON_DAILY_AUTO -> {
+                    // Calendar with active dot
+                    c.drawRoundRect(rect(cx - dp(7.2f), cy - dp(5.8f), cx + dp(7.2f), cy + dp(7.5f)), dp(2f), dp(2f), paint)
+                    c.drawLine(cx - dp(7.2f), cy - dp(1.6f), cx + dp(7.2f), cy - dp(1.6f), paint)
+                    c.drawLine(cx - dp(3.5f), cy - dp(8f), cx - dp(3.5f), cy - dp(4.5f), paint)
+                    c.drawLine(cx + dp(3.5f), cy - dp(8f), cx + dp(3.5f), cy - dp(4.5f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawCircle(cx, cy + dp(3f), dp(1.8f), paint)
+                }
+                ICON_LIVE_EPG -> {
+                    // Program guide table with channel divider
+                    c.drawRoundRect(rect(cx - dp(8f), cy - dp(6.4f), cx + dp(8f), cy + dp(6.4f)), dp(2f), dp(2f), paint)
+                    c.drawLine(cx - dp(8f), cy - dp(2.2f), cx + dp(8f), cy - dp(2.2f), paint)
+                    c.drawLine(cx - dp(2.4f), cy - dp(2.2f), cx - dp(2.4f), cy + dp(6.4f), paint)
+                    c.drawLine(cx + dp(0.6f), cy + dp(0.8f), cx + dp(5.2f), cy + dp(0.8f), paint)
+                    c.drawLine(cx + dp(0.6f), cy + dp(3.8f), cx + dp(3.8f), cy + dp(3.8f), paint)
+                }
+                ICON_ALIST_SERVER -> {
+                    // Dual stacked server blades
+                    c.drawRoundRect(rect(cx - dp(7.6f), cy - dp(6.8f), cx + dp(7.6f), cy - dp(1.2f)), dp(1.8f), dp(1.8f), paint)
+                    c.drawRoundRect(rect(cx - dp(7.6f), cy + dp(1.2f), cx + dp(7.6f), cy + dp(6.8f)), dp(1.8f), dp(1.8f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawCircle(cx - dp(4.2f), cy - dp(4f), dp(1.1f), paint)
+                    c.drawCircle(cx - dp(4.2f), cy + dp(4f), dp(1.1f), paint)
+                }
+                ICON_MDBLIST_STAR -> {
+                    // Crisp 5-point rating star
+                    val st = path1()
+                    st.moveTo(cx, cy - dp(7.6f))
+                    st.lineTo(cx + dp(2.3f), cy - dp(2.5f))
+                    st.lineTo(cx + dp(7.8f), cy - dp(1.8f))
+                    st.lineTo(cx + dp(3.8f), cy + dp(2f))
+                    st.lineTo(cx + dp(4.8f), cy + dp(7.4f))
+                    st.lineTo(cx, cy + dp(4.6f))
+                    st.lineTo(cx - dp(4.8f), cy + dp(7.4f))
+                    st.lineTo(cx - dp(3.8f), cy + dp(2f))
+                    st.lineTo(cx - dp(7.8f), cy - dp(1.8f))
+                    st.lineTo(cx - dp(2.3f), cy - dp(2.5f))
+                    st.close()
+                    c.drawPath(st, paint)
+                }
+                ICON_HTTPS_LOCK -> {
+                    // Security padlock
+                    c.drawRoundRect(rect(cx - dp(6.2f), cy - dp(1.2f), cx + dp(6.2f), cy + dp(7.6f)), dp(2f), dp(2f), paint)
+                    c.drawArc(rect(cx - dp(3.6f), cy - dp(7.6f), cx + dp(3.6f), cy - dp(0.4f)), 180f, 180f, false, paint)
+                    c.drawLine(cx - dp(3.6f), cy - dp(4f), cx - dp(3.6f), cy - dp(1.2f), paint)
+                    c.drawLine(cx + dp(3.6f), cy - dp(4f), cx + dp(3.6f), cy - dp(1.2f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawCircle(cx, cy + dp(3.2f), dp(1.3f), paint)
+                }
+                ICON_UDPXY_GW -> {
+                    // Multicast gateway split nodes
+                    c.drawCircle(cx - dp(5.2f), cy, dp(2.2f), paint)
+                    c.drawCircle(cx + dp(5.2f), cy - dp(4.6f), dp(2f), paint)
+                    c.drawCircle(cx + dp(5.2f), cy + dp(4.6f), dp(2f), paint)
+                    c.drawLine(cx - dp(3f), cy - dp(1f), cx + dp(3.2f), cy - dp(3.6f), paint)
+                    c.drawLine(cx - dp(3f), cy + dp(1f), cx + dp(3.2f), cy + dp(3.6f), paint)
+                }
+                ICON_LIVE_SIGNAL -> {
+                    // Broadcast signal concentric arcs
+                    c.drawArc(rect(cx - dp(4.6f), cy - dp(4.6f), cx + dp(4.6f), cy + dp(4.6f)), 135f, 90f, false, paint)
+                    c.drawArc(rect(cx - dp(4.6f), cy - dp(4.6f), cx + dp(4.6f), cy + dp(4.6f)), -45f, 90f, false, paint)
+                    c.drawArc(rect(cx - dp(8.2f), cy - dp(8.2f), cx + dp(8.2f), cy + dp(8.2f)), 135f, 90f, false, paint)
+                    c.drawArc(rect(cx - dp(8.2f), cy - dp(8.2f), cx + dp(8.2f), cy + dp(8.2f)), -45f, 90f, false, paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawCircle(cx, cy, dp(2f), paint)
+                }
+                ICON_LIVE_MERGE -> {
+                    // Two streams merging into one arrow
+                    c.drawLine(cx - dp(7.2f), cy - dp(4.8f), cx - dp(0.5f), cy, paint)
+                    c.drawLine(cx - dp(7.2f), cy + dp(4.8f), cx - dp(0.5f), cy, paint)
+                    c.drawLine(cx - dp(0.5f), cy, cx + dp(7.2f), cy, paint)
+                    c.drawLine(cx + dp(4.2f), cy - dp(2.8f), cx + dp(7.2f), cy, paint)
+                    c.drawLine(cx + dp(4.2f), cy + dp(2.8f), cx + dp(7.2f), cy, paint)
+                }
+                ICON_LIVE_DEINT -> {
+                    // Interlace scanlines + dots inside screen
+                    c.drawRoundRect(rect(cx - dp(8f), cy - dp(6f), cx + dp(8f), cy + dp(6f)), dp(2f), dp(2f), paint)
+                    c.drawLine(cx - dp(5f), cy - dp(2.6f), cx, cy - dp(2.6f), paint)
+                    c.drawLine(cx - dp(5f), cy, cx + dp(5f), cy, paint)
+                    c.drawLine(cx - dp(5f), cy + dp(2.6f), cx, cy + dp(2.6f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawCircle(cx + dp(3.8f), cy - dp(2.6f), dp(1.1f), paint)
+                    c.drawCircle(cx + dp(3.8f), cy + dp(2.6f), dp(1.1f), paint)
+                }
+                ICON_LIVE_CLOCK -> {
+                    // Screen with top-right clock badge
+                    c.drawRoundRect(rect(cx - dp(8f), cy - dp(6f), cx + dp(8f), cy + dp(6f)), dp(2f), dp(2f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawRoundRect(rect(cx + dp(1.2f), cy - dp(3.8f), cx + dp(5.8f), cy - dp(1.2f)), dp(1f), dp(1f), paint)
+                }
+                ICON_HDMI_PASS -> {
+                    // HDMI connector trapezoid + dual pins
+                    val hd = path1()
+                    hd.moveTo(cx - dp(6f), cy - dp(5.2f))
+                    hd.lineTo(cx + dp(6f), cy - dp(5.2f))
+                    hd.lineTo(cx + dp(6f), cy - dp(0.4f))
+                    hd.lineTo(cx + dp(3.5f), cy + dp(2f))
+                    hd.lineTo(cx - dp(3.5f), cy + dp(2f))
+                    hd.lineTo(cx - dp(6f), cy - dp(0.4f))
+                    hd.close()
+                    c.drawPath(hd, paint)
+                    c.drawLine(cx - dp(2.4f), cy + dp(2f), cx - dp(2.4f), cy + dp(6.4f), paint)
+                    c.drawLine(cx + dp(2.4f), cy + dp(2f), cx + dp(2.4f), cy + dp(6.4f), paint)
+                }
+                ICON_PURE_NAME -> {
+                    // Clean text lines + checkmark
+                    c.drawLine(cx - dp(6.8f), cy - dp(4.8f), cx + dp(6.8f), cy - dp(4.8f), paint)
+                    c.drawLine(cx - dp(6.8f), cy, cx + dp(2f), cy, paint)
+                    c.drawLine(cx - dp(6.8f), cy + dp(4.8f), cx - dp(1f), cy + dp(4.8f), paint)
+                    c.drawLine(cx + dp(2.4f), cy + dp(3.2f), cx + dp(4.4f), cy + dp(5.2f), paint)
+                    c.drawLine(cx + dp(4.4f), cy + dp(5.2f), cx + dp(7.8f), cy + dp(1.2f), paint)
+                }
+                ICON_SCREENSAVER -> {
+                    // TV frame + crescent moon inside
+                    c.drawRoundRect(rect(cx - dp(8f), cy - dp(6f), cx + dp(8f), cy + dp(6f)), dp(2f), dp(2f), paint)
+                    c.drawArc(rect(cx - dp(3.2f), cy - dp(3.2f), cx + dp(3.2f), cy + dp(3.2f)), 35f, 250f, false, paint)
+                }
+                ICON_HDR_TONEMAP -> {
+                    // Half-filled contrast circle
+                    c.drawCircle(cx, cy, dp(7f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawArc(rect(cx - dp(7f), cy - dp(7f), cx + dp(7f), cy + dp(7f)), -90f, 180f, true, paint)
+                }
+                ICON_ANIME4K -> {
+                    // 4-point upscaling sparkle star
+                    val sp = path1()
+                    sp.moveTo(cx, cy - dp(7.8f))
+                    sp.lineTo(cx + dp(2.4f), cy - dp(2.4f))
+                    sp.lineTo(cx + dp(7.8f), cy)
+                    sp.lineTo(cx + dp(2.4f), cy + dp(2.4f))
+                    sp.lineTo(cx, cy + dp(7.8f))
+                    sp.lineTo(cx - dp(2.4f), cy + dp(2.4f))
+                    sp.lineTo(cx - dp(7.8f), cy)
+                    sp.lineTo(cx - dp(2.4f), cy - dp(2.4f))
+                    sp.close()
+                    c.drawPath(sp, paint)
+                }
+                ICON_HLS_PROXY -> {
+                    // Diagonal chain link
+                    c.drawRoundRect(rect(cx - dp(7.2f), cy + dp(0.5f), cx - dp(0.5f), cy + dp(6.8f)), dp(3f), dp(3f), paint)
+                    c.drawRoundRect(rect(cx + dp(0.5f), cy - dp(6.8f), cx + dp(7.2f), cy - dp(0.5f)), dp(3f), dp(3f), paint)
+                    c.drawLine(cx - dp(2.6f), cy + dp(2.6f), cx + dp(2.6f), cy - dp(2.6f), paint)
+                }
+                ICON_RUST_ENGINE -> {
+                    // Precision hexagonal core
+                    val hx = path1()
+                    hx.moveTo(cx, cy - dp(7.6f))
+                    hx.lineTo(cx + dp(6.6f), cy - dp(3.8f))
+                    hx.lineTo(cx + dp(6.6f), cy + dp(3.8f))
+                    hx.lineTo(cx, cy + dp(7.6f))
+                    hx.lineTo(cx - dp(6.6f), cy + dp(3.8f))
+                    hx.lineTo(cx - dp(6.6f), cy - dp(3.8f))
+                    hx.close()
+                    c.drawPath(hx, paint)
+                    c.drawCircle(cx, cy, dp(2.5f), paint)
+                }
+                ICON_AAC_TRACK -> {
+                    // Headphones
+                    c.drawArc(rect(cx - dp(6.8f), cy - dp(6.6f), cx + dp(6.8f), cy + dp(7f)), 180f, 180f, false, paint)
+                    c.drawRoundRect(rect(cx - dp(7.8f), cy + dp(0.5f), cx - dp(4.4f), cy + dp(6.4f)), dp(1.4f), dp(1.4f), paint)
+                    c.drawRoundRect(rect(cx + dp(4.4f), cy + dp(0.5f), cx + dp(7.8f), cy + dp(6.4f)), dp(1.4f), dp(1.4f), paint)
+                }
+                ICON_DANMAKU_SRV -> {
+                    // Globe server
+                    c.drawCircle(cx, cy, dp(7.2f), paint)
+                    c.drawLine(cx - dp(7.2f), cy, cx + dp(7.2f), cy, paint)
+                    c.drawOval(rect(cx - dp(3.2f), cy - dp(7.2f), cx + dp(3.2f), cy + dp(7.2f)), paint)
+                }
+                ICON_DANMU_FILTER -> {
+                    // Filter funnel
+                    val fn = path1()
+                    fn.moveTo(cx - dp(7.2f), cy - dp(6.2f))
+                    fn.lineTo(cx + dp(7.2f), cy - dp(6.2f))
+                    fn.lineTo(cx + dp(2f), cy + dp(0.4f))
+                    fn.lineTo(cx + dp(2f), cy + dp(6.6f))
+                    fn.lineTo(cx - dp(2f), cy + dp(4.8f))
+                    fn.lineTo(cx - dp(2f), cy + dp(0.4f))
+                    fn.close()
+                    c.drawPath(fn, paint)
+                }
+                ICON_DANMU_STYLE -> {
+                    // Typography A + underline
+                    c.drawLine(cx, cy - dp(6.4f), cx - dp(4.4f), cy + dp(2.8f), paint)
+                    c.drawLine(cx, cy - dp(6.4f), cx + dp(4.4f), cy + dp(2.8f), paint)
+                    c.drawLine(cx - dp(2.6f), cy - dp(0.4f), cx + dp(2.6f), cy - dp(0.4f), paint)
+                    c.drawLine(cx - dp(6.8f), cy + dp(6f), cx + dp(6.8f), cy + dp(6f), paint)
+                }
+                ICON_DANMU_AREA -> {
+                    // Screen with shaded top danmaku zone
+                    c.drawRoundRect(rect(cx - dp(8f), cy - dp(6f), cx + dp(8f), cy + dp(6f)), dp(2f), dp(2f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawRoundRect(rect(cx - dp(5.8f), cy - dp(4f), cx + dp(5.8f), cy - dp(0.2f)), dp(1f), dp(1f), paint)
+                }
+                ICON_EP_CARDS -> {
+                    // Stacked episode cards
+                    c.drawRoundRect(rect(cx - dp(7.5f), cy - dp(6.6f), cx + dp(3.4f), cy + dp(3f)), dp(1.8f), dp(1.8f), paint)
+                    c.drawLine(cx - dp(3.2f), cy + dp(6f), cx + dp(7.2f), cy + dp(6f), paint)
+                    c.drawLine(cx + dp(7.2f), cy + dp(6f), cx + dp(7.2f), cy - dp(2.4f), paint)
+                }
+                ICON_SEEK_THUMB -> {
+                    // Seek thumbnail preview card above timeline
+                    c.drawRoundRect(rect(cx - dp(5.2f), cy - dp(7.2f), cx + dp(5.2f), cy + dp(0.2f)), dp(1.8f), dp(1.8f), paint)
+                    c.drawLine(cx - dp(7.6f), cy + dp(5f), cx + dp(7.6f), cy + dp(5f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawCircle(cx, cy + dp(5f), dp(1.9f), paint)
+                }
+                ICON_EP_META -> {
+                    // Episode metadata document
+                    val doc = path1()
+                    doc.moveTo(cx - dp(6.2f), cy - dp(7.4f))
+                    doc.lineTo(cx + dp(2.2f), cy - dp(7.4f))
+                    doc.lineTo(cx + dp(6.2f), cy - dp(3.4f))
+                    doc.lineTo(cx + dp(6.2f), cy + dp(7.4f))
+                    doc.lineTo(cx - dp(6.2f), cy + dp(7.4f))
+                    doc.close()
+                    c.drawPath(doc, paint)
+                    c.drawLine(cx - dp(3.2f), cy + dp(0.2f), cx + dp(3.2f), cy + dp(0.2f), paint)
+                    c.drawLine(cx - dp(3.2f), cy + dp(3.6f), cx + dp(1.2f), cy + dp(3.6f), paint)
+                }
+                ICON_EP_SOURCE -> {
+                    // Database cylinder
+                    c.drawOval(rect(cx - dp(6.5f), cy - dp(7.4f), cx + dp(6.5f), cy - dp(2.4f)), paint)
+                    c.drawLine(cx - dp(6.5f), cy - dp(4.9f), cx - dp(6.5f), cy + dp(4.9f), paint)
+                    c.drawLine(cx + dp(6.5f), cy - dp(4.9f), cx + dp(6.5f), cy + dp(4.9f), paint)
+                    c.drawArc(rect(cx - dp(6.5f), cy - dp(2.5f), cx + dp(6.5f), cy + dp(2.5f)), 0f, 180f, false, paint)
+                    c.drawArc(rect(cx - dp(6.5f), cy + dp(2.4f), cx + dp(6.5f), cy + dp(7.4f)), 0f, 180f, false, paint)
+                }
+                ICON_FOCUS_SOUND -> {
+                    // Speaker + acoustic waves
+                    val spk = path1()
+                    spk.moveTo(cx - dp(7.2f), cy - dp(2.2f))
+                    spk.lineTo(cx - dp(4.4f), cy - dp(2.2f))
+                    spk.lineTo(cx - dp(1f), cy - dp(5.4f))
+                    spk.lineTo(cx - dp(1f), cy + dp(5.4f))
+                    spk.lineTo(cx - dp(4.4f), cy + dp(2.2f))
+                    spk.lineTo(cx - dp(7.2f), cy + dp(2.2f))
+                    spk.close()
+                    c.drawPath(spk, paint)
+                    c.drawArc(rect(cx - dp(0.2f), cy - dp(3.2f), cx + dp(4f), cy + dp(3.2f)), -50f, 100f, false, paint)
+                    c.drawArc(rect(cx + dp(1.2f), cy - dp(5.5f), cx + dp(7.2f), cy + dp(5.5f)), -50f, 100f, false, paint)
+                }
+                ICON_HUD_CLOCK -> {
+                    // Clock + top-right live indicator dot
+                    c.drawCircle(cx, cy, dp(6.8f), paint)
+                    c.drawLine(cx, cy, cx, cy - dp(3.6f), paint)
+                    c.drawLine(cx, cy, cx + dp(3f), cy + dp(1.8f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawCircle(cx + dp(6.4f), cy - dp(6.2f), dp(1.4f), paint)
+                }
+                ICON_SLIM_BAR -> {
+                    // Screen + slim bottom progress bar
+                    c.drawRoundRect(rect(cx - dp(8f), cy - dp(6f), cx + dp(8f), cy + dp(6f)), dp(2f), dp(2f), paint)
+                    c.drawLine(cx - dp(5.2f), cy + dp(3f), cx + dp(5.2f), cy + dp(3f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawCircle(cx + dp(1f), cy + dp(3f), dp(1.4f), paint)
+                }
+                ICON_START_SPEC -> {
+                    // Screen + top-left spec pill
+                    c.drawRoundRect(rect(cx - dp(8f), cy - dp(6f), cx + dp(8f), cy + dp(6f)), dp(2f), dp(2f), paint)
+                    c.drawLine(cx + dp(2.4f), cy - dp(2.6f), cx + dp(5.6f), cy - dp(2.6f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawRoundRect(rect(cx - dp(5.6f), cy - dp(3.8f), cx + dp(0.6f), cy - dp(1.4f)), dp(1f), dp(1f), paint)
+                }
+                ICON_DOCK_POS -> {
+                    // Screen + side dock bar
+                    c.drawRoundRect(rect(cx - dp(8f), cy - dp(6f), cx + dp(8f), cy + dp(6f)), dp(2f), dp(2f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawRoundRect(rect(cx - dp(5.8f), cy - dp(3.8f), cx - dp(2.8f), cy + dp(3.8f)), dp(1.1f), dp(1.1f), paint)
+                }
+                ICON_GLASS_TIER -> {
+                    // Nested Liquid Glass diamond
+                    val d1 = path1()
+                    d1.moveTo(cx, cy - dp(7.6f))
+                    d1.lineTo(cx + dp(7.6f), cy)
+                    d1.lineTo(cx, cy + dp(7.6f))
+                    d1.lineTo(cx - dp(7.6f), cy)
+                    d1.close()
+                    c.drawPath(d1, paint)
+                    paint.style = Paint.Style.FILL
+                    val d2 = path2()
+                    d2.moveTo(cx, cy - dp(3.6f))
+                    d2.lineTo(cx + dp(3.6f), cy)
+                    d2.lineTo(cx, cy + dp(3.6f))
+                    d2.lineTo(cx - dp(3.6f), cy)
+                    d2.close()
+                    c.drawPath(d2, paint)
+                }
+                ICON_CRASH_MAIL -> {
+                    // Feedback envelope
+                    c.drawRoundRect(rect(cx - dp(7.2f), cy - dp(5.2f), cx + dp(7.2f), cy + dp(5.2f)), dp(1.8f), dp(1.8f), paint)
+                    c.drawLine(cx - dp(6.2f), cy - dp(4.2f), cx, cy + dp(0.8f), paint)
+                    c.drawLine(cx + dp(6.2f), cy - dp(4.2f), cx, cy + dp(0.8f), paint)
+                }
+                ICON_UPDATE_CENTER -> {
+                    // Launch rocket
+                    val rk = path1()
+                    rk.moveTo(cx, cy - dp(7.8f))
+                    rk.cubicTo(cx + dp(3.6f), cy - dp(5.4f), cx + dp(5f), cy - dp(2f), cx + dp(5f), cy + dp(1.2f))
+                    rk.lineTo(cx, cy + dp(4.2f))
+                    rk.lineTo(cx - dp(5f), cy + dp(1.2f))
+                    rk.cubicTo(cx - dp(5f), cy - dp(2f), cx - dp(3.6f), cy - dp(5.4f), cx, cy - dp(7.8f))
+                    rk.close()
+                    c.drawPath(rk, paint)
+                    c.drawLine(cx - dp(2.2f), cy + dp(7f), cx + dp(2.2f), cy + dp(7f), paint)
+                    paint.style = Paint.Style.FILL
+                    c.drawCircle(cx, cy - dp(1.4f), dp(1.5f), paint)
+                }
                 else -> {
                     c.drawArc(
                         rect(dp(9.5f), dp(9.5f), w - dp(9.5f), h - dp(9.5f)),
@@ -809,10 +1177,112 @@ internal object MobileShell {
             const val ICON_TMDB_KEY = 77
             const val ICON_REMOTE_KEY = 78
 
+            // Zero-duplication 1-to-1 Semantic Settings Icons (v0.1.78)
+            const val ICON_IMPORT_SUB = 81
+            const val ICON_MANAGE_SUB = 82
+            const val ICON_SOURCE_CHECK = 83
+            const val ICON_QR_COMPANION = 84
+            const val ICON_COMPANION_BOOT = 85
+            const val ICON_REFRESH_SUBS = 86
+            const val ICON_DAILY_AUTO = 87
+            const val ICON_LIVE_EPG = 88
+            const val ICON_ALIST_SERVER = 89
+            const val ICON_MDBLIST_STAR = 90
+            const val ICON_HTTPS_LOCK = 91
+            const val ICON_UDPXY_GW = 92
+            const val ICON_LIVE_SIGNAL = 93
+            const val ICON_LIVE_MERGE = 94
+            const val ICON_LIVE_DEINT = 95
+            const val ICON_LIVE_CLOCK = 96
+            const val ICON_HDMI_PASS = 97
+            const val ICON_PURE_NAME = 98
+            const val ICON_SCREENSAVER = 99
+            const val ICON_HDR_TONEMAP = 100
+            const val ICON_ANIME4K = 101
+            const val ICON_HLS_PROXY = 102
+            const val ICON_RUST_ENGINE = 103
+            const val ICON_AAC_TRACK = 104
+            const val ICON_DANMAKU_SRV = 105
+            const val ICON_DANMU_FILTER = 106
+            const val ICON_DANMU_STYLE = 107
+            const val ICON_DANMU_AREA = 108
+            const val ICON_EP_CARDS = 109
+            const val ICON_SEEK_THUMB = 110
+            const val ICON_EP_META = 111
+            const val ICON_EP_SOURCE = 112
+            const val ICON_FOCUS_SOUND = 113
+            const val ICON_HUD_CLOCK = 114
+            const val ICON_SLIM_BAR = 115
+            const val ICON_START_SPEC = 116
+            const val ICON_DOCK_POS = 117
+            const val ICON_GLASS_TIER = 118
+            const val ICON_CRASH_MAIL = 119
+            const val ICON_UPDATE_CENTER = 120
+
             @JvmStatic
             fun kindForSetting(key: String?, title: String?): Int {
                 val k = key ?: ""
                 val t = title ?: ""
+                // Sidebar categories
+                if (k.contains("settings-appearance")) return ICON_APPEARANCE
+                if (k.contains("settings-subtitle-danmu")) return ICON_SUBTITLE
+                if (k.contains("settings-playback")) return ICON_PLAYBACK
+                if (k.contains("settings-data-sync")) return ICON_BACKUP_SAFE
+                if (k.contains("settings-sources") || k.contains("settings-data")) return ICON_SOURCES
+                if (k.contains("settings-updates")) return ICON_UPDATE_CLOUD
+
+                // Cat 1: 片源与直播 (24 bespoke icons)
+                if (t.contains("导入订阅")) return ICON_IMPORT_SUB
+                if (t.contains("管理订阅")) return ICON_MANAGE_SUB
+                if (t.contains("搜索源核验") || t.contains("连通性")) return ICON_SOURCE_CHECK
+                if (t.contains("开机自启") && t.contains("伴侣")) return ICON_COMPANION_BOOT
+                if (t.contains("手机伴侣") || t.contains("扫码")) return ICON_QR_COMPANION
+                if (t.contains("立即刷新")) return ICON_REFRESH_SUBS
+                if (t.contains("每天自动更新")) return ICON_DAILY_AUTO
+                if (t.contains("节目单") || t.contains("EPG")) return ICON_LIVE_EPG
+                if (t.contains("AList") || t.contains("alist")) return ICON_ALIST_SERVER
+                if (t.contains("存储权限") || t.contains("Cookie")) return ICON_FOLDER_FILE
+                if (t.contains("MDBList") || t.contains("评分")) return ICON_MDBLIST_STAR
+                if (t.contains("WebView") || t.contains("JS 源")) return ICON_LINK_CODE
+                if (t.contains("HTTPS")) return ICON_HTTPS_LOCK
+                if (t.contains("udpxy") || t.contains("组播")) return ICON_UDPXY_GW
+                if (t.contains("IPv6") || t.contains("最高画质")) return ICON_LIVE_SIGNAL
+                if (t.contains("聚合") || t.contains("合并")) return ICON_LIVE_MERGE
+                if (t.contains("1080i") || t.contains("抗撕裂")) return ICON_LIVE_DEINT
+                if (t.contains("常显时间") || (t.contains("直播") && t.contains("时间"))) return ICON_LIVE_CLOCK
+
+                // Cat 2: 播放 (16 bespoke icons)
+                if (t.contains("HDMI") || t.contains("直通")) return ICON_HDMI_PASS
+                if (t.contains("纯净片源") || t.contains("纯净名称")) return ICON_PURE_NAME
+                if (t.contains("屏保")) return ICON_SCREENSAVER
+                if (t.contains("色调映射") || t.contains("tonemap")) return ICON_HDR_TONEMAP
+                if (t.contains("Anime4K") || t.contains("超分")) return ICON_ANIME4K
+                if (t.contains("HLS") || t.contains("分片代理")) return ICON_HLS_PROXY
+                if (t.contains("Rust")) return ICON_RUST_ENGINE
+                if (k.contains(Prefs.PREFER_AAC) || t.contains("AAC")) return ICON_AAC_TRACK
+
+                // Cat 3: 字幕与弹幕 (6 bespoke icons)
+                if (t.contains("弹幕服务") || t.contains("弹幕源")) return ICON_DANMAKU_SRV
+                if (t.contains("屏蔽") || t.contains("过滤")) return ICON_DANMU_FILTER
+                if (t.contains("弹幕字号") || (t.contains("弹幕") && t.contains("样式"))) return ICON_DANMU_STYLE
+                if (t.contains("显示区域") || t.contains("弹幕区域")) return ICON_DANMU_AREA
+
+                // Cat 4: 外观与遥控 (16 bespoke icons)
+                if (t.contains("选集详情卡")) return ICON_EP_CARDS
+                if (t.contains("快进预览")) return ICON_SEEK_THUMB
+                if (t.contains("补充分集")) return ICON_EP_META
+                if (t.contains("分集资料来源")) return ICON_EP_SOURCE
+                if (t.contains("轻触音效") || t.contains("焦点音效")) return ICON_FOCUS_SOUND
+                if (t.contains("右上角进度") || (t.contains("进度") && t.contains("时间"))) return ICON_HUD_CLOCK
+                if (t.contains("细进度条") || t.contains("常驻")) return ICON_SLIM_BAR
+                if (t.contains("规格提示") || t.contains("画质规格")) return ICON_START_SPEC
+                if (t.contains("导航栏位置")) return ICON_DOCK_POS
+                if (t.contains("毛玻璃质感") || t.contains("质感等级")) return ICON_GLASS_TIER
+
+                // Cat 6: 更新与诊断 (4 bespoke icons)
+                if (t.contains("崩溃") || t.contains("反馈")) return ICON_CRASH_MAIL
+                if (t.contains("更新中心")) return ICON_UPDATE_CENTER
+
                 if (k.contains("settings-appearance")) return ICON_APPEARANCE
                 if (k.contains("settings-subtitle-danmu")) return ICON_SUBTITLE
                 if (k.contains("setting-danmu") || k.contains(Prefs.DANMAKU_DEFAULT) || t.contains("弹幕")) return ICON_DANMAKU

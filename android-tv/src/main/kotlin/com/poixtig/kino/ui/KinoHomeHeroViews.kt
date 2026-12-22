@@ -53,17 +53,30 @@ class KinoHeroBackdropStageView(
         isClickable = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         descendantFocusability = FOCUS_BLOCK_DESCENDANTS
-        // Single-pass neutral obsidian gradient overlay (avoids full-screen saveLayer/FBO on Mali TV GPUs).
-        featherMaskPaint.xfermode = null
+        featherMaskPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        if (enableBottomFeatherMask) {
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (enableBottomFeatherMask) {
+            val targetLayer =
+                if (isHardwareAccelerated) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+            if (layerType != targetLayer) {
+                setLayerType(targetLayer, null)
+            }
+        }
     }
 
     private fun ensureFeatherShader(h: Int) {
         if (featherMaskShader != null && cachedMaskH == h) return
         cachedMaskH = h
-        val overlayColors =
+        val maskColors =
             IntArray(BOTTOM_FEATHER_ALPHAS.size) { i ->
-                val overlayAlpha = max(0, min(255, ((1f - BOTTOM_FEATHER_ALPHAS[i]) * 255f).roundToInt()))
-                Color.argb(overlayAlpha, 0x0E, 0x0E, 0x11)
+                val alpha = max(0, min(255, (BOTTOM_FEATHER_ALPHAS[i] * 255f).roundToInt()))
+                Color.argb(alpha, 255, 255, 255)
             }
         featherMaskShader =
             LinearGradient(
@@ -71,7 +84,7 @@ class KinoHeroBackdropStageView(
                 0f,
                 0f,
                 h.toFloat(),
-                overlayColors,
+                maskColors,
                 BOTTOM_FEATHER_POSITIONS,
                 Shader.TileMode.CLAMP,
             )
@@ -79,14 +92,32 @@ class KinoHeroBackdropStageView(
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        super.dispatchDraw(canvas)
-        if (!enableBottomFeatherMask) return
+        if (!enableBottomFeatherMask) {
+            super.dispatchDraw(canvas)
+            return
+        }
         val w = width
         val h = height
-        if (w <= 0 || h <= 0) return
+        if (w <= 0 || h <= 0) {
+            super.dispatchDraw(canvas)
+            return
+        }
         ensureFeatherShader(h)
+        val needLayer = layerType == View.LAYER_TYPE_NONE
+        val save =
+            if (needLayer) {
+                layerBounds.set(0f, 0f, w.toFloat(), h.toFloat())
+                @Suppress("DEPRECATION")
+                canvas.saveLayer(layerBounds, null, Canvas.ALL_SAVE_FLAG)
+            } else {
+                -1
+            }
+        super.dispatchDraw(canvas)
         val fadeStartY = max(0f, floor((h * BOTTOM_FEATHER_POSITIONS[1]).toDouble()).toFloat() - 1f)
         canvas.drawRect(0f, fadeStartY, w.toFloat(), h.toFloat(), featherMaskPaint)
+        if (save >= 0) {
+            canvas.restoreToCount(save)
+        }
     }
 
     companion object {
@@ -389,7 +420,7 @@ class KinoHeroFeatherScrimView(context: Context) : View(context) {
                         0x990e0e11.toInt(),
                         0x5c0e0e11,
                         0x240e0e11,
-                        0x000b0e14,
+                        0x000e0e11,
                     ),
                     floatArrayOf(0f, 0.28f, 0.56f, 0.80f, 1f),
                     Shader.TileMode.CLAMP,
@@ -400,7 +431,7 @@ class KinoHeroFeatherScrimView(context: Context) : View(context) {
                     0f,
                     0f,
                     max(1f, cachedTopH),
-                    intArrayOf(0x5c0e0e11, 0x240e0e11, 0x000b0e14),
+                    intArrayOf(0x5c0e0e11, 0x240e0e11, 0x000e0e11),
                     floatArrayOf(0f, 0.55f, 1f),
                     Shader.TileMode.CLAMP,
                 )

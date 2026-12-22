@@ -3,6 +3,7 @@ package com.pilipala.marcomovie.hud
 
 import android.content.Context
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
@@ -75,8 +76,15 @@ class FastForwardScrubCapsule(context: Context) : LinearLayout(context) {
     }
 
     private fun applySurface() {
-        // Frameless compact shadowed text for unobtrusive TV fast-forward/rewind feedback.
-        background = null
+        val fill = if (reducedTransparency) 0xf0141418.toInt() else 0xd6141418.toInt()
+        val stroke = if (reducedTransparency) 0x48ffffff else 0x36ffffff
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(24f).toFloat()
+            setColor(fill)
+            setStroke(max(1, dp(1f)), stroke)
+        }
+        background = bg
     }
 
     fun setReducedTransparency(reducedTransparency: Boolean) {

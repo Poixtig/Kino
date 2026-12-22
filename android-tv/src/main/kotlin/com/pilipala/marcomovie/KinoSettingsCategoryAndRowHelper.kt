@@ -141,7 +141,7 @@ internal object KinoSettingsCategoryAndRowHelper {
         row.isClickable = true
 
         val reducedTrans = a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
-        val surface = if (reducedTrans) 0xee1c212b.toInt() else 0xbf1a1f29.toInt()
+        val surface = if (reducedTrans) 0xee16161a.toInt() else 0xbf16161a.toInt()
         val rowBg = TvV17Surface.rounded(surface, a.dp(14f).toFloat(), Color.TRANSPARENT, 0)
         row.background = rowBg
 

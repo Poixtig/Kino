@@ -17,7 +17,13 @@ import kotlin.math.roundToInt
  * [KinoApertureRenderer].
  */
 class BrandLogoLoaderView(context: Context) : View(context) {
+    enum class Style {
+        WIDESCREEN_FILAMENTS,
+        OPTICAL_RING,
+    }
+
     private val renderer = KinoApertureRenderer()
+    private var style: Style = Style.WIDESCREEN_FILAMENTS
     private val hostActivity: MainActivity? = context as? MainActivity
     private var reducedMotionOverride: Boolean? = null
     private var active: Boolean = true
@@ -30,6 +36,12 @@ class BrandLogoLoaderView(context: Context) : View(context) {
         tag = "brand-logo-loader"
         isFocusable = false
         contentDescription = "正在加载"
+    }
+
+    fun setStyle(style: Style) {
+        if (this.style == style) return
+        this.style = style
+        invalidate()
     }
 
     fun setActive(active: Boolean) {
@@ -101,14 +113,19 @@ class BrandLogoLoaderView(context: Context) : View(context) {
         val h = height
         if (w <= 0 || h <= 0) return
         val reducedNow = isReducedMotionEffective()
-        renderer.draw(
-            canvas,
-            w,
-            phase,
-            computeRibbonAlpha(phase, reducedNow),
-            computeSheenProgress(phase, reducedNow),
-            reducedNow,
-        )
+        val ribbonAlpha = computeRibbonAlpha(phase, reducedNow)
+        if (style == Style.OPTICAL_RING) {
+            renderer.drawOpticalRing(canvas, w, phase, ribbonAlpha, reducedNow)
+        } else {
+            renderer.draw(
+                canvas,
+                w,
+                phase,
+                ribbonAlpha,
+                computeSheenProgress(phase, reducedNow),
+                reducedNow,
+            )
+        }
     }
 
     override fun setVisibility(visibility: Int) {

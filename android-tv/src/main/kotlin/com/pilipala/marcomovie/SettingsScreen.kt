@@ -1805,9 +1805,9 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
 
         val surface =
             if (a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)) {
-                0xee1c212b.toInt()
+                0xee16161a.toInt()
             } else {
-                0xbf1a1f29.toInt()
+                0xbf16161a.toInt()
             }
         val rowBg: GradientDrawable =
             TvV17Surface.rounded(surface, a.dp(14f).toFloat(), Color.TRANSPARENT, 0)

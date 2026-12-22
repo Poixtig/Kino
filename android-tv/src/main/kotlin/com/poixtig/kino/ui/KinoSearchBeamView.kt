@@ -16,7 +16,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * S3 Global Search focus-beam sweep + 3-dot film tally pulse (white, white, #FF3B30).
+ * S3 Global Search focus-beam sweep + 3-dot monochrome pearl tally pulse.
  * Zero-allocation in {@link #onDraw}, respects reduced-motion and window focus,
  * and halts animation immediately when inactive, hidden, or detached.
  */
@@ -27,7 +27,7 @@ class KinoSearchBeamView(
     companion object {
         private const val CYCLE_MS = 1450L
         private const val COLOR_TRACK = 0x1AFFFFFF
-        private const val COLOR_RED = 0xFFFF3B30.toInt()
+        private const val COLOR_PEARL = 0xFFF5F5F7.toInt()
         private const val COLOR_WHITE = 0xFFFFFFFF.toInt()
     }
 
@@ -86,7 +86,7 @@ class KinoSearchBeamView(
             0f,
             beamWidth,
             0f,
-            intArrayOf(0x00FF3B30, 0xCCFF3B30.toInt(), COLOR_WHITE, 0x00FFFFFF),
+            intArrayOf(0x00F5F5F7, 0xCCF5F5F7.toInt(), COLOR_WHITE, 0x00FFFFFF),
             floatArrayOf(0f, 0.42f, 0.78f, 1f),
             Shader.TileMode.CLAMP
         )
@@ -116,7 +116,7 @@ class KinoSearchBeamView(
             }
         }
 
-        // 3-dot film tally pulse on the right (white, white, cinema red)
+        // 3-dot monochrome pearl tally pulse on the right
         val density = resources.displayMetrics.density
         val dotR = max(2f, 2.4f * density)
         val gap = 9f * density
@@ -130,7 +130,7 @@ class KinoSearchBeamView(
                 (0.5 + 0.5 * sin(phase)).toFloat()
             }
             val alpha = Math.round((0.28f + 0.72f * wave) * 255f)
-            dotPaint.color = if (i == 2) COLOR_RED else COLOR_WHITE
+            dotPaint.color = if (i == 2) COLOR_PEARL else COLOR_WHITE
             dotPaint.alpha = alpha
             val scale = if (reducedMotion) 1f else (0.82f + 0.28f * wave)
             canvas.drawCircle(startX + i * gap, cy, dotR * scale, dotPaint)

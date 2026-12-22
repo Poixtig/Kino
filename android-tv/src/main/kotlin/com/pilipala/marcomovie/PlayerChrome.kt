@@ -321,7 +321,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * if (modernTv) 20.5f else 21.0f)
         titleView.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         titleView.includeFontPadding = false
-        UiCompat.setShadowLayer(titleView, u * 3.2f, 0f, u * 1.2f, 0xba000000.toInt())
+        applyPlayerShadow(titleView, u * 3.2f, 0f, u * 1.2f, 0xba000000.toInt())
         if (modernTv) {
             titleView.visibility = View.GONE
         }
@@ -354,7 +354,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         wallClock.letterSpacing = 0.055f
         wallClock.includeFontPadding = false
         wallClock.isSingleLine = true
-        UiCompat.setShadowLayer(wallClock, u * 2.2f, 0f, u * 0.8f, 0x88000000.toInt())
+        applyPlayerShadow(wallClock, u * 2.2f, 0f, u * 0.8f, 0x88000000.toInt())
         wallClock.text = styledWallTime(lastWallClock)
         titleRow.addView(wallClock, LinearLayout.LayoutParams(-2, -2))
 
@@ -371,7 +371,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             resSub.fontFeatureSettings = "tnum"
             resSub.includeFontPadding = false
             resSub.isSingleLine = true
-            UiCompat.setShadowLayer(resSub, u * 2.0f, 0f, u * 0.9f, 0xaa000000.toInt())
+            applyPlayerShadow(resSub, u * 2.0f, 0f, u * 0.9f, 0xaa000000.toInt())
             resSub.visibility = View.GONE
             val resSubLp = LinearLayout.LayoutParams(-2, -2)
             resSubLp.topMargin = vp(a, 5f)
@@ -401,7 +401,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         a.playStatus = a.text("正在加载所选剧集…", 12f, MainActivity.MUTED)
         a.playStatus!!.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 11.5f)
         a.playStatus!!.setPadding(0, vp(a, 5f), 0, 0)
-        UiCompat.setShadowLayer(a.playStatus, u * 2.4f, 0f, u * 1.0f, 0x99000000.toInt())
+        applyPlayerShadow(a.playStatus, u * 2.4f, 0f, u * 1.0f, 0x99000000.toInt())
         heading.addView(a.playStatus)
 
         val top = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
@@ -471,7 +471,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             mEp.maxLines = 2
             mEp.setLineSpacing(u * 2.5f, 1f)
             mEp.ellipsize = TextUtils.TruncateAt.END
-            UiCompat.setShadowLayer(mEp, u * 2.5f, 0f, u * 1.0f, 0xb8000000.toInt())
+            applyPlayerShadow(mEp, u * 2.5f, 0f, u * 1.0f, 0xb8000000.toInt())
             val epTagLp = LinearLayout.LayoutParams(-1, -2)
             epTagLp.leftMargin = vp(a, 2f)
             epTagLp.bottomMargin = vp(a, 4f)
@@ -504,7 +504,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             seekHint.includeFontPadding = false
             seekHint.gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
             seekHint.setPadding(vp(a, 10f), 0, vp(a, 8f), 0)
-            UiCompat.setShadowLayer(seekHint, u * 2.5f, 0f, u * 1f, 0xaa000000.toInt())
+            applyPlayerShadow(seekHint, u * 2.5f, 0f, u * 1f, 0xaa000000.toInt())
             seekHint.visibility = View.GONE
             mProgRow.addView(seekHint, LinearLayout.LayoutParams(-2, -2))
 
@@ -514,7 +514,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             a.playClock!!.fontFeatureSettings = "tnum"
             a.playClock!!.includeFontPadding = false
             a.playClock!!.gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            UiCompat.setShadowLayer(a.playClock, u * 2.5f, 0f, u * 1f, 0xaa000000.toInt())
+            applyPlayerShadow(a.playClock, u * 2.5f, 0f, u * 1f, 0xaa000000.toInt())
             if (!live) {
                 a.playClock!!.setPadding(vp(a, 10f), 0, 0, 0)
             }
@@ -557,7 +557,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 a.playClock!!.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 12f)
                 a.playClock!!.fontFeatureSettings = "tnum"
                 a.playClock!!.includeFontPadding = false
-                UiCompat.setShadowLayer(a.playClock, u * 2.4f, 0f, u * 1f, 0xaa000000.toInt())
+                applyPlayerShadow(a.playClock, u * 2.4f, 0f, u * 1f, 0xaa000000.toInt())
             }
             a.playClock!!.gravity = Gravity.LEFT or Gravity.CENTER_VERTICAL
             a.playClock!!.setPadding(a.dp(6f), 0, a.dp(12f), vp(a, 5f))
@@ -567,7 +567,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             if (a.isTvDevice()) {
                 seekHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 11.5f)
                 seekHint.includeFontPadding = false
-                UiCompat.setShadowLayer(seekHint, u * 2.4f, 0f, u * 1f, 0xaa000000.toInt())
+                applyPlayerShadow(seekHint, u * 2.4f, 0f, u * 1f, 0xaa000000.toInt())
             }
             seekHint.gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
             seekHint.setPadding(a.dp(8f), 0, a.dp(6f), vp(a, 5f))
@@ -665,7 +665,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         loadingSpeedText.includeFontPadding = false
         loadingSpeedText.isSingleLine = true
         loadingSpeedText.ellipsize = TextUtils.TruncateAt.END
-        UiCompat.setShadowLayer(
+        applyPlayerShadow(
             loadingSpeedText, a.dp(4f).toFloat(), 0f, a.dp(1.5f).toFloat(), 0xcc000000.toInt()
         )
         loadingSpeedText.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -819,7 +819,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         sleepHudPill.letterSpacing = 0.025f
         sleepHudPill.includeFontPadding = false
         sleepHudPill.isSingleLine = true
-        UiCompat.setShadowLayer(sleepHudPill, u * 3.2f, 0f, u * 1.0f, 0xc0000000.toInt())
+        applyPlayerShadow(sleepHudPill, u * 3.2f, 0f, u * 1.0f, 0xc0000000.toInt())
         sleepHudPill.visibility = View.GONE
         val sleepHudLp = LinearLayout.LayoutParams(-2, -2)
         sleepHudLp.rightMargin = vp(a, 10f)
@@ -835,7 +835,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         hudProgressView.letterSpacing = 0.025f
         hudProgressView.includeFontPadding = false
         hudProgressView.isSingleLine = true
-        UiCompat.setShadowLayer(hudProgressView, u * 3.2f, 0f, u * 1.0f, 0xc0000000.toInt())
+        applyPlayerShadow(hudProgressView, u * 3.2f, 0f, u * 1.0f, 0xc0000000.toInt())
         val initElapsed =
             if (live) "LIVE"
             else PlaybackController.formatTime(a.playingBookmark?.position ?: 0)
@@ -876,7 +876,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         persistentClock.letterSpacing = 0.04f
         persistentClock.includeFontPadding = false
         persistentClock.isSingleLine = true
-        UiCompat.setShadowLayer(persistentClock, u * 3.8f, 0f, u * 1.2f, 0xd4000000.toInt())
+        applyPlayerShadow(persistentClock, u * 3.8f, 0f, u * 1.2f, 0xd4000000.toInt())
         persistentClock.text = styledWallTime(initialPersistentTime)
         tvTopRightHud.addView(persistentClock, LinearLayout.LayoutParams(-2, -2))
 
@@ -1984,4 +1984,17 @@ internal class PlayerChrome @JvmOverloads constructor(
         fun logoGravity(position: Int): Int =
             KinoPlayerChromeSupport.logoGravity(position)
     }
+
+    private fun applyPlayerShadow(
+        view: TextView?,
+        radius: Float,
+        dx: Float,
+        dy: Float,
+        color: Int,
+    ) {
+        if (view != null && !TvGlassTier.isWeakTvGpu()) {
+            UiCompat.setShadowLayer(view, radius, dx, dy, color)
+        }
+    }
 }
+

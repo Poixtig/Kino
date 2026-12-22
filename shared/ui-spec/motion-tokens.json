@@ -30,7 +30,7 @@
     "touchHoldSpeedBoostThreshold": 350,
     "touchHoldFastForwardThreshold": 350,
     "desktopHoldFastForwardThreshold": 280,
-    "tvHoldFastForwardThreshold": 500,
+    "tvHoldFastForwardThreshold": 300,
     "danmuSeekDebounce": 180,
     "transitionCaptureBudget": 16
   },

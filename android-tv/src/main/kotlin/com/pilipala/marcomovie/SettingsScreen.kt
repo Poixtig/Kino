@@ -66,6 +66,29 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         tvPage(title, note)
     }
 
+    fun handleTvBackToCategoryRail(): Boolean {
+        if (!a.isTvDevice()) return false
+        val rightHost = tvRightHost ?: return false
+        if (!rightHost.isAttachedToWindow || !rightHost.isShown) return false
+        val focus = a.currentFocus ?: return false
+        var p: android.view.ViewParent? = focus.parent
+        var insideRight = focus === rightHost
+        while (!insideRight && p != null) {
+            if (p === rightHost) {
+                insideRight = true
+                break
+            }
+            p = p.parent
+        }
+        if (!insideRight) return false
+        val catBtn = tvActiveCategoryButton ?: tvCategoryViews.get(tvSelectedCategory) ?: return false
+        if (!catBtn.isShown || !catBtn.requestFocus()) return false
+        if (a.current != null && catBtn.tag != null) {
+            a.current!!.focus = catBtn.tag.toString()
+        }
+        return true
+    }
+
     private fun cancelPendingTvCategoryCallbacks() {
         val ui = a.ui
         if (ui != null) {
@@ -171,9 +194,12 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         tvRightHost = rightHost
         rightHost.addOnAttachStateChangeListener(
             object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {}
+                override fun onViewAttachedToWindow(v: View) {
+                    KinoMainNavigationController.bindActiveSettingsScreen(this@SettingsScreen)
+                }
 
                 override fun onViewDetachedFromWindow(v: View) {
+                    KinoMainNavigationController.unbindActiveSettingsScreen(this@SettingsScreen)
                     cancelPendingTvCategoryCallbacks()
                 }
             },

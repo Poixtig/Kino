@@ -26,6 +26,19 @@ import java.io.FileOutputStream
  * Extracted from MainActivity.java in Phase K2.
  */
 object KinoMainNavigationController {
+    private const val PLAYER_BACK_EXIT_WINDOW_MS = 2000L
+    @Volatile private var lastPlayerBackExitMs = 0L
+    @Volatile private var activeSettingsRef: java.lang.ref.WeakReference<SettingsScreen>? = null
+
+    internal fun bindActiveSettingsScreen(screen: SettingsScreen) {
+        activeSettingsRef = java.lang.ref.WeakReference(screen)
+    }
+
+    internal fun unbindActiveSettingsScreen(screen: SettingsScreen) {
+        if (activeSettingsRef?.get() === screen) {
+            activeSettingsRef = null
+        }
+    }
 
     private const val TV_DPAD_REPEAT_THROTTLE_MS = 85L
     internal const val TV_DPAD_RAPID_TAP_WINDOW_MS = 220L
@@ -352,6 +365,10 @@ object KinoMainNavigationController {
         if (host.searchScreen != null && host.searchScreen!!.handleBackPressed()) {
             return true
         }
+        val activeSettings = activeSettingsRef?.get()
+        if (activeSettings != null && activeSettings.handleTvBackToCategoryRail()) {
+            return true
+        }
         if (host.pendingPlayerTransition) {
             host.cancelActiveTransition()
             return true
@@ -384,9 +401,24 @@ object KinoMainNavigationController {
                     host.leavePlayback()
                     return true
                 }
-                if (host.controlsVisible) host.showControls(false)
-                else if (host.isLive() || host.isCast()) host.leavePlayback()
-                else host.minimizePlayback()
+                if (host.controlsVisible) {
+                    lastPlayerBackExitMs = 0L
+                    host.showControls(false)
+                } else if (host.isLive() || host.isCast()) {
+                    lastPlayerBackExitMs = 0L
+                    host.leavePlayback()
+                } else if (host.isTvDevice()) {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (lastPlayerBackExitMs > 0L && now - lastPlayerBackExitMs <= PLAYER_BACK_EXIT_WINDOW_MS) {
+                        lastPlayerBackExitMs = 0L
+                        host.leavePlayback()
+                    } else {
+                        lastPlayerBackExitMs = now
+                        host.toast("再按一次返回退出播放")
+                    }
+                } else {
+                    host.minimizePlayback()
+                }
                 return true
             }
             if (host.miniMode) {
@@ -410,11 +442,13 @@ object KinoMainNavigationController {
             }
         }
         if (host.current != null && host.current!!.home) {
-            if (host.isTvDevice() &&
-                host.current!!.retainedHome != null &&
-                host.current!!.retainedHome!!.returnLibraryToCategories()
-            ) {
-                return true
+            if (host.isTvDevice() && host.current!!.retainedHome != null) {
+                if (host.current!!.retainedHome!!.returnLibraryToCategories()) {
+                    return true
+                }
+                if (host.current!!.retainedHome!!.returnCuratedToTop()) {
+                    return true
+                }
             }
             if (host.isTvDevice()) {
                 host.confirmExitApp()

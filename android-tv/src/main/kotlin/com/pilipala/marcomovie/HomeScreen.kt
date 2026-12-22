@@ -353,6 +353,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         }
         a.body!!.clipChildren = false
         a.body!!.clipToPadding = false
+        KinoObsidianBadges.prewarmCommonAsync(a)
         a.body!!.background = null
         a.scroll!!.clipChildren = false
         a.scroll!!.background = null
@@ -1565,6 +1566,29 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         return true
     }
 
+    fun returnCuratedToTop(): Boolean {
+        if (!active() || a.root == null || a.scroll == null) return false
+        val focus = a.currentFocus
+        val tag = focus?.tag?.toString() ?: ""
+        val scrolledDown = a.scroll!!.scrollY > a.dp(48f)
+        val inLowerShelf =
+            tag.startsWith("home-history") ||
+                tag.startsWith("home-shelf-") ||
+                tag.startsWith("home-curated-card") ||
+                tag.startsWith("home-drama:") ||
+                tag.startsWith("home-video:")
+        if (!scrolledDown && !inLowerShelf) return false
+        val target = firstVisibleCuratedFocusTarget() ?: topTarget() ?: return false
+        if (target === focus && !scrolledDown) return false
+        a.smoothHomeScroll(0)
+        if (target.isShown && target.requestFocus()) {
+            if (a.current != null && target.tag != null) {
+                a.current!!.focus = target.tag.toString()
+            }
+        }
+        return true
+    }
+
     fun isFocusAboveLibrary(): Boolean {
         if (!active() || a.root == null) return false
         val focus = a.currentFocus ?: return false
@@ -2057,7 +2081,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     companion object {
         const val MAX_RETAINED_CARDS: Int = 360
         const val HERO_CROSSFADE_DURATION_MS: Long = 360L
-        const val HERO_FOCUS_DEBOUNCE_MS: Long = 110L
+        const val HERO_FOCUS_DEBOUNCE_MS: Long = 180L
         private const val NAVIGATION_QUIET_MS: Long = 110L
         const val CURATED_HISTORY_SHELF_TITLE: String = "未完待续"
 

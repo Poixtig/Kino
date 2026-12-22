@@ -44,15 +44,22 @@ internal object KinoMainToastAndExitController {
         return true
     }
 
+    private const val HOME_DOUBLE_BACK_EXIT_WINDOW_MS = 2000L
+    @Volatile private var lastHomeExitBackMs = 0L
+
     @JvmStatic
     fun confirmExitApp(a: MainActivity?) {
         if (a == null || a.isFinishing) return
-        if (a.quickBackCount > 0 && SystemClock.uptimeMillis() - a.lastBackUp < 420L) {
-            a.ui.removeCallbacks(a.pendingExitConfirmation)
-            a.ui.postDelayed(a.pendingExitConfirmation, 425L)
+        a.ui.removeCallbacks(a.pendingExitConfirmation)
+        val now = SystemClock.uptimeMillis()
+        if (lastHomeExitBackMs > 0L && now - lastHomeExitBackMs <= HOME_DOUBLE_BACK_EXIT_WINDOW_MS) {
+            lastHomeExitBackMs = 0L
+            a.releasePlayer()
+            a.exitApp()
             return
         }
-        showExitConfirmation(a)
+        lastHomeExitBackMs = now
+        toast(a, "再按一次返回退出 Kino")
     }
 
     @JvmStatic

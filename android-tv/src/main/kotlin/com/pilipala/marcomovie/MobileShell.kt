@@ -1092,7 +1092,7 @@ internal object MobileShell {
                     paint.style = Paint.Style.FILL
                     c.drawCircle(cx, cy - dp(1.4f), dp(1.5f), paint)
                 }
-                ICON_UPDATE_CLOUD, else -> {
+                else -> {
                     c.drawArc(
                         rect(cx - dp(7.4f), cy - dp(7.4f), cx + dp(7.4f), cy + dp(7.4f)),
                         -30f,

@@ -117,7 +117,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 mode = "expanded"
                 schema = signature
                 setPadding(a.dp(12f), a.dp(8f), a.dp(10f), a.dp(8f))
-                val panelBg = a.bg(0x8216161a, 18f)
+                val panelBg = a.bg(0x8216161a.toInt(), 18f)
                 panelBg.setStroke(max(1, a.dp(0.8f)), 0x26ffffff)
                 background = panelBg
 

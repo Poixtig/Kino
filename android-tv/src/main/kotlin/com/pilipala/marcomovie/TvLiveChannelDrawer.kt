@@ -274,13 +274,13 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         title.setTypeface(null, Typeface.BOLD)
         title.isSingleLine = true
         title.ellipsize = TextUtils.TruncateAt.END
-        applyDrawerShadow(UiCompat, title, a.dp(3f).toFloat(), 0f, a.dp(1f).toFloat(), 0xb8000000.toInt())
+        applyDrawerShadow(title, a.dp(3f).toFloat(), 0f, a.dp(1f).toFloat(), 0xb8000000.toInt())
         header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
 
         val statusTv = a.text("", 11.5f, 0xd8e7e7ea.toInt())
         statusTv.isSingleLine = true
         statusTv.setPadding(a.dp(6f), a.dp(2f), a.dp(4f), a.dp(2f))
-        applyDrawerShadow(UiCompat, statusTv, a.dp(2f).toFloat(), 0f, a.dp(1f).toFloat(), 0xaa000000.toInt())
+        applyDrawerShadow(statusTv, a.dp(2f).toFloat(), 0f, a.dp(1f).toFloat(), 0xaa000000.toInt())
         headerStatusView = statusTv
         header.addView(statusTv, LinearLayout.LayoutParams(-2, -2))
         shell.addView(header, LinearLayout.LayoutParams(-1, -2))
@@ -413,7 +413,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         chTitleTv.setTypeface(null, Typeface.BOLD)
         chTitleTv.maxLines = 2
         chTitleTv.ellipsize = TextUtils.TruncateAt.END
-        applyDrawerShadow(UiCompat, 
+        applyDrawerShadow(
             chTitleTv,
             a.dp(2.5f).toFloat(),
             0f,
@@ -428,7 +428,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         a.gap(epgBody, 8)
         epgNowLabelView = a.text("正在播出", 11f, 0xfff5f5f7.toInt())
         epgNowLabelView.setTypeface(null, Typeface.BOLD)
-        applyDrawerShadow(UiCompat, 
+        applyDrawerShadow(
             epgNowLabelView,
             a.dp(2f).toFloat(),
             0f,
@@ -441,7 +441,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         epgNowTitleView.maxLines = 2
         epgNowTitleView.ellipsize = TextUtils.TruncateAt.END
         epgNowTitleView.setPadding(0, a.dp(2f), 0, a.dp(5f))
-        applyDrawerShadow(UiCompat, 
+        applyDrawerShadow(
             epgNowTitleView,
             a.dp(2f).toFloat(),
             0f,
@@ -564,7 +564,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         tv.setTypeface(null, Typeface.BOLD)
         tv.isSingleLine = true
         tv.includeFontPadding = false
-        applyDrawerShadow(UiCompat, 
+        applyDrawerShadow(
             tv,
             a.dp(2.5f).toFloat(),
             0f,
@@ -682,7 +682,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             name.setTypeface(null, Typeface.BOLD)
             name.isSingleLine = true
             name.ellipsize = TextUtils.TruncateAt.END
-            applyDrawerShadow(UiCompat, 
+            applyDrawerShadow(
                 name,
                 a.dp(2.5f).toFloat(),
                 0f,
@@ -693,7 +693,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
 
             val cnt = a.text(g.channels.size.toString(), 10.5f, 0x9ee9e9ec.toInt())
             cnt.setPadding(a.dp(4f), 0, 0, 0)
-            applyDrawerShadow(UiCompat, 
+            applyDrawerShadow(
                 cnt,
                 a.dp(2f).toFloat(),
                 0f,
@@ -996,7 +996,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             a.text(numLabel, 11f, if (isPlaying) 0xfff4f4f7.toInt() else 0x99d5d5d8.toInt())
         numTv.setTypeface(null, Typeface.BOLD)
         numTv.gravity = Gravity.CENTER
-        applyDrawerShadow(UiCompat, 
+        applyDrawerShadow(
             numTv,
             a.dp(2f).toFloat(),
             0f,
@@ -1016,7 +1016,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         val mono = a.text(LivePreferences.channelMonogram(channel.name), 11f, 0xfff5f5f8.toInt())
         mono.setTypeface(null, Typeface.BOLD)
         mono.gravity = Gravity.CENTER
-        applyDrawerShadow(UiCompat, 
+        applyDrawerShadow(
             mono,
             a.dp(2f).toFloat(),
             0f,
@@ -1045,7 +1045,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         nameTv.setTypeface(null, Typeface.BOLD)
         nameTv.isSingleLine = true
         nameTv.ellipsize = TextUtils.TruncateAt.END
-        applyDrawerShadow(UiCompat, 
+        applyDrawerShadow(
             nameTv,
             a.dp(2.5f).toFloat(),
             0f,
@@ -1076,7 +1076,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             a.text(epgText, 10.5f, if (isGrabbed) 0xfff5f5f7.toInt() else unfocusedSubColor)
         subTv.isSingleLine = true
         subTv.ellipsize = TextUtils.TruncateAt.END
-        applyDrawerShadow(UiCompat, 
+        applyDrawerShadow(
             subTv,
             a.dp(2f).toFloat(),
             0f,
@@ -2160,7 +2160,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         color: Int,
     ) {
         if (view != null && !TvGlassTier.isWeakTvGpu()) {
-            view.setShadowLayer(radius, dx, dy, color)
+            UiCompat.setShadowLayer(view, radius, dx, dy, color)
         }
     }
 }

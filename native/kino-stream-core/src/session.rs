@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

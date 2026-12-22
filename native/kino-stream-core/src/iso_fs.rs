@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 use serde::Serialize;
 
 const ISO_SECTOR_SIZE: u64 = 2048;

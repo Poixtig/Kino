@@ -1,63 +1,44 @@
-# 第三方组件与致谢
+# 第三方组件、许可与商标声明
 
-Marco Movie 的作者为 Pilipala。以下第三方组件保留其自身版权与许可，不能将其归为项目作者原创。
+**Kino** 是基于 [Marco Movie](https://github.com/Pilipala9919/MarcoMovie)（作者：Pilipala）衍生的开源项目，遵循 `GPL-3.0-only`。以下第三方组件保留其各自版权与开源许可，不归属于本项目作者原创。
+
+## 1. Android TV 核心与第三方依赖
 
 | 组件 | 说明与许可记录 |
 | --- | --- |
-| AndroidX Media3、Guava、Kotlin 及相关依赖 | `android-tv/media-dependencies.json`；完整许可及声明在 `android-tv/src/main/assets/media-third-party-notices.txt` |
+| AndroidX Media3、Guava、Kotlin 及相关依赖 | `android-tv/media-dependencies.json`；完整许可及声明见 `android-tv/src/main/assets/media-third-party-notices.txt` |
+| libmpv (`libmpv 1.1.0` / mpv / FFmpeg) | LGPL-2.1-or-later / GPL-2.0-or-later（随构建配置）；上游项目 [mpv-player/mpv](https://github.com/mpv-player/mpv) |
 | OkHttp / Okio | Apache-2.0；`android-tv/src/main/assets/third-party-notices.txt` |
-| Gson、其他接口依赖 | `android-tv/dependencies.json` 与 `android-tv/src/main/assets/source-engine-third-party-notices.txt` |
-| QuickJS 及 Java/Android wrapper | `android-tv/src/main/assets/js-host/quickjs.LICENSE`、`quickjs-wrapper.LICENSE` |
-| jsoup、CryptoJS、JSONPath | `android-tv/src/main/assets/js-host/` 中相应 LICENSE 文件；宿主适配层与第三方库分别保留 |
+| Gson、Jsoup 及其他接口依赖 | `android-tv/dependencies.json` 与 `android-tv/src/main/assets/source-engine-third-party-notices.txt` |
+| QuickJS 及 Java/Android Wrapper | `android-tv/src/main/assets/js-host/quickjs.LICENSE`、`quickjs-wrapper.LICENSE` |
+| CryptoJS、JSONPath | `android-tv/src/main/assets/js-host/` 中对应 LICENSE 文件 |
 | libtorrent / FrostWire jlibtorrent | `android-tv/torrent-dependencies.json` 与 `android-tv/src/main/assets/torrent-third-party-notices.txt` |
+| ZXing | Apache-2.0；`android-tv/src/main/assets/zxing-LICENSE.txt`、`zxing-NOTICE.txt` |
 | Rime 简体拼音词典、Unicode Unihan 数据 | `android-tv/src/main/assets/search/` 中许可及 provenance 清单 |
-| Glasswork | [kubai087/glasswork](https://github.com/kubai087/glasswork)，参考提交 `4f0b674`；MIT，许可副本见 `flutter/shaders/GLASSWORK-LICENSE.txt`。Flutter shader 和原生材质为平台适配，不是浏览器实现的直接嵌入。 |
-| Anime4K | [bloc97/Anime4K](https://github.com/bloc97/Anime4K)，上游发布版本 `v4.0.1`（`Anime4K_v4.0.zip`）；MIT，仅用于 Windows/macOS 桌面端可选画质增强，着色器清单与 SHA-256 校验记录见 `flutter/assets/shaders/anime4k/manifest.json`，完整许可副本见 `flutter/assets/shaders/anime4k/ANIME4K-LICENSE.txt` 及下文声明。 |
-| share_plus | [Flutter Community share_plus 10.1.4](https://pub.dev/packages/share_plus/versions/10.1.4)，BSD-3-Clause；用于系统文件分享。依赖版本及摘要固定于 `flutter/pubspec.lock`，上游许可由 Flutter 的依赖许可清单收录。 |
+| Glasswork | [kubai087/glasswork](https://github.com/kubai087/glasswork)，MIT，许可副本见 `android-tv/src/main/assets/glasswork-LICENSE.txt` |
+| Anime4K 着色器许可副本 | [bloc97/Anime4K](https://github.com/bloc97/Anime4K)，MIT，许可副本见 `android-tv/src/main/assets/shaders/ANIME4K-LICENSE.txt` |
 
-固定依赖版本和摘要用于构建复核，不表示采用各项目最新版本。源码和 APK 都保留第三方许可记录。运行时用户自行载入的内容扩展不随本仓库提供，其权利和行为不由这份组件清单覆盖。
+固定依赖版本和摘要用于构建复核。源码仓库和发布 APK 均随包保留第三方许可记录。运行时由用户自行载入的外部片源或脚本扩展不随本仓库分发，其权利和内容不由本清单覆盖。
 
-品牌图片由项目作者提供并通过 AI 辅助衍生；应用图标和桌面横幅不含第三方影视海报。系统字体来自运行设备，不随项目单独分发。
+## 2. 原生解码组件
 
-## 原生解码组件
+FFmpeg 6.1.6（LGPL-2.1-or-later / GPL 许可副本随包附带）、Media3、libgav1、cpu_features、Abseil（Apache-2.0）及 libvpx（BSD 许可及专利声明）。完整许可文本随 APK 保存在 `android-tv/src/main/assets/decoder-licenses/`。
 
-FFmpeg 6.1.6（本次配置为 LGPL-2.1-or-later）、Media3、libgav1、cpu_features、Abseil（Apache-2.0）及 libvpx（BSD 许可及专利声明）。完整许可随 APK 保存在 `android-tv/src/main/assets/decoder-licenses/`，固定源码提交、对应源码和修改说明见 [解码组件说明](docs/DECODERS.md)。这些组件归各上游作者所有。
+## 3. Rust 流式数据面（`native/kino-stream-core`）
 
-## Local source interpreters
+`kino-stream-core` 本身采用 `GPL-3.0-only` 许可，构建时静态链接以下开源 Rust crates（声明于 `native/kino-stream-core/Cargo.toml`）：
 
-- quickjs_engine 0.1.7, MIT, from https://pub.dev/packages/quickjs_engine/versions/0.1.7. The checked-in package includes QuickJS-NG 0.14.0 copyright and license notices in its source files. Local changes add request deadlines, source builds on macOS, and UTF-8 compilation on Windows. See flutter/packages/quickjs_engine/LICENSE and MARCO_PATCHES.md.
-- Skulpt 1.2.0, MIT, from https://github.com/skulpt/skulpt. Runtime and standard-library bundle retain upstream code, with LICENSE in android-tv/src/main/assets/python-host. The Spider bridge is project code. Flutter bundles the same files during platform preparation.
-- html Dart package, BSD-3-Clause, resolved by flutter/pubspec.lock.
+- `tokio`、`hyper`、`hyper-util`、`http-body-util`、`bytes`、`dashmap` — MIT
+- `reqwest`、`futures-util`、`jni`、`serde`、`serde_json` — MIT OR Apache-2.0
+- `rustls` / `webpki-roots`（经由 `reqwest` `rustls-tls-webpki-roots` 特性引入）— Apache-2.0 / ISC / MIT / MPL-2.0（详见 `Cargo.lock` 各 crate 上游许可）
 
-## CatPaw local runtime
+## 4. 本地脚本解释器与 CatPaw 运行时
 
-- Node.js 22.22.3 for desktop, and nodejs-mobile 18.20.4 for Android/iOS, from their official release archives. Build scripts pin SHA-256 hashes; desktop archives include LICENSE, and mobile notices are included as `shared/catpaw/node-mobile-LICENSE.txt` from the matching upstream tag. The app-owned host and native bridges are GPL-3.0-only. User-imported CatPaw bundles are not redistributed with the app.
-- node-fetch 3.3.2 and its dependencies provide the Fetch API for the iOS no-JIT runtime. Exact package versions and integrity values are in `shared/catpaw/fetch-provenance.json`; their licenses are in `fetch-LICENSE.txt`. The CommonJS build uses esbuild 0.25.12 without functional upstream modifications.
+- **Skulpt 1.2.0**：MIT，上游 [skulpt/skulpt](https://github.com/skulpt/skulpt)，许可文件保留在 `android-tv/src/main/assets/python-host/`。
+- **CatPaw / nodejs-mobile 18.20.4**：来自官方发布归档并由构建脚本固定 SHA-256 校验，许可文件见 `shared/catpaw/node-mobile-LICENSE.txt`。应用自有的宿主与原生桥接代码采用 `GPL-3.0-only`。用户自行导入的 CatPaw 扩展包不随应用再分发。
 
-## Desktop Anime4K shaders (Windows & macOS)
+## 5. 品牌资产与第三方商标归属声明（Trademark Notice）
 
-Bundled optional real-time GLSL upscaling/restoration shaders under `flutter/assets/shaders/anime4k/` are unmodified upstream files from [bloc97/Anime4K](https://github.com/bloc97/Anime4K) release `v4.0.1` (`Anime4K_v4.0.zip`, SHA-256 `139cd282086457c5adc79caf7b75b8b825091d71c9b54958c18745fea62d7ed7`). Exact per-file SHA-256 digests are recorded in `flutter/assets/shaders/anime4k/manifest.json` and the verbatim license file is kept in `flutter/assets/shaders/anime4k/ANIME4K-LICENSE.txt`:
-
-```text
-MIT License
-
-Copyright (c) 2019 bloc97
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+- **项目自有品牌资产**：Kino 的应用图标、桌面横幅与界面动效均为本项目原创设计，不包含任何第三方影视海报或未授权字体（界面文字使用系统自带字体）。
+- **媒体规格与评分平台标识（非背书声明）**：应用中用于识别用户自有媒体文件编码规格或展示公开评分来源的标识与名称——包括但不限于 **Dolby、Dolby Vision、Dolby Atmos、Dolby TrueHD、Dolby Digital、Dolby Digital Plus**（Dolby Laboratories 商标）、**DTS、DTS-HD Master Audio**（DTS, Inc. / Xperi 商标）、**HDR10+**（HDR10+ Technologies, LLC 商标）、**IMAX**（IMAX Corporation 商标）、**Blu-ray Disc、Ultra HD Blu-ray**（Blu-ray Disc Association 商标）、**Ultra HD**、**AV1**（Alliance for Open Media 商标），以及 **豆瓣、IMDb、TMDB、Rotten Tomatoes、Metacritic** 等——均归各自权利人所有。
+- 本项目与上述任何公司、标准组织或平台均**不存在隶属、赞助、授权或官方认证关系**；相关标识仅作媒体技术参数与信息来源的描述性识别（nominative use）。`GPL-3.0-only` 版权许可不授予任何第三方商标使用权。

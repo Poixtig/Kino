@@ -4,8 +4,14 @@ https://github.com/Poixtig/Kino
 
 Kino is a derivative fork based on Marco Movie TV (v0.7.18), modified and
 maintained under GNU GPL version 3 only (GPL-3.0-only). All newly added
-Kotlin modules, CI quality/security gates, and TV playback/netdisk/IPTV
-enhancements are licensed under GPL-3.0-only.
+Kotlin modules, Rust native streaming modules (native/kino-stream-core),
+CI quality/security gates, and TV playback/netdisk/IPTV/UI enhancements
+are licensed under GPL-3.0-only.
+
+Kino replaces upstream branding with its own original icon and launcher
+banner assets and does not ship the historical startup.mp4 video asset.
+Bundled third-party license texts are located under
+android-tv/src/main/assets/.
 
 ------------------------------------------------------------------------
 Upstream Project Notice:
@@ -20,18 +26,10 @@ Original project source code, documentation and project brand assets are
 licensed under GNU GPL version 3 only (GPL-3.0-only), unless a file states
 otherwise. See LICENSE. This program is distributed without any warranty.
 Third-party components retain their own licenses and notices; see
-THIRD_PARTY_NOTICES.md and the license files under android/src/main/assets.
+THIRD_PARTY_NOTICES.md and the license files under android-tv/src/main/assets.
 No trademark endorsement rights are granted by this copyright license.
 
 Marco Movie is a playback tool. It does not include or provide audiovisual
 content, content subscriptions, configuration addresses, accounts, or paid
 service entitlements. Users must obtain their own authorized content and
 configuration independently.
-
-The silent startup video at android/src/main/assets/branding/startup.mp4
-was supplied by the project owner as Marco Movie branding and converted
-to H.264 for TV compatibility. It is a project brand asset, not media content.
-
-Since 0.4.7, launch motion is composed by StartupIntro using the owner-provided
-high-resolution logo and native text. The earlier startup.mp4 brand asset
-is retained for provenance and is not used by the launch overlay.

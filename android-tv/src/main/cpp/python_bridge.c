@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 #include <jni.h>
 #include <stdlib.h>
 #include <string.h>

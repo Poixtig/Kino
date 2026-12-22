@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 /* First-party cancellation bridge for pinned quickjs-wrapper 3.2.3.
  * Does not replace JSRuntime opaque data or access its internal layout. */
 #include <jni.h>

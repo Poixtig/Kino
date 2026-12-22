@@ -32,8 +32,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
             labels.add(raw)
         }
         val trackEnd = labels.size
-        labels.add("字幕大小与位置（播放中预览 · 以后播放沿用）")
-        labels.add("字幕颜色与样式 · ${host.subtitleStyleLabel()}（以后播放沿用）")
+        labels.add("字幕外观与排版")
         val curSiteKey = host.site?.key ?: ""
         val curVideoKey = VideoSkipStore.videoKeyFrom(host.video, a.activeEpisode)
         val activeExt = readExternalSubtitleBinding(curSiteKey, curVideoKey)
@@ -63,21 +62,8 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
                 i == 0 -> selectAndRememberSubtitle(-2, null)
                 i < trackEnd -> selectAndRememberSubtitle(i - 1, labels[i])
                 i == trackEnd -> PlaybackControls.showSubtitleAdjuster(a, host.subtitle) { host.applySubtitleStyle() }
-                i == trackEnd + 1 -> {
-                    val cur = Prefs.clampSubtitleStyle(a.prefs?.getInt(Prefs.SUBTITLE_STYLE, 0) ?: 0)
-                    host.choose(
-                        "字幕颜色与样式（以后播放沿用）",
-                        SubtitleOverlayView.STYLE_LABELS,
-                        cur,
-                        { sIdx ->
-                            a.prefs?.edit()?.putInt(Prefs.SUBTITLE_STYLE, sIdx)?.apply()
-                            host.applySubtitleStyle()
-                        },
-                        { subtitleQuickMenu() },
-                    )
-                }
-                i == trackEnd + 2 -> searchOnlineSubtitles { subtitleQuickMenu() }
-                hasExtDelayOption && i == trackEnd + 3 ->
+                i == trackEnd + 1 -> searchOnlineSubtitles { subtitleQuickMenu() }
+                hasExtDelayOption && i == trackEnd + 2 ->
                     showExternalSubtitleDelayMenu(curSiteKey, curVideoKey, activeExt)
                 else -> a.pickSubtitle()
             }

@@ -589,7 +589,7 @@ object DanmuSettingsPanel {
         val titleCol = LinearLayout(context)
         titleCol.orientation = LinearLayout.VERTICAL
         val titleView = TextView(context)
-        titleView.text = "弹幕偏好 · 思源柔黑"
+        titleView.text = "弹幕偏好 · 思源黑体"
         titleView.setTextColor(COLOR_TEXT_PRIMARY)
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isTv) 19f else 18f)
         titleView.setTypeface(null, Typeface.BOLD)

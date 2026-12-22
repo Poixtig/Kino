@@ -50,7 +50,7 @@ internal object KinoPlaybackSubtitleStyleDrawer {
             TvGlassTier.createLiquidPanel(a, a.dp(20f).toFloat(), TvGlassTier.currentTier(a))
         sheet.isClickable = true
 
-        val head = a.text("影院字幕样式 · 思源柔黑", 17.5f, MainActivity.WHITE)
+        val head = a.text("字幕外观与样式 · 思源黑体", 17.5f, MainActivity.WHITE)
         head.setTypeface(null, Typeface.BOLD)
         sheet.addView(head)
         a.gap(sheet, 4)

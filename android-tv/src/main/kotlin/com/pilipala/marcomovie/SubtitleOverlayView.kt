@@ -23,7 +23,7 @@ import kotlin.math.min
 /**
  * Cinema-grade subtitle overlay combining:
  * 1) Custom zero-allocation Canvas renderer for text cues (SRT/ASS/WebVTT) using bundled
- *    Resource Han Rounded Medium (思源柔黑) with unified viewport-percentage sizing,
+ *    Source Han Sans SC Variable Font (思源黑体可变版) with unified viewport-percentage sizing,
  *    dual-layer thin anti-aliased outline + diffused drop shadow, and HDR soft-white palette.
  * 2) Native Media3 [SubtitleView] delegate strictly for bitmap cues (PGS/VobSub).
  *
@@ -150,7 +150,7 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         delegate.setApplyEmbeddedStyles(false)
 
         val fg = STYLE_COLORS[idx]
-        val bg = if (idx == 2 || idx == 3) 0x9E0A0C10.toInt() else Color.TRANSPARENT
+        val bg = if (idx == 3) 0x9E0A0C10.toInt() else Color.TRANSPARENT
         val edgeType =
             if (idx == 4) {
                 CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
@@ -251,6 +251,21 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         return false
     }
 
+    /** Returns true when the line is Chinese (contains Han ideographs and no Japanese Kana / Korean Hangul). */
+    private fun isChinesePrimaryLine(s: String): Boolean {
+        var hasHan = false
+        for (i in s.indices) {
+            val c = s[i]
+            if ((c in '\u3040'..'\u30FF') || (c in '\uAC00'..'\uD7AF')) {
+                return false
+            }
+            if ((c in '\u4E00'..'\u9FFF') || (c in '\u3400'..'\u4DBF')) {
+                hasHan = true
+            }
+        }
+        return hasHan
+    }
+
     private fun computeBottomMarginPx(h: Int): Float {
         // Unified formula shared by live playback and preview: 0.02 + bottomDp/650
         // Default bottomDp=36 -> 7.54% of viewport height (ideal for both 16:9 and 2.39:1)
@@ -270,15 +285,15 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         subTextPx: Float
     ): Int {
         wrappedLines.clear()
-        var hasCjk = false
-        var hasNonCjk = false
+        var hasChinese = false
+        var hasForeign = false
         for (line in lines) {
-            if (containsCjk(line)) hasCjk = true else hasNonCjk = true
+            if (isChinesePrimaryLine(line)) hasChinese = true else hasForeign = true
         }
-        val bilingual = hasCjk && hasNonCjk
+        val bilingual = hasChinese && hasForeign
 
         for (rawLine in lines) {
-            val isSecondary = bilingual && !containsCjk(rawLine)
+            val isSecondary = bilingual && !isChinesePrimaryLine(rawLine)
             fillPaint.textSize = if (isSecondary) subTextPx else baseTextPx
             if (fillPaint.measureText(rawLine) <= maxWidth) {
                 if (wrappedLines.size < wrappedIsSecondary.size) {
@@ -321,12 +336,13 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
     ) {
         if (lines.isEmpty()) return
         val baseTextPx = computeBaseTextPx(h)
-        val subTextPx = baseTextPx * 0.76f
+        val subTextPx = baseTextPx * 0.72f
         val maxTextW = max(dp(140f), w * 0.86f)
 
         val fakeBold = currentWeight >= 72
-        val hasPillBg = currentStylePreset == 2 || currentStylePreset == 3
+        val hasPillBg = currentStylePreset == 3
         val pureShadow = currentStylePreset == 4
+        val useBilingualTint = currentStylePreset == 0 || currentStylePreset == 3 || currentStylePreset == 4
         // Thin optical anti-aliased stroke (default weight=45 -> ~1.18dp) + diffused cinema shadow
         val baseStrokeDp =
             when {
@@ -404,13 +420,24 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
             canvas.drawRoundRect(tempRect, dp(10f), dp(10f), boxPaint)
         }
 
+        var hasBilingualSecondary = false
+        for (i in 0 until count) {
+            if (wrappedIsSecondary[i]) {
+                hasBilingualSecondary = true
+                break
+            }
+        }
+        val presetColor = STYLE_COLORS[currentStylePreset]
+        val primaryColor = if (hasBilingualSecondary && useBilingualTint) BILINGUAL_PRIMARY_WHITE else presetColor
+        val secondaryColor = if (useBilingualTint) BILINGUAL_FOREIGN_YELLOW else presetColor
         var cursorY = boxTop + padY
         for (i in 0 until count) {
             val text = wrappedLines[i]
             val isSec = wrappedIsSecondary[i]
             val tSize = if (isSec) subTextPx else baseTextPx
             fillPaint.textSize = tSize
-            fillPaint.alpha = if (isSec) 235 else 255
+            fillPaint.color = if (isSec) secondaryColor else primaryColor
+            fillPaint.alpha = if (isSec) (if (useBilingualTint) 248 else 235) else 255
             fillPaint.getFontMetrics(lineFm)
             val baselineY = cursorY - lineFm.ascent
 
@@ -423,6 +450,7 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
 
             cursorY += (lineFm.descent - lineFm.ascent) + lineGap
         }
+        fillPaint.color = STYLE_COLORS[currentStylePreset]
         fillPaint.alpha = 255
     }
 
@@ -468,7 +496,7 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
             val pctText = String.format(java.util.Locale.US, "%.1f%%", (bottomMarginPx / h) * 100f)
             val alignText =
                 (if (alignedX) "中轴居中" else "水平 ${if (currentOffsetX > 0) "+" else ""}$currentOffsetX") +
-                    "  ·  高度 $pctText  ·  字号 $currentSize  ·  思源柔黑"
+                    "  ·  高度 $pctText  ·  字号 $currentSize  ·  思源黑体 VF"
             badgePaint.textSize = dp(11f)
             badgePaint.typeface = cinemaTypeface
             badgePaint.textAlign = Paint.Align.CENTER
@@ -494,24 +522,29 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         const val DEFAULT_BOTTOM_DP: Int = 36
         const val DEFAULT_WEIGHT: Int = 45
         const val DEFAULT_STYLE: Int = 0
+        private const val BILINGUAL_PRIMARY_WHITE: Int = 0xFFF2F2F5.toInt()
+        private const val BILINGUAL_FOREIGN_YELLOW: Int = 0xFFFFCE54.toInt()
 
         @JvmField
         val STYLE_NAMES: Array<String> =
             arrayOf(
-                "影院柔白 · 细边柔影",
-                "胶片暖黄 · 细边柔影",
-                "柔白字幕 · 轻透黑曜石底",
-                "暖黄字幕 · 轻透黑曜石底",
-                "极简柔白 · 纯柔光影"
+                "双语经典 · 白中黄外",
+                "影院纯白 · 细边柔影",
+                "原盘暖黄 · 细边柔影",
+                "双语黑底 · 强光清晰",
+                "极简柔影 · 无边通透"
             )
+        @JvmField
+        val STYLE_SHORT_NAMES: Array<String> =
+            arrayOf("双语经典", "影院纯白", "原盘暖黄", "双语黑底", "极简柔影")
         @JvmField val STYLE_LABELS: Array<String> = STYLE_NAMES
         @JvmField
         val STYLE_COLORS: IntArray =
             intArrayOf(
                 0xFFF2F2F5.toInt(),
-                0xFFF5DC82.toInt(),
                 0xFFF2F2F5.toInt(),
                 0xFFF5DC82.toInt(),
+                0xFFF2F2F5.toInt(),
                 0xFFF2F2F5.toInt()
             )
 
@@ -526,6 +559,9 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
 
         @JvmStatic
         fun styleName(preset: Int): String = STYLE_NAMES[Prefs.clampSubtitleStyle(preset)]
+
+        @JvmStatic
+        fun styleShortName(preset: Int): String = STYLE_SHORT_NAMES[Prefs.clampSubtitleStyle(preset)]
 
         @JvmStatic
         fun normalizeCuesForDisplay(rawCues: List<Cue>?, fractionalTextSize: Float): List<Cue> {

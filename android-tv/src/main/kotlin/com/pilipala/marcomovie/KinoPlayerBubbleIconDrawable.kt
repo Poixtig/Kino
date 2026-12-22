@@ -387,6 +387,7 @@ class KinoPlayerBubbleIconDrawable @JvmOverloads constructor(
             if (contextTag == "subtitles" || contextTag == "tracks") {
                 return when {
                     lower.contains("关闭") -> KIND_SUB_OFF
+                    lower.contains("外观") || lower.contains("排版") -> KIND_SLIDERS
                     lower.contains("大小") || lower.contains("位置") -> KIND_RESIZE
                     lower.contains("颜色") || lower.contains("样式") -> KIND_PALETTE
                     lower.contains("搜索") || lower.contains("扫码") -> KIND_SEARCH

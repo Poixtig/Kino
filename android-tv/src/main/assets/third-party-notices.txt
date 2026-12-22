@@ -210,6 +210,6 @@ ZXing core 3.5.4 — Apache-2.0
 https://github.com/zxing/zxing
 License and notices: zxing-LICENSE.txt, zxing-NOTICE.txt
 
-Resource Han Rounded (思源柔黑) v0.990 — SIL Open Font License 1.1
+Source Han Sans SC Variable Font (思源黑体 VF) — SIL Open Font License 1.1
 https://github.com/CyanoHao/Resource-Han-Rounded
 Derived from Source Han Sans (Adobe / Google), licensed under SIL OFL 1.1.

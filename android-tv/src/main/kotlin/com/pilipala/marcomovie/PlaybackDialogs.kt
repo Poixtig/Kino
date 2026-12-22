@@ -74,6 +74,7 @@ internal object PlaybackDialogs {
         val weightValRef = arrayOfNulls<TextView>(1)
         val posValRef = arrayOfNulls<TextView>(1)
         val styleBtnTextRef = arrayOfNulls<TextView>(1)
+        val presetButtons = ArrayList<Button>(SubtitleOverlayView.STYLE_SHORT_NAMES.size)
         val initialTvFocusRef = arrayOfNulls<View>(1)
         val internalSync = booleanArrayOf(false)
         val savedScrollY = a.scroll?.scrollY ?: 0
@@ -113,8 +114,24 @@ internal object PlaybackDialogs {
                 "高度 ${bt}dp · " +
                     if (abs(ox) <= 2) "中轴线居中 ✓" else "水平 ${if (ox > 0) "+" else ""}$ox"
             styleBtnTextRef[0]?.let { btn ->
-                btn.text = "字幕颜色与样式  ·  ${SubtitleOverlayView.STYLE_LABELS[st]}  ▸"
+                btn.text = "字幕外观与样式  ·  ${SubtitleOverlayView.STYLE_LABELS[st]}  ▸"
                 btn.setTextColor(SubtitleOverlayView.STYLE_COLORS[st])
+            }
+            for (pi in presetButtons.indices) {
+                val pb = presetButtons[pi]
+                val isCur = pi == st
+                val focused = pb.isFocused
+                pb.text = (if (isCur) "✓ " else "") + SubtitleOverlayView.STYLE_SHORT_NAMES[pi]
+                FocusMotion.style(
+                    a, pb, focused,
+                    if (isCur) 0x34FFFFFF else 0x14FFFFFF,
+                    0xFFF5F5F7.toInt(),
+                    12,
+                    if (pi == 0 && !focused) 0xFFFFCE54.toInt() else SubtitleOverlayView.STYLE_COLORS[pi],
+                    0xFF121216.toInt(),
+                    false,
+                    1.02f,
+                )
             }
             if (liveSub != null) onChanged?.run()
         }
@@ -140,7 +157,7 @@ internal object PlaybackDialogs {
 
             val headerRow = a.row()
             headerRow.gravity = Gravity.CENTER_VERTICAL
-            val title = a.text("字幕实时预览 · 思源柔黑", 16.5f, MainActivity.WHITE)
+            val title = a.text("字幕外观与排版", 16.5f, MainActivity.WHITE)
             title.setTypeface(null, Typeface.BOLD)
             headerRow.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
             val posStatus = a.text("", 14f, 0xFFE6E8EC.toInt())
@@ -386,10 +403,9 @@ internal object PlaybackDialogs {
             a.gap(tvPanel, 8)
 
             // 4. Inline 5 Cinema Style Presets Row (no secondary drawer jump needed)
-            val shortPresetLabels = arrayOf("柔白细边", "暖黄细边", "柔白黑底", "暖黄黑底", "极简柔影")
+            val shortPresetLabels = SubtitleOverlayView.STYLE_SHORT_NAMES
             val presetRow = a.row()
             presetRow.gravity = Gravity.CENTER_VERTICAL
-            val presetButtons = ArrayList<Button>(shortPresetLabels.size)
             for (pi in shortPresetLabels.indices) {
                 val pIdx = pi
                 val pb = a.button(shortPresetLabels[pi], "tv-sub-preset-$pi") {
@@ -403,21 +419,10 @@ internal object PlaybackDialogs {
                 pb.setSingleLine(true)
                 pb.setPadding(a.dp(6f), 0, a.dp(6f), 0)
                 pb.setOnFocusChangeListener { _, focused ->
-                    val isCur = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0)) == pIdx
-                    FocusMotion.style(
-                        a, pb, focused,
-                        if (isCur) 0x2EFFFFFF else 0x14FFFFFF,
-                        0xFFF5F5F7.toInt(),
-                        12,
-                        SubtitleOverlayView.STYLE_COLORS[pIdx],
-                        0xFF121216.toInt(),
-                        false,
-                        1.02f,
-                    )
                     if (focused) {
                         a.prefs.edit().putInt(Prefs.SUBTITLE_STYLE, pIdx).apply()
-                        syncState.run()
                     }
+                    syncState.run()
                 }
                 presetButtons.add(pb)
                 val pLp = LinearLayout.LayoutParams(0, a.dp(36f), 1f)

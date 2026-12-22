@@ -1485,6 +1485,11 @@ public class PlaybackControls internal constructor(
         return SubtitleOverlayView.STYLE_LABELS[style]
     }
 
+    fun subtitleStyleShortLabel(): String {
+        val style = Prefs.clampSubtitleStyle(a.prefs?.getInt(Prefs.SUBTITLE_STYLE, 0) ?: 0)
+        return SubtitleOverlayView.styleShortName(style)
+    }
+
     fun subtitleQuickMenu() {
         trackController.subtitleQuickMenu()
     }

@@ -1056,19 +1056,12 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         val subBottom = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP))
         val subStyle = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0))
         link(
-            "字幕大小与位置（全屏预览调校）",
-            "字号 $subSize · 底部高度 ${subBottom}dp · ${SubtitleOverlayView.STYLE_LABELS[subStyle]}",
+            "字幕外观与排版",
+            "字号 $subSize · 高度 ${subBottom}dp · ${SubtitleOverlayView.STYLE_LABELS[subStyle]}",
             "setting-" + Prefs.SUBTITLE_SIZE,
         ) {
             PlaybackControls.showSubtitleAdjuster(a, null) { a.refresh() }
         }
-        ints(
-            "字幕样式",
-            Prefs.SUBTITLE_STYLE,
-            SubtitleOverlayView.STYLE_LABELS,
-            intArrayOf(0, 1, 2, 3, 4, 5, 6, 7),
-            0,
-        )
         ints(
             "默认音轨偏好",
             Prefs.AUDIO_TRACK_PREFERENCE,
@@ -1546,19 +1539,12 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         val subBottom = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP))
         val subStyle = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0))
         link(
-            if (a.isTvDevice()) "字幕大小与位置（全屏预览调校）" else "字幕全屏调试（双指缩放 · 按住拖拽）",
-            "字号 $subSize · 底部高度 ${subBottom}dp · ${SubtitleOverlayView.STYLE_LABELS[subStyle]}",
+            if (a.isTvDevice()) "字幕外观与排版" else "字幕外观与排版（双指缩放 · 按住拖拽）",
+            "字号 $subSize · 高度 ${subBottom}dp · ${SubtitleOverlayView.STYLE_LABELS[subStyle]}",
             "setting-" + Prefs.SUBTITLE_SIZE,
         ) {
             PlaybackControls.showSubtitleAdjuster(a, null) { a.refresh() }
         }
-        ints(
-            "字幕样式",
-            Prefs.SUBTITLE_STYLE,
-            SubtitleOverlayView.STYLE_LABELS,
-            intArrayOf(0, 1, 2, 3, 4, 5, 6, 7),
-            0,
-        )
         ints(
             "自动音轨偏好",
             Prefs.AUDIO_TRACK_PREFERENCE,

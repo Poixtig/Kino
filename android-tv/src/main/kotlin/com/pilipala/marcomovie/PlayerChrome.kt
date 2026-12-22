@@ -179,6 +179,7 @@ internal class PlayerChrome @JvmOverloads constructor(
     @JvmField val modernProgressRow: LinearLayout?
     @JvmField val mobileSpecBadgeRow: LinearLayout? = null
     @JvmField val loadingPill: LinearLayout
+    @JvmField val loadingTitleText: TextView
     @JvmField val errorCard: LinearLayout
     @JvmField val errorTitleView: TextView
     @JvmField val errorDetailView: TextView
@@ -441,7 +442,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             modernTitleSlot.clipChildren = false
             modernTitleSlot.clipToPadding = false
 
-            val ctView = a.text(formatCardTitle(video, episode), 16.0f, 0xfff5f7fb.toInt())
+            val ctView = a.text(formatCardTitle(video, episode), 16.0f, 0xfff5f5f7.toInt())
             ctView.tag = "player-card-title"
             ctView.isSingleLine = true
             ctView.ellipsize = TextUtils.TruncateAt.END
@@ -462,7 +463,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             titleTopLp.bottomMargin = vp(a, 8f)
             mHeader.addView(modernTitleTopRow, titleTopLp)
 
-            val mEp = a.text("", 12.5f, 0xe6eef3fc.toInt())
+            val mEp = a.text("", 12.5f, 0xe6e5e5ea.toInt())
             mEp.tag = "player-modern-episode"
             mEp.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 12.5f)
             mEp.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -633,22 +634,38 @@ internal class PlayerChrome @JvmOverloads constructor(
         loadingPill.tag = "player-loading"
         loadingPill.contentDescription = "正在加载播放"
         loadingPill.gravity = Gravity.CENTER_HORIZONTAL
-        loadingPill.setPadding(a.dp(28f), a.dp(22f), a.dp(28f), a.dp(20f))
-        loadingPill.background = TvGlassTier.framelessLoadingScrim(a)
-        UiCompat.setElevation(loadingPill, 0f)
-        val loaderW = a.dp(if (a.isTvDevice()) 96f else 78f)
-        val loaderH = a.dp(if (a.isTvDevice()) 28f else 24f)
+        loadingPill.setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(18f))
+        loadingPill.minimumWidth = a.dp(if (a.isTvDevice()) 288f else 228f)
+        loadingPill.background = chromeSurface(0xd8141418.toInt(), 18f, 0x2effffff)
+        UiCompat.setElevation(loadingPill, a.dp(10f).toFloat())
+
+        val initialTitle = formatLoadingSubtitle(video?.title ?: "", episode?.name ?: "").trim()
+        loadingTitleText = a.text(initialTitle, if (a.isTvDevice()) 15f else 13.5f, 0xfff5f5f7.toInt())
+        loadingTitleText.tag = "player-loading-title"
+        loadingTitleText.typeface = Typeface.DEFAULT_BOLD
+        loadingTitleText.includeFontPadding = false
+        loadingTitleText.isSingleLine = true
+        loadingTitleText.ellipsize = TextUtils.TruncateAt.END
+        loadingTitleText.maxWidth = a.dp(if (a.isTvDevice()) 300f else 220f)
+        loadingTitleText.gravity = Gravity.CENTER
+        loadingTitleText.visibility = if (initialTitle.isEmpty()) View.GONE else View.VISIBLE
+        loadingPill.addView(loadingTitleText, LinearLayout.LayoutParams(-2, -2))
+
+        val loaderW = a.dp(if (a.isTvDevice()) 240f else 184f)
+        val loaderH = a.dp(if (a.isTvDevice()) 26f else 22f)
         loadingIndicatorSlot = FrameLayout(a)
         loadingIndicatorSlot.tag = "player-loading-indicator-slot"
         brandLoader = BrandLogoLoaderView(a)
         brandLoader.tag = "player-loading-logo"
-        brandLoader.setStyle(BrandLogoLoaderView.Style.OPTICAL_RING)
+        brandLoader.setStyle(BrandLogoLoaderView.Style.WIDESCREEN_FILAMENTS)
         brandLoader.setReducedMotion(a.reduced)
         brandLoader.setActive(true)
         loadingIndicatorSlot.addView(
             brandLoader, FrameLayout.LayoutParams(loaderW, loaderH, Gravity.CENTER)
         )
-        loadingPill.addView(loadingIndicatorSlot, LinearLayout.LayoutParams(loaderW, loaderH))
+        val loaderLp = LinearLayout.LayoutParams(loaderW, loaderH)
+        loaderLp.topMargin = if (initialTitle.isEmpty()) 0 else a.dp(14f)
+        loadingPill.addView(loadingIndicatorSlot, loaderLp)
 
         loadingText = a.text(resolveInitialLoadingHeadline(episode), 14.5f, MainActivity.WHITE)
         loadingSubText = a.text(
@@ -1282,8 +1299,9 @@ internal class PlayerChrome @JvmOverloads constructor(
     fun showLightSeekCapsule(direction: Int, targetMs: Int, seekSerial: Int, generation: Int) {
         if (a.generation != generation) return
         cancelLightSeekCapsuleHide()
-        lightSeekCapsuleActive = true
-        tvScrubCapsule.showLightCue(direction, targetMs)
+        lightSeekCapsuleActive = false
+        // Unified Scheme A: preview box & slim lightRail in TvSeekPreviewAnchor handle all seek HUD.
+        tvScrubCapsule.hide()
     }
 
     fun scheduleLightSeekCapsuleHide(seekSerial: Int, generation: Int, delayMs: Long) {
@@ -1348,26 +1366,9 @@ internal class PlayerChrome @JvmOverloads constructor(
     }
 
     fun syncTvScrubCapsule() {
-        if (a.seekGesture.active && a.seekGesture.duration > 0) {
-            if (a.seekLightCapsuleMode) {
-                tvScrubCapsule.showLightCue(a.seekGesture.direction, a.seekGesture.target)
-                return
-            }
-            val now = SystemClock.uptimeMillis()
-            val curPos =
-                if (a.player != null && a.prepared) a.player!!.getCurrentPosition()
-                else a.seekGesture.initialTarget
-            tvScrubCapsule.updatePreview(
-                a.seekGesture.target,
-                a.seekGesture.duration,
-                a.seekGesture.target - curPos,
-                a.seekGesture.direction,
-                a.seekGesture.speed(now),
-                a.seekGesture.accelerated(now)
-            )
-        } else if (!lightSeekCapsuleActive) {
-            tvScrubCapsule.hide()
-        }
+        // Unified Scheme A: never show the legacy side/center FastForwardScrubCapsule;
+        // TvSeekPreviewAnchor owns the single consistent 16:9 preview box above the timeline.
+        tvScrubCapsule.hide()
     }
 
     private fun renderMobileInlineSpecBadges(badges: List<StartSpecBanner.Badge>?) {

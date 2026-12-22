@@ -147,7 +147,7 @@ internal object PlayerChromeHudAndLogoSupport {
         c.lastBadgeSignature = nextSig
         badgeRow.removeAllViews()
         val badgeUnit = u * if (c.modernTv) 0.96f else 1.12f
-        val gapPx = (u * if (c.modernTv) 9.5f else 12.0f).roundToInt()
+        val gapPx = (u * if (c.modernTv) 6.5f else 7.5f).roundToInt()
         val obsidianH = (badgeUnit * 22f).roundToInt()
         val expanded = LinkedHashSet<String>()
         for (label in safeBadges) {
@@ -161,7 +161,9 @@ internal object PlayerChromeHudAndLogoSupport {
             val badge: View =
                 KinoObsidianBadges.createBadgeView(a, token, obsidianH)
                     ?: TvSpecBadgeView(a, token, badgeUnit)
-            val lp = LinearLayout.LayoutParams(-2, if (badge is ImageView) obsidianH else -2)
+            val targetW = badge.layoutParams?.width?.takeIf { it > 0 } ?: -2
+            val targetH = if (badge is ImageView) obsidianH else -2
+            val lp = LinearLayout.LayoutParams(targetW, targetH)
             if (addedIdx > 0) lp.leftMargin = gapPx
             badgeRow.addView(badge, lp)
             addedIdx++

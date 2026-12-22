@@ -401,6 +401,7 @@ class KinoPlayerBubbleIconDrawable @JvmOverloads constructor(
             if (contextTag == "audio-tracks") {
                 return when {
                     lower.contains("策略") || lower.contains("偏好") || lower.contains("设置") -> KIND_SLIDERS
+                    lower.contains("解码") || lower.contains("兼容") -> KIND_DECODER
                     lower.contains("同步") || lower.contains("延迟") -> KIND_CLOCK
                     lower.contains("直通") || lower.contains("声道") -> KIND_AUDIO_WAVE
                     else -> KIND_TRACK_SLOT

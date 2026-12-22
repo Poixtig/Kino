@@ -371,7 +371,7 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
 
     private fun renderPills(badges: List<Badge>) {
         removeAllViews()
-        val gap = dp(if (isTv) 8f else 6f)
+        val gap = dp(if (isTv) 6.5f else 5.5f)
         val padH = dp(if (isTv) 10f else 8f)
         val padV = dp(if (isTv) 4f else 3f)
         val corner = dp(if (isTv) 7f else 6f).toFloat()
@@ -404,8 +404,8 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
                 tv.setPadding(padH, padV, padH, padV)
                 val pillBg = GradientDrawable()
                 pillBg.cornerRadius = corner
-                pillBg.setColor(if (reducedTransparency) 0xF21E1E22.toInt() else 0xE61E1E22.toInt())
-                pillBg.setStroke(max(1, dp(if (isTv) 1.2f else 1f)), 0x38FFFFFF)
+                pillBg.setColor(if (reducedTransparency) 0xCC1E1E22.toInt() else 0x00000000)
+                pillBg.setStroke(max(1, dp(if (isTv) 1.1f else 1f)), 0x76F5F5F7)
                 tv.background = pillBg
                 val lp = LayoutParams(-2, -2)
                 if (rendered > 0) lp.leftMargin = gap

@@ -299,7 +299,11 @@ object KinoCompanionServer {
         return try {
             candidate = ServerSocket().apply {
                 reuseAddress = true
-                bind(InetSocketAddress(wildcardAddr, port), 16)
+                try {
+                    bind(InetSocketAddress(port), 16)
+                } catch (_: IOException) {
+                    bind(InetSocketAddress(wildcardAddr, port), 16)
+                }
             }
             candidate
         } catch (_: IOException) {
@@ -365,6 +369,14 @@ object KinoCompanionServer {
             lastLoggedPort = boundPort
             AppLog.i("KinoCompanion", "Persistent companion server listening on 0.0.0.0:$boundPort")
         }
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun stopIfOwner(owner: MainActivity) {
+        val current = activityRef?.get()
+        if (current != null && current !== owner) return
+        stop()
     }
 
     @JvmStatic

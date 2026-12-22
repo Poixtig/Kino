@@ -42,6 +42,7 @@ internal object KinoObsidianBadges {
     private const val GLYPH_SPEAKER = 4
     private const val GLYPH_DISC = 5
     private const val GLYPH_VIVID = 6
+    private const val GLYPH_PLAY_ENGINE = 7
 
     private val OFFICIAL_ASSETS: Map<String, String> = mapOf(
         // Resolution & 3D
@@ -213,6 +214,15 @@ internal object KinoObsidianBadges {
         reg("cc", "CC", null, GLYPH_NONE, "cc", "closed captions", "sdh")
         reg("mkv", "MKV", null, GLYPH_NONE, "mkv", "matroska")
         reg("webm", "WebM", null, GLYPH_NONE, "webm")
+
+        // 7. Playback Engine Badges (7) — unified onto exact same Option 1 hairline spec
+        reg("engine_native", "原生播放", null, GLYPH_PLAY_ENGINE, "原生播放")
+        reg("engine_sw", "软解播放", null, GLYPH_PLAY_ENGINE, "软解播放")
+        reg("engine_ijk", "IJK 播放", null, GLYPH_PLAY_ENGINE, "ijk 播放", "ijk")
+        reg("engine_system", "系统播放", null, GLYPH_PLAY_ENGINE, "系统播放")
+        reg("engine_mpv", "MPV 播放", null, GLYPH_PLAY_ENGINE, "mpv 播放", "mpv")
+        reg("engine_mpv_sw", "MPV 软解", null, GLYPH_PLAY_ENGINE, "mpv 软解")
+        reg("engine_mpv_a4k", "MPV", "Anime4K", GLYPH_PLAY_ENGINE, "mpv anime4k")
     }
 
     private val CACHE = object : LruCache<String, Bitmap>(160) {
@@ -417,11 +427,12 @@ internal object KinoObsidianBadges {
         val radius = h * 0.28f
 
         val txtShadow = max(2f, h * 0.14f)
+        val hasCjk = spec.primary.any { it.code >= 0x4E00 }
         val pPrimary = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = TF_PRIMARY
-            textSize = h * 0.48f
+            textSize = h * if (hasCjk) 0.44f else 0.48f
             color = 0xFFF2F2F5.toInt()
-            letterSpacing = 0.03f
+            letterSpacing = if (hasCjk) 0.02f else 0.03f
             setShadowLayer(txtShadow, 0f, max(0.8f, h * 0.03f), 0xA6000000.toInt())
         }
         val pSecondary = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -577,6 +588,16 @@ internal object KinoObsidianBadges {
                 gp.style = Paint.Style.FILL
                 c.drawCircle(cx, cy, r * 0.24f, gp)
             }
+            GLYPH_PLAY_ENGINE -> {
+                gp.style = Paint.Style.FILL_AND_STROKE
+                gp.strokeWidth = max(1.0f, r * 0.22f)
+                val p = Path()
+                p.moveTo(cx - r * 0.44f, cy - r * 0.62f)
+                p.lineTo(cx + r * 0.62f, cy)
+                p.lineTo(cx - r * 0.44f, cy + r * 0.62f)
+                p.close()
+                c.drawPath(p, gp)
+            }
         }
     }
 
@@ -652,7 +673,7 @@ internal object KinoObsidianBadges {
         return ImageView(ctx).apply {
             setImageBitmap(bmp)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = false
+            adjustViewBounds = true
             layoutParams = ViewGroup.LayoutParams(targetW, safeH)
         }
     }

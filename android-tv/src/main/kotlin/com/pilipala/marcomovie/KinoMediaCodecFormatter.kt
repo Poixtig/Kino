@@ -97,11 +97,14 @@ object KinoMediaCodecFormatter {
         }
         if (all.contains("dts-x") || all.contains("dts:x") || all.contains("dtsx")) return "DTS:X"
         if (all.contains("dts-hd ma") || all.contains("dtshd ma") || all.contains("dts-hd.ma") ||
+            all.contains("dts.hd.ma") || all.contains("dts_hd_ma") ||
             all.contains("dts-hd_ma") || all.contains("master audio") || c.contains("dtsl")
         ) {
             return "DTS-HD MA"
         }
-        if (all.contains("dts-hd hr") || all.contains("dtshd hr") || all.contains("high resolution") || c.contains("dtsh")) {
+        if (all.contains("dts-hd hr") || all.contains("dtshd hr") || all.contains("dts.hd.hr") ||
+            all.contains("dts_hd_hr") || all.contains("high resolution") || c.contains("dtsh")
+        ) {
             return "DTS-HD HR"
         }
         if (mc.contains("dts.hd") || mc.contains("dts-hd") || mc.contains("dtshd") ||

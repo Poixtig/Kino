@@ -68,26 +68,43 @@ internal object KinoSubtitleTrackPolicy {
                 s.contains("雙字") ||
                 s.contains("bilingual") ||
                 s.contains("chs&eng") ||
-                s.contains("cht&eng") ||
                 s.contains("chs+eng") ||
                 s.contains("chs.eng") ||
                 s.contains("chs_eng") ||
+                s.contains("chs/eng") ||
+                s.contains("chs\\eng") ||
+                s.contains("chs-eng") ||
+                s.contains("chs eng") ||
                 s.contains("cht&eng") ||
                 s.contains("cht+eng") ||
                 s.contains("cht.eng") ||
                 s.contains("cht_eng") ||
+                s.contains("cht/eng") ||
+                s.contains("cht\\eng") ||
+                s.contains("cht-eng") ||
+                s.contains("cht eng") ||
                 s.contains("sc+en") ||
                 s.contains("sc&en") ||
                 s.contains("sc_en") ||
                 s.contains("sc.en") ||
+                s.contains("sc/en") ||
+                s.contains("sc\\en") ||
+                s.contains("sc-en") ||
                 s.contains("tc+en") ||
                 s.contains("tc&en") ||
                 s.contains("tc_en") ||
                 s.contains("tc.en") ||
+                s.contains("tc/en") ||
+                s.contains("tc\\en") ||
+                s.contains("tc-en") ||
                 s.contains("zh+en") ||
                 s.contains("zh_en") ||
                 s.contains("zh.en") ||
+                s.contains("zh/en") ||
+                s.contains("zh\\en") ||
                 s.contains("chi+eng") ||
+                s.contains("chi/eng") ||
+                s.contains("chi\\eng") ||
                 s.contains("简繁双语") ||
                 s.contains("简繁") ||
                 s.contains("chs_cht") ||
@@ -312,6 +329,77 @@ internal object KinoSubtitleTrackPolicy {
             idx = lower.indexOf(word, idx + 1)
         }
         return false
+    }
+
+    @JvmStatic
+    fun bucketDisplayName(bucket: String, isAudio: Boolean): String =
+        when (bucket) {
+            "zh-hans-bi" -> "简英双语"
+            "zh-hant-bi" -> "繁英双语"
+            "zh-hans" -> if (isAudio) "国语" else "简体中文"
+            "zh-hant" -> if (isAudio) "国语" else "繁体中文"
+            "zh-yue" -> "粤语"
+            "zh" -> if (isAudio) "国语" else "中文"
+            "en" -> "英语"
+            "ja" -> "日语"
+            "ko" -> "韩语"
+            "fr" -> "法语"
+            "de" -> "德语"
+            "es" -> "西班牙语"
+            "it" -> "意大利语"
+            "pt" -> "葡萄牙语"
+            "ru" -> "俄语"
+            "ar" -> "阿拉伯语"
+            "hi" -> "印地语"
+            "th" -> "泰语"
+            "vi" -> "越南语"
+            else -> ""
+        }
+
+    /**
+     * Converts raw MKV/ISO ripper track titles (e.g. `ENG.DTS.HD.MA.5.1`, `ENG.COMMENTARY`,
+     * `chs\eng`, `English (SDH)`) into crisp, localized Chinese labels while preserving
+     * human-authored CJK track names verbatim.
+     */
+    @JvmStatic
+    fun localizeTrackBaseLabel(
+        rawTitle: String?,
+        langName: String?,
+        isAudio: Boolean,
+        fallbackLabel: String,
+    ): String {
+        val raw = cleanLabel(rawTitle)
+        val lang = langName?.trim().orEmpty()
+        val hasCjk = raw.any { it.code in 0x4E00..0x9FFF }
+        if (hasCjk) {
+            if (lang.isEmpty()) return raw
+            val rawBucket = detectLangBucket(raw)
+            val langBucket = detectLangBucket(lang)
+            return if (raw.contains(lang) || (rawBucket.isNotEmpty() && rawBucket == langBucket)) {
+                raw
+            } else {
+                "$lang · $raw"
+            }
+        }
+        val titleBucket = if (raw.isNotEmpty()) detectLangBucket(raw) else ""
+        val langBucket = if (lang.isNotEmpty()) detectLangBucket(lang) else ""
+        val effectiveBucket = when {
+            titleBucket.isNotEmpty() -> titleBucket
+            langBucket.isNotEmpty() -> langBucket
+            else -> ""
+        }
+        val cnLang = when {
+            effectiveBucket.isNotEmpty() -> bucketDisplayName(effectiveBucket, isAudio)
+            lang.isNotEmpty() -> lang
+            else -> ""
+        }
+        if (cnLang.isNotEmpty()) {
+            return cnLang
+        }
+        if (raw.isNotEmpty()) {
+            return raw
+        }
+        return fallbackLabel
     }
 
     private fun isAsciiLetterOrDigit(c: Char): Boolean {

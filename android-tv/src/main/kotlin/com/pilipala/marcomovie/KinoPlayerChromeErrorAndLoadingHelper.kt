@@ -216,45 +216,59 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
                 FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)
             }
         if (compactCorner) {
+            // Scheme A: Top-right compact optical ring micro-pill, zero dimming
             lp.gravity = Gravity.TOP or Gravity.END
             lp.topMargin = a.dp(22f)
             lp.rightMargin = a.dp(26f)
             loadingPill.orientation = LinearLayout.HORIZONTAL
             loadingPill.gravity = Gravity.CENTER_VERTICAL
+            loadingPill.minimumWidth = 0
             loadingPill.setPadding(a.dp(14f), a.dp(9f), a.dp(16f), a.dp(9f))
-            loadingPill.background = chrome.chromeSurface(0xd8141418.toInt(), 18f, 0x38ffffff)
+            loadingPill.background = chrome.chromeSurface(0xd2141418.toInt(), 20f, 0x34ffffff)
+            chrome.loadingTitleText.visibility = View.GONE
             val compactSize = a.dp(26f)
             chrome.loadingIndicatorSlot?.let { slot ->
-                slot.layoutParams = LinearLayout.LayoutParams(compactSize, compactSize)
+                val slotLp = LinearLayout.LayoutParams(compactSize, compactSize)
+                slotLp.topMargin = 0
+                slot.layoutParams = slotLp
             }
             chrome.brandLoader?.let { loader ->
+                loader.setStyle(BrandLogoLoaderView.Style.OPTICAL_RING)
                 loader.layoutParams = FrameLayout.LayoutParams(compactSize, compactSize, Gravity.CENTER)
             }
             chrome.loadingSpeedText?.let { spd ->
                 val spdLp = LinearLayout.LayoutParams(-2, -2)
-                spdLp.leftMargin = a.dp(8f)
+                spdLp.leftMargin = a.dp(9f)
                 spdLp.topMargin = 0
                 spd.layoutParams = spdLp
             }
         } else {
+            // Scheme B: Clean centered liquid frosted obsidian capsule (no English brand wordmark)
             lp.gravity = Gravity.CENTER
             lp.topMargin = 0
             lp.rightMargin = 0
             loadingPill.orientation = LinearLayout.VERTICAL
             loadingPill.gravity = Gravity.CENTER_HORIZONTAL
-            loadingPill.setPadding(a.dp(28f), a.dp(22f), a.dp(28f), a.dp(20f))
-            loadingPill.background = TvGlassTier.framelessLoadingScrim(a)
-            val centerSize = a.dp(if (a.isTvDevice()) 58f else 46f)
+            loadingPill.minimumWidth = a.dp(if (a.isTvDevice()) 288f else 228f)
+            loadingPill.setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(18f))
+            loadingPill.background = chrome.chromeSurface(0xd8141418.toInt(), 18f, 0x2effffff)
+            val hasTitle = chrome.loadingTitleText.text?.toString()?.trim()?.isNotEmpty() == true
+            chrome.loadingTitleText.visibility = if (hasTitle) View.VISIBLE else View.GONE
+            val barW = a.dp(if (a.isTvDevice()) 240f else 184f)
+            val barH = a.dp(if (a.isTvDevice()) 26f else 22f)
             chrome.loadingIndicatorSlot?.let { slot ->
-                slot.layoutParams = LinearLayout.LayoutParams(centerSize, centerSize)
+                val slotLp = LinearLayout.LayoutParams(barW, barH)
+                slotLp.topMargin = if (hasTitle) a.dp(14f) else 0
+                slot.layoutParams = slotLp
             }
             chrome.brandLoader?.let { loader ->
-                loader.layoutParams = FrameLayout.LayoutParams(centerSize, centerSize, Gravity.CENTER)
+                loader.setStyle(BrandLogoLoaderView.Style.WIDESCREEN_FILAMENTS)
+                loader.layoutParams = FrameLayout.LayoutParams(barW, barH, Gravity.CENTER)
             }
             chrome.loadingSpeedText?.let { spd ->
                 val spdLp = LinearLayout.LayoutParams(-2, -2)
                 spdLp.leftMargin = 0
-                spdLp.topMargin = a.dp(10f)
+                spdLp.topMargin = a.dp(12f)
                 spd.layoutParams = spdLp
             }
         }
@@ -329,6 +343,12 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
             val sub = KinoPlayerChromeSupport.clampLoadingText(subtitle, 34)
             loadingSubText.text = sub
             loadingSubText.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
+            if (sub.isNotEmpty()) {
+                chrome.loadingTitleText.text = sub
+                if (!chrome.loadingPillCompactCornerMode) {
+                    chrome.loadingTitleText.visibility = View.VISIBLE
+                }
+            }
         }
     }
 

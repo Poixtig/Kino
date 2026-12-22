@@ -297,13 +297,12 @@ internal object KinoMpvTrackAndBadgeSupport {
                     if (langName.isEmpty() && meta != null) {
                         langName = MoviePlayer.readableLanguage(meta.languageCode)
                     }
-                    label = when {
-                        title.isNotEmpty() && langName.isNotEmpty() && !title.contains(langName) ->
-                            "$langName · $title"
-                        title.isNotEmpty() -> title
-                        langName.isNotEmpty() -> langName
-                        else -> "音轨 ${i + 1}"
-                    }
+                    label = KinoSubtitleTrackPolicy.localizeTrackBaseLabel(
+                        rawTitle = title,
+                        langName = langName,
+                        isAudio = true,
+                        fallbackLabel = "音轨 ${i + 1}",
+                    )
                     val lowerTitle = title.lowercase(Locale.ROOT)
                     val isVisualImpaired = t.optBoolean("visual-impaired", false) ||
                         lowerTitle.contains("descript") ||
@@ -375,17 +374,12 @@ internal object KinoMpvTrackAndBadgeSupport {
                         }
                     }
                     val displayTitle = if (title.isNotEmpty()) title else extBase
-                    label = when {
-                        displayTitle.isNotEmpty() && langName.isNotEmpty() && !displayTitle.contains(langName) -> {
-                            val tBucket = KinoSubtitleTrackPolicy.detectLangBucket(displayTitle)
-                            val lBucket = KinoSubtitleTrackPolicy.detectLangBucket(langName)
-                            if (tBucket.isNotEmpty() && tBucket == lBucket) displayTitle
-                            else "$langName · $displayTitle"
-                        }
-                        displayTitle.isNotEmpty() -> displayTitle
-                        langName.isNotEmpty() -> langName
-                        else -> "字幕 ${i + 1}"
-                    }
+                    label = KinoSubtitleTrackPolicy.localizeTrackBaseLabel(
+                        rawTitle = displayTitle,
+                        langName = langName,
+                        isAudio = false,
+                        fallbackLabel = "字幕 ${i + 1}",
+                    )
                     if (isExternal && !label.contains("外挂")) {
                         label = "外挂 · $label"
                     }

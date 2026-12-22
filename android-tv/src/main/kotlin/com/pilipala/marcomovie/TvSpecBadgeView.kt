@@ -116,35 +116,39 @@ internal class TvSpecBadgeView(context: Context, rawLabel: String?, unit: Float)
         primaryText = top
         secondaryText = sub
 
+        capsuleH = u * 22.0f
+        cornerR = capsuleH * 0.28f
+        padH = capsuleH * 0.34f
+        val shadowBlur = maxOf(2f, capsuleH * 0.14f)
+
         fillPaint.style = Paint.Style.FILL
-        fillPaint.color = 0xE61E1E22.toInt()
+        fillPaint.color = 0x00000000
 
         strokePaint.style = Paint.Style.STROKE
-        strokePaint.strokeWidth = maxOf(1f, u * 0.9f)
-        strokePaint.color = 0x42FFFFFF
+        strokePaint.strokeWidth = maxOf(1.2f, capsuleH * 0.045f)
+        strokePaint.color = 0x76F5F5F7
+        strokePaint.setShadowLayer(shadowBlur, 0f, maxOf(0.8f, capsuleH * 0.03f), 0x80000000.toInt())
 
         glyphPaint.style = Paint.Style.FILL
-        glyphPaint.color = 0xF2FFFFFF.toInt()
+        glyphPaint.color = 0xFFF2F2F5.toInt()
 
         glyphStrokePaint.style = Paint.Style.STROKE
         glyphStrokePaint.strokeCap = Paint.Cap.ROUND
         glyphStrokePaint.strokeWidth = maxOf(1.1f, u * 1.15f)
-        glyphStrokePaint.color = 0xE6FFFFFF.toInt()
+        glyphStrokePaint.color = 0xFFF2F2F5.toInt()
 
-        primaryPaint.color = 0xF5FFFFFF.toInt()
+        primaryPaint.color = 0xFFF2F2F5.toInt()
         primaryPaint.typeface =
             Typeface.create(
                 "sans-serif-medium",
                 if (style == STYLE_DOLBY_STACKED) Typeface.NORMAL else Typeface.BOLD,
             )
+        primaryPaint.setShadowLayer(shadowBlur, 0f, maxOf(0.8f, capsuleH * 0.03f), 0xA6000000.toInt())
 
-        secondaryPaint.color = 0xD8FFFFFF.toInt()
-        secondaryPaint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        secondaryPaint.letterSpacing = 0.06f
-
-        capsuleH = u * 23.0f
-        cornerR = u * 6.0f
-        padH = u * if (style == STYLE_DOLBY_STACKED) 8.5f else 8.0f
+        secondaryPaint.color = 0xCCF2F2F5.toInt()
+        secondaryPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        secondaryPaint.letterSpacing = 0.02f
+        secondaryPaint.setShadowLayer(shadowBlur, 0f, maxOf(0.8f, capsuleH * 0.03f), 0x99000000.toInt())
 
         when (style) {
             STYLE_DOLBY_STACKED -> {
@@ -176,8 +180,8 @@ internal class TvSpecBadgeView(context: Context, rawLabel: String?, unit: Float)
         }
 
         val totalW = padH * 2f + iconW + (if (iconW > 0f) iconGap else 0f) + textBlockW
-        measuredW = maxOf((u * 26f).roundToInt(), (totalW + u * 1.5f).roundToInt())
-        measuredH = maxOf((u * 20f).roundToInt(), (capsuleH + u * 1.0f).roundToInt())
+        measuredW = maxOf((capsuleH * 1.45f).roundToInt(), (totalW + u * 1.0f).roundToInt())
+        measuredH = maxOf((u * 20f).roundToInt(), capsuleH.roundToInt())
         contentDescription = raw
     }
 
@@ -186,9 +190,8 @@ internal class TvSpecBadgeView(context: Context, rawLabel: String?, unit: Float)
     }
 
     override fun onDraw(canvas: Canvas) {
-        val inset = strokePaint.strokeWidth * 0.5f
+        val inset = strokePaint.strokeWidth * 0.5f + maxOf(1f, height * 0.04f)
         capsuleRect.set(inset, inset, width - inset, height - inset)
-        canvas.drawRoundRect(capsuleRect, cornerR, cornerR, fillPaint)
         canvas.drawRoundRect(capsuleRect, cornerR, cornerR, strokePaint)
 
         val cy = height * 0.5f

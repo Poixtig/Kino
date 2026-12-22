@@ -59,28 +59,26 @@ internal object KinoMovieTrackFormatter {
                 if (langName.isEmpty() && meta != null) {
                     langName = MoviePlayer.readableLanguage(meta.languageCode)
                 }
-                var label =
-                    when {
-                        rawLbl.isNotEmpty() && langName.isNotEmpty() -> {
-                            val rawBucket = SubtitlePreferenceStore.detectLangBucket(rawLbl)
-                            val langBucket = SubtitlePreferenceStore.detectLangBucket(langName)
-                            if (rawBucket.isNotEmpty() && rawBucket == langBucket) rawLbl
-                            else "$langName · $rawLbl"
-                        }
-                        rawLbl.isNotEmpty() -> rawLbl
-                        langName.isNotEmpty() -> langName
-                        else -> "轨道 ${trackOrd + 1}"
-                    }
+                val fallbackLabel = if (type == C.TRACK_TYPE_AUDIO) "音轨 ${trackOrd + 1}" else "字幕 ${trackOrd + 1}"
+                var label = KinoSubtitleTrackPolicy.localizeTrackBaseLabel(
+                    rawTitle = rawLbl,
+                    langName = langName,
+                    isAudio = type == C.TRACK_TYPE_AUDIO,
+                    fallbackLabel = fallbackLabel,
+                )
                 if (type == C.TRACK_TYPE_AUDIO) {
+                    val rawLower = rawLbl.lowercase(Locale.ROOT)
                     val roleTag =
                         when {
-                            (f.roleFlags and C.ROLE_FLAG_COMMENTARY) != 0 -> "评论轨"
-                            (f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO) != 0 -> "口述影像"
+                            (f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO) != 0 ||
+                                rawLower.contains("descript") || rawLbl.contains("口述") || rawLbl.contains("视障") -> "口述影像"
+                            (f.roleFlags and C.ROLE_FLAG_COMMENTARY) != 0 ||
+                                KinoSubtitleTrackPolicy.isCommentaryOrAdTrack(rawLbl) -> "评论音轨"
                             meta != null && meta.role.isNotEmpty() -> meta.role
                             else -> ""
                         }
-                    if (roleTag.isNotEmpty() && !label.contains(roleTag)) {
-                        label += " ($roleTag)"
+                    if (roleTag.isNotEmpty() && !label.contains(roleTag) && !label.contains("评论")) {
+                        label += " · $roleTag"
                     }
                     val codec =
                         if (meta != null && meta.codecName.isNotEmpty()) meta.codecName
@@ -89,8 +87,11 @@ internal object KinoMovieTrackFormatter {
                         label += " · $codec"
                     }
                     val ch =
-                        if (f.channelCount > 0) MoviePlayer.formatChannelLayout(f.channelCount)
-                        else meta?.channelLayout.orEmpty()
+                        when {
+                            f.channelCount > 0 -> MoviePlayer.formatChannelLayout(f.channelCount)
+                            !meta?.channelLayout.isNullOrEmpty() -> meta!!.channelLayout
+                            else -> KinoMediaCodecFormatter.parseChannelLayoutString(rawLbl)
+                        }
                     if (ch.isNotEmpty() && !label.contains(ch)) {
                         label += " · $ch"
                     }

@@ -2,15 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie
 
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Current-page playback feedback; never creates a navigation destination. */
+/**
+ * Current-page playback launch feedback (Scheme B — Clean Liquid Frosted Obsidian Capsule,
+ * zero English brand wordmark: title + luminous sweep bar + live stage & speed).
+ */
 internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
+    private val titleView: TextView
     private val loader: BrandLogoLoaderView
     private val speedView: TextView
     private val speedMonitor: NetworkSpeedMonitor
@@ -27,38 +34,64 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
         val pill = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(a.dp(28f), a.dp(22f), a.dp(28f), a.dp(20f))
-            background = TvGlassTier.framelessLoadingScrim(a)
-            UiCompat.setElevation(this, 0f)
+            setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(18f))
+            minimumWidth = a.dp(if (a.isTvDevice()) 288f else 228f)
+            background = GradientDrawable().apply {
+                setColor(0xD8141418.toInt())
+                cornerRadius = a.dp(18f).toFloat()
+                setStroke(maxOf(1, a.dp(1f)), 0x2EFFFFFF)
+            }
+            UiCompat.setElevation(this, a.dp(10f).toFloat())
         }
 
-        val loaderW = a.dp(if (a.isTvDevice()) 192f else 142f)
-        val loaderH = a.dp(if (a.isTvDevice()) 36f else 30f)
+        val rawTitle = buildLaunchTitle(a)
+        titleView = a.text(
+            rawTitle,
+            if (a.isTvDevice()) 15f else 13.5f,
+            0xFFF5F5F7.toInt(),
+        ).apply {
+            tag = "playback-loading-title"
+            typeface = Typeface.DEFAULT_BOLD
+            includeFontPadding = false
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = a.dp(if (a.isTvDevice()) 300f else 220f)
+            gravity = Gravity.CENTER
+            visibility = if (rawTitle.isEmpty()) View.GONE else View.VISIBLE
+        }
+        pill.addView(titleView, LinearLayout.LayoutParams(-2, -2))
+
+        val loaderW = a.dp(if (a.isTvDevice()) 240f else 184f)
+        val loaderH = a.dp(if (a.isTvDevice()) 26f else 22f)
         loader = BrandLogoLoaderView(a).apply {
             tag = "playback-loading-logo"
             setStyle(BrandLogoLoaderView.Style.WIDESCREEN_FILAMENTS)
             setReducedMotion(a.reduced)
             setActive(true)
         }
-        pill.addView(loader, LinearLayout.LayoutParams(loaderW, loaderH))
+        val loaderLp = LinearLayout.LayoutParams(loaderW, loaderH).apply {
+            topMargin = if (rawTitle.isEmpty()) 0 else a.dp(14f)
+        }
+        pill.addView(loader, loaderLp)
 
         speedView = a.text(
             NetworkSpeedMonitor.formatSpeedLabel(0L),
-            if (a.isTvDevice()) 13f else 12f,
-            0xffe5e5ea.toInt(),
+            if (a.isTvDevice()) 12.5f else 11.5f,
+            0xFFE5E5EA.toInt(),
         ).apply {
             tag = "playback-loading-speed"
             fontFeatureSettings = "tnum"
             includeFontPadding = false
             setSingleLine(true)
-            UiCompat.setShadowLayer(this, a.dp(4f).toFloat(), 0f, a.dp(1.5f).toFloat(), 0xcc000000.toInt())
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = a.dp(if (a.isTvDevice()) 300f else 220f)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             if (Build.VERSION.SDK_INT >= 19) {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
             }
         }
         val spdLp = LinearLayout.LayoutParams(-2, -2).apply {
-            topMargin = a.dp(10f)
+            topMargin = a.dp(12f)
         }
         pill.addView(speedView, spdLp)
 
@@ -70,28 +103,45 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
                     a.player?.networkSpeedBytesPerSec() ?: -1L
                 }
             },
-            { _, formatted -> speedView.text = formatted },
+            { _, formatted ->
+                val stage = com.poixtig.kino.media.KinoPlaybackStageTracker.currentBannerText()
+                val speedStr = formatted?.trim() ?: ""
+                speedView.text =
+                    when {
+                        stage.isNotEmpty() && speedStr.isNotEmpty() -> "$stage · $speedStr"
+                        stage.isNotEmpty() -> stage
+                        else -> speedStr
+                    }
+            },
         )
 
-        addView(pill, LayoutParams(-2, -2, Gravity.CENTER))
+        addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+    }
+
+    private fun buildLaunchTitle(a: MainActivity): String {
+        val vTitle = a.activeVideo?.title?.trim().orEmpty()
+        val epName = a.activeEpisode?.name?.trim().orEmpty()
+        if (vTitle.isEmpty()) return epName
+        if (epName.isEmpty() || vTitle.equals(epName, ignoreCase = true) || epName.equals("正片", ignoreCase = true)) {
+            return vTitle
+        }
+        return "$vTitle · $epName"
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        loader.setActive(visibility == View.VISIBLE)
-        if (visibility == View.VISIBLE) speedMonitor.start()
-    }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        val vis = visibility == View.VISIBLE && isAttachedToWindow
-        loader.setActive(vis)
-        if (vis) speedMonitor.start() else speedMonitor.stop()
+        loader.setActive(true)
+        speedMonitor.start()
     }
 
     override fun onDetachedFromWindow() {
-        loader.setActive(false)
         speedMonitor.stop()
+        loader.setActive(false)
         super.onDetachedFromWindow()
+    }
+
+    fun release() {
+        speedMonitor.stop()
+        loader.setActive(false)
     }
 }

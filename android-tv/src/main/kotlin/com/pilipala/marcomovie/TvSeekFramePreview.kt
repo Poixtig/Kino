@@ -104,7 +104,6 @@ internal class TvSeekFramePreview private constructor(
 
     fun settle(positionMs: Int, durationMs: Int) {
         if (closed || durationMs <= 0 || budget == null) {
-            anchor.end()
             cancel()
             return
         }
@@ -132,7 +131,10 @@ internal class TvSeekFramePreview private constructor(
 
     fun endCommit() {
         if (!commit.active()) return
-        anchor.end()
+        val host = hostRef.get()
+        if (host == null || !host.seekGesture.active) {
+            anchor.end()
+        }
         cancel()
     }
 
@@ -552,6 +554,7 @@ internal class TvSeekFramePreview private constructor(
         val changed = shown != key
         if (changed) {
             image?.setImageBitmap(frame)
+            anchor.updatePreviewBitmap(frame)
             caption?.text =
                 KinoSeekFramePreviewPolicySupport.formatCaption(
                     storyboard != null,

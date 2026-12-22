@@ -463,8 +463,18 @@ public class PlaybackControls internal constructor(
                                     "${PlaybackController.formatTime(position)} / ${PlaybackController.formatTime(dur)}"
                             }
                         } else {
+                            val dur = player.getDuration()
+                            val prevPos = player.getCurrentPosition()
                             if (communityIntroSec > 5 && position < communityIntroSec * 1000 - 2000) {
                                 introAutoSkipCancelledForEpisode = true
+                            }
+                            if (dur > 0) {
+                                if (seekPreviewAnchor == null && a.isTvDevice()) {
+                                    seekPreviewAnchor = TvSeekPreviewAnchor(a, timeline)
+                                }
+                                seekPreviewAnchor?.update(position, dur, position - prevPos, 1)
+                                seekPreviewAnchor?.scheduleEnd(900L)
+                                seekFramePreview?.request(position, dur)
                             }
                             recordUserSeek(position)
                             player.seekTo(position)
@@ -926,27 +936,45 @@ public class PlaybackControls internal constructor(
     }
 
     private fun setSeekPreviewEnabled(enabled: Boolean) {
-        if (enabled) {
+        if (seekPreviewAnchor == null && a.isTvDevice()) {
             seekPreviewAnchor = TvSeekPreviewAnchor(a, timeline)
-            seekFramePreview = TvSeekFramePreview.create(a, site, resolved, seekPreviewAnchor!!)
+        }
+        if (enabled) {
+            seekFramePreview?.close()
+            seekFramePreview = seekPreviewAnchor?.let { TvSeekFramePreview.create(a, site, resolved, it) }
         } else {
             seekFramePreview?.close()
-            seekPreviewAnchor?.close()
             seekFramePreview = null
-            seekPreviewAnchor = null
+            seekPreviewAnchor?.clearPreviewBitmap()
         }
     }
 
     internal fun updateRemoteSeekPreview(gesture: SeekGesture) {
-        seekPreviewAnchor?.update(gesture.target, gesture.duration)
+        if (seekPreviewAnchor == null && a.isTvDevice()) {
+            seekPreviewAnchor = TvSeekPreviewAnchor(a, timeline)
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        val curPos =
+            if (a.player != null && a.prepared) a.player!!.getCurrentPosition()
+            else gesture.initialTarget
+        val deltaMs = gesture.target - curPos
+        val speedSec = gesture.speed(now)
+        val speedMult =
+            when {
+                !gesture.accelerated(now) -> 1
+                speedSec >= 120 -> 8
+                speedSec >= 50 -> 4
+                else -> 2
+            }
+        seekPreviewAnchor?.update(gesture.target, gesture.duration, deltaMs, speedMult)
         seekFramePreview?.requestRemote(gesture)
     }
 
     fun settleSeekPreview(target: Int, duration: Int) {
+        seekPreviewAnchor?.update(target, duration)
+        seekPreviewAnchor?.scheduleEnd(900L)
         if (seekFramePreview != null) {
             seekFramePreview!!.settle(target, duration)
-        } else {
-            seekPreviewAnchor?.end()
         }
     }
 

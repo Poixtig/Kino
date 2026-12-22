@@ -226,7 +226,7 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
             loadingPill.setPadding(a.dp(14f), a.dp(9f), a.dp(16f), a.dp(9f))
             loadingPill.background = chrome.chromeSurface(0xd2141418.toInt(), 20f, 0x34ffffff)
             chrome.loadingTitleText.visibility = View.GONE
-            val compactSize = a.dp(26f)
+            val compactSize = a.dp(20f)
             chrome.loadingIndicatorSlot?.let { slot ->
                 val slotLp = LinearLayout.LayoutParams(compactSize, compactSize)
                 slotLp.topMargin = 0
@@ -255,7 +255,7 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
             val hasTitle = chrome.loadingTitleText.text?.toString()?.trim()?.isNotEmpty() == true
             chrome.loadingTitleText.visibility = if (hasTitle) View.VISIBLE else View.GONE
             val barW = a.dp(if (a.isTvDevice()) 240f else 184f)
-            val barH = a.dp(if (a.isTvDevice()) 26f else 22f)
+            val barH = a.dp(if (a.isTvDevice()) 10f else 8f)
             chrome.loadingIndicatorSlot?.let { slot ->
                 val slotLp = LinearLayout.LayoutParams(barW, barH)
                 slotLp.topMargin = if (hasTitle) a.dp(14f) else 0

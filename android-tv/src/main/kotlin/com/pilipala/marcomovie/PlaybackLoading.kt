@@ -14,7 +14,8 @@ import android.widget.TextView
 
 /**
  * Current-page playback launch feedback (Scheme B — Clean Liquid Frosted Obsidian Capsule,
- * zero English brand wordmark: title + luminous sweep bar + live stage & speed).
+ * zero English brand wordmark: title + 4dp luminous sweep bar + live stage & speed,
+ * elevation = 0f for smooth 32-bit TV GPU performance).
  */
 internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
     private val titleView: TextView
@@ -41,7 +42,7 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
                 cornerRadius = a.dp(18f).toFloat()
                 setStroke(maxOf(1, a.dp(1f)), 0x2EFFFFFF)
             }
-            UiCompat.setElevation(this, a.dp(10f).toFloat())
+            UiCompat.setElevation(this, 0f)
         }
 
         val rawTitle = buildLaunchTitle(a)
@@ -62,7 +63,7 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
         pill.addView(titleView, LinearLayout.LayoutParams(-2, -2))
 
         val loaderW = a.dp(if (a.isTvDevice()) 240f else 184f)
-        val loaderH = a.dp(if (a.isTvDevice()) 26f else 22f)
+        val loaderH = a.dp(if (a.isTvDevice()) 10f else 8f)
         loader = BrandLogoLoaderView(a).apply {
             tag = "playback-loading-logo"
             setStyle(BrandLogoLoaderView.Style.WIDESCREEN_FILAMENTS)

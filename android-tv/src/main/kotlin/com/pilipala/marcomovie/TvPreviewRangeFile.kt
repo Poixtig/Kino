@@ -321,10 +321,16 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
                         path.endsWith(".mkv") ||
                         path.endsWith(".webm") ||
                         path.endsWith(".mov") ||
+                        path.endsWith(".ts") ||
+                        path.endsWith(".m2ts") ||
                         path == "/proxy" ||
+                        path.startsWith("/rstream/") ||
                         path.contains("/videos/") ||
                         path.contains("/stream") ||
-                        path.contains("/download"))
+                        path.contains("/download") ||
+                        path.contains("/file") ||
+                        path.contains("/s/") ||
+                        path.contains("/p/"))
             } catch (_: RuntimeException) {
                 false
             }

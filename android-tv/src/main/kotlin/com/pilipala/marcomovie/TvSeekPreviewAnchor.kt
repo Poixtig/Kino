@@ -1,11 +1,10 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie
 
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -15,19 +14,22 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
  * Unified Scheme A seek preview anchor & floating 16:9 preview box.
- * Keeps the exact same preview card anchored above the painted thumb across both
- * direct-key seeking (slim lightRail) and expanded progress-bar seeking (timeline).
+ * Single consistent preview box above the timeline across both direct-key seeking
+ * (slim lightRail) and expanded progress-bar seeking (timeline):
+ * - Direct rail-ratio X positioning (never drops on knob.bounds.isEmpty / await_layout).
+ * - Soft-dimmed backdrop/poster fallback until a real decoded video frame arrives.
+ * - Placement cache in onPreDraw() for zero redundant relayout/text writes on 32-bit TV.
  */
 internal class TvSeekPreviewAnchor(
     private val host: MainActivity,
@@ -37,26 +39,44 @@ internal class TvSeekPreviewAnchor(
     private val ui = Handler(Looper.getMainLooper())
     private val safe = Rect()
     private val visible = Rect()
-    private val thumb = RectF()
     private val origin = IntArray(2)
     private val decorOrigin = IntArray(2)
+    private val railLoc = IntArray(2)
+    private val layerLoc = IntArray(2)
+    private val fadeInterp = DecelerateInterpolator(1.6f)
+
     private var lightRail: SeekBar? = null
     private var lightTimeLeft: TextView? = null
     private var lightTimeRight: TextView? = null
-    private var legacyPicture: LinearLayout? = null
     private var unifiedCard: LinearLayout? = null
     private var unifiedFrameBox: FrameLayout? = null
+    private var unifiedFallbackImage: ImageView? = null
     private var unifiedImage: ImageView? = null
     private var unifiedSpeedBadge: TextView? = null
     private var unifiedDirectionLabel: TextView? = null
     private var unifiedDeltaLabel: TextView? = null
     private var unifiedTimeLabel: TextView? = null
+
+    private var fallbackArtUrl: String = ""
+    private var hasRealFrame: Boolean = false
     private var placement: String = "inactive"
     private var active: Boolean = false
+    private var cardShown: Boolean = false
     private var position: Int = 0
     private var duration: Int = 0
     private var deltaMs: Int = 0
     private var speedMultiplier: Int = 1
+
+    // Placement cache to avoid redundant relayout/text writes in onPreDraw()
+    private var lastPlacedPos: Int = -1
+    private var lastPlacedDur: Int = -1
+    private var lastPlacedRailLeft: Int = Int.MIN_VALUE
+    private var lastPlacedRailTop: Int = Int.MIN_VALUE
+    private var lastPlacedRailW: Int = -1
+    private var lastPlacedNormalMode: Boolean = false
+    private var lastPlacedCardW: Int = -1
+    private var lastPlacedCardH: Int = -1
+
     private val delayedEndTask = Runnable { end() }
 
     fun update(position: Int, duration: Int) {
@@ -71,13 +91,11 @@ internal class TvSeekPreviewAnchor(
         this.deltaMs = deltaMs
         this.speedMultiplier = speedMultiplier.coerceAtLeast(1)
         ensureUnifiedCard()
-        if (unifiedCard?.visibility == View.GONE) {
-            unifiedCard?.visibility = View.INVISIBLE
-            unifiedCard?.requestLayout()
-        }
+        ensureFallbackArtwork()
         syncUnifiedCardText()
         if (!active) {
             active = true
+            invalidatePlacementCache()
             layer.viewTreeObserver.addOnPreDrawListener(this)
         }
         if (timeline.max != duration) timeline.max = duration
@@ -87,23 +105,31 @@ internal class TvSeekPreviewAnchor(
 
     fun updatePreviewBitmap(frame: Bitmap?) {
         ensureUnifiedCard()
-        unifiedImage?.setImageBitmap(frame)
+        if (frame != null && !frame.isRecycled) {
+            hasRealFrame = true
+            unifiedImage?.setImageBitmap(frame)
+            unifiedImage?.visibility = View.VISIBLE
+            unifiedFallbackImage?.visibility = View.INVISIBLE
+        } else {
+            clearPreviewBitmap()
+        }
         if (active) place()
     }
 
     fun clearPreviewBitmap() {
+        hasRealFrame = false
         unifiedImage?.setImageDrawable(null)
+        unifiedImage?.visibility = View.INVISIBLE
+        unifiedFallbackImage?.visibility = View.VISIBLE
     }
 
     fun preparePicture(panel: LinearLayout) {
-        legacyPicture = panel
         panel.visibility = View.GONE
         ensureUnifiedCard()
         if (active) place()
     }
 
     fun showPicture(panel: LinearLayout): String {
-        legacyPicture = panel
         panel.visibility = View.GONE
         ensureUnifiedCard()
         if (active) place()
@@ -111,8 +137,6 @@ internal class TvSeekPreviewAnchor(
     }
 
     fun clearPicture() {
-        legacyPicture?.visibility = View.GONE
-        if (!active) legacyPicture = null
         clearPreviewBitmap()
     }
 
@@ -122,14 +146,51 @@ internal class TvSeekPreviewAnchor(
     }
 
     override fun onPreDraw(): Boolean {
-        place()
+        if (active) place()
         return true
+    }
+
+    private fun invalidatePlacementCache() {
+        lastPlacedPos = -1
+        lastPlacedDur = -1
+        lastPlacedRailLeft = Int.MIN_VALUE
+        lastPlacedRailTop = Int.MIN_VALUE
+        lastPlacedRailW = -1
+        lastPlacedCardW = -1
+        lastPlacedCardH = -1
+    }
+
+    private fun ensureFallbackArtwork() {
+        val video = host.playbackControls?.video
+        val art =
+            sequenceOf(video?.backdrop, video?.poster, host.playingBookmark?.poster)
+                .mapNotNull { it?.trim() }
+                .firstOrNull { it.isNotEmpty() }
+                .orEmpty()
+        if (art.isEmpty() || art == fallbackArtUrl) return
+        fallbackArtUrl = art
+        val cardW = PlayerChrome.vp(host, 200f)
+        val frameH = cardW * 9 / 16
+        ImageLoader.loadPosterBitmap(
+            host,
+            art,
+            cardW,
+            frameH,
+            host.generation,
+        ) { bmp ->
+            if (bmp != null && !bmp.isRecycled && fallbackArtUrl == art) {
+                unifiedFallbackImage?.setImageBitmap(bmp)
+                if (!hasRealFrame) {
+                    unifiedFallbackImage?.visibility = View.VISIBLE
+                }
+            }
+        }
     }
 
     private fun ensureUnifiedCard() {
         if (unifiedCard != null) return
         val ctx = layer.context
-        val cardWidth = PlayerChrome.vp(host, 196f)
+        val cardWidth = PlayerChrome.vp(host, 200f)
         val frameHeight = cardWidth * 9 / 16
         val cornerPx = PlayerChrome.vp(host, 12f).toFloat()
 
@@ -138,21 +199,31 @@ internal class TvSeekPreviewAnchor(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            visibility = View.INVISIBLE
+            visibility = View.GONE
+            alpha = 0f
         }
 
         val frameBox = FrameLayout(ctx).apply {
-            background = GradientDrawable().apply {
-                setColor(0xE8101014.toInt())
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xF21B1D24.toInt(), 0xF2101116.toInt()),
+            ).apply {
                 cornerRadius = cornerPx
                 setStroke(maxOf(1, host.dp(1f)), 0x52F5F5F7)
             }
             clipToOutline = true
         }
 
+        val fallbackIv = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = 0.58f
+            visibility = View.VISIBLE
+        }
+        frameBox.addView(fallbackIv, FrameLayout.LayoutParams(-1, -1))
+
         val iv = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(0xFF0E0E12.toInt())
+            visibility = View.INVISIBLE
         }
         frameBox.addView(iv, FrameLayout.LayoutParams(-1, -1))
 
@@ -165,7 +236,7 @@ internal class TvSeekPreviewAnchor(
             setSingleLine(true)
             setPadding(host.dp(6f), host.dp(2f), host.dp(6f), host.dp(2f))
             background = GradientDrawable().apply {
-                setColor(0xB3000000.toInt())
+                setColor(0xB8000000.toInt())
                 cornerRadius = host.dp(5f).toFloat()
                 setStroke(maxOf(1, host.dp(0.75f)), 0x45FFFFFF)
             }
@@ -180,16 +251,16 @@ internal class TvSeekPreviewAnchor(
         val bottomScrim = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(host.dp(9f), host.dp(12f), host.dp(9f), host.dp(6f))
+            setPadding(host.dp(9f), host.dp(14f), host.dp(9f), host.dp(6f))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x00000000, 0x99000000.toInt(), 0xDE000000.toInt()),
+                intArrayOf(0x00000000, 0x99000000.toInt(), 0xE6000000.toInt()),
             )
         }
 
         val dirLabel = TextView(ctx).apply {
             textSize = 10.5f
-            setTextColor(0xE0E5E5EA.toInt())
+            setTextColor(0xE6E5E5EA.toInt())
             includeFontPadding = false
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
@@ -226,6 +297,7 @@ internal class TvSeekPreviewAnchor(
         layer.addView(card, FrameLayout.LayoutParams(cardWidth, -2, Gravity.TOP or Gravity.LEFT))
         unifiedCard = card
         unifiedFrameBox = frameBox
+        unifiedFallbackImage = fallbackIv
         unifiedImage = iv
         unifiedSpeedBadge = speedBadge
         unifiedDirectionLabel = dirLabel
@@ -234,20 +306,29 @@ internal class TvSeekPreviewAnchor(
     }
 
     private fun syncUnifiedCardText() {
-        unifiedTimeLabel?.text = PlaybackController.formatTime(position)
+        val timeText = PlaybackController.formatTime(position)
+        unifiedTimeLabel?.let { tv ->
+            if (!timeText.contentEquals(tv.text)) tv.text = timeText
+        }
         val deltaText = formatSeekDelta(deltaMs)
-        unifiedDeltaLabel?.text = deltaText
-        unifiedDirectionLabel?.text =
+        unifiedDeltaLabel?.let { tv ->
+            if (!deltaText.contentEquals(tv.text)) tv.text = deltaText
+        }
+        val dirText =
             when {
                 deltaMs > 0 -> "快进"
                 deltaMs < 0 -> "快退"
                 else -> "定位"
             }
+        unifiedDirectionLabel?.let { tv ->
+            if (!dirText.contentEquals(tv.text)) tv.text = dirText
+        }
         unifiedSpeedBadge?.let { badge ->
             if (speedMultiplier > 1) {
-                badge.text = "${speedMultiplier}×"
-                badge.visibility = View.VISIBLE
-            } else {
+                val badgeText = "${speedMultiplier}×"
+                if (!badgeText.contentEquals(badge.text)) badge.text = badgeText
+                if (badge.visibility != View.VISIBLE) badge.visibility = View.VISIBLE
+            } else if (badge.visibility != View.GONE) {
                 badge.visibility = View.GONE
             }
         }
@@ -345,12 +426,12 @@ internal class TvSeekPreviewAnchor(
     }
 
     private fun hideLightRail() {
-        lightRail?.visibility = View.GONE
-        lightTimeLeft?.visibility = View.GONE
-        lightTimeRight?.visibility = View.GONE
+        if (lightRail?.visibility == View.VISIBLE) lightRail?.visibility = View.GONE
+        if (lightTimeLeft?.visibility == View.VISIBLE) lightTimeLeft?.visibility = View.GONE
+        if (lightTimeRight?.visibility == View.VISIBLE) lightTimeRight?.visibility = View.GONE
     }
 
-    private fun lightRail(): SeekBar {
+    private fun ensureLightRail(railWidth: Int, railHeight: Int, railLeft: Float, railTop: Float): SeekBar {
         host.playerChrome?.slimProgressBar?.setActiveVisible(false)
         ensureLightTimeViews()
         val rail =
@@ -364,31 +445,28 @@ internal class TvSeekPreviewAnchor(
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     setBackgroundColor(Color.TRANSPARENT)
                     PlaybackControls.styleTvTimeline(host, this, true)
-                    layer.addView(this, FrameLayout.LayoutParams(1, 1, Gravity.LEFT or Gravity.TOP))
+                    layer.addView(this, FrameLayout.LayoutParams(railWidth, railHeight, Gravity.LEFT or Gravity.TOP))
                     lightRail = this
                 }
-        val width = minOf(safe.width(), PlayerChrome.vp(host, 880f))
-        val height = PlayerChrome.vp(host, 18f)
         val lp = rail.layoutParams as FrameLayout.LayoutParams
-        if (lp.width != width || lp.height != height) {
-            lp.width = width
-            lp.height = height
+        if (lp.width != railWidth || lp.height != railHeight) {
+            lp.width = railWidth
+            lp.height = railHeight
             rail.layoutParams = lp
         }
-        val railLeft = safe.centerX() - width / 2f
-        val railTop = (safe.bottom - height - PlayerChrome.vp(host, 24f)).toFloat()
-        rail.x = railLeft
-        rail.y = railTop
+        if (rail.x != railLeft) rail.x = railLeft
+        if (rail.y != railTop) rail.y = railTop
         if (rail.max != duration) rail.max = duration
         if (rail.progress != position) rail.progress = position
-        rail.visibility = View.VISIBLE
+        if (rail.visibility != View.VISIBLE) rail.visibility = View.VISIBLE
 
-        val timeY = railTop + height + PlayerChrome.vp(host, 3f)
+        val timeY = railTop + railHeight + PlayerChrome.vp(host, 3f)
         lightTimeLeft?.let { leftTv ->
-            leftTv.text = PlaybackController.formatTime(position)
-            leftTv.x = railLeft
-            leftTv.y = timeY
-            leftTv.visibility = View.VISIBLE
+            val posStr = PlaybackController.formatTime(position)
+            if (!posStr.contentEquals(leftTv.text)) leftTv.text = posStr
+            if (leftTv.x != railLeft) leftTv.x = railLeft
+            if (leftTv.y != timeY) leftTv.y = timeY
+            if (leftTv.visibility != View.VISIBLE) leftTv.visibility = View.VISIBLE
         }
         lightTimeRight?.let { rightTv ->
             val durStr = PlaybackController.formatTime(duration)
@@ -400,15 +478,16 @@ internal class TvSeekPreviewAnchor(
                 )
             }
             val rw = if (rightTv.width > 0) rightTv.width else rightTv.measuredWidth
-            rightTv.x = (railLeft + width - rw).coerceAtLeast(railLeft)
-            rightTv.y = timeY
-            rightTv.visibility = View.VISIBLE
+            val rx = (railLeft + railWidth - rw).coerceAtLeast(railLeft)
+            if (rightTv.x != rx) rightTv.x = rx
+            if (rightTv.y != timeY) rightTv.y = timeY
+            if (rightTv.visibility != View.VISIBLE) rightTv.visibility = View.VISIBLE
         }
         return rail
     }
 
     private fun place() {
-        if (!active) {
+        if (!active || duration <= 0) {
             placement = "inactive"
             return
         }
@@ -419,55 +498,81 @@ internal class TvSeekPreviewAnchor(
             hideLightRail()
             return
         }
-        val rail =
-            if (normalRailVisible()) {
-                hideLightRail()
-                timeline
-            } else {
-                lightRail()
-            }
         val panel = unifiedCard ?: return
-        val knob = rail.thumb
-        if (knob == null || rail.width <= 0 || knob.bounds.isEmpty) {
-            placement = "no_thumb"
-            panel.visibility = View.INVISIBLE
-            return
-        }
-        thumb.set(knob.bounds)
-        thumb.offset((rail.paddingLeft - rail.thumbOffset).toFloat(), rail.paddingTop.toFloat())
-        var child: View = rail
-        while (child !== layer) {
-            val container = child.parent as? View
-            if (container == null) {
-                placement = "rail_detached"
-                panel.visibility = View.INVISIBLE
-                return
-            }
-            child.matrix.mapRect(thumb)
-            thumb.offset(
-                (child.left - container.scrollX).toFloat(),
-                (child.top - container.scrollY).toFloat(),
-            )
-            child = container
-        }
-        val gap = PlayerChrome.vp(host, 8f)
-        val nodeTop = floor(thumb.top.toDouble()).toInt()
         val frameBox = unifiedFrameBox ?: return
         val timeLabel = unifiedTimeLabel ?: return
-        if (timeLabel.measuredHeight == 0) {
-            timeLabel.measure(
-                View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            )
+
+        val normalMode = normalRailVisible()
+        val railLeftPx: Int
+        val railTopPx: Int
+        val railWidthPx: Int
+        val trackPadLeft: Int
+        val trackPadRight: Int
+
+        if (normalMode) {
+            hideLightRail()
+            timeline.getLocationInWindow(railLoc)
+            layer.getLocationInWindow(layerLoc)
+            railLeftPx = railLoc[0] - layerLoc[0]
+            railTopPx = railLoc[1] - layerLoc[1]
+            railWidthPx = timeline.width
+            trackPadLeft = timeline.paddingLeft
+            trackPadRight = timeline.paddingRight
+        } else {
+            val w = minOf(safe.width(), PlayerChrome.vp(host, 880f))
+            val h = PlayerChrome.vp(host, 18f)
+            val lx = safe.centerX() - w / 2f
+            val ty = (safe.bottom - h - PlayerChrome.vp(host, 24f)).toFloat()
+            val rail = ensureLightRail(w, h, lx, ty)
+            railLeftPx = lx.roundToInt()
+            railTopPx = ty.roundToInt()
+            railWidthPx = w
+            trackPadLeft = rail.paddingLeft
+            trackPadRight = rail.paddingRight
         }
+
+        if (railWidthPx <= 0) {
+            placement = "no_rail"
+            return
+        }
+
+        val currentCardW = if (panel.width > 0) panel.width else panel.measuredWidth
+        val currentCardH = if (panel.height > 0) panel.height else panel.measuredHeight
+        if (cardShown &&
+            position == lastPlacedPos &&
+            duration == lastPlacedDur &&
+            normalMode == lastPlacedNormalMode &&
+            railLeftPx == lastPlacedRailLeft &&
+            railTopPx == lastPlacedRailTop &&
+            railWidthPx == lastPlacedRailW &&
+            currentCardW == lastPlacedCardW &&
+            currentCardH == lastPlacedCardH &&
+            currentCardW > 0 &&
+            currentCardH > 0
+        ) {
+            return
+        }
+
+        val gap = PlayerChrome.vp(host, 10f)
+        val captionH =
+            if (timeLabel.measuredHeight > 0) {
+                timeLabel.measuredHeight
+            } else {
+                timeLabel.measure(
+                    View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                )
+                maxOf(timeLabel.measuredHeight, host.dp(20f))
+            }
+
         val width =
             TvSeekPreviewGeometry.width(
-                PlayerChrome.vp(host, 196f),
+                PlayerChrome.vp(host, 200f),
                 safe.width(),
                 safe.top,
-                nodeTop,
+                railTopPx,
                 gap,
-                timeLabel.measuredHeight,
+                captionH,
             )
         if (width <= 1) {
             placement = "no_space"
@@ -485,17 +590,53 @@ internal class TvSeekPreviewAnchor(
             params.width = width
             panel.layoutParams = params
         }
-        val top = nodeTop - gap - panel.height
-        if (panel.width != width || frameBox.height != imageHeight || top < safe.top) {
-            placement = "await_layout"
-            panel.visibility = View.INVISIBLE
-            return
+
+        // Measure synchronously if Android hasn't run a layout pass yet so Frame 1 shows immediately
+        var cardHeight = panel.height
+        if (cardHeight <= 0 || panel.width != width) {
+            panel.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(safe.height(), View.MeasureSpec.AT_MOST),
+            )
+            cardHeight = maxOf(panel.measuredHeight, imageHeight + captionH)
         }
-        panel.x =
-            TvSeekPreviewGeometry.left(thumb.centerX().roundToInt(), width, safe.left, safe.right)
-                .toFloat()
-        panel.y = top.toFloat()
-        panel.visibility = View.VISIBLE
+
+        val usableTrackW = maxOf(1, railWidthPx - trackPadLeft - trackPadRight)
+        val fraction = (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+        val thumbCenterX = (railLeftPx + trackPadLeft + usableTrackW * fraction).roundToInt()
+
+        val targetX = TvSeekPreviewGeometry.left(thumbCenterX, width, safe.left, safe.right).toFloat()
+        val targetY = maxOf(safe.top, railTopPx - gap - cardHeight).toFloat()
+
+        panel.x = targetX
+        panel.y = targetY
+        if (!cardShown || panel.visibility != View.VISIBLE) {
+            panel.animate().cancel()
+            panel.visibility = View.VISIBLE
+            if (host.reduced) {
+                panel.alpha = 1f
+                panel.translationY = 0f
+            } else {
+                panel.alpha = 0f
+                panel.translationY = host.dp(6f).toFloat()
+                panel.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(150L)
+                    .setInterpolator(fadeInterp)
+                    .start()
+            }
+            cardShown = true
+        }
+
+        lastPlacedPos = position
+        lastPlacedDur = duration
+        lastPlacedNormalMode = normalMode
+        lastPlacedRailLeft = railLeftPx
+        lastPlacedRailTop = railTopPx
+        lastPlacedRailW = railWidthPx
+        lastPlacedCardW = width
+        lastPlacedCardH = cardHeight
         placement = "placed"
     }
 
@@ -505,16 +646,25 @@ internal class TvSeekPreviewAnchor(
             layer.viewTreeObserver.removeOnPreDrawListener(this)
         }
         active = false
-        clearPicture()
-        unifiedCard?.visibility = View.GONE
+        cardShown = false
+        invalidatePlacementCache()
+        clearPreviewBitmap()
+        unifiedCard?.let { card ->
+            card.animate().cancel()
+            card.alpha = 0f
+            card.translationY = 0f
+            card.visibility = View.GONE
+        }
         hideLightRail()
     }
 
     fun close() {
         end()
+        fallbackArtUrl = ""
         unifiedCard?.let { layer.removeView(it) }
         unifiedCard = null
         unifiedFrameBox = null
+        unifiedFallbackImage = null
         unifiedImage = null
         unifiedSpeedBadge = null
         unifiedDirectionLabel = null

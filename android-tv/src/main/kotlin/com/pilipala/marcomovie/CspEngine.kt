@@ -175,7 +175,42 @@ class CspEngine @Throws(Exception::class) constructor(
             caller.contextClassLoader = loader
             var verifiedPan = false
             try {
-                val candidate = loader.loadClass(className).getDeclaredConstructor().newInstance()
+                val candidate =
+                    try {
+                        loader.loadClass(className).getDeclaredConstructor().newInstance()
+                    } catch (linkErr: Throwable) {
+                        val isMissingDep =
+                            linkErr is NoClassDefFoundError ||
+                                linkErr is ClassNotFoundException ||
+                                linkErr is LinkageError
+                        if (isMissingDep && ownerDefault.isNotEmpty() && ownerDefault != primaryJar) {
+                            val defaultArtifact = obtain(application, ownerDefault)
+                            val defaultSha = verifiedShaForFile(defaultArtifact) ?: digest(defaultArtifact, "SHA-256")
+                            val combinedKey = "${resolvedSha}_${defaultSha}"
+                            val chainedLoader =
+                                loaderWithExtraPath(
+                                    app,
+                                    artifact,
+                                    defaultArtifact,
+                                    combinedKey,
+                                )
+                            loader = chainedLoader
+                            caller.contextClassLoader = chainedLoader
+                            try {
+                                chainedLoader.loadClass(className).getDeclaredConstructor().newInstance()
+                            } catch (_: Throwable) {
+                                val fallbackLoader = loader(app, defaultArtifact, defaultSha)
+                                loader = fallbackLoader
+                                resolvedSha = defaultSha
+                                artifact = defaultArtifact
+                                primaryJar = ownerDefault
+                                caller.contextClassLoader = fallbackLoader
+                                fallbackLoader.loadClass(className).getDeclaredConstructor().newInstance()
+                            }
+                        } else {
+                            throw linkErr
+                        }
+                    }
                 if (candidate !is Spider) throw IOException("插件父接口与当前宿主不兼容")
                 spider = candidate
                 spider.siteKey = site.key ?: ""
@@ -242,7 +277,7 @@ class CspEngine @Throws(Exception::class) constructor(
             try {
                 syncAllPluginActivities(MainActivity.activeActivity)
                 var result = c.run()
-                val trimmed = result?.trim() ?: ""
+                var trimmed = (result ?: "").trim().removePrefix("\uFEFF").trim()
                 if (trimmed.isEmpty()) {
                     throw IOException("插件返回空结果")
                 }
@@ -253,7 +288,13 @@ class CspEngine @Throws(Exception::class) constructor(
                 }
                 if (cmsObject) {
                     if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-                        throw IOException("站点返回空数据或非 JSON 数据")
+                        val firstBrace = trimmed.indexOf('{')
+                        val lastBrace = trimmed.lastIndexOf('}')
+                        if (firstBrace >= 0 && lastBrace > firstBrace) {
+                            trimmed = trimmed.substring(firstBrace, lastBrace + 1)
+                        } else {
+                            throw IOException("站点返回空数据或非 JSON 数据")
+                        }
                     }
                     try {
                         JSONObject(trimmed)
@@ -791,6 +832,54 @@ class CspEngine @Throws(Exception::class) constructor(
                     if (identity.exists()) identity.delete()
                 }
             } catch (_: Throwable) {
+            }
+        }
+
+        @JvmStatic
+        @Throws(Exception::class)
+        fun loaderWithExtraPath(
+            application: Application,
+            primaryArtifact: File,
+            extraArtifact: File,
+            combinedKey: String,
+        ): DexClassLoader {
+            synchronized(LOADER_LOCK) {
+                val app = wrapPluginApplication(application)!!
+                val existing = LOADERS[combinedKey]
+                if (existing != null) {
+                    collectPluginLoaders(existing, null)
+                    syncPluginActivity(existing, MainActivity.activeActivity)
+                    return existing
+                }
+                val optimized = File(app.codeCacheDir, "csp-opt")
+                if (!optimized.exists() && !optimized.mkdirs()) {
+                    throw IOException("无法创建插件私有目录")
+                }
+                val libPrimary =
+                    extractNativeLibraries(
+                        primaryArtifact,
+                        File(app.filesDir, "csp-lib/$combinedKey-p"),
+                        Build.SUPPORTED_ABIS,
+                        isCurrentProcess64Bit(),
+                    )
+                val libExtra =
+                    extractNativeLibraries(
+                        extraArtifact,
+                        File(app.filesDir, "csp-lib/$combinedKey-e"),
+                        Build.SUPPORTED_ABIS,
+                        isCurrentProcess64Bit(),
+                    )
+                val combinedLib =
+                    listOfNotNull(libPrimary, libExtra)
+                        .filter { it.isNotEmpty() }
+                        .joinToString(File.pathSeparator)
+                        .ifEmpty { null }
+                val dexPath = primaryArtifact.absolutePath + File.pathSeparator + extraArtifact.absolutePath
+                val chained = DexClassLoader(dexPath, optimized.absolutePath, combinedLib, app.classLoader)
+                ALL_PLUGIN_LOADERS.add(chained)
+                prepareHostStorage(app)
+                LOADERS[combinedKey] = chained
+                return chained
             }
         }
 

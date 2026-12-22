@@ -24,7 +24,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.pilipala.marcomovie.hud.EpisodeHoldSwitchOverlay
-import com.pilipala.marcomovie.hud.FastForwardScrubCapsule
 import com.pilipala.marcomovie.hud.PlayerHudPrefs
 import com.pilipala.marcomovie.hud.SlimProgressBar
 import com.pilipala.marcomovie.hud.StartSpecBanner
@@ -193,7 +192,6 @@ internal class PlayerChrome @JvmOverloads constructor(
     @JvmField val tvTopRightHud: LinearLayout
     @JvmField val startSpecBanner: StartSpecBanner
     @JvmField val slimProgressBar: SlimProgressBar
-    @JvmField val tvScrubCapsule: FastForwardScrubCapsule
     @JvmField val episodeHoldOverlay: EpisodeHoldSwitchOverlay
     @JvmField val firstPlayGestureHintSlot: FrameLayout
     @JvmField val loadingIndicatorSlot: FrameLayout
@@ -637,7 +635,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         loadingPill.setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(18f))
         loadingPill.minimumWidth = a.dp(if (a.isTvDevice()) 288f else 228f)
         loadingPill.background = chromeSurface(0xd8141418.toInt(), 18f, 0x2effffff)
-        UiCompat.setElevation(loadingPill, a.dp(10f).toFloat())
+        UiCompat.setElevation(loadingPill, 0f)
 
         val initialTitle = formatLoadingSubtitle(video?.title ?: "", episode?.name ?: "").trim()
         loadingTitleText = a.text(initialTitle, if (a.isTvDevice()) 15f else 13.5f, 0xfff5f5f7.toInt())
@@ -652,7 +650,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         loadingPill.addView(loadingTitleText, LinearLayout.LayoutParams(-2, -2))
 
         val loaderW = a.dp(if (a.isTvDevice()) 240f else 184f)
-        val loaderH = a.dp(if (a.isTvDevice()) 26f else 22f)
+        val loaderH = a.dp(if (a.isTvDevice()) 10f else 8f)
         loadingIndicatorSlot = FrameLayout(a)
         loadingIndicatorSlot.tag = "player-loading-indicator-slot"
         brandLoader = BrandLogoLoaderView(a)
@@ -948,12 +946,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             )
         )
 
-        tvScrubCapsule = FastForwardScrubCapsule(a)
-        tvScrubCapsule.setReducedTransparency(reducedTransparency)
-        val scrubLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-        scrubLp.topMargin = vp(a, 54f)
-        a.playbackLayer!!.addView(tvScrubCapsule, scrubLp)
-        bindTvSeekHintObserver()
+
 
         episodeHoldOverlay = EpisodeHoldSwitchOverlay(a) { direction ->
             if (a.isFinishing || a.playerChrome !== this || a.playbackControls == null) return@EpisodeHoldSwitchOverlay
@@ -1301,7 +1294,6 @@ internal class PlayerChrome @JvmOverloads constructor(
         cancelLightSeekCapsuleHide()
         lightSeekCapsuleActive = false
         // Unified Scheme A: preview box & slim lightRail in TvSeekPreviewAnchor handle all seek HUD.
-        tvScrubCapsule.hide()
     }
 
     fun scheduleLightSeekCapsuleHide(seekSerial: Int, generation: Int, delayMs: Long) {
@@ -1313,8 +1305,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 return@Runnable
             }
             lightSeekCapsuleActive = false
-            tvScrubCapsule.hide()
-        }
+            }
         pendingLightSeekHide = task
         a.ui.postDelayed(task, maxOf(200L, delayMs))
     }
@@ -1322,7 +1313,6 @@ internal class PlayerChrome @JvmOverloads constructor(
     fun hideLightSeekCapsuleNow() {
         cancelLightSeekCapsuleHide()
         lightSeekCapsuleActive = false
-        tvScrubCapsule.hide()
     }
 
     private fun place(
@@ -1353,22 +1343,9 @@ internal class PlayerChrome @JvmOverloads constructor(
         view.layoutParams = p
     }
 
-    private fun bindTvSeekHintObserver() {
-        seekHint.addTextChangedListener(
-            object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    syncTvScrubCapsule()
-                }
-            }
-        )
-    }
-
     fun syncTvScrubCapsule() {
-        // Unified Scheme A: never show the legacy side/center FastForwardScrubCapsule;
+        // Unified Scheme A: legacy side scrub capsule removed;
         // TvSeekPreviewAnchor owns the single consistent 16:9 preview box above the timeline.
-        tvScrubCapsule.hide()
     }
 
     private fun renderMobileInlineSpecBadges(badges: List<StartSpecBanner.Badge>?) {

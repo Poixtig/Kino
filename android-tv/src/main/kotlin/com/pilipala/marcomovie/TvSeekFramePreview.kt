@@ -176,9 +176,7 @@ internal class TvSeekFramePreview private constructor(
         wanted = keyAt(target)
         if (budget == null) {
             budget = TvPreviewRangeFile.Budget(hls?.userAgent, hls != null)
-            ensurePanel()
-            val p = panel
-            if (p != null) anchor.preparePicture(p)
+            // Unified Scheme A: TvSeekPreviewAnchor owns the single 16:9 preview box.
             perf.report(
                 TvSeekPerf.Event.REQUEST,
                 if (remoteGesture == null) "touch" else "remote",
@@ -553,29 +551,18 @@ internal class TvSeekFramePreview private constructor(
     private fun show(key: Int, frame: Bitmap) {
         val changed = shown != key
         if (changed) {
-            image?.setImageBitmap(frame)
             anchor.updatePreviewBitmap(frame)
-            caption?.text =
-                KinoSeekFramePreviewPolicySupport.formatCaption(
-                    storyboard != null,
-                    sampleTime(key),
-                )
-        }
-        shown = key
-        val p = panel ?: return
-        val placement = anchor.showPicture(p)
-        if (changed) {
             perf.report(
                 TvSeekPerf.Event.BOUND,
-                placement,
+                "unified",
                 sampleTime(key),
                 target,
                 0L,
-                p.width,
-                p.height,
+                width,
+                height,
             )
-            p.postInvalidateOnAnimation()
         }
+        shown = key
     }
 
     private fun hide() {

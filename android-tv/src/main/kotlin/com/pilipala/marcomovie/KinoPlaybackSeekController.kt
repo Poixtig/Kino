@@ -96,8 +96,6 @@ internal object KinoPlaybackSeekController {
                     a.controlsVisible,
                     chrome != null && chrome.progressOnlyMode
                 )
-        } else {
-            a.playbackControls?.cancelSeekPreview()
         }
         a.seekGestureSerial++
         a.playerChrome?.cancelLightSeekCapsuleHide()

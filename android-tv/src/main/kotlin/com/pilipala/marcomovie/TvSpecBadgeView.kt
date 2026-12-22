@@ -117,7 +117,7 @@ internal class TvSpecBadgeView(context: Context, rawLabel: String?, unit: Float)
         secondaryText = sub
 
         fillPaint.style = Paint.Style.FILL
-        fillPaint.color = 0xDC1E222A.toInt()
+        fillPaint.color = 0xE61E1E22.toInt()
 
         strokePaint.style = Paint.Style.STROKE
         strokePaint.strokeWidth = maxOf(1f, u * 0.9f)

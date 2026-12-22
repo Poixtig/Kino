@@ -214,13 +214,13 @@ internal class PhoneConfigDialog(host: MainActivity) {
             val note = a.text(
                 "手机与电视连接同一 Wi-Fi，扫码可批量选择 ZIP 包、PY 脚本或 JSON 配置，也可粘贴配置地址（每行一个）。",
                 13.5f,
-                0xffdce3ed.toInt()
+                0xffe4e4e7.toInt()
             )
             note.setLineSpacing(a.dp(3f).toFloat(), 1f)
             rightCol.addView(note)
             a.gap(rightCol, 10)
 
-            val url = a.text(address, 12.5f, 0xff5ac8fa.toInt())
+            val url = a.text(address, 12.5f, 0xfff5f5f7.toInt())
             url.tag = "config-phone-address"
             url.isSingleLine = true
             url.ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -357,13 +357,13 @@ internal class PhoneConfigDialog(host: MainActivity) {
                 val note = a.text(
                     "保持此窗口打开（5 分钟内有效）。在同局域网的另一台设备打开「多端网络同步 → 连接局域网其他设备」，输入下方地址或扫码获取地址即可双向合并：",
                     13.5f,
-                    0xffdce3ed.toInt()
+                    0xffe4e4e7.toInt()
                 )
                 note.setLineSpacing(a.dp(3f).toFloat(), 1f)
                 rightCol.addView(note)
                 a.gap(rightCol, 10)
 
-                val url = a.text(address, 12.5f, 0xff5ac8fa.toInt())
+                val url = a.text(address, 12.5f, 0xfff5f5f7.toInt())
                 url.tag = "lan-sync-address"
                 url.isSingleLine = true
                 url.ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -383,7 +383,7 @@ internal class PhoneConfigDialog(host: MainActivity) {
                 panel.addView(note)
                 a.gap(panel, 12)
                 panel.addView(wrapQrQuietZone(a, qr, qrSize), LinearLayout.LayoutParams(-2, -2))
-                val url = a.text(address, 12.5f, 0xff5ac8fa.toInt())
+                val url = a.text(address, 12.5f, 0xfff5f5f7.toInt())
                 url.tag = "lan-sync-address"
                 url.gravity = Gravity.CENTER
                 url.setPadding(0, a.dp(10f), 0, a.dp(4f))

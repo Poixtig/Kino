@@ -374,7 +374,7 @@ object SleepTimerSheet {
                     b.setTextColor(0xff101013.toInt())
                 }
                 primary -> {
-                    gd.setColor(0xff0a84ff.toInt())
+                    gd.setColor(0xfff5f5f7.toInt())
                     gd.setStroke(0, 0)
                     b.setTextColor(0xffffffff.toInt())
                 }
@@ -392,7 +392,7 @@ object SleepTimerSheet {
             val gd = existing ?: GradientDrawable()
             gd.cornerRadius = dp(999f).toFloat()
             gd.setColor(if (reducedTransparency) 0xf516161a.toInt() else 0xd916161a.toInt())
-            gd.setStroke(Math.max(1, dp(1f)), 0x66ff9f0a)
+            gd.setStroke(Math.max(1, dp(1f)), 0x38ffffff)
             if (existing == null) background = gd
         }
 
@@ -404,7 +404,7 @@ object SleepTimerSheet {
         }
 
         fun showCountdownSeconds(secondsLeft: Long) {
-            label.text = "⏱ 定时关闭 · 剩余 ${Math.max(1L, secondsLeft)} 秒"
+            label.text = "定时关闭 · 剩余 ${Math.max(1L, secondsLeft)} 秒"
             if (visibility != View.VISIBLE) {
                 visibility = View.VISIBLE
             }

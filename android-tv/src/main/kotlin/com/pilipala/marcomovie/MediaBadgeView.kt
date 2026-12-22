@@ -112,13 +112,23 @@ internal object MediaBadgeView {
             for (i in 0 until childCount) {
                 val child = getChildAt(i)
                 if (child.visibility == GONE) continue
+                val lp = child.layoutParams
                 val childWSpec =
-                    if (widthMode == MeasureSpec.UNSPECIFIED) {
-                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                    } else {
-                        MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST)
+                    when {
+                        lp != null && lp.width > 0 ->
+                            MeasureSpec.makeMeasureSpec(min(maxWidth, lp.width), MeasureSpec.EXACTLY)
+                        widthMode == MeasureSpec.UNSPECIFIED ->
+                            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                        else ->
+                            MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST)
                     }
-                child.measure(childWSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                val childHSpec =
+                    if (lp != null && lp.height > 0) {
+                        MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
+                    } else {
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                    }
+                child.measure(childWSpec, childHSpec)
                 val cw = child.measuredWidth
                 val ch = child.measuredHeight
                 if (rowW > 0 && rowW + horizontalGapPx + cw > maxWidth) {

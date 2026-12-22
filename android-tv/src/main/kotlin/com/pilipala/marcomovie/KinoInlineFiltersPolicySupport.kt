@@ -69,12 +69,12 @@ internal object KinoInlineFiltersPolicySupport {
     fun styleAction(a: MainActivity, button: TextView?) {
         if (button == null) return
         val focused = button.hasFocus()
-        button.setTextColor(if (focused) 0xff10141c.toInt() else 0xffd0dae8.toInt())
+        button.setTextColor(if (focused) 0xff16161a.toInt() else 0xffdbdbde.toInt())
         val bg = a.bg(if (focused) MainActivity.WHITE else 0x443c4758, 15f)
         if (focused) {
-            bg.setStroke(maxOf(2, a.dp(1.5f)), 0xff7dd3fc.toInt())
+            bg.setStroke(maxOf(2, a.dp(1.5f)), 0xfff5f5f7.toInt())
         } else {
-            bg.setStroke(maxOf(1, a.dp(1f)), 0x448da2bd)
+            bg.setStroke(maxOf(1, a.dp(1f)), 0x44a4a4a7)
         }
         button.background = bg
     }
@@ -94,22 +94,22 @@ internal object KinoInlineFiltersPolicySupport {
         button.setTypeface(null, if (checked || focused) Typeface.BOLD else Typeface.NORMAL)
         button.setTextColor(
             when {
-                focused -> 0xff10141c.toInt()
+                focused -> 0xff16161a.toInt()
                 checked -> MainActivity.WHITE
-                else -> 0xffb8c3d3.toInt()
+                else -> 0xffc4c4c7.toInt()
             }
         )
         val fill =
             when {
                 focused -> MainActivity.WHITE
-                checked -> if (value[1].isEmpty()) 0x553b4a62 else 0xcc2563eb.toInt()
+                checked -> if (value[1].isEmpty()) 0x553b4a62 else 0xccf5f5f7.toInt()
                 else -> 0x00000000
             }
         val background = a.bg(fill, 16f)
         if (focused) {
-            background.setStroke(maxOf(2, a.dp(1.5f)), 0xff7dd3fc.toInt())
+            background.setStroke(maxOf(2, a.dp(1.5f)), 0xfff5f5f7.toInt())
         } else if (checked && value[1].isNotEmpty()) {
-            background.setStroke(maxOf(1, a.dp(1f)), 0xaa93c5fd.toInt())
+            background.setStroke(maxOf(1, a.dp(1f)), 0xaaf5f5f7.toInt())
         }
         button.background = background
         button.contentDescription = "${button.text}${if (checked) "，已选择" else ""}"

@@ -106,7 +106,7 @@ internal class UpdateScreen(
         heading.setTypeface(null, Typeface.BOLD)
         titleRow.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
 
-        val mirrorBadge = a.text("镜像站优先 · 自动校验签名", 12f, 0xFFF2F4F8.toInt())
+        val mirrorBadge = a.text("镜像站优先 · 自动校验签名", 12f, 0xfff4f4f7.toInt())
         mirrorBadge.setTypeface(null, Typeface.BOLD)
         mirrorBadge.setPadding(a.dp(12f), a.dp(5f), a.dp(12f), a.dp(5f))
         mirrorBadge.background = cardSurface(0x26FFFFFF, 0x1AFFFFFF, 999f, 0x55FFFFFF)
@@ -124,7 +124,7 @@ internal class UpdateScreen(
         val leftCard = a.vertical()
         leftCard.tag = "update-tv-hero"
         leftCard.setPadding(a.dp(22f), a.dp(20f), a.dp(22f), a.dp(20f))
-        leftCard.background = cardSurface(0xe0191e28.toInt(), 0xe812161f.toInt(), 22f, 0x24ffffff)
+        leftCard.background = cardSurface(0xe01e1e22.toInt(), 0xe816161a.toInt(), 22f, 0x24ffffff)
 
         val headerRow = a.row()
         headerRow.gravity = Gravity.CENTER_VERTICAL
@@ -132,7 +132,7 @@ internal class UpdateScreen(
         val squircle =
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xff262a31.toInt(), 0xff1d2025.toInt(), 0xff14161a.toInt()),
+                intArrayOf(0xff1e1e22.toInt(), 0xff1e1e22.toInt(), 0xff16161a.toInt()),
             ).apply {
                 cornerRadius = a.dp(15f).toFloat()
                 setStroke(Math.max(1, a.dp(1f)), 0x38ffffff)
@@ -153,7 +153,7 @@ internal class UpdateScreen(
         titleCol.addView(hv)
         heroVersionTitle = hv
 
-        val hm = a.text("Android TV 端 · 正式版渠道", 12.5f, 0xff9ca3af.toInt())
+        val hm = a.text("Android TV 端 · 正式版渠道", 12.5f, 0xffa4a4a7.toInt())
         hm.setPadding(0, a.dp(3f), 0, 0)
         hm.isSingleLine = true
         hm.ellipsize = TextUtils.TruncateAt.END
@@ -162,7 +162,7 @@ internal class UpdateScreen(
         headerRow.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
         leftCard.addView(headerRow, LinearLayout.LayoutParams(-1, -2))
 
-        val st = a.text("", 12.5f, 0xFFF2F4F8.toInt())
+        val st = a.text("", 12.5f, 0xfff4f4f7.toInt())
         st.tag = "update-status"
         st.setPadding(0, a.dp(12f), 0, 0)
         st.setLineSpacing(a.dp(3f).toFloat(), 1f)
@@ -176,7 +176,7 @@ internal class UpdateScreen(
         progLabelRow.gravity = Gravity.CENTER_VERTICAL
         val progTitle = a.text("正在传输安装包…", 12f, MainActivity.MUTED)
         progLabelRow.addView(progTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        val pctView = a.text("0%", 12f, 0xff5ac8fa.toInt())
+        val pctView = a.text("0%", 12f, 0xfff5f5f7.toInt())
         pctView.setTypeface(null, Typeface.BOLD)
         progLabelRow.addView(pctView, LinearLayout.LayoutParams(-2, -2))
         progressPercentView = pctView
@@ -245,19 +245,19 @@ internal class UpdateScreen(
         sBtn.isFocusable = true
         sBtn.isFocusableInTouchMode = true
         sBtn.textSize = 13.5f
-        sBtn.setTextColor(0xffe5e7eb.toInt())
+        sBtn.setTextColor(0xffe7e7ea.toInt())
         sBtn.minHeight = a.dp(46f)
         sBtn.minimumHeight = a.dp(46f)
-        sBtn.background = cardSurface(0xff26312d.toInt(), 0xff1c2522.toInt(), 14f, 0x2effffff)
+        sBtn.background = cardSurface(0xff1e1e22.toInt(), 0xff1e1e22.toInt(), 14f, 0x2effffff)
         sBtn.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
                 a,
                 sBtn,
                 f,
-                0xff26312d.toInt(),
+                0xff1e1e22.toInt(),
                 MainActivity.WHITE,
                 14,
-                0xffe5e7eb.toInt(),
+                0xffe7e7ea.toInt(),
                 MainActivity.DARK,
                 false,
                 1.02f,
@@ -277,7 +277,7 @@ internal class UpdateScreen(
         val rightCard = a.vertical()
         rightCard.tag = "update-tv-notes-card"
         rightCard.setPadding(a.dp(22f), a.dp(20f), a.dp(22f), a.dp(20f))
-        rightCard.background = cardSurface(0xc8171d24.toInt(), 0xd812171d.toInt(), 22f, 0x26ffffff)
+        rightCard.background = cardSurface(0xc81e1e22.toInt(), 0xd816161a.toInt(), 22f, 0x26ffffff)
 
         val notesHeader = a.row()
         notesHeader.gravity = Gravity.CENTER_VERTICAL
@@ -286,10 +286,10 @@ internal class UpdateScreen(
         notesHeader.addView(nh, LinearLayout.LayoutParams(0, -2, 1f))
         notesHeading = nh
 
-        val ncb = a.text("", 11.5f, 0xff5ac8fa.toInt())
+        val ncb = a.text("", 11.5f, 0xfff5f5f7.toInt())
         ncb.setTypeface(null, Typeface.BOLD)
         ncb.setPadding(a.dp(10f), a.dp(3f), a.dp(10f), a.dp(3f))
-        ncb.background = cardSurface(0x225ac8fa, 0x165ac8fa, 999f, 0x445ac8fa)
+        ncb.background = cardSurface(0x22f5f5f7, 0x16f5f5f7, 999f, 0x44f5f5f7)
         ncb.visibility = View.GONE
         notesHeader.addView(ncb, LinearLayout.LayoutParams(-2, -2))
         notesCountBadge = ncb
@@ -301,7 +301,7 @@ internal class UpdateScreen(
         rightCard.addView(rightDiv, LinearLayout.LayoutParams(-1, Math.max(1, a.dp(0.7f))))
         a.gap(rightCard, 12)
 
-        val nb = a.text("", 13.5f, 0xffd1d5db.toInt())
+        val nb = a.text("", 13.5f, 0xffd5d5d8.toInt())
         nb.tag = "update-notes"
         nb.isFocusable = false
         nb.isFocusableInTouchMode = false
@@ -320,7 +320,7 @@ internal class UpdateScreen(
         vAll.isFocusableInTouchMode = true
         vAll.textSize = 13.5f
         vAll.setTypeface(null, Typeface.BOLD)
-        vAll.setTextColor(0xffe5e7eb.toInt())
+        vAll.setTextColor(0xffe7e7ea.toInt())
         vAll.minHeight = a.dp(46f)
         vAll.minimumHeight = a.dp(46f)
         vAll.background = cardSurface(0x28ffffff, 0x18ffffff, 14f, 0x36ffffff)
@@ -332,7 +332,7 @@ internal class UpdateScreen(
                 0x26ffffff,
                 MainActivity.WHITE,
                 14,
-                0xffe5e7eb.toInt(),
+                0xffe7e7ea.toInt(),
                 MainActivity.DARK,
                 false,
                 1.02f,
@@ -420,7 +420,7 @@ internal class UpdateScreen(
         instLp.rightMargin = a.dp(8f)
         bottomStrip.addView(installRow, instLp)
 
-        val sourceVal = a.text("线路：镜像站优先 · GitHub 备用", 12f, 0xFFF2F4F8.toInt())
+        val sourceVal = a.text("线路：镜像站优先 · GitHub 备用", 12f, 0xfff4f4f7.toInt())
         sourceVal.setPadding(a.dp(10f), 0, a.dp(10f), 0)
         bottomStrip.addView(sourceVal, LinearLayout.LayoutParams(-2, -2))
 
@@ -460,7 +460,7 @@ internal class UpdateScreen(
                     "• 平台独立演进：手机端与电视端按各自平台节奏独立发布版本号\n" +
                     "• 完整性与签名保护：安装前严格校验 SHA-256 与应用签名，覆盖升级保留全部片源配置与历史记录"
             }
-        val body = a.text("", 14f, 0xffe5e7eb.toInt())
+        val body = a.text("", 14f, 0xffe7e7ea.toInt())
         body.tag = "update-full-notes"
         body.text = fullNotes
         body.setLineSpacing(a.dp(5f).toFloat(), 1f)
@@ -490,8 +490,8 @@ internal class UpdateScreen(
                     modeName(updates.mode())
             when {
                 updates.lastCheckFailed && !updates.busy && rel == null -> st.setTextColor(0xfff59e0b.toInt())
-                updates.ready() || (rel == null && !updates.busy) -> st.setTextColor(0xFFF2F4F8.toInt())
-                updates.busy -> st.setTextColor(0xff5ac8fa.toInt())
+                updates.ready() || (rel == null && !updates.busy) -> st.setTextColor(0xfff4f4f7.toInt())
+                updates.busy -> st.setTextColor(0xfff5f5f7.toInt())
                 else -> st.setTextColor(0xfffbbf24.toInt())
             }
         }
@@ -882,7 +882,7 @@ internal class UpdateScreen(
                     .append(preview.hiddenItems.toString())
                     .append(" 项更新内容，点击下方按钮查看完整日志")
                 sb.setSpan(
-                    ForegroundColorSpan(0xff9ca3af.toInt()),
+                    ForegroundColorSpan(0xffa4a4a7.toInt()),
                     hStart,
                     sb.length,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -902,7 +902,7 @@ internal class UpdateScreen(
                 val start = sb.length
                 sb.append(summary.overview)
                 sb.setSpan(
-                    ForegroundColorSpan(0xffe5e7eb.toInt()),
+                    ForegroundColorSpan(0xffe7e7ea.toInt()),
                     start,
                     sb.length,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -912,7 +912,7 @@ internal class UpdateScreen(
                 val start = sb.length
                 sb.append("共整理 ").append(summary.totalItems.toString()).append(" 项重点升级改进")
                 sb.setSpan(
-                    ForegroundColorSpan(0xff9ca3af.toInt()),
+                    ForegroundColorSpan(0xffa4a4a7.toInt()),
                     start,
                     sb.length,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -927,7 +927,7 @@ internal class UpdateScreen(
                     sb.append("▎ ").append(sec.title)
                     sb.setSpan(StyleSpan(Typeface.BOLD), hStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     sb.setSpan(
-                        ForegroundColorSpan(0xff5ac8fa.toInt()),
+                        ForegroundColorSpan(0xfff5f5f7.toInt()),
                         hStart,
                         sb.length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,

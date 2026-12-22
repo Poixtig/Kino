@@ -48,7 +48,7 @@ class KinoModernIconButton(
         val cy = scrollY + h * 0.5f
         val r = if (modernTv) min(w, h) * 0.5f else min(w, h) * 0.46f
         val focused = hasFocus()
-        val fg = if (focused) 0xff14161b.toInt() else 0xfff3f6fb.toInt()
+        val fg = if (focused) 0xff16161a.toInt() else 0xfff5f5f7.toInt()
 
         p.reset()
         p.isAntiAlias = true
@@ -241,7 +241,7 @@ class KinoModernIconButton(
                 c.drawLine(cx - r * 0.22f, cy + r * 0.12f, cx + r * 0.03f, cy + r * 0.12f, p)
                 if (host.danmuStatus.isFailure()) {
                     p.style = Paint.Style.FILL
-                    p.color = if (focused) 0x990b0f14.toInt() else 0x99ffffff.toInt()
+                    p.color = if (focused) 0x990e0e11.toInt() else 0x99ffffff.toInt()
                     c.drawCircle(cx + r * 0.33f, cy - r * 0.26f, r * 0.105f, p)
                 } else if (host.danmaku != null && host.danmaku.enabled && host.danmakuLoaded) {
                     p.style = Paint.Style.FILL

@@ -155,9 +155,9 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
                 GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
                     intArrayOf(
-                        0xd8080c14.toInt(),
-                        0xc20a101a.toInt(),
-                        0x900b121e.toInt(),
+                        0xd80e0e11.toInt(),
+                        0xc20e0e11.toInt(),
+                        0x900e0e11.toInt(),
                         0x000b121e,
                     ),
                 )
@@ -167,10 +167,10 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
                 GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
                     intArrayOf(
-                        0x8e04070e.toInt(),
-                        0x72060b16,
-                        0x4e080f1d,
-                        0x240a1222,
+                        0x8e0e0e11.toInt(),
+                        0x720e0e11,
+                        0x4e0e0e11,
+                        0x240e0e11,
                         0x000a1222,
                     ),
                 )
@@ -277,7 +277,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         UiCompat.setShadowLayer(title, a.dp(3f).toFloat(), 0f, a.dp(1f).toFloat(), 0xb8000000.toInt())
         header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
 
-        val statusTv = a.text("", 11.5f, 0xd8d8e6f8.toInt())
+        val statusTv = a.text("", 11.5f, 0xd8e7e7ea.toInt())
         statusTv.isSingleLine = true
         statusTv.setPadding(a.dp(6f), a.dp(2f), a.dp(4f), a.dp(2f))
         UiCompat.setShadowLayer(statusTv, a.dp(2f).toFloat(), 0f, a.dp(1f).toFloat(), 0xaa000000.toInt())
@@ -392,7 +392,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         top.gravity = Gravity.CENTER_VERTICAL
         val logoBox = FrameLayout(a)
         logoBox.background = TvV17Surface.rounded(0x22ffffff, a.dp(10f).toFloat(), 0, 0)
-        epgMonoView = a.text("TV", 13f, 0xffd0e2ff.toInt())
+        epgMonoView = a.text("TV", 13f, 0xffe5e5e8.toInt())
         epgMonoView.setTypeface(null, Typeface.BOLD)
         epgMonoView.gravity = Gravity.CENTER
         logoBox.addView(epgMonoView, FrameLayout.LayoutParams(-1, -1))
@@ -426,7 +426,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         epgBody.addView(top, LinearLayout.LayoutParams(-1, -2))
 
         a.gap(epgBody, 8)
-        epgNowLabelView = a.text("正在播出", 11f, 0xff7dd3fc.toInt())
+        epgNowLabelView = a.text("正在播出", 11f, 0xfff5f5f7.toInt())
         epgNowLabelView.setTypeface(null, Typeface.BOLD)
         UiCompat.setShadowLayer(
             epgNowLabelView,
@@ -465,14 +465,14 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         epgNextLabelView.visibility = View.GONE
         epgBody.addView(epgNextLabelView)
 
-        epgNextTitleView = a.text("", 11.5f, 0xd4ebebf5.toInt())
+        epgNextTitleView = a.text("", 11.5f, 0xd4eeeef1.toInt())
         epgNextTitleView.maxLines = 2
         epgNextTitleView.ellipsize = TextUtils.TruncateAt.END
         epgNextTitleView.setPadding(0, a.dp(2f), 0, a.dp(5f))
         epgNextTitleView.visibility = View.GONE
         epgBody.addView(epgNextTitleView)
 
-        epgStreamsMetaView = a.text("", 11f, 0xff9fb0cc.toInt())
+        epgStreamsMetaView = a.text("", 11f, 0xfff5f5f7.toInt())
         epgStreamsMetaView.isSingleLine = true
         epgStreamsMetaView.ellipsize = TextUtils.TruncateAt.END
         epgBody.addView(epgStreamsMetaView)
@@ -554,13 +554,13 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         btn.background = null
 
         val bar = View(a)
-        bar.background = TvV17Surface.rounded(0xff38bdf8.toInt(), a.dp(999f).toFloat(), 0, 0)
+        bar.background = TvV17Surface.rounded(0xfff5f5f7.toInt(), a.dp(999f).toFloat(), 0, 0)
         bar.alpha = 0f
         val barLp = LinearLayout.LayoutParams(a.dp(3f), a.dp(16f))
         barLp.rightMargin = a.dp(8f)
         btn.addView(bar, barLp)
 
-        val tv = a.text(label, 11.5f, 0xdcf1f5f9.toInt())
+        val tv = a.text(label, 11.5f, 0xdcf5f5f8.toInt())
         tv.setTypeface(null, Typeface.BOLD)
         tv.isSingleLine = true
         tv.includeFontPadding = false
@@ -576,9 +576,9 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         a.pressFeedback(btn)
         btn.setOnClickListener { onClick.run() }
         btn.setOnFocusChangeListener { _, focused ->
-            btn.background = if (focused) auroraFocusRibbon(9f, 0xff38bdf8.toInt()) else null
+            btn.background = if (focused) auroraFocusRibbon(9f, 0xfff5f5f7.toInt()) else null
             bar.alpha = if (focused) 1f else 0f
-            tv.setTextColor(if (focused) Color.WHITE else 0xdcf1f5f9.toInt())
+            tv.setTextColor(if (focused) Color.WHITE else 0xdcf5f5f8.toInt())
             btn.animate()
                 .translationX(if (focused) a.dp(4f).toFloat() else 0f)
                 .setDuration(if (a.reduced) 0L else 100L)
@@ -691,7 +691,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             )
             pill.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
 
-            val cnt = a.text(g.channels.size.toString(), 10.5f, 0x9ee2e8f2.toInt())
+            val cnt = a.text(g.channels.size.toString(), 10.5f, 0x9ee9e9ec.toInt())
             cnt.setPadding(a.dp(4f), 0, 0, 0)
             UiCompat.setShadowLayer(
                 cnt,
@@ -783,14 +783,14 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         focused: Boolean,
         isFavGroup: Boolean,
     ) {
-        val accent = if (isFavGroup) 0xfffbbf24.toInt() else 0xff38bdf8.toInt()
+        val accent = if (isFavGroup) 0xfffbbf24.toInt() else 0xfff5f5f7.toInt()
         when {
             focused -> {
                 pill.background = auroraFocusRibbon(10f, accent)
                 accentBar.background = TvV17Surface.rounded(Color.WHITE, a.dp(999f).toFloat(), 0, 0)
                 accentBar.alpha = 1f
                 name.setTextColor(Color.WHITE)
-                cnt.setTextColor(if (isFavGroup) 0xfffef08a.toInt() else 0xffe0f2fe.toInt())
+                cnt.setTextColor(if (isFavGroup) 0xfffef08a.toInt() else 0xfff0f0f3.toInt())
             }
             selected -> {
                 val subtle =
@@ -806,14 +806,14 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
                 accentBar.background = TvV17Surface.rounded(accent, a.dp(999f).toFloat(), 0, 0)
                 accentBar.alpha = 0.95f
                 name.setTextColor(if (isFavGroup) 0xfffde68a.toInt() else Color.WHITE)
-                cnt.setTextColor(0xd0e2e8f0.toInt())
+                cnt.setTextColor(0xd0e8e8eb.toInt())
             }
             else -> {
                 pill.background = null
                 accentBar.background = null
                 accentBar.alpha = 0f
-                name.setTextColor(if (isFavGroup) 0xd8fbbf24.toInt() else 0xbce2e8f2.toInt())
-                cnt.setTextColor(0x78cbd5e1)
+                name.setTextColor(if (isFavGroup) 0xd8fbbf24.toInt() else 0xbce9e9ec.toInt())
+                cnt.setTextColor(0x78d5d5d8)
             }
         }
         pill.animate()
@@ -974,7 +974,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
                     TvV17Surface.rounded(
                         0x42FFFFFF,
                         a.dp(12f).toFloat(),
-                        0xFFF2F4F8.toInt(),
+                        0xfff4f4f7.toInt(),
                         a.dp(2f),
                     )
                 isPlaying -> playingIdleWash(11f)
@@ -984,7 +984,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         // Glowing left vertical focus accent bar (visible on focus / playing)
         val focusBar = View(a)
         focusBar.background =
-            if (isPlaying) TvV17Surface.rounded(0xFFF2F4F8.toInt(), a.dp(999f).toFloat(), 0, 0) else null
+            if (isPlaying) TvV17Surface.rounded(0xfff4f4f7.toInt(), a.dp(999f).toFloat(), 0, 0) else null
         focusBar.alpha = if (isPlaying) 0.9f else 0f
         val fbLp = LinearLayout.LayoutParams(a.dp(3.5f), a.dp(26f))
         fbLp.rightMargin = a.dp(6f)
@@ -993,7 +993,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
         val numObj = globalChannelNumbers[channel]
         val numLabel = if (isPlaying) "▶" else (numObj?.toString() ?: "")
         val numTv =
-            a.text(numLabel, 11f, if (isPlaying) 0xFFF2F4F8.toInt() else 0x99cbd5e1.toInt())
+            a.text(numLabel, 11f, if (isPlaying) 0xfff4f4f7.toInt() else 0x99d5d5d8.toInt())
         numTv.setTypeface(null, Typeface.BOLD)
         numTv.gravity = Gravity.CENTER
         UiCompat.setShadowLayer(
@@ -1013,7 +1013,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             } else {
                 TvV17Surface.rounded(channelMonogramBgColor(channel.name), a.dp(9f).toFloat(), 0, 0)
             }
-        val mono = a.text(LivePreferences.channelMonogram(channel.name), 11f, 0xffeef4ff.toInt())
+        val mono = a.text(LivePreferences.channelMonogram(channel.name), 11f, 0xfff5f5f8.toInt())
         mono.setTypeface(null, Typeface.BOLD)
         mono.gravity = Gravity.CENTER
         UiCompat.setShadowLayer(
@@ -1040,7 +1040,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             a.text(
                 (if (isFav) "★ " else "") + channel.name,
                 13.5f,
-                if (isPlaying) 0xffd1fae5.toInt() else 0xeeffffff.toInt(),
+                if (isPlaying) 0xffe5e5e8.toInt() else 0xeeffffff.toInt(),
             )
         nameTv.setTypeface(null, Typeface.BOLD)
         nameTv.isSingleLine = true
@@ -1071,9 +1071,9 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
                 else -> "实时直播"
             }
         val unfocusedSubColor =
-            if (recentSlotEpg.isNotEmpty()) 0xd0d6e8ff.toInt() else 0x90cbd5e1.toInt()
+            if (recentSlotEpg.isNotEmpty()) 0xd0e9e9ec.toInt() else 0x90d5d5d8.toInt()
         val subTv =
-            a.text(epgText, 10.5f, if (isGrabbed) 0xffa7f3d0.toInt() else unfocusedSubColor)
+            a.text(epgText, 10.5f, if (isGrabbed) 0xfff5f5f7.toInt() else unfocusedSubColor)
         subTv.isSingleLine = true
         subTv.ellipsize = TextUtils.TruncateAt.END
         UiCompat.setShadowLayer(
@@ -1101,7 +1101,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             bar.weightSum = 1f
             bar.background = TvV17Surface.rounded(0x28ffffff, a.dp(999f).toFloat(), 0, 0)
             progFill = View(a)
-            progFill.background = TvV17Surface.rounded(0xaa93c5fd.toInt(), a.dp(999f).toFloat(), 0, 0)
+            progFill.background = TvV17Surface.rounded(0xaaf5f5f7.toInt(), a.dp(999f).toFloat(), 0, 0)
             val fillWeight = epgPct.coerceIn(0.03f, 1f)
             bar.addView(
                 progFill,
@@ -1147,16 +1147,16 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             if (isGrabbed) {
                 TvV17Surface.applyRounded(
                     row,
-                    if (focused) 0xFFF2F4F8.toInt() else 0x42FFFFFF,
+                    if (focused) 0xfff4f4f7.toInt() else 0x42FFFFFF,
                     a.dp(12f).toFloat(),
-                    if (focused) 0xffffffff.toInt() else 0xFFF2F4F8.toInt(),
+                    if (focused) 0xffffffff.toInt() else 0xfff4f4f7.toInt(),
                     a.dp(2f),
                 )
-                nameTv.setTextColor(if (focused) 0xff06231a.toInt() else 0xffecfdf5.toInt())
-                subTv.setTextColor(if (focused) 0xff064e3b.toInt() else 0xffa7f3d0.toInt())
-                numTv.setTextColor(if (focused) 0xff06231a.toInt() else 0xffa7f3d0.toInt())
+                nameTv.setTextColor(if (focused) 0xff16161a.toInt() else 0xfff4f4f7.toInt())
+                subTv.setTextColor(if (focused) 0xff064e3b.toInt() else 0xfff5f5f7.toInt())
+                numTv.setTextColor(if (focused) 0xff16161a.toInt() else 0xfff5f5f7.toInt())
             } else {
-                val focusAccent = if (isPlaying) 0xFFF2F4F8.toInt() else 0xff38bdf8.toInt()
+                val focusAccent = if (isPlaying) 0xfff4f4f7.toInt() else 0xfff5f5f7.toInt()
                 row.background =
                     when {
                         focused -> auroraFocusRibbon(12f, focusAccent)
@@ -1174,7 +1174,7 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
                     focusBar.alpha = 1f
                 } else if (isPlaying) {
                     focusBar.background =
-                        TvV17Surface.rounded(0xFFF2F4F8.toInt(), a.dp(999f).toFloat(), 0, 0)
+                        TvV17Surface.rounded(0xfff4f4f7.toInt(), a.dp(999f).toFloat(), 0, 0)
                     focusBar.alpha = 0.9f
                 } else {
                     focusBar.background = null
@@ -1183,29 +1183,29 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
                 nameTv.setTextColor(
                     when {
                         focused -> Color.WHITE
-                        isPlaying -> 0xffd1fae5.toInt()
+                        isPlaying -> 0xffe5e5e8.toInt()
                         else -> 0xeeffffff.toInt()
                     },
                 )
                 subTv.setTextColor(
                     if (focused) {
-                        if (isPlaying) 0xffa7f3d0.toInt() else 0xffe0f2fe.toInt()
+                        if (isPlaying) 0xfff5f5f7.toInt() else 0xfff0f0f3.toInt()
                     } else {
                         unfocusedSubColor
                     },
                 )
                 numTv.setTextColor(
                     if (focused) {
-                        if (isPlaying) 0xFFE8ECF2.toInt() else Color.WHITE
+                        if (isPlaying) 0xffececef.toInt() else Color.WHITE
                     } else {
-                        if (isPlaying) 0xFFF2F4F8.toInt() else 0x99cbd5e1.toInt()
+                        if (isPlaying) 0xfff4f4f7.toInt() else 0x99d5d5d8.toInt()
                     },
                 )
-                mono.setTextColor(if (focused) Color.WHITE else 0xffeef4ff.toInt())
+                mono.setTextColor(if (focused) Color.WHITE else 0xfff5f5f8.toInt())
                 if (progFillRef != null) {
                     progFillRef.background =
                         TvV17Surface.rounded(
-                            if (focused) Color.WHITE else 0xaa93c5fd.toInt(),
+                            if (focused) Color.WHITE else 0xaaf5f5f7.toInt(),
                             a.dp(999f).toFloat(),
                             0,
                             0,
@@ -2058,12 +2058,12 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
             qrImg.setPadding(a.dp(8f), a.dp(8f), a.dp(8f), a.dp(8f))
             root.addView(qrImg, LinearLayout.LayoutParams(qrPx, qrPx))
 
-            val urlTv = a.text("", 11f, 0xff93c5fd.toInt())
+            val urlTv = a.text("", 11f, 0xfff5f5f7.toInt())
             urlTv.gravity = Gravity.CENTER
             urlTv.setPadding(0, a.dp(8f), 0, a.dp(4f))
             root.addView(urlTv, LinearLayout.LayoutParams(-1, -2))
 
-            val statusTv = a.text("等待手机连接…", 12f, 0xFFF2F4F8.toInt())
+            val statusTv = a.text("等待手机连接…", 12f, 0xfff4f4f7.toInt())
             statusTv.gravity = Gravity.CENTER
             root.addView(statusTv, LinearLayout.LayoutParams(-1, -2))
 

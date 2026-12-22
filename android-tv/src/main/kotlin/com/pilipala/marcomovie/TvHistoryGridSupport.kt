@@ -130,10 +130,10 @@ internal object TvHistoryGridSupport {
             fallbackPaint.textSize = 13f * scaledDensity
             fallbackPaint.textAlign = Paint.Align.CENTER
 
-            badgeTextPaint.color = 0xffedf1f7.toInt()
+            badgeTextPaint.color = 0xfff1f1f4.toInt()
             badgeTextPaint.textSize = badgeTextSize
 
-            progTextPaint.color = 0xfff3f5f9.toInt()
+            progTextPaint.color = 0xfff5f5f8.toInt()
             progTextPaint.typeface = Typeface.DEFAULT_BOLD
             progTextPaint.textSize = progTextSize
 
@@ -172,7 +172,7 @@ internal object TvHistoryGridSupport {
             cardH = padTop + artH + titleTopGap + titleH + subTopGap + subH + padBottom
 
             focusBgPaint.style = Paint.Style.FILL
-            focusBgPaint.color = 0xff29292f.toInt()
+            focusBgPaint.color = 0xff1e1e22.toInt()
 
             focusRingFillPaint.style = Paint.Style.FILL
             focusRingFillPaint.color = 0xf4ffffff.toInt()
@@ -190,9 +190,9 @@ internal object TvHistoryGridSupport {
             posterFocusStrokePaint.color = 0xfff5f5f7.toInt()
 
             placeholderBgPaint.style = Paint.Style.FILL
-            placeholderBgPaint.color = 0xff202530.toInt()
+            placeholderBgPaint.color = 0xff1e1e22.toInt()
 
-            headerEyePaint.color = 0x998aa0c0.toInt()
+            headerEyePaint.color = 0x99f5f5f7.toInt()
             headerEyePaint.textSize = 11f * scaledDensity
             headerTitlePaint.color = MainActivity.WHITE
             headerTitlePaint.typeface = Typeface.DEFAULT_BOLD
@@ -226,13 +226,13 @@ internal object TvHistoryGridSupport {
             )
 
             badgeBgPaint.style = Paint.Style.FILL
-            badgeBgPaint.color = 0xd814171f.toInt()
+            badgeBgPaint.color = 0xd816161a.toInt()
 
             trackPaint.style = Paint.Style.FILL
             trackPaint.color = 0x3affffff
 
             fillPaint.style = Paint.Style.FILL
-            fillPaint.color = 0xfff5f7fb.toInt()
+            fillPaint.color = 0xfff7f7fa.toInt()
         }
 
         fun peekScrimBitmap(): Bitmap? {
@@ -260,7 +260,7 @@ internal object TvHistoryGridSupport {
                 val hs = focusStrokePx * 0.5f
                 val bgP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.FILL
-                    color = 0xff29292f.toInt()
+                    color = 0xff1e1e22.toInt()
                 }
                 c.drawRoundRect(RectF(0f, 0f, full.toFloat(), full.toFloat()), cardRadius, cardRadius, bgP)
                 val stP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -355,7 +355,7 @@ internal object TvHistoryGridSupport {
                                 0f,
                                 0f,
                                 scrimH.toFloat(),
-                                intArrayOf(0x00000000, 0xaa0e1016.toInt(), 0xeb0b0d12.toInt()),
+                                intArrayOf(0x00000000, 0xaa0e0e11.toInt(), 0xeb0e0e11.toInt()),
                                 floatArrayOf(0f, 0.55f, 1f),
                                 Shader.TileMode.CLAMP
                             )
@@ -375,7 +375,7 @@ internal object TvHistoryGridSupport {
             if (focused) {
                 var existing = focusedCornerAtlas
                 if (existing == null || existing.isRecycled) {
-                    existing = buildCornerAtlas(cornerSizePx, artRadius, 0xff29292f.toInt())
+                    existing = buildCornerAtlas(cornerSizePx, artRadius, 0xff1e1e22.toInt())
                     focusedCornerAtlas = existing
                 }
                 return existing
@@ -782,7 +782,7 @@ internal object TvHistoryGridSupport {
             }
             val prevTitleColor = t.titlePaint.color
             t.titlePaint.color =
-                FocusMotion.lerpColor(0xff9aa4b4.toInt(), 0xfff5f5f7.toInt(), effectiveP)
+                FocusMotion.lerpColor(0xffa6a6a9.toInt(), 0xfff5f5f7.toInt(), effectiveP)
             val titleTop = artRect.bottom + t.titleTopGap
             canvas.drawText(titleText, artRect.left + 2f, titleTop + t.titleBaselineOffset, t.titlePaint)
             t.titlePaint.color = prevTitleColor

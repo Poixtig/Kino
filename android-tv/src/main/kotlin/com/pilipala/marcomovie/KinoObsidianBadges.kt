@@ -5,106 +5,110 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import android.view.ViewGroup
 import android.widget.ImageView
 import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
- * Loads monochrome Obsidian media spec badges (MIT licensed, nuvio-badge-kit) from assets.
+ * Loads official-style monochrome Liquid Glass media spec badges from assets.
  */
 internal object KinoObsidianBadges {
     private val KEY_TO_FILE: Map<String, String> = mapOf(
         // Resolution
-        "8k" to "2f4ed7d2bfbe5072b4a54640dc57a23c.webp",
-        "4k" to "616993824dd4c80e103a69aeee7fc437.webp",
-        "2160p" to "616993824dd4c80e103a69aeee7fc437.webp",
-        "uhd" to "616993824dd4c80e103a69aeee7fc437.webp",
-        "1440p" to "6d847e4ebbf295080ce43db96928dc4c.webp",
-        "2k" to "6d847e4ebbf295080ce43db96928dc4c.webp",
-        "1080p" to "9d8e68d4764a05e2bd51f0a97b1bde1f.webp",
-        "fhd" to "9d8e68d4764a05e2bd51f0a97b1bde1f.webp",
-        "720p" to "edef42f93bf13b68e8adafaa4953677d.webp",
-        "576p" to "7ec078a36be9d84eadb4d8c03c3404b9.webp",
-        "480p" to "d7b3a54c5bbc4a74020688471306cf44.webp",
-        // HDR & Color
-        "dolby_vision" to "e9eec9ebc93cb177ea8c09586d3c33e9.webp",
-        "dolby vision" to "e9eec9ebc93cb177ea8c09586d3c33e9.webp",
-        "dv" to "e9eec9ebc93cb177ea8c09586d3c33e9.webp",
-        "杜比视界" to "e9eec9ebc93cb177ea8c09586d3c33e9.webp",
-        "hdr10+" to "092155d784f851581526c65ee9fb669c.webp",
-        "hdr10plus" to "092155d784f851581526c65ee9fb669c.webp",
-        "hdr10" to "a1cef888ef36eabcbda530fd8e86d81a.webp",
-        "hdr" to "da41ca8379ad66d980517a0cc33bddc9.webp",
-        "hlg" to "55f933ce4b7ba2c0565922b4db00d2d2.webp",
-        "10bit" to "4541c9ff7aad0f01cf0fcd888fc4ad83.webp",
-        "10-bit" to "4541c9ff7aad0f01cf0fcd888fc4ad83.webp",
-        "12bit" to "5251eb1e5341da9b6d6c8283a407ce92.webp",
-        "imax" to "fb16325b1586ebf6f271e29793b2d8b1.webp",
-        "60fps" to "df7579202222ba9f020e9d4dec0fcf1a.webp",
-        "hfr" to "df7579202222ba9f020e9d4dec0fcf1a.webp",
-        // Audio
-        "atmos" to "c86159aa3740dad6e23ecde58bcdb448.webp",
-        "dolby atmos" to "c86159aa3740dad6e23ecde58bcdb448.webp",
-        "杜比全景声" to "c86159aa3740dad6e23ecde58bcdb448.webp",
-        "dtsx" to "ed45307547d379a88ecc1b15e6da9ffc.webp",
-        "dts:x" to "ed45307547d379a88ecc1b15e6da9ffc.webp",
-        "truehd" to "4b9f758d0a831e04bff099ff3fe131ba.webp",
-        "dolby truehd" to "4b9f758d0a831e04bff099ff3fe131ba.webp",
-        "dts-hd ma" to "c225adb3c5cf19d9599d8ca3238361db.webp",
-        "dts-hd-ma" to "c225adb3c5cf19d9599d8ca3238361db.webp",
-        "dts-hd" to "56087ab4110e3914aec1a22e959e4541.webp",
-        "dtshd" to "56087ab4110e3914aec1a22e959e4541.webp",
-        "lpcm" to "3f979d38d4c803588011ee4d5d80ec37.webp",
-        "flac" to "3189ccc7ea0d1a5d68bad8a77d904d1b.webp",
-        "ddp" to "6d00d5d407589919ba2bca47a4b01223.webp",
-        "dd+" to "6d00d5d407589919ba2bca47a4b01223.webp",
-        "eac3" to "6d00d5d407589919ba2bca47a4b01223.webp",
-        "e-ac-3" to "6d00d5d407589919ba2bca47a4b01223.webp",
-        "dolby digital plus" to "6d00d5d407589919ba2bca47a4b01223.webp",
-        "dd" to "4bdbebbcf81c372c71fc09138ddf5e27.webp",
-        "ac3" to "4bdbebbcf81c372c71fc09138ddf5e27.webp",
-        "ac-3" to "4bdbebbcf81c372c71fc09138ddf5e27.webp",
-        "dolby digital" to "4bdbebbcf81c372c71fc09138ddf5e27.webp",
-        "dts" to "d00a1f0ca0583efa9d6afdf1741d78af.webp",
-        "aac" to "2d69183b1e8171947205b18a0b5ccdd4.webp",
-        "opus" to "ba42b5ce028e59b8089a5e6d8b4eaef4.webp",
-        "mp3" to "e7507543575773339881e4fb446709e1.webp",
+        "8k" to "8k.webp",
+        "4k" to "4k.webp",
+        "2160p" to "4k.webp",
+        "uhd" to "ultra_hd.webp",
+        "ultra hd" to "ultra_hd.webp",
+        "1440p" to "2k.webp",
+        "2k" to "2k.webp",
+        "1080p" to "1080p.webp",
+        "fhd" to "1080p.webp",
+        "720p" to "720p.webp",
+        "576p" to "576p.webp",
+        "480p" to "480p.webp",
+        // HDR & Color (Official Wikimedia Commons SVGs -> monochrome Liquid Glass)
+        "dolby_vision" to "dolby_vision.webp",
+        "dolby vision" to "dolby_vision.webp",
+        "dv" to "dolby_vision.webp",
+        "杜比视界" to "dolby_vision.webp",
+        "hdr10+" to "hdr10_plus.webp",
+        "hdr10plus" to "hdr10_plus.webp",
+        "hdr10" to "hdr10.webp",
+        "hdr" to "hdr.webp",
+        "hlg" to "hlg.webp",
+        "10bit" to "10bit.webp",
+        "10-bit" to "10bit.webp",
+        "12bit" to "12bit.webp",
+        "imax" to "imax.webp",
+        "60fps" to "60fps.webp",
+        "hfr" to "60fps.webp",
+        // Audio (Official Wikimedia Commons SVGs -> monochrome Liquid Glass)
+        "atmos" to "dolby_atmos.webp",
+        "dolby atmos" to "dolby_atmos.webp",
+        "杜比全景声" to "dolby_atmos.webp",
+        "dtsx" to "dtsx.webp",
+        "dts:x" to "dtsx.webp",
+        "truehd" to "dolby_truehd.webp",
+        "dolby truehd" to "dolby_truehd.webp",
+        "dts-hd ma" to "dts_hd_ma.webp",
+        "dts-hd-ma" to "dts_hd_ma.webp",
+        "dts-hd" to "dts_hd.webp",
+        "dtshd" to "dts_hd.webp",
+        "lpcm" to "lpcm.webp",
+        "flac" to "flac.webp",
+        "ddp" to "dolby_digital_plus.webp",
+        "dd+" to "dolby_digital_plus.webp",
+        "eac3" to "dolby_digital_plus.webp",
+        "e-ac-3" to "dolby_digital_plus.webp",
+        "dolby digital plus" to "dolby_digital_plus.webp",
+        "dd" to "dolby_digital.webp",
+        "ac3" to "dolby_digital.webp",
+        "ac-3" to "dolby_digital.webp",
+        "dolby digital" to "dolby_digital.webp",
+        "dts" to "dts.webp",
+        "aac" to "aac.webp",
+        "opus" to "opus.webp",
+        "mp3" to "mp3.webp",
         // Channels
-        "7.1" to "fd172f5365bed2c824c0d8d64377fe53.webp",
-        "7.1ch" to "fd172f5365bed2c824c0d8d64377fe53.webp",
-        "6.1" to "04eda8e067ad8aeeaec987ecb7f73f96.webp",
-        "5.1" to "8e737f7dc44cd6c6a5c45e526e5c884b.webp",
-        "5.1ch" to "8e737f7dc44cd6c6a5c45e526e5c884b.webp",
-        "2.0" to "8107dc3364d67dce0f07e19cb2bd03fe.webp",
-        "2.0ch" to "8107dc3364d67dce0f07e19cb2bd03fe.webp",
+        "7.1" to "ch_7_1.webp",
+        "7.1ch" to "ch_7_1.webp",
+        "6.1" to "ch_6_1.webp",
+        "5.1" to "ch_5_1.webp",
+        "5.1ch" to "ch_5_1.webp",
+        "2.0" to "ch_2_0.webp",
+        "2.0ch" to "ch_2_0.webp",
         // Source
-        "remux" to "564b608d4f8b70ac6eccf107c705739c.webp",
-        "bluray remux" to "564b608d4f8b70ac6eccf107c705739c.webp",
-        "iso" to "7983adda359e8816a0050eb90bf28319.webp",
-        "full disc" to "7983adda359e8816a0050eb90bf28319.webp",
-        "原盘" to "7983adda359e8816a0050eb90bf28319.webp",
-        "uhd bluray" to "ae9bd8640cea9b6c54d54f7e9bb6485b.webp",
-        "uhd blu-ray" to "ae9bd8640cea9b6c54d54f7e9bb6485b.webp",
-        "bluray" to "5c7806249544ef24bb7e4bef691ec030.webp",
-        "blu-ray" to "5c7806249544ef24bb7e4bef691ec030.webp",
-        "蓝光" to "5c7806249544ef24bb7e4bef691ec030.webp",
-        "web-dl" to "f61c55e40e6ba8b088b840d887692d98.webp",
-        "webdl" to "f61c55e40e6ba8b088b840d887692d98.webp",
-        "webrip" to "8af00705d1406709a590208cb9f5e8e2.webp",
-        "hdtv" to "191c0a84fd95b7e9a7b1dd61e51e76f6.webp",
-        "dvdrip" to "8cd82578e289f3d2621eb5edf0c13985.webp",
+        "remux" to "remux.webp",
+        "bluray remux" to "remux.webp",
+        "iso" to "iso.webp",
+        "full disc" to "iso.webp",
+        "原盘" to "iso.webp",
+        "uhd bluray" to "uhd_bluray.webp",
+        "uhd blu-ray" to "uhd_bluray.webp",
+        "bluray" to "bluray.webp",
+        "blu-ray" to "bluray.webp",
+        "蓝光" to "bluray.webp",
+        "web-dl" to "web_dl.webp",
+        "webdl" to "web_dl.webp",
+        "webrip" to "webrip.webp",
+        "hdtv" to "hdtv.webp",
+        "dvdrip" to "dvdrip.webp",
         // Codec
-        "av1" to "7dcbc0ef44b359841917604b22f43010.webp",
-        "hevc" to "8a17d65a51204245d8f722684f0feb96.webp",
-        "h265" to "8a17d65a51204245d8f722684f0feb96.webp",
-        "h.265" to "8a17d65a51204245d8f722684f0feb96.webp",
-        "h264" to "58dda01fb28f0b5c8899cb85c299ef09.webp",
-        "h.264" to "58dda01fb28f0b5c8899cb85c299ef09.webp",
-        "avc" to "58dda01fb28f0b5c8899cb85c299ef09.webp",
-        "vp9" to "51a6a9229957729e67dec1d1350b656b.webp",
-        "vc1" to "bef570bd37b749e4c7ecd3008131c816.webp"
+        "av1" to "av1.webp",
+        "hevc" to "hevc.webp",
+        "h265" to "hevc.webp",
+        "h.265" to "hevc.webp",
+        "h264" to "h264.webp",
+        "h.264" to "h264.webp",
+        "avc" to "h264.webp",
+        "vp9" to "vp9.webp",
+        "vc1" to "vc1.webp",
     )
 
-    private val CACHE = LruCache<String, Bitmap>(48)
+    private val CACHE = LruCache<String, Bitmap>(64)
 
     @JvmStatic
     fun resolveAssetFile(idOrLabel: String?): String? {
@@ -116,34 +120,28 @@ internal object KinoObsidianBadges {
             norm.contains("atmos") -> KEY_TO_FILE["atmos"]
             norm.contains("truehd") -> KEY_TO_FILE["truehd"]
             norm.contains("dts:x") || norm.contains("dtsx") -> KEY_TO_FILE["dtsx"]
-            norm.contains("dts-hd ma") -> KEY_TO_FILE["dts-hd ma"]
+            norm.contains("dts-hd ma") || norm.contains("dts-hd-ma") -> KEY_TO_FILE["dts-hd ma"]
             norm.contains("dts-hd") -> KEY_TO_FILE["dts-hd"]
-            norm.contains("dolby vision") || norm.contains("杜比视界") -> KEY_TO_FILE["dolby vision"]
-            norm.contains("hdr10+") -> KEY_TO_FILE["hdr10+"]
+            norm.contains("dolby vision") || norm == "dv" || norm.contains("杜比视界") -> KEY_TO_FILE["dolby vision"]
+            norm.contains("hdr10+") || norm.contains("hdr10plus") -> KEY_TO_FILE["hdr10+"]
             norm.contains("hdr10") -> KEY_TO_FILE["hdr10"]
-            norm.contains("hdr") -> KEY_TO_FILE["hdr"]
-            norm.contains("remux") -> KEY_TO_FILE["remux"]
-            norm.contains("bluray") || norm.contains("blu-ray") || norm.contains("蓝光") -> KEY_TO_FILE["bluray"]
-            norm.contains("web-dl") -> KEY_TO_FILE["web-dl"]
-            norm.contains("hevc") || norm.contains("265") -> KEY_TO_FILE["hevc"]
-            norm.contains("avc") || norm.contains("264") -> KEY_TO_FILE["avc"]
-            norm.contains("av1") -> KEY_TO_FILE["av1"]
-            norm.contains("eac3") || norm.contains("dd+") -> KEY_TO_FILE["ddp"]
-            norm.contains("ac3") || norm.contains("dolby audio") -> KEY_TO_FILE["dd"]
             norm.contains("hlg") -> KEY_TO_FILE["hlg"]
-            norm.contains("flac") -> KEY_TO_FILE["flac"]
-            norm.contains("lpcm") || norm.contains("pcm") -> KEY_TO_FILE["lpcm"]
-            norm.contains("opus") -> KEY_TO_FILE["opus"]
-            norm.contains("aac") -> KEY_TO_FILE["aac"]
-            norm.contains("mp3") -> KEY_TO_FILE["mp3"]
+            norm.contains("hdr") -> KEY_TO_FILE["hdr"]
+            norm.contains("imax") -> KEY_TO_FILE["imax"]
+            norm.contains("dd+") || norm.contains("ddp") || norm.contains("eac3") || norm.contains("digital plus") -> KEY_TO_FILE["ddp"]
+            norm.contains("dolby digital") || norm.contains("ac3") || norm == "dd" -> KEY_TO_FILE["dd"]
             norm.contains("dts") -> KEY_TO_FILE["dts"]
+            norm.contains("uhd") && norm.contains("blu") -> KEY_TO_FILE["uhd bluray"]
+            norm.contains("remux") -> KEY_TO_FILE["remux"]
+            norm.contains("blu") || norm.contains("蓝光") -> KEY_TO_FILE["bluray"]
+            norm.contains("iso") || norm.contains("原盘") -> KEY_TO_FILE["iso"]
             norm.contains("8k") -> KEY_TO_FILE["8k"]
-            norm.contains("4k") || norm.contains("2160p") -> KEY_TO_FILE["4k"]
-            norm.contains("1440p") || norm.contains("2k") -> KEY_TO_FILE["2k"]
-            norm.contains("1080p") -> KEY_TO_FILE["1080p"]
-            norm.contains("720p") -> KEY_TO_FILE["720p"]
+            norm.contains("4k") || norm.contains("2160") -> KEY_TO_FILE["4k"]
+            norm.contains("1080") -> KEY_TO_FILE["1080p"]
+            norm.contains("av1") -> KEY_TO_FILE["av1"]
+            norm.contains("hevc") || norm.contains("265") -> KEY_TO_FILE["hevc"]
+            norm.contains("avc") || norm.contains("264") -> KEY_TO_FILE["h264"]
             norm.contains("7.1") -> KEY_TO_FILE["7.1"]
-            norm.contains("6.1") -> KEY_TO_FILE["6.1"]
             norm.contains("5.1") -> KEY_TO_FILE["5.1"]
             norm.contains("2.0") -> KEY_TO_FILE["2.0"]
             else -> null
@@ -151,8 +149,8 @@ internal object KinoObsidianBadges {
     }
 
     /**
-     * Splits compound player badge strings (e.g. "AAC 2.0", "DD+ ATMOS 7.1", "DOLBY P8 · 4K")
-     * into discrete Obsidian badge keys when all parts are recognized.
+     * Splits compound player badge strings (e.g. "AAC 2.0", "DD+ ATMOS 7.1", "DV · ATMOS")
+     * into discrete official badge keys when all parts are recognized.
      */
     @JvmStatic
     fun expandBadgeTokens(rawLabel: String?): List<String> {
@@ -163,6 +161,11 @@ internal object KinoObsidianBadges {
         val norm = trimmed.lowercase(Locale.ROOT)
         if (KEY_TO_FILE.containsKey(norm)) {
             out.add(norm)
+            return out
+        }
+        if ((norm.contains("dv") || norm.contains("dolby")) && norm.contains("atmos")) {
+            out.add("dolby vision")
+            out.add("atmos")
             return out
         }
         if (norm.contains("dolby") &&
@@ -231,12 +234,21 @@ internal object KinoObsidianBadges {
     fun createBadgeView(context: Context?, idOrLabel: String?, heightPx: Int): ImageView? {
         val bmp = loadBitmap(context, idOrLabel) ?: return null
         val ctx = context ?: return null
+        val safeH = max(1, heightPx)
+        val safeW =
+            if (bmp.height > 0) {
+                max(safeH, (bmp.width.toFloat() * safeH / bmp.height.toFloat()).roundToInt())
+            } else {
+                safeH
+            }
         return ImageView(ctx).apply {
             setImageBitmap(bmp)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
-            maxHeight = heightPx
-            minimumHeight = heightPx
+            maxHeight = safeH
+            minimumHeight = safeH
+            minimumWidth = safeW
+            layoutParams = ViewGroup.LayoutParams(safeW, safeH)
         }
     }
 }

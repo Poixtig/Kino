@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie.hud
 
+import com.pilipala.marcomovie.KinoObsidianBadges
+
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -137,10 +139,10 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
                     "DV · ATMOS",
                     "combo",
                     18,
-                    0x335e5ce6,
-                    0xeb261f42.toInt(),
-                    0x73bf5af2,
-                    0xffe5c7ff.toInt(),
+                    0xE61E1E22.toInt(),
+                    0xF21E1E22.toInt(),
+                    0x38FFFFFF,
+                    0xFFF5F5F7.toInt(),
                 )
             }
 
@@ -374,28 +376,42 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         val padV = dp(if (isTv) 4f else 3f)
         val corner = dp(if (isTv) 7f else 6f).toFloat()
         val textSp = if (isTv) 13.5f else 12f
+        val badgeH = dp(if (isTv) 24f else 20f)
+        var rendered = 0
         for (i in badges.indices) {
             val b = badges[i]
-            val tv = TextView(context)
-            tv.text = b.label
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
-            tv.setTextColor(b.textArgb)
-            tv.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            tv.setSingleLine(true)
-            tv.includeFontPadding = false
-            tv.gravity = Gravity.CENTER
-            if (Build.VERSION.SDK_INT >= 21) {
-                tv.letterSpacing = 0.03f
+            val tokens = KinoObsidianBadges.expandBadgeTokens(b.label)
+            var matchedAny = false
+            for (tok in tokens) {
+                val img = KinoObsidianBadges.createBadgeView(context, tok, badgeH)
+                if (img != null) {
+                    val imgLp = LayoutParams(img.layoutParams?.width ?: -2, badgeH)
+                    if (rendered > 0) imgLp.leftMargin = gap
+                    addView(img, imgLp)
+                    rendered++
+                    matchedAny = true
+                }
             }
-            tv.setPadding(padH, padV, padH, padV)
-            val pillBg = GradientDrawable()
-            pillBg.cornerRadius = corner
-            pillBg.setColor(if (reducedTransparency) b.solidFillArgb else b.fillArgb)
-            pillBg.setStroke(max(1, dp(if (isTv) 1.5f else 1f)), b.strokeArgb)
-            tv.background = pillBg
-            val lp = LayoutParams(-2, -2)
-            if (i > 0) lp.leftMargin = gap
-            addView(tv, lp)
+            if (!matchedAny) {
+                val tv = TextView(context)
+                tv.text = b.label
+                tv.setTextColor(0xFFF5F5F7.toInt())
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
+                tv.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                tv.setSingleLine(true)
+                tv.includeFontPadding = false
+                tv.gravity = Gravity.CENTER
+                tv.setPadding(padH, padV, padH, padV)
+                val pillBg = GradientDrawable()
+                pillBg.cornerRadius = corner
+                pillBg.setColor(if (reducedTransparency) 0xF21E1E22.toInt() else 0xE61E1E22.toInt())
+                pillBg.setStroke(max(1, dp(if (isTv) 1.2f else 1f)), 0x38FFFFFF)
+                tv.background = pillBg
+                val lp = LayoutParams(-2, -2)
+                if (rendered > 0) lp.leftMargin = gap
+                addView(tv, lp)
+                rendered++
+            }
         }
     }
 

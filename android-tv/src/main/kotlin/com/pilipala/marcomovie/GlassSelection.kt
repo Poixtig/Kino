@@ -59,7 +59,7 @@ internal class GlassSelection(
                     1f,
                     1f,
                     if (navigationLens) {
-                        intArrayOf(0x78e6f0ff, 0x45c6d8ec, 0x57d6e8ff)
+                        intArrayOf(0x52ffffff, 0x2ef5f5f7, 0x42ffffff)
                     } else {
                         intArrayOf(0x2affffff, 0x16ffffff, 0x1effffff)
                     },

@@ -116,7 +116,7 @@ internal class MiniDetails(host: MainActivity) {
         topBarScrim.background =
             GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xb8090c14.toInt(), 0x5c090c14, 0x00090c14),
+                intArrayOf(0xb80e0e11.toInt(), 0x5c0e0e11, 0x000e0e11),
             )
         val topScrimLp = FrameLayout.LayoutParams(-1, initialClearancePx + a.dp(18f), Gravity.TOP)
         page.addView(topBarScrim, topScrimLp)
@@ -128,9 +128,10 @@ internal class MiniDetails(host: MainActivity) {
         topBar.gravity = Gravity.CENTER_VERTICAL
         topBar.setPadding(a.dp(38f), a.dp(18f), a.dp(38f), a.dp(10f))
 
-        val back = DetailScreen.glassNavButton(a, "‹ 退出播放", "mini-back", false) { a.onBackPressed() }
+        val back = DetailScreen.glassNavButton(a, "退出播放", "mini-back", false) { a.onBackPressed() }
         back.id = View.generateViewId()
-        topBar.addView(back, LinearLayout.LayoutParams(-2, a.dp(38f)))
+        back.minHeight = a.dp(40f)
+        topBar.addView(back, LinearLayout.LayoutParams(-2, -2))
 
         val topSpacer = View(a)
         topBar.addView(topSpacer, LinearLayout.LayoutParams(0, 1, 1f))
@@ -144,7 +145,7 @@ internal class MiniDetails(host: MainActivity) {
         val favorite =
             DetailScreen.glassNavButton(
                 a,
-                if (initialFav) "♥ 已收藏" else "♡ 加入收藏",
+                if (initialFav) "已收藏" else "加入收藏",
                 "mini-favorite",
                 initialFav,
             ) {}
@@ -152,7 +153,8 @@ internal class MiniDetails(host: MainActivity) {
         back.nextFocusRightId = favorite.id
         favorite.nextFocusLeftId = back.id
         DetailScreen.bindFavoriteAction(a, site, video!!, favorite)
-        topBar.addView(favorite, LinearLayout.LayoutParams(-2, a.dp(38f)))
+        favorite.minHeight = a.dp(40f)
+        topBar.addView(favorite, LinearLayout.LayoutParams(-2, -2))
         page.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         topBar.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ ->
@@ -215,15 +217,15 @@ internal class MiniDetails(host: MainActivity) {
             }
         if (currentEpName.isNotEmpty()) {
             val liveBadge =
-                a.text((if (a.playing) "● 正在播放 · " else "Ⅱ 已暂停 · ") + currentEpName, 12f, 0xff90caf9.toInt())
+                a.text((if (a.playing) "正在播放 · " else "已暂停 · ") + currentEpName, 12f, 0xfff5f5f7.toInt())
             liveBadge.isSingleLine = true
             liveBadge.ellipsize = TextUtils.TruncateAt.END
             liveBadge.maxWidth = a.dp(620f)
             liveBadge.setPadding(a.dp(12f), a.dp(4f), a.dp(12f), a.dp(4f))
             val badgeBg = GradientDrawable()
             badgeBg.cornerRadius = a.dp(14f).toFloat()
-            badgeBg.setColor(0x88101826.toInt())
-            badgeBg.setStroke(max(1, a.dp(1f)), 0x5564b5f6)
+            badgeBg.setColor(0xb816161a.toInt())
+            badgeBg.setStroke(max(1, a.dp(1f)), 0x38ffffff)
             liveBadge.background = badgeBg
             val badgeLp = LinearLayout.LayoutParams(-2, -2)
             badgeLp.gravity = Gravity.LEFT
@@ -247,24 +249,35 @@ internal class MiniDetails(host: MainActivity) {
         titleLp.gravity = Gravity.LEFT
         hero.addView(titleView, titleLp)
 
-        val metaRow = a.row()
-        metaRow.gravity = Gravity.LEFT
+        val metaRow = MediaBadgeView.createRow(a, "mini-meta-row", false)
+        metaRow.setGapPx(a.dp(8f))
         val pills = DetailScreen.collectMetaPills(video!!)
         for (i in pills.indices) {
             val pill = DetailScreen.makeGlassMetaPill(a, pills[i])
-            val lp = LinearLayout.LayoutParams(-2, -2)
-            if (i > 0) lp.leftMargin = a.dp(8f)
-            metaRow.addView(pill, lp)
+            metaRow.addView(pill, LinearLayout.LayoutParams(-2, -2))
+        }
+        val miniSpecs = MediaBadgeView.extractForHero(a, video.remarks, a.activeLine, a.activeEpisode)
+        if (miniSpecs != null) {
+            val maxSpecs = min(4, miniSpecs.size)
+            val badgeH = a.dp(22f)
+            for (i in 0 until maxSpecs) {
+                val sp = miniSpecs[i]
+                var bv: View? = KinoObsidianBadges.createBadgeView(a, sp.id, badgeH)
+                if (bv == null) bv = KinoObsidianBadges.createBadgeView(a, sp.label, badgeH)
+                if (bv != null) {
+                    metaRow.addView(bv, bv.layoutParams ?: LinearLayout.LayoutParams(-2, badgeH))
+                }
+            }
         }
         if (metaRow.childCount > 0) {
-            val metaLp = LinearLayout.LayoutParams(-2, -2)
+            val metaLp = LinearLayout.LayoutParams(-1, -2)
             metaLp.gravity = Gravity.LEFT
             metaLp.topMargin = a.dp(8f)
             hero.addView(metaRow, metaLp)
         }
 
         val ratingRow = buildUnifiedMiniRatingRow(a, video)
-        val ratingLp = LinearLayout.LayoutParams(-2, -2)
+        val ratingLp = LinearLayout.LayoutParams(-1, -2)
         ratingLp.gravity = Gravity.LEFT
         ratingLp.topMargin = a.dp(6f)
         hero.addView(ratingRow, ratingLp)
@@ -314,7 +327,7 @@ internal class MiniDetails(host: MainActivity) {
         actionRowLp.topMargin = a.dp(14f)
         hero.addView(actionRow, actionRowLp)
 
-        val expand = DetailScreen.heroPlayButton(a, "►  返回全屏播放", "mini-expand") { a.expandPlayback() }
+        val expand = DetailScreen.heroPlayButton(a, "返回全屏播放", "mini-expand") { a.expandPlayback() }
         expand.id = View.generateViewId()
         expand.isSingleLine = true
         expand.ellipsize = TextUtils.TruncateAt.END
@@ -368,7 +381,7 @@ internal class MiniDetails(host: MainActivity) {
 
         var discoveredSeasons: DetailScreen.RelatedSeasons? = null
         val seasonsBtn =
-            DetailScreen.glassNavButton(a, "☰ 选季", TAG_SEASONS_TRIGGER, false) {
+            DetailScreen.glassNavButton(a, "选季", TAG_SEASONS_TRIGGER, false) {
                 val seasons = discoveredSeasons
                 if (seasons != null) {
                     DetailScreen.showTvSeasonsPopup(a, site, video, seasons, true)
@@ -413,7 +426,7 @@ internal class MiniDetails(host: MainActivity) {
         DetailScreen.discoverTvRelatedSeasons(a, site, video, page) { seasons ->
             if (!a.miniMode || seasons == null) return@discoverTvRelatedSeasons
             discoveredSeasons = seasons
-            seasonsBtn.text = "☰ 选季 · 共 ${seasons.count()} 季"
+            seasonsBtn.text = "选季 · 共 ${seasons.count()} 季"
             seasonsBtn.visibility = View.VISIBLE
         }
 
@@ -487,11 +500,11 @@ internal class MiniDetails(host: MainActivity) {
                         0f,
                         h.toFloat(),
                         intArrayOf(
-                            0x00090c14,
-                            0x48090c14,
-                            0xb8090c14.toInt(),
-                            0xe8090c14.toInt(),
-                            0xf8090c14.toInt(),
+                            0x000e0e11,
+                            0x480e0e11,
+                            0xb80e0e11.toInt(),
+                            0xe80e0e11.toInt(),
+                            0xf80e0e11.toInt(),
                         ),
                         floatArrayOf(0f, 0.28f, 0.56f, 0.80f, 1f),
                         Shader.TileMode.CLAMP,
@@ -510,7 +523,7 @@ internal class MiniDetails(host: MainActivity) {
 
             if (scrollProgress > 0.005f) {
                 val alpha = min(220, (scrollProgress * 220f).roundToInt())
-                paint.color = Color.argb(alpha, 9, 12, 20)
+                paint.color = Color.argb(alpha, 14, 14, 17)
                 c.drawRect(0f, 0f, w.toFloat(), winH, paint)
             }
         }
@@ -537,10 +550,9 @@ internal class MiniDetails(host: MainActivity) {
             return max(92, min(200, (remaining * 0.30f).roundToInt()))
         }
 
-        private fun buildUnifiedMiniRatingRow(a: MainActivity, v: Cms.Video?): LinearLayout {
-            val row = a.row()
-            row.tag = "detail-rating-row"
-            row.gravity = Gravity.CENTER_VERTICAL
+        private fun buildUnifiedMiniRatingRow(a: MainActivity, v: Cms.Video?): MediaBadgeView.BadgeFlowLayout {
+            val row = MediaBadgeView.createRow(a, "detail-rating-row", false)
+            row.setGapPx(a.dp(12f))
 
             val scores =
                 doubleArrayOf(

@@ -127,8 +127,8 @@ internal class TvCompactEpisodeGrid private constructor(
             val specStart = ssb.length
             ssb.append(safeSpec)
             val specEnd = ssb.length
-            val titleColor = if (focused) 0xff0b0e14.toInt() else 0xfff5f5f7.toInt()
-            val specColor = if (focused) 0xcc1e293b.toInt() else 0xccbfd0e6.toInt()
+            val titleColor = if (focused) 0xff0e0e11.toInt() else 0xfff5f5f7.toInt()
+            val specColor = if (focused) 0xcc1e1e22.toInt() else 0xccd1d1d4.toInt()
             ssb.setSpan(
                 ForegroundColorSpan(titleColor),
                 0,
@@ -166,14 +166,14 @@ internal class TvCompactEpisodeGrid private constructor(
                 focused -> {
                     d.setColor(0xfff5f5f7.toInt())
                     d.setStroke(max(1, a.dp(1f)), 0xffffffff.toInt())
-                    b.setTextColor(0xff0b0e14.toInt())
+                    b.setTextColor(0xff0e0e11.toInt())
                     b.setTypeface(null, Typeface.BOLD)
                     val scale = if (a.reduced) 1f else 1.03f
                     b.animate().scaleX(scale).scaleY(scale).setDuration(duration).start()
                 }
                 activeBookmark -> {
                     d.setColor(0x340a84ff)
-                    d.setStroke(max(1, a.dp(1f)), 0x883898ff.toInt())
+                    d.setStroke(max(1, a.dp(1f)), 0x88f5f5f7.toInt())
                     b.setTextColor(0xfff5f5f7.toInt())
                     b.setTypeface(null, Typeface.BOLD)
                     b.animate().scaleX(1f).scaleY(1f).setDuration(duration).start()

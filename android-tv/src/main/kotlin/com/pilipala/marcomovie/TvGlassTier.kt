@@ -143,28 +143,28 @@ internal object TvGlassTier {
         val specularTop: Int
         when (tier) {
             TIER_MINIMAL -> {
-                baseColors = intArrayOf(0xf41a1e28.toInt(), 0xf4131720.toInt())
+                baseColors = intArrayOf(0xf41e1e22.toInt(), 0xf416161a.toInt())
                 rimColor = 0x44ffffff
                 specularTop = 0
             }
             TIER_CINEMA -> {
                 baseColors =
                     if (elevated) {
-                        intArrayOf(0xc41a2130.toInt(), 0xae101520.toInt())
+                        intArrayOf(0xc41e1e22.toInt(), 0xae16161a.toInt())
                     } else {
-                        intArrayOf(0xb0171e2c.toInt(), 0x9c0f1520.toInt())
+                        intArrayOf(0xb01e1e22.toInt(), 0x9c16161a.toInt())
                     }
-                rimColor = 0x4aeef6ff
+                rimColor = 0x4af6f6f9
                 specularTop = 0x26ffffff
             }
             else -> {
                 baseColors =
                     if (elevated) {
-                        intArrayOf(0xdc181e2b.toInt(), 0xce111520.toInt())
+                        intArrayOf(0xdc1e1e22.toInt(), 0xce16161a.toInt())
                     } else {
-                        intArrayOf(0xc8161c28.toInt(), 0xba10141f.toInt())
+                        intArrayOf(0xc81e1e22.toInt(), 0xba16161a.toInt())
                     }
-                rimColor = 0x38e8ecf2
+                rimColor = 0x38ececef
                 specularTop = 0x1affffff
             }
         }
@@ -224,18 +224,18 @@ internal object TvGlassTier {
         val specularTop: Int
         when (tier) {
             TIER_MINIMAL -> {
-                baseColors = intArrayOf(0xf7181c24.toInt(), 0xf7131720.toInt())
+                baseColors = intArrayOf(0xf71e1e22.toInt(), 0xf716161a.toInt())
                 rimColor = 0x48ffffff
                 specularTop = 0
             }
             TIER_CINEMA -> {
-                baseColors = intArrayOf(0xe0171f2e.toInt(), 0xd4101622.toInt())
-                rimColor = 0x42eaf3ff
+                baseColors = intArrayOf(0xe01e1e22.toInt(), 0xd416161a.toInt())
+                rimColor = 0x42f4f4f7
                 specularTop = 0x1effffff
             }
             else -> {
-                baseColors = intArrayOf(0xee161c28.toInt(), 0xe610141e.toInt())
-                rimColor = 0x38e8ecf2
+                baseColors = intArrayOf(0xee1e1e22.toInt(), 0xe616161a.toInt())
+                rimColor = 0x38ececef
                 specularTop = 0x16ffffff
             }
         }
@@ -269,7 +269,7 @@ internal object TvGlassTier {
         radial.gradientType = GradientDrawable.RADIAL_GRADIENT
         radial.setGradientCenter(0.5f, 0.5f)
         radial.gradientRadius = (a?.dp(84f) ?: 168).toFloat()
-        radial.colors = intArrayOf(0x780d1017, 0x3a0d1017, Color.TRANSPARENT)
+        radial.colors = intArrayOf(0x780e0e11, 0x3a0e0e11, Color.TRANSPARENT)
         return radial
     }
 }

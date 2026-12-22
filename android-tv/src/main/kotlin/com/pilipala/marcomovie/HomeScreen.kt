@@ -1519,8 +1519,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     fun styleFilterToggle(focused: Boolean) {
         val toggle = filterToggle ?: return
         val hasActive = state != null && state!!.selectedFilters.isNotEmpty()
-        val idleFill = if (hasActive) 0xaa2563eb.toInt() else 0x66344352
-        val focusFill = if (hasActive) 0xff3b82f6.toInt() else 0xff344452.toInt()
+        val idleFill = if (hasActive) 0xaaf5f5f7.toInt() else 0x661e1e22
+        val focusFill = if (hasActive) 0xfff5f5f7.toInt() else 0xff1e1e22.toInt()
         FocusMotion.style(
             a,
             toggle,
@@ -1528,7 +1528,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             idleFill,
             focusFill,
             17,
-            if (hasActive) Color.WHITE else 0xffd7e2ed.toInt(),
+            if (hasActive) Color.WHITE else 0xffe2e2e5.toInt(),
             Color.WHITE,
             true,
             1.02f,
@@ -1899,8 +1899,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             0x24ffffff,
             0xfff5f5f7.toInt(),
             radius,
-            0xffe8eef7.toInt(),
-            0xff111318.toInt(),
+            0xffefeff2.toInt(),
+            0xff16161a.toInt(),
             false,
             1f,
         )
@@ -1912,8 +1912,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                 0x24ffffff,
                 0xfff5f5f7.toInt(),
                 radius,
-                0xffe8eef7.toInt(),
-                0xff111318.toInt(),
+                0xffefeff2.toInt(),
+                0xff16161a.toInt(),
                 false,
                 1f,
             )
@@ -1951,11 +1951,11 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             a,
             src,
             focused,
-            0x66344352,
-            0xff344452.toInt(),
+            0x661e1e22,
+            0xff1e1e22.toInt(),
             // Fully rounded capsule matching the 34dp pill height.
             17,
-            0xffd7e2ed.toInt(),
+            0xffe2e2e5.toInt(),
             Color.WHITE,
             true,
             1.02f,

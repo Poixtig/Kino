@@ -868,7 +868,7 @@ class GlobalSearchScreen(
         pinyinSlot.clipToPadding = true
         pinyinSlot.setPadding(a.dp(6f), 0, a.dp(6f), 0)
         val pinyinSlotBg = GradientDrawable()
-        pinyinSlotBg.setColor(0x5510141c)
+        pinyinSlotBg.setColor(0x5516161a)
         pinyinSlotBg.setStroke(max(1, a.dp(0.8f)), 0x12ffffff)
         pinyinSlotBg.cornerRadius = a.dp(9f).toFloat()
         pinyinSlot.background = pinyinSlotBg
@@ -2185,18 +2185,18 @@ class GlobalSearchScreen(
     companion object {
         // Apple TV dark static palette (zero runtime blur, sculpted glass hairlines for 3m viewing)
         @JvmField val BG_PAGE: Int = TvV17Theme.BACKGROUND
-        private const val BG_PANEL: Int = 0xff161c26.toInt()
-        @JvmField val BG_FIELD: Int = 0xff10141c.toInt()
-        @JvmField val BG_FIELD_FOCUS: Int = 0xff1b222e.toInt()
+        private const val BG_PANEL: Int = 0xff1e1e22.toInt()
+        @JvmField val BG_FIELD: Int = 0xff16161a.toInt()
+        @JvmField val BG_FIELD_FOCUS: Int = 0xff1e1e22.toInt()
         private const val BG_PILL_SELECTED: Int = 0xfff5f5f7.toInt()
-        @JvmField val BG_KEY: Int = 0xff1e2531.toInt()
+        @JvmField val BG_KEY: Int = 0xff1e1e22.toInt()
         @JvmField val BG_KEY_SELECTED: Int = 0x34ffffff
-        @JvmField val BG_FILTER: Int = 0xff181e29.toInt()
+        @JvmField val BG_FILTER: Int = 0xff1e1e22.toInt()
         @JvmField val BG_FILTER_SELECTED: Int = 0x34ffffff
         @JvmField val BORDER_FILTER_SELECTED: Int = 0x58f5f5f7
-        @JvmField val BG_HOT_CARD: Int = 0xff161c26.toInt()
+        @JvmField val BG_HOT_CARD: Int = 0xff1e1e22.toInt()
         @JvmField val TEXT_PRIMARY: Int = TvV17Theme.TEXT
-        @JvmField val TEXT_SECONDARY: Int = 0xffa4b5cc.toInt()
+        @JvmField val TEXT_SECONDARY: Int = 0xfff5f5f7.toInt()
         @JvmField val TEXT_MUTED: Int = 0xff7b8ca3.toInt()
         @JvmField val TEXT_ON_LIGHT: Int = TvV17Theme.FOCUS_TEXT
 

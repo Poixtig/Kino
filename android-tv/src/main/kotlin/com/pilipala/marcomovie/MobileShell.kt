@@ -205,7 +205,7 @@ internal object MobileShell {
             // Unified Apple tvOS frost-white monochrome glass squircle (adapts cleanly to focused white pill)
             val badgeBg = FocusMotion.lerpColor(0x1affffff, 0x14101013, focusProgress)
             val badgeBorder = FocusMotion.lerpColor(0x28ffffff, 0x24101013, focusProgress)
-            val strokeColor = FocusMotion.lerpColor(0xfff2f4f8.toInt(), 0xff101013.toInt(), focusProgress)
+            val strokeColor = FocusMotion.lerpColor(0xfff5f5f7.toInt(), 0xff101013.toInt(), focusProgress)
             paint.style = Paint.Style.FILL
             paint.color = badgeBg
             val r10 = dp(10f)

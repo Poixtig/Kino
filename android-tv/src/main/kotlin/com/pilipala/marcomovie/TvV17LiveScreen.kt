@@ -140,7 +140,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         title.setTypeface(null, Typeface.BOLD)
         header.addView(title, LinearLayout.LayoutParams(-2, -2))
 
-        val statusBadge = a.text("准备就绪", 12f, 0xccebebf5.toInt())
+        val statusBadge = a.text("准备就绪", 12f, 0xcceeeef1.toInt())
         statusBadge.setSingleLine(true)
         statusBadge.ellipsize = TextUtils.TruncateAt.END
         statusBadge.maxWidth = a.dp(240f)
@@ -216,7 +216,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         pill.setOnClickListener { onClick() }
         pill.setOnFocusChangeListener { _, focused ->
             FocusMotion.unclipAncestors(pill)
-            tv.setTextColor(if (focused) 0xff0b0e14.toInt() else 0xebffffff.toInt())
+            tv.setTextColor(if (focused) 0xff0e0e11.toInt() else 0xebffffff.toInt())
             UiCompat.setElevation(pill, if (focused) a.dp(8f).toFloat() else 0f)
             pill.animate()
                 .scaleX(if (focused) 1.05f else 1f)
@@ -235,7 +235,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         card.background = TvPageSurface.panel(a)
         UiCompat.setElevation(card, a.dp(12f).toFloat())
 
-        val emblem = BroadcastGlyph(a, 0xff7cb8ff.toInt())
+        val emblem = BroadcastGlyph(a, 0xfff5f5f7.toInt())
         card.addView(emblem, LinearLayout.LayoutParams(a.dp(56f), a.dp(56f)))
         a.gap(card, 16)
 
@@ -327,7 +327,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         val logoSlot = FrameLayout(a)
         logoSlot.background =
             TvV17Surface.rounded(0x28ffffff, a.dp(14f).toFloat(), 0x26ffffff, a.dp(1f))
-        val logoMono = a.text("TV", 18f, 0xffd6e4ff.toInt())
+        val logoMono = a.text("TV", 18f, 0xffe8e8eb.toInt())
         logoMono.setTypeface(null, Typeface.BOLD)
         logoMono.gravity = Gravity.CENTER
         inspectorLogoMono = logoMono
@@ -380,7 +380,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         divLp.bottomMargin = a.dp(14f)
         card.addView(divider, divLp)
 
-        val nowLabel = a.text("正在播出", 11.5f, 0xff7cb8ff.toInt())
+        val nowLabel = a.text("正在播出", 11.5f, 0xfff5f5f7.toInt())
         nowLabel.setTypeface(null, Typeface.BOLD)
         inspectorNowLabel = nowLabel
         card.addView(nowLabel)
@@ -398,7 +398,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         progressBar.background = TvV17Surface.rounded(0x24ffffff, a.dp(999f).toFloat(), 0, 0)
         val progressFill = View(a)
         progressFill.background =
-            TvV17Surface.rounded(0xff60a5fa.toInt(), a.dp(999f).toFloat(), 0, 0)
+            TvV17Surface.rounded(0xfff5f5f7.toInt(), a.dp(999f).toFloat(), 0, 0)
         inspectorProgressFill = progressFill
         progressBar.addView(progressFill, FrameLayout.LayoutParams(0, -1))
         progressBar.visibility = View.GONE
@@ -411,7 +411,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         inspectorNextLabel = nextLabel
         card.addView(nextLabel)
 
-        val nextTitle = a.text("", 13f, 0xd4ebebf5.toInt())
+        val nextTitle = a.text("", 13f, 0xd4eeeef1.toInt())
         nextTitle.maxLines = 2
         nextTitle.ellipsize = TextUtils.TruncateAt.END
         nextTitle.setPadding(0, a.dp(3f), 0, a.dp(12f))
@@ -466,7 +466,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         div2Lp.bottomMargin = a.dp(8f)
         card.addView(divider2, div2Lp)
 
-        val legend = a.text("确认 播台 · 菜单 收藏/排台/置顶", 11.5f, 0x99ebebf5.toInt())
+        val legend = a.text("确认 播台 · 菜单 收藏/排台/置顶", 11.5f, 0x99eeeef1.toInt())
         legend.setLineSpacing(a.dp(3f).toFloat(), 1f)
         card.addView(legend)
         return card
@@ -570,13 +570,13 @@ class TvV17LiveScreen(private val a: MainActivity) {
             skCard.setPadding(a.dp(14f), a.dp(12f), a.dp(14f), a.dp(12f))
             skCard.alpha = maxOf(0.32f, 0.78f - sk * 0.08f)
             val titleBar = View(a)
-            titleBar.background = TvV17Surface.rounded(0x28e8ecf2, a.dp(4f).toFloat(), 0, 0)
+            titleBar.background = TvV17Surface.rounded(0x28ececef, a.dp(4f).toFloat(), 0, 0)
             skCard.addView(
                 titleBar,
                 LinearLayout.LayoutParams(a.dp(if (sk % 2 == 0) 156f else 124f), a.dp(13f))
             )
             val subBar = View(a)
-            subBar.background = TvV17Surface.rounded(0x18e8ecf2, a.dp(4f).toFloat(), 0, 0)
+            subBar.background = TvV17Surface.rounded(0x18ececef, a.dp(4f).toFloat(), 0, 0)
             val slp = LinearLayout.LayoutParams(a.dp(if (sk % 2 == 0) 220f else 188f), a.dp(10f))
             slp.topMargin = a.dp(8f)
             skCard.addView(subBar, slp)
@@ -885,24 +885,24 @@ class TvV17LiveScreen(private val a: MainActivity) {
         pill.background = TvV17Surface.rounded(bgColor, a.dp(13f).toFloat(), border, a.dp(1f))
         label.setTextColor(
             when {
-                focused -> 0xff0b0e14.toInt()
+                focused -> 0xff0e0e11.toInt()
                 isFavGroup -> 0xfffbbf24.toInt()
                 selected -> Color.WHITE
-                else -> 0xccebebf5.toInt()
+                else -> 0xcceeeef1.toInt()
             }
         )
         count.setTextColor(
             when {
                 focused -> 0xff4b5563.toInt()
                 selected -> 0xd9ffffff.toInt()
-                else -> 0x80ebebf5.toInt()
+                else -> 0x80eeeef1.toInt()
             }
         )
         val dotColor =
             when {
                 focused -> 0xff0a84ff.toInt()
                 isFavGroup -> 0xfffbbf24.toInt()
-                selected -> 0xff60a5fa.toInt()
+                selected -> 0xfff5f5f7.toInt()
                 else -> Color.TRANSPARENT
             }
         dot.background = TvV17Surface.rounded(dotColor, a.dp(999f).toFloat(), 0, 0)
@@ -1074,9 +1074,9 @@ class TvV17LiveScreen(private val a: MainActivity) {
         card.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
         card.background =
             if (isGrabbed) {
-                TvV17Surface.rounded(0x42FFFFFF, a.dp(15f).toFloat(), 0xFFF2F4F8.toInt(), a.dp(2f))
+                TvV17Surface.rounded(0x42FFFFFF, a.dp(15f).toFloat(), 0xfff4f4f7.toInt(), a.dp(2f))
             } else {
-                glassSurface(0x52161c26, 15f, 0x18ffffff)
+                glassSurface(0x521e1e22, 15f, 0x18ffffff)
             }
 
         // Logo / Monogram avatar
@@ -1088,7 +1088,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
                 0x1effffff,
                 a.dp(1f)
             )
-        val mono = a.text(LivePreferences.channelMonogram(channel.name), 13f, 0xffe2ecff.toInt())
+        val mono = a.text(LivePreferences.channelMonogram(channel.name), 13f, 0xffefeff2.toInt())
         mono.setTypeface(null, Typeface.BOLD)
         mono.gravity = Gravity.CENTER
         logoBox.addView(mono, FrameLayout.LayoutParams(-1, -1))
@@ -1140,7 +1140,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
                 else -> "实时直播流"
             }
         val subView =
-            a.text(subStr, 11.5f, if (isGrabbed) 0xffa7f3d0.toInt() else 0x99ebebf5.toInt())
+            a.text(subStr, 11.5f, if (isGrabbed) 0xfff5f5f7.toInt() else 0x99eeeef1.toInt())
         subView.setSingleLine(true)
         subView.ellipsize = TextUtils.TruncateAt.END
         subView.setPadding(0, a.dp(3f), 0, 0)
@@ -1158,12 +1158,12 @@ class TvV17LiveScreen(private val a: MainActivity) {
             }
         if (metaLabel.isNotEmpty()) {
             val mp =
-                a.text(metaLabel, 10.5f, if (isGrabbed) 0xff06231a.toInt() else 0xff8ec5ff.toInt())
+                a.text(metaLabel, 10.5f, if (isGrabbed) 0xff16161a.toInt() else 0xfff5f5f7.toInt())
             mp.setTypeface(null, Typeface.BOLD)
             mp.setPadding(a.dp(7f), a.dp(3f), a.dp(7f), a.dp(3f))
             mp.background =
                 TvV17Surface.rounded(
-                    if (isGrabbed) 0xFFF2F4F8.toInt() else 0x2260a5fa,
+                    if (isGrabbed) 0xfff4f4f7.toInt() else 0x22f5f5f7,
                     a.dp(999f).toFloat(),
                     0,
                     0
@@ -1198,43 +1198,43 @@ class TvV17LiveScreen(private val a: MainActivity) {
             if (isGrabbed) {
                 TvV17Surface.applyRounded(
                     card,
-                    if (focused) 0xFFF2F4F8.toInt() else 0x42FFFFFF,
+                    if (focused) 0xfff4f4f7.toInt() else 0x42FFFFFF,
                     a.dp(15f).toFloat(),
-                    if (focused) 0xffffffff.toInt() else 0xFFF2F4F8.toInt(),
+                    if (focused) 0xffffffff.toInt() else 0xfff4f4f7.toInt(),
                     a.dp(2f)
                 )
-                nameView.setTextColor(if (focused) 0xff06231a.toInt() else 0xffecfdf5.toInt())
-                subView.setTextColor(if (focused) 0xff064e3b.toInt() else 0xffa7f3d0.toInt())
+                nameView.setTextColor(if (focused) 0xff16161a.toInt() else 0xfff4f4f7.toInt())
+                subView.setTextColor(if (focused) 0xff064e3b.toInt() else 0xfff5f5f7.toInt())
                 TvV17Surface.applyRounded(
                     logoBox,
-                    if (focused) 0x2006231a else 0x22ffffff,
+                    if (focused) 0x2016161a else 0x22ffffff,
                     a.dp(11f).toFloat(),
                     0,
                     0
                 )
-                mono.setTextColor(if (focused) 0xff06231a.toInt() else 0xffd0e2ff.toInt())
+                mono.setTextColor(if (focused) 0xff16161a.toInt() else 0xffe5e5e8.toInt())
             } else {
                 card.background =
                     if (focused) {
                         TvV17Surface.focusPill(a.dp(15f).toFloat())
                     } else {
-                        glassSurface(0x52161c26, 15f, 0x18ffffff)
+                        glassSurface(0x521e1e22, 15f, 0x18ffffff)
                     }
                 nameView.setTextColor(if (focused) TvV17Theme.FOCUS_TEXT else TvV17Theme.TEXT)
-                subView.setTextColor(if (focused) 0xff475569.toInt() else 0x99ebebf5.toInt())
+                subView.setTextColor(if (focused) 0xff475569.toInt() else 0x99eeeef1.toInt())
                 logoBox.background =
                     TvV17Surface.rounded(
-                        if (focused) 0x140b0e14 else TvLiveChannelDrawer.channelMonogramBgColor(channel.name),
+                        if (focused) 0x140e0e11 else TvLiveChannelDrawer.channelMonogramBgColor(channel.name),
                         a.dp(11f).toFloat(),
-                        if (focused) 0x220b0e14 else 0x1effffff,
+                        if (focused) 0x220e0e11 else 0x1effffff,
                         a.dp(1f)
                     )
-                mono.setTextColor(if (focused) 0xff1e293b.toInt() else 0xffd0e2ff.toInt())
+                mono.setTextColor(if (focused) 0xff1e1e22.toInt() else 0xffe5e5e8.toInt())
                 if (pillRef != null) {
-                    pillRef.setTextColor(if (focused) 0xff0f172a.toInt() else 0xff8ec5ff.toInt())
+                    pillRef.setTextColor(if (focused) 0xff16161a.toInt() else 0xfff5f5f7.toInt())
                     pillRef.background =
                         TvV17Surface.rounded(
-                            if (focused) 0x1c0f172a else 0x2260a5fa,
+                            if (focused) 0x1c16161a else 0x22f5f5f7,
                             a.dp(999f).toFloat(),
                             0,
                             0
@@ -1450,14 +1450,14 @@ class TvV17LiveScreen(private val a: MainActivity) {
         tagsRow.removeAllViews()
         val labels = LiveController.streamLabelsFor(a, channel)
         if (labels.isNotEmpty()) {
-            addInspectorMeta(tagsRow, "优选线路", labels[0], 0xff66d4cf.toInt())
+            addInspectorMeta(tagsRow, "优选线路", labels[0], 0xfff5f5f7.toInt())
         }
         if (labels.size > 1) {
             addInspectorMeta(
                 tagsRow,
                 "备份线路",
                 "共 ${labels.size} 条，断流自动切换",
-                0xff93c5fd.toInt()
+                0xfff5f5f7.toInt()
             )
         }
         if (LiveEpgService.supportsCatchup(channel)) {
@@ -1761,7 +1761,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         input.setHintTextColor(0xff6b7280.toInt())
         input.textSize = 14.5f
         input.setPadding(a.dp(14f), a.dp(10f), a.dp(14f), a.dp(10f))
-        input.background = a.bg(0xff242834.toInt(), 12f)
+        input.background = a.bg(0xff1e1e22.toInt(), 12f)
         val wrapped = TvQrInputHelper.wrap(a, input, "搜索直播频道") ?: input
         box.addView(wrapped, LinearLayout.LayoutParams(-1, -2))
         AppDialog.Builder(a)

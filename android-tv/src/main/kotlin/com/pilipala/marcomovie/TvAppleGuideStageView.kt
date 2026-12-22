@@ -186,7 +186,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
                     stageRect.top,
                     stageRect.right,
                     stageRect.bottom,
-                    intArrayOf(0xff0d1322.toInt(), 0xff152238.toInt(), 0xff090d16.toInt()),
+                    intArrayOf(0xff16161a.toInt(), 0xff1e1e22.toInt(), 0xff0e0e11.toInt()),
                     floatArrayOf(0f, 0.55f, 1f),
                     Shader.TileMode.CLAMP,
                 )
@@ -223,7 +223,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
             stageRect.right - inset,
             stageRect.top + inset + navH,
         )
-        fillPaint.color = 0x9a141b29.toInt()
+        fillPaint.color = 0x9a16161a.toInt()
         canvas.drawRoundRect(pillRect, navH * 0.5f, navH * 0.5f, fillPaint)
         strokePaint.color = 0x34ffffff
         strokePaint.strokeWidth = max(1f, dp(0.8f))
@@ -233,7 +233,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         val pillW = pillRect.width() * 0.2f
         val lensX = pillRect.left + dp(4f) + glide * pillW * 1.15f
         tempRect.set(lensX, pillRect.top + dp(2f), lensX + pillW, pillRect.bottom - dp(2f))
-        fillPaint.color = 0x52eef6ff
+        fillPaint.color = 0x52f6f6f9
         canvas.drawRoundRect(tempRect, navH * 0.45f, navH * 0.45f, fillPaint)
 
         val bodyTop = pillRect.bottom + dp(8f)
@@ -244,7 +244,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
             stageRect.left + inset + kbdW,
             stageRect.bottom - inset,
         )
-        fillPaint.color = 0x660b101a
+        fillPaint.color = 0x660e0e11
         canvas.drawRoundRect(tempRect, dp(8f), dp(8f), fillPaint)
 
         val chipActive = chapterPhase >= 0.42f
@@ -258,7 +258,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         canvas.drawRoundRect(pillRect, dp(7f), dp(7f), fillPaint)
         textPaint.textSize = dp(8.5f)
         textPaint.textAlign = Paint.Align.CENTER
-        textPaint.color = if (chipActive) 0xff101218.toInt() else 0xffd8e4f5.toInt()
+        textPaint.color = if (chipActive) 0xff16161a.toInt() else 0xffe5e5e8.toInt()
         canvas.drawText(
             if (zh) "联想：长相思 (▲ 直达)" else "Suggestion: CXS (1x UP)",
             pillRect.centerX(),
@@ -286,7 +286,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
             fillPaint.color = if (lit) 0xff0a84ff.toInt() else 0x24ffffff
             canvas.drawRoundRect(pillRect, dp(4f), dp(4f), fillPaint)
             textPaint.textSize = dp(8f)
-            textPaint.color = if (lit) 0xffffffff.toInt() else 0xcce2ecfa.toInt()
+            textPaint.color = if (lit) 0xffffffff.toInt() else 0xccededf0.toInt()
             canvas.drawText(
                 HOME_KEYS[idx],
                 pillRect.centerX(),
@@ -339,11 +339,11 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
             pillRect.right + dp(72f),
             tempRect.top + dp(16f),
         )
-        fillPaint.color = 0x365e5ce6
+        fillPaint.color = 0x36f5f5f7
         canvas.drawRoundRect(pillRect, dp(4.5f), dp(4.5f), fillPaint)
         strokePaint.color = 0x80bf5af2.toInt()
         canvas.drawRoundRect(pillRect, dp(4.5f), dp(4.5f), strokePaint)
-        textPaint.color = 0xffebd6ff.toInt()
+        textPaint.color = 0xffeaeaed.toInt()
         canvas.drawText("DV · ATMOS", pillRect.centerX(), pillRect.centerY() + dp(3f), textPaint)
 
         when (chapter) {
@@ -354,7 +354,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
                     val speedOffset = (chapterPhase + row * 0.42f) % 1f
                     val dx = stageRect.right - inset - speedOffset * (stageRect.width() - dp(70f))
                     val dy = stageRect.top + dp(46f + row * 18f)
-                    textPaint.color = if (row == 0) 0xeef5f8ff.toInt() else 0xc870d7ff.toInt()
+                    textPaint.color = if (row == 0) 0xeef9f9fc.toInt() else 0xc8f5f5f7.toInt()
                     canvas.drawText(
                         if (row == 0) {
                             if (zh) "高能名场面 · 杜比视界画质绝了" else "Crisp Dolby Vision frame!"
@@ -402,14 +402,14 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
                     stageRect.centerX() + cW * 0.5f,
                     stageRect.top + dp(34f) + cH,
                 )
-                fillPaint.color = 0xdc161d2b.toInt()
+                fillPaint.color = 0xdc1e1e22.toInt()
                 canvas.drawRoundRect(pillRect, cH * 0.5f, cH * 0.5f, fillPaint)
-                strokePaint.color = if (longHold) 0xff5ac8fa.toInt() else 0x54ffffff
+                strokePaint.color = if (longHold) 0xfff5f5f7.toInt() else 0x54ffffff
                 strokePaint.strokeWidth = dp(1.1f)
                 canvas.drawRoundRect(pillRect, cH * 0.5f, cH * 0.5f, strokePaint)
                 textPaint.textAlign = Paint.Align.CENTER
                 textPaint.textSize = dp(9.5f)
-                textPaint.color = if (longHold) 0xff8ae0ff.toInt() else 0xfff5f5f7.toInt()
+                textPaint.color = if (longHold) 0xfff5f5f7.toInt() else 0xfff5f5f7.toInt()
                 val label =
                     if (longHold) {
                         if (zh) "⏩ ×4.0 加速预览" else "⏩ 4.0× Scrub"
@@ -427,7 +427,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
             stageRect.right - inset,
             stageRect.bottom - inset,
         )
-        fillPaint.color = 0xd4161c28.toInt()
+        fillPaint.color = 0xd41e1e22.toInt()
         canvas.drawRoundRect(dockRect, dp(12f), dp(12f), fillPaint)
         strokePaint.color = 0x38ffffff
         strokePaint.strokeWidth = max(1f, dp(1f))
@@ -449,7 +449,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         fillPaint.color = 0x38ffffff
         pillRect.set(barLeft, barY, barRight, barY + dp(2.8f))
         canvas.drawRoundRect(pillRect, dp(1.4f), dp(1.4f), fillPaint)
-        fillPaint.color = if (chapter == 5) 0xff5ac8fa.toInt() else 0xfff5f5f7.toInt()
+        fillPaint.color = if (chapter == 5) 0xfff5f5f7.toInt() else 0xfff5f5f7.toInt()
         pillRect.set(
             barLeft,
             barY,
@@ -478,7 +478,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
             }
             textPaint.textAlign = Paint.Align.CENTER
             textPaint.textSize = dp(8.5f)
-            textPaint.color = if (active) 0xff101218.toInt() else 0xd0dfe8f6.toInt()
+            textPaint.color = if (active) 0xff16161a.toInt() else 0xd0e9e9ec.toInt()
             canvas.drawText(labels[i], pillRect.centerX(), pillRect.centerY() + dp(3f), textPaint)
         }
 
@@ -517,16 +517,16 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         tempRect.set(cx - bodyW * 0.5f, cy - bodyH * 0.5f, cx + bodyW * 0.5f, cy + bodyH * 0.5f)
 
         val radius = bodyW * 0.24f
-        fillPaint.color = 0xff1b202b.toInt()
+        fillPaint.color = 0xff1e1e22.toInt()
         canvas.drawRoundRect(tempRect, radius, radius, fillPaint)
-        strokePaint.color = 0x66dfe8f5
+        strokePaint.color = 0x66e9e9ec
         strokePaint.strokeWidth = dp(1.25f)
         canvas.drawRoundRect(tempRect, radius, radius, strokePaint)
 
         val ringR = bodyW * 0.34f
         val ringCx = tempRect.centerX()
         val ringCy = tempRect.top + dp(12f) + ringR
-        fillPaint.color = 0xff11151e.toInt()
+        fillPaint.color = 0xff16161a.toInt()
         canvas.drawCircle(ringCx, ringCy, ringR, fillPaint)
         strokePaint.color = 0x48ffffff
         strokePaint.strokeWidth = dp(1f)
@@ -551,10 +551,10 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         if (pressRight) {
             val px = ringCx + ringR * 0.64f
             val py = ringCy
-            fillPaint.color = if (longHold) 0xaa0a84ff.toInt() else 0x705ac8fa
+            fillPaint.color = if (longHold) 0xaa0a84ff.toInt() else 0x70f5f5f7
             canvas.drawCircle(px, py, dp(if (longHold) 7f + pulse * 3f else 6.5f), fillPaint)
             if (longHold) {
-                strokePaint.color = 0xff5ac8fa.toInt()
+                strokePaint.color = 0xfff5f5f7.toInt()
                 strokePaint.strokeWidth = dp(2f)
                 val arcProgress = min(1f, (chapterPhase - 0.35f) / 0.55f)
                 pillRect.set(
@@ -569,7 +569,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         if (pressUp) {
             val px = ringCx
             val py = ringCy - ringR * 0.64f
-            fillPaint.color = 0x995ac8fa.toInt()
+            fillPaint.color = 0x99f5f5f7.toInt()
             canvas.drawCircle(px, py, dp(6.5f + pulse * 2f), fillPaint)
         }
 
@@ -582,20 +582,20 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         canvas.drawCircle(ringCx - ringR * 0.66f, ringCy, dp(1.5f), fillPaint)
 
         val okR = ringR * 0.38f
-        fillPaint.color = if (pressOk) 0xfff5f5f7.toInt() else 0xff222836.toInt()
+        fillPaint.color = if (pressOk) 0xfff5f5f7.toInt() else 0xff1e1e22.toInt()
         canvas.drawCircle(ringCx, ringCy, okR, fillPaint)
-        strokePaint.color = if (pressOk) 0xff5ac8fa.toInt() else 0x44ffffff
+        strokePaint.color = if (pressOk) 0xfff5f5f7.toInt() else 0x44ffffff
         strokePaint.strokeWidth = dp(if (pressOk) 1.5f else 0.9f)
         canvas.drawCircle(ringCx, ringCy, okR, strokePaint)
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = dp(6.5f)
-        textPaint.color = if (pressOk) 0xff101218.toInt() else 0xb0ffffff.toInt()
+        textPaint.color = if (pressOk) 0xff16161a.toInt() else 0xb0ffffff.toInt()
         canvas.drawText("OK", ringCx, ringCy + dp(2.3f), textPaint)
 
         val subY = ringCy + ringR + dp(18f)
         val subR = max(dp(7f), bodyW * 0.14f)
         val subDx = bodyW * 0.20f
-        fillPaint.color = 0xff141923.toInt()
+        fillPaint.color = 0xff16161a.toInt()
         canvas.drawCircle(ringCx - subDx, subY, subR, fillPaint)
         canvas.drawCircle(ringCx + subDx, subY, subR, fillPaint)
         strokePaint.color = 0x36ffffff
@@ -603,12 +603,12 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         canvas.drawCircle(ringCx - subDx, subY, subR, strokePaint)
         canvas.drawCircle(ringCx + subDx, subY, subR, strokePaint)
         textPaint.textSize = dp(7f)
-        textPaint.color = 0xa0dce6f5.toInt()
+        textPaint.color = 0xa0e7e7ea.toInt()
         canvas.drawText("‹", ringCx - subDx, subY + dp(2.5f), textPaint)
         canvas.drawText("☰", ringCx + subDx, subY + dp(2.5f), textPaint)
 
         textPaint.textSize = dp(8.5f)
-        textPaint.color = 0xccdfe8f6.toInt()
+        textPaint.color = 0xcce9e9ec.toInt()
         val hint =
             when {
                 mode == MODE_HOME_SEARCH -> if (zh) "遥控 1× ▲ 直达联想" else "1x UP -> Suggestions"

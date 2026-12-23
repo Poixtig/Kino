@@ -1,0 +1,256 @@
+[
+  {
+    "name": "kotlin-compose-compiler-plugin-embeddable",
+    "group": "org.jetbrains.kotlin",
+    "version": "2.5.0",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.5.0/kotlin-compose-compiler-plugin-embeddable-2.5.0.jar",
+    "sha256": "d9d75b3beb706a2b4c2e896e8669d2e30f7229c920c133b7a8ff558dab181129",
+    "file": "kotlin-compose-compiler-plugin-embeddable-2.5.0.jar",
+    "compiler_plugin": true,
+    "java_classes": false
+  },
+  {
+    "name": "runtime-android",
+    "group": "androidx.compose.runtime",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-android/1.7.8/runtime-android-1.7.8.aar",
+    "sha256": "0c4e6366a30cf1f464601a349e0e2cdedb70df5372f2da8597e61087a910a8f8",
+    "file": "runtime-android-1.7.8.aar"
+  },
+  {
+    "name": "runtime-saveable-android",
+    "group": "androidx.compose.runtime",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-saveable-android/1.7.8/runtime-saveable-android-1.7.8.aar",
+    "sha256": "6282f4ae73948d54d0481c5a7ccf5f270fd9ee747199f14e6313f3ccd039b694",
+    "file": "runtime-saveable-android-1.7.8.aar"
+  },
+  {
+    "name": "ui-android",
+    "group": "androidx.compose.ui",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-android/1.7.8/ui-android-1.7.8.aar",
+    "sha256": "d54fb17a87e404f0602c49f5ca48ff0aee4055451c9a5a3c8f14420e0753d1a3",
+    "file": "ui-android-1.7.8.aar"
+  },
+  {
+    "name": "ui-graphics-android",
+    "group": "androidx.compose.ui",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-graphics-android/1.7.8/ui-graphics-android-1.7.8.aar",
+    "sha256": "eb4862ce3997e9dc5c322da5da6b415ee2907f40807766f2a563529bbad46905",
+    "file": "ui-graphics-android-1.7.8.aar"
+  },
+  {
+    "name": "ui-geometry-android",
+    "group": "androidx.compose.ui",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-geometry-android/1.7.8/ui-geometry-android-1.7.8.aar",
+    "sha256": "885496763d8c8ba32f3e6a765bcdb5a39e640bd3577fc5452118d1273e2c0a4a",
+    "file": "ui-geometry-android-1.7.8.aar"
+  },
+  {
+    "name": "ui-text-android",
+    "group": "androidx.compose.ui",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-text-android/1.7.8/ui-text-android-1.7.8.aar",
+    "sha256": "5f7757ad176bf0807a3f98d4e1cd9004ee059cbf05a232062d93e4a050d7dfba",
+    "file": "ui-text-android-1.7.8.aar"
+  },
+  {
+    "name": "ui-unit-android",
+    "group": "androidx.compose.ui",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-unit-android/1.7.8/ui-unit-android-1.7.8.aar",
+    "sha256": "9c37f165af397b6ce8f2b990126e88acda81e158307cf7e0334cc6ba5d41ed49",
+    "file": "ui-unit-android-1.7.8.aar"
+  },
+  {
+    "name": "ui-util-android",
+    "group": "androidx.compose.ui",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-util-android/1.7.8/ui-util-android-1.7.8.aar",
+    "sha256": "5686aaaffc6bed1e93d5edb70c16cd2a14296fb1470c52f6c5a627b1188c235c",
+    "file": "ui-util-android-1.7.8.aar"
+  },
+  {
+    "name": "foundation-android",
+    "group": "androidx.compose.foundation",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/foundation/foundation-android/1.7.8/foundation-android-1.7.8.aar",
+    "sha256": "8445301ed64e3aa3150b27f572855c73238b7824aac164758a8726b7afdff481",
+    "file": "foundation-android-1.7.8.aar"
+  },
+  {
+    "name": "foundation-layout-android",
+    "group": "androidx.compose.foundation",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/foundation/foundation-layout-android/1.7.8/foundation-layout-android-1.7.8.aar",
+    "sha256": "a83233e768e30aab870e6667277ec91dd40adb5663d32f36dfa5dbad367db561",
+    "file": "foundation-layout-android-1.7.8.aar"
+  },
+  {
+    "name": "animation-android",
+    "group": "androidx.compose.animation",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/animation/animation-android/1.7.8/animation-android-1.7.8.aar",
+    "sha256": "a945d77b553a758e4ffe9c93afe2f52435e497e9b218ae8be2c1eba47f3e259c",
+    "file": "animation-android-1.7.8.aar"
+  },
+  {
+    "name": "animation-core-android",
+    "group": "androidx.compose.animation",
+    "version": "1.7.8",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/compose/animation/animation-core-android/1.7.8/animation-core-android-1.7.8.aar",
+    "sha256": "8237488870c73e9b66f7ecab5ec1855b0cafc023b0a937f3f7c65602e2c8c7b2",
+    "file": "animation-core-android-1.7.8.aar"
+  },
+  {
+    "name": "lifecycle-common-jvm",
+    "group": "androidx.lifecycle",
+    "version": "2.8.3",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-jvm/2.8.3/lifecycle-common-jvm-2.8.3.jar",
+    "sha256": "61c873a7327c946ec033c310bb98f3f92eeabcede0e1a5200ab8a1896483c7bf",
+    "file": "lifecycle-common-jvm-2.8.3.jar"
+  },
+  {
+    "name": "lifecycle-runtime-android",
+    "group": "androidx.lifecycle",
+    "version": "2.8.3",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-android/2.8.3/lifecycle-runtime-android-2.8.3.aar",
+    "sha256": "e761ff6f4f07093558b7cd370928f31d53b46ea91441f52dd535da96d4708c2b",
+    "file": "lifecycle-runtime-android-2.8.3.aar"
+  },
+  {
+    "name": "lifecycle-runtime-compose-android",
+    "group": "androidx.lifecycle",
+    "version": "2.8.3",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-compose-android/2.8.3/lifecycle-runtime-compose-android-2.8.3.aar",
+    "sha256": "caceffd076b9874f75eac720ae48cb2e8bfa55631395b97fb0f682d279342a15",
+    "file": "lifecycle-runtime-compose-android-2.8.3.aar"
+  },
+  {
+    "name": "lifecycle-runtime-ktx",
+    "group": "androidx.lifecycle",
+    "version": "2.8.3",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-ktx/2.8.3/lifecycle-runtime-ktx-2.8.3.aar",
+    "sha256": "2d1e046ce2a5e7a594d19c2c3079f53629aaa3bfb08c6ba5835bb7030856fee0",
+    "file": "lifecycle-runtime-ktx-2.8.3.aar"
+  },
+  {
+    "name": "lifecycle-viewmodel-android",
+    "group": "androidx.lifecycle",
+    "version": "2.8.3",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-android/2.8.3/lifecycle-viewmodel-android-2.8.3.aar",
+    "sha256": "bbf54dcc300c81ea91f5667ac0b85934b2cbcaffc0806d8389df146cc2148a5c",
+    "file": "lifecycle-viewmodel-android-2.8.3.aar"
+  },
+  {
+    "name": "lifecycle-process",
+    "group": "androidx.lifecycle",
+    "version": "2.8.3",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-process/2.8.3/lifecycle-process-2.8.3.aar",
+    "sha256": "d3fa2257cd4cf512717dc08c13338872b136b97d2d510fce373b9cc391ea19b9",
+    "file": "lifecycle-process-2.8.3.aar"
+  },
+  {
+    "name": "savedstate",
+    "group": "androidx.savedstate",
+    "version": "1.2.1",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate/1.2.1/savedstate-1.2.1.aar",
+    "sha256": "21a7d4bcf6bdb94ad7b9283801529300b4fbb8808ca4f191e0cdce6fd8e4705a",
+    "file": "savedstate-1.2.1.aar"
+  },
+  {
+    "name": "savedstate-ktx",
+    "group": "androidx.savedstate",
+    "version": "1.2.1",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-ktx/1.2.1/savedstate-ktx-1.2.1.aar",
+    "sha256": "8553f87e7136c24ec5243560f48f1c32cba56daa77722f89589a5cafcb8f7894",
+    "file": "savedstate-ktx-1.2.1.aar"
+  },
+  {
+    "name": "collection-ktx",
+    "group": "androidx.collection",
+    "version": "1.4.2",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-ktx/1.4.2/collection-ktx-1.4.2.jar",
+    "sha256": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3",
+    "file": "collection-ktx-1.4.2.jar"
+  },
+  {
+    "name": "graphics-path",
+    "group": "androidx.graphics",
+    "version": "1.0.1",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/graphics/graphics-path/1.0.1/graphics-path-1.0.1.aar",
+    "sha256": "8ca4032b6d79b351f0b59ad4b580eddbb9423e1652f7c958830687f1eee2ec03",
+    "file": "graphics-path-1.0.1.aar"
+  },
+  {
+    "name": "autofill",
+    "group": "androidx.autofill",
+    "version": "1.0.0",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/autofill/autofill/1.0.0/autofill-1.0.0.aar",
+    "sha256": "c9468f56e05006ea151a426c54957cd0799b8b83a579d2846dd22061f33e5ecd",
+    "file": "autofill-1.0.0.aar"
+  },
+  {
+    "name": "emoji2",
+    "group": "androidx.emoji2",
+    "version": "1.3.0",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2/1.3.0/emoji2-1.3.0.aar",
+    "sha256": "2bf23818b23a996ddaa1b5fd5bb32129daff6bbb2dce15166e2fccdd2010b1a5",
+    "file": "emoji2-1.3.0.aar"
+  },
+  {
+    "name": "startup-runtime",
+    "group": "androidx.startup",
+    "version": "1.1.1",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.aar",
+    "sha256": "e0a6329a371262fe4c450372b70fdaf33b769ef6917094723787cfce896b1dd3",
+    "file": "startup-runtime-1.1.1.aar"
+  },
+  {
+    "name": "tracing",
+    "group": "androidx.tracing",
+    "version": "1.0.0",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.0.0/tracing-1.0.0.aar",
+    "sha256": "07b8b6139665b884a162eccf97891ca50f7f56831233bf25168ae04f7b568612",
+    "file": "tracing-1.0.0.aar"
+  },
+  {
+    "name": "profileinstaller",
+    "group": "androidx.profileinstaller",
+    "version": "1.3.1",
+    "license": "The Apache Software License, Version 2.0",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/profileinstaller/profileinstaller/1.3.1/profileinstaller-1.3.1.aar",
+    "sha256": "d0e402ec31f24028a1dc7eb6a0a3f9d9635c1459392cd734396343b73d673948",
+    "file": "profileinstaller-1.3.1.aar"
+  }
+]

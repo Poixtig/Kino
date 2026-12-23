@@ -104,24 +104,6 @@
     "sha256": "1804105e9e05fdd8f760413bad5de498c381aa329f4f9d94c851bc891ac654c6"
   },
   {
-    "name": "lifecycle-common",
-    "group": "androidx.lifecycle",
-    "version": "2.6.2",
-    "license": "The Apache Software License, Version 2.0",
-    "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common/2.6.2/lifecycle-common-2.6.2.jar",
-    "sha256": "f34831b6c71cd844e1d35d1be49d5e79447c5ab856346531b1e8676fda7374b1",
-    "file": "lifecycle-common-2.6.2.jar"
-  },
-  {
-    "name": "lifecycle-runtime",
-    "group": "androidx.lifecycle",
-    "version": "2.6.2",
-    "license": "The Apache Software License, Version 2.0",
-    "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime/2.6.2/lifecycle-runtime-2.6.2.aar",
-    "sha256": "4867fd5279742fba8388821930cb2affe06d81a52814e7e41e70392ea0ef887c",
-    "file": "lifecycle-runtime-2.6.2.aar"
-  },
-  {
     "name": "media",
     "group": "androidx.media",
     "version": "1.7.0",

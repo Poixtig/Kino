@@ -1,3 +1,9 @@
+## v0.1.99 (Build 210)
+
+- Jetpack Compose 阶段 A 基座打通：自研 Python + kotlinc 2.5.0 构建管线正式接入 `kotlin-compose-compiler-plugin-embeddable-2.5.0` 与 Jetpack Compose 1.7.8 核心运行时（全量 SHA-256 锁定），构建无继承侵入的 `KinoComposeHostBridge` 生命周期桥接层。
+- 建立统一 `KinoComposeTheme` 与 `TvObsidianFocusSurface`：原生物理弹簧焦点（`spring`）、流光镜面纯白边线、珍珠白反色、等宽数字（`tnum`）与 `elevation = 0.dp` 零光晕防烧屏规范。
+- 首个完整 Compose TV 模块上线：软件更新中心（`KinoComposeUpdateScreen`）全面切换至 Jetpack Compose 渲染，支持平滑弹簧进度条、遥控器物理焦点回弹与零闪烁实时状态刷新。
+
 ## v0.1.98 (Build 209)
 
 - 字幕字体智能子集瘦身：将内置思源黑体可变字体裁剪至 10,107 个核心字幕字符（完整覆盖 GB2312 简体、Big5 一级常用繁体、日文假名及英数标点），完整保留 `300..800` 无级字重调节能力，同时使安装包体积直降约 7.3 MiB。

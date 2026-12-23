@@ -29,6 +29,11 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import com.pilipala.marcomovie.compose.KinoComposeHostBridge
+import com.pilipala.marcomovie.compose.KinoComposeUpdateScreen
+import com.pilipala.marcomovie.compose.KinoComposeUpdateUiState
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -62,6 +67,7 @@ internal class UpdateScreen(
     private var modeValueView: TextView? = null
     private var channelValueView: TextView? = null
     private var currentRawNotes: String = ""
+    private var composeUiState: MutableState<KinoComposeUpdateUiState>? = null
 
     internal class PreviewNotes(
         overview: String?,
@@ -92,8 +98,116 @@ internal class UpdateScreen(
     fun show() {
         a.renderPage("", "")
         a.updateScreen = this
-        a.body?.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(28f))
-        showTvLayout()
+        val stateHolder = mutableStateOf(buildComposeUiState())
+        composeUiState = stateHolder
+        a.scroll?.visibility = View.GONE
+        val composeView =
+            KinoComposeHostBridge.createComposeView(a) {
+                KinoComposeUpdateScreen(
+                    state = stateHolder.value,
+                    onPrimaryClick = {
+                        when {
+                            updates.busy -> updates.cancel()
+                            updates.ready() -> install()
+                            updates.available != null -> updates.download()
+                            else -> updates.check(true)
+                        }
+                    },
+                    onSecondaryClick = {
+                        if (updates.busy) updates.cancel() else updates.check(true)
+                    },
+                    onViewAllNotesClick = { showFullReleaseNotesDialog() },
+                    onModeClick = { modeDialog() },
+                    onInstallClick = { install() },
+                    onChannelClick = { channelDialog() },
+                )
+            }
+        a.root?.addView(composeView, FrameLayout.LayoutParams(-1, -1))
+        a.tvInitialFocus = composeView
+        refresh()
+    }
+
+    private fun buildComposeUiState(): KinoComposeUpdateUiState {
+        val installedVer = UpdateManager.installedVersion(a)
+        val tv = a.isTvDevice()
+        val platformLabel = if (tv) "Android TV 端" else "Android 手机端"
+        val rel = updates.available
+        val chShort = KinoUpdateScreenPolicySupport.channelShortName(updates.channel())
+        val chFull = KinoUpdateScreenPolicySupport.channelName(updates.channel())
+
+        val heroVer = if (rel != null) "版本 ${rel.version}" else "版本 $installedVer"
+        val heroMeta =
+            if (rel != null && rel.size > 0) {
+                val sizeMb = String.format(Locale.US, "%.1f MB", rel.size / (1024f * 1024f))
+                val relTag = if (rel.preview) "测试版可用" else "新版本可用"
+                "$platformLabel · $relTag · $sizeMb"
+            } else {
+                "$platformLabel · $chFull · 已安装 $installedVer"
+            }
+
+        val statusStr =
+            "当前版本 $installedVer · $chShort\n" +
+                updates.message +
+                (if (updates.percent >= 0) " · ${updates.percent}%" else "") +
+                "\n" +
+                modeName(updates.mode())
+
+        val relVer = rel?.version
+        val primaryLabel =
+            if (!updates.busy && rel == null && updates.lastCheckFailed) {
+                "重试检查更新"
+            } else {
+                resolvePrimaryButtonLabel(updates.busy, updates.downloading, updates.ready(), relVer, tv)
+            }
+        val showSecondary = !updates.busy && rel != null
+
+        currentRawNotes = rel?.notes ?: ""
+        val notesHead: String
+        val notesBadge: String
+        val notesList: List<String>
+        val viewAllLabel: String
+        if (rel != null && !rel.notes.isNullOrBlank()) {
+            val preview = buildPreviewData(rel.notes, TV_PREVIEW_MAX_ITEMS)
+            notesHead = "版本 ${rel.version} 更新亮点"
+            notesBadge = if (preview.totalItems > 0) "共 ${preview.totalItems} 项" else ""
+            val items = ArrayList<String>()
+            if (preview.overview.isNotBlank()) items.add(preview.overview)
+            for (p in preview.previewItems) items.add("• $p")
+            notesList = items
+            viewAllLabel =
+                if (preview.hiddenItems > 0) {
+                    "查看全部更新内容（共 ${preview.totalItems} 项） ›"
+                } else {
+                    "查看完整更新日志  ›"
+                }
+        } else {
+            notesHead = "版本特性与安全保障"
+            notesBadge = ""
+            notesList =
+                listOf(
+                    "• 镜像站优先加速：检查更新与下载 APK 均优先拉取镜像站资源，异常时自动切换 GitHub",
+                    "• 平台独立演进：手机端与电视端按各自平台节奏独立发布版本号",
+                    "• 完整性与签名保护：安装前严格校验 SHA-256 与应用签名，覆盖升级保留全部来源配置与历史记录",
+                )
+            viewAllLabel = "查看更新说明详情  ›"
+        }
+
+        return KinoComposeUpdateUiState(
+            heroVersionTitle = heroVer,
+            heroMetaSubtitle = heroMeta,
+            statusText = statusStr,
+            showProgress = updates.busy && updates.percent >= 0,
+            progressPercent = Math.max(0, Math.min(100, updates.percent)),
+            primaryButtonLabel = primaryLabel,
+            showSecondaryButton = showSecondary,
+            secondaryButtonLabel = "重新检查",
+            notesHeading = notesHead,
+            notesCountBadge = notesBadge,
+            notesItems = notesList,
+            viewAllNotesLabel = viewAllLabel,
+            modeLabel = "${modeName(updates.mode())}  ›",
+            channelLabel = "$chShort  ›",
+        )
     }
 
     private fun showTvLayout() {
@@ -484,6 +598,10 @@ internal class UpdateScreen(
     }
 
     fun refresh() {
+        composeUiState?.let {
+            it.value = buildComposeUiState()
+            return
+        }
         val installedVer = UpdateManager.installedVersion(a)
         val tv = a.isTvDevice()
         val platformLabel = if (tv) "Android TV 端" else "Android 手机端"

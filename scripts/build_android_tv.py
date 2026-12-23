@@ -62,6 +62,7 @@ def main():
     android_jar = tv_compile_sdk()
 
     dependencies = []
+    compiler_plugins = []
     native_files = {}
     java_resources = {}
     resource_dirs = []
@@ -69,7 +70,7 @@ def main():
     dep_proguard_files = []
 
     items = json.loads((MODULE / 'dependencies.json').read_text(encoding='utf-8'))
-    for filename in ('media-dependencies.json', 'torrent-dependencies.json', 'decoder-dependencies.json'):
+    for filename in ('media-dependencies.json', 'torrent-dependencies.json', 'decoder-dependencies.json', 'compose-dependencies.json'):
         manifest = MODULE / filename
         if manifest.exists():
             items += json.loads(manifest.read_text(encoding='utf-8'))
@@ -132,9 +133,11 @@ def main():
                     pg = unpack / 'proguard.txt'
                     pg.write_bytes(z.read('proguard.txt'))
                     dep_proguard_files.append(pg)
-                if (unpack / 'res').exists():
+                if (unpack / 'res').exists() and any(p.is_file() for p in (unpack / 'res').rglob('*')):
                     resource_dirs.append(unpack / 'res')
         else:
+            if item.get('compiler_plugin'):
+                compiler_plugins.append(jar)
             if item.get('java_classes', True):
                 dependencies.append(jar)
             if item['name'] == 'OkHttp':
@@ -298,6 +301,7 @@ def main():
             '-jvm-target', '1.8',
             '-no-stdlib',
             '-no-reflect',
+            *[f'-Xplugin={p}' for p in compiler_plugins],
             '-classpath', base_cp,
             '-d', BUILD / 'classes',
             '@' + str(kt_argfile),

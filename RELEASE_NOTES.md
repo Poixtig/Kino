@@ -1,3 +1,10 @@
+## v0.2.0 (Build 211)
+
+### Jetpack Compose Phase B — Core Browsing Overhaul (Home, Library & Global Search)
+- **Shared Compose TV Browsing Kit**: Added `KinoComposeBrowsingComponents` with `KinoPosterImage` (reusing the multi-tier disk/memory `ImageLoader` with smooth alpha fade-in), `TvComposePosterCard` (spring-physics D-pad focus scaling, flowing specular highlight rim with zero shadow elevation, tabular-numeral badges, and watch-progress bar), `TvComposeFilterChip`, and `TvComposeHeroStage` (`Crossfade` full-bleed backdrop + staggered `AnimatedContent` typography).
+- **Compose Home & Source Library (`KinoComposeHomeScreen`)**: Unified the cinema Hero stage, horizontal curated shelves (Continue Watching, Hot Dramas, Movies, Anime, Variety), and multi-column Source Library grid inside a single 60fps obsidian `LazyColumn` with native `focusRestorer` memory on every shelf and category tab strip, live Hero preview when focusing shelf cards, and seamless `HomeDock` navigation.
+- **Compose Global Search (`KinoComposeSearchScreen`)**: Upgraded TV Global Search to a two-pane Compose layout with spring-focus A-Z/0-9 Pinyin keyboard, Pinyin candidate and recent-query strips, live animated search progress bar, `focusRestorer` source filter pills with `tnum` hit counts, and a 4-column poster wall.
+
 ## v0.1.99 (Build 210)
 
 - Jetpack Compose 阶段 A 基座打通：自研 Python + kotlinc 2.5.0 构建管线正式接入 `kotlin-compose-compiler-plugin-embeddable-2.5.0` 与 Jetpack Compose 1.7.8 核心运行时（全量 SHA-256 锁定），构建无继承侵入的 `KinoComposeHostBridge` 生命周期桥接层。

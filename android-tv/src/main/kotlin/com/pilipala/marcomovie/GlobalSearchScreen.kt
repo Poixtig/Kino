@@ -88,6 +88,8 @@ class GlobalSearchScreen(
     @JvmField var retrySource: Button? = null
     @JvmField var closed: Boolean = false
     @JvmField var pageTicket: Int = 0
+    @JvmField internal val composeBridge: com.pilipala.marcomovie.compose.KinoComposeSearchBridge =
+        com.pilipala.marcomovie.compose.KinoComposeSearchBridge(this)
     @JvmField var searchSerial: Int = 0
     @JvmField var filterSwitchSerial: Int = 0
     @JvmField var candidatePage: Int = 0
@@ -1313,6 +1315,7 @@ class GlobalSearchScreen(
         } else {
             a.tvInitialFocus = input
         }
+        composeBridge.mountIfTv()
     }
 
     private fun createSearchEditText(tvStyle: Boolean): EditText =
@@ -1794,6 +1797,7 @@ class GlobalSearchScreen(
 
     fun renderCandidates() {
         KinoSearchKeyboardController.renderCandidates(this)
+        composeBridge.sync()
     }
 
     fun effectiveSearchTerm(): String {
@@ -1999,6 +2003,7 @@ class GlobalSearchScreen(
 
     fun renderFilters() {
         KinoSearchResultsController.renderFilters(this)
+        composeBridge.sync()
     }
 
     fun addFilter(label: String, key: String) {
@@ -2042,6 +2047,7 @@ class GlobalSearchScreen(
 
     fun renderTvResults() {
         KinoSearchResultsController.renderTvResults(this)
+        composeBridge.sync()
     }
 
     fun formatCardMeta(video: Cms.Video, site: Cms.Site): String =

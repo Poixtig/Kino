@@ -413,7 +413,7 @@ object KinoSearchResultsController {
         return collectRankedHitsForFilter(s, s.activeFilter)
     }
 
-    private fun collectRankedHitsForFilter(
+    internal fun collectRankedHitsForFilter(
         s: GlobalSearchScreen,
         filterKey: String?,
     ): List<TvSearchMatcher.Hit> {

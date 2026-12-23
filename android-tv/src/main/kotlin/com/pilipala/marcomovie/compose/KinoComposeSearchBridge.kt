@@ -1,0 +1,190 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
+package com.pilipala.marcomovie.compose
+
+import android.view.View
+import android.widget.FrameLayout
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
+import com.pilipala.marcomovie.GlobalSearchScreen
+import com.pilipala.marcomovie.KinoSearchGroupAndHistory
+import com.pilipala.marcomovie.KinoSearchResultsController
+import com.pilipala.marcomovie.SearchCoordinator
+import com.pilipala.marcomovie.SourceDisplayName
+import com.pilipala.marcomovie.TvEpisodeFirstPaint
+
+/**
+ * Bridges [GlobalSearchScreen] multi-source search coordinator & Pinyin keyboard state
+ * to [KinoComposeSearchScreen] on Android TV.
+ */
+internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
+    private val uiState: MutableState<KinoComposeSearchUiState> = mutableStateOf(KinoComposeSearchUiState())
+    private var composeView: ComposeView? = null
+
+    fun mountIfTv() {
+        val a = host.a
+        if (!a.isTvDevice()) return
+        val root = a.root ?: return
+        if (composeView != null && composeView?.parent === root) {
+            sync()
+            return
+        }
+        val actions = KinoComposeSearchActions(
+            onInputKey = { key ->
+                val kb = host.keyboard ?: return@KinoComposeSearchActions
+                kb.input(key.lowercase())
+                host.changed(true)
+                sync()
+            },
+            onBackspace = {
+                val kb = host.keyboard ?: return@KinoComposeSearchActions
+                kb.backspace()
+                host.changed(true)
+                sync()
+            },
+            onClear = {
+                val kb = host.keyboard ?: return@KinoComposeSearchActions
+                kb.clear()
+                host.changed(true)
+                sync()
+            },
+            onSubmit = {
+                host.submit(true)
+                sync()
+            },
+            onToggleExactMatch = {
+                host.setExactMatchMode(!host.exactMatchMode)
+                sync()
+            },
+            onPickCandidate = { candidate ->
+                val kb = host.keyboard ?: return@KinoComposeSearchActions
+                kb.select(candidate)
+                host.changed(true)
+                sync()
+            },
+            onPickRecent = { query ->
+                val kb = host.keyboard ?: return@KinoComposeSearchActions
+                kb.set(query)
+                host.changed(true)
+                host.submit(true)
+                sync()
+            },
+            onSelectFilter = { key ->
+                host.selectFilter(key)
+                sync()
+            },
+            onOpenResult = { site, video ->
+                TvEpisodeFirstPaint.fromClick {
+                    if (host.submitted.isNotBlank()) {
+                        host.saveHistory(host.submitted)
+                    }
+                    a.openListing(site, video)
+                }
+            },
+            onLoadMore = {
+                host.moreResults?.performClick()
+                sync()
+            },
+            onRetryFailed = {
+                host.retrySelected()
+                sync()
+            },
+        )
+        val cv = KinoComposeHostBridge.createComposeView(a) {
+            KinoComposeSearchScreen(
+                activity = a,
+                state = uiState.value,
+                actions = actions,
+            )
+        }
+        cv.tag = "primary"
+        root.addView(cv, FrameLayout.LayoutParams(-1, -1))
+        a.body?.visibility = View.GONE
+        composeView = cv
+        a.tvInitialFocus = cv
+        sync()
+    }
+
+    fun sync() {
+        val a = host.a
+        if (!a.isTvDevice() || composeView == null) return
+        val kb = host.keyboard
+        val recent = try {
+            KinoSearchGroupAndHistory.loadHistory(a, host.current())
+        } catch (_: Throwable) {
+            emptyList()
+        }
+
+        // Build source filter tabs with tnum hit counts
+        val filterTabs = ArrayList<ComposeSearchFilterTab>()
+        var totalHits = 0
+        var failedSources = false
+        for (res in host.results.values) {
+            totalHits += res.videos.size
+            if (res.outcome == SearchCoordinator.Outcome.FAILED || res.outcome == SearchCoordinator.Outcome.TIMEOUT) {
+                failedSources = true
+            }
+        }
+        if (host.submitted.isNotBlank()) {
+            filterTabs.add(ComposeSearchFilterTab("", "全部", totalHits))
+            for (res in host.results.values) {
+                if (res.videos.isNotEmpty() || res.site.key == host.activeFilter) {
+                    val label = SourceDisplayName.format(a, res.site.name)
+                    filterTabs.add(ComposeSearchFilterTab(res.site.key, label, res.videos.size))
+                }
+            }
+        }
+
+        // Collect currently visible ranked cards from GlobalSearchScreen
+        val ranked = if (host.submitted.isNotBlank()) {
+            KinoSearchResultsController.collectRankedHitsForFilter(host, host.activeFilter)
+        } else {
+            emptyList()
+        }
+        val visibleLimit = host.shownLimit.coerceAtLeast(20)
+        val cards = ArrayList<ComposeSearchResultCard>(minOf(ranked.size, visibleLimit))
+        for (i in 0 until minOf(ranked.size, visibleLimit)) {
+            val hit = ranked[i]
+            val site = hit.site ?: continue
+            val video = hit.video ?: continue
+            cards.add(
+                ComposeSearchResultCard(
+                    stableKey = hit.stableKey(),
+                    site = site,
+                    video = video,
+                    sourceLabel = SourceDisplayName.format(a, site.name),
+                ),
+            )
+        }
+
+        val canLoadMore = host.moreResults?.visibility == View.VISIBLE
+        val moreLabel = host.moreResults?.text?.toString().orEmpty().ifBlank { "展开更多结果" }
+        val hintText = host.resultHint?.text?.toString().orEmpty()
+
+        uiState.value = KinoComposeSearchUiState(
+            query = kb?.query().orEmpty(),
+            committed = kb?.committed().orEmpty(),
+            composition = kb?.composition().orEmpty(),
+            submitted = host.submitted,
+            exactMatch = host.exactMatchMode,
+            searching = host.submitted.isNotBlank() && host.finished < host.sourceCount,
+            finishedSources = host.finished,
+            totalSources = host.sourceCount,
+            totalHits = totalHits,
+            candidates = kb?.candidates() ?: emptyList(),
+            recentQueries = recent,
+            filters = filterTabs,
+            activeFilterKey = host.activeFilter,
+            items = cards,
+            canLoadMore = canLoadMore,
+            loadMoreLabel = moreLabel,
+            statusHint = hintText,
+            hasFailedSources = failedSources,
+        )
+    }
+
+    fun requestFocusOnResume() {
+        composeView?.post { composeView?.requestFocus() }
+    }
+}

@@ -39,6 +39,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     private var deferredFocusWork: Runnable? = null
 
     @JvmField val curatedRenderer: HomeCuratedRenderer = HomeCuratedRenderer(this)
+    @JvmField internal val composeBridge: com.pilipala.marcomovie.compose.KinoComposeHomeBridge =
+        com.pilipala.marcomovie.compose.KinoComposeHomeBridge(this)
     @JvmField val COLUMNS: Int
     @JvmField val navScale: Float
     @JvmField var sourceSwitchSerial: Long = 0L
@@ -796,6 +798,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         retainedEngineEpoch = a.engineEpoch
         retainedAppearance = appearance()
         a.current?.retainedHome = this
+        composeBridge.mountIfTv()
 
         if (a.isTvDevice()) {
             SourcePicker.prewarmForHomeIdle(a)
@@ -1219,6 +1222,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                 }
             }
         }
+        composeBridge.sync()
+        composeBridge.requestFocusOnResume()
         return true
     }
 
@@ -1399,6 +1404,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
 
     private fun renderCuratedSection(catalog: TvCuratedHome.Catalog) {
         curatedRenderer.renderCuratedSection(catalog)
+        composeBridge.sync()
     }
 
     fun completeColdMovieShelf() {
@@ -1492,6 +1498,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                 alignSwitchAnchorIfActive(!snap.recommendationsPending && st.ready)
             }
         }
+        composeBridge.sync()
     }
 
     fun reloadCurrentCategory() {
@@ -1907,6 +1914,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
 
     fun drawGrid(append: Boolean) {
         KinoHomeGridRenderer.drawGrid(this, append)
+        composeBridge.sync()
     }
 
     /** Moves focus to the card awaited after "加载更多", once it is laid out. */
@@ -1921,6 +1929,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     /** Keeps "加载更多" hidden during normal browsing (only shown as retry on failure). */
     fun updateMore() {
         KinoHomeGridRenderer.updateMore(this)
+        composeBridge.sync()
     }
 
     /** Shows an explicit "继续筛选下一页" action when active filtering has more server pages. */

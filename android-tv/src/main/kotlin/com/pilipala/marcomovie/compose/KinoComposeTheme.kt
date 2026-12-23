@@ -63,7 +63,7 @@ internal object KinoComposeTokens {
 
     val TextPrimary = Color(TvDesignTokens.TEXT_PRIMARY)
     val TextSecondary = Color(TvDesignTokens.TEXT_SECONDARY)
-    val TextMuted = Color(TvDesignTokens.TEXT_MUTED)
+    val TextMuted = Color(TvDesignTokens.TEXT_TERTIARY)
     val TextOnFocus = Color(TvDesignTokens.TEXT_ON_FOCUS)
 
     val PanelBrush: Brush = Brush.verticalGradient(listOf(PanelTop, PanelBottom))

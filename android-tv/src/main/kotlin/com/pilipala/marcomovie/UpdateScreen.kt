@@ -117,7 +117,7 @@ internal class UpdateScreen(
                         if (updates.busy) updates.cancel() else updates.check(true)
                     },
                     onViewAllNotesClick = { showFullReleaseNotesDialog() },
-                    onModeClick = { modeDialog() },
+                    onModeClick = { mode() },
                     onInstallClick = { install() },
                     onChannelClick = { channelDialog() },
                 )

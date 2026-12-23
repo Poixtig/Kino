@@ -47,9 +47,7 @@ public class PlaybackControls internal constructor(
     @JvmField val a: MainActivity = host
     @JvmField internal val danmuController: PlaybackDanmuController = PlaybackDanmuController(this)
     @JvmField internal val trackController: PlaybackTrackController = PlaybackTrackController(this)
-    private var seekFramePreview: TvSeekFramePreview? = null
-    private var seekPreviewAnchor: TvSeekPreviewAnchor? = null
-    private val seekPreviewPreference: TvSeekPreviewPreference?
+    private var seekTimeNeedle: TvSeekTimeNeedle? = null
     private var sliderCancelled = false
     @JvmField val modernTv: Boolean
     @JvmField val site: Cms.Site = s
@@ -381,12 +379,6 @@ public class PlaybackControls internal constructor(
         a.playbackLayer?.addView(sleepWarningPill, sleepLp)
 
         timeline = SeekBar(a)
-        seekPreviewPreference =
-            if (a.isTvDevice()) {
-                TvSeekPreviewPreference(a.prefs) { enabled -> setSeekPreviewEnabled(enabled) }
-            } else {
-                null
-            }
         timeline.tag = "timeline"
         timeline.setBackgroundColor(Color.TRANSPARENT)
         UiCompat.setDefaultFocusHighlightEnabled(timeline, false)
@@ -464,17 +456,15 @@ public class PlaybackControls internal constructor(
                             }
                         } else {
                             val dur = player.getDuration()
-                            val prevPos = player.getCurrentPosition()
                             if (communityIntroSec > 5 && position < communityIntroSec * 1000 - 2000) {
                                 introAutoSkipCancelledForEpisode = true
                             }
-                            if (dur > 0) {
-                                if (seekPreviewAnchor == null && a.isTvDevice()) {
-                                    seekPreviewAnchor = TvSeekPreviewAnchor(a, timeline)
+                            if (dur > 0 && a.isTvDevice()) {
+                                if (seekTimeNeedle == null) {
+                                    seekTimeNeedle = TvSeekTimeNeedle(a, timeline)
                                 }
-                                seekPreviewAnchor?.update(position, dur, position - prevPos, 1)
-                                seekPreviewAnchor?.scheduleEnd(900L)
-                                seekFramePreview?.request(position, dur)
+                                seekTimeNeedle?.update(position, dur)
+                                seekTimeNeedle?.scheduleEnd(800L)
                             }
                             recordUserSeek(position)
                             player.seekTo(position)
@@ -596,7 +586,8 @@ public class PlaybackControls internal constructor(
 
     fun onSwitchingAway() {
         cancelSourceWarmup()
-        seekPreviewPreference?.close()
+        seekTimeNeedle?.close()
+        seekTimeNeedle = null
         danmuLoadSerial++
         closeSegmentedDanmuSession()
         danmaku.clearAll()
@@ -935,61 +926,33 @@ public class PlaybackControls internal constructor(
         KinoPlaybackToolbarController.refreshTooltipForCurrentFocus(this)
     }
 
-    private fun setSeekPreviewEnabled(enabled: Boolean) {
-        if (seekPreviewAnchor == null && a.isTvDevice()) {
-            seekPreviewAnchor = TvSeekPreviewAnchor(a, timeline)
-        }
-        if (enabled) {
-            seekFramePreview?.close()
-            seekFramePreview = seekPreviewAnchor?.let { TvSeekFramePreview.create(a, site, resolved, it) }
-        } else {
-            seekFramePreview?.close()
-            seekFramePreview = null
-            seekPreviewAnchor?.clearPreviewBitmap()
-        }
-    }
-
     internal fun updateRemoteSeekPreview(gesture: SeekGesture) {
-        if (seekPreviewAnchor == null && a.isTvDevice()) {
-            seekPreviewAnchor = TvSeekPreviewAnchor(a, timeline)
+        if (!a.isTvDevice()) return
+        if (seekTimeNeedle == null) {
+            seekTimeNeedle = TvSeekTimeNeedle(a, timeline)
         }
-        val now = android.os.SystemClock.uptimeMillis()
-        val curPos =
-            if (a.player != null && a.prepared) a.player!!.getCurrentPosition()
-            else gesture.initialTarget
-        val deltaMs = gesture.target - curPos
-        val speedSec = gesture.speed(now)
-        val speedMult =
-            when {
-                !gesture.accelerated(now) -> 1
-                speedSec >= 120 -> 8
-                speedSec >= 50 -> 4
-                else -> 2
-            }
-        seekPreviewAnchor?.update(gesture.target, gesture.duration, deltaMs, speedMult)
-        seekFramePreview?.requestRemote(gesture)
+        seekTimeNeedle?.update(gesture.target, gesture.duration)
     }
 
     fun settleSeekPreview(target: Int, duration: Int) {
-        seekPreviewAnchor?.update(target, duration)
-        seekPreviewAnchor?.scheduleEnd(900L)
-        if (seekFramePreview != null) {
-            seekFramePreview!!.settle(target, duration)
-        }
+        seekTimeNeedle?.update(target, duration)
+        seekTimeNeedle?.scheduleEnd(800L)
     }
 
     fun cancelCommittedSeekPreview() {
-        seekFramePreview?.endCommit()
+        // No-op: time needle does not hold a frame commit lock.
     }
 
     fun updateTouchSeekPreview(target: Int, duration: Int) {
-        seekPreviewAnchor?.update(target, duration)
-        seekFramePreview?.request(target, duration)
+        if (!a.isTvDevice()) return
+        if (seekTimeNeedle == null) {
+            seekTimeNeedle = TvSeekTimeNeedle(a, timeline)
+        }
+        seekTimeNeedle?.update(target, duration)
     }
 
     fun cancelSeekPreview() {
-        seekPreviewAnchor?.end()
-        seekFramePreview?.cancel()
+        seekTimeNeedle?.end()
     }
 
     private fun styleModernTimeline(focused: Boolean) {
@@ -1425,7 +1388,8 @@ public class PlaybackControls internal constructor(
 
     fun close() {
         cancelSourceWarmup()
-        seekPreviewPreference?.close()
+        seekTimeNeedle?.close()
+        seekTimeNeedle = null
         cancelPendingSkipTap()
         hideButtonTooltip(true)
         (buttonTooltip?.parent as? ViewGroup)?.removeView(buttonTooltip)
@@ -2059,9 +2023,7 @@ public class PlaybackControls internal constructor(
             val maxVal = max(duration, position)
             if (timeline.max != maxVal) timeline.max = maxVal
             val clamped = max(0, min(position, maxVal))
-            if ((seekFramePreview == null || !seekFramePreview!!.holdingCommit()) &&
-                timeline.progress != clamped
-            ) {
+            if (timeline.progress != clamped) {
                 timeline.progress = clamped
             }
         } else {

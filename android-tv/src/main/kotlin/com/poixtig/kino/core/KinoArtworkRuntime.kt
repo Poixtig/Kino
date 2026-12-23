@@ -81,7 +81,6 @@ object KinoArtworkRuntime {
     private val logoFetchDispatcher = sharedDispatcher.limitedParallelism(4)
     private val episodeLookupDispatcher = sharedDispatcher.limitedParallelism(2)
     private val episodeFrameDispatcher = sharedDispatcher.limitedParallelism(1)
-    private val seekPreviewDispatcher = sharedDispatcher.limitedParallelism(1)
     private val scoreDiskDispatcher = sharedDispatcher.limitedParallelism(1)
     private val scoreFetchDispatcher = sharedDispatcher.limitedParallelism(2)
 
@@ -233,13 +232,6 @@ object KinoArtworkRuntime {
         } catch (t: Throwable) {
             stillDecodeBusy.set(false)
             throw t
-        }
-    }
-
-    @JvmStatic
-    fun launchSeekPreview(task: Runnable) {
-        scope.launch(seekPreviewDispatcher) {
-            task.run()
         }
     }
 

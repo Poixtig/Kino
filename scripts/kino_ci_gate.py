@@ -204,7 +204,7 @@ def check_version_manifest() -> None:
         tv = data.get("android-tv") or data.get("tv") or (next(iter(data.values())) if isinstance(data, dict) and data and isinstance(next(iter(data.values())), dict) else data)
         vname = str(tv.get("versionName", ""))
         vcode = int(tv.get("versionCode", 0))
-        m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-rc\.\d+)?", vname)
+        m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-(?:alpha|beta|rc)\.\d+)?", vname)
         if not m or int(m.group(3)) > 99 or vcode <= 0:
             fail("VERSIONING", f"Invalid versionName={vname} / versionCode={vcode} in edition-versions.json")
         manifest = open(manifest_path, "r", encoding="utf-8").read()

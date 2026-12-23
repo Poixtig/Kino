@@ -81,7 +81,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         val selected = button.isSelected
         button.background = liquidButtonBg(focused, selected)
         button.setTextColor(if (focused) TvV17Theme.FOCUS_TEXT else TvV17Theme.TEXT)
-        val targetScale = if (focused) (if (a.reduced) 1.0f else 1.025f) else 1.0f
+        val targetScale = if (focused) (if (a.reduced) 1.0f else 1.045f) else 1.0f
         button.animate().cancel()
         if (a.reduced || !button.isAttachedToWindow) {
             button.scaleX = targetScale
@@ -202,7 +202,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         val padBottom = a.dp(16f)
         panel.setPadding(padH, padTop, padH, padBottom)
         val glassTier = TvGlassTier.currentTier(a)
-        panel.background = TvGlassTier.createLiquidPanel(a, a.dp(24f).toFloat(), glassTier)
+        panel.background = TvGlassTier.createLiquidPanel(a, a.dp(TvV17Theme.RADIUS_MODAL_DP.toFloat()).toFloat(), glassTier)
 
         var titleView: TextView? = null
         if (spec.title != null) {
@@ -262,9 +262,9 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                 if (spec.wrapChoices) item.maxLines = Int.MAX_VALUE
                 val lp = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    if (spec.wrapChoices) ViewGroup.LayoutParams.WRAP_CONTENT else a.dp(46f)
+                    if (spec.wrapChoices) ViewGroup.LayoutParams.WRAP_CONTENT else a.dp(50f)
                 )
-                lp.bottomMargin = a.dp(6f)
+                lp.bottomMargin = a.dp(8f)
                 content.addView(item, lp)
                 if (checked || selected == null) selected = item
             }

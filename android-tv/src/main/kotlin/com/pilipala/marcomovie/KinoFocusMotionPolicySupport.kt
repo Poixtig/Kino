@@ -166,11 +166,11 @@ internal object KinoFocusMotionPolicySupport {
     fun resolveEffectiveGain(a: MainActivity?, view: View, gain: Float): Float {
         if (a == null) return gain
         if (gain <= 1.001f) return 1f
-        if ("home-curated-hero-play" == view.tag) return minOf(gain, 1.032f)
+        if ("home-curated-hero-play" == view.tag) return maxOf(gain, 1.055f)
         val w = view.width
-        if (w >= a.dp(360f)) return minOf(gain, 1.022f)
-        if (w >= a.dp(160f)) return minOf(maxOf(gain, 1.028f), 1.038f)
-        return minOf(maxOf(gain, 1.036f), 1.052f)
+        if (w >= a.dp(360f)) return minOf(maxOf(gain, 1.024f), 1.034f)
+        if (w >= a.dp(160f)) return minOf(maxOf(gain, 1.045f), 1.062f)
+        return minOf(maxOf(gain, 1.052f), 1.072f)
     }
 
     @JvmStatic

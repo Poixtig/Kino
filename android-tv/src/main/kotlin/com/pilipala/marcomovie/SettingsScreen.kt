@@ -1075,7 +1075,6 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
     private fun tvAppearanceRemoteRows() {
         addTvHomeSectionsCapsuleCard()
         toggle("选集详情卡", "显示每集剧照和小结，关闭后使用原版集数按钮", Prefs.TV_EPISODE_CARDS, true, null)
-        toggle("快进预览小窗", "移动进度时在节点上方预览画面，关闭后使用原版进度提示", Prefs.TV_SEEK_PREVIEW, true, null)
         toggle(
             "在线补充分集资料",
             "公开剧集缺少资料时，查询 TMDB 或 TVmaze；个人媒体库沿用自身资料",
@@ -1769,7 +1768,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         row.addView(toggleSwitch, switchLp)
 
         row.tag = "setting-$key"
-        if (Prefs.TV_EPISODE_CARDS == key || Prefs.TV_SEEK_PREVIEW == key) {
+        if (Prefs.TV_EPISODE_CARDS == key) {
             row.accessibilityDelegate =
                 object : View.AccessibilityDelegate() {
                     override fun onInitializeAccessibilityNodeInfo(

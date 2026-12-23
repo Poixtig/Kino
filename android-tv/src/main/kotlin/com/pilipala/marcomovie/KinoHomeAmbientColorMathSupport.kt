@@ -7,8 +7,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal object KinoHomeAmbientColorMathSupport {
-    private const val FALLBACK_LEFT = 0xff1e4d7a.toInt()
-    private const val FALLBACK_RIGHT = 0xff3b3268.toInt()
+    private const val FALLBACK_LEFT = 0xff131824.toInt()
+    private const val FALLBACK_RIGHT = 0xff181421.toInt()
 
     @JvmStatic
     fun computeScrollReveal(scrollY: Int, heroHeightPx: Int): Float {
@@ -26,8 +26,8 @@ internal object KinoHomeAmbientColorMathSupport {
     fun softenAccentForGlow(color: Int): Int {
         val hsv = FloatArray(3)
         Color.colorToHSV(color, hsv)
-        hsv[1] = (hsv[1] * 1.12f).coerceIn(0.38f, 0.92f)
-        hsv[2] = (hsv[2] * 1.15f).coerceIn(0.52f, 0.84f)
+        hsv[1] = (hsv[1] * 0.52f).coerceIn(0.14f, 0.36f)
+        hsv[2] = (hsv[2] * 0.46f).coerceIn(0.16f, 0.30f)
         return Color.HSVToColor(hsv)
     }
 
@@ -41,8 +41,8 @@ internal object KinoHomeAmbientColorMathSupport {
         if (diff > 180f) diff = 360f - diff
         if (diff < 26f) {
             h2[0] = (h1[0] + 36f) % 360f
-            h2[1] = h2[1].coerceIn(0.46f, 0.92f)
-            h2[2] = (h1[2] * 0.94f).coerceIn(0.54f, 0.82f)
+            h2[1] = h2[1].coerceIn(0.14f, 0.34f)
+            h2[2] = (h1[2] * 0.90f).coerceIn(0.14f, 0.28f)
             return Color.HSVToColor(h2)
         }
         return secondary
@@ -54,8 +54,8 @@ internal object KinoHomeAmbientColorMathSupport {
         val hsv = FloatArray(3)
         Color.colorToHSV(blended, hsv)
         hsv[0] = (hsv[0] + 332f) % 360f
-        hsv[1] = (hsv[1] * 1.08f).coerceIn(0.48f, 0.94f)
-        hsv[2] = (hsv[2] * 1.04f).coerceIn(0.56f, 0.86f)
+        hsv[1] = (hsv[1] * 0.48f).coerceIn(0.12f, 0.32f)
+        hsv[2] = (hsv[2] * 0.44f).coerceIn(0.12f, 0.26f)
         return Color.HSVToColor(hsv)
     }
 

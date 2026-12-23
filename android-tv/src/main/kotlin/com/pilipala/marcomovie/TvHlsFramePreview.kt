@@ -42,16 +42,14 @@ internal class TvHlsFramePreview private constructor(
     fun matchesDuration(duration: Int): Boolean =
         index?.matchesPlaybackDuration(duration) ?: false
 
-    @JvmOverloads
     @Throws(IOException::class)
-    fun frame(ms: Long, budget: TvPreviewRangeFile.Budget, perf: TvSeekPerf? = null): Bitmap? {
+    fun frame(ms: Long, budget: TvPreviewRangeFile.Budget): Bitmap? {
         prepare(budget)
         val current = index ?: return null
         val targetMs =
             if (ms < 0L) minOf(45_000L, current.segments[current.segments.size - 1].end / 12L)
             else ms
         val part = current.at(targetMs) ?: return null
-        val started = SystemClock.uptimeMillis()
         val bytes = TvSeekStoryboard.download(part.uri, MAX_PREFIX, budget, true)
         if (budget.cancelled()) throw IOException("Preview cancelled")
         val first = HlsStreamProxy.findTsSyncOffset(bytes, bytes.size)
@@ -62,7 +60,6 @@ internal class TvHlsFramePreview private constructor(
         ) {
             throw IOException("HLS segment format")
         }
-        perf?.report(TvSeekPerf.Event.SEGMENT, "ts_ready", part.start, part.end, started, 0, 0)
         val size = (bytes.size - first) / 188 * 188
         val source = object : MediaDataSource() {
             override fun readAt(pos: Long, out: ByteArray, off: Int, len: Int): Int {
@@ -84,7 +81,7 @@ internal class TvHlsFramePreview private constructor(
                 throw IOException("Preview decoder source", invalid)
             }
             try {
-                return TvSeekFramePreview.decodeStill(retriever, 0)
+                return decodeStillFrame(retriever, 0L)
                     ?: throw IOException("Preview decoder frame")
             } catch (invalid: RuntimeException) {
                 throw IOException("Preview decoder frame", invalid)
@@ -102,6 +99,11 @@ internal class TvHlsFramePreview private constructor(
         private const val MAX_PREFIX = 768 * 1024
 
         @JvmStatic
+        private fun decodeStillFrame(retriever: MediaMetadataRetriever, micros: Long): Bitmap? {
+            val first = retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            return first ?: retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC)
+        }
+
         fun from(url: String?, headers: Map<String, String>?): TvHlsFramePreview? {
             val uri = TvPreviewHlsIndex.publicIndex(url, headers) ?: return null
             var ua: String? = null

@@ -125,9 +125,9 @@ internal object KinoDetailGlassButtonSupport {
         val d = reuseOrCreatePillDrawable(b, if (h > 0) h / 2f else a.dp(19f).toFloat())
         if (focused) {
             d.setColor(MainActivity.WHITE)
-            d.setStroke(max(2, a.dp(2f)), 0xffe6e8ec.toInt())
-            b.setTextColor(0xff090c14.toInt())
-            val scale = if (a.reduced) 1f else 1.05f
+            d.setStroke(max(2, a.dp(2f)), 0xffffffff.toInt())
+            b.setTextColor(0xff090a0e.toInt())
+            val scale = if (a.reduced) 1f else 1.065f
             applyButtonFocusScale(a, b, scale, 130)
             if (Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
                 b.elevation = a.dp(6f).toFloat()

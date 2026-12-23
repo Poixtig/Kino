@@ -47,8 +47,8 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
     @JvmField var wanted: ImageView? = null
     @JvmField var pending: Runnable? = null
 
-    @JvmField var left: Int = 0xff1c6ea8.toInt()
-    @JvmField var right: Int = 0xff6e3da8.toInt()
+    @JvmField var left: Int = 0xff131824.toInt()
+    @JvmField var right: Int = 0xff181421.toInt()
     @JvmField var applied: Int = 0
     @Volatile @JvmField var strength: Float = 1f
     @Volatile @JvmField var adaptivePosterMode: Boolean = true
@@ -332,7 +332,7 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
             } catch (_: Throwable) {
                 return null
             }
-        b.eraseColor(0xff0b0e16.toInt())
+        b.eraseColor(0xff08090d.toInt())
         val c = Canvas(b)
         val p = cacheRenderPaint
         p.shader =
@@ -341,18 +341,18 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
                 0f,
                 TV_CACHE_W.toFloat(),
                 TV_CACHE_H.toFloat(),
-                mix(0xff0d111a.toInt(), first, eff * 0.56f),
-                mix(0xff080b12.toInt(), second, eff * 0.44f),
+                mix(0xff0b0d13.toInt(), first, eff * 0.26f),
+                mix(0xff07080c.toInt(), second, eff * 0.20f),
                 Shader.TileMode.CLAMP,
             )
         c.drawRect(0f, 0f, TV_CACHE_W.toFloat(), TV_CACHE_H.toFloat(), p)
         if (strength > 0.005f) {
-            p.shader = makeOrbShader(first, eff, 242, 152, 54)
-            drawOrb(c, TV_CACHE_W * 0.24f, TV_CACHE_H * 0.22f, TV_CACHE_W * 0.68f, TV_CACHE_H * 0.86f, p)
-            p.shader = makeOrbShader(second, eff, 234, 144, 50)
-            drawOrb(c, TV_CACHE_W * 0.78f, TV_CACHE_H * 0.46f, TV_CACHE_W * 0.66f, TV_CACHE_H * 0.84f, p)
-            p.shader = makeOrbShader(mid, eff, 200, 110, 34)
-            drawOrb(c, TV_CACHE_W * 0.46f, TV_CACHE_H * 0.84f, TV_CACHE_W * 0.60f, TV_CACHE_H * 0.74f, p)
+            p.shader = makeOrbShader(first, eff, 96, 52, 18)
+            drawOrb(c, TV_CACHE_W * 0.22f, TV_CACHE_H * 0.18f, TV_CACHE_W * 0.66f, TV_CACHE_H * 0.80f, p)
+            p.shader = makeOrbShader(second, eff, 84, 44, 14)
+            drawOrb(c, TV_CACHE_W * 0.80f, TV_CACHE_H * 0.36f, TV_CACHE_W * 0.62f, TV_CACHE_H * 0.78f, p)
+            p.shader = makeOrbShader(mid, eff, 64, 32, 10)
+            drawOrb(c, TV_CACHE_W * 0.48f, TV_CACHE_H * 0.82f, TV_CACHE_W * 0.56f, TV_CACHE_H * 0.68f, p)
         }
         p.shader =
             LinearGradient(
@@ -360,8 +360,8 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
                 0f,
                 0f,
                 TV_CACHE_H.toFloat(),
-                intArrayOf(0x28090c14, 0x0c090c14, 0x48090c14),
-                floatArrayOf(0f, 0.48f, 1f),
+                intArrayOf(0x3607080c, 0x1807080c, 0x9a07080c.toInt()),
+                floatArrayOf(0f, 0.45f, 1f),
                 Shader.TileMode.CLAMP,
             )
         c.drawRect(0f, 0f, TV_CACHE_W.toFloat(), TV_CACHE_H.toFloat(), p)
@@ -376,14 +376,14 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
 
     private fun rebuildShaders(w: Int, h: Int) {
         val eff = effectiveStrength()
-        val baseTop = mix(0xff0d111a.toInt(), curLeft, eff * 0.56f)
-        val baseBottom = mix(0xff080b12.toInt(), curRight, eff * 0.44f)
+        val baseTop = mix(0xff0b0d13.toInt(), curLeft, eff * 0.26f)
+        val baseBottom = mix(0xff07080c.toInt(), curRight, eff * 0.20f)
         basePaint.shader =
             LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), baseTop, baseBottom, Shader.TileMode.CLAMP)
 
-        orb1Paint.shader = makeOrbShader(curLeft, eff, 242, 152, 54)
-        orb2Paint.shader = makeOrbShader(curRight, eff, 234, 144, 50)
-        orb3Paint.shader = makeOrbShader(curMid, eff, 200, 110, 34)
+        orb1Paint.shader = makeOrbShader(curLeft, eff, 96, 52, 18)
+        orb2Paint.shader = makeOrbShader(curRight, eff, 84, 44, 14)
+        orb3Paint.shader = makeOrbShader(curMid, eff, 64, 32, 10)
 
         lastBaseW = w
         lastBaseH = h
@@ -404,17 +404,17 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
                 0f,
                 w.toFloat(),
                 h.toFloat(),
-                mix(0xff0d111a.toInt(), first, eff * 0.56f),
-                mix(0xff080b12.toInt(), second, eff * 0.44f),
+                mix(0xff0b0d13.toInt(), first, eff * 0.26f),
+                mix(0xff07080c.toInt(), second, eff * 0.20f),
                 Shader.TileMode.CLAMP,
             )
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
 
-        p.shader = makeOrbShader(first, eff, 242, 152, 54)
-        drawOrb(c, w * 0.24f, h * 0.22f, w * 0.68f, h * 0.84f, p)
-        p.shader = makeOrbShader(second, eff, 234, 144, 50)
-        drawOrb(c, w * 0.78f, h * 0.46f, w * 0.66f, h * 0.82f, p)
-        p.shader = makeOrbShader(mid, eff, 200, 110, 34)
+        p.shader = makeOrbShader(first, eff, 96, 52, 18)
+        drawOrb(c, w * 0.22f, h * 0.18f, w * 0.66f, h * 0.80f, p)
+        p.shader = makeOrbShader(second, eff, 84, 44, 14)
+        drawOrb(c, w * 0.80f, h * 0.36f, w * 0.62f, h * 0.78f, p)
+        p.shader = makeOrbShader(mid, eff, 64, 32, 10)
         drawOrb(c, w * 0.46f, h * 0.84f, w * 0.60f, h * 0.74f, p)
         return b
     }

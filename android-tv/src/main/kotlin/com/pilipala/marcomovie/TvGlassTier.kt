@@ -150,22 +150,22 @@ internal object TvGlassTier {
             TIER_CINEMA -> {
                 baseColors =
                     if (elevated) {
-                        intArrayOf(0xc41e1e22.toInt(), 0xae16161a.toInt())
+                        intArrayOf(0xd2161922.toInt(), 0xc20e1017.toInt())
                     } else {
-                        intArrayOf(0xb01e1e22.toInt(), 0x9c16161a.toInt())
+                        intArrayOf(0xbc161922.toInt(), 0xac0e1017.toInt())
                     }
-                rimColor = 0x4af6f6f9
-                specularTop = 0x26ffffff
+                rimColor = 0x52ffffff
+                specularTop = 0x2effffff
             }
             else -> {
                 baseColors =
                     if (elevated) {
-                        intArrayOf(0xdc1e1e22.toInt(), 0xce16161a.toInt())
+                        intArrayOf(0xe4161922.toInt(), 0xd80e1017.toInt())
                     } else {
-                        intArrayOf(0xc81e1e22.toInt(), 0xba16161a.toInt())
+                        intArrayOf(0xd2161922.toInt(), 0xc40e1017.toInt())
                     }
-                rimColor = 0x38ececef
-                specularTop = 0x1affffff
+                rimColor = 0x40f4f6fa
+                specularTop = 0x22ffffff
             }
         }
 
@@ -229,9 +229,9 @@ internal object TvGlassTier {
                 specularTop = 0
             }
             TIER_CINEMA -> {
-                baseColors = intArrayOf(0xe01e1e22.toInt(), 0xd416161a.toInt())
-                rimColor = 0x42f4f4f7
-                specularTop = 0x1effffff
+                baseColors = intArrayOf(0xe6141720.toInt(), 0xdc0c0e14.toInt())
+                rimColor = 0x4cffffff
+                specularTop = 0x28ffffff
             }
             else -> {
                 baseColors = intArrayOf(0xee1e1e22.toInt(), 0xe616161a.toInt())

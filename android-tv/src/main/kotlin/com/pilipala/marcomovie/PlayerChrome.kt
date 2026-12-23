@@ -1293,7 +1293,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         if (a.generation != generation) return
         cancelLightSeekCapsuleHide()
         lightSeekCapsuleActive = false
-        // Unified Scheme A: preview box & slim lightRail in TvSeekPreviewAnchor handle all seek HUD.
+        // Apple TV+ Time Needle (TvSeekTimeNeedle) owns the seek indicator & slim lightRail.
     }
 
     fun scheduleLightSeekCapsuleHide(seekSerial: Int, generation: Int, delayMs: Long) {
@@ -1344,8 +1344,8 @@ internal class PlayerChrome @JvmOverloads constructor(
     }
 
     fun syncTvScrubCapsule() {
-        // Unified Scheme A: legacy side scrub capsule removed;
-        // TvSeekPreviewAnchor owns the single consistent 16:9 preview box above the timeline.
+        // Legacy side scrub capsule & frame preview removed;
+        // TvSeekTimeNeedle owns the Apple TV+ hairline time needle above the timeline.
     }
 
     private fun renderMobileInlineSpecBadges(badges: List<StartSpecBanner.Badge>?) {

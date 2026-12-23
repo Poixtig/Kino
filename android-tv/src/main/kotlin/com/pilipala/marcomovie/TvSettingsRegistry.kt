@@ -201,7 +201,6 @@ internal object TvSettingsRegistry {
                 for (tag in arrayOf(
                     "setting-" + Prefs.TV_DOCK_POSITION,
                     "setting-" + Prefs.TV_EPISODE_CARDS,
-                    "setting-" + Prefs.TV_SEEK_PREVIEW,
                     "setting-" + Prefs.TV_EPISODE_METADATA,
                     "setting-episode-credits",
                     "setting-tv-nav-custom",

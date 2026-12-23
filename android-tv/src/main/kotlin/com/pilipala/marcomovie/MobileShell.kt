@@ -1262,7 +1262,6 @@ internal object MobileShell {
                     Prefs.DANMAKU_DEFAULT -> return ICON_DANMAKU
                     "setting-danmu-panel" -> return ICON_DANMAKU_SRV
                     Prefs.TV_EPISODE_CARDS -> return ICON_EP_CARDS
-                    Prefs.TV_SEEK_PREVIEW -> return ICON_SEEK_THUMB
                     Prefs.TV_EPISODE_METADATA -> return ICON_EP_META
                     "setting-episode-credits" -> return ICON_EP_SOURCE
                     Prefs.TV_DETAIL_ARTWORK, "settings-wallpaper" -> return ICON_WALLPAPER

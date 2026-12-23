@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
 
 /** Presentation only: callers own image loading, identity, actions and focus restoration. */
 internal object TvV17PosterCard {
-    const val FOCUS_SCALE = 1.072f
+    const val FOCUS_SCALE = 1.082f
     private const val IDLE_TITLE_COLOR = TvV17Theme.MUTED
     private const val FOCUSED_TITLE_COLOR = TvV17Theme.TEXT
     private const val TAG_POSTER_VIEW = 0x5f505354 // "PST"
@@ -130,11 +130,11 @@ internal object TvV17PosterCard {
             }
             if (focusProgress > 0.005f) {
                 val focusR = maxOf(0f, minOf(radiusPx - focusStrokePx * 0.5f, maxR))
-                ambientHaloPaint.alpha = (36f * focusProgress).roundToInt()
+                ambientHaloPaint.alpha = (44f * focusProgress).roundToInt()
                 canvas.drawRoundRect(focusRect, focusR, focusR, ambientHaloPaint)
-                contrastPaint.alpha = (172f * focusProgress).roundToInt()
+                contrastPaint.alpha = (196f * focusProgress).roundToInt()
                 canvas.drawRoundRect(focusRect, focusR, focusR, contrastPaint)
-                focusPaint.alpha = (242f * focusProgress).roundToInt()
+                focusPaint.alpha = (255f * focusProgress).roundToInt()
                 canvas.drawRoundRect(focusRect, focusR, focusR, focusPaint)
             }
         }

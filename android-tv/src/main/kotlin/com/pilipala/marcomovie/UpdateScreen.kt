@@ -133,10 +133,10 @@ internal class UpdateScreen(
         val squircle =
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xff1e1e22.toInt(), 0xff1e1e22.toInt(), 0xff16161a.toInt()),
+                intArrayOf(TvDesignTokens.BG_ELEVATED, TvDesignTokens.BG_ELEVATED, TvDesignTokens.BG_CANVAS),
             ).apply {
-                cornerRadius = a.dp(15f).toFloat()
-                setStroke(Math.max(1, a.dp(1f)), 0x38ffffff)
+                cornerRadius = a.dp(TvDesignTokens.RADIUS_CARD_DP.toFloat()).toFloat()
+                setStroke(Math.max(1, a.dp(1f)), TvDesignTokens.STROKE_SPECULAR)
             }
         iconBox.background = squircle
         val logo = ImageView(a)
@@ -147,10 +147,11 @@ internal class UpdateScreen(
         headerRow.addView(iconBox, iconLp)
 
         val titleCol = a.vertical()
-        val hv = a.text("Kino ${UpdateManager.installedVersion(a)}", 19f, MainActivity.WHITE)
+        val hv = a.text("当前版本 ${UpdateManager.installedVersion(a)}", 19f, TvDesignTokens.TEXT_PRIMARY)
         hv.setTypeface(null, Typeface.BOLD)
         hv.isSingleLine = true
         hv.ellipsize = TextUtils.TruncateAt.END
+        TvDesignTokens.applyTabularNums(hv)
         titleCol.addView(hv)
         heroVersionTitle = hv
 
@@ -529,7 +530,7 @@ internal class UpdateScreen(
             }
         }
 
-        heroVersionTitle?.text = if (rel != null) "Kino ${rel.version}" else "Kino $installedVer"
+        heroVersionTitle?.text = if (rel != null) "版本 ${rel.version}" else "版本 $installedVer"
 
         heroMetaSubtitle?.text =
             if (rel != null && rel.size > 0) {
@@ -699,7 +700,7 @@ internal class UpdateScreen(
                     .setTitle("需要安装权限")
                     .setMessage(
                         if (hasPerAppSettings) {
-                            "尚未开启允许 Kino 安装应用的权限。请先前往系统授权页面开启，返回后再点击安装。"
+                            "尚未开启允许安装未知应用的权限。请先前往系统授权页面开启，返回后再点击安装。"
                         } else {
                             "尚未开启未知来源安装权限。请前往「设置 → 账号与安全 → 安装未知来源的应用」开启允许，返回后再点击安装。"
                         },

@@ -714,7 +714,7 @@ internal class ConfigTransferServer private constructor(
 
         @JvmStatic
         fun syncOnlyPage(): String =
-            "<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Kino 局域网同步</title><style>body{margin:0;background:#101013;color:#f5f5f7;font:17px system-ui;padding:28px}main{max-width:520px;margin:8vh auto}h1{font-size:28px}p{line-height:1.7;color:#bfbfc7}code{display:block;background:#22232a;padding:14px;border-radius:12px;color:#5ac8fa;word-break:break-all}</style><main><h1>Kino 局域网同步已就绪</h1><p>请复制当前浏览器地址栏链接，在另一台设备的 Kino「设置 → 多端网络同步 → 连接局域网其他设备」中粘贴并点击同步。</p></main></html>"
+            "<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>局域网同步</title><style>body{margin:0;background:#08090D;color:#f5f7fa;font:17px system-ui;padding:28px}main{max-width:520px;margin:8vh auto}h1{font-size:28px}p{line-height:1.7;color:#b8b8c2}code{display:block;background:#111319;padding:14px;border-radius:12px;color:#f5f7fa;word-break:break-all}</style><main><h1>局域网同步已就绪</h1><p>请复制当前浏览器地址栏链接，在另一台设备的「设置 → 多端网络同步 → 连接局域网其他设备」中粘贴并点击同步。</p></main></html>"
 
         @JvmStatic
         @Throws(IOException::class)

@@ -32,7 +32,7 @@ internal object SettingsScreenDriveAndWallpaperSupport {
         s.link("备份配置与偏好", "导出配置与偏好，请妥善保管；不含插件单独保存的登录状态", "settings-backup") {
             s.pick(45, "application/json", true)
         }
-        s.link("还原配置与偏好", "从 Kino 备份文件还原", "settings-restore") {
+        s.link("还原配置与偏好", "从备份文件还原", "settings-restore") {
             s.pick(46, "application/json", false)
         }
         val localSafe = SettingsBackupEngine.lastSafeBackupFile(a)
@@ -87,7 +87,7 @@ internal object SettingsScreenDriveAndWallpaperSupport {
         s.link("备份配置与偏好", "导出配置与偏好，请妥善保管；不含插件单独保存的登录状态", "settings-backup") {
             s.pick(45, "application/json", true)
         }
-        s.link("还原配置与偏好", "从 Kino 备份文件还原", "settings-restore") {
+        s.link("还原配置与偏好", "从备份文件还原", "settings-restore") {
             s.pick(46, "application/json", false)
         }
         val localSafe = SettingsBackupEngine.lastSafeBackupFile(a)
@@ -153,7 +153,7 @@ internal object SettingsScreenDriveAndWallpaperSupport {
             }
         }
         a.paragraph(
-            "Kino ${UpdateManager.installedVersion(a)} · github.com/Poixtig/Kino。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。"
+            "版本 ${UpdateManager.installedVersion(a)} · github.com/Poixtig/Kino。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。"
         )
     }
 

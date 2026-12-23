@@ -39,7 +39,7 @@ internal object KinoCompanionQrDialog {
         }
 
         val title = TextView(a).apply {
-            text = "Kino 手机全局伴侣"
+            text = "手机全局伴侣"
             setTextColor(0xfff5f5f7.toInt())
             textSize = 20f
             typeface = Typeface.DEFAULT_BOLD

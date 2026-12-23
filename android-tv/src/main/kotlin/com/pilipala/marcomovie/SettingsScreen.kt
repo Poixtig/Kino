@@ -249,10 +249,11 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         brandFoot.background =
             TvV17Surface.rounded(TvV17Theme.SURFACE_GROUP, a.dp(16f).toFloat(), 0x1cffffff, a.dp(1f))
         val brandTitle =
-            a.text("Kino  " + UpdateManager.installedVersion(a), 14f, 0xd8f5f5f7.toInt())
+            a.text("当前版本  " + UpdateManager.installedVersion(a), 14f, TvDesignTokens.TEXT_SECONDARY)
         brandTitle.setTypeface(null, Typeface.BOLD)
         brandTitle.isSingleLine = true
         brandTitle.ellipsize = TextUtils.TruncateAt.END
+        TvDesignTokens.applyTabularNums(brandTitle)
         brandFoot.addView(brandTitle)
         val hint = a.text("↑↓ 切换分类 · → 进入内容 · 返回退出", 14f, 0x99ebebf5.toInt())
         hint.isSingleLine = true
@@ -702,7 +703,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             open { UpdateScreen(a).show() }
         }
         a.paragraph(
-            "Kino $installed · github.com/Poixtig/Kino。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。",
+            "版本 $installed · github.com/Poixtig/Kino。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。",
         )
     }
 

@@ -66,7 +66,7 @@ internal object KinoMainToastAndExitController {
             return
         }
         lastHomeExitBackMs = now
-        toast(a, "再按一次返回退出 Kino")
+        toast(a, "再按一次返回退出应用")
     }
 
     @JvmStatic
@@ -75,7 +75,7 @@ internal object KinoMainToastAndExitController {
         if (a.appDialog != null && a.appDialog!!.isShowing) return
         val dialog = AppDialog.Builder(a)
             .setTitle("退出应用")
-            .setMessage("确定要退出 Kino 吗？")
+            .setMessage("确定要退出应用吗？")
             .setPositiveButton("确认退出") { _, _ ->
                 a.releasePlayer()
                 a.exitApp()

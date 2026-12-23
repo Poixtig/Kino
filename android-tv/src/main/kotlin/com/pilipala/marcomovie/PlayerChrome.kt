@@ -753,7 +753,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             } else {
                 chromeSurface(0xf0141418.toInt(), 20f, 0x38ffffff)
             }
-        UiCompat.setElevation(errorCard, a.dp(14f).toFloat())
+        UiCompat.setElevation(errorCard, 0f)
 
         errorTitleView = a.text("播放失败", if (a.isTvDevice()) 16.5f else 15.5f, MainActivity.WHITE)
         errorTitleView.tag = "player-error-title"

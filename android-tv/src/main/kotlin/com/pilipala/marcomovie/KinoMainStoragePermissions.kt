@@ -117,7 +117,7 @@ internal object KinoMainStoragePermissions {
                 if (Settings.ACTION_APPLICATION_DETAILS_SETTINGS == action) {
                     a.toast("请在「权限 → 文件和媒体 / 存储」中选择「始终允许」，完成后按返回键")
                 } else {
-                    a.toast("请开启 Kino 的「允许管理所有文件」开关，完成后按返回键")
+                    a.toast("请开启「允许管理所有文件」开关，完成后按返回键")
                 }
                 return true
             } catch (_: Throwable) {

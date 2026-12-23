@@ -254,7 +254,7 @@ object KinoCompanionServer {
                 AppLog.w("KinoCompanion", "Failed to load assets/companion.html: ${e.message}")
             }
         }
-        return "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><body style='background:#09090b;color:#f5f5f7;font-family:sans-serif;padding:24px'><h3>Kino TV 伴侣页资源未就绪</h3></body></html>"
+        return "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><body style='background:#08090D;color:#f5f7fa;font-family:sans-serif;padding:24px'><h3>伴侣页资源未就绪</h3></body></html>"
             .toByteArray(StandardCharsets.UTF_8)
     }
 
@@ -525,7 +525,7 @@ object KinoCompanionServer {
                 if (req.path.startsWith("/api/") || req.path.startsWith("/admin/api/")) {
                     writeJson(output, 401, JSONObject().put("ok", false).put("error", "pair_required"))
                 } else {
-                    val denied = "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><body style='background:#09090b;color:#f5f5f7;font-family:-apple-system,sans-serif;padding:32px;text-align:center'><h3>需要重新配对</h3><p style='color:#a1a1aa;font-size:14px'>请在电视端打开 Kino「全局手机伴侣」重新扫码访问。</p></body></html>"
+                    val denied = "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><body style='background:#08090D;color:#f5f7fa;font-family:-apple-system,sans-serif;padding:32px;text-align:center'><h3>需要重新配对</h3><p style='color:#a1a1aa;font-size:14px'>请在电视端打开「全局手机伴侣」重新扫码访问。</p></body></html>"
                     writeResponse(output, 401, "text/html; charset=utf-8", denied.toByteArray(StandardCharsets.UTF_8))
                 }
                 return
@@ -647,7 +647,7 @@ object KinoCompanionServer {
             req.method == "POST" && req.path == "/api/upload-files" -> {
                 when {
                     a == null || a.isFinishing || a.isDestroyed ->
-                        writeResponse(output, 503, "text/plain; charset=utf-8", "电视端未就绪，请先打开 Kino".toByteArray(StandardCharsets.UTF_8))
+                        writeResponse(output, 503, "text/plain; charset=utf-8", "电视端未就绪，请先打开应用".toByteArray(StandardCharsets.UTF_8))
                     a.privateMode ->
                         writeResponse(output, 403, "text/plain; charset=utf-8", "隐私模式已开启，已暂停局域网导入".toByteArray(StandardCharsets.UTF_8))
                     else -> {

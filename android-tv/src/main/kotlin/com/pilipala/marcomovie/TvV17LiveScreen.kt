@@ -216,11 +216,11 @@ class TvV17LiveScreen(private val a: MainActivity) {
         pill.setOnClickListener { onClick() }
         pill.setOnFocusChangeListener { _, focused ->
             FocusMotion.unclipAncestors(pill)
-            tv.setTextColor(if (focused) 0xff0e0e11.toInt() else 0xebffffff.toInt())
-            UiCompat.setElevation(pill, if (focused) a.dp(8f).toFloat() else 0f)
+            tv.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
+            UiCompat.setElevation(pill, 0f)
             pill.animate()
-                .scaleX(if (focused) 1.05f else 1f)
-                .scaleY(if (focused) 1.05f else 1f)
+                .scaleX(if (focused) TvDesignTokens.PILL_FOCUS_SCALE else 1f)
+                .scaleY(if (focused) TvDesignTokens.PILL_FOCUS_SCALE else 1f)
                 .setDuration(if (a.reduced) 0L else 120L)
                 .start()
         }
@@ -233,7 +233,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         card.gravity = Gravity.CENTER_HORIZONTAL
         card.setPadding(a.dp(40f), a.dp(36f), a.dp(40f), a.dp(34f))
         card.background = TvPageSurface.panel(a)
-        UiCompat.setElevation(card, a.dp(12f).toFloat())
+        UiCompat.setElevation(card, 0f)
 
         val emblem = BroadcastGlyph(a, 0xfff5f5f7.toInt())
         card.addView(emblem, LinearLayout.LayoutParams(a.dp(56f), a.dp(56f)))
@@ -319,7 +319,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         card.tag = "v17-live-inspector"
         card.setPadding(a.dp(20f), a.dp(20f), a.dp(20f), a.dp(18f))
         card.background = TvPageSurface.panel(a)
-        UiCompat.setElevation(card, a.dp(10f).toFloat())
+        UiCompat.setElevation(card, 0f)
 
         val topRow = a.row()
         topRow.gravity = Gravity.CENTER_VERTICAL
@@ -885,31 +885,31 @@ class TvV17LiveScreen(private val a: MainActivity) {
         pill.background = TvV17Surface.rounded(bgColor, a.dp(13f).toFloat(), border, a.dp(1f))
         label.setTextColor(
             when {
-                focused -> 0xff0e0e11.toInt()
-                isFavGroup -> 0xfffbbf24.toInt()
-                selected -> Color.WHITE
-                else -> 0xcceeeef1.toInt()
+                focused -> TvDesignTokens.TEXT_ON_FOCUS
+                isFavGroup -> 0xFFFBBF24.toInt()
+                selected -> TvDesignTokens.TEXT_PRIMARY
+                else -> 0xCCEEEEF1.toInt()
             }
         )
         count.setTextColor(
             when {
-                focused -> 0xff4b5563.toInt()
-                selected -> 0xd9ffffff.toInt()
-                else -> 0x80eeeef1.toInt()
+                focused -> 0xFF4B5563.toInt()
+                selected -> 0xD9FFFFFF.toInt()
+                else -> 0x80EEEEF1.toInt()
             }
         )
         val dotColor =
             when {
-                focused -> 0xfff5f5f7.toInt()
-                isFavGroup -> 0xfffbbf24.toInt()
-                selected -> 0xfff5f5f7.toInt()
+                focused -> TvDesignTokens.FOCUS_FILL_PEARL
+                isFavGroup -> 0xFFFBBF24.toInt()
+                selected -> TvDesignTokens.FOCUS_FILL_PEARL
                 else -> Color.TRANSPARENT
             }
         dot.background = TvV17Surface.rounded(dotColor, a.dp(999f).toFloat(), 0, 0)
-        UiCompat.setElevation(pill, if (focused) a.dp(8f).toFloat() else 0f)
+        UiCompat.setElevation(pill, 0f)
         pill.animate()
-            .scaleX(if (focused) 1.035f else 1f)
-            .scaleY(if (focused) 1.035f else 1f)
+            .scaleX(if (focused) TvDesignTokens.PILL_FOCUS_SCALE else 1f)
+            .scaleY(if (focused) TvDesignTokens.PILL_FOCUS_SCALE else 1f)
             .setDuration(if (a.reduced) 0L else 110L)
             .start()
     }
@@ -1158,7 +1158,8 @@ class TvV17LiveScreen(private val a: MainActivity) {
             }
         if (metaLabel.isNotEmpty()) {
             val mp =
-                a.text(metaLabel, 10.5f, if (isGrabbed) 0xff16161a.toInt() else 0xfff5f5f7.toInt())
+                a.text(metaLabel, TvDesignTokens.CAPTION_META_SP, if (isGrabbed) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
+            TvDesignTokens.applyTabularNums(mp)
             mp.setTypeface(null, Typeface.BOLD)
             mp.setPadding(a.dp(7f), a.dp(3f), a.dp(7f), a.dp(3f))
             mp.background =
@@ -1203,8 +1204,8 @@ class TvV17LiveScreen(private val a: MainActivity) {
                     if (focused) 0xffffffff.toInt() else 0xfff4f4f7.toInt(),
                     a.dp(2f)
                 )
-                nameView.setTextColor(if (focused) 0xff16161a.toInt() else 0xfff4f4f7.toInt())
-                subView.setTextColor(if (focused) 0xff064e3b.toInt() else 0xfff5f5f7.toInt())
+                nameView.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
+                subView.setTextColor(if (focused) 0xff064e3b.toInt() else TvDesignTokens.TEXT_PRIMARY)
                 TvV17Surface.applyRounded(
                     logoBox,
                     if (focused) 0x2016161a else 0x22ffffff,
@@ -1212,7 +1213,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
                     0,
                     0
                 )
-                mono.setTextColor(if (focused) 0xff16161a.toInt() else 0xffe5e5e8.toInt())
+                mono.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else 0xffe5e5e8.toInt())
             } else {
                 card.background =
                     if (focused) {
@@ -1229,9 +1230,9 @@ class TvV17LiveScreen(private val a: MainActivity) {
                         if (focused) 0x220e0e11 else 0x1effffff,
                         a.dp(1f)
                     )
-                mono.setTextColor(if (focused) 0xff1e1e22.toInt() else 0xffe5e5e8.toInt())
+                mono.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else 0xffe5e5e8.toInt())
                 if (pillRef != null) {
-                    pillRef.setTextColor(if (focused) 0xff16161a.toInt() else 0xfff5f5f7.toInt())
+                    pillRef.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
                     pillRef.background =
                         TvV17Surface.rounded(
                             if (focused) 0x1c16161a else 0x22f5f5f7,
@@ -1241,7 +1242,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
                         )
                 }
             }
-            UiCompat.setElevation(card, if (focused) a.dp(10f).toFloat() else 0f)
+            UiCompat.setElevation(card, 0f)
             card.animate()
                 .scaleX(if (focused) 1.03f else 1f)
                 .scaleY(if (focused) 1.03f else 1f)

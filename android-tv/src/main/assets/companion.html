@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#09090b">
-<title>Kino TV 全局伴侣</title>
+<title>TV 全局伴侣</title>
 <style>
 :root{
   --bg:#09090b;--surface:#121216;--surface2:#18181d;--surface3:#222229;
@@ -116,7 +116,7 @@ pre.logbox{background:#070709;border:1px solid var(--line);border-radius:12px;pa
     <div class="hdr">
       <div class="brand-row">
         <div class="logo-mark">K</div>
-        <div class="brand">Kino 全局伴侣</div>
+        <div class="brand">全局伴侣</div>
       </div>
       <div class="pill-status"><span class="dot" id="connDot"></span><span id="ver">连接中…</span></div>
     </div>
@@ -760,7 +760,7 @@ function openRouteFrame(title,url){
 }
 function openAdmin(tab,title){
   manualAdminOpen=true;
-  openRouteFrame(title||'Kino 控制台','/admin?tab='+encodeURIComponent(tab||'sites'));
+  openRouteFrame(title||'电视控制台','/admin?tab='+encodeURIComponent(tab||'sites'));
 }
 function updateSyncBanner(){
   const b=document.getElementById('syncBanner');

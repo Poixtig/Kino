@@ -31,11 +31,11 @@ internal object KinoSourcePickerOnboarding {
         val root = a.vertical()
         root.setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(18f))
 
-        val badge: TextView = a.text("KINO · 首次配置向导", 12f, 0xffa6b3bf.toInt())
+        val badge: TextView = a.text("首次配置向导", TvDesignTokens.CAPTION_META_SP, TvDesignTokens.TEXT_TERTIARY)
         badge.setTypeface(null, Typeface.BOLD)
         root.addView(badge)
 
-        val headline: TextView = a.text("欢迎使用 Kino，先导入你的片源吧", 20f, MainActivity.WHITE)
+        val headline: TextView = a.text("先导入你的片源吧", 20f, TvDesignTokens.TEXT_PRIMARY)
         headline.setTypeface(null, Typeface.BOLD)
         val hlLp = LinearLayout.LayoutParams(-1, -2)
         hlLp.topMargin = a.dp(6f)

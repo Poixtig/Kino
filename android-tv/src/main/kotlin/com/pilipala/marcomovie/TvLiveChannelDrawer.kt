@@ -1152,9 +1152,9 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
                     if (focused) 0xffffffff.toInt() else 0xfff4f4f7.toInt(),
                     a.dp(2f),
                 )
-                nameTv.setTextColor(if (focused) 0xff16161a.toInt() else 0xfff4f4f7.toInt())
-                subTv.setTextColor(if (focused) 0xff064e3b.toInt() else 0xfff5f5f7.toInt())
-                numTv.setTextColor(if (focused) 0xff16161a.toInt() else 0xfff5f5f7.toInt())
+                nameTv.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
+                subTv.setTextColor(if (focused) 0xff064e3b.toInt() else TvDesignTokens.TEXT_PRIMARY)
+                numTv.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
             } else {
                 val focusAccent = if (isPlaying) 0xfff4f4f7.toInt() else 0xfff5f5f7.toInt()
                 row.background =

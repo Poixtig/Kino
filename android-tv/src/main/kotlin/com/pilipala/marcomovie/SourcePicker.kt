@@ -835,7 +835,7 @@ object SourcePicker {
                         FocusMotion.lerpColor(MainActivity.WHITE, 0xff080c14.toInt(), p)
                     )
                     if (Build.VERSION.SDK_INT >= 21) {
-                        tb.elevation = focusElev * p
+                        tb.elevation = 0f
                     }
                 }
                 if (accent) topQrSpring = tbSpring

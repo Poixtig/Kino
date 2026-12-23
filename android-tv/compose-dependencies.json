@@ -1,12 +1,12 @@
 [
   {
-    "name": "kotlin-compose-compiler-plugin-embeddable",
+    "name": "kotlin-compose-compiler-plugin",
     "group": "org.jetbrains.kotlin",
     "version": "2.5.0",
     "license": "The Apache Software License, Version 2.0",
-    "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.5.0/kotlin-compose-compiler-plugin-embeddable-2.5.0.jar",
-    "sha256": "d9d75b3beb706a2b4c2e896e8669d2e30f7229c920c133b7a8ff558dab181129",
-    "file": "kotlin-compose-compiler-plugin-embeddable-2.5.0.jar",
+    "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-compose-compiler-plugin/2.5.0/kotlin-compose-compiler-plugin-2.5.0.jar",
+    "sha256": "87ae69f0b3da5958805363f61d2ef6f5442ee352d5b1a60bdcde2c7b0292e8c8",
+    "file": "kotlin-compose-compiler-plugin-2.5.0.jar",
     "compiler_plugin": true,
     "java_classes": false
   },

@@ -39,7 +39,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.TextStyle
@@ -237,8 +236,7 @@ internal fun KinoComposeLiveScreen(
         if (state.sources.size > 1) {
             LazyRow(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRestorer(),
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 itemsIndexed(
@@ -300,8 +298,7 @@ internal fun KinoComposeLiveScreen(
                         .clip(RoundedCornerShape(18.dp))
                         .background(KinoComposeTokens.PanelBrush)
                         .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(18.dp))
-                        .padding(12.dp)
-                        .focusRestorer(),
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(
@@ -377,8 +374,7 @@ internal fun KinoComposeLiveScreen(
                         state = gridState,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .focusRestorer(),
+                            .fillMaxHeight(),
                         contentPadding = PaddingValues(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),

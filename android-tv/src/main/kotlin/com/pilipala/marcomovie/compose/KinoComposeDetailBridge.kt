@@ -7,14 +7,18 @@ import android.widget.FrameLayout
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
+import com.pilipala.marcomovie.ImmersivePoster
+import com.pilipala.marcomovie.MediaBadgeView
 import com.pilipala.marcomovie.SourceDisplayName
 import com.pilipala.marcomovie.TvDetailHost
 import com.pilipala.marcomovie.TvV17DetailScreen
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Bridges [TvV17DetailScreen] metadata, source candidates, playback lines, and episodes
+ * Bridges [TvV17DetailScreen] metadata, official ratings (Douban/IMDb/TMDB/RT),
+ * official 73-badge media specs, cast strip, source candidates, playback lines, and episodes
  * to [KinoComposeDetailScreen] on Android TV.
  */
 internal class KinoComposeDetailBridge(
@@ -106,20 +110,51 @@ internal class KinoComposeDetailBridge(
 
         val title = getHeaderTitle().ifBlank { v.title }
         val year = getHeaderYear().ifBlank { v.year }
-        val score = when {
-            host.resolvedDouban > 0.0 -> "豆瓣 ${String.format("%.1f", host.resolvedDouban)}"
-            host.resolvedTmdb > 0.0 -> "TMDB ${String.format("%.1f", host.resolvedTmdb)}"
-            host.resolvedImdb > 0.0 -> "IMDb ${String.format("%.1f", host.resolvedImdb)}"
-            v.doubanScore.isNotBlank() && v.doubanScore != "0" -> "豆瓣 ${v.doubanScore}"
+
+        // Build official rating brand badges (Douban, IMDb, TMDB, Rotten Tomatoes)
+        val ratings = ArrayList<ComposeRatingItem>(4)
+        val doubanVal = when {
+            host.resolvedDouban in 2.0..9.9 -> String.format(Locale.US, "%.1f", host.resolvedDouban)
+            v.doubanScore.isNotBlank() && v.doubanScore != "0" && v.doubanScore != "0.0" -> v.doubanScore.trim()
             else -> ""
         }
+        if (doubanVal.isNotBlank()) {
+            ratings.add(ComposeRatingItem(ComposeRatingBrand.DOUBAN, doubanVal))
+        }
+        if (host.resolvedImdb in 1.0..10.0) {
+            ratings.add(ComposeRatingItem(ComposeRatingBrand.IMDB, String.format(Locale.US, "%.1f", host.resolvedImdb)))
+        }
+        if (host.resolvedTmdb in 1.0..10.0) {
+            ratings.add(ComposeRatingItem(ComposeRatingBrand.TMDB, String.format(Locale.US, "%.1f", host.resolvedTmdb)))
+        }
+        if (host.resolvedRt in 1..100) {
+            ratings.add(ComposeRatingItem(ComposeRatingBrand.ROTTEN_TOMATOES, "${host.resolvedRt}%"))
+        }
 
-        val pills = ArrayList<String>(5)
-        if (year.isNotBlank()) pills.add(year)
-        if (v.area.isNotBlank()) pills.add(v.area.trim())
-        if (v.genre.isNotBlank()) pills.add(v.genre.trim())
-        if (v.remarks.isNotBlank()) pills.add(v.remarks.trim())
-        if (host.detectedSeasonCount > 1) pills.add("共 ${host.detectedSeasonCount} 季")
+        // Typographic fact line (year · area · genre · season count)
+        val factParts = ArrayList<String>(4)
+        if (year.isNotBlank()) factParts.add(year)
+        if (v.area.isNotBlank()) factParts.add(v.area.trim())
+        if (v.genre.isNotBlank()) factParts.add(v.genre.trim())
+        if (host.detectedSeasonCount > 1) factParts.add("共 ${host.detectedSeasonCount} 季")
+        val factLine = factParts.joinToString(" · ")
+
+        val activeLineIdx = host.activeInlineLineIdx.coerceIn(0, max(0, v.lines.size - 1))
+        val activeLine = v.lines.getOrNull(activeLineIdx)
+        val bm = host.currentBookmark
+        val activeEp = activeLine?.episodes?.firstOrNull { ep ->
+            bm != null && bm.line == activeLine.name && bm.episode == ep.name
+        } ?: activeLine?.episodes?.firstOrNull()
+
+        // Extract official media-spec badge tokens (4K, HDR10+, Dolby Vision, Atmos, DTS, etc.)
+        val specBadges = try {
+            MediaBadgeView.extractForHero(a, v.remarks, activeLine, activeEp)
+                .take(5)
+                .map { b -> (b.id ?: b.label).orEmpty() }
+                .filter { it.isNotBlank() }
+        } catch (_: Throwable) {
+            emptyList()
+        }
 
         val candidates = getCandidates()
         val srcItems = candidates.mapIndexed { idx, c ->
@@ -133,7 +168,6 @@ internal class KinoComposeDetailBridge(
             )
         }
 
-        val activeLineIdx = host.activeInlineLineIdx.coerceIn(0, max(0, v.lines.size - 1))
         val lineItems = v.lines.mapIndexed { idx, l ->
             ComposeDetailLineItem(
                 index = idx,
@@ -143,8 +177,6 @@ internal class KinoComposeDetailBridge(
             )
         }
 
-        val bm = host.currentBookmark
-        val activeLine = v.lines.getOrNull(activeLineIdx)
         val epItems = if (activeLine != null) {
             activeLine.episodes.mapIndexed { idx, ep ->
                 val isCurrent = bm != null && bm.line == activeLine.name && bm.episode == ep.name
@@ -156,15 +188,18 @@ internal class KinoComposeDetailBridge(
                 val watched = isCurrent && bm != null && bm.complete()
                 val badge = when {
                     watched -> "已看"
-                    isCurrent -> "上次"
+                    isCurrent -> "上次观看"
                     else -> ""
                 }
+                val epLabel = host.autoTmdbEpisodeTitles[idx + 1]?.takeIf { it.isNotBlank() }
+                    ?: ep.name.ifBlank { "第 ${idx + 1} 集" }
                 ComposeDetailEpisodeItem(
                     originalIndex = idx,
                     lineIndex = activeLineIdx,
                     line = activeLine,
                     episode = ep,
-                    displayTitle = ep.name.ifBlank { "第 ${idx + 1} 集" },
+                    displayTitle = epLabel,
+                    stillUrl = backdrop,
                     badge = badge,
                     isCurrent = isCurrent,
                     isWatched = watched,
@@ -175,15 +210,24 @@ internal class KinoComposeDetailBridge(
             emptyList()
         }
 
+        val castMembers = host.officialDetails?.cast?.take(14)?.map { cm ->
+            ComposeDetailCastItem(
+                name = cm.name,
+                role = cm.role,
+                avatarUrl = cm.avatarUrl,
+            )
+        } ?: emptyList()
+
         val siteEyebrow = SourceDisplayName.format(a, host.site.name)
 
         uiState.value = KinoComposeDetailUiState(
             title = title,
             eyebrow = siteEyebrow,
             backdropUrl = backdrop,
-            metaPills = pills,
-            scoreBadge = score,
-            synopsis = v.description.trim(),
+            factLine = factLine,
+            ratings = ratings,
+            specBadgeTokens = specBadges,
+            synopsis = (host.officialDetails?.intro?.takeIf { it.isNotBlank() } ?: v.description).trim(),
             historyCaption = host.historyView.text?.toString().orEmpty(),
             statusCaption = host.statusView.text?.toString().orEmpty(),
             playLabel = getPlayLabel(),
@@ -196,6 +240,7 @@ internal class KinoComposeDetailBridge(
             lines = lineItems,
             activeLineIndex = activeLineIdx,
             episodes = epItems,
+            cast = castMembers,
             descending = host.workbenchState.descending,
             topInsetDp = topDp,
             refreshSerial = ++serial,

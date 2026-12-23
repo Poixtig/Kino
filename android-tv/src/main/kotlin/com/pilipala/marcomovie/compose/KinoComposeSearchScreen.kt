@@ -39,7 +39,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -279,8 +278,7 @@ internal fun KinoComposeSearchScreen(
             if (state.candidates.isNotEmpty()) {
                 LazyRow(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRestorer(),
+                        .fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(
@@ -360,8 +358,7 @@ internal fun KinoComposeSearchScreen(
                 )
                 LazyRow(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRestorer(),
+                        .fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(
@@ -434,8 +431,7 @@ internal fun KinoComposeSearchScreen(
             if (state.filters.isNotEmpty() && state.submitted.isNotBlank()) {
                 LazyRow(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRestorer(),
+                        .fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     itemsIndexed(
@@ -540,8 +536,7 @@ internal fun KinoComposeSearchScreen(
                     columns = GridCells.Fixed(4),
                     state = gridState,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .focusRestorer(),
+                        .fillMaxSize(),
                     contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp, start = 4.dp, end = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),

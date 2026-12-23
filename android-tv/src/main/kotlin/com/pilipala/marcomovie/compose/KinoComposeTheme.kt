@@ -2,15 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie.compose
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -31,11 +27,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -66,6 +57,8 @@ internal object KinoComposeTokens {
     val TextMuted = Color(TvDesignTokens.TEXT_TERTIARY)
     val TextOnFocus = Color(TvDesignTokens.TEXT_ON_FOCUS)
 
+    val CinemaGold = Color(0xFFFFD84A)
+
     val PanelBrush: Brush = Brush.verticalGradient(listOf(PanelTop, PanelBottom))
 
     val TabularTitle = TextStyle(
@@ -84,9 +77,10 @@ internal object KinoComposeTokens {
 }
 
 /**
- * Apple TV+ spring-physics focusable obsidian glass surface.
- * Smoothly scales on TV D-pad focus with spring damping, inverts fill to pearl white (optional),
- * and renders a crisp 2.dp pure-white specular rim with zero shadow elevation.
+ * High-performance 60fps TV D-pad focusable obsidian glass surface.
+ * Uses a SINGLE focus target (clickable includes focusable internally—never double-stacked)
+ * and instant fill/border inversion with lightweight GPU-layer scale to prevent focus loss
+ * and keep 32-bit Android TV GPUs locked at 60fps.
  */
 @Composable
 internal fun TvObsidianFocusSurface(
@@ -98,35 +92,25 @@ internal fun TvObsidianFocusSurface(
     restColor: Color = KinoComposeTokens.GlassLow,
     restStroke: Color = KinoComposeTokens.StrokeHairline,
     invertOnFocus: Boolean = true,
-    focusScale: Float = 1.03f,
+    focusScale: Float = 1.035f,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val activeFocus = focused && enabled
     val scale by animateFloatAsState(
-        targetValue = if (focused && enabled) focusScale else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
+        targetValue = if (activeFocus) focusScale else 1f,
+        animationSpec = tween(durationMillis = 95),
         label = "tvFocusScale",
     )
-    val bgColor by animateColorAsState(
-        targetValue = when {
-            focused && enabled && invertOnFocus -> KinoComposeTokens.FocusFillPearl
-            focused && enabled -> KinoComposeTokens.GlassHigh
-            else -> restColor
-        },
-        animationSpec = tween(durationMillis = 130),
-        label = "tvFocusBg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (focused && enabled) KinoComposeTokens.FocusRimWhite else restStroke,
-        animationSpec = tween(durationMillis = 130),
-        label = "tvFocusBorder",
-    )
-    val borderWidth = if (focused && enabled) 2.dp else 1.dp
+    val bgColor = when {
+        activeFocus && invertOnFocus -> KinoComposeTokens.FocusFillPearl
+        activeFocus -> KinoComposeTokens.GlassHigh
+        else -> restColor
+    }
+    val borderColor = if (activeFocus) KinoComposeTokens.FocusRimWhite else restStroke
+    val borderWidth = if (activeFocus) 2.dp else 1.dp
     val shape = RoundedCornerShape(cornerRadius)
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -139,32 +123,19 @@ internal fun TvObsidianFocusSurface(
         .background(bgColor, shape)
         .border(borderWidth, borderColor, shape)
         .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-        .onFocusChanged { state -> focused = state.isFocused }
-        .onPreviewKeyEvent { event ->
-            if (
-                enabled &&
-                event.type == KeyEventType.KeyUp &&
-                (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter)
-            ) {
-                onClick()
-                true
-            } else {
-                false
-            }
-        }
+        .onFocusChanged { state -> focused = state.hasFocus }
         .clickable(
             enabled = enabled,
             interactionSource = interactionSource,
             indication = null,
             onClick = onClick,
         )
-        .focusable(enabled = enabled, interactionSource = interactionSource)
         .padding(contentPadding)
 
     Box(
         modifier = baseMod,
         contentAlignment = contentAlignment,
     ) {
-        content(focused && enabled)
+        content(activeFocus)
     }
 }

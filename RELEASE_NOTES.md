@@ -1,3 +1,9 @@
+## v0.2.4 (Build 215)
+
+- **Jetpack Compose 1:1 还原原版首页全屏 Hero 舞台**：将 Hero 背景舞台提升至根图层（占屏幕顶部 76% 全出血横图 + 顶部防裁切人脸构图 + 柔和左侧渐隐与随滚动加深遮罩），彻底解决旧版 Compose 轮播被截成一小截的问题，并恢复原版绿色豆瓣评分图标。
+- **彻底根治片架左右切换「地震」与遥控器失焦**：移除 `TvObsidianFocusSurface` 与 `TvComposePosterCard` 的双重 `.focusable()` 嵌套 Bug、取消无参 `.focusRestorer()` 与高耗无限流光动画，并解除片架焦点对顶部 Hero 重组的耦合，实现 60fps 零抖动、不失焦的客厅遥控体验。
+- **Jetpack Compose 1:1 还原原版详情页视觉与流畅度**：恢复原版全屏固定影院背景、豆瓣/IMDb/TMDB/烂番茄官方评分图标、73 枚官方规格徽章（4K/HDR10+/杜比视界/全景声/DTS 等）、4 列 16:9 全出血选集剧照卡（含暖金「上次观看」角标与进度条）以及圆形演职员横栏，移除 `AnimatedContent`/`Crossfade` 卡顿源。
+
 ## v0.2.3 (Build 214)
 
 - **紧急修复冷启动黑屏闪退**：修复纯 `Activity` 宿主在挂载首页 Jetpack Compose 视图时，`WindowRecomposer` 向上查找 `decorView` / `content` 根节点缺少 `ViewTreeLifecycleOwner` 与 `SavedStateRegistryOwner` 导致的启动即崩溃问题。

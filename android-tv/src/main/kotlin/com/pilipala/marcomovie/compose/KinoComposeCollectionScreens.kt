@@ -34,7 +34,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -162,8 +161,7 @@ internal fun KinoComposeFavoritesScreen(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(5),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .focusRestorer(),
+                    .fillMaxSize(),
                 contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp, start = 4.dp, end = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -317,8 +315,7 @@ internal fun KinoComposeLocalDriveScreen(
         if (state.driveLabels.size > 1) {
             LazyRow(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRestorer(),
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "drive-all") {
@@ -364,8 +361,7 @@ internal fun KinoComposeLocalDriveScreen(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(5),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .focusRestorer(),
+                    .fillMaxSize(),
                 contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp, start = 4.dp, end = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),

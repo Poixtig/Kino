@@ -963,7 +963,7 @@ def check_v174_ui_fluidity_and_log_hardening() -> None:
     main_act = read(KOTLIN_MARCOMOVIE / "MainActivity.kt")
     catalog = read(ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie/CatalogScreen.kt")
     poster = read(KOTLIN_MARCOMOVIE / "TvV17PosterCard.kt")
-    curated = read(KOTLIN_MARCOMOVIE / "HomeCuratedRenderer.kt")
+    compose_home = read(KOTLIN_MARCOMOVIE / "compose/KinoComposeHomeScreen.kt")
     detail = read(KOTLIN_MARCOMOVIE / "TvV17DetailScreen.kt")
     art_http = read(KOTLIN_MARCOMOVIE / "TvArtworkHttp.kt")
     mp = read(KOTLIN_MARCOMOVIE / "MoviePlayer.kt")
@@ -986,7 +986,7 @@ def check_v174_ui_fluidity_and_log_hardening() -> None:
         and "rowPosterViews" in catalog
         and ("setNextFocusDownId(" in catalog or "nextFocusDownId =" in catalog)
         and "FocusMotion.isRapidKeyRepeatActive()" in poster
-        and "TvGlassTier.isWeakTvGpu()" in curated
+        and "KinoComposeHomeScreen(" in compose_home
         and '"detail-backdrop-scroll-veil"' in detail
         and ("new TvScrollView.ViewportLinearLayout(a, scroll)" in detail or "TvScrollView.ViewportLinearLayout(a, scroll)" in detail)
         and "host.reduced || TvGlassTier.isWeakTvGpu()" in detail,

@@ -1,3 +1,10 @@
+## v0.1.96 (Build 207)
+
+- 弹幕设置面板（`DanmuSettingsPanel`）升级为曜石影院玻璃体系：清除发灰卡片/胶囊底色与杂色错误提示，统一聚焦珍珠白反色 + `2dp` 纯白描边。
+- 详情页全源搜索弹窗（`TvDetailAllSourceSearchDialog`）移除结果卡片 `6dp` 投影光晕与灰蓝背景，升级为深邃曜石玻璃卡片与珍珠白反色胶囊，搜索计数启用等宽数字（`tnum`）。
+- 修复云同步（`CloudSyncDialog`）与 TMDB 设置（`KinoTmdbSettingsDialog`）输入框在电视端缺少焦点边框的交互盲区，补齐 `2dp` 纯白聚焦描边并清除彩色状态杂色。
+- 缓存清理弹窗（`TvCacheManager`）与播放画质筛选胶囊（`KinoVideoFilterDialogUiSupport`）全面对齐曜石玻璃与珍珠白反色规范，缓存体积与明细启用等宽数字（`tnum`）。
+
 ## v0.1.95 (Build 206)
 
 - 修复「手机全局伴侣」扫码弹窗中「切换网卡地址」与「关闭」按钮遥控器切换焦点无视觉反馈的问题，统一升级为曜石影院玻璃 + 聚焦珍珠白反色。

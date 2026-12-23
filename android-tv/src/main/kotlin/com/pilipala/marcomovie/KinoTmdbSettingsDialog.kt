@@ -85,7 +85,7 @@ internal object KinoTmdbSettingsDialog {
         )
         a.gap(body, 10)
 
-        val testStatus = a.text("", 12.5f, 0xff93c5fd.toInt())
+        val testStatus = a.text("", 12.5f, TvDesignTokens.TEXT_SECONDARY)
         testStatus.visibility = View.GONE
         body.addView(testStatus)
 
@@ -98,12 +98,12 @@ internal object KinoTmdbSettingsDialog {
                     val ap = apiProxyInput.text?.toString().orEmpty()
                     if (k.isEmpty()) {
                         testStatus.text = "请先输入 TMDB API Key 再测试"
-                        testStatus.setTextColor(0xfffca5a5.toInt())
+                        testStatus.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                         testStatus.visibility = View.VISIBLE
                         return@Runnable
                     }
                     testStatus.text = "正在通过 DoH / 网络测试 TMDB 连通性…"
-                    testStatus.setTextColor(0xff93c5fd.toInt())
+                    testStatus.setTextColor(TvDesignTokens.TEXT_SECONDARY)
                     testStatus.visibility = View.VISIBLE
                     val gen = a.generation
                     try {
@@ -122,15 +122,13 @@ internal object KinoTmdbSettingsDialog {
                                     } else {
                                         "✕ 连接失败或 Key 无效，请检查 Key 或配置反代域名"
                                     }
-                                testStatus.setTextColor(
-                                    if (ok) 0xff86efac.toInt() else 0xfffca5a5.toInt(),
-                                )
+                                testStatus.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                                 testStatus.visibility = View.VISIBLE
                             }
                         }
                     } catch (_: Throwable) {
                         testStatus.text = "✕ 测试任务启动失败，请稍后重试"
-                        testStatus.setTextColor(0xfffca5a5.toInt())
+                        testStatus.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                         testStatus.visibility = View.VISIBLE
                     }
                 },
@@ -193,7 +191,18 @@ internal object KinoTmdbSettingsDialog {
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             }
         et.setPadding(a.dp(12f), a.dp(9f), a.dp(12f), a.dp(9f))
-        et.background = a.bg(0x28ffffff, 10f)
+        UiCompat.setDefaultFocusHighlightEnabled(et, false)
+        val applyInputBg: (Boolean) -> Unit = { focused ->
+            TvV17Surface.applyRounded(
+                et,
+                if (focused) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
+                a.dp(10f).toFloat(),
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+                maxOf(1, a.dp(if (focused) 2f else 1f)),
+            )
+        }
+        applyInputBg(false)
+        et.setOnFocusChangeListener { _, f -> applyInputBg(f) }
         if (!value.isNullOrEmpty()) {
             et.setText(value)
             et.setSelection(value.length)

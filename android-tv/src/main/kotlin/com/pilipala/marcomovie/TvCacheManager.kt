@@ -6,6 +6,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Typeface
+import android.os.Build
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
@@ -557,7 +558,12 @@ object TvCacheManager {
         // 1. Live Storage Usage Card
         val meterCard = a.vertical().apply {
             setPadding(a.dp(14f), a.dp(12f), a.dp(14f), a.dp(12f))
-            background = a.bg(0x1effffff, 12f)
+            background = TvV17Surface.rounded(
+                TvDesignTokens.SURFACE_GLASS_LOW,
+                a.dp(12f).toFloat(),
+                TvDesignTokens.STROKE_HAIRLINE,
+                maxOf(1, a.dp(1f)),
+            )
         }
 
         val meterTop = a.row().apply { gravity = Gravity.CENTER_VERTICAL }
@@ -565,14 +571,16 @@ object TvCacheManager {
             setTypeface(null, Typeface.BOLD)
         }
         meterTop.addView(usedTitleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val capBadgeTv = a.text("", 12.5f, 0xffd1d5db.toInt())
+        val capBadgeTv = a.text("", 12.5f, TvDesignTokens.TEXT_SECONDARY).apply {
+            if (Build.VERSION.SDK_INT >= 21) fontFeatureSettings = "tnum"
+        }
         meterTop.addView(capBadgeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         meterCard.addView(meterTop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // Usage progress track
-        val barTrack = FrameLayout(a).apply { background = a.bg(0x28ffffff, 5f) }
+        val barTrack = FrameLayout(a).apply { background = a.bg(TvDesignTokens.PROGRESS_TRACK, 5f) }
         val barFillBg = GradientDrawable().apply {
-            setColor(0xd8ffffff.toInt())
+            setColor(TvDesignTokens.FOCUS_FILL_PEARL)
             cornerRadius = a.dp(5f).toFloat()
         }
         val barFill = View(a).apply { background = barFillBg }
@@ -583,8 +591,9 @@ object TvCacheManager {
         }
         meterCard.addView(barTrack, barLp)
 
-        val breakdownTv = a.text("", 12f, 0xffc2c2ca.toInt()).apply {
+        val breakdownTv = a.text("", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
             setLineSpacing(a.dp(2f).toFloat(), 1.08f)
+            if (Build.VERSION.SDK_INT >= 21) fontFeatureSettings = "tnum"
         }
         meterCard.addView(breakdownTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         body.addView(meterCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -616,7 +625,7 @@ object TvCacheManager {
         )
 
         // 3. Granular Manual Cleanup Buttons
-        val manualHdr = a.text("手动精准清理（保留收藏、观看历史、片源配置与登录状态）", 12f, 0xff94a3b8.toInt())
+        val manualHdr = a.text("手动精准清理（保留收藏、观看历史、来源配置与登录状态）", 12f, TvDesignTokens.TEXT_SECONDARY)
         body.addView(manualHdr, rowLp(a, 8))
 
         val quickRow = a.row().apply {
@@ -730,12 +739,13 @@ object TvCacheManager {
             setPadding(a.dp(14f), a.dp(11f), a.dp(14f), a.dp(11f))
         }
         val sld = StateListDrawable()
-        val focused = a.bg(0x38ffffff, 10f).apply { setStroke(a.dp(2f), 0xe6ffffff.toInt()) }
-        val normal = a.bg(0x1affffff, 10f).apply { setStroke(a.dp(1f), 0x24ffffff) }
+        val focused = a.bg(0xe61a1e29.toInt(), 10f).apply { setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE) }
+        val normal = a.bg(TvDesignTokens.SURFACE_GLASS_LOW, 10f).apply { setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE) }
         sld.addState(intArrayOf(android.R.attr.state_focused), focused)
         sld.addState(intArrayOf(android.R.attr.state_pressed), focused)
         sld.addState(IntArray(0), normal)
         row.background = sld
+        UiCompat.setElevation(row, 0f)
 
         val col = a.vertical()
         val t = a.text(title, 14f, MainActivity.WHITE).apply { setTypeface(null, Typeface.BOLD) }
@@ -743,7 +753,7 @@ object TvCacheManager {
         valueTv.setPadding(0, a.dp(2f), 0, 0)
         col.addView(valueTv)
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val arrow = a.text("修改 ›", 13f, 0xffcbd5e1.toInt())
+        val arrow = a.text("修改 ›", 13f, TvDesignTokens.TEXT_SECONDARY)
         row.addView(arrow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         row.setOnClickListener { onClick.run() }
         return row

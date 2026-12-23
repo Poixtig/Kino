@@ -1358,11 +1358,11 @@ object CloudSyncDialog {
             a,
             syncNowBtn,
             syncNowBtn.hasFocus(),
-            0x34ffffff,
-            MainActivity.WHITE,
+            TvDesignTokens.SURFACE_GLASS_MID,
+            TvDesignTokens.FOCUS_FILL_PEARL,
             12,
-            Color.WHITE,
-            MainActivity.DARK,
+            TvDesignTokens.TEXT_PRIMARY,
+            TvDesignTokens.TEXT_ON_FOCUS,
             true,
             1.015f,
         )
@@ -1371,11 +1371,11 @@ object CloudSyncDialog {
                 a,
                 syncNowBtn,
                 f,
-                0x34ffffff,
-                MainActivity.WHITE,
+                TvDesignTokens.SURFACE_GLASS_MID,
+                TvDesignTokens.FOCUS_FILL_PEARL,
                 12,
-                Color.WHITE,
-                MainActivity.DARK,
+                TvDesignTokens.TEXT_PRIMARY,
+                TvDesignTokens.TEXT_ON_FOCUS,
                 true,
                 1.015f,
             )
@@ -1606,7 +1606,18 @@ object CloudSyncDialog {
             input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
         input.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
-        input.background = a.bg(0xff1e2428.toInt(), 10f)
+        UiCompat.setDefaultFocusHighlightEnabled(input, false)
+        val applyInputBg: (Boolean) -> Unit = { focused ->
+            TvV17Surface.applyRounded(
+                input,
+                if (focused) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
+                a.dp(10).toFloat(),
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+                maxOf(1, a.dp(if (focused) 2f else 1f)),
+            )
+        }
+        applyInputBg(false)
+        input.setOnFocusChangeListener { _, f -> applyInputBg(f) }
         if (!value.isNullOrEmpty()) {
             input.setText(value)
             input.setSelection(value.length)
@@ -1673,33 +1684,34 @@ object CloudSyncDialog {
         private fun applyVisual(a: MainActivity, focused: Boolean) {
             TvV17Surface.applyRounded(
                 row,
-                if (focused) 0xff2a303c.toInt() else 0x18ffffff,
+                if (focused) 0xe61a1e29.toInt() else TvDesignTokens.SURFACE_GLASS_LOW,
                 a.dp(12).toFloat(),
-                if (focused) 0xffe6e8ec.toInt() else 0x26ffffff,
-                maxOf(1, a.dp(if (focused) 1.8f else 1f)),
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+                maxOf(1, a.dp(if (focused) 2f else 1f)),
             )
             row.scaleX = if (focused && !a.reduced) 1.012f else 1f
             row.scaleY = if (focused && !a.reduced) 1.012f else 1f
-            titleTv.setTextColor(if (focused) 0xffe6e8ec.toInt() else 0xffd4d4dc.toInt())
+            UiCompat.setElevation(row, 0f)
+            titleTv.setTextColor(if (focused) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY)
             statePill.text = if (checked) "已开启" else "已关闭"
             if (checked) {
                 TvV17Surface.applyRounded(
                     statePill,
-                    if (focused) 0x38ffffff else 0x24ffffff,
+                    if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_HIGH,
                     a.dp(999).toFloat(),
-                    if (focused) 0x99f5f5f7.toInt() else 0x55ffffff,
+                    if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_STRONG,
                     1,
                 )
-                statePill.setTextColor(0xffe6e8ec.toInt())
+                statePill.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
             } else {
                 TvV17Surface.applyRounded(
                     statePill,
-                    0xa63a3a42.toInt(),
+                    TvDesignTokens.SURFACE_GLASS_LOW,
                     a.dp(999).toFloat(),
-                    0x28ffffff,
+                    TvDesignTokens.STROKE_HAIRLINE,
                     1,
                 )
-                statePill.setTextColor(0xd9e6e8ec.toInt())
+                statePill.setTextColor(TvDesignTokens.TEXT_TERTIARY)
             }
         }
     }

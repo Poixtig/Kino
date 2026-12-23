@@ -57,24 +57,35 @@ internal object KinoVideoFilterDialogUiSupport {
         if (focused) {
             tv.background =
                 TvV17Surface.rounded(
-                    MainActivity.WHITE,
+                    TvDesignTokens.FOCUS_FILL_PEARL,
                     a.dp(999f).toFloat(),
-                    0xffffffff.toInt(),
-                    max(1, a.dp(1.5f)),
+                    TvDesignTokens.FOCUS_RIM_WHITE,
+                    max(2, a.dp(2f)),
                 )
-            tv.setTextColor(MainActivity.DARK)
+            tv.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
         } else if (hasActive) {
             tv.background =
-                TvV17Surface.rounded(0x38ff453a, a.dp(999f).toFloat(), 0x70ff453a, max(1, a.dp(1f)))
-            tv.setTextColor(0xffff9b95.toInt())
+                TvV17Surface.rounded(
+                    TvDesignTokens.SURFACE_GLASS_HIGH,
+                    a.dp(999f).toFloat(),
+                    TvDesignTokens.STROKE_STRONG,
+                    max(1, a.dp(1f)),
+                )
+            tv.setTextColor(TvDesignTokens.TEXT_PRIMARY)
         } else {
             tv.background =
-                TvV17Surface.rounded(0x18ffffff, a.dp(999f).toFloat(), 0x28ffffff, max(1, a.dp(1f)))
-            tv.setTextColor(0xffc2c2ca.toInt())
+                TvV17Surface.rounded(
+                    TvDesignTokens.SURFACE_GLASS_LOW,
+                    a.dp(999f).toFloat(),
+                    TvDesignTokens.STROKE_HAIRLINE,
+                    max(1, a.dp(1f)),
+                )
+            tv.setTextColor(TvDesignTokens.TEXT_SECONDARY)
         }
         val s = if (focused && !a.reduced) 1.03f else 1f
         tv.scaleX = s
         tv.scaleY = s
+        UiCompat.setElevation(tv, 0f)
     }
 
     @JvmStatic
@@ -82,31 +93,37 @@ internal object KinoVideoFilterDialogUiSupport {
         if (focused) {
             pill.background =
                 TvV17Surface.rounded(
-                    MainActivity.WHITE,
+                    TvDesignTokens.FOCUS_FILL_PEARL,
                     a.dp(999f).toFloat(),
-                    0xffffffff.toInt(),
-                    max(1, a.dp(1.5f)),
+                    TvDesignTokens.FOCUS_RIM_WHITE,
+                    max(2, a.dp(2f)),
                 )
-            pill.setTextColor(MainActivity.DARK)
+            pill.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
             pill.setTypeface(null, Typeface.BOLD)
         } else if (selected) {
             pill.background =
                 TvV17Surface.rounded(
-                    0x38ffffff,
+                    TvDesignTokens.SURFACE_GLASS_HIGH,
                     a.dp(999f).toFloat(),
-                    0x66ffffff,
+                    TvDesignTokens.STROKE_STRONG,
                     max(1, a.dp(1f)),
                 )
-            pill.setTextColor(Color.WHITE)
+            pill.setTextColor(TvDesignTokens.TEXT_PRIMARY)
             pill.setTypeface(null, Typeface.BOLD)
         } else {
             pill.background =
-                TvV17Surface.rounded(0x18ffffff, a.dp(999f).toFloat(), 0x24ffffff, max(1, a.dp(1f)))
-            pill.setTextColor(0xffdce3ed.toInt())
+                TvV17Surface.rounded(
+                    TvDesignTokens.SURFACE_GLASS_LOW,
+                    a.dp(999f).toFloat(),
+                    TvDesignTokens.STROKE_HAIRLINE,
+                    max(1, a.dp(1f)),
+                )
+            pill.setTextColor(TvDesignTokens.TEXT_SECONDARY)
             pill.setTypeface(null, Typeface.NORMAL)
         }
         val s = if (focused && !a.reduced) 1.03f else 1f
         pill.scaleX = s
         pill.scaleY = s
+        UiCompat.setElevation(pill, 0f)
     }
 }

@@ -45,16 +45,16 @@ internal object TvDetailAllSourceSearchDialog {
         fun onSelected(site: Cms.Site, video: Cms.Video)
     }
 
-    private const val BG_DIALOG: Int = 0xf2101520.toInt()
-    private const val BORDER_DIALOG: Int = 0x38ffffff
-    private const val BG_PILL: Int = 0x24ffffff
-    private const val BG_PILL_SELECTED: Int = 0x48ffffff
-    private const val BORDER_PILL_SELECTED: Int = 0xccffffff.toInt()
-    private const val BG_CARD: Int = 0x1effffff
-    private const val TEXT_PRIMARY: Int = 0xfff5f5f7.toInt()
-    private const val TEXT_SECONDARY: Int = 0xc8d7e0ec.toInt()
-    private const val TEXT_MUTED: Int = 0x99aeb8c7.toInt()
-    private const val TEXT_ON_LIGHT: Int = 0xff0b0e14.toInt()
+    private const val BG_DIALOG: Int = TvDesignTokens.GLASS_PANEL_CINEMA_TOP
+    private const val BORDER_DIALOG: Int = TvDesignTokens.STROKE_SPECULAR
+    private const val BG_PILL: Int = TvDesignTokens.SURFACE_GLASS_LOW
+    private const val BG_PILL_SELECTED: Int = TvDesignTokens.SURFACE_GLASS_HIGH
+    private const val BORDER_PILL_SELECTED: Int = TvDesignTokens.STROKE_STRONG
+    private const val BG_CARD: Int = TvDesignTokens.SURFACE_GLASS_LOW
+    private const val TEXT_PRIMARY: Int = TvDesignTokens.TEXT_PRIMARY
+    private const val TEXT_SECONDARY: Int = TvDesignTokens.TEXT_SECONDARY
+    private const val TEXT_MUTED: Int = TvDesignTokens.TEXT_TERTIARY
+    private const val TEXT_ON_LIGHT: Int = TvDesignTokens.TEXT_ON_FOCUS
 
     @JvmStatic
     fun cleanPopupSearchQuery(rawTitle: String?): String {
@@ -259,10 +259,12 @@ internal object TvDetailAllSourceSearchDialog {
             headerMeta = a.text("搜索中…", 11.5f, TEXT_SECONDARY)
             headerMeta.isSingleLine = true
             headerMeta.includeFontPadding = false
+            if (Build.VERSION.SDK_INT >= 21) headerMeta.fontFeatureSettings = "tnum"
             headerMeta.setPadding(a.dp(10f), a.dp(4f), a.dp(10f), a.dp(4f))
             val metaBg =
                 GradientDrawable().apply {
-                    setColor(0x1effffff)
+                    setColor(TvDesignTokens.SURFACE_GLASS_LOW)
+                    setStroke(Math.max(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
                     cornerRadius = a.dp(12f).toFloat()
                 }
             headerMeta.background = metaBg
@@ -317,7 +319,8 @@ internal object TvDetailAllSourceSearchDialog {
             emptyBox.setPadding(a.dp(18f), a.dp(18f), a.dp(18f), a.dp(18f))
             val emptyBg =
                 GradientDrawable().apply {
-                    setColor(0x16ffffff)
+                    setColor(TvDesignTokens.SURFACE_GLASS_LOW)
+                    setStroke(Math.max(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
                     cornerRadius = a.dp(14f).toFloat()
                 }
             emptyBox.background = emptyBg
@@ -469,20 +472,21 @@ internal object TvDetailAllSourceSearchDialog {
         private fun stylePill(b: Button?, focused: Boolean, selected: Boolean) {
             val bg = b?.background as? GradientDrawable ?: return
             if (focused) {
-                bg.setColor(TvV17Theme.FOCUS)
-                bg.setStroke(0, Color.TRANSPARENT)
+                bg.setColor(TvDesignTokens.FOCUS_FILL_PEARL)
+                bg.setStroke(Math.max(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
                 b.setTextColor(TEXT_ON_LIGHT)
                 val sc = if (a.reduced) 1f else 1.025f
                 b.animate().scaleX(sc).scaleY(sc).setDuration(if (a.reduced) 0L else 110L).start()
             } else {
                 bg.setColor(if (selected) BG_PILL_SELECTED else BG_PILL)
                 bg.setStroke(
-                    if (selected) Math.max(1, a.dp(1f)) else 0,
-                    if (selected) BORDER_PILL_SELECTED else Color.TRANSPARENT,
+                    Math.max(1, a.dp(1f)),
+                    if (selected) BORDER_PILL_SELECTED else TvDesignTokens.STROKE_HAIRLINE,
                 )
-                b.setTextColor(TEXT_PRIMARY)
+                b.setTextColor(if (selected) TEXT_PRIMARY else TEXT_SECONDARY)
                 b.animate().scaleX(1f).scaleY(1f).setDuration(if (a.reduced) 0L else 110L).start()
             }
+            if (Build.VERSION.SDK_INT >= 21) b.elevation = 0f
         }
 
         private fun refreshGroupButton() {
@@ -795,7 +799,7 @@ internal object TvDetailAllSourceSearchDialog {
                     emptyText.text = "正在搜索「$query」（已完成 $finished/$sourceCount 个来源）…"
                     retryBtn.visibility = View.GONE
                 } else {
-                    emptyText.text = "当前范围内没有片源返回「$query」的结果。"
+                    emptyText.text = "当前范围内没有来源返回「$query」的结果。"
                     retryBtn.visibility = View.VISIBLE
                 }
                 adapter.setItems(emptyList())
@@ -850,9 +854,9 @@ internal object TvDetailAllSourceSearchDialog {
 
             fun applyFocus(focused: Boolean) {
                 if (focused) {
-                    cardBg.setColor(0x36ffffff)
-                    cardBg.setStroke(Math.max(2, a.dp(2f)), TvV17Theme.FOCUS)
-                    titleView.setTextColor(0xffffffff.toInt())
+                    cardBg.setColor(0xe61a1e29.toInt())
+                    cardBg.setStroke(Math.max(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+                    titleView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                     val sc = if (a.reduced) 1f else cardSize.focusScale
                     itemView
                         .animate()
@@ -860,11 +864,11 @@ internal object TvDetailAllSourceSearchDialog {
                         .scaleY(sc)
                         .setDuration(if (a.reduced) 0L else 115L)
                         .start()
-                    if (Build.VERSION.SDK_INT >= 21) itemView.z = a.dp(6f).toFloat()
+                    if (Build.VERSION.SDK_INT >= 21) itemView.z = 0f
                 } else {
                     cardBg.setColor(BG_CARD)
-                    cardBg.setStroke(Math.max(1, a.dp(1f)), 0x1effffff)
-                    titleView.setTextColor(0xffe2e8f0.toInt())
+                    cardBg.setStroke(Math.max(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+                    titleView.setTextColor(TvDesignTokens.TEXT_SECONDARY)
                     itemView
                         .animate()
                         .scaleX(1f)
@@ -938,14 +942,14 @@ internal object TvDetailAllSourceSearchDialog {
                     GradientDrawable().apply {
                         setColor(BG_CARD)
                         cornerRadius = a.dp(11f).toFloat()
-                        setStroke(Math.max(1, a.dp(1f)), 0x1effffff)
+                        setStroke(Math.max(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
                     }
                 card.background = cardBg
 
                 val posterFrame = FrameLayout(a)
                 val placeholder =
                     GradientDrawable().apply {
-                        setColor(0xff1b2230.toInt())
+                        setColor(TvDesignTokens.BG_ELEVATED)
                         cornerRadius = a.dp(8f).toFloat()
                     }
                 posterFrame.background = placeholder

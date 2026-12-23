@@ -71,16 +71,16 @@ object DanmuSettingsPanel {
 
     private const val COLOR_MODAL_BG = TvDesignTokens.SURFACE_GLASS_HIGH
     private const val COLOR_MODAL_OPAQUE = TvDesignTokens.BG_ELEVATED
-    private const val COLOR_CARD_BG = 0x10FFFFFF
+    private const val COLOR_CARD_BG = TvDesignTokens.SURFACE_GLASS_LOW
     private const val COLOR_CARD_STROKE = TvDesignTokens.STROKE_HAIRLINE
     private const val COLOR_TRACK_BG = TvDesignTokens.PROGRESS_TRACK
-    private const val COLOR_TRACK_STROKE = 0x1CFFFFFF
-    private const val COLOR_DIVIDER = 0x1AFFFFFF
+    private const val COLOR_TRACK_STROKE = TvDesignTokens.STROKE_HAIRLINE
+    private const val COLOR_DIVIDER = TvDesignTokens.STROKE_HAIRLINE
     private const val COLOR_ACCENT = TvDesignTokens.TEXT_PRIMARY
-    private const val COLOR_ACCENT_SOFT = 0x24FFFFFF
+    private const val COLOR_ACCENT_SOFT = TvDesignTokens.SURFACE_GLASS_MID
     private const val COLOR_ACCENT_TEXT = TvDesignTokens.TEXT_PRIMARY
     private const val COLOR_GREEN = TvDesignTokens.TEXT_PRIMARY
-    private const val COLOR_GREEN_SOFT = 0x24FFFFFF
+    private const val COLOR_GREEN_SOFT = TvDesignTokens.SURFACE_GLASS_HIGH
     private const val COLOR_GREEN_STROKE = TvDesignTokens.STROKE_STRONG
     private const val COLOR_FOCUS_FILL = TvDesignTokens.FOCUS_FILL_PEARL
     private const val COLOR_FOCUS_TEXT = TvDesignTokens.TEXT_ON_FOCUS
@@ -540,7 +540,7 @@ object DanmuSettingsPanel {
             roundedShape(
                 if (reducedTransparency) COLOR_MODAL_OPAQUE else COLOR_MODAL_BG,
                 24f * d,
-                0x30FFFFFF,
+                TvDesignTokens.STROKE_SPECULAR,
                 maxOf(1, dp(d, 1f)),
             ),
         )
@@ -1084,7 +1084,7 @@ object DanmuSettingsPanel {
         )
 
         val ruleError = TextView(context)
-        ruleError.setTextColor(0xFFFF6961.toInt())
+        ruleError.setTextColor(TvDesignTokens.TEXT_PRIMARY)
         ruleError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         ruleError.visibility = View.GONE
         val errLp =
@@ -1683,34 +1683,34 @@ object DanmuSettingsPanel {
         val bold = focused || selected || style == PillStyle.PRIMARY
 
         if (focused) {
-            bg = roundedShape(COLOR_FOCUS_FILL, 999f * d, 0xffe8e8eb.toInt(), maxOf(2, dp(d, 2f)))
+            bg = roundedShape(COLOR_FOCUS_FILL, 999f * d, TvDesignTokens.FOCUS_RIM_WHITE, maxOf(2, dp(d, 2f)))
             textColor = COLOR_FOCUS_TEXT
         } else if (style == PillStyle.SWITCH) {
             if (selected) {
                 bg = roundedShape(COLOR_GREEN_SOFT, 999f * d, COLOR_GREEN_STROKE, maxOf(1, dp(d, 1f)))
-                textColor = 0xfff2f2f5.toInt()
+                textColor = COLOR_TEXT_PRIMARY
             } else {
                 bg = roundedShape(COLOR_PILL_IDLE, 999f * d, COLOR_CARD_STROKE, maxOf(1, dp(d, 1f)))
                 textColor = COLOR_TEXT_SECONDARY
             }
         } else if (style == PillStyle.PRIMARY) {
-            bg = roundedShape(0x32FFFFFF, 999f * d, 0x7AFFFFFF, maxOf(1, dp(d, 1f)))
+            bg = roundedShape(TvDesignTokens.SURFACE_GLASS_HIGH, 999f * d, TvDesignTokens.STROKE_STRONG, maxOf(1, dp(d, 1f)))
             textColor = COLOR_TEXT_PRIMARY
         } else if (style == PillStyle.SUBTLE) {
             bg = roundedShape(COLOR_PILL_IDLE, 999f * d, COLOR_CARD_STROKE, maxOf(1, dp(d, 1f)))
             textColor = COLOR_PILL_IDLE_TEXT
         } else if (style == PillStyle.CHIP) {
             if (selected) {
-                bg = roundedShape(0x2EFFFFFF, 999f * d, 0x88F5F5F7.toInt(), maxOf(1, dp(d, 1f)))
+                bg = roundedShape(TvDesignTokens.SURFACE_GLASS_HIGH, 999f * d, TvDesignTokens.STROKE_STRONG, maxOf(1, dp(d, 1f)))
                 textColor = COLOR_TEXT_PRIMARY
             } else {
-                bg = roundedShape(0x22000000, 999f * d, COLOR_TRACK_STROKE, maxOf(1, dp(d, 1f)))
+                bg = roundedShape(TvDesignTokens.SURFACE_GLASS_LOW, 999f * d, COLOR_TRACK_STROKE, maxOf(1, dp(d, 1f)))
                 textColor = COLOR_TEXT_SECONDARY
             }
         } else {
             // SEGMENT
             if (selected) {
-                bg = roundedShape(0x28FFFFFF, 999f * d, 0x66F5F5F7, maxOf(1, dp(d, 1f)))
+                bg = roundedShape(TvDesignTokens.SURFACE_GLASS_HIGH, 999f * d, TvDesignTokens.STROKE_SPECULAR, maxOf(1, dp(d, 1f)))
                 textColor = COLOR_TEXT_PRIMARY
             } else {
                 bg = roundedShape(0x00000000, 999f * d, 0, 0)
@@ -1745,15 +1745,15 @@ object DanmuSettingsPanel {
         UiCompat.setDefaultFocusHighlightEnabled(et, false)
         UiCompat.setBackground(
             et,
-            roundedShape(0x3B000000, 12f * d, 0x2AFFFFFF, maxOf(1, dp(d, 1f))),
+            roundedShape(TvDesignTokens.SURFACE_GLASS_LOW, 12f * d, TvDesignTokens.STROKE_HAIRLINE, maxOf(1, dp(d, 1f))),
         )
         et.setOnFocusChangeListener { _, hasFocus ->
             UiCompat.setBackground(
                 et,
                 roundedShape(
-                    if (hasFocus) 0x52000000 else 0x3B000000,
+                    if (hasFocus) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
                     12f * d,
-                    if (hasFocus) 0xE6FFFFFF.toInt() else 0x2AFFFFFF,
+                    if (hasFocus) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
                     maxOf(1, dp(d, if (hasFocus) 2f else 1f)),
                 ),
             )

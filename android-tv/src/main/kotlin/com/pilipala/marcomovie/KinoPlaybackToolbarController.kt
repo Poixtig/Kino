@@ -219,17 +219,17 @@ object KinoPlaybackToolbarController {
     @JvmStatic
     fun styleTvTimeline(a: MainActivity, timeline: SeekBar, focused: Boolean) {
         val u = PlayerChrome.modernUnit(a)
-        val barH = max(2, (u * (if (focused) 3.8f else 2.4f)).roundToInt())
+        val barH = max(2, (u * (if (focused) 4.2f else 2.4f)).roundToInt())
         val trackBg = GradientDrawable().apply {
-            setColor(if (focused) 0x52ffffff else 0x36ffffff)
+            setColor(if (focused) 0x48ffffff else 0x2cffffff)
             cornerRadius = barH * 0.5f
         }
         val secBg = GradientDrawable().apply {
-            setColor(0x5affffff)
+            setColor(0x52ffffff)
             cornerRadius = barH * 0.5f
         }
         val progBg = GradientDrawable().apply {
-            setColor(0xfff5f7fb.toInt())
+            setColor(TvDesignTokens.FOCUS_FILL_PEARL)
             cornerRadius = barH * 0.5f
         }
         val layers = arrayOf<Drawable>(
@@ -754,9 +754,13 @@ object KinoPlaybackToolbarController {
             b.setPadding(pillPadLeft, 0, pillPadRight, 0)
         }
         val idleCircle = GradientDrawable()
-        idleCircle.setColor(if (modernTv) Color.TRANSPARENT else 0x26ffffff)
+        idleCircle.setColor(if (modernTv) Color.TRANSPARENT else TvDesignTokens.SURFACE_GLASS_LOW)
         idleCircle.cornerRadius = d * 0.5f
+        if (!modernTv) {
+            idleCircle.setStroke(max(1, dp(a, 1)), TvDesignTokens.STROKE_HAIRLINE)
+        }
         b.background = idleCircle
+        b.elevation = 0f
         a.pressFeedback(b)
         b.setOnClickListener {
             host.menuAnchor = host.buttons[key]
@@ -798,14 +802,24 @@ object KinoPlaybackToolbarController {
                     a,
                     b,
                     focused,
-                    0x26ffffff,
-                    0xfff5f7fb.toInt(),
+                    TvDesignTokens.SURFACE_GLASS_LOW,
+                    TvDesignTokens.FOCUS_FILL_PEARL,
                     radiusDp,
-                    0xfff5f7fb.toInt(),
-                    0xff14161b.toInt(),
+                    TvDesignTokens.TEXT_PRIMARY,
+                    TvDesignTokens.TEXT_ON_FOCUS,
                     false,
-                    1.07f,
+                    1.06f,
                 )
+                val pillBg = GradientDrawable().apply {
+                    setColor(if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW)
+                    cornerRadius = d * 0.5f
+                    setStroke(
+                        if (focused) max(2, dp(a, 2)) else max(1, dp(a, 1)),
+                        if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE
+                    )
+                }
+                b.background = pillBg
+                b.elevation = 0f
                 b.setPadding(pillPadLeft, 0, pillPadRight, 0)
             }
             b.invalidate()
@@ -843,7 +857,16 @@ object KinoPlaybackToolbarController {
         b.minimumWidth = 0
         b.minHeight = dp(a, 42)
         b.minimumHeight = dp(a, 42)
-        b.background = a.bg(0x16ffffff, 19f)
+        fun makeClassicPill(focused: Boolean): GradientDrawable = GradientDrawable().apply {
+            setColor(if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW)
+            cornerRadius = dp(a, 19).toFloat()
+            setStroke(
+                if (focused) max(2, dp(a, 2)) else max(1, dp(a, 1)),
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE
+            )
+        }
+        b.background = makeClassicPill(false)
+        b.elevation = 0f
         val padH = dp(a, 4)
         b.setPadding(padH, 0, padH, 0)
         b.setOnFocusChangeListener { _, focused ->
@@ -852,14 +875,16 @@ object KinoPlaybackToolbarController {
                 a,
                 b,
                 focused,
-                0x16ffffff,
-                MainActivity.WHITE,
+                TvDesignTokens.SURFACE_GLASS_LOW,
+                TvDesignTokens.FOCUS_FILL_PEARL,
                 19,
-                MainActivity.WHITE,
-                MainActivity.DARK,
+                TvDesignTokens.TEXT_PRIMARY,
+                TvDesignTokens.TEXT_ON_FOCUS,
                 false,
-                1.025f,
+                1.03f,
             )
+            b.background = makeClassicPill(focused)
+            b.elevation = 0f
             b.setPadding(padH, 0, padH, 0)
         }
         val btnWidth = dp(a, 58)

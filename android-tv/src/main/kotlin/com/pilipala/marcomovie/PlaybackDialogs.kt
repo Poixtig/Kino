@@ -61,7 +61,7 @@ internal object PlaybackDialogs {
         }
 
         val fullRoot = FrameLayout(a)
-        fullRoot.setBackgroundColor(if (liveSub == null) 0xf00e0e11.toInt() else 0x28000000)
+        fullRoot.setBackgroundColor(if (liveSub == null) TvDesignTokens.BG_CANVAS else 0x28000000)
 
         val previewCanvas = SubtitleOverlayView(a)
         previewCanvas.setPreviewActive(true)
@@ -305,32 +305,44 @@ internal object PlaybackDialogs {
             val sizeRow = a.row()
             sizeRow.gravity = Gravity.CENTER_VERTICAL
             sizeRow.setPadding(a.dp(12f), a.dp(6f), a.dp(12f), a.dp(6f))
-            sizeRow.background = a.bg(0x14FFFFFF, 12f)
-            val sizeLbl = a.text("字号（◀ ▶ 微调）", 13.5f, 0xFFF5F5F7.toInt())
+            fun sliderRowBg(focused: Boolean): GradientDrawable = GradientDrawable().apply {
+                setColor(if (focused) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW)
+                cornerRadius = a.dp(12f).toFloat()
+                setStroke(
+                    if (focused) max(2, a.dp(2f)) else max(1, a.dp(1f)),
+                    if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE
+                )
+            }
+            sizeRow.background = sliderRowBg(false)
+            sizeRow.elevation = 0f
+            val sizeLbl = a.text("字号（◀ ▶ 微调）", 13.5f, TvDesignTokens.TEXT_PRIMARY)
             sizeRow.addView(sizeLbl, LinearLayout.LayoutParams(a.dp(150f), -2))
             val tvSizeBar = SeekBar(a)
             tvSizeBar.max = 40
             tvSizeBar.keyProgressIncrement = 2
             UiCompat.setDefaultFocusHighlightEnabled(tvSizeBar, false)
             tvSizeBar.isFocusable = true
-            UiCompat.tintSeekBar(tvSizeBar, 0xFFF5F5F7.toInt(), 0xFFF5F5F7.toInt())
+            UiCompat.tintSeekBar(tvSizeBar, TvDesignTokens.FOCUS_FILL_PEARL, TvDesignTokens.FOCUS_FILL_PEARL)
             tvSizeBar.setOnFocusChangeListener { _, f ->
                 FocusMotion.style(
                     a,
                     sizeRow,
                     f,
-                    0x14FFFFFF,
-                    0x2CFFFFFF,
+                    TvDesignTokens.SURFACE_GLASS_LOW,
+                    TvDesignTokens.SURFACE_GLASS_HIGH,
                     12,
-                    MainActivity.WHITE,
-                    MainActivity.WHITE,
+                    TvDesignTokens.TEXT_PRIMARY,
+                    TvDesignTokens.TEXT_PRIMARY,
                     false,
-                    1.01f
+                    1.015f
                 )
+                sizeRow.background = sliderRowBg(f)
+                sizeRow.elevation = 0f
             }
             sizeBarRef[0] = tvSizeBar
             sizeRow.addView(tvSizeBar, LinearLayout.LayoutParams(0, -2, 1f))
-            val tvSizeVal = a.text("45", 14f, 0xFFE6E8EC.toInt())
+            val tvSizeVal = a.text("45", 14f, TvDesignTokens.TEXT_PRIMARY)
+            tvSizeVal.fontFeatureSettings = "tnum"
             tvSizeVal.gravity = Gravity.RIGHT
             sizeValRef[0] = tvSizeVal
             sizeRow.addView(tvSizeVal, LinearLayout.LayoutParams(a.dp(40f), -2))
@@ -342,32 +354,36 @@ internal object PlaybackDialogs {
             val weightRow = a.row()
             weightRow.gravity = Gravity.CENTER_VERTICAL
             weightRow.setPadding(a.dp(12f), a.dp(6f), a.dp(12f), a.dp(6f))
-            weightRow.background = a.bg(0x14FFFFFF, 12f)
-            val weightLbl = a.text("描边与粗细", 13.5f, 0xFFF5F5F7.toInt())
+            weightRow.background = sliderRowBg(false)
+            weightRow.elevation = 0f
+            val weightLbl = a.text("描边与粗细", 13.5f, TvDesignTokens.TEXT_PRIMARY)
             weightRow.addView(weightLbl, LinearLayout.LayoutParams(a.dp(150f), -2))
             val tvWeightBar = SeekBar(a)
             tvWeightBar.max = 100
             tvWeightBar.keyProgressIncrement = 5
             UiCompat.setDefaultFocusHighlightEnabled(tvWeightBar, false)
             tvWeightBar.isFocusable = true
-            UiCompat.tintSeekBar(tvWeightBar, 0xFFF5F5F7.toInt(), 0xFFF5F5F7.toInt())
+            UiCompat.tintSeekBar(tvWeightBar, TvDesignTokens.FOCUS_FILL_PEARL, TvDesignTokens.FOCUS_FILL_PEARL)
             tvWeightBar.setOnFocusChangeListener { _, f ->
                 FocusMotion.style(
                     a,
                     weightRow,
                     f,
-                    0x14FFFFFF,
-                    0x2CFFFFFF,
+                    TvDesignTokens.SURFACE_GLASS_LOW,
+                    TvDesignTokens.SURFACE_GLASS_HIGH,
                     12,
-                    MainActivity.WHITE,
-                    MainActivity.WHITE,
+                    TvDesignTokens.TEXT_PRIMARY,
+                    TvDesignTokens.TEXT_PRIMARY,
                     false,
-                    1.01f
+                    1.015f
                 )
+                weightRow.background = sliderRowBg(f)
+                weightRow.elevation = 0f
             }
             weightBarRef[0] = tvWeightBar
             weightRow.addView(tvWeightBar, LinearLayout.LayoutParams(0, -2, 1f))
-            val tvWeightVal = a.text("50", 14f, 0xFFE6E8EC.toInt())
+            val tvWeightVal = a.text("50", 14f, TvDesignTokens.TEXT_PRIMARY)
+            tvWeightVal.fontFeatureSettings = "tnum"
             tvWeightVal.gravity = Gravity.RIGHT
             weightValRef[0] = tvWeightVal
             weightRow.addView(tvWeightVal, LinearLayout.LayoutParams(a.dp(40f), -2))
@@ -731,7 +747,7 @@ internal object PlaybackDialogs {
         val bg =
             GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(TvDesignTokens.GLASS_PANEL_BALANCED_TOP, TvDesignTokens.GLASS_PANEL_BALANCED_BOTTOM)
+                intArrayOf(TvDesignTokens.GLASS_PANEL_CINEMA_TOP, TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM)
             )
         bg.cornerRadius = radiusPx
         bg.setStroke(max(1, a.dp(0.9f)), TvDesignTokens.STROKE_SPECULAR)
@@ -753,7 +769,7 @@ internal object PlaybackDialogs {
         scope.setSingleLine(true)
         headRow.addView(scope, LinearLayout.LayoutParams(0, -2, 1f))
 
-        val valueLabel = a.text("", 15.5f, 0xFFE6E8EC.toInt())
+        val valueLabel = a.text("", 15.5f, TvDesignTokens.TEXT_PRIMARY).apply { fontFeatureSettings = "tnum" }
         valueLabel.setTypeface(null, Typeface.BOLD)
         valueLabel.setSingleLine(true)
         valueLabel.gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -868,9 +884,9 @@ internal object PlaybackDialogs {
             b.isFocusable = true
             b.isClickable = true
             UiCompat.setDefaultFocusHighlightEnabled(b, false)
-            styleSkipDialogPill(a, b, false, 0x22ffffff, MainActivity.WHITE)
+            styleSkipDialogPill(a, b, false, TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.TEXT_PRIMARY)
             b.setOnFocusChangeListener { _, f ->
-                styleSkipDialogPill(a, b, f, 0x22ffffff, MainActivity.WHITE)
+                styleSkipDialogPill(a, b, f, TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.TEXT_PRIMARY)
             }
             b.setOnClickListener { commitSec.accept(currentSecRef[0] + delta) }
             val lp = LinearLayout.LayoutParams(0, a.dp(36f), 1f)
@@ -895,8 +911,8 @@ internal object PlaybackDialogs {
                 a,
                 captureLabel,
                 "skip-confirm-current",
-                0x2AFFFFFF,
-                0xFFE8ECF2.toInt()
+                TvDesignTokens.SURFACE_GLASS_LOW,
+                TvDesignTokens.TEXT_PRIMARY
             ) {
                 if (captureSec > 0) {
                     commitSec.accept(captureSec)
@@ -911,7 +927,7 @@ internal object PlaybackDialogs {
         actionRow.addView(captureBtn, capLp)
 
         val clearBtn =
-            makeSkipDialogAction(a, "清除本片", "skip-clear", 0x24ffffff, 0xe6f5f5f7.toInt()) {
+            makeSkipDialogAction(a, "清除本片", "skip-clear", TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.TEXT_PRIMARY) {
                 commitSec.accept(0)
             }
         val clrLp = LinearLayout.LayoutParams(0, a.dp(38f), 1f)
@@ -919,7 +935,7 @@ internal object PlaybackDialogs {
         actionRow.addView(clearBtn, clrLp)
 
         val doneBtn =
-            makeSkipDialogAction(a, "完成", "skip-done", 0xff1e7b52.toInt(), MainActivity.WHITE) {
+            makeSkipDialogAction(a, "完成", "skip-done", TvDesignTokens.SURFACE_GLASS_HIGH, TvDesignTokens.TEXT_PRIMARY) {
                 dlg.dismiss()
             }
         actionRow.addView(doneBtn, LinearLayout.LayoutParams(0, a.dp(38f), 1f))

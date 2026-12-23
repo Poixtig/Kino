@@ -337,7 +337,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         resolution.isSingleLine = true
         resolution.ellipsize = TextUtils.TruncateAt.END
         resolution.setPadding(a.dp(9f), a.dp(3f), a.dp(9f), a.dp(3f))
-        resolution.background = chromeSurface(0xb824242c.toInt(), 10f, 0x28ffffff)
+        resolution.background = chromeSurface(TvDesignTokens.SURFACE_GLASS_MID, 10f, TvDesignTokens.STROKE_SPECULAR)
         resolution.visibility = View.GONE
         titleRow.addView(resolution, LinearLayout.LayoutParams(-2, -2))
         if (modernTv) {
@@ -634,7 +634,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         loadingPill.gravity = Gravity.CENTER_HORIZONTAL
         loadingPill.setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(18f))
         loadingPill.minimumWidth = a.dp(if (a.isTvDevice()) 288f else 228f)
-        loadingPill.background = chromeSurface(0xd8141418.toInt(), 18f, 0x2effffff)
+        loadingPill.background = chromeSurface(TvDesignTokens.SURFACE_GLASS_HIGH, 18f, TvDesignTokens.STROKE_SPECULAR)
         UiCompat.setElevation(loadingPill, 0f)
 
         val initialTitle = formatLoadingSubtitle(video?.title ?: "", episode?.name ?: "").trim()
@@ -751,7 +751,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             if (a.isTvDevice()) {
                 TvGlassTier.createLiquidPanel(a, a.dp(22f).toFloat(), TvGlassTier.currentTier(a))
             } else {
-                chromeSurface(0xf0141418.toInt(), 20f, 0x38ffffff)
+                chromeSurface(TvDesignTokens.GLASS_PANEL_CINEMA_TOP, TvDesignTokens.RADIUS_MODAL_DP.toFloat(), TvDesignTokens.STROKE_SPECULAR)
             }
         UiCompat.setElevation(errorCard, 0f)
 
@@ -1131,21 +1131,31 @@ internal class PlayerChrome @JvmOverloads constructor(
         btn.setPadding(a.dp(16f), 0, a.dp(16f), 0)
         btn.gravity = Gravity.CENTER
         UiCompat.setDefaultFocusHighlightEnabled(btn, false)
-        btn.background = a.bg(0x28ffffff, 19f)
-        btn.setTextColor(MainActivity.WHITE)
+        btn.background = chromeSurface(TvDesignTokens.SURFACE_GLASS_LOW, 19f, TvDesignTokens.STROKE_HAIRLINE)
+        btn.setTextColor(TvDesignTokens.TEXT_PRIMARY)
+        btn.elevation = 0f
         btn.setOnFocusChangeListener { _, focused ->
             FocusMotion.style(
                 a,
                 btn,
                 focused,
-                0x28ffffff,
-                MainActivity.WHITE,
+                TvDesignTokens.SURFACE_GLASS_LOW,
+                TvDesignTokens.FOCUS_FILL_PEARL,
                 19,
-                MainActivity.WHITE,
-                0xff14161b.toInt(),
+                TvDesignTokens.TEXT_PRIMARY,
+                TvDesignTokens.TEXT_ON_FOCUS,
                 false,
                 1.04f
             )
+            btn.background = chromeSurface(
+                if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW,
+                19f,
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE
+            )
+            if (focused) {
+                (btn.background as? GradientDrawable)?.setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+            }
+            btn.elevation = 0f
             btn.setPadding(a.dp(16f), 0, a.dp(16f), 0)
         }
         return btn

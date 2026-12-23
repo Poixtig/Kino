@@ -444,11 +444,11 @@ internal class TvSeekTimeNeedle(
             rightLabel.text = "-${formatClock(maxOf(0, duration - position))}"
             leftLabel.measure(
                 View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
             rightLabel.measure(
                 View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
             val labelY = (railTopPx + railH + host.dp(3f)).toFloat()
             leftLabel.x = railLeftPx.toFloat()
@@ -477,7 +477,7 @@ internal class TvSeekTimeNeedle(
 
         pill.measure(
             View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(0, View.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
         val pillW = maxOf(pill.measuredWidth, host.dp(56f))
         val pillH = maxOf(pill.measuredHeight, host.dp(26f))

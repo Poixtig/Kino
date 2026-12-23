@@ -133,7 +133,7 @@ jobs:
       - name: Generate Update Metadata (dist/android-tv.json)
         run: |
           python3 - << 'EOF'
-          import glob, hashlib, json, os
+          import glob, hashlib, json, os, re
           with open("android-tv/edition-versions.json", "r", encoding="utf-8") as f:
               ver_info = json.load(f)["android-tv"]
           version_name = ver_info["versionName"]
@@ -158,10 +158,34 @@ jobs:
               }
           arm32 = describe_apk("dist/Kino-v*-armeabi-v7a-tv.apk")
           arm64 = describe_apk("dist/Kino-v*-arm64-v8a-tv.apk")
+          def extract_version_notes(raw_text, target_version):
+              lines = raw_text.splitlines()
+              header_re = re.compile(r"^#{1,2}\s+v([^\s(]+)")
+              sections = []
+              cur_ver = None
+              cur_lines = []
+              for line in lines:
+                  m = header_re.match(line.strip())
+                  if m:
+                      if cur_ver is not None:
+                          sections.append((cur_ver, "\n".join(cur_lines).strip()))
+                      cur_ver = m.group(1)
+                      cur_lines = [line]
+                  elif cur_ver is not None:
+                      cur_lines.append(line)
+              if cur_ver is not None:
+                  sections.append((cur_ver, "\n".join(cur_lines).strip()))
+              for ver, body in sections:
+                  if ver == target_version:
+                      return body
+              return sections[0][1] if sections else raw_text.strip()
+
           notes = ""
           if os.path.exists("RELEASE_NOTES.md"):
               with open("RELEASE_NOTES.md", "r", encoding="utf-8") as f:
-                  notes = f.read().strip()
+                  notes = extract_version_notes(f.read(), version_name)
+          with open("dist/current-release-notes.md", "w", encoding="utf-8") as f:
+              f.write((notes or f"## v{version_name} (Build {version_code})") + "\n")
           if len(notes) > 7500:
               notes = notes[:7480] + "\n..."
           meta = {
@@ -201,7 +225,7 @@ jobs:
         with:
           name: "Kino ${{ github.ref_name }}"
           prerelease: ${{ contains(github.ref_name, '-') }}
-          body_path: RELEASE_NOTES.md
+          body_path: dist/current-release-notes.md
           files: |
             dist/Kino-v*-armeabi-v7a-tv.apk
             dist/Kino-v*-armeabi-v7a-tv.apk.sha256

@@ -364,6 +364,9 @@ class SkipCountdownPill(context: Context, private val isTv: Boolean) : LinearLay
         titleView.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         titleView.setSingleLine(true)
         titleView.includeFontPadding = false
+        if (Build.VERSION.SDK_INT >= 21) {
+            titleView.fontFeatureSettings = "tnum"
+        }
         val titleLp = LayoutParams(-2, -2)
         titleLp.rightMargin = dp(12f)
         row.addView(titleView, titleLp)
@@ -423,7 +426,7 @@ class SkipCountdownPill(context: Context, private val isTv: Boolean) : LinearLay
         addView(progressBar, barLp)
 
         if (Build.VERSION.SDK_INT >= 21) {
-            elevation = dp(12f).toFloat()
+            elevation = 0f
         }
         visibility = View.GONE
     }
@@ -467,15 +470,15 @@ class SkipCountdownPill(context: Context, private val isTv: Boolean) : LinearLay
         if (focused) {
             gd.setColor(0xfff5f5f7.toInt())
             gd.setStroke(dp(2f), 0xffffffff.toInt())
-            b.setTextColor(0xff101013.toInt())
+            b.setTextColor(0xff0b0d12.toInt())
         } else if (primary) {
-            gd.setColor(0xff1f6f4a.toInt())
-            gd.setStroke(dp(1f), 0x66FFFFFF)
-            b.setTextColor(0xffffffff.toInt())
+            gd.setColor(0xe61c202c.toInt())
+            gd.setStroke(max(1, dp(1f)), 0x55ffffff)
+            b.setTextColor(0xfff5f5f7.toInt())
         } else {
-            gd.setColor(0x28ffffff)
-            gd.setStroke(dp(1f), 0x33ffffff)
-            b.setTextColor(0xffe5e7eb.toInt())
+            gd.setColor(0xb8101218.toInt())
+            gd.setStroke(max(1, dp(1f)), 0x24ffffff)
+            b.setTextColor(0xffd2d6de.toInt())
         }
         b.background = gd
     }
@@ -483,8 +486,8 @@ class SkipCountdownPill(context: Context, private val isTv: Boolean) : LinearLay
     private fun applySurface() {
         val bg = GradientDrawable()
         bg.cornerRadius = dp(if (isTv) 16f else 14f).toFloat()
-        bg.setColor(if (reducedTransparency) 0xf516161a.toInt() else 0xd916161a.toInt())
-        bg.setStroke(max(1, dp(1f)), if (reducedTransparency) 0x73ffffff else 0x33ffffff)
+        bg.setColor(if (reducedTransparency) 0xf50c0e14.toInt() else 0xe00c0e14.toInt())
+        bg.setStroke(max(1, dp(1f)), if (reducedTransparency) 0x55ffffff else 0x2effffff)
         background = bg
     }
 

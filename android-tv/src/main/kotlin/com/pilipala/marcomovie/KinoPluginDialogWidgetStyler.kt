@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie
 
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -74,11 +75,11 @@ internal object KinoPluginDialogWidgetStyler {
                 a,
                 "alert:$id",
                 a.dp(999f),
-                if (primary) 0x38ffffff else 0x1cffffff,
-                if (primary) 0 else 0x26ffffff,
-                0.8f,
-                if (primary) 0xff309cff.toInt() else 0xcc505664.toInt(),
-                0xffffffff.toInt(),
+                if (primary) TvDesignTokens.SURFACE_GLASS_MID else TvDesignTokens.SURFACE_GLASS_LOW,
+                if (primary) TvDesignTokens.STROKE_SPECULAR else TvDesignTokens.STROKE_HAIRLINE,
+                1f,
+                TvDesignTokens.FOCUS_FILL_PEARL,
+                TvDesignTokens.FOCUS_RIM_WHITE,
             )
             b.isAllCaps = false
             b.includeFontPadding = false
@@ -86,7 +87,23 @@ internal object KinoPluginDialogWidgetStyler {
             b.ellipsize = TextUtils.TruncateAt.END
             b.setTypeface(null, Typeface.BOLD)
             b.textSize = 13f
-            b.setTextColor(if (primary) Color.WHITE else 0xe6f5f5f7.toInt())
+            val restInk = if (primary) TvDesignTokens.TEXT_PRIMARY else 0xe6f5f5f7.toInt()
+            b.setTextColor(
+                ColorStateList(
+                    arrayOf(
+                        intArrayOf(android.R.attr.state_focused),
+                        intArrayOf(android.R.attr.state_selected),
+                        intArrayOf(android.R.attr.state_pressed),
+                        intArrayOf(),
+                    ),
+                    intArrayOf(
+                        TvDesignTokens.TEXT_ON_FOCUS,
+                        TvDesignTokens.TEXT_ON_FOCUS,
+                        TvDesignTokens.TEXT_ON_FOCUS,
+                        restInk,
+                    ),
+                ),
+            )
             b.minHeight = a.dp(38f)
             b.minimumHeight = a.dp(38f)
             b.minWidth = 0

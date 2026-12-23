@@ -257,6 +257,9 @@ object SleepTimerSheet {
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 isSingleLine = true
                 includeFontPadding = false
+                if (Build.VERSION.SDK_INT >= 21) {
+                    fontFeatureSettings = "tnum"
+                }
             }
             val lblLp = LayoutParams(-2, -2).apply { rightMargin = dp(10f) }
             addView(label, lblLp)
@@ -292,7 +295,7 @@ object SleepTimerSheet {
             }
 
             if (Build.VERSION.SDK_INT >= 21) {
-                elevation = dp(12f).toFloat()
+                elevation = 0f
             }
             visibility = View.GONE
         }
@@ -371,17 +374,17 @@ object SleepTimerSheet {
                 focused -> {
                     gd.setColor(0xfff5f5f7.toInt())
                     gd.setStroke(dp(2f), 0xffffffff.toInt())
-                    b.setTextColor(0xff101013.toInt())
+                    b.setTextColor(0xff0b0d12.toInt())
                 }
                 primary -> {
-                    gd.setColor(0xfff5f5f7.toInt())
-                    gd.setStroke(0, 0)
-                    b.setTextColor(0xffffffff.toInt())
+                    gd.setColor(0xe61c202c.toInt())
+                    gd.setStroke(Math.max(1, dp(1f)), 0x55ffffff)
+                    b.setTextColor(0xfff5f5f7.toInt())
                 }
                 else -> {
-                    gd.setColor(0x28ffffff)
-                    gd.setStroke(0, 0)
-                    b.setTextColor(0xffe5e7eb.toInt())
+                    gd.setColor(0xb8101218.toInt())
+                    gd.setStroke(Math.max(1, dp(1f)), 0x24ffffff)
+                    b.setTextColor(0xffd2d6de.toInt())
                 }
             }
             if (existing == null) b.background = gd
@@ -391,8 +394,8 @@ object SleepTimerSheet {
             val existing = background as? GradientDrawable
             val gd = existing ?: GradientDrawable()
             gd.cornerRadius = dp(999f).toFloat()
-            gd.setColor(if (reducedTransparency) 0xf516161a.toInt() else 0xd916161a.toInt())
-            gd.setStroke(Math.max(1, dp(1f)), 0x38ffffff)
+            gd.setColor(if (reducedTransparency) 0xf50c0e14.toInt() else 0xe00c0e14.toInt())
+            gd.setStroke(Math.max(1, dp(1f)), 0x2effffff)
             if (existing == null) background = gd
         }
 

@@ -367,12 +367,12 @@ object KinoSearchPaneController {
             }
             bubble.setPadding(a.dp(15f), a.dp(8f), a.dp(16f), a.dp(8f))
             val bg = GradientDrawable()
-            bg.setColor(0xee16161a.toInt())
+            bg.setColor(TvDesignTokens.SURFACE_GLASS_HIGH)
             bg.cornerRadius = a.dp(18f).toFloat()
-            bg.setStroke(max(1, a.dp(1f)), 0x36ffffff)
+            bg.setStroke(max(1, a.dp(1f)), TvDesignTokens.STROKE_SPECULAR)
             bubble.background = bg
             if (Build.VERSION.SDK_INT >= 21) {
-                bubble.elevation = a.dp(8f).toFloat()
+                bubble.elevation = 0f
             }
             val lp = FrameLayout.LayoutParams(-2, -2)
             lp.gravity = Gravity.BOTTOM or Gravity.START

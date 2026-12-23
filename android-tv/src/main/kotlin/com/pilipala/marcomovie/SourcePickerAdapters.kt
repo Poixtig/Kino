@@ -61,7 +61,7 @@ internal object SourcePickerAdapters {
                 )
 
             strokePx = max(1, a.dp(if (tv) 2f else 1f))
-            cardBg = SourcePicker.makeCardDrawable(a, 0x1affffff, 0x26ffffff, 1, 14)
+            cardBg = SourcePicker.makeCardDrawable(a, TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.STROKE_HAIRLINE, 1, 14)
 
             card.isFocusable = true
             card.isFocusableInTouchMode = tv
@@ -92,7 +92,7 @@ internal object SourcePickerAdapters {
             statusPill.setTypeface(null, Typeface.BOLD)
             statusPill.setSingleLine(true)
             statusPill.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
-            statusPill.background = a.bg(0x2effffff, 999f)
+            statusPill.background = SourcePicker.makeCardDrawable(a, TvDesignTokens.SURFACE_GLASS_MID, TvDesignTokens.STROKE_SPECULAR, 1, 999)
             statusPill.visibility = View.GONE
             val badgeLp = LinearLayout.LayoutParams(-2, -2)
             badgeLp.leftMargin = a.dp(8f)
@@ -122,10 +122,10 @@ internal object SourcePickerAdapters {
                 FocusMotion.bindCustomSpring(a, card, if (tv) 1.022f else 1.015f) { p ->
                     val r = boundRow ?: return@bindCustomSpring
                     val idleFill =
-                        if (r.current) 0x2effffff else if (tv) 0x16ffffff else 0x1cffffff
-                    val focusFill = if (r.current) 0x46ffffff else 0x32ffffff
-                    val idleStroke = if (r.current) 0x99ffffff.toInt() else 0x24ffffff
-                    val focusStroke = MainActivity.WHITE
+                        if (r.current) TvDesignTokens.SURFACE_GLASS_MID else TvDesignTokens.SURFACE_GLASS_LOW
+                    val focusFill = if (r.current) 0xf0222736.toInt() else 0xe81c202c.toInt()
+                    val idleStroke = if (r.current) TvDesignTokens.STROKE_SPECULAR else TvDesignTokens.STROKE_HAIRLINE
+                    val focusStroke = TvDesignTokens.FOCUS_RIM_WHITE
                     val idleTitle =
                         if (r.available) 0xfff5f5f7.toInt() else 0xff8e8e93.toInt()
                     val idleSub =

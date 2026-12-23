@@ -110,7 +110,7 @@ internal class UpdateScreen(
         val mirrorBadge = a.text("镜像站优先 · 自动校验签名", 12f, 0xfff4f4f7.toInt())
         mirrorBadge.setTypeface(null, Typeface.BOLD)
         mirrorBadge.setPadding(a.dp(12f), a.dp(5f), a.dp(12f), a.dp(5f))
-        mirrorBadge.background = cardSurface(0x26FFFFFF, 0x1AFFFFFF, 999f, 0x55FFFFFF)
+        mirrorBadge.background = cardSurface(TvDesignTokens.SURFACE_GLASS_MID, TvDesignTokens.SURFACE_GLASS_LOW, 999f, TvDesignTokens.STROKE_SPECULAR)
         titleRow.addView(mirrorBadge, LinearLayout.LayoutParams(-2, -2))
         a.body!!.addView(titleRow, LinearLayout.LayoutParams(-1, -2))
         a.gap(a.body!!, 16)
@@ -125,7 +125,7 @@ internal class UpdateScreen(
         val leftCard = a.vertical()
         leftCard.tag = "update-tv-hero"
         leftCard.setPadding(a.dp(22f), a.dp(20f), a.dp(22f), a.dp(20f))
-        leftCard.background = cardSurface(0xe01e1e22.toInt(), 0xe816161a.toInt(), 22f, 0x24ffffff)
+        leftCard.background = cardSurface(TvDesignTokens.GLASS_PANEL_CINEMA_TOP, TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM, 22f, TvDesignTokens.STROKE_HAIRLINE)
 
         val headerRow = a.row()
         headerRow.gravity = Gravity.CENTER_VERTICAL
@@ -178,8 +178,9 @@ internal class UpdateScreen(
         progLabelRow.gravity = Gravity.CENTER_VERTICAL
         val progTitle = a.text("正在传输安装包…", 12f, MainActivity.MUTED)
         progLabelRow.addView(progTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        val pctView = a.text("0%", 12f, 0xfff5f5f7.toInt())
+        val pctView = a.text("0%", 12f, TvDesignTokens.TEXT_PRIMARY)
         pctView.setTypeface(null, Typeface.BOLD)
+        TvDesignTokens.applyTabularNums(pctView)
         progLabelRow.addView(pctView, LinearLayout.LayoutParams(-2, -2))
         progressPercentView = pctView
         progContainer.addView(progLabelRow, LinearLayout.LayoutParams(-1, -2))
@@ -221,20 +222,22 @@ internal class UpdateScreen(
         pBtn.setTextColor(MainActivity.WHITE)
         pBtn.minHeight = a.dp(46f)
         pBtn.minimumHeight = a.dp(46f)
-        pBtn.background = a.bg(0x34ffffff, 14f)
+        pBtn.background = cardSurface(TvDesignTokens.SURFACE_GLASS_MID, TvDesignTokens.SURFACE_GLASS_MID, 14f, TvDesignTokens.STROKE_SPECULAR)
         pBtn.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
                 a,
                 pBtn,
                 f,
-                0x34ffffff,
-                MainActivity.WHITE,
+                TvDesignTokens.SURFACE_GLASS_MID,
+                TvDesignTokens.FOCUS_FILL_PEARL,
                 14,
-                MainActivity.WHITE,
-                MainActivity.DARK,
+                TvDesignTokens.TEXT_PRIMARY,
+                TvDesignTokens.TEXT_ON_FOCUS,
                 false,
                 1.025f,
             )
+            val gd = pBtn.background as? GradientDrawable
+            gd?.setStroke(Math.max(1, a.dp(if (f) 2f else 1f)), if (f) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_SPECULAR)
         }
         leftActionRow.addView(pBtn, LinearLayout.LayoutParams(0, a.dp(46f), 1.35f))
         primaryBtn = pBtn
@@ -250,20 +253,22 @@ internal class UpdateScreen(
         sBtn.setTextColor(0xffe7e7ea.toInt())
         sBtn.minHeight = a.dp(46f)
         sBtn.minimumHeight = a.dp(46f)
-        sBtn.background = cardSurface(0xff1e1e22.toInt(), 0xff1e1e22.toInt(), 14f, 0x2effffff)
+        sBtn.background = cardSurface(TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.SURFACE_GLASS_LOW, 14f, TvDesignTokens.STROKE_HAIRLINE)
         sBtn.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
                 a,
                 sBtn,
                 f,
-                0xff1e1e22.toInt(),
-                MainActivity.WHITE,
+                TvDesignTokens.SURFACE_GLASS_LOW,
+                TvDesignTokens.FOCUS_FILL_PEARL,
                 14,
-                0xffe7e7ea.toInt(),
-                MainActivity.DARK,
+                TvDesignTokens.TEXT_PRIMARY,
+                TvDesignTokens.TEXT_ON_FOCUS,
                 false,
                 1.02f,
             )
+            val gd = sBtn.background as? GradientDrawable
+            gd?.setStroke(Math.max(1, a.dp(if (f) 2f else 1f)), if (f) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE)
         }
         val secLp = LinearLayout.LayoutParams(0, a.dp(46f), 1f)
         secLp.leftMargin = a.dp(10f)
@@ -279,7 +284,7 @@ internal class UpdateScreen(
         val rightCard = a.vertical()
         rightCard.tag = "update-tv-notes-card"
         rightCard.setPadding(a.dp(22f), a.dp(20f), a.dp(22f), a.dp(20f))
-        rightCard.background = cardSurface(0xc81e1e22.toInt(), 0xd816161a.toInt(), 22f, 0x26ffffff)
+        rightCard.background = cardSurface(TvDesignTokens.GLASS_PANEL_CINEMA_TOP, TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM, 22f, TvDesignTokens.STROKE_HAIRLINE)
 
         val notesHeader = a.row()
         notesHeader.gravity = Gravity.CENTER_VERTICAL
@@ -291,7 +296,7 @@ internal class UpdateScreen(
         val ncb = a.text("", 11.5f, 0xfff5f5f7.toInt())
         ncb.setTypeface(null, Typeface.BOLD)
         ncb.setPadding(a.dp(10f), a.dp(3f), a.dp(10f), a.dp(3f))
-        ncb.background = cardSurface(0x22f5f5f7, 0x16f5f5f7, 999f, 0x44f5f5f7)
+        ncb.background = cardSurface(TvDesignTokens.SURFACE_GLASS_MID, TvDesignTokens.SURFACE_GLASS_LOW, 999f, TvDesignTokens.STROKE_SPECULAR)
         ncb.visibility = View.GONE
         notesHeader.addView(ncb, LinearLayout.LayoutParams(-2, -2))
         notesCountBadge = ncb
@@ -325,20 +330,22 @@ internal class UpdateScreen(
         vAll.setTextColor(0xffe7e7ea.toInt())
         vAll.minHeight = a.dp(46f)
         vAll.minimumHeight = a.dp(46f)
-        vAll.background = cardSurface(0x28ffffff, 0x18ffffff, 14f, 0x36ffffff)
+        vAll.background = cardSurface(TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.SURFACE_GLASS_LOW, 14f, TvDesignTokens.STROKE_HAIRLINE)
         vAll.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
                 a,
                 vAll,
                 f,
-                0x26ffffff,
-                MainActivity.WHITE,
+                TvDesignTokens.SURFACE_GLASS_LOW,
+                TvDesignTokens.FOCUS_FILL_PEARL,
                 14,
-                0xffe7e7ea.toInt(),
-                MainActivity.DARK,
+                TvDesignTokens.TEXT_PRIMARY,
+                TvDesignTokens.TEXT_ON_FOCUS,
                 false,
                 1.02f,
             )
+            val gd = vAll.background as? GradientDrawable
+            gd?.setStroke(Math.max(1, a.dp(if (f) 2f else 1f)), if (f) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE)
         }
         rightCard.addView(vAll, LinearLayout.LayoutParams(-1, a.dp(46f)))
         viewAllNotesBtn = vAll
@@ -355,7 +362,29 @@ internal class UpdateScreen(
         val bottomStrip = a.row()
         bottomStrip.gravity = Gravity.CENTER_VERTICAL
         bottomStrip.setPadding(a.dp(10f), a.dp(10f), a.dp(10f), a.dp(10f))
-        bottomStrip.background = cardSurface(0xb81b2320.toInt(), 0xb8131917.toInt(), 18f, 0x24ffffff)
+        bottomStrip.background = cardSurface(TvDesignTokens.GLASS_PANEL_CINEMA_TOP, TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM, 18f, TvDesignTokens.STROKE_HAIRLINE)
+
+        fun styleBottomStripItem(row: LinearLayout, title: TextView, value: TextView, focused: Boolean) {
+            FocusMotion.style(
+                a,
+                row,
+                focused,
+                TvDesignTokens.SURFACE_GLASS_LOW,
+                TvDesignTokens.FOCUS_FILL_PEARL,
+                12,
+                TvDesignTokens.TEXT_PRIMARY,
+                TvDesignTokens.TEXT_ON_FOCUS,
+                false,
+                1.015f,
+            )
+            val gd = row.background as? GradientDrawable
+            gd?.setStroke(
+                Math.max(1, a.dp(if (focused) 2f else 1f)),
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+            )
+            title.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
+            value.setTextColor(if (focused) 0xff2e323c.toInt() else TvDesignTokens.TEXT_SECONDARY)
+        }
 
         val modeRow = a.row()
         modeRow.id = View.generateViewId()
@@ -365,26 +394,14 @@ internal class UpdateScreen(
         modeRow.isClickable = true
         modeRow.isFocusable = true
         modeRow.isFocusableInTouchMode = true
-        modeRow.setOnFocusChangeListener { _, f ->
-            FocusMotion.style(
-                a,
-                modeRow,
-                f,
-                0x00000000,
-                0x28ffffff,
-                12,
-                MainActivity.WHITE,
-                MainActivity.WHITE,
-                true,
-                1.01f,
-            )
-        }
-        val modeTitle = a.text("自动更新策略", 13.5f, MainActivity.WHITE)
+        val modeTitle = a.text("自动更新策略", 13.5f, TvDesignTokens.TEXT_PRIMARY)
         modeTitle.setTypeface(null, Typeface.BOLD)
         modeRow.addView(modeTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        val mv = a.text("${modeName(updates.mode())}  ›", 12.5f, MainActivity.MUTED)
+        val mv = a.text("${modeName(updates.mode())}  ›", 12.5f, TvDesignTokens.TEXT_SECONDARY)
         modeRow.addView(mv, LinearLayout.LayoutParams(-2, -2))
         modeValueView = mv
+        styleBottomStripItem(modeRow, modeTitle, mv, false)
+        modeRow.setOnFocusChangeListener { _, f -> styleBottomStripItem(modeRow, modeTitle, mv, f) }
         modeRow.setOnClickListener { mode() }
         val modeLp = LinearLayout.LayoutParams(0, -2, 1f)
         modeLp.rightMargin = a.dp(8f)
@@ -398,25 +415,13 @@ internal class UpdateScreen(
         installRow.isClickable = true
         installRow.isFocusable = true
         installRow.isFocusableInTouchMode = true
-        installRow.setOnFocusChangeListener { _, f ->
-            FocusMotion.style(
-                a,
-                installRow,
-                f,
-                0x00000000,
-                0x28ffffff,
-                12,
-                MainActivity.WHITE,
-                MainActivity.WHITE,
-                true,
-                1.01f,
-            )
-        }
-        val installTitle = a.text("安装已下载更新包", 13.5f, MainActivity.WHITE)
+        val installTitle = a.text("安装已下载更新包", 13.5f, TvDesignTokens.TEXT_PRIMARY)
         installTitle.setTypeface(null, Typeface.BOLD)
         installRow.addView(installTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        val installHint = a.text("覆盖保留数据  ›", 12.5f, MainActivity.MUTED)
+        val installHint = a.text("覆盖保留数据  ›", 12.5f, TvDesignTokens.TEXT_SECONDARY)
         installRow.addView(installHint, LinearLayout.LayoutParams(-2, -2))
+        styleBottomStripItem(installRow, installTitle, installHint, false)
+        installRow.setOnFocusChangeListener { _, f -> styleBottomStripItem(installRow, installTitle, installHint, f) }
         installRow.setOnClickListener { install() }
         val instLp = LinearLayout.LayoutParams(0, -2, 1f)
         instLp.rightMargin = a.dp(8f)
@@ -430,25 +435,13 @@ internal class UpdateScreen(
         channelRow.isClickable = true
         channelRow.isFocusable = true
         channelRow.isFocusableInTouchMode = true
-        channelRow.setOnFocusChangeListener { _, f ->
-            FocusMotion.style(
-                a,
-                channelRow,
-                f,
-                0x00000000,
-                0x28ffffff,
-                12,
-                MainActivity.WHITE,
-                MainActivity.WHITE,
-                true,
-                1.01f,
-            )
-        }
-        val chTitle = a.text("更新通道", 13.5f, MainActivity.WHITE)
+        val chTitle = a.text("更新通道", 13.5f, TvDesignTokens.TEXT_PRIMARY)
         chTitle.setTypeface(null, Typeface.BOLD)
         channelRow.addView(chTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        val cv = a.text("${KinoUpdateScreenPolicySupport.channelShortName(updates.channel())}  ›", 12.5f, MainActivity.MUTED)
+        val cv = a.text("${KinoUpdateScreenPolicySupport.channelShortName(updates.channel())}  ›", 12.5f, TvDesignTokens.TEXT_SECONDARY)
         channelRow.addView(cv, LinearLayout.LayoutParams(-2, -2))
+        styleBottomStripItem(channelRow, chTitle, cv, false)
+        channelRow.setOnFocusChangeListener { _, f -> styleBottomStripItem(channelRow, chTitle, cv, f) }
         channelValueView = cv
         channelRow.setOnClickListener { channelDialog() }
         bottomStrip.addView(channelRow, LinearLayout.LayoutParams(0, -2, 0.9f))
@@ -620,7 +613,9 @@ internal class UpdateScreen(
                 sBtn.text = "重新检查"
                 sBtn.visibility = View.VISIBLE
             } else {
+                val restorePrimaryFocus = sBtn.hasFocus()
                 sBtn.visibility = View.GONE
+                if (restorePrimaryFocus) pBtn.requestFocus()
             }
             viewAllNotesBtn?.let { vAll ->
                 pBtn.nextFocusRightId = if (showSecondary) sBtn.id else vAll.id

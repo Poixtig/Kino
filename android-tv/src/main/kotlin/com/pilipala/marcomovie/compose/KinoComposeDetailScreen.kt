@@ -58,7 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pilipala.marcomovie.Cms
-import com.pilipala.marcomovie.KinoArtworkRuntime
+import com.poixtig.kino.core.KinoArtworkRuntime
 import com.pilipala.marcomovie.MainActivity
 import com.pilipala.marcomovie.TvEpisodeMetadata
 import com.pilipala.marcomovie.TvSeriesScraper

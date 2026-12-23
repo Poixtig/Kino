@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewTreeObserver
@@ -15,14 +16,18 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Apple TV+ style seek time needle (方案 2):
+ * Apple TV+ style seek time needle:
  * - Ultra-slim vertical light needle pinned directly to the timeline thumb X.
  * - Compact frosted-obsidian pill containing ONLY the tabular seek timecode.
- * - Zero frame decoding, zero bitmap allocation, zero elevation overhead (60fps on 32-bit TVs).
+ * - Synchronized fade-in / fade-out across needle, pill, and fullscreen light rail
+ *   (no floating orphan needle when the rail dismisses, no 0-alpha flash on re-tap).
+ * - Lock-step zero-lag horizontal tracking during continuous key-repeat, with a short
+ *   55ms glide only on discrete single-tap jumps.
  */
 internal class TvSeekTimeNeedle(
     private val host: MainActivity,
@@ -50,6 +55,7 @@ internal class TvSeekTimeNeedle(
     private var shown: Boolean = false
     private var position: Int = 0
     private var duration: Int = 0
+    private var lastUpdateUptimeMs: Long = 0L
 
     private var lastPlacedPos: Int = -1
     private var lastPlacedDur: Int = -1
@@ -65,6 +71,10 @@ internal class TvSeekTimeNeedle(
             end()
             return
         }
+        val now = SystemClock.uptimeMillis()
+        val rapidRepeat = shown && lastUpdateUptimeMs > 0L && (now - lastUpdateUptimeMs) < 180L
+        lastUpdateUptimeMs = now
+
         ui.removeCallbacks(delayedEndTask)
         this.duration = durationMs
         this.position = positionMs.coerceIn(0, durationMs)
@@ -77,7 +87,7 @@ internal class TvSeekTimeNeedle(
 
         ensureViews()
         timePill?.text = formatClock(this.position)
-        place(force = false)
+        place(force = false, rapidRepeat = rapidRepeat)
     }
 
     fun scheduleEnd(delayMs: Long) {
@@ -90,62 +100,30 @@ internal class TvSeekTimeNeedle(
         if (!active && !shown) return
         active = false
         shown = false
+        lastUpdateUptimeMs = 0L
         layer.viewTreeObserver.removeOnPreDrawListener(this)
         resetPlacedCache()
 
-        val pill = timePill
-        val needle = lightNeedle
-        if (host.reduced) {
-            pill?.animate()?.cancel()
-            pill?.visibility = View.INVISIBLE
-            pill?.alpha = 0f
-            needle?.animate()?.cancel()
-            needle?.visibility = View.INVISIBLE
-            needle?.alpha = 0f
-        } else {
-            pill?.animate()?.cancel()
-            pill?.animate()
-                ?.alpha(0f)
-                ?.setDuration(150L)
-                ?.setInterpolator(fadeInterp)
-                ?.withEndAction { if (!active) pill.visibility = View.INVISIBLE }
-                ?.start()
-            needle?.animate()?.cancel()
-            needle?.animate()
-                ?.alpha(0f)
-                ?.setDuration(150L)
-                ?.setInterpolator(fadeInterp)
-                ?.withEndAction { if (!active) needle.visibility = View.INVISIBLE }
-                ?.start()
-        }
-        hideLightRail()
+        // Fade ALL active seek elements together so the bottom light rail never vanishes
+        // before the needle/pill above it.
+        fadeOutView(timePill)
+        fadeOutView(lightNeedle)
+        fadeOutView(lightRail)
+        fadeOutView(lightTimeLeft)
+        fadeOutView(lightTimeRight)
     }
 
     fun close() {
         ui.removeCallbacks(delayedEndTask)
         active = false
         shown = false
+        lastUpdateUptimeMs = 0L
         layer.viewTreeObserver.removeOnPreDrawListener(this)
-        timePill?.let {
-            it.animate().cancel()
-            layer.removeView(it)
-        }
-        lightNeedle?.let {
-            it.animate().cancel()
-            layer.removeView(it)
-        }
-        lightRail?.let {
-            it.animate().cancel()
-            layer.removeView(it)
-        }
-        lightTimeLeft?.let {
-            it.animate().cancel()
-            layer.removeView(it)
-        }
-        lightTimeRight?.let {
-            it.animate().cancel()
-            layer.removeView(it)
-        }
+        removeViewSafe(timePill)
+        removeViewSafe(lightNeedle)
+        removeViewSafe(lightRail)
+        removeViewSafe(lightTimeLeft)
+        removeViewSafe(lightTimeRight)
         timePill = null
         lightNeedle = null
         lightRail = null
@@ -155,9 +133,64 @@ internal class TvSeekTimeNeedle(
 
     override fun onPreDraw(): Boolean {
         if (active) {
-            place(force = false)
+            place(force = false, rapidRepeat = true)
         }
         return true
+    }
+
+    private fun removeViewSafe(v: View?) {
+        if (v == null) return
+        v.animate().cancel()
+        layer.removeView(v)
+    }
+
+    private fun fadeOutView(v: View?) {
+        if (v == null) return
+        v.animate().cancel()
+        if (v.visibility != View.VISIBLE || v.alpha <= 0.01f || host.reduced) {
+            v.visibility = View.INVISIBLE
+            v.alpha = 0f
+            return
+        }
+        v.animate()
+            .alpha(0f)
+            .setDuration(150L)
+            .setInterpolator(fadeInterp)
+            .withEndAction {
+                if (!active) {
+                    v.visibility = View.INVISIBLE
+                }
+            }
+            .start()
+    }
+
+    private fun fadeInView(v: View) {
+        v.animate().cancel()
+        val alreadyVisible = v.visibility == View.VISIBLE && v.alpha > 0.02f
+        if (v.visibility != View.VISIBLE) {
+            v.visibility = View.VISIBLE
+            if (!alreadyVisible) v.alpha = 0f
+        }
+        if (host.reduced) {
+            v.alpha = 1f
+        } else if (v.alpha < 0.99f) {
+            val remainingMs = ((1f - v.alpha) * 110L).toLong().coerceIn(35L, 110L)
+            v.animate()
+                .alpha(1f)
+                .setDuration(remainingMs)
+                .setInterpolator(fadeInterp)
+                .start()
+        }
+    }
+
+    private fun hideLightRailImmediate() {
+        listOf(lightRail, lightTimeLeft, lightTimeRight).forEach { v ->
+            if (v != null) {
+                v.animate().cancel()
+                v.visibility = View.INVISIBLE
+                v.alpha = 0f
+            }
+        }
     }
 
     private fun resetPlacedCache() {
@@ -307,24 +340,6 @@ internal class TvSeekTimeNeedle(
         }
     }
 
-    private fun hideLightRail() {
-        lightRail?.let {
-            it.animate().cancel()
-            it.visibility = View.INVISIBLE
-            it.alpha = 0f
-        }
-        lightTimeLeft?.let {
-            it.animate().cancel()
-            it.visibility = View.INVISIBLE
-            it.alpha = 0f
-        }
-        lightTimeRight?.let {
-            it.animate().cancel()
-            it.visibility = View.INVISIBLE
-            it.alpha = 0f
-        }
-    }
-
     private fun safeBounds() {
         safe.set(
             layer.paddingLeft,
@@ -376,7 +391,7 @@ internal class TvSeekTimeNeedle(
         return current === layer && timeline.width > 0 && timeline.height > 0
     }
 
-    private fun place(force: Boolean) {
+    private fun place(force: Boolean, rapidRepeat: Boolean) {
         val pill = timePill ?: return
         val needle = lightNeedle ?: return
         if (!active || duration <= 0 || layer.width <= 0 || layer.height <= 0) return
@@ -392,7 +407,7 @@ internal class TvSeekTimeNeedle(
         val trackPadRight: Int
 
         if (normalMode) {
-            hideLightRail()
+            hideLightRailImmediate()
             timeline.getLocationInWindow(railLoc)
             layer.getLocationInWindow(layerLoc)
             railLeftPx = railLoc[0] - layerLoc[0]
@@ -424,33 +439,27 @@ internal class TvSeekTimeNeedle(
             if (rail.progress != position) rail.progress = position
             rail.x = railLeftPx.toFloat()
             rail.y = railTopPx.toFloat()
-            if (rail.visibility != View.VISIBLE) {
-                rail.visibility = View.VISIBLE
-                rail.alpha = 1f
-            }
 
             leftLabel.text = formatClock(position)
             rightLabel.text = "-${formatClock(maxOf(0, duration - position))}"
             leftLabel.measure(
                 View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.UNSPECIFIED),
             )
             rightLabel.measure(
                 View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.UNSPECIFIED),
             )
             val labelY = (railTopPx + railH + host.dp(3f)).toFloat()
             leftLabel.x = railLeftPx.toFloat()
             leftLabel.y = labelY
             rightLabel.x = (railLeftPx + railW - rightLabel.measuredWidth).toFloat()
             rightLabel.y = labelY
-            if (leftLabel.visibility != View.VISIBLE) {
-                leftLabel.visibility = View.VISIBLE
-                leftLabel.alpha = 1f
-            }
-            if (rightLabel.visibility != View.VISIBLE) {
-                rightLabel.visibility = View.VISIBLE
-                rightLabel.alpha = 1f
+
+            if (!shown || rail.visibility != View.VISIBLE || rail.alpha < 0.99f) {
+                fadeInView(rail)
+                fadeInView(leftLabel)
+                fadeInView(rightLabel)
             }
         }
 
@@ -468,7 +477,7 @@ internal class TvSeekTimeNeedle(
 
         pill.measure(
             View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.UNSPECIFIED),
         )
         val pillW = maxOf(pill.measuredWidth, host.dp(56f))
         val pillH = maxOf(pill.measuredHeight, host.dp(26f))
@@ -488,47 +497,38 @@ internal class TvSeekTimeNeedle(
         val pillX = (thumbCenterX - pillW / 2f).coerceIn(safe.left.toFloat(), maxOf(safe.left, safe.right - pillW).toFloat())
         val pillY = maxOf(safe.top.toFloat(), needleY - pillGap - pillH)
 
+        // Always set Y directly so vertical layout never drifts or collides with X/alpha animators.
+        pill.y = pillY
+        needle.y = needleY
+
+        val modeSwitched = shown && normalMode != lastPlacedNormalMode
         if (!shown || pill.visibility != View.VISIBLE) {
-            pill.animate().cancel()
-            needle.animate().cancel()
+            // First appearance or resuming mid-fadeout: snap X directly and fade in smoothly from current alpha.
             pill.x = pillX
-            pill.y = pillY
             needle.x = needleX
-            needle.y = needleY
-            pill.visibility = View.VISIBLE
-            needle.visibility = View.VISIBLE
-            if (host.reduced) {
-                pill.alpha = 1f
-                needle.alpha = 1f
-            } else {
-                pill.alpha = 0f
-                needle.alpha = 0f
-                pill.animate().alpha(1f).setDuration(110L).setInterpolator(fadeInterp).start()
-                needle.animate().alpha(1f).setDuration(110L).setInterpolator(fadeInterp).start()
-            }
+            fadeInView(pill)
+            fadeInView(needle)
             shown = true
-        } else if (host.reduced || abs(needle.x - needleX) < 2f) {
+        } else if (host.reduced || rapidRepeat || modeSwitched || abs(needle.x - needleX) < 3f) {
+            // Continuous key-repeat or tiny step: stay pixel-locked to the SeekBar thumb with zero lag.
             pill.animate().cancel()
             needle.animate().cancel()
             pill.x = pillX
-            pill.y = pillY
-            pill.alpha = 1f
             needle.x = needleX
-            needle.y = needleY
+            pill.alpha = 1f
             needle.alpha = 1f
         } else {
+            // Discrete single-tap jump: crisp 55ms horizontal glide.
+            pill.alpha = 1f
+            needle.alpha = 1f
             pill.animate()
                 .x(pillX)
-                .y(pillY)
-                .alpha(1f)
-                .setDuration(65L)
+                .setDuration(55L)
                 .setInterpolator(glideInterp)
                 .start()
             needle.animate()
                 .x(needleX)
-                .y(needleY)
-                .alpha(1f)
-                .setDuration(65L)
+                .setDuration(55L)
                 .setInterpolator(glideInterp)
                 .start()
         }
@@ -547,9 +547,9 @@ internal class TvSeekTimeNeedle(
         val mins = (totalSec % 3600) / 60
         val secs = totalSec % 60
         return if (hours > 0) {
-            String.format(java.util.Locale.US, "%d:%02d:%02d", hours, mins, secs)
+            String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
         } else {
-            String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+            String.format(Locale.US, "%02d:%02d", mins, secs)
         }
     }
 }

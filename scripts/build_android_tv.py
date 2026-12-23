@@ -113,13 +113,21 @@ def main():
             unpack = BUILD / 'aar' / jar.stem
             unpack.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(jar) as z:
-                classes = unpack / 'classes.jar'
-                classes.write_bytes(z.read('classes.jar'))
-                dependencies.append(classes)
-                manifest = ET.fromstring(z.read('AndroidManifest.xml'))
-                pkg = manifest.get('package')
-                if pkg:
-                    packages.append(pkg)
+                names = set(z.namelist())
+                if 'classes.jar' in names:
+                    classes = unpack / 'classes.jar'
+                    classes.write_bytes(z.read('classes.jar'))
+                    dependencies.append(classes)
+                for name in sorted(names):
+                    if name.startswith('libs/') and name.endswith('.jar'):
+                        lib_jar = unpack / name.replace('/', '_')
+                        lib_jar.write_bytes(z.read(name))
+                        dependencies.append(lib_jar)
+                if 'AndroidManifest.xml' in names:
+                    manifest = ET.fromstring(z.read('AndroidManifest.xml'))
+                    pkg = manifest.get('package')
+                    if pkg:
+                        packages.append(pkg)
                 for name in z.namelist():
                     if any(name.startswith(f'jni/{abi}/') for abi in ABIS) and name.endswith('.so'):
                         native_files['lib/' + name[4:]] = z.read(name)

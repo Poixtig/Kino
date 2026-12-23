@@ -101,6 +101,10 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     @JvmField var inlineFilters: InlineFilters? = null
     @JvmField var ambient: HomeAmbient? = null
     @JvmField var status: TextView? = null
+    @JvmField var libraryErrorCard: LinearLayout? = null
+    @JvmField var libraryErrorDetail: TextView? = null
+    @JvmField var libraryRetryBtn: TextView? = null
+    @JvmField var librarySwitchBtn: TextView? = null
     @JvmField var source: TextView? = null
     @JvmField var filterToggle: TextView? = null
     @JvmField var more: TextView? = null
@@ -508,8 +512,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         heading.gravity = Gravity.CENTER_VERTICAL
         heading.clipChildren = false
         heading.clipToPadding = false
-        heading.setPadding(0, a.dp(6f), 0, a.dp(10f))
-        val title = a.text("片库", 22f, MainActivity.WHITE)
+        heading.setPadding(0, a.dp(10f), 0, a.dp(14f))
+        val title = a.text("片库", 24f, TvDesignTokens.TEXT_PRIMARY)
         title.setTypeface(null, Typeface.BOLD)
         heading.addView(title, LinearLayout.LayoutParams(-2, -2))
 
@@ -524,7 +528,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         styleSource(false)
         srcPill.maxWidth = a.dp((220f * maxOf(1f, navScale)).roundToInt().toFloat())
         srcPill.contentDescription = "当前线路：$formattedSiteName，按确认键切换"
-        val sourceSize = LinearLayout.LayoutParams(-2, a.dp((34f * navScale).roundToInt().toFloat()))
+        val sourceSize = LinearLayout.LayoutParams(-2, a.dp((38f * navScale).roundToInt().toFloat()))
         sourceSize.leftMargin = a.dp(14f)
         heading.addView(srcPill, sourceSize)
 
@@ -536,7 +540,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         styleFilterToggle(false)
         fToggle.visibility =
             if (SourceController.isConfigOrNetdiskSite(site)) View.GONE else View.VISIBLE
-        val filterSize = LinearLayout.LayoutParams(-2, a.dp((34f * navScale).roundToInt().toFloat()))
+        val filterSize = LinearLayout.LayoutParams(-2, a.dp((38f * navScale).roundToInt().toFloat()))
         filterSize.leftMargin = a.dp(10f)
         heading.addView(fToggle, filterSize)
 
@@ -565,10 +569,72 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         inlineFilters = inFilters
         libraryParent.addView(inFilters, LinearLayout.LayoutParams(-1, -2))
 
-        val statusTv = a.text("正在整理片单…", 13f, MainActivity.MUTED)
+        val statusTv = a.text("正在整理片单…", 14f, TvDesignTokens.TEXT_SECONDARY)
         status = statusTv
-        statusTv.setPadding(a.dp(4f), a.dp(12f), 0, a.dp(12f))
-        libraryParent.addView(statusTv)
+        statusTv.setPadding(a.dp(4f), a.dp(12f), a.dp(4f), a.dp(12f))
+        val statusLp = LinearLayout.LayoutParams(-2, -2)
+        statusLp.topMargin = a.dp(6f)
+        statusLp.bottomMargin = a.dp(8f)
+        libraryParent.addView(statusTv, statusLp)
+
+        val errCard = a.vertical().apply {
+            tag = "home-library-error-card"
+            visibility = View.GONE
+            clipChildren = false
+            clipToPadding = false
+            setPadding(a.dp(24f), a.dp(20f), a.dp(24f), a.dp(20f))
+            background = TvV17Surface.rounded(
+                TvDesignTokens.SURFACE_GLASS_MID,
+                a.dp(22f).toFloat(),
+                TvDesignTokens.STROKE_SPECULAR,
+                maxOf(1, a.dp(1f)),
+            )
+        }
+        val errTitle = a.text("当前来源暂时无法加载", 17f, TvDesignTokens.TEXT_PRIMARY).apply {
+            setTypeface(null, Typeface.BOLD)
+        }
+        errCard.addView(errTitle, LinearLayout.LayoutParams(-2, -2))
+        val errDetail = a.text("", 13.5f, TvDesignTokens.TEXT_SECONDARY).apply {
+            setLineSpacing(a.dp(3f).toFloat(), 1f)
+        }
+        val errDetailLp = LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = a.dp(8f)
+            bottomMargin = a.dp(16f)
+        }
+        errCard.addView(errDetail, errDetailLp)
+        val errActions = a.row().apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        val retryBtn = pill("重试加载", "home-library-retry") {
+            val curState = state
+            if (snapshot == null || curState == null || curState.category.isEmpty()) {
+                loadHome()
+            } else {
+                loadCategory(true)
+            }
+        }
+        retryBtn.id = View.generateViewId()
+        retryBtn.setPadding(a.dp(20f), 0, a.dp(20f), 0)
+        val switchBtn = pill("切换来源", "home-library-switch-source") { a.chooseSources() }
+        switchBtn.id = View.generateViewId()
+        switchBtn.setPadding(a.dp(20f), 0, a.dp(20f), 0)
+        retryBtn.nextFocusRightId = switchBtn.id
+        switchBtn.nextFocusLeftId = retryBtn.id
+        val errBtnH = a.dp(42f)
+        errActions.addView(retryBtn, LinearLayout.LayoutParams(-2, errBtnH))
+        val swLp = LinearLayout.LayoutParams(-2, errBtnH).apply { leftMargin = a.dp(12f) }
+        errActions.addView(switchBtn, swLp)
+        errCard.addView(errActions, LinearLayout.LayoutParams(-2, -2))
+        val errCardLp = LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = a.dp(10f)
+            bottomMargin = a.dp(16f)
+        }
+        libraryParent.addView(errCard, errCardLp)
+        libraryErrorCard = errCard
+        libraryErrorDetail = errDetail
+        libraryRetryBtn = retryBtn
+        librarySwitchBtn = switchBtn
 
         val earlierBtn =
             pill("查看前面的影片", "home-earlier") {
@@ -1207,7 +1273,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         val reqSite = site
         busy = true
         status?.visibility = View.VISIBLE
-        status?.text = "正在整理片单…"
+        styleLibraryStatus("正在整理片单…", isError = false)
         more?.visibility = View.GONE
         val reqGeneration = ticket
         val token = ++request
@@ -1235,7 +1301,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                         if (!active() || token != request || reqSite !== site) return@post
                         snapshot = navigation
                         renderSnapshot()
-                        status?.text = "正在读取推荐…"
+                        styleLibraryStatus("正在读取推荐…", isError = false)
                     }
                 }
                 if (list.videos.isEmpty()) {
@@ -1283,7 +1349,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                     }
                     if (!active() || token != request || reqSite !== site) return@post
                     busy = false
-                    status?.text = a.message(e)
+                    styleLibraryStatus(a.message(e), isError = true)
                     more?.text = "重新加载"
                     more?.visibility = View.VISIBLE
                     wireNavigation()
@@ -1827,6 +1893,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     }
 
     fun clearGrid() {
+        libraryErrorCard?.visibility = View.GONE
         KinoHomeGridRenderer.clearGrid(this)
     }
 
@@ -1920,26 +1987,26 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             a,
             b,
             false,
-            0x24ffffff,
-            0xfff5f5f7.toInt(),
-            radius,
-            0xffefeff2.toInt(),
-            0xff16161a.toInt(),
-            false,
-            1f,
+            TvDesignTokens.SURFACE_GLASS_LOW,
+            TvDesignTokens.FOCUS_FILL_PEARL,
+            TvDesignTokens.RADIUS_PILL_DP,
+            TvDesignTokens.TEXT_PRIMARY,
+            TvDesignTokens.TEXT_ON_FOCUS,
+            true,
+            TvDesignTokens.PILL_FOCUS_SCALE,
         )
         b.onFocusChangeListener = View.OnFocusChangeListener { _, f ->
             FocusMotion.style(
                 a,
                 b,
                 f,
-                0x24ffffff,
-                0xfff5f5f7.toInt(),
-                radius,
-                0xffefeff2.toInt(),
-                0xff16161a.toInt(),
-                false,
-                1f,
+                TvDesignTokens.SURFACE_GLASS_LOW,
+                TvDesignTokens.FOCUS_FILL_PEARL,
+                TvDesignTokens.RADIUS_PILL_DP,
+                TvDesignTokens.TEXT_PRIMARY,
+                TvDesignTokens.TEXT_ON_FOCUS,
+                true,
+                TvDesignTokens.PILL_FOCUS_SCALE,
             )
         }
         return b
@@ -1969,20 +2036,40 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     fun moveBetweenShelves(focus: View, key: Int): Boolean =
         KinoHomeShelfNavigator.moveBetweenShelves(this, focus, key)
 
+    fun styleLibraryStatus(text: String, isError: Boolean) {
+        val st = status ?: return
+        st.text = text
+        val card = libraryErrorCard
+        if (isError && card != null) {
+            st.visibility = View.GONE
+            libraryErrorDetail?.text = text
+            card.visibility = View.VISIBLE
+            wireNavigation()
+        } else {
+            card?.visibility = View.GONE
+            st.setTextColor(TvDesignTokens.TEXT_SECONDARY)
+            st.setPadding(a.dp(4f), a.dp(12f), a.dp(4f), a.dp(12f))
+            st.background = null
+        }
+    }
+
     fun styleSource(focused: Boolean) {
         val src = source ?: return
         FocusMotion.style(
             a,
             src,
             focused,
-            0x661e1e22,
-            0xff1e1e22.toInt(),
-            // Fully rounded capsule matching the 34dp pill height.
-            17,
-            0xffe2e2e5.toInt(),
-            Color.WHITE,
+            TvDesignTokens.SURFACE_GLASS_LOW,
+            TvDesignTokens.FOCUS_FILL_PEARL,
+            TvDesignTokens.RADIUS_PILL_DP,
+            TvDesignTokens.TEXT_PRIMARY,
+            TvDesignTokens.TEXT_ON_FOCUS,
             true,
-            1.02f,
+            TvDesignTokens.PILL_FOCUS_SCALE,
+        )
+        src.compoundDrawables[2]?.setColorFilter(
+            if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY,
+            android.graphics.PorterDuff.Mode.SRC_IN,
         )
     }
 

@@ -1,9 +1,6 @@
-# Kino v0.1.88 (Build 199)
+# Kino v0.1.89 (Build 200)
 
 ## Highlights
-- **Fixed Fast-Forward / Rewind Time Needle Animation (`TvSeekTimeNeedle`)**:
-  - Synchronized fade-in (`110ms`) and fade-out (`150ms`) across the time needle, timecode pill, fullscreen slim rail, and left/right time labels, eliminating the orphan floating needle glitch when releasing fullscreen quick-seek.
-  - Eliminated zero-alpha flicker when rapidly re-tapping `← / →` during fade-out by resuming smoothly from the current alpha.
-  - Switched continuous D-pad key-repeat tracking (`< 180ms` repeat interval) to pixel-locked zero-lag updates so the needle stays glued to the SeekBar thumb without stutter, while preserving a crisp `55ms` horizontal glide on discrete single-tap jumps.
-- **Dead UI Component Cleanup**:
-  - Removed 9 unreferenced `ui/components/` prototype files (~1,500 lines of dead code) that were never wired into any screen, while retaining active `TvDesignTokens` and `TvPlayedProgressBar`.
+- **Phase 2 Home & Library Apple TV+ / Infuse UI Overhaul**:
+  - Upgraded the inline Library category strip (`HomeScreenSwitchAndTabSupport` + `CategoryFlow`) from bare floating text to tactile obsidian glass pills (`SURFACE_GLASS_LOW` / `SURFACE_GLASS_MID` with `1dp` specular hairline rims) that invert cleanly to pure pearl white (`FOCUS_FILL_PEARL` + dark ink) on TV remote focus, with generous `10dp` spacing and zero legacy selection-ring clutter.
+  - Added an Apple TV+ obsidian glass **Library Error Self-Rescue Card (`libraryErrorCard`)** in `HomeScreen` with D-pad focus wiring (`KinoHomeFocusNavigator`): when an extension source fails or times out, users now see a structured error card with two large pearl-invert remote actions (**「重试加载」** and **「切换片源」**) reachable directly with `↓`.

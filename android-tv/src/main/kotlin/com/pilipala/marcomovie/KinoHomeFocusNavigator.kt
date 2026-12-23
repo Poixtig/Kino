@@ -355,8 +355,16 @@ internal object KinoHomeFocusNavigator {
             if (home.tabs.isEmpty() && source != null) source.nextFocusDownId = libraryAction.id
         }
 
+        val errCardVisible = home.libraryErrorCard?.visibility == View.VISIBLE
+        val retryId = if (errCardVisible) (home.libraryRetryBtn?.id ?: -1) else -1
+        if (errCardVisible) {
+            val upTargetId = if (home.tabs.isNotEmpty()) selectedTabId else (source?.id ?: View.NO_ID)
+            home.libraryRetryBtn?.nextFocusUpId = upTargetId
+            home.librarySwitchBtn?.nextFocusUpId = upTargetId
+        }
         val contentDownId =
             when {
+                retryId != -1 -> retryId
                 earlier?.isShown == true -> earlier.id
                 home.rows.isEmpty() || home.rows[0].isEmpty() -> if (more?.isShown == true) more.id else -1
                 else -> home.rows[0][0].id

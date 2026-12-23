@@ -17,7 +17,7 @@ internal class CategoryFlow(a: MainActivity, @JvmField val layoutReady: Runnable
 
     init {
         val navScale = Prefs.clampNavScale(a.prefs.getInt(Prefs.NAV_SCALE_PERCENT, 100)) / 100f
-        gap = a.dp(maxOf(6, (8f * navScale).roundToInt()).toFloat())
+        gap = a.dp(maxOf(8, (10f * navScale).roundToInt()).toFloat())
         selection = GlassSelection(a, this)
         clipChildren = false
         clipToPadding = false
@@ -86,7 +86,6 @@ internal class CategoryFlow(a: MainActivity, @JvmField val layoutReady: Runnable
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        selection.draw(canvas)
         super.dispatchDraw(canvas)
     }
 

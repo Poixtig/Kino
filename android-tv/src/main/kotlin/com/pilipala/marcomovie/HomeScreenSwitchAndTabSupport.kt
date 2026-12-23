@@ -367,9 +367,9 @@ internal object HomeScreenSwitchAndTabSupport {
         button.setSingleLine(true)
         button.maxLines = 1
         button.ellipsize = null
-        button.minHeight = a.dp((34f * h.navScale).roundToInt().toFloat())
-        val padH = a.dp((15f * h.navScale).roundToInt().toFloat())
-        val padV = a.dp((8f * h.navScale).roundToInt().toFloat())
+        button.minHeight = a.dp((36f * h.navScale).roundToInt().toFloat())
+        val padH = a.dp((16f * h.navScale).roundToInt().toFloat())
+        val padV = a.dp((9f * h.navScale).roundToInt().toFloat())
         button.setPadding(padH, padV, padH, padV)
         h.filters?.addView(button, ViewGroup.LayoutParams(-2, -2))
         h.tabs.add(button)
@@ -386,20 +386,31 @@ internal object HomeScreenSwitchAndTabSupport {
     @JvmStatic
     fun styleCategory(h: HomeScreen, b: TextView, selected: Boolean) {
         b.isSelected = selected
+        val focused = b.hasFocus()
+        val idleFill = if (selected) TvDesignTokens.SURFACE_GLASS_MID else TvDesignTokens.SURFACE_GLASS_LOW
+        val idleStroke = if (selected) TvDesignTokens.STROKE_SPECULAR else TvDesignTokens.STROKE_HAIRLINE
+        val idleText = if (selected) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY
         FocusMotion.style(
             h.a,
             b,
-            false,
-            Color.TRANSPARENT,
-            Color.TRANSPARENT,
-            (17f * h.navScale).roundToInt(),
-            MainActivity.WHITE,
-            MainActivity.WHITE,
-            false,
-            1f,
+            focused,
+            idleFill,
+            TvDesignTokens.FOCUS_FILL_PEARL,
+            TvDesignTokens.RADIUS_PILL_DP,
+            idleText,
+            TvDesignTokens.TEXT_ON_FOCUS,
+            true,
+            TvDesignTokens.PILL_FOCUS_SCALE,
         )
-        b.background = null
-        b.setTextColor(if (selected) Color.WHITE else 0xffc8d0df.toInt())
+        if (!focused) {
+            b.background = TvV17Surface.rounded(
+                idleFill,
+                h.a.dp(TvDesignTokens.RADIUS_PILL_DP.toFloat()).toFloat(),
+                idleStroke,
+                maxOf(1, h.a.dp(1f)),
+            )
+        }
+        b.setTypeface(null, if (focused || selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         if (selected) {
             h.filters?.selection?.select(b)
             scrollCategoryIntoView(h, b)

@@ -41,13 +41,14 @@ internal object KinoPlaybackSubtitleStyleDrawer {
             )
         }
         val root = FrameLayout(a)
-        root.setBackgroundColor(0x55000000)
+        root.setBackgroundColor(0x7808090D)
         root.setOnClickListener { drawer.dismiss() }
 
         val sheet = a.vertical()
+        sheet.elevation = 0f
         sheet.setPadding(a.dp(22f), a.dp(24f), a.dp(22f), a.dp(24f))
         sheet.background =
-            TvGlassTier.createLiquidPanel(a, a.dp(20f).toFloat(), TvGlassTier.currentTier(a))
+            TvGlassTier.createLiquidPanel(a, a.dp(TvDesignTokens.RADIUS_PILL_DP.toFloat()).toFloat(), TvGlassTier.currentTier(a))
         sheet.isClickable = true
 
         val head = a.text("字幕外观与样式 · 思源黑体", 17.5f, MainActivity.WHITE)
@@ -77,17 +78,18 @@ internal object KinoPlaybackSubtitleStyleDrawer {
             item.minimumHeight = a.dp(44f)
             item.setTextColor(colors[i])
             item.setOnFocusChangeListener { _, focused ->
+                item.elevation = 0f
                 FocusMotion.style(
                     a,
                     item,
                     focused,
-                    0x14FFFFFF,
-                    0xFFF5F5F7.toInt(),
-                    14,
+                    TvDesignTokens.SURFACE_GLASS_LOW,
+                    TvDesignTokens.TEXT_PRIMARY,
+                    TvDesignTokens.RADIUS_CARD_DP,
                     colors[idx],
-                    0xFF121216.toInt(),
+                    TvDesignTokens.TEXT_ON_FOCUS,
                     false,
-                    1.02f,
+                    1.025f,
                 )
                 if (focused) {
                     onSelect.accept(idx)
@@ -159,12 +161,13 @@ internal object KinoPlaybackSubtitleStyleDrawer {
         idleBg: Int,
         idleFg: Int,
     ) {
-        val gd = a.bg(if (focused) MainActivity.WHITE else idleBg, 11f)
+        b.elevation = 0f
+        val gd = a.bg(if (focused) TvDesignTokens.FOCUS_FILL_PEARL else idleBg, 12f)
         gd.setStroke(
-            maxOf(1, a.dp(if (focused) 1.5f else 0.7f)),
-            if (focused) 0xFFE6E8EC.toInt() else 0x24ffffff,
+            maxOf(1, a.dp(if (focused) 2f else 1f)),
+            if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
         )
         b.background = gd
-        b.setTextColor(if (focused) 0xff101614.toInt() else idleFg)
+        b.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else idleFg)
     }
 }

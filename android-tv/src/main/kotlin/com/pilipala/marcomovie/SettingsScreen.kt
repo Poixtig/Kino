@@ -247,7 +247,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         brandFoot.tag = "tv-settings-brand-foot"
         brandFoot.setPadding(a.dp(14f), a.dp(12f), a.dp(14f), a.dp(12f))
         brandFoot.background =
-            TvV17Surface.rounded(TvV17Theme.SURFACE_GROUP, a.dp(16f).toFloat(), 0x1cffffff, a.dp(1f))
+            TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_LOW, a.dp(16f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
         val brandTitle =
             a.text("当前版本  " + UpdateManager.installedVersion(a), 14f, TvDesignTokens.TEXT_SECONDARY)
         brandTitle.setTypeface(null, Typeface.BOLD)
@@ -556,14 +556,16 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         label.isSingleLine = true
         row.addView(label, LinearLayout.LayoutParams(0, -2, 1f))
 
+        row.elevation = 0f
         val reducedTrans = a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
-        val idleFill = if (reducedTrans) 0xff303541.toInt() else 0x00000000
+        val idleFill = if (reducedTrans) TvDesignTokens.BG_ELEVATED else 0x00000000
         val idleStroke = 0x00000000
-        val activeFill = 0x36ffffff
-        val activeStroke = 0x36ffffff
-        val focusFill = 0xfff5f5f7.toInt()
-        val focusStroke = Color.TRANSPARENT
+        val activeFill = TvDesignTokens.SURFACE_GLASS_HIGH
+        val activeStroke = TvDesignTokens.STROKE_STRONG
+        val focusFill = TvDesignTokens.FOCUS_FILL_PEARL
+        val focusStroke = TvDesignTokens.FOCUS_RIM_WHITE
         val strokePx = maxOf(1, a.dp(1f))
+        val focusStrokePx = maxOf(2, a.dp(2f))
         val rowBg = TvV17Surface.rounded(idleFill, a.dp(14f).toFloat(), idleStroke, strokePx)
         row.background = rowBg
         val rowSpring =
@@ -571,10 +573,13 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                 val active = catIndex == tvSelectedCategory
                 val baseFill = if (active) activeFill else idleFill
                 val baseStroke = if (active) activeStroke else idleStroke
-                val baseText = if (active) MainActivity.WHITE else 0xc8e4ebf5.toInt()
+                val baseText = if (active) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY
                 rowBg.setColor(FocusMotion.lerpColor(baseFill, focusFill, p))
-                rowBg.setStroke(strokePx, FocusMotion.lerpColor(baseStroke, focusStroke, p))
-                val textCol = FocusMotion.lerpColor(baseText, 0xff101013.toInt(), p)
+                rowBg.setStroke(
+                    if (p > 0.5f) focusStrokePx else strokePx,
+                    FocusMotion.lerpColor(baseStroke, focusStroke, p),
+                )
+                val textCol = FocusMotion.lerpColor(baseText, TvDesignTokens.TEXT_ON_FOCUS, p)
                 if (label.currentTextColor != textCol) {
                     label.setTextColor(textCol)
                 }
@@ -1789,25 +1794,33 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         row.isFocusableInTouchMode = true
         row.isClickable = true
 
+        row.elevation = 0f
         val surface =
             if (a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)) {
-                0xee16161a.toInt()
+                TvDesignTokens.SURFACE_GLASS_HIGH
             } else {
-                0xbf16161a.toInt()
+                TvDesignTokens.SURFACE_GLASS_LOW
             }
+        val restStroke = TvDesignTokens.STROKE_HAIRLINE
+        val focusStroke = TvDesignTokens.FOCUS_RIM_WHITE
+        val strokePx = maxOf(1, a.dp(1f))
+        val focusStrokePx = maxOf(2, a.dp(2f))
         val rowBg: GradientDrawable =
-            TvV17Surface.rounded(surface, a.dp(14f).toFloat(), Color.TRANSPARENT, 0)
+            TvV17Surface.rounded(surface, a.dp(14f).toFloat(), restStroke, strokePx)
         row.background = rowBg
         val tvRowSpring =
-            FocusMotion.bindCustomSpring(a, row, 1.018f) { p ->
-                rowBg.setColor(FocusMotion.lerpColor(surface, 0xfff5f5f7.toInt(), p))
-                rowBg.setStroke(0, Color.TRANSPARENT)
+            FocusMotion.bindCustomSpring(a, row, 1.02f) { p ->
+                rowBg.setColor(FocusMotion.lerpColor(surface, TvDesignTokens.FOCUS_FILL_PEARL, p))
+                rowBg.setStroke(
+                    if (p > 0.5f) focusStrokePx else strokePx,
+                    FocusMotion.lerpColor(restStroke, focusStroke, p),
+                )
                 titleView.setTextColor(
-                    FocusMotion.lerpColor(MainActivity.WHITE, 0xff101013.toInt(), p),
+                    FocusMotion.lerpColor(TvDesignTokens.TEXT_PRIMARY, TvDesignTokens.TEXT_ON_FOCUS, p),
                 )
                 icon.setFocusProgress(p)
                 noteView?.setTextColor(
-                    FocusMotion.lerpColor(0xa8ebebf5.toInt(), 0xff48484a.toInt(), p),
+                    FocusMotion.lerpColor(TvDesignTokens.TEXT_SECONDARY, 0xFF3E424D.toInt(), p),
                 )
             }
         row.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->

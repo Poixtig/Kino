@@ -155,23 +155,23 @@ class TvLiveChannelDrawer private constructor(private val a: MainActivity) {
                 GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
                     intArrayOf(
-                        0xd80e0e11.toInt(),
-                        0xc20e0e11.toInt(),
-                        0x900e0e11.toInt(),
-                        0x000b121e,
+                        0xE208090D.toInt(),
+                        0xC808090D.toInt(),
+                        0x9408090D.toInt(),
+                        0x0008090D,
                     ),
                 )
         } else {
-            // Pure frameless translucent fade: dissolves smoothly into unobstructed live video
+            // Pure frameless Obsidian translucent fade: dissolves smoothly into unobstructed live video
             container.background =
                 GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
                     intArrayOf(
-                        0x8e0e0e11.toInt(),
-                        0x720e0e11,
-                        0x4e0e0e11,
-                        0x240e0e11,
-                        0x000a1222,
+                        0xA408090D.toInt(),
+                        0x8208090D.toInt(),
+                        0x5608090D,
+                        0x2808090D,
+                        0x0008090D,
                     ),
                 )
         }

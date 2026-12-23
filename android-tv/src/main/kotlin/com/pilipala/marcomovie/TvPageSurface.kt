@@ -14,7 +14,7 @@ import android.widget.TextClock
 
 /** Lightweight TV page materials. Android draws these without sampling the video or window. */
 internal object TvPageSurface {
-    const val INK = 0xff16161a.toInt()
+    const val INK = TvDesignTokens.TEXT_ON_FOCUS
     private val STATES = arrayOf(
         intArrayOf(android.R.attr.state_focused),
         intArrayOf(android.R.attr.state_pressed),
@@ -24,9 +24,20 @@ internal object TvPageSurface {
 
     @JvmStatic
     fun gradient(a: MainActivity, radius: Int, top: Int, bottom: Int, rim: Int): GradientDrawable =
+        gradient(a, radius, top, bottom, rim, 1f)
+
+    @JvmStatic
+    fun gradient(
+        a: MainActivity,
+        radius: Int,
+        top: Int,
+        bottom: Int,
+        rim: Int,
+        strokeDp: Float,
+    ): GradientDrawable =
         GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(top, bottom)).apply {
             cornerRadius = a.dp(radius.toFloat()).toFloat()
-            if (rim != 0) setStroke(maxOf(1, a.dp(0.7f)), rim)
+            if (rim != 0) setStroke(maxOf(1, a.dp(strokeDp)), rim)
         }
 
     @JvmStatic
@@ -34,12 +45,12 @@ internal object TvPageSurface {
         if ((mode != Prefs.BG_MODE_ADAPTIVE && mode != Prefs.BG_MODE_GRADIENT) ||
             a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
         ) {
-            root.setBackgroundColor(0xff0e0e11.toInt())
+            root.setBackgroundColor(TvDesignTokens.BG_CANVAS)
             return
         }
         root.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(0xff16161a.toInt(), 0xff16161a.toInt(), 0xff0e0e11.toInt()),
+            intArrayOf(TvDesignTokens.BG_ELEVATED, 0xFF0C0E14.toInt(), TvDesignTokens.BG_CANVAS),
         )
     }
 
@@ -48,26 +59,48 @@ internal object TvPageSurface {
         val opaque = a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
         return gradient(
             a,
-            22,
-            if (opaque) 0xff1e1e22.toInt() else 0xe41e1e22.toInt(),
-            if (opaque) 0xff16161a.toInt() else 0xe816161a.toInt(),
-            0x24ffffff,
+            TvDesignTokens.RADIUS_PILL_DP,
+            if (opaque) TvDesignTokens.GLASS_MINIMAL_TOP else TvDesignTokens.GLASS_PANEL_CINEMA_TOP,
+            if (opaque) TvDesignTokens.GLASS_MINIMAL_BOTTOM else TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM,
+            TvDesignTokens.STROKE_HAIRLINE,
+            1f,
         )
     }
 
     @JvmStatic
     fun controls(a: MainActivity, radius: Int, bare: Boolean): Drawable =
         StateListDrawable().apply {
-            addState(STATES[0], gradient(a, radius, 0xffffffff.toInt(), 0xffe2e2e5.toInt(), 0xfffbfbfe.toInt()))
-            addState(STATES[1], gradient(a, radius, 0xfff2f2f5.toInt(), 0xffd8d8db.toInt(), 0))
+            addState(
+                STATES[0],
+                gradient(
+                    a,
+                    radius,
+                    TvDesignTokens.FOCUS_GRADIENT_TOP,
+                    TvDesignTokens.FOCUS_GRADIENT_BOTTOM,
+                    TvDesignTokens.FOCUS_RIM_WHITE,
+                    2f,
+                ),
+            )
+            addState(
+                STATES[1],
+                gradient(
+                    a,
+                    radius,
+                    TvDesignTokens.FOCUS_HALO,
+                    0xFFE4E7EE.toInt(),
+                    TvDesignTokens.FOCUS_RIM_WHITE,
+                    1.5f,
+                ),
+            )
             addState(
                 STATES[2],
                 gradient(
                     a,
                     radius,
-                    if (bare) 0x2cffffff else 0xff1e1e22.toInt(),
-                    if (bare) 0x1cffffff else 0xff1e1e22.toInt(),
-                    0x38ffffff,
+                    if (bare) 0x26FFFFFF else TvDesignTokens.SURFACE_GLASS_HIGH,
+                    if (bare) 0x1AFFFFFF else TvDesignTokens.SURFACE_GLASS_MID,
+                    TvDesignTokens.STROKE_STRONG,
+                    1.2f,
                 ),
             )
             addState(
@@ -75,20 +108,22 @@ internal object TvPageSurface {
                 gradient(
                     a,
                     radius,
-                    if (bare) 0 else 0xff1e1e22.toInt(),
-                    if (bare) 0 else 0xff1e1e22.toInt(),
-                    if (bare) 0 else 0x22ffffff,
+                    if (bare) 0 else TvDesignTokens.SURFACE_GLASS_LOW,
+                    if (bare) 0 else TvDesignTokens.SURFACE_GLASS_LOW,
+                    if (bare) 0 else TvDesignTokens.STROKE_HAIRLINE,
+                    1f,
                 ),
             )
         }
 
     @JvmStatic
     fun button(a: MainActivity, b: Button, radius: Int) {
+        b.elevation = 0f
         b.background = controls(a, radius, false)
         b.setTextColor(
             ColorStateList(
                 STATES,
-                intArrayOf(INK, INK, 0xfff3f3f6.toInt(), 0xfff3f3f6.toInt()),
+                intArrayOf(INK, INK, TvDesignTokens.TEXT_PRIMARY, TvDesignTokens.TEXT_PRIMARY),
             ),
         )
         b.onFocusChangeListener = null
@@ -99,8 +134,9 @@ internal object TvPageSurface {
         format12Hour = "HH:mm"
         format24Hour = "HH:mm"
         setTextSize(TypedValue.COMPLEX_UNIT_PX, a.dp(16f).toFloat())
-        setTextColor(0xffc7c7ca.toInt())
+        setTextColor(TvDesignTokens.TEXT_SECONDARY)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         includeFontPadding = false
+        TvDesignTokens.applyTabularNums(this)
     }
 }

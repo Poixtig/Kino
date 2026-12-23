@@ -64,23 +64,24 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         return GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             if (focused) {
-                intArrayOf(TvV17Theme.FOCUS_GRADIENT_TOP, TvV17Theme.FOCUS_GRADIENT_BOTTOM)
+                intArrayOf(TvDesignTokens.FOCUS_GRADIENT_TOP, TvDesignTokens.FOCUS_GRADIENT_BOTTOM)
             } else {
-                intArrayOf(0x2cffffff, 0x18ffffff)
+                intArrayOf(0xCC161922.toInt(), TvDesignTokens.SURFACE_GLASS_LOW)
             }
         ).apply {
             cornerRadius = a.dp((TvV17Theme.RADIUS_PILL_DP).toFloat()).toFloat()
             setStroke(
-                max(1, a.dp(if (focused) 1.2f else 1f)),
-                if (focused) TvV17Theme.FOCUS_STROKE else 0x36ffffff
+                max(1, a.dp(if (focused) 2f else 1f)),
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE
             )
         }
     }
 
     private fun applyLiquidButtonState(button: Button, focused: Boolean) {
         val selected = button.isSelected
+        button.elevation = 0f
         button.background = liquidButtonBg(focused, selected)
-        button.setTextColor(if (focused) TvV17Theme.FOCUS_TEXT else TvV17Theme.TEXT)
+        button.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
         val targetScale = if (focused) (if (a.reduced) 1.0f else 1.045f) else 1.0f
         button.animate().cancel()
         if (a.reduced || !button.isAttachedToWindow) {
@@ -92,27 +93,33 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
     }
 
     fun style(button: Button) {
+        button.elevation = 0f
         if (useLiquidGlassButtons()) {
             UiCompat.setDefaultFocusHighlightEnabled(button, false)
             applyLiquidButtonState(button, button.isFocused)
             button.setOnFocusChangeListener { _, focused -> applyLiquidButtonState(button, focused) }
             return
         }
-        val restColor = if (button.isSelected) 0xff2a2a30.toInt() else 0xff202026.toInt()
-        button.background = a.bg(restColor, (TvV17Theme.RADIUS_PILL_DP).toFloat())
+        val restColor = if (button.isSelected) 0xFF1E222E.toInt() else TvDesignTokens.BG_ELEVATED
+        button.background = TvV17Surface.rounded(
+            restColor,
+            a.dp((TvV17Theme.RADIUS_PILL_DP).toFloat()).toFloat(),
+            if (button.isSelected) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE,
+            max(1, a.dp(1f)),
+        )
         button.setOnFocusChangeListener { _, focused ->
-            val baseColor = if (button.isSelected) 0xff2a2a30.toInt() else 0xff202026.toInt()
+            val baseColor = if (button.isSelected) 0xFF1E222E.toInt() else TvDesignTokens.BG_ELEVATED
             FocusMotion.style(
                 a,
                 button,
                 focused,
                 baseColor,
-                TvV17Theme.TEXT,
+                TvDesignTokens.TEXT_PRIMARY,
                 TvV17Theme.RADIUS_PILL_DP,
-                TvV17Theme.FOCUS,
-                TvV17Theme.FOCUS_TEXT,
+                TvDesignTokens.FOCUS_FILL_PEARL,
+                TvDesignTokens.TEXT_ON_FOCUS,
                 false,
-                1.015f
+                1.02f
             )
         }
     }
@@ -134,12 +141,13 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
     }
 
     private fun applyCompoundFocusBg(cb: CompoundButton, focused: Boolean) {
+        cb.elevation = 0f
         TvV17Surface.applyRounded(
             cb,
-            if (focused) 0x2cffffff else 0x12ffffff,
-            a.dp(10f).toFloat(),
-            if (focused) TvV17Theme.FOCUS_STROKE else 0x24ffffff,
-            max(1, a.dp(if (focused) 1.5f else 1f))
+            if (focused) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
+            a.dp(12f).toFloat(),
+            if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+            max(1, a.dp(if (focused) 2f else 1f))
         )
     }
 

@@ -140,26 +140,34 @@ internal object KinoSettingsCategoryAndRowHelper {
         row.isFocusableInTouchMode = true
         row.isClickable = true
 
+        row.elevation = 0f
         val reducedTrans = a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
-        val surface = if (reducedTrans) 0xee16161a.toInt() else 0xbf16161a.toInt()
-        val rowBg = TvV17Surface.rounded(surface, a.dp(14f).toFloat(), Color.TRANSPARENT, 0)
+        val surface = if (reducedTrans) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW
+        val restStroke = TvDesignTokens.STROKE_HAIRLINE
+        val focusStroke = TvDesignTokens.FOCUS_RIM_WHITE
+        val strokePx = maxOf(1, a.dp(1f))
+        val focusStrokePx = maxOf(2, a.dp(2f))
+        val rowBg = TvV17Surface.rounded(surface, a.dp(14f).toFloat(), restStroke, strokePx)
         row.background = rowBg
 
         val tvRowSpring =
-            FocusMotion.bindCustomSpring(a, row, 1.018f) { p ->
-                rowBg.setColor(FocusMotion.lerpColor(surface, 0xfff5f5f7.toInt(), p))
-                rowBg.setStroke(0, Color.TRANSPARENT)
+            FocusMotion.bindCustomSpring(a, row, 1.02f) { p ->
+                rowBg.setColor(FocusMotion.lerpColor(surface, TvDesignTokens.FOCUS_FILL_PEARL, p))
+                rowBg.setStroke(
+                    if (p > 0.5f) focusStrokePx else strokePx,
+                    FocusMotion.lerpColor(restStroke, focusStroke, p),
+                )
                 titleView.setTextColor(
-                    FocusMotion.lerpColor(MainActivity.WHITE, 0xff101013.toInt(), p)
+                    FocusMotion.lerpColor(TvDesignTokens.TEXT_PRIMARY, TvDesignTokens.TEXT_ON_FOCUS, p)
                 )
                 caption?.setTextColor(
-                    FocusMotion.lerpColor(0xa8ebebf5.toInt(), 0xff48484a.toInt(), p)
+                    FocusMotion.lerpColor(TvDesignTokens.TEXT_SECONDARY, 0xFF3E424D.toInt(), p)
                 )
                 rightValue?.setTextColor(
-                    FocusMotion.lerpColor(0xb8ebebf5.toInt(), 0xff3a3a3c.toInt(), p)
+                    FocusMotion.lerpColor(TvDesignTokens.TEXT_SECONDARY, 0xFF2C303A.toInt(), p)
                 )
                 chevron.setTextColor(
-                    FocusMotion.lerpColor(0x88ebebf5.toInt(), 0xff636366.toInt(), p)
+                    FocusMotion.lerpColor(TvDesignTokens.TEXT_TERTIARY, 0xFF525866.toInt(), p)
                 )
                 icon.setFocusProgress(p)
             }

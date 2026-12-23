@@ -1308,8 +1308,8 @@ internal class TvV17DetailScreen(
         workbenchState.setSources(keys, activeIdx)
         refreshTier1Rail()
         wireWorkbenchFocusLinks()
-    }
         composeBridge.sync()
+    }
 
     private fun refreshTier1Rail() {
         val prevSuppress = suppressBackScrollOnFocus

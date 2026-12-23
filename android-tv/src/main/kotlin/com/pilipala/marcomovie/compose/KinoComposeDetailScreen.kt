@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie.compose
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,11 +40,9 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -133,8 +129,8 @@ internal class KinoComposeDetailActions(
 /**
  * 1:1 Apple TV+ x Infuse Jetpack Compose Detail Screen.
  * - Full-bleed fixed cinema backdrop with gentle directional vignette & scroll-linked obsidian veil.
- * - Official rating brand icons (Douban / IMDb / TMDB / Rotten Tomatoes) + official 73-badge PNG/vector specs.
- * - 60fps 16:9 full-bleed episode still cards + circular cast strip, zero heavy AnimatedContent lag.
+ * - Official native rating brand icons (Douban / IMDb / TMDB / Rotten Tomatoes) + official 73-badge media specs.
+ * - Rock-steady 60fps 16:9 episode still cards + circular cast strip with reliable TV remote OK activation.
  */
 @Composable
 internal fun KinoComposeDetailScreen(
@@ -180,12 +176,16 @@ internal fun KinoComposeDetailScreen(
     val unwatchedCount = state.episodes.size - watchedCount
     val episodeRows = remember(filteredEpisodes) { filteredEpisodes.chunked(4) }
 
+    val cleanPlayLabel = remember(state.playLabel) {
+        state.playLabel.trim().trimStart('▶', '▸', '►', '▷', ' ').ifBlank { "立即播放" }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas),
     ) {
-        // 1. Full-bleed Fixed Cinema Backdrop (zero heavy Crossfade recomposition)
+        // 1. Full-bleed Fixed Cinema Backdrop
         if (state.backdropUrl.isNotBlank()) {
             KinoPosterImage(
                 activity = activity,
@@ -280,7 +280,7 @@ internal fun KinoComposeDetailScreen(
                         modifier = Modifier.fillMaxWidth(0.66f),
                     )
 
-                    // Row 1: Typographic Fact Line + Official Media-Spec Badges (4K / HDR / Dolby / DTS)
+                    // Row 1: Typographic Fact Line + Official Media-Spec Badges (4K / HDR / Dolby / DTS / 5.1)
                     if (state.factLine.isNotBlank() || state.specBadgeTokens.isNotEmpty()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -309,14 +309,17 @@ internal fun KinoComposeDetailScreen(
                         }
                     }
 
-                    // Row 2: Official Brand Ratings Strip (Douban / IMDb / TMDB / Rotten Tomatoes)
+                    // Row 2: Official Native Brand Ratings Strip (Douban / IMDb / TMDB / Rotten Tomatoes)
                     if (state.ratings.isNotEmpty()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             state.ratings.forEach { rating ->
-                                KinoComposeRatingBadge(item = rating)
+                                KinoComposeRatingBadge(
+                                    activity = activity,
+                                    item = rating,
+                                )
                             }
                         }
                     }
@@ -367,11 +370,11 @@ internal fun KinoComposeDetailScreen(
                                 restColor = KinoComposeTokens.GlassHigh,
                                 restStroke = KinoComposeTokens.StrokeSpecular,
                                 invertOnFocus = true,
-                                focusScale = 1.045f,
+                                focusScale = 1f,
                                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                             ) { focused ->
                                 BasicText(
-                                    text = "▶  ${state.playLabel}",
+                                    text = "▶  $cleanPlayLabel",
                                     style = TextStyle(
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
@@ -388,7 +391,7 @@ internal fun KinoComposeDetailScreen(
                                 restColor = if (state.isFavorite) Color(0x36FF3B30) else KinoComposeTokens.GlassLow,
                                 restStroke = if (state.isFavorite) Color(0x80FF453A) else KinoComposeTokens.StrokeHairline,
                                 invertOnFocus = true,
-                                focusScale = 1.04f,
+                                focusScale = 1f,
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                             ) { focused ->
                                 BasicText(
@@ -663,25 +666,16 @@ private fun CinemaEpisodeStillCard(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1f,
-        animationSpec = tween(durationMillis = 90),
-        label = "epCardScale",
-    )
     val cardShape = RoundedCornerShape(12.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val epNum = String.format("%02d", item.originalIndex + 1)
 
     Column(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(cardShape)
             .background(if (focused) Color(0xFF1A1E29) else KinoComposeTokens.GlassLow, cardShape)
             .border(
-                width = if (focused) 2.dp else 1.dp,
+                width = if (focused) 2.5.dp else 1.dp,
                 color = when {
                     focused -> KinoComposeTokens.FocusRimWhite
                     item.isCurrent -> KinoComposeTokens.StrokeSpecular
@@ -690,6 +684,7 @@ private fun CinemaEpisodeStillCard(
                 shape = cardShape,
             )
             .onFocusChanged { state -> focused = state.hasFocus }
+            .tvConfirmKey(enabled = true, onClick = onClick)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -819,7 +814,7 @@ private fun DetailSecondaryActionPill(
         restColor = KinoComposeTokens.GlassLow,
         restStroke = KinoComposeTokens.StrokeHairline,
         invertOnFocus = true,
-        focusScale = 1.04f,
+        focusScale = 1f,
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
     ) { focused ->
         BasicText(

@@ -3,8 +3,9 @@
 package com.pilipala.marcomovie.compose
 
 import android.graphics.Bitmap
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import android.graphics.Canvas
+import android.view.View
+import android.widget.ImageView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,7 +43,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -50,9 +50,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pilipala.marcomovie.Cms
 import com.pilipala.marcomovie.ImageLoader
+import com.pilipala.marcomovie.ImmersivePoster
+import com.pilipala.marcomovie.KinoDetailRatingBrandView
 import com.pilipala.marcomovie.KinoObsidianBadges
 import com.pilipala.marcomovie.MainActivity
+import com.pilipala.marcomovie.TvV17DetailScreen
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 /**
  * Loads artwork through Kino's multi-tier [ImageLoader] (memory + disk cache + negative-host guard)
@@ -114,11 +120,78 @@ internal fun KinoPosterImage(
     }
 }
 
+/**
+ * Resolves and renders the official 16:9 widescreen cinema backdrop for a Home Hero title
+ * using Kino's native [ImmersivePoster.loadOfficialLandscapeInto] pipeline (TMDB + Douban stills
+ * + RAM/disk wide cache), falling back to [video.backdrop]/[video.poster] while loading.
+ */
+@Composable
+internal fun KinoHeroBackdropImage(
+    activity: MainActivity,
+    video: Cms.Video,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.Center,
+) {
+    val key = "${video.id}|${video.title}|${video.year}"
+    var wideBitmap by remember(key) { mutableStateOf<Bitmap?>(null) }
+    val fallbackUrl = remember(key) {
+        video.backdrop.ifBlank { video.poster }
+    }
+
+    DisposableEffect(activity, key) {
+        wideBitmap = null
+        val seq = intArrayOf(0)
+        val receiver = object : ImageView(activity) {
+            override fun setImageBitmap(bm: Bitmap?) {
+                if (bm != null && !bm.isRecycled) {
+                    wideBitmap = bm
+                }
+            }
+        }
+        ImmersivePoster.loadOfficialLandscapeInto(
+            activity,
+            video,
+            receiver,
+            seq,
+            1280,
+            720,
+            null,
+        )
+        onDispose {
+            seq[0]++
+        }
+    }
+
+    val currentWide = wideBitmap
+    if (currentWide != null && !currentWide.isRecycled) {
+        Image(
+            bitmap = currentWide.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = contentAlignment,
+            modifier = modifier,
+        )
+    } else if (fallbackUrl.isNotBlank()) {
+        KinoPosterImage(
+            activity = activity,
+            url = fallbackUrl,
+            targetWidthPx = 1280,
+            targetHeightPx = 720,
+            placeholderColor = KinoComposeTokens.BgCanvas,
+            contentAlignment = contentAlignment,
+            modifier = modifier,
+        )
+    } else {
+        Box(modifier = modifier.background(KinoComposeTokens.BgCanvas))
+    }
+}
+
 internal enum class ComposeRatingBrand {
     DOUBAN,
     IMDB,
     TMDB,
     ROTTEN_TOMATOES,
+    METACRITIC,
 }
 
 internal data class ComposeRatingItem(
@@ -126,100 +199,72 @@ internal data class ComposeRatingItem(
     val scoreText: String,
 )
 
+private object NativeRatingBrandBitmapCache {
+    private val cache = ConcurrentHashMap<String, Bitmap>()
+
+    fun get(activity: MainActivity, brand: ComposeRatingBrand): Pair<Bitmap?, Dp> {
+        val (nativeBrand, widthDp, heightDp) = when (brand) {
+            ComposeRatingBrand.DOUBAN -> Triple(TvV17DetailScreen.RATING_DOUBAN, 19, 19)
+            ComposeRatingBrand.IMDB -> Triple(TvV17DetailScreen.RATING_IMDB, 40, 19)
+            ComposeRatingBrand.TMDB -> Triple(TvV17DetailScreen.RATING_TMDB, 46, 19)
+            ComposeRatingBrand.ROTTEN_TOMATOES -> Triple(TvV17DetailScreen.RATING_RT, 19, 19)
+            ComposeRatingBrand.METACRITIC -> Triple(TvV17DetailScreen.RATING_MC, 28, 19)
+        }
+        val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
+        val cacheKey = "${nativeBrand}_${(density * 100).roundToInt()}"
+        val existing = cache[cacheKey]
+        if (existing != null && !existing.isRecycled) {
+            return existing to widthDp.dp
+        }
+        val wPx = (widthDp * density).roundToInt().coerceAtLeast(16)
+        val hPx = (heightDp * density).roundToInt().coerceAtLeast(16)
+        val bmp = try {
+            val view = KinoDetailRatingBrandView(activity, nativeBrand)
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),
+            )
+            view.layout(0, 0, wPx, hPx)
+            val out = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            view.draw(canvas)
+            cache[cacheKey] = out
+            out
+        } catch (_: Throwable) {
+            null
+        }
+        return bmp to widthDp.dp
+    }
+}
+
 /**
- * 1:1 Compose recreation of [com.pilipala.marcomovie.KinoDetailCustomViews.createRatingItem]:
- * official green Douban mark, gold IMDb pill, teal TMDB pill, and crimson Rotten Tomatoes badge.
+ * Renders the exact official native [KinoDetailRatingBrandView] icon (Douban / IMDb / TMDB /
+ * Rotten Tomatoes / Metacritic) via a density-cached Bitmap for 100% visual fidelity at 60fps.
  */
 @Composable
 internal fun KinoComposeRatingBadge(
+    activity: MainActivity,
     item: ComposeRatingItem,
     modifier: Modifier = Modifier,
 ) {
+    val (bmp, widthDp) = remember(item.brand) {
+        NativeRatingBrandBitmapCache.get(activity, item.brand)
+    }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        when (item.brand) {
-            ComposeRatingBrand.DOUBAN -> {
-                Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Color(0xFF00B51D)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        text = "豆",
-                        style = TextStyle(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                        ),
-                    )
-                }
-            }
-
-            ComposeRatingBrand.IMDB -> {
-                Box(
-                    modifier = Modifier
-                        .height(20.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFFF5C518))
-                        .padding(horizontal = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        text = "IMDb",
-                        style = TextStyle(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color(0xFF0A0A0A),
-                        ),
-                    )
-                }
-            }
-
-            ComposeRatingBrand.TMDB -> {
-                Box(
-                    modifier = Modifier
-                        .height(20.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF01D277))
-                        .padding(horizontal = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        text = "TMDB",
-                        style = TextStyle(
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color(0xFF081C24),
-                        ),
-                    )
-                }
-            }
-
-            ComposeRatingBrand.ROTTEN_TOMATOES -> {
-                Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFA320A)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        text = "RT",
-                        style = TextStyle(
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color.White,
-                        ),
-                    )
-                }
-            }
+        if (bmp != null && !bmp.isRecycled) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = item.brand.name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .width(widthDp)
+                    .height(19.dp),
+            )
         }
-
         BasicText(
             text = item.scoreText,
             style = TextStyle(
@@ -232,8 +277,24 @@ internal fun KinoComposeRatingBadge(
     }
 }
 
+private fun normalizeSpecBadgeToken(raw: String): String {
+    val trimmed = raw.trim()
+    return when (trimmed.lowercase()) {
+        "ch_5_1", "5_1", "5.1ch" -> "5.1"
+        "ch_7_1", "7_1", "7.1ch" -> "7.1"
+        "ch_2_0", "2_0", "2.0ch" -> "2.0"
+        "dolby_vision", "dv" -> "Dolby Vision"
+        "dolby_atmos", "atmos" -> "Dolby Atmos"
+        "hdr10_plus", "hdr10+" -> "HDR10+"
+        "dts_hd_ma" -> "DTS-HD MA"
+        "dts_x" -> "DTS:X"
+        "truehd" -> "TrueHD"
+        else -> trimmed
+    }
+}
+
 /**
- * Renders official 4K / HDR10+ / Dolby Vision / Atmos / DTS-HD MA / Blu-ray PNG/vector badges
+ * Renders official 4K / HDR10+ / Dolby Vision / Atmos / DTS-HD MA / 5.1 / Blu-ray PNG/vector badges
  * directly from [KinoObsidianBadges.loadBitmap] inside Compose.
  */
 @Composable
@@ -243,13 +304,15 @@ internal fun KinoComposeOfficialSpecBadge(
     heightDp: Dp = 20.dp,
     modifier: Modifier = Modifier,
 ) {
-    val bmp = remember(token) {
+    val displayToken = remember(token) { normalizeSpecBadgeToken(token) }
+    val bmp = remember(token, displayToken) {
         KinoObsidianBadges.loadBitmap(activity, token, 44)
+            ?: KinoObsidianBadges.loadBitmap(activity, displayToken, 44)
     }
     if (bmp != null && !bmp.isRecycled) {
         Image(
             bitmap = bmp.asImageBitmap(),
-            contentDescription = token,
+            contentDescription = displayToken,
             contentScale = ContentScale.FillHeight,
             modifier = modifier.height(heightDp),
         )
@@ -264,7 +327,7 @@ internal fun KinoComposeOfficialSpecBadge(
             contentAlignment = Alignment.Center,
         ) {
             BasicText(
-                text = token,
+                text = displayToken,
                 maxLines = 1,
                 style = TextStyle(
                     fontSize = 10.5.sp,
@@ -278,9 +341,9 @@ internal fun KinoComposeOfficialSpecBadge(
 }
 
 /**
- * 60fps Apple TV+ x Infuse Poster Card.
- * Single focus target (zero duplicate focusable), zero infinite animation overhead,
- * crisp 2.dp pure-white focus rim, and smooth GPU-layer scale without layout shift.
+ * Rock-steady 60fps Apple TV+ x Infuse Poster Card.
+ * Zero scale-bounce earthquake, single focus target, instant crisp 2.5.dp pure-white focus rim,
+ * and reliable TV remote OK activation.
  */
 @Composable
 internal fun TvComposePosterCard(
@@ -298,11 +361,6 @@ internal fun TvComposePosterCard(
     onFocused: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
-        animationSpec = tween(durationMillis = 95),
-        label = "posterScale",
-    )
     val titleColor = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.TextSecondary
     val posterShape = RoundedCornerShape(12.dp)
     val interactionSource = remember { MutableInteractionSource() }
@@ -310,10 +368,6 @@ internal fun TvComposePosterCard(
     Column(
         modifier = modifier
             .width(cardWidth)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged { state ->
                 val now = state.hasFocus
@@ -322,6 +376,7 @@ internal fun TvComposePosterCard(
                     if (now) onFocused?.invoke()
                 }
             }
+            .tvConfirmKey(enabled = true, onClick = onClick)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -474,6 +529,7 @@ internal fun TvComposeFilterChip(
     modifier: Modifier = Modifier,
     countText: String = "",
     focusRequester: FocusRequester? = null,
+    onFocused: (() -> Unit)? = null,
 ) {
     TvObsidianFocusSurface(
         onClick = onClick,
@@ -483,8 +539,9 @@ internal fun TvComposeFilterChip(
         restColor = if (selected) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow,
         restStroke = if (selected) KinoComposeTokens.StrokeSpecular else KinoComposeTokens.StrokeHairline,
         invertOnFocus = true,
-        focusScale = 1.04f,
+        focusScale = 1f,
         contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp),
+        onFocused = onFocused,
     ) { focused ->
         Row(
             verticalAlignment = Alignment.CenterVertically,

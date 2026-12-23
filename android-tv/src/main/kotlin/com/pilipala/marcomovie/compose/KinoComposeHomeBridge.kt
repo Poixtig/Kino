@@ -19,11 +19,28 @@ import kotlin.math.roundToInt
 /**
  * Bridges [HomeScreen] state & controller callbacks to [KinoComposeHomeScreen] on Android TV,
  * mounting the ComposeView directly beneath [com.pilipala.marcomovie.HomeDock] in [MainActivity.root].
+ * Preserves the exact last-focused card/item key so pressing Back from Detail returns directly
+ * to where the user clicked instead of jumping to the top navigation bar.
  */
 internal class KinoComposeHomeBridge(private val host: HomeScreen) {
     private val uiState: MutableState<KinoComposeHomeUiState> = mutableStateOf(KinoComposeHomeUiState())
     private var composeView: ComposeView? = null
     private var serial: Int = 0
+    private var restoreSerial: Int = 0
+
+    @Volatile
+    private var lastFocusedKey: String = "hero-cta"
+
+    fun isMounted(): Boolean {
+        val cv = composeView ?: return false
+        return cv.parent === host.a.root && cv.visibility == View.VISIBLE
+    }
+
+    fun rememberFocusKey(key: String) {
+        if (key.isNotBlank()) {
+            lastFocusedKey = key
+        }
+    }
 
     fun mountIfTv() {
         val a = host.a
@@ -34,17 +51,33 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             return
         }
         val actions = KinoComposeHomeActions(
-            onOpenCurated = { video -> host.openCuratedCard(video) },
-            onOpenHistory = { entry -> a.resumeHistory(entry) },
-            onOpenLibraryVideo = { video ->
+            onOpenCurated = { video, focusKey ->
+                rememberFocusKey(focusKey)
+                host.openCuratedCard(video)
+            },
+            onOpenHistory = { entry, focusKey ->
+                rememberFocusKey(focusKey)
+                a.resumeHistory(entry)
+            },
+            onOpenLibraryVideo = { video, focusKey ->
+                rememberFocusKey(focusKey)
                 TvEpisodeFirstPaint.fromClick {
                     ImmersivePoster.primePendingDetailArtwork(a, video)
                     a.openListing(host.site, video)
                 }
             },
-            onSelectCategory = { catId -> host.choose(catId, true) },
-            onOpenSourcePicker = { a.chooseSources() },
-            onOpenFilters = { host.showFilters() },
+            onSelectCategory = { catId ->
+                rememberFocusKey("cat-$catId")
+                host.choose(catId, true)
+            },
+            onOpenSourcePicker = {
+                rememberFocusKey("lib-source-btn")
+                a.chooseSources()
+            },
+            onOpenFilters = {
+                rememberFocusKey("lib-filter-btn")
+                host.showFilters()
+            },
             onRefreshCategory = { host.reloadCurrentCategory() },
             onLoadMore = {
                 val st = host.state
@@ -52,7 +85,11 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
                     host.loadCategory(st == null || !st.ready)
                 }
             },
-            onFocusDock = { a.homeDock?.focusFromMenuKey() },
+            onFocusDock = { a.homeDock?.revealTopBarFromUp() },
+            onFocusKeyChanged = { key -> rememberFocusKey(key) },
+            onScrollChanged = { approxScrollPx ->
+                a.homeDock?.onScrollY(approxScrollPx)
+            },
         )
         val scroll = a.scroll
         var cv: ComposeView? = null
@@ -128,19 +165,59 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             emptyList()
         }
 
-        val shelves = ArrayList<ComposeHomeShelf>(4)
+        val dualShelves = ArrayList<ComposeHomeDualShelf>(3)
         if (!a.privateMode && catalog != null) {
-            if (catalog.hotDramas.isNotEmpty()) {
-                shelves.add(ComposeHomeShelf("dramas", "热门剧集", catalog.hotDramas))
+            val doubanMovies = catalog.doubanHotMovies.ifEmpty { catalog.hotMovies }
+            val intlMovies = catalog.intlHotMovies.ifEmpty { catalog.hotMovies }
+            val intlLabel = if (catalog.intlMoviesSource.equals("TMDB", ignoreCase = true)) {
+                "TMDB 热门电影"
+            } else {
+                "IMDb 热门电影"
             }
-            if (catalog.hotMovies.isNotEmpty()) {
-                shelves.add(ComposeHomeShelf("movies", "热门电影", catalog.hotMovies))
+            if (doubanMovies.isNotEmpty() || intlMovies.isNotEmpty()) {
+                dualShelves.add(
+                    ComposeHomeDualShelf(
+                        key = "movies",
+                        leftTitle = "豆瓣热门电影",
+                        leftItems = doubanMovies,
+                        leftBadgePrefix = "豆瓣",
+                        rightTitle = intlLabel,
+                        rightItems = intlMovies,
+                        rightBadgePrefix = catalog.intlMoviesSource.ifBlank { "IMDb" },
+                    ),
+                )
             }
-            if (catalog.hotAnime.isNotEmpty()) {
-                shelves.add(ComposeHomeShelf("anime", "热门动漫", catalog.hotAnime))
+
+            val doubanAnime = catalog.doubanHotAnime.ifEmpty { catalog.hotAnime }
+            val bangumiAnime = catalog.bangumiHotAnime.ifEmpty { catalog.hotAnime }
+            if (doubanAnime.isNotEmpty() || bangumiAnime.isNotEmpty()) {
+                dualShelves.add(
+                    ComposeHomeDualShelf(
+                        key = "anime",
+                        leftTitle = "豆瓣热门动漫",
+                        leftItems = doubanAnime,
+                        leftBadgePrefix = "豆瓣",
+                        rightTitle = "Bangumi 热门动漫",
+                        rightItems = bangumiAnime,
+                        rightBadgePrefix = "BGM",
+                    ),
+                )
             }
-            if (catalog.hotVariety.isNotEmpty()) {
-                shelves.add(ComposeHomeShelf("variety", "热门综艺", catalog.hotVariety))
+
+            val doubanVariety = catalog.doubanHotVariety.ifEmpty { catalog.hotVariety }
+            val tmdbVariety = catalog.tmdbHotVariety.ifEmpty { catalog.hotVariety }
+            if (doubanVariety.isNotEmpty() || tmdbVariety.isNotEmpty()) {
+                dualShelves.add(
+                    ComposeHomeDualShelf(
+                        key = "variety",
+                        leftTitle = "豆瓣热门综艺",
+                        leftItems = doubanVariety,
+                        leftBadgePrefix = "豆瓣",
+                        rightTitle = "TMDB 热门综艺",
+                        rightItems = tmdbVariety,
+                        rightBadgePrefix = "TMDB",
+                    ),
+                )
             }
         }
 
@@ -171,7 +248,8 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             privateMode = a.privateMode,
             heroItems = catalog?.hero ?: emptyList(),
             continueWatching = historyCards,
-            shelves = shelves,
+            hotDramas = if (!a.privateMode) catalog?.hotDramas ?: emptyList() else emptyList(),
+            dualShelves = dualShelves,
             siteName = SourceDisplayName.format(a, host.site.name),
             categories = catTabs,
             activeCategoryId = st?.category ?: "",
@@ -191,11 +269,20 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             rightInsetDp = rightInset,
             leftDockActive = leftDock,
             refreshSerial = ++serial,
+            lastFocusedKey = lastFocusedKey,
+            restoreFocusSerial = restoreSerial,
         )
     }
 
     fun requestFocusOnResume() {
-        composeView?.post { composeView?.requestFocus() }
+        val cv = composeView ?: return
+        cv.post {
+            cv.requestFocus()
+            uiState.value = uiState.value.copy(
+                lastFocusedKey = lastFocusedKey,
+                restoreFocusSerial = ++restoreSerial,
+            )
+        }
     }
 
     private fun formatHistoryBadge(entry: WatchHistory.Entry): String {

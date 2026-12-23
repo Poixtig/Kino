@@ -252,6 +252,16 @@ object KinoMainNavigationController {
         host.ui.post {
             if (host.isFinishing || host.isDestroyed || host.current !== s) return@post
             val rootView = host.root ?: return@post
+            if (s.home && s.retainedHome?.composeBridge?.isMounted() == true) {
+                s.retainedHome!!.composeBridge.requestFocusOnResume()
+                return@post
+            }
+            val composeDetail = rootView.findViewWithTag<View>("tv-v17-detail-compose")
+            if (composeDetail != null && composeDetail.visibility == View.VISIBLE) {
+                composeDetail.requestFocus()
+                host.autoFocus = composeDetail
+                return@post
+            }
             if (host.scroll != null && host.scroll!!.scrollY != s.scroll) {
                 host.scroll!!.scrollTo(0, s.scroll)
                 if (host.homeDock != null && s.home) {
@@ -805,7 +815,9 @@ object KinoMainNavigationController {
             }
             if (host.isTvDevice() && event.action == KeyEvent.ACTION_DOWN) {
                 val home = host.current!!.retainedHome
-                if (key == KeyEvent.KEYCODE_DPAD_UP && home != null) {
+                if (home != null && home.composeBridge.isMounted()) {
+                    host.homeKeys.reset()
+                } else if (key == KeyEvent.KEYCODE_DPAD_UP && home != null) {
                     if (host.homeKeys.up(event.eventTime, event.repeatCount)) {
                         if (home.canReturnToCategoriesOnUp() && home.returnLibraryToCategories()) {
                             return true
@@ -832,7 +844,14 @@ object KinoMainNavigationController {
         if (host.liveKey(event)) return true
         val feedbackFocus = host.currentFocus
         if (feedbackFocus != null && event != null) {
-            FocusMotion.key(host, feedbackFocus, event.keyCode, event)
+            val clsName = feedbackFocus.javaClass.name
+            val parentName = (feedbackFocus.parent as? View)?.javaClass?.name.orEmpty()
+            val isComposeHost =
+                clsName.contains("ComposeView", ignoreCase = true) ||
+                    parentName.contains("ComposeView", ignoreCase = true)
+            if (!isComposeHost) {
+                FocusMotion.key(host, feedbackFocus, event.keyCode, event)
+            }
         }
         if (event != null &&
             host.isTvDevice() &&

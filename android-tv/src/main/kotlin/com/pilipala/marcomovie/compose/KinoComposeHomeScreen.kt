@@ -60,10 +60,14 @@ internal data class ComposeHomeHistoryCard(
     val progressFraction: Float,
 )
 
-internal data class ComposeHomeShelf(
+internal data class ComposeHomeDualShelf(
     val key: String,
-    val title: String,
-    val items: List<Cms.Video>,
+    val leftTitle: String,
+    val leftItems: List<Cms.Video>,
+    val leftBadgePrefix: String,
+    val rightTitle: String,
+    val rightItems: List<Cms.Video>,
+    val rightBadgePrefix: String,
 )
 
 internal data class ComposeHomeCategoryTab(
@@ -75,7 +79,8 @@ internal data class KinoComposeHomeUiState(
     val privateMode: Boolean = false,
     val heroItems: List<Cms.Video> = emptyList(),
     val continueWatching: List<ComposeHomeHistoryCard> = emptyList(),
-    val shelves: List<ComposeHomeShelf> = emptyList(),
+    val hotDramas: List<Cms.Video> = emptyList(),
+    val dualShelves: List<ComposeHomeDualShelf> = emptyList(),
     val siteName: String = "",
     val categories: List<ComposeHomeCategoryTab> = emptyList(),
     val activeCategoryId: String = "",
@@ -95,26 +100,32 @@ internal data class KinoComposeHomeUiState(
     val rightInsetDp: Int = 48,
     val leftDockActive: Boolean = false,
     val refreshSerial: Int = 0,
+    val lastFocusedKey: String = "hero-cta",
+    val restoreFocusSerial: Int = 0,
 )
 
 internal class KinoComposeHomeActions(
-    val onOpenCurated: (Cms.Video) -> Unit,
-    val onOpenHistory: (WatchHistory.Entry) -> Unit,
-    val onOpenLibraryVideo: (Cms.Video) -> Unit,
+    val onOpenCurated: (Cms.Video, String) -> Unit,
+    val onOpenHistory: (WatchHistory.Entry, String) -> Unit,
+    val onOpenLibraryVideo: (Cms.Video, String) -> Unit,
     val onSelectCategory: (String) -> Unit,
     val onOpenSourcePicker: () -> Unit,
     val onOpenFilters: () -> Unit,
     val onRefreshCategory: () -> Unit,
     val onLoadMore: () -> Unit,
     val onFocusDock: () -> Unit,
+    val onFocusKeyChanged: (String) -> Unit,
+    val onScrollChanged: (Int) -> Unit,
 )
 
 /**
  * 1:1 Apple TV+ x Infuse Jetpack Compose Home + Source Library screen.
- * - Full-bleed root-level Hero cinema backdrop stage (top 76% of screen) with gentle directional vignette
- *   and scroll-linked obsidian veil so artwork is never cropped into a small box.
- * - Authentic green Douban rating icon + fixed-height Hero stage (zero layout jump or earthquake).
- * - Rock-solid 60fps horizontal shelves & multi-column library grid with single-focus cards.
+ * - Official 16:9 widescreen Hero backdrop via [KinoHeroBackdropImage] with vivid cinema scrims.
+ * - Row 1: "继续观看" (first 2 items) + vertical hairline divider + "热门剧集" on the same row.
+ * - Row 2: "热门电影" split side-by-side (豆瓣热门电影 | IMDb/TMDB 热门电影).
+ * - Row 3: "热门动漫" split side-by-side (豆瓣热门动漫 | Bangumi 热门动漫).
+ * - Row 4: "热门综艺" split side-by-side (豆瓣热门综艺 | TMDB 热门综艺).
+ * - Exact focus restoration on Back from Detail + rock-steady zero-shake D-pad navigation.
  */
 @Composable
 internal fun KinoComposeHomeScreen(
@@ -123,9 +134,14 @@ internal fun KinoComposeHomeScreen(
     actions: KinoComposeHomeActions,
 ) {
     val listState = rememberLazyListState()
-    val heroCtaRequester = remember { FocusRequester() }
-    val firstCategoryRequester = remember { FocusRequester() }
-    val sourceBtnRequester = remember { FocusRequester() }
+    val focusRegistry = remember { HashMap<String, FocusRequester>() }
+    fun requesterFor(key: String): FocusRequester =
+        focusRegistry.getOrPut(key) { FocusRequester() }
+
+    val heroCtaRequester = requesterFor("hero-cta")
+    val sourceBtnRequester = requesterFor("lib-source-btn")
+    val filterBtnRequester = requesterFor("lib-filter-btn")
+
     var initialFocusGranted by remember { mutableStateOf(false) }
     var heroIndex by remember { mutableIntStateOf(0) }
 
@@ -139,6 +155,20 @@ internal fun KinoComposeHomeScreen(
         activeHeroVideo?.let { buildHeroModel(it, "精选推荐") }
     }
 
+    val approxScrollPx by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex == 0) {
+                listState.firstVisibleItemScrollOffset
+            } else {
+                listState.firstVisibleItemIndex * 340 + listState.firstVisibleItemScrollOffset
+            }
+        }
+    }
+
+    LaunchedEffect(approxScrollPx) {
+        actions.onScrollChanged(approxScrollPx)
+    }
+
     val backdropVeilAlpha by remember {
         derivedStateOf {
             when {
@@ -149,16 +179,30 @@ internal fun KinoComposeHomeScreen(
         }
     }
 
+    // Initial cold-start focus
     LaunchedEffect(state.heroItems.isNotEmpty(), state.categories.isNotEmpty(), state.privateMode) {
         if (!initialFocusGranted) {
             val target = when {
                 !state.privateMode && state.heroItems.isNotEmpty() -> heroCtaRequester
-                state.categories.isNotEmpty() -> firstCategoryRequester
+                state.categories.isNotEmpty() -> requesterFor("cat-${state.categories.first().id}")
                 else -> sourceBtnRequester
             }
             runCatching {
                 target.requestFocus()
                 initialFocusGranted = true
+            }
+        }
+    }
+
+    // Exact focus restoration when returning from Detail screen
+    LaunchedEffect(state.restoreFocusSerial) {
+        if (state.restoreFocusSerial > 0) {
+            val savedKey = state.lastFocusedKey
+            val restored = focusRegistry[savedKey]?.let { req ->
+                runCatching { req.requestFocus(); true }.getOrDefault(false)
+            } ?: false
+            if (!restored) {
+                runCatching { heroCtaRequester.requestFocus() }
             }
         }
     }
@@ -173,48 +217,45 @@ internal fun KinoComposeHomeScreen(
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas),
     ) {
-        // Full-bleed root-level Cinema Hero Backdrop (fills top 76% of TV screen behind Dock & Hero text)
-        if (!state.privateMode && activeHeroModel != null && activeHeroModel.artworkUrl.isNotBlank()) {
+        // Full-bleed root-level Official 16:9 Cinema Hero Backdrop
+        if (!state.privateMode && activeHeroVideo != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(0.76f)
                     .align(Alignment.TopCenter),
             ) {
-                KinoPosterImage(
+                KinoHeroBackdropImage(
                     activity = activity,
-                    url = activeHeroModel.artworkUrl,
-                    targetWidthPx = 1280,
-                    targetHeightPx = 720,
-                    placeholderColor = KinoComposeTokens.BgCanvas,
-                    contentAlignment = BiasAlignment(0f, -0.35f),
+                    video = activeHeroVideo,
+                    contentAlignment = BiasAlignment(0f, -0.22f),
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                // Gentle Apple TV+ left-aligned vignette (keeps right 65% of cinema art bright & clear)
+                // Lighter Apple TV+ left-aligned vignette so official widescreen art stays bright & crisp
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.horizontalGradient(
-                                0.0f to Color(0xE608090D),
-                                0.34f to Color(0x9E08090D),
-                                0.60f to Color(0x2608090D),
+                                0.0f to Color(0xCC08090D),
+                                0.34f to Color(0x7408090D),
+                                0.58f to Color(0x1608090D),
                                 1.0f to Color.Transparent,
                             ),
                         ),
                 )
 
-                // Top Dock contrast + smooth bottom feather melt into obsidian canvas
+                // Subtle top contrast + smooth bottom feather melt into obsidian canvas
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color(0x7A08090D),
-                                0.22f to Color.Transparent,
-                                0.58f to Color.Transparent,
-                                0.84f to Color(0xD208090D),
+                                0.0f to Color(0x4A08090D),
+                                0.20f to Color.Transparent,
+                                0.62f to Color.Transparent,
+                                0.86f to Color(0xCC08090D),
                                 1.0f to KinoComposeTokens.BgCanvas,
                             ),
                         ),
@@ -236,7 +277,7 @@ internal fun KinoComposeHomeScreen(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 56.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             // 1. Fixed-height Cinema Hero Foreground Stage
             if (!state.privateMode && activeHeroModel != null && activeHeroVideo != null) {
@@ -244,17 +285,17 @@ internal fun KinoComposeHomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(332.dp + topPad),
+                            .height(318.dp + topPad),
                     ) {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .fillMaxWidth(0.56f)
+                                .fillMaxWidth(0.54f)
                                 .padding(
                                     start = leftPad,
                                     end = rightPad,
-                                    top = topPad + 12.dp,
-                                    bottom = 18.dp,
+                                    top = topPad + 10.dp,
+                                    bottom = 14.dp,
                                 ),
                             verticalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
@@ -288,6 +329,7 @@ internal fun KinoComposeHomeScreen(
                                 ) {
                                     if (activeHeroModel.scoreValue.isNotBlank()) {
                                         KinoComposeRatingBadge(
+                                            activity = activity,
                                             item = ComposeRatingItem(
                                                 brand = ComposeRatingBrand.DOUBAN,
                                                 scoreText = activeHeroModel.scoreValue,
@@ -330,14 +372,15 @@ internal fun KinoComposeHomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 TvObsidianFocusSurface(
-                                    onClick = { actions.onOpenCurated(activeHeroVideo) },
+                                    onClick = { actions.onOpenCurated(activeHeroVideo, "hero-cta") },
                                     focusRequester = heroCtaRequester,
                                     cornerRadius = 999.dp,
                                     restColor = KinoComposeTokens.GlassHigh,
                                     restStroke = KinoComposeTokens.StrokeSpecular,
                                     invertOnFocus = true,
-                                    focusScale = 1.05f,
+                                    focusScale = 1f,
                                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 11.dp),
+                                    onFocused = { actions.onFocusKeyChanged("hero-cta") },
                                     modifier = Modifier.onPreviewKeyEvent { ev ->
                                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (ev.key) {
@@ -405,84 +448,87 @@ internal fun KinoComposeHomeScreen(
                 }
             }
 
-            // 2. Continue Watching Shelf (zero Hero recomposition, zero earthquake)
-            if (!state.privateMode && state.continueWatching.isNotEmpty()) {
-                item(key = "home-continue-shelf") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ShelfSectionHeader(
-                            title = "继续观看",
-                            subtitle = "直达上次进度",
-                            countText = "${state.continueWatching.size}",
-                            leftPad = leftPad,
-                            rightPad = rightPad,
-                        )
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(
-                                start = leftPad,
-                                end = rightPad,
-                                top = 8.dp,
-                                bottom = 10.dp,
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            itemsIndexed(
-                                items = state.continueWatching,
-                                key = { idx, item -> "hist-${item.entry.site}-${item.entry.id}-$idx" },
-                            ) { _, card ->
-                                TvComposePosterCard(
-                                    activity = activity,
-                                    title = card.title,
-                                    posterUrl = card.posterUrl,
-                                    topBadge = card.badge,
-                                    progressFraction = card.progressFraction,
-                                    cardWidth = 148.dp,
-                                    onClick = { actions.onOpenHistory(card.entry) },
+            // 2. Row 1: "继续观看" (first 2 cards) + "热门剧集" on the SAME row
+            if (!state.privateMode && (state.continueWatching.isNotEmpty() || state.hotDramas.isNotEmpty())) {
+                item(key = "home-continue-and-dramas-row") {
+                    val topTwoHistory = remember(state.continueWatching) {
+                        state.continueWatching.take(2)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = leftPad, end = rightPad),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        if (topTwoHistory.isNotEmpty()) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CompactPanelHeader(
+                                    title = "继续观看",
+                                    countText = "${topTwoHistory.size}",
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    topTwoHistory.forEachIndexed { idx, card ->
+                                        val fKey = "hist-${card.entry.site}-${card.entry.id}-$idx"
+                                        TvComposePosterCard(
+                                            activity = activity,
+                                            title = card.title,
+                                            posterUrl = card.posterUrl,
+                                            topBadge = card.badge,
+                                            progressFraction = card.progressFraction,
+                                            cardWidth = 138.dp,
+                                            focusRequester = requesterFor(fKey),
+                                            onFocused = { actions.onFocusKeyChanged(fKey) },
+                                            onClick = { actions.onOpenHistory(card.entry, fKey) },
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (state.hotDramas.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 34.dp)
+                                        .width(1.dp)
+                                        .height(190.dp)
+                                        .background(KinoComposeTokens.StrokeHairline),
                                 )
                             }
                         }
-                    }
-                }
-            }
 
-            // 3. Curated Shelves (近期热剧 / 热门电影 / 热门动漫 / 热门综艺)
-            if (!state.privateMode) {
-                state.shelves.forEach { shelf ->
-                    if (shelf.items.isNotEmpty()) {
-                        item(key = "home-shelf-${shelf.key}") {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                ShelfSectionHeader(
-                                    title = shelf.title,
-                                    countText = "${shelf.items.size}",
-                                    leftPad = leftPad,
-                                    rightPad = rightPad,
+                        if (state.hotDramas.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CompactPanelHeader(
+                                    title = "热门剧集",
+                                    countText = "${state.hotDramas.size}",
                                 )
                                 LazyRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    contentPadding = PaddingValues(
-                                        start = leftPad,
-                                        end = rightPad,
-                                        top = 8.dp,
-                                        bottom = 10.dp,
-                                    ),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     itemsIndexed(
-                                        items = shelf.items,
-                                        key = { idx, v -> "${shelf.key}-${v.id}-$idx" },
-                                    ) { _, video ->
-                                        val ratingBadge = video.doubanScore
-                                            .takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
-                                            ?.let { "豆瓣 $it" }
-                                            .orEmpty()
+                                        items = state.hotDramas,
+                                        key = { idx, v -> "drama-${v.id}-$idx" },
+                                    ) { idx, video ->
+                                        val fKey = "drama-${video.id}-$idx"
+                                        val ratingBadge = formatSourceBadge(video, "豆瓣")
                                         TvComposePosterCard(
                                             activity = activity,
                                             title = video.title,
                                             posterUrl = video.poster,
                                             topBadge = ratingBadge.ifBlank { video.remarks },
                                             bottomBadge = video.year,
-                                            cardWidth = 146.dp,
-                                            onClick = { actions.onOpenCurated(video) },
+                                            cardWidth = 138.dp,
+                                            focusRequester = requesterFor(fKey),
+                                            onFocused = { actions.onFocusKeyChanged(fKey) },
+                                            onClick = { actions.onOpenCurated(video, fKey) },
                                         )
                                     }
                                 }
@@ -492,12 +538,112 @@ internal fun KinoComposeHomeScreen(
                 }
             }
 
-            // 4. Source Library Workbench Header
+            // 3. Dual-Source Split Rows:
+            //    - 热门电影: 豆瓣热门电影 | IMDb / TMDB 热门电影
+            //    - 热门动漫: 豆瓣热门动漫 | Bangumi 热门动漫
+            //    - 热门综艺: 豆瓣热门综艺 | TMDB 热门综艺
+            if (!state.privateMode) {
+                state.dualShelves.forEach { dual ->
+                    item(key = "home-dual-${dual.key}") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = leftPad, end = rightPad),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            // Left Source Panel (豆瓣)
+                            if (dual.leftItems.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    CompactPanelHeader(
+                                        title = dual.leftTitle,
+                                        countText = "${dual.leftItems.size}",
+                                    )
+                                    LazyRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        itemsIndexed(
+                                            items = dual.leftItems,
+                                            key = { idx, v -> "${dual.key}-L-${v.id}-$idx" },
+                                        ) { idx, video ->
+                                            val fKey = "${dual.key}-L-${video.id}-$idx"
+                                            val ratingBadge = formatSourceBadge(video, dual.leftBadgePrefix)
+                                            TvComposePosterCard(
+                                                activity = activity,
+                                                title = video.title,
+                                                posterUrl = video.poster,
+                                                topBadge = ratingBadge.ifBlank { video.remarks },
+                                                bottomBadge = video.year,
+                                                cardWidth = 136.dp,
+                                                focusRequester = requesterFor(fKey),
+                                                onFocused = { actions.onFocusKeyChanged(fKey) },
+                                                onClick = { actions.onOpenCurated(video, fKey) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (dual.leftItems.isNotEmpty() && dual.rightItems.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 34.dp)
+                                        .width(1.dp)
+                                        .height(190.dp)
+                                        .background(KinoComposeTokens.StrokeHairline),
+                                )
+                            }
+
+                            // Right Source Panel (IMDb/TMDB / Bangumi / TMDB)
+                            if (dual.rightItems.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    CompactPanelHeader(
+                                        title = dual.rightTitle,
+                                        countText = "${dual.rightItems.size}",
+                                    )
+                                    LazyRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        itemsIndexed(
+                                            items = dual.rightItems,
+                                            key = { idx, v -> "${dual.key}-R-${v.id}-$idx" },
+                                        ) { idx, video ->
+                                            val fKey = "${dual.key}-R-${video.id}-$idx"
+                                            val ratingBadge = formatSourceBadge(video, dual.rightBadgePrefix)
+                                            TvComposePosterCard(
+                                                activity = activity,
+                                                title = video.title,
+                                                posterUrl = video.poster,
+                                                topBadge = ratingBadge.ifBlank { video.remarks },
+                                                bottomBadge = video.year,
+                                                cardWidth = 136.dp,
+                                                focusRequester = requesterFor(fKey),
+                                                onFocused = { actions.onFocusKeyChanged(fKey) },
+                                                onClick = { actions.onOpenCurated(video, fKey) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Source Library Workbench Header (reliable D-pad focus & click on 筛选 & 切换来源)
             item(key = "home-library-header") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = leftPad, end = rightPad, top = 6.dp),
+                        .padding(start = leftPad, end = rightPad, top = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
@@ -538,6 +684,8 @@ internal fun KinoComposeHomeScreen(
                             TvComposeFilterChip(
                                 label = filterLabel,
                                 selected = state.activeFilterCount > 0,
+                                focusRequester = filterBtnRequester,
+                                onFocused = { actions.onFocusKeyChanged("lib-filter-btn") },
                                 onClick = actions.onOpenFilters,
                             )
                         }
@@ -546,6 +694,7 @@ internal fun KinoComposeHomeScreen(
                             label = "切换来源",
                             selected = false,
                             focusRequester = sourceBtnRequester,
+                            onFocused = { actions.onFocusKeyChanged("lib-source-btn") },
                             onClick = actions.onOpenSourcePicker,
                         )
                     }
@@ -575,11 +724,13 @@ internal fun KinoComposeHomeScreen(
                         itemsIndexed(
                             items = state.categories,
                             key = { idx, c -> "cat-${c.id}-$idx" },
-                        ) { idx, cat ->
+                        ) { _, cat ->
+                            val fKey = "cat-${cat.id}"
                             TvComposeFilterChip(
                                 label = cat.name,
                                 selected = cat.id == state.activeCategoryId,
-                                focusRequester = if (idx == 0) firstCategoryRequester else null,
+                                focusRequester = requesterFor(fKey),
+                                onFocused = { actions.onFocusKeyChanged(fKey) },
                                 onClick = { actions.onSelectCategory(cat.id) },
                             )
                         }
@@ -695,13 +846,16 @@ internal fun KinoComposeHomeScreen(
                     for (colIdx in 0 until cols) {
                         val video = rowVideos.getOrNull(colIdx)
                         if (video != null) {
+                            val fKey = "lib-${video.id}-$rowIdx-$colIdx"
                             TvComposePosterCard(
                                 activity = activity,
                                 title = video.title,
                                 posterUrl = video.poster,
                                 topBadge = video.remarks,
                                 bottomBadge = video.year,
-                                onClick = { actions.onOpenLibraryVideo(video) },
+                                focusRequester = requesterFor(fKey),
+                                onFocused = { actions.onFocusKeyChanged(fKey) },
+                                onClick = { actions.onOpenLibraryVideo(video, fKey) },
                                 modifier = Modifier.weight(1f),
                             )
                         } else {
@@ -754,42 +908,29 @@ internal fun KinoComposeHomeScreen(
 }
 
 @Composable
-private fun ShelfSectionHeader(
+private fun CompactPanelHeader(
     title: String,
     countText: String,
-    leftPad: Dp,
-    rightPad: Dp,
-    subtitle: String = "",
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = leftPad, end = rightPad),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         BasicText(
             text = title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = TextStyle(
-                fontSize = 19.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = KinoComposeTokens.TextPrimary,
             ),
         )
-        if (subtitle.isNotBlank()) {
-            BasicText(
-                text = "·  $subtitle",
-                style = TextStyle(
-                    fontSize = 12.5.sp,
-                    color = KinoComposeTokens.TextMuted,
-                ),
-            )
-        }
         if (countText.isNotBlank()) {
             BasicText(
                 text = countText,
                 style = TextStyle(
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = KinoComposeTokens.TextMuted,
                     fontFeatureSettings = "tnum",
@@ -797,6 +938,12 @@ private fun ShelfSectionHeader(
             )
         }
     }
+}
+
+private fun formatSourceBadge(video: Cms.Video, prefix: String): String {
+    val score = video.doubanScore.trim()
+    if (score.isBlank() || score == "0" || score == "0.0") return ""
+    return "$prefix $score"
 }
 
 private fun buildHeroModel(video: Cms.Video, eyebrow: String): ComposeHeroItem {

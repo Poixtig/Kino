@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie.compose
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +24,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -77,10 +79,35 @@ internal object KinoComposeTokens {
 }
 
 /**
+ * Reliable Android TV D-pad OK / Enter key handler combined with pointer click support.
+ * Fires immediately on KeyDown (repeatCount == 0) and consumes the event so OK presses
+ * on TV remotes never get dropped or double-triggered across Compose + native View hosts.
+ */
+internal fun Modifier.tvConfirmKey(
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+): Modifier = onPreviewKeyEvent { ev ->
+    if (!enabled) return@onPreviewKeyEvent false
+    val isConfirmKey = ev.key == Key.DirectionCenter ||
+        ev.key == Key.Enter ||
+        ev.key == Key.NumPadEnter
+    if (!isConfirmKey) return@onPreviewKeyEvent false
+    when (ev.type) {
+        KeyEventType.KeyDown -> {
+            if (ev.nativeKeyEvent.repeatCount == 0) {
+                onClick()
+            }
+            true
+        }
+        KeyEventType.KeyUp -> true
+        else -> false
+    }
+}
+
+/**
  * High-performance 60fps TV D-pad focusable obsidian glass surface.
- * Uses a SINGLE focus target (clickable includes focusable internally—never double-stacked)
- * and instant fill/border inversion with lightweight GPU-layer scale to prevent focus loss
- * and keep 32-bit Android TV GPUs locked at 60fps.
+ * Uses a SINGLE focus target (clickable includes focusable internally—never double-stacked),
+ * crisp zero-shake instant border & pearl inversion, and reliable TV remote OK activation.
  */
 @Composable
 internal fun TvObsidianFocusSurface(
@@ -92,18 +119,14 @@ internal fun TvObsidianFocusSurface(
     restColor: Color = KinoComposeTokens.GlassLow,
     restStroke: Color = KinoComposeTokens.StrokeHairline,
     invertOnFocus: Boolean = true,
-    focusScale: Float = 1.035f,
+    focusScale: Float = 1f,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     contentAlignment: Alignment = Alignment.Center,
+    onFocused: (() -> Unit)? = null,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val activeFocus = focused && enabled
-    val scale by animateFloatAsState(
-        targetValue = if (activeFocus) focusScale else 1f,
-        animationSpec = tween(durationMillis = 95),
-        label = "tvFocusScale",
-    )
     val bgColor = when {
         activeFocus && invertOnFocus -> KinoComposeTokens.FocusFillPearl
         activeFocus -> KinoComposeTokens.GlassHigh
@@ -115,15 +138,18 @@ internal fun TvObsidianFocusSurface(
     val interactionSource = remember { MutableInteractionSource() }
 
     val baseMod = modifier
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
         .clip(shape)
         .background(bgColor, shape)
         .border(borderWidth, borderColor, shape)
         .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-        .onFocusChanged { state -> focused = state.hasFocus }
+        .onFocusChanged { state ->
+            val now = state.hasFocus
+            if (now != focused) {
+                focused = now
+                if (now) onFocused?.invoke()
+            }
+        }
+        .tvConfirmKey(enabled = enabled, onClick = onClick)
         .clickable(
             enabled = enabled,
             interactionSource = interactionSource,

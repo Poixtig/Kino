@@ -7,7 +7,6 @@ import android.widget.FrameLayout
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
-import com.pilipala.marcomovie.ImmersivePoster
 import com.pilipala.marcomovie.MediaBadgeView
 import com.pilipala.marcomovie.SourceDisplayName
 import com.pilipala.marcomovie.TvDetailHost
@@ -93,6 +92,7 @@ internal class KinoComposeDetailBridge(
         host.scroll.visibility = View.GONE
         composeView = cv
         sync()
+        cv.post { cv.requestFocus() }
     }
 
     fun sync() {
@@ -146,11 +146,11 @@ internal class KinoComposeDetailBridge(
             bm != null && bm.line == activeLine.name && bm.episode == ep.name
         } ?: activeLine?.episodes?.firstOrNull()
 
-        // Extract official media-spec badge tokens (4K, HDR10+, Dolby Vision, Atmos, DTS, etc.)
+        // Extract official media-spec badge tokens (prefer clean label like "5.1" over raw "ch_5_1")
         val specBadges = try {
             MediaBadgeView.extractForHero(a, v.remarks, activeLine, activeEp)
                 .take(5)
-                .map { b -> (b.id ?: b.label).orEmpty() }
+                .map { b -> (b.label?.takeIf { it.isNotBlank() } ?: b.id).orEmpty() }
                 .filter { it.isNotBlank() }
         } catch (_: Throwable) {
             emptyList()

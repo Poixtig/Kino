@@ -104,7 +104,14 @@ internal class HomeDock(host: MainActivity) {
     private var lastScrollY = 0
     private var topFocused = false
     private var topCompactTarget = false
+    private var topIdleHidden = false
     private var displayedTopProgress = 0f
+    private val topIdleHideRunnable = Runnable {
+        if (tvTopLabeled && !topFocused && !a.isFinishing && !a.isDestroyed) {
+            topIdleHidden = true
+            updateTopTargetState(lastScrollY, true)
+        }
+    }
     private var animatingTopTarget = -1f
     private var topTransitionAnimator: ValueAnimator? = null
     private var leftExpandAnimator: ValueAnimator? = null
@@ -537,6 +544,7 @@ internal class HomeDock(host: MainActivity) {
 
             override fun onViewDetachedFromWindow(v: View) {
                 cancelTopTransition()
+                a.ui.removeCallbacks(topIdleHideRunnable)
                 leftExpandAnimator?.cancel()
                 leftExpandAnimator = null
                 rail.animate().cancel()
@@ -560,6 +568,26 @@ internal class HomeDock(host: MainActivity) {
             }
         }
         selectLens(items[homeIndex])
+        if (tvTopLabeled) {
+            scheduleTopIdleHide()
+        }
+    }
+
+    private fun scheduleTopIdleHide() {
+        if (!tvTopLabeled) return
+        a.ui.removeCallbacks(topIdleHideRunnable)
+        if (!topFocused) {
+            a.ui.postDelayed(topIdleHideRunnable, 3500L)
+        }
+    }
+
+    private fun revealTopBarNow() {
+        if (!tvTopLabeled) return
+        a.ui.removeCallbacks(topIdleHideRunnable)
+        topIdleHidden = false
+        rail.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        rail.visibility = View.VISIBLE
+        topScrim?.visibility = View.VISIBLE
     }
 
     fun topSafeInsetPx(): Int {
@@ -585,6 +613,7 @@ internal class HomeDock(host: MainActivity) {
 
     fun revealTopBarFromUp() {
         if (!tvTopLabeled || items.isEmpty()) return
+        revealTopBarNow()
         val targetIdx = max(0, min(homeIndex, items.size - 1))
         items[targetIdx].requestFocus()
         updateTopFocusBoost(true)
@@ -618,6 +647,11 @@ internal class HomeDock(host: MainActivity) {
     private fun updateTopFocusBoost(focused: Boolean) {
         if (!tvTopLabeled || topFocused == focused) return
         topFocused = focused
+        if (focused) {
+            revealTopBarNow()
+        } else {
+            scheduleTopIdleHide()
+        }
         rail.background = null
         applyTopGeometry(displayedTopProgress)
         rail.invalidate()
@@ -681,13 +715,14 @@ internal class HomeDock(host: MainActivity) {
     }
 
     private fun updateTopTargetState(scrollY: Int, allowAnimate: Boolean) {
-        val nextCompact = resolveTopCompactTarget(
+        val scrollCompact = resolveTopCompactTarget(
             topCompactTarget,
             scrollY,
             a.dp(TOP_COLLAPSE_THRESHOLD_DP.toFloat()),
             a.dp(TOP_EXPAND_THRESHOLD_DP.toFloat()),
             topFocused
         )
+        val nextCompact = if (topFocused) false else (scrollCompact || topIdleHidden)
         topCompactTarget = nextCompact
         val target = if (nextCompact) 1f else 0f
         if (abs(displayedTopProgress - target) < 0.001f) {
@@ -757,6 +792,20 @@ internal class HomeDock(host: MainActivity) {
         if (abs(rail.scaleY - targetScale) > 0.001f) rail.scaleY = targetScale
         if (abs(rail.translationY - targetTy) > 0.01f) rail.translationY = targetTy
         if (abs(rail.alpha - railAlpha) > 0.001f) rail.alpha = railAlpha
+        if (tvTopLabeled) {
+            val hidden = !topFocused && railAlpha <= 0.02f
+            val desiredDesc = if (hidden) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_AFTER_DESCENDANTS
+            if (rail.descendantFocusability != desiredDesc) {
+                rail.descendantFocusability = desiredDesc
+            }
+            val desiredVis = if (hidden) View.INVISIBLE else View.VISIBLE
+            if (rail.visibility != desiredVis) {
+                rail.visibility = desiredVis
+            }
+            if (scrim != null && scrim.visibility != desiredVis) {
+                scrim.visibility = desiredVis
+            }
+        }
     }
 
     fun focusFromMenuKey() {
@@ -773,7 +822,9 @@ internal class HomeDock(host: MainActivity) {
                 a.current!!.homeReturnFocus = current.tag as String
             }
         }
+        revealTopBarNow()
         items[homeIndex].requestFocus()
+        updateTopFocusBoost(true)
     }
 
     fun setExpanded(value: Boolean) {

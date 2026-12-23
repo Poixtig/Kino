@@ -36,7 +36,7 @@ internal object TvCuratedHome {
     const val TAG_DRAMA = "剧集"
     const val TAG_ANIME = "动漫"
     const val TAG_VARIETY = "综艺"
-    private const val CACHE_FILE = "tv_curated_home_v2.json"
+    private const val CACHE_FILE = "tv_curated_home_v3.json"
     private const val LEGACY_CACHE_FILE = "tv_curated_home_v1.json"
     private const val CACHE_TTL_MS = 2L * 60L * 60L * 1000L
     const val STALE_CACHE_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
@@ -83,7 +83,14 @@ internal object TvCuratedHome {
         hotAnime: List<Cms.Video>?,
         hotVariety: List<Cms.Video>?,
         @JvmField val live: Boolean,
-        @JvmField val stale: Boolean
+        @JvmField val stale: Boolean,
+        doubanHotMovies: List<Cms.Video>? = null,
+        intlHotMovies: List<Cms.Video>? = null,
+        @JvmField val intlMoviesSource: String = "IMDb",
+        doubanHotAnime: List<Cms.Video>? = null,
+        bangumiHotAnime: List<Cms.Video>? = null,
+        doubanHotVariety: List<Cms.Video>? = null,
+        tmdbHotVariety: List<Cms.Video>? = null,
     ) {
         @JvmField val hero: List<Cms.Video> = Collections.unmodifiableList(hero)
         @JvmField val hotDramas: List<Cms.Video> = Collections.unmodifiableList(hotDramas)
@@ -92,6 +99,18 @@ internal object TvCuratedHome {
             Collections.unmodifiableList(hotAnime ?: emptyList())
         @JvmField val hotVariety: List<Cms.Video> =
             Collections.unmodifiableList(hotVariety ?: emptyList())
+        @JvmField val doubanHotMovies: List<Cms.Video> =
+            Collections.unmodifiableList(doubanHotMovies ?: hotMovies)
+        @JvmField val intlHotMovies: List<Cms.Video> =
+            Collections.unmodifiableList(intlHotMovies ?: hotMovies)
+        @JvmField val doubanHotAnime: List<Cms.Video> =
+            Collections.unmodifiableList(doubanHotAnime ?: (hotAnime ?: emptyList()))
+        @JvmField val bangumiHotAnime: List<Cms.Video> =
+            Collections.unmodifiableList(bangumiHotAnime ?: (hotAnime ?: emptyList()))
+        @JvmField val doubanHotVariety: List<Cms.Video> =
+            Collections.unmodifiableList(doubanHotVariety ?: (hotVariety ?: emptyList()))
+        @JvmField val tmdbHotVariety: List<Cms.Video> =
+            Collections.unmodifiableList(tmdbHotVariety ?: (hotVariety ?: emptyList()))
 
         constructor(
             hero: List<Cms.Video>,
@@ -236,7 +255,7 @@ internal object TvCuratedHome {
                         arrayOf("show_hot", "https://m.douban.com/tv/"),
                         arrayOf("show_foreign", "https://m.douban.com/tv/")
                     )
-                val bodies = arrayOfNulls<String>(doubanSpecs.size + 2)
+                val bodies = arrayOfNulls<String>(doubanSpecs.size + 6)
                 val tasks = ArrayList<Future<*>>(bodies.size)
                 for (idx in doubanSpecs.indices) {
                     tasks.add(
@@ -250,6 +269,10 @@ internal object TvCuratedHome {
                 // Bilibili PGC anime & guochuang rank as fast fallback/enrichment for Anime
                 val biliBangumiIdx = doubanSpecs.size
                 val biliGuochuangIdx = doubanSpecs.size + 1
+                val bgmRankIdx = doubanSpecs.size + 2
+                val imdbMoviesIdx = doubanSpecs.size + 3
+                val tmdbMoviesIdx = doubanSpecs.size + 4
+                val tmdbVarietyIdx = doubanSpecs.size + 5
                 tasks.add(
                     CURATED_POOL.submit {
                         bodies[biliBangumiIdx] =
@@ -268,6 +291,50 @@ internal object TvCuratedHome {
                             )
                     }
                 )
+                // Bangumi hot anime rank (public JSON API, Chinese titles + posters + scores)
+                tasks.add(
+                    CURATED_POOL.submit {
+                        bodies[bgmRankIdx] =
+                            httpGet(
+                                "https://api.bgm.tv/v0/subjects?type=2&sort=rank&limit=18",
+                                "https://bgm.tv/"
+                            ) ?: httpGet("https://api.bgm.tv/calendar", "https://bgm.tv/")
+                    }
+                )
+                // IMDb popular movies chart (JSON-LD extraction)
+                tasks.add(
+                    CURATED_POOL.submit {
+                        bodies[imdbMoviesIdx] =
+                            httpGet(
+                                "https://www.imdb.com/chart/moviemeter/",
+                                "https://www.imdb.com/"
+                            )
+                    }
+                )
+                // TMDB popular movies & variety (when TMDB API key is configured)
+                val tmdbKey = TvTmdbArtworkClient.getApiKey(a)
+                val tmdbApiBase = TvTmdbArtworkClient.getApiBaseUrl(a).trimEnd('/')
+                val tmdbImgBase = TvTmdbArtworkClient.getImageBaseUrl(a).trimEnd('/')
+                if (tmdbKey.length >= 16) {
+                    tasks.add(
+                        CURATED_POOL.submit {
+                            bodies[tmdbMoviesIdx] =
+                                httpGet(
+                                    "$tmdbApiBase/3/movie/popular?api_key=$tmdbKey&language=zh-CN&page=1",
+                                    "https://www.themoviedb.org/"
+                                )
+                        }
+                    )
+                    tasks.add(
+                        CURATED_POOL.submit {
+                            bodies[tmdbVarietyIdx] =
+                                httpGet(
+                                    "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=10764|10767&sort_by=popularity.desc&language=zh-CN&page=1",
+                                    "https://www.themoviedb.org/"
+                                )
+                        }
+                    )
+                }
 
                 val deadlineMs = System.currentTimeMillis() + 4200L
                 for (f in tasks) {
@@ -289,30 +356,71 @@ internal object TvCuratedHome {
                         ),
                         18
                     )
-                val movies =
+                val doubanMovies =
                     interleaveVideoLists(
                         listOf(
                             parseCollectionVideos(bodies[5], TAG_MOVIE),
-                            parseCollectionVideos(bodies[6], TAG_MOVIE),
-                            parseCollectionVideos(bodies[7], TAG_MOVIE)
+                            parseCollectionVideos(bodies[6], TAG_MOVIE)
                         ),
                         18
                     )
-                val anime =
+                val doubanWeeklyBestMovies = parseCollectionVideos(bodies[7], TAG_MOVIE)
+                val imdbParsed = parseImdbChartHtml(bodies[imdbMoviesIdx])
+                val tmdbMoviesParsed = parseTmdbListJson(bodies[tmdbMoviesIdx], tmdbImgBase, TAG_MOVIE)
+                val intlMoviesSource: String
+                val intlMovies: List<Cms.Video> = when {
+                    imdbParsed.isNotEmpty() -> {
+                        intlMoviesSource = "IMDb"
+                        imdbParsed
+                    }
+                    tmdbMoviesParsed.isNotEmpty() -> {
+                        intlMoviesSource = "TMDB"
+                        tmdbMoviesParsed
+                    }
+                    doubanWeeklyBestMovies.isNotEmpty() -> {
+                        intlMoviesSource = "TMDB"
+                        doubanWeeklyBestMovies
+                    }
+                    else -> {
+                        intlMoviesSource = "TMDB"
+                        seedMovies()
+                    }
+                }
+                val movies =
+                    interleaveVideoLists(
+                        listOf(doubanMovies, doubanWeeklyBestMovies, intlMovies),
+                        18
+                    )
+
+                val doubanAnime = parseCollectionVideos(bodies[8], TAG_ANIME)
+                val bgmParsed = parseBangumiAnimeJson(bodies[bgmRankIdx])
+                val biliFallbackAnime =
                     interleaveVideoLists(
                         listOf(
-                            parseCollectionVideos(bodies[8], TAG_ANIME),
                             parseBilibiliPgcRankJson(bodies[biliBangumiIdx]),
                             parseBilibiliPgcRankJson(bodies[biliGuochuangIdx])
                         ),
                         18
                     )
+                val bangumiAnime = if (bgmParsed.isNotEmpty()) bgmParsed else biliFallbackAnime
+                val anime =
+                    interleaveVideoLists(
+                        listOf(doubanAnime, bangumiAnime),
+                        18
+                    )
+
+                val doubanVariety = parseCollectionVideos(bodies[9], TAG_VARIETY)
+                val doubanForeignVariety = parseCollectionVideos(bodies[10], TAG_VARIETY)
+                val tmdbVarietyParsed = parseTmdbListJson(bodies[tmdbVarietyIdx], tmdbImgBase, TAG_VARIETY)
+                val tmdbVariety =
+                    when {
+                        tmdbVarietyParsed.isNotEmpty() -> tmdbVarietyParsed
+                        doubanForeignVariety.isNotEmpty() -> doubanForeignVariety
+                        else -> seedVariety()
+                    }
                 val variety =
                     interleaveVideoLists(
-                        listOf(
-                            parseCollectionVideos(bodies[9], TAG_VARIETY),
-                            parseCollectionVideos(bodies[10], TAG_VARIETY)
-                        ),
+                        listOf(doubanVariety, tmdbVariety),
                         18
                     )
 
@@ -325,6 +433,10 @@ internal object TvCuratedHome {
                     val finalMovies = if (movies.isEmpty()) seedMovies() else movies
                     val finalAnime = if (anime.isEmpty()) seedAnime() else anime
                     val finalVariety = if (variety.isEmpty()) seedVariety() else variety
+                    val finalDoubanMovies = if (doubanMovies.isEmpty()) finalMovies else doubanMovies
+                    val finalDoubanAnime = if (doubanAnime.isEmpty()) finalAnime else doubanAnime
+                    val finalBangumiAnime = if (bangumiAnime.isEmpty()) finalAnime else bangumiAnime
+                    val finalDoubanVariety = if (doubanVariety.isEmpty()) finalVariety else doubanVariety
                     val fresh =
                         buildCatalog(
                             finalDramas,
@@ -332,7 +444,14 @@ internal object TvCuratedHome {
                             finalAnime,
                             finalVariety,
                             true,
-                            false
+                            false,
+                            finalDoubanMovies,
+                            intlMovies,
+                            intlMoviesSource,
+                            finalDoubanAnime,
+                            finalBangumiAnime,
+                            finalDoubanVariety,
+                            tmdbVariety
                         )
                     memoryCatalog = fresh
                     memoryLoadedAtMs = System.currentTimeMillis()
@@ -342,7 +461,14 @@ internal object TvCuratedHome {
                         finalMovies,
                         finalAnime,
                         finalVariety,
-                        memoryLoadedAtMs
+                        memoryLoadedAtMs,
+                        finalDoubanMovies,
+                        intlMovies,
+                        intlMoviesSource,
+                        finalDoubanAnime,
+                        finalBangumiAnime,
+                        finalDoubanVariety,
+                        tmdbVariety
                     )
                     learnCuratedTitles(a, finalDramas, finalMovies, finalAnime, finalVariety)
                     if (listener != null && !a.isFinishing && !a.privateMode) {
@@ -640,13 +766,21 @@ internal object TvCuratedHome {
     ): Catalog = buildCatalog(dramas, movies, emptyList(), emptyList(), live, stale)
 
     @JvmStatic
+    @JvmOverloads
     fun buildCatalog(
         dramas: List<Cms.Video>?,
         movies: List<Cms.Video>?,
         anime: List<Cms.Video>?,
         variety: List<Cms.Video>?,
         live: Boolean,
-        stale: Boolean
+        stale: Boolean,
+        doubanHotMovies: List<Cms.Video>? = null,
+        intlHotMovies: List<Cms.Video>? = null,
+        intlMoviesSource: String = "IMDb",
+        doubanHotAnime: List<Cms.Video>? = null,
+        bangumiHotAnime: List<Cms.Video>? = null,
+        doubanHotVariety: List<Cms.Video>? = null,
+        tmdbHotVariety: List<Cms.Video>? = null
     ): Catalog {
         val safeDramas = dramas ?: emptyList()
         val safeMovies = movies ?: emptyList()
@@ -681,7 +815,22 @@ internal object TvCuratedHome {
                 }
             }
         }
-        return Catalog(hero, safeDramas, safeMovies, safeAnime, safeVariety, live, stale)
+        return Catalog(
+            hero,
+            safeDramas,
+            safeMovies,
+            safeAnime,
+            safeVariety,
+            live,
+            stale,
+            doubanHotMovies ?: safeMovies,
+            intlHotMovies ?: safeMovies,
+            intlMoviesSource,
+            doubanHotAnime ?: safeAnime,
+            bangumiHotAnime ?: safeAnime,
+            doubanHotVariety ?: safeVariety,
+            tmdbHotVariety ?: safeVariety
+        )
     }
 
     @JvmStatic
@@ -999,14 +1148,28 @@ internal object TvCuratedHome {
             if (dramas.isEmpty() && movies.isEmpty() && anime.isEmpty() && variety.isEmpty()) {
                 return null
             }
-            val missingNewCategories = anime.isEmpty() || variety.isEmpty()
+            val doubanMovies = readVideosArray(obj.optJSONArray("doubanMovies"))
+            val intlMovies = readVideosArray(obj.optJSONArray("intlMovies"))
+            val intlMoviesSource = obj.optString("intlMoviesSource", "IMDb").ifBlank { "IMDb" }
+            val doubanAnime = readVideosArray(obj.optJSONArray("doubanAnime"))
+            val bangumiAnime = readVideosArray(obj.optJSONArray("bangumiAnime"))
+            val doubanVariety = readVideosArray(obj.optJSONArray("doubanVariety"))
+            val tmdbVariety = readVideosArray(obj.optJSONArray("tmdbVariety"))
+            val missingNewCategories = anime.isEmpty() || variety.isEmpty() || intlMovies.isEmpty() || bangumiAnime.isEmpty()
             buildCatalog(
                 if (dramas.isEmpty()) seedDramas() else dramas,
                 if (movies.isEmpty()) seedMovies() else movies,
                 if (anime.isEmpty()) seedAnime() else anime,
                 if (variety.isEmpty()) seedVariety() else variety,
                 true,
-                expired || missingNewCategories
+                expired || missingNewCategories,
+                doubanMovies.ifEmpty { null },
+                intlMovies.ifEmpty { null },
+                intlMoviesSource,
+                doubanAnime.ifEmpty { null },
+                bangumiAnime.ifEmpty { null },
+                doubanVariety.ifEmpty { null },
+                tmdbVariety.ifEmpty { null }
             )
         } catch (_: Throwable) {
             null
@@ -1043,7 +1206,14 @@ internal object TvCuratedHome {
         movies: List<Cms.Video>?,
         anime: List<Cms.Video>?,
         variety: List<Cms.Video>?,
-        savedAt: Long
+        savedAt: Long,
+        doubanMovies: List<Cms.Video>? = null,
+        intlMovies: List<Cms.Video>? = null,
+        intlMoviesSource: String = "IMDb",
+        doubanAnime: List<Cms.Video>? = null,
+        bangumiAnime: List<Cms.Video>? = null,
+        doubanVariety: List<Cms.Video>? = null,
+        tmdbVariety: List<Cms.Video>? = null
     ) {
         if (file == null) return
         try {
@@ -1054,6 +1224,13 @@ internal object TvCuratedHome {
                     .put("movies", toJsonArray(movies))
                     .put("anime", toJsonArray(anime))
                     .put("variety", toJsonArray(variety))
+                    .put("doubanMovies", toJsonArray(doubanMovies))
+                    .put("intlMovies", toJsonArray(intlMovies))
+                    .put("intlMoviesSource", intlMoviesSource)
+                    .put("doubanAnime", toJsonArray(doubanAnime))
+                    .put("bangumiAnime", toJsonArray(bangumiAnime))
+                    .put("doubanVariety", toJsonArray(doubanVariety))
+                    .put("tmdbVariety", toJsonArray(tmdbVariety))
                     .toString()
                     .toByteArray(StandardCharsets.UTF_8)
             val tmp = File(file.parentFile, "${file.name}.tmp")
@@ -1091,6 +1268,172 @@ internal object TvCuratedHome {
             }
         }
         return arr
+    }
+
+    @JvmStatic
+    fun parseBangumiAnimeJson(json: String?): MutableList<Cms.Video> {
+        val out = ArrayList<Cms.Video>()
+        if (json.isNullOrBlank()) return out
+        val trimmed = json.trim()
+        try {
+            val seen = LinkedHashSet<String>()
+            if (trimmed.startsWith("{")) {
+                val root = JSONObject(trimmed)
+                val data = root.optJSONArray("data") ?: return out
+                for (i in 0 until data.length()) {
+                    if (out.size >= 18) break
+                    val item = data.optJSONObject(i) ?: continue
+                    val rawTitle = item.optString("name_cn", "").trim().ifEmpty { item.optString("name", "").trim() }
+                    val title = HotTitleCatalog.cleanHotTitle(rawTitle)
+                    if (title.isEmpty() || !seen.add(normalizeTitleForMatch(title))) continue
+                    val v = Cms.Video()
+                    val sid = item.optLong("id", 0L)
+                    v.id = if (sid > 0L) "curated:bgm:$sid" else "curated:bgm:$i"
+                    v.title = title
+                    val imgs = item.optJSONObject("images")
+                    var cover = imgs?.optString("large", "").orEmpty().ifEmpty {
+                        imgs?.optString("common", "").orEmpty()
+                    }
+                    if (cover.startsWith("http://")) cover = "https://${cover.substring(7)}"
+                    v.poster = cover
+                    val score = item.optJSONObject("rating")?.optDouble("score", 0.0) ?: 0.0
+                    if (score in 1.0..10.0) {
+                        v.doubanScore = String.format(Locale.US, "%.1f", score)
+                        v.remarks = "BGM ${v.doubanScore}"
+                    } else {
+                        v.remarks = "Bangumi 热门"
+                    }
+                    val date = item.optString("date", "")
+                    val m = YEAR_PATTERN.matcher(date)
+                    if (m.find()) v.year = m.group(1) ?: ""
+                    v.genre = "动画"
+                    v.tag = TAG_ANIME
+                    out.add(v)
+                }
+            } else if (trimmed.startsWith("[")) {
+                val days = JSONArray(trimmed)
+                for (d in 0 until days.length()) {
+                    val items = days.optJSONObject(d)?.optJSONArray("items") ?: continue
+                    for (i in 0 until items.length()) {
+                        if (out.size >= 18) break
+                        val item = items.optJSONObject(i) ?: continue
+                        val rawTitle = item.optString("name_cn", "").trim().ifEmpty { item.optString("name", "").trim() }
+                        val title = HotTitleCatalog.cleanHotTitle(rawTitle)
+                        if (title.isEmpty() || !seen.add(normalizeTitleForMatch(title))) continue
+                        val v = Cms.Video()
+                        val sid = item.optLong("id", 0L)
+                        v.id = if (sid > 0L) "curated:bgm:$sid" else "curated:bgm:$d:$i"
+                        v.title = title
+                        val imgs = item.optJSONObject("images")
+                        var cover = imgs?.optString("large", "").orEmpty().ifEmpty {
+                            imgs?.optString("common", "").orEmpty()
+                        }
+                        if (cover.startsWith("http://")) cover = "https://${cover.substring(7)}"
+                        v.poster = cover
+                        val score = item.optJSONObject("rating")?.optDouble("score", 0.0) ?: 0.0
+                        if (score in 1.0..10.0) {
+                            v.doubanScore = String.format(Locale.US, "%.1f", score)
+                            v.remarks = "BGM ${v.doubanScore}"
+                        } else {
+                            v.remarks = "Bangumi 新番"
+                        }
+                        v.genre = "动画"
+                        v.tag = TAG_ANIME
+                        out.add(v)
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    @JvmStatic
+    fun parseImdbChartHtml(html: String?): MutableList<Cms.Video> {
+        val out = ArrayList<Cms.Video>()
+        if (html.isNullOrBlank()) return out
+        try {
+            val marker = "<script type=\"application/ld+json\">"
+            val start = html.indexOf(marker)
+            if (start < 0) return out
+            val jsonStart = start + marker.length
+            val end = html.indexOf("</script>", jsonStart)
+            if (end <= jsonStart) return out
+            val root = JSONObject(html.substring(jsonStart, end).trim())
+            val elements = root.optJSONArray("itemListElement") ?: return out
+            val seen = LinkedHashSet<String>()
+            for (i in 0 until elements.length()) {
+                if (out.size >= 18) break
+                val item = elements.optJSONObject(i)?.optJSONObject("item") ?: continue
+                val title = HotTitleCatalog.cleanHotTitle(
+                    item.optString("alternateName", "").ifBlank { item.optString("name", "") }
+                )
+                if (title.isEmpty() || !seen.add(normalizeTitleForMatch(title))) continue
+                val v = Cms.Video()
+                v.id = "curated:imdb:$i"
+                v.title = title
+                v.poster = item.optString("image", "").trim()
+                val ratingVal = item.optJSONObject("aggregateRating")?.optDouble("ratingValue", 0.0) ?: 0.0
+                if (ratingVal in 1.0..10.0) {
+                    v.doubanScore = String.format(Locale.US, "%.1f", ratingVal)
+                    v.remarks = "IMDb ${v.doubanScore}"
+                } else {
+                    v.remarks = "IMDb 热门"
+                }
+                v.genre = item.optString("genre", "电影")
+                v.tag = TAG_MOVIE
+                out.add(v)
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    @JvmStatic
+    fun parseTmdbListJson(json: String?, imgBase: String, categoryTag: String): MutableList<Cms.Video> {
+        val out = ArrayList<Cms.Video>()
+        if (json.isNullOrBlank() || !json.trim().startsWith("{")) return out
+        try {
+            val root = JSONObject(json)
+            val results = root.optJSONArray("results") ?: return out
+            val base = imgBase.ifBlank { TvTmdbArtworkClient.DEFAULT_IMAGE_BASE }.trimEnd('/')
+            val seen = LinkedHashSet<String>()
+            for (i in 0 until results.length()) {
+                if (out.size >= 18) break
+                val o = results.optJSONObject(i) ?: continue
+                val rawTitle =
+                    o.optString("title", "").ifBlank { o.optString("name", "") }.trim()
+                val title = HotTitleCatalog.cleanHotTitle(rawTitle)
+                if (title.isEmpty() || !seen.add(normalizeTitleForMatch(title))) continue
+                val v = Cms.Video()
+                val tid = o.optLong("id", 0L)
+                v.id = if (tid > 0L) "curated:tmdb:$tid" else "curated:tmdb:$i"
+                v.title = title
+                val posterPath = o.optString("poster_path", "").trim()
+                if (posterPath.startsWith("/")) {
+                    v.poster = "$base/t/p/w342$posterPath"
+                }
+                val backdropPath = o.optString("backdrop_path", "").trim()
+                if (backdropPath.startsWith("/")) {
+                    v.backdrop = "$base/t/p/w1280$backdropPath"
+                }
+                val score = o.optDouble("vote_average", 0.0)
+                if (score in 1.0..10.0) {
+                    v.doubanScore = String.format(Locale.US, "%.1f", score)
+                    v.remarks = "TMDB ${v.doubanScore}"
+                } else {
+                    v.remarks = "TMDB 热门"
+                }
+                val date = o.optString("release_date", "").ifBlank { o.optString("first_air_date", "") }
+                val m = YEAR_PATTERN.matcher(date)
+                if (m.find()) v.year = m.group(1) ?: ""
+                v.description = o.optString("overview", "").trim()
+                v.tag = categoryTag
+                out.add(v)
+            }
+        } catch (_: Throwable) {
+        }
+        return out
     }
 
     private fun httpGet(urlStr: String?, referer: String?): String? {

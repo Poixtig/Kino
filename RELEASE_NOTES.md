@@ -1,3 +1,8 @@
+## v0.2.3 (Build 214)
+
+- **紧急修复冷启动黑屏闪退**：修复纯 `Activity` 宿主在挂载首页 Jetpack Compose 视图时，`WindowRecomposer` 向上查找 `decorView` / `content` 根节点缺少 `ViewTreeLifecycleOwner` 与 `SavedStateRegistryOwner` 导致的启动即崩溃问题。
+- **Activity 级 Compose 生命周期桥接与兜底**：将 `LifecycleOwner`、`SavedStateRegistryOwner` 与 `ViewModelStoreOwner` 提前绑定至窗口根节点并与 `ActivityLifecycleCallbacks` 同步（切后台自动暂停重组、退出自动销毁），同时为首页 Compose 挂载增加异常自动回退保护，避免极端机型闪退。
+
 ## v0.2.2 (Build 213)
 
 - **Jetpack Compose 阶段 D（直播、收藏与本地硬盘收官）**：电视直播页升级为双栏曜石 Compose 布局，支持 `focusRestorer` 分组焦点记忆、多源切换条与 3 列物理弹簧频道网格（含等宽频道序号、线路数及搜索/刷新/分组管理）。

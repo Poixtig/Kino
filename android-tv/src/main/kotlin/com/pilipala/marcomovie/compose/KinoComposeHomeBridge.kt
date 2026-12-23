@@ -54,24 +54,34 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             },
             onFocusDock = { a.homeDock?.focusFromMenuKey() },
         )
-        val cv = KinoComposeHostBridge.createComposeView(a) {
-            KinoComposeHomeScreen(
-                activity = a,
-                state = uiState.value,
-                actions = actions,
-            )
-        }
-        cv.tag = "primary"
         val scroll = a.scroll
-        val insertIdx = if (scroll != null) root.indexOfChild(scroll) else -1
-        if (insertIdx >= 0) {
-            root.addView(cv, insertIdx, FrameLayout.LayoutParams(-1, -1))
-        } else {
-            root.addView(cv, FrameLayout.LayoutParams(-1, -1))
+        var cv: ComposeView? = null
+        try {
+            cv = KinoComposeHostBridge.createComposeView(a) {
+                KinoComposeHomeScreen(
+                    activity = a,
+                    state = uiState.value,
+                    actions = actions,
+                )
+            }
+            cv.tag = "primary"
+            val insertIdx = if (scroll != null) root.indexOfChild(scroll) else -1
+            if (insertIdx >= 0) {
+                root.addView(cv, insertIdx, FrameLayout.LayoutParams(-1, -1))
+            } else {
+                root.addView(cv, FrameLayout.LayoutParams(-1, -1))
+            }
+            scroll?.visibility = View.GONE
+            composeView = cv
+            sync()
+        } catch (t: Throwable) {
+            android.util.Log.e("KinoComposeHome", "Compose Home mount failed; falling back to legacy view", t)
+            if (cv != null && cv.parent === root) {
+                root.removeView(cv)
+            }
+            composeView = null
+            scroll?.visibility = View.VISIBLE
         }
-        scroll?.visibility = View.GONE
-        composeView = cv
-        sync()
     }
 
     fun sync() {

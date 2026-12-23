@@ -3,6 +3,7 @@
 package com.pilipala.marcomovie.compose
 
 import android.app.Activity
+import android.app.Application
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -20,18 +21,24 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import java.util.WeakHashMap
 
 /**
  * Lightweight bridge allowing Jetpack Compose [ComposeView] screens to run cleanly inside a plain
  * [android.app.Activity] (such as [com.pilipala.marcomovie.MainActivity]) without altering its
  * inheritance hierarchy or disrupting legacy TV D-pad window focus.
  *
- * Each created [ComposeView] owns a scoped [LifecycleRegistry], [SavedStateRegistryController], and
- * [ViewModelStore] bound strictly to its window attach/detach lifecycle so leaving a screen disposes
- * compositions and clears state with zero leaks.
+ * Installs a single Activity-scoped [LifecycleOwner], [SavedStateRegistryOwner], and
+ * [ViewModelStoreOwner] directly on [Activity.getWindow]'s `decorView` (and `android.R.id.content`)
+ * BEFORE any [ComposeView] attaches to the window, so Compose's `WindowRecomposer` always resolves
+ * a live, already-restored owner on cold start. Lifecycle transitions are synced with
+ * [Application.ActivityLifecycleCallbacks] so backgrounding pauses recomposition and finishing the
+ * Activity destroys the owner with zero leaks.
  */
 internal object KinoComposeHostBridge {
-    private class ScopedComposeOwner :
+    private val activityOwners = WeakHashMap<Activity, ActivityComposeOwner>()
+
+    private class ActivityComposeOwner :
         LifecycleOwner,
         SavedStateRegistryOwner,
         ViewModelStoreOwner {
@@ -46,31 +53,132 @@ internal object KinoComposeHostBridge {
             get() = savedStateController.savedStateRegistry
 
         private var initialized = false
+        private var destroyed = false
 
-        fun onAttach() {
+        fun isDestroyed(): Boolean = destroyed
+
+        fun ensureResumed() {
+            if (destroyed) return
             if (!initialized) {
                 savedStateController.performAttach()
                 savedStateController.performRestore(Bundle())
                 registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
                 initialized = true
             }
-            registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-            registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            if (!registry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            }
+            if (!registry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            }
         }
 
-        fun onDetach() {
-            if (!initialized) return
+        fun onStarted() {
+            if (destroyed || !initialized) return
+            if (!registry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            }
+        }
+
+        fun onResumed() {
+            if (destroyed || !initialized) return
+            if (!registry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            }
+            if (!registry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            }
+        }
+
+        fun onPaused() {
+            if (destroyed || !initialized) return
+            if (registry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            }
+        }
+
+        fun onStopped() {
+            if (destroyed || !initialized) return
             if (registry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             }
             if (registry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
             }
-            if (registry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
-                registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        }
+
+        fun onDestroyed() {
+            if (destroyed) return
+            destroyed = true
+            if (initialized) {
+                if (registry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+                }
+                if (registry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+                }
+                if (registry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
+                    registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+                }
             }
             viewModelStore.clear()
         }
+    }
+
+    private fun attachOwnersToView(view: View?, owner: ActivityComposeOwner) {
+        if (view == null) return
+        view.setViewTreeLifecycleOwner(owner)
+        view.setViewTreeSavedStateRegistryOwner(owner)
+        view.setViewTreeViewModelStoreOwner(owner)
+    }
+
+    private fun ensureActivityOwner(activity: Activity): ActivityComposeOwner {
+        val existing = activityOwners[activity]
+        val owner = if (existing != null && !existing.isDestroyed()) {
+            existing
+        } else {
+            ActivityComposeOwner().also { created ->
+                activityOwners[activity] = created
+                created.ensureResumed()
+                val app = activity.application
+                if (app != null) {
+                    val cb = object : Application.ActivityLifecycleCallbacks {
+                        override fun onActivityCreated(act: Activity, savedInstanceState: Bundle?) = Unit
+                        override fun onActivityStarted(act: Activity) {
+                            if (act === activity) created.onStarted()
+                        }
+
+                        override fun onActivityResumed(act: Activity) {
+                            if (act === activity) created.onResumed()
+                        }
+
+                        override fun onActivityPaused(act: Activity) {
+                            if (act === activity) created.onPaused()
+                        }
+
+                        override fun onActivityStopped(act: Activity) {
+                            if (act === activity) created.onStopped()
+                        }
+
+                        override fun onActivitySaveInstanceState(act: Activity, outState: Bundle) = Unit
+
+                        override fun onActivityDestroyed(act: Activity) {
+                            if (act === activity) {
+                                created.onDestroyed()
+                                activityOwners.remove(activity)
+                                app.unregisterActivityLifecycleCallbacks(this)
+                            }
+                        }
+                    }
+                    app.registerActivityLifecycleCallbacks(cb)
+                }
+            }
+        }
+
+        val decor = activity.window?.decorView
+        attachOwnersToView(decor, owner)
+        attachOwnersToView(decor?.findViewById(android.R.id.content), owner)
+        return owner
     }
 
     @JvmStatic
@@ -78,27 +186,14 @@ internal object KinoComposeHostBridge {
         activity: Activity,
         content: @Composable () -> Unit,
     ): ComposeView {
-        val owner = ScopedComposeOwner()
+        val owner = ensureActivityOwner(activity)
         return ComposeView(activity).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            setViewTreeLifecycleOwner(owner)
-            setViewTreeSavedStateRegistryOwner(owner)
-            setViewTreeViewModelStoreOwner(owner)
+            attachOwnersToView(this, owner)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            addOnAttachStateChangeListener(
-                object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) {
-                        owner.onAttach()
-                    }
-
-                    override fun onViewDetachedFromWindow(v: View) {
-                        owner.onDetach()
-                    }
-                },
-            )
             setContent(content)
         }
     }

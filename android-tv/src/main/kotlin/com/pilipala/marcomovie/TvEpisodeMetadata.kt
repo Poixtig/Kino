@@ -318,7 +318,8 @@ internal class TvEpisodeMetadata private constructor(
                         failed = true
                     }
                 }
-                if ((source.stillUrl.isEmpty() || source.overview.isEmpty()) &&
+                if (!hasManualTmdbBinding &&
+                    source.stillUrl.isEmpty() &&
                     identity[0] != 0 &&
                     externalAllowed(
                         ctx.privateMode,

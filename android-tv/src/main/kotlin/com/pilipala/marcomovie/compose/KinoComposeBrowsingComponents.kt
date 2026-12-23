@@ -6,6 +6,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import android.widget.ImageView
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +50,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -198,28 +204,37 @@ internal fun KinoHeroBackdropImage(
         }
     }
 
-    val currentWide = wideBitmap
-    if (currentWide != null && !currentWide.isRecycled) {
-        Image(
-            bitmap = currentWide.asImageBitmap(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = contentAlignment,
-            modifier = modifier,
-        )
-    } else if (fallbackUrl.isNotBlank()) {
-        KinoPosterImage(
-            activity = activity,
-            url = fallbackUrl,
-            targetWidthPx = 1920,
-            targetHeightPx = 1080,
-            placeholderColor = KinoComposeTokens.BgCanvas,
-            contentAlignment = contentAlignment,
-            highRes = true,
-            modifier = modifier,
-        )
-    } else {
-        Box(modifier = modifier.background(KinoComposeTokens.BgCanvas))
+    val fadeTarget = remember(key, wideBitmap, fallbackUrl) {
+        Triple(key, wideBitmap, fallbackUrl)
+    }
+    Crossfade(
+        targetState = fadeTarget,
+        animationSpec = tween(durationMillis = 420),
+        label = "heroBackdropCrossfade",
+        modifier = modifier,
+    ) { (_, bmp, fbUrl) ->
+        if (bmp != null && !bmp.isRecycled) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = contentAlignment,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (fbUrl.isNotBlank()) {
+            KinoPosterImage(
+                activity = activity,
+                url = fbUrl,
+                targetWidthPx = 1920,
+                targetHeightPx = 1080,
+                placeholderColor = KinoComposeTokens.BgCanvas,
+                contentAlignment = contentAlignment,
+                highRes = true,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize().background(KinoComposeTokens.BgCanvas))
+        }
     }
 }
 
@@ -468,7 +483,21 @@ internal fun TvComposePosterCard(
     onFocused: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val titleColor = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.TextSecondary
+    val cardScale by animateFloatAsState(
+        targetValue = if (focused) 1.045f else 1f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "posterCardScale",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline,
+        animationSpec = tween(durationMillis = 140),
+        label = "posterBorderColor",
+    )
+    val titleColor by animateColorAsState(
+        targetValue = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.TextSecondary,
+        animationSpec = tween(durationMillis = 140),
+        label = "posterTitleColor",
+    )
     val posterShape = RoundedCornerShape(12.dp)
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -494,11 +523,15 @@ internal fun TvComposePosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f / 1.46f)
+                .graphicsLayer {
+                    scaleX = cardScale
+                    scaleY = cardScale
+                }
                 .clip(posterShape)
                 .background(KinoComposeTokens.BgElevated, posterShape)
                 .border(
                     width = if (focused) 2.5.dp else 1.dp,
-                    color = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline,
+                    color = borderColor,
                     shape = posterShape,
                 ),
         ) {
@@ -645,7 +678,7 @@ internal fun TvComposeFilterChip(
         restColor = if (selected) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow,
         restStroke = if (selected) KinoComposeTokens.StrokeSpecular else KinoComposeTokens.StrokeHairline,
         invertOnFocus = true,
-        focusScale = 1f,
+        focusScale = 1.035f,
         contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp),
         onFocused = onFocused,
     ) { focused ->

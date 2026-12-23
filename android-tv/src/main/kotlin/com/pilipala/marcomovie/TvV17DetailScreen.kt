@@ -175,6 +175,7 @@ internal class TvV17DetailScreen(
     @JvmField val fetchedTmdbSeasonKeys: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap())
     @JvmField var headerLogoUrl: String = ""
+    @JvmField var scrapeRevision: Int = 0
     private var lastOverrideBackdrop: String = ""
 
     @JvmField var site: Cms.Site = site
@@ -1228,7 +1229,25 @@ internal class TvV17DetailScreen(
         if (ov != null && ov.doubanScore >= 2.0) {
             resolvedDouban = ov.doubanScore
         }
+        if (ov != null) {
+            if (ov.matchedTitle.isNotBlank()) {
+                headerTitleText = ov.matchedTitle.trim()
+                fallbackTitleView.text = headerTitleText
+            }
+            if (ovYear.isNotEmpty()) {
+                headerYearText = ovYear
+            }
+            if (ov.synopsis.isNotBlank()) {
+                video.description = ov.synopsis.trim()
+            }
+            if (ov.backdropUrl.isNotBlank()) {
+                video.backdrop = ov.backdropUrl.trim()
+            }
+        }
+        scrapeRevision++
+        com.pilipala.marcomovie.compose.clearComposeEpisodeMetaCache()
         rebuildNameplateBadges()
+        composeBridge.sync()
         fetchMdbListRatings(ov, officialDetails)
     }
 

@@ -105,22 +105,41 @@ internal class KinoComposeDetailBridge(
         val density = max(0.5f, a.resources.displayMetrics.density)
         val topDp = max(36, (getTopInsetPx() / density).roundToInt())
 
+        val siteKey = host.site.key ?: ""
+        val videoId = v.id ?: ""
+        val rawTitle = v.title ?: ""
+        val storedOverride = try {
+            SeriesScrapeStore.load(a, siteKey, videoId, rawTitle, v.year)
+        } catch (_: Throwable) {
+            null
+        }
+
         val tmdbBackdrop = host.resolvedTmdbArtwork?.backdropUrl?.trim().orEmpty()
-        val backdrop = tmdbBackdrop
+        val backdrop = storedOverride?.backdropUrl?.trim().orEmpty()
+            .ifEmpty { tmdbBackdrop }
             .ifEmpty { getFallbackBackdrop().trim() }
             .ifEmpty { v.backdrop.trim() }
             .ifEmpty { v.poster.trim() }
 
-        val title = getHeaderTitle().ifBlank { v.title }
-        val year = getHeaderYear().ifBlank { v.year }
-        val logoUrl = host.headerLogoUrl.trim()
+        val title = storedOverride?.matchedTitle?.trim().orEmpty()
+            .ifEmpty { getHeaderTitle().trim() }
+            .ifEmpty { v.title.orEmpty() }
+        val year = storedOverride?.year?.trim().orEmpty()
+            .ifEmpty { getHeaderYear().trim() }
+            .ifEmpty { v.year.orEmpty() }
+        val logoUrl = storedOverride?.logoUrl?.trim().orEmpty()
+            .ifEmpty { host.headerLogoUrl.trim() }
             .ifEmpty { host.resolvedTmdbArtwork?.logoUrl?.trim().orEmpty() }
             .ifEmpty { TvClearLogoResolver.peekCachedLogoUrl(a, title, year).orEmpty() }
 
         // Build official rating brand badges (Douban, IMDb, TMDB, Rotten Tomatoes, Popcornmeter, Metacritic)
         val ratings = ArrayList<ComposeRatingItem>(6)
+        val overrideScore = storedOverride?.doubanScore?.trim().orEmpty()
+            .takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
+            .orEmpty()
         val doubanVal = when {
             host.resolvedDouban in 2.0..9.9 -> String.format(Locale.US, "%.1f", host.resolvedDouban)
+            overrideScore.isNotBlank() -> overrideScore
             v.doubanScore.isNotBlank() && v.doubanScore != "0" && v.doubanScore != "0.0" -> v.doubanScore.trim()
             else -> ""
         }
@@ -192,14 +211,6 @@ internal class KinoComposeDetailBridge(
         // Scrape episode numbers, titles, and smart order using native TvSeriesScraper
         val epItems = if (activeLine != null && activeLine.episodes.isNotEmpty()) {
             val safeLineName = activeLine.name ?: ""
-            val siteKey = host.site.key ?: ""
-            val videoId = v.id ?: ""
-            val rawTitle = v.title ?: ""
-            val storedOverride = try {
-                SeriesScrapeStore.load(a, siteKey, videoId, rawTitle, v.year)
-            } catch (_: Throwable) {
-                null
-            }
             val scrapeOverride: SeriesScrapeStore.OverrideRecord? =
                 if (host.autoTmdbEpisodeTitles.isNotEmpty() &&
                     (storedOverride == null || storedOverride.officialEpisodeTitles.isEmpty())
@@ -242,8 +253,10 @@ internal class KinoComposeDetailBridge(
                     epNum > 0 -> String.format(Locale.US, "第 %02d 集", epNum)
                     else -> String.format(Locale.US, "%02d", pos + 1)
                 }
+                val overrideEpTitle = if (epNum > 0) storedOverride?.officialEpisodeTitles?.get(epNum)?.takeIf { it.isNotBlank() } else null
                 val tmdbTitle = if (epNum > 0) host.autoTmdbEpisodeTitles[epNum]?.takeIf { it.isNotBlank() } else null
-                val epLabel = tmdbTitle
+                val epLabel = overrideEpTitle
+                    ?: tmdbTitle
                     ?: scrapedEp?.episodeTitle?.takeIf { it.isNotBlank() }
                     ?: scrapedEp?.cleanDisplayLabel?.takeIf { it.isNotBlank() }
                     ?: ep.name.ifBlank { episodeBadge }
@@ -289,7 +302,11 @@ internal class KinoComposeDetailBridge(
             factLine = factLine,
             ratings = ratings,
             specBadgeTokens = specBadges,
-            synopsis = (host.officialDetails?.intro?.takeIf { it.isNotBlank() } ?: v.description).trim(),
+            synopsis = pickPreferredChineseSynopsis(
+                storedOverride?.synopsis,
+                host.officialDetails?.intro,
+                v.description,
+            ),
             historyCaption = host.historyView.text?.toString().orEmpty(),
             statusCaption = host.statusView.text?.toString().orEmpty(),
             playLabel = getPlayLabel(),
@@ -305,7 +322,15 @@ internal class KinoComposeDetailBridge(
             cast = castMembers,
             descending = host.workbenchState.descending,
             topInsetDp = topDp,
+            scrapeRevision = host.scrapeRevision,
             refreshSerial = ++serial,
         )
+    }
+
+    private fun pickPreferredChineseSynopsis(vararg candidates: String?): String {
+        val cleaned = candidates.mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        if (cleaned.isEmpty()) return ""
+        val zh = cleaned.firstOrNull { s -> s.any { ch -> ch in '一'..'鿿' } }
+        return zh ?: cleaned.first()
     }
 }

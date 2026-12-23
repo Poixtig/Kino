@@ -2,6 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie.compose
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,9 +51,11 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -128,6 +137,7 @@ internal data class KinoComposeDetailUiState(
     val cast: List<ComposeDetailCastItem> = emptyList(),
     val descending: Boolean = false,
     val topInsetDp: Int = 44,
+    val scrapeRevision: Int = 0,
     val refreshSerial: Int = 0,
 )
 
@@ -158,6 +168,14 @@ private object ComposeEpisodeMetaCache {
         }
         map[key] = meta
     }
+
+    fun clear() {
+        map.clear()
+    }
+}
+
+internal fun clearComposeEpisodeMetaCache() {
+    ComposeEpisodeMetaCache.clear()
 }
 
 private const val EPISODE_GROUP_SIZE = 20
@@ -180,6 +198,7 @@ internal fun KinoComposeDetailScreen(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val playFocusRequester = remember { FocusRequester() }
+    val firstEpisodeFocusRequester = remember { FocusRequester() }
     var initialFocusGranted by remember { mutableStateOf(false) }
 
     // Episode filter mode: 0 = All, 1 = Unwatched, 2 = Watched
@@ -194,14 +213,24 @@ internal fun KinoComposeDetailScreen(
         }
     }
 
-    // Gentle scroll-dimming veil (capped at 0.56f so the HD backdrop NEVER disappears or blacks out)
-    val backdropVeilAlpha by remember {
+    // Gentle scroll-dimming veil (capped at 0.54f so the HD backdrop NEVER disappears or blacks out)
+    val rawVeilAlpha by remember {
         derivedStateOf {
             when {
                 listState.firstVisibleItemIndex == 0 ->
-                    (listState.firstVisibleItemScrollOffset / 520f).coerceIn(0f, 0.52f)
-                else -> 0.56f
+                    (listState.firstVisibleItemScrollOffset / 520f).coerceIn(0f, 0.50f)
+                else -> 0.54f
             }
+        }
+    }
+    val backdropVeilAlpha by animateFloatAsState(
+        targetValue = rawVeilAlpha,
+        animationSpec = tween(durationMillis = 220),
+        label = "detailBackdropVeil",
+    )
+    val showStickyTitle by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 220
         }
     }
 
@@ -241,18 +270,36 @@ internal fun KinoComposeDetailScreen(
         state.playLabel.trim().trimStart('▶', '▸', '►', '▷', ' ').ifBlank { "立即播放" }
     }
 
-    // Consume DirectionUp on the top Action Rail so Play row stays locked at the top
-    val lockUpModifier = remember {
-        Modifier.onPreviewKeyEvent { ev ->
-            ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp
+    val snapBackToTopHero: () -> Unit = {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            coroutineScope.launch {
+                listState.scrollToItem(0, 0)
+            }
         }
     }
 
-    val scrollBackToTopHero: () -> Unit = {
-        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-            coroutineScope.launch {
-                listState.animateScrollToItem(0)
+    // Consume DirectionUp on the top Action Rail and always snap full Hero title + synopsis into view
+    val lockUpModifier = remember(listState) {
+        Modifier.onPreviewKeyEvent { ev ->
+            if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                snapBackToTopHero()
+                true
+            } else {
+                false
             }
+        }
+    }
+
+    // Compute LazyColumn index of the Episode section so clicking "选集列表" jumps directly down
+    val episodeSectionIndex = remember(state.sources.size, state.lines.size) {
+        1 + (if (state.sources.size > 1) 1 else 0) + (if (state.lines.isNotEmpty()) 1 else 0)
+    }
+
+    val jumpDirectlyToEpisodes: () -> Unit = {
+        coroutineScope.launch {
+            listState.animateScrollToItem(episodeSectionIndex)
+            kotlinx.coroutines.delay(60L)
+            runCatching { firstEpisodeFocusRequester.requestFocus() }
         }
     }
 
@@ -443,9 +490,9 @@ internal fun KinoComposeDetailScreen(
                             restColor = KinoComposeTokens.GlassHigh,
                             restStroke = KinoComposeTokens.StrokeSpecular,
                             invertOnFocus = true,
-                            focusScale = 1f,
+                            focusScale = 1.035f,
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-                            onFocused = scrollBackToTopHero,
+                            onFocused = snapBackToTopHero,
                             modifier = lockUpModifier,
                         ) { focused ->
                             BasicText(
@@ -464,9 +511,9 @@ internal fun KinoComposeDetailScreen(
                             restColor = if (state.isFavorite) Color(0x36FF3B30) else KinoComposeTokens.GlassLow,
                             restStroke = if (state.isFavorite) Color(0x80FF453A) else KinoComposeTokens.StrokeHairline,
                             invertOnFocus = true,
-                            focusScale = 1f,
+                            focusScale = 1.035f,
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                            onFocused = scrollBackToTopHero,
+                            onFocused = snapBackToTopHero,
                             modifier = lockUpModifier,
                         ) { focused ->
                             BasicText(
@@ -487,8 +534,8 @@ internal fun KinoComposeDetailScreen(
                         if (state.episodes.isNotEmpty()) {
                             DetailSecondaryActionPill(
                                 label = "选集列表",
-                                onClick = actions.onEpisodes,
-                                onFocused = scrollBackToTopHero,
+                                onClick = jumpDirectlyToEpisodes,
+                                onFocused = snapBackToTopHero,
                                 modifier = lockUpModifier,
                             )
                         }
@@ -497,7 +544,7 @@ internal fun KinoComposeDetailScreen(
                             DetailSecondaryActionPill(
                                 label = "切换季数",
                                 onClick = actions.onSeasons,
-                                onFocused = scrollBackToTopHero,
+                                onFocused = snapBackToTopHero,
                                 modifier = lockUpModifier,
                             )
                         }
@@ -506,7 +553,7 @@ internal fun KinoComposeDetailScreen(
                             DetailSecondaryActionPill(
                                 label = "全源搜索",
                                 onClick = actions.onAllSourceSearch,
-                                onFocused = scrollBackToTopHero,
+                                onFocused = snapBackToTopHero,
                                 modifier = lockUpModifier,
                             )
                         }
@@ -515,7 +562,7 @@ internal fun KinoComposeDetailScreen(
                             DetailSecondaryActionPill(
                                 label = "刮削信息",
                                 onClick = actions.onScrape,
-                                onFocused = scrollBackToTopHero,
+                                onFocused = snapBackToTopHero,
                                 modifier = lockUpModifier,
                             )
                         }
@@ -524,17 +571,10 @@ internal fun KinoComposeDetailScreen(
                             DetailSecondaryActionPill(
                                 label = "完整简介",
                                 onClick = actions.onSynopsis,
-                                onFocused = scrollBackToTopHero,
+                                onFocused = snapBackToTopHero,
                                 modifier = lockUpModifier,
                             )
                         }
-
-                        DetailSecondaryActionPill(
-                            label = "返回",
-                            onClick = actions.onBack,
-                            onFocused = scrollBackToTopHero,
-                            modifier = lockUpModifier,
-                        )
                     }
                 }
             }
@@ -676,12 +716,12 @@ internal fun KinoComposeDetailScreen(
                         val first = row.firstOrNull()
                         "ep-row-${state.activeLineIndex}-$filterMode-$safeGroup-$rowIdx-${first?.originalIndex ?: 0}"
                     },
-                ) { _, rowEps ->
+                ) { rowIdx, rowEps ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 48.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            .padding(horizontal = 48.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         for (col in 0 until 4) {
                             val epItem = rowEps.getOrNull(col)
@@ -691,6 +731,8 @@ internal fun KinoComposeDetailScreen(
                                     site = state.site,
                                     video = state.video,
                                     item = epItem,
+                                    scrapeRevision = state.scrapeRevision,
+                                    focusRequester = if (rowIdx == 0 && col == 0) firstEpisodeFocusRequester else null,
                                     onClick = {
                                         actions.onPlayEpisode(epItem.line, epItem.episode, epItem.originalIndex)
                                     },
@@ -778,6 +820,38 @@ internal fun KinoComposeDetailScreen(
                 }
             }
         }
+
+        // Non-focusable floating top mini title bar when scrolled past Hero header
+        AnimatedVisibility(
+            visible = showStickyTitle && state.title.isNotBlank(),
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xE608090D), Color(0x9908090D), Color.Transparent),
+                        ),
+                    )
+                    .padding(start = 48.dp, end = 48.dp, top = 16.dp, bottom = 18.dp),
+            ) {
+                BasicText(
+                    text = state.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = KinoComposeTokens.TextPrimary,
+                    ),
+                )
+            }
+        }
     }
 }
 
@@ -787,14 +861,35 @@ private fun CinemaEpisodeStillCard(
     site: Cms.Site?,
     video: Cms.Video?,
     item: ComposeDetailEpisodeItem,
+    scrapeRevision: Int,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val cardScale by animateFloatAsState(
+        targetValue = if (focused) 1.035f else 1f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "epCardScale",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            focused -> KinoComposeTokens.FocusRimWhite
+            item.isCurrent -> KinoComposeTokens.StrokeSpecular
+            else -> KinoComposeTokens.StrokeHairline
+        },
+        animationSpec = tween(durationMillis = 140),
+        label = "epCardBorder",
+    )
+    val cardBg by animateColorAsState(
+        targetValue = if (focused) Color(0xFF1A1E29) else KinoComposeTokens.GlassLow,
+        animationSpec = tween(durationMillis = 140),
+        label = "epCardBg",
+    )
     val cardShape = RoundedCornerShape(12.dp)
     val interactionSource = remember { MutableInteractionSource() }
 
-    val metaKey = "${site?.key.orEmpty()}|${video?.id.orEmpty()}|${item.line.name}|${item.episode.name}|${item.episodeNumber}"
+    val metaKey = "${site?.key.orEmpty()}|${video?.id.orEmpty()}|${item.line.name}|${item.episode.name}|${item.episodeNumber}|r$scrapeRevision"
     var episodeMeta by remember(metaKey) {
         mutableStateOf(ComposeEpisodeMetaCache.get(metaKey))
     }
@@ -838,17 +933,18 @@ private fun CinemaEpisodeStillCard(
 
     Column(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .clip(cardShape)
-            .background(if (focused) Color(0xFF1A1E29) else KinoComposeTokens.GlassLow, cardShape)
+            .background(cardBg, cardShape)
             .border(
                 width = if (focused) 2.5.dp else 1.dp,
-                color = when {
-                    focused -> KinoComposeTokens.FocusRimWhite
-                    item.isCurrent -> KinoComposeTokens.StrokeSpecular
-                    else -> KinoComposeTokens.StrokeHairline
-                },
+                color = borderColor,
                 shape = cardShape,
             )
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged { state -> focused = state.hasFocus }
             .tvConfirmKey(enabled = true, onClick = onClick)
             .clickable(
@@ -950,12 +1046,12 @@ private fun CinemaEpisodeStillCard(
             }
         }
 
-        // Episode Title & Per-Episode Overview Footer
+        // Episode Title & Per-Episode Overview Footer (generous padding so text is never clipped on focus)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+                .padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             BasicText(
                 text = resolvedTitle,
@@ -998,7 +1094,7 @@ private fun DetailSecondaryActionPill(
         restColor = KinoComposeTokens.GlassLow,
         restStroke = KinoComposeTokens.StrokeHairline,
         invertOnFocus = true,
-        focusScale = 1f,
+        focusScale = 1.035f,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         onFocused = onFocused,
     ) { focused ->

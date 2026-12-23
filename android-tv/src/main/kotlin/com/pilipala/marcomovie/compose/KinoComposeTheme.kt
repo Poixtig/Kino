@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie.compose
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +28,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -119,7 +124,7 @@ internal fun TvObsidianFocusSurface(
     restColor: Color = KinoComposeTokens.GlassLow,
     restStroke: Color = KinoComposeTokens.StrokeHairline,
     invertOnFocus: Boolean = true,
-    focusScale: Float = 1f,
+    focusScale: Float = 1.035f,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     contentAlignment: Alignment = Alignment.Center,
     onFocused: (() -> Unit)? = null,
@@ -127,17 +132,36 @@ internal fun TvObsidianFocusSurface(
 ) {
     var focused by remember { mutableStateOf(false) }
     val activeFocus = focused && enabled
-    val bgColor = when {
+    val targetBg = when {
         activeFocus && invertOnFocus -> KinoComposeTokens.FocusFillPearl
         activeFocus -> KinoComposeTokens.GlassHigh
         else -> restColor
     }
-    val borderColor = if (activeFocus) KinoComposeTokens.FocusRimWhite else restStroke
+    val targetBorder = if (activeFocus) KinoComposeTokens.FocusRimWhite else restStroke
+    val scale by animateFloatAsState(
+        targetValue = if (activeFocus) focusScale else 1f,
+        animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing),
+        label = "surfaceScale",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = tween(durationMillis = 130),
+        label = "surfaceBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = targetBorder,
+        animationSpec = tween(durationMillis = 130),
+        label = "surfaceBorder",
+    )
     val borderWidth = if (activeFocus) 2.dp else 1.dp
     val shape = RoundedCornerShape(cornerRadius)
     val interactionSource = remember { MutableInteractionSource() }
 
     val baseMod = modifier
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
         .clip(shape)
         .background(bgColor, shape)
         .border(borderWidth, borderColor, shape)

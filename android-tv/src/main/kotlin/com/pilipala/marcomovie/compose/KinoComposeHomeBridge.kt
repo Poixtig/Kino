@@ -31,15 +31,18 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
     @Volatile
     private var lastFocusedKey: String = "hero-cta"
 
+    @Volatile
+    private var suppressFocusRecordUntilMs: Long = 0L
+
     fun isMounted(): Boolean {
         val cv = composeView ?: return false
         return cv.parent === host.a.root && cv.visibility == View.VISIBLE
     }
 
-    fun rememberFocusKey(key: String) {
-        if (key.isNotBlank()) {
-            lastFocusedKey = key
-        }
+    fun rememberFocusKey(key: String, force: Boolean = false) {
+        if (key.isBlank()) return
+        if (!force && System.currentTimeMillis() < suppressFocusRecordUntilMs) return
+        lastFocusedKey = key
     }
 
     fun mountIfTv() {
@@ -52,15 +55,15 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
         }
         val actions = KinoComposeHomeActions(
             onOpenCurated = { video, focusKey ->
-                rememberFocusKey(focusKey)
+                rememberFocusKey(focusKey, force = true)
                 host.openCuratedCard(video)
             },
             onOpenHistory = { entry, focusKey ->
-                rememberFocusKey(focusKey)
+                rememberFocusKey(focusKey, force = true)
                 a.resumeHistory(entry)
             },
             onOpenLibraryVideo = { video, focusKey ->
-                rememberFocusKey(focusKey)
+                rememberFocusKey(focusKey, force = true)
                 TvEpisodeFirstPaint.fromClick {
                     ImmersivePoster.primePendingDetailArtwork(a, video)
                     a.openListing(host.site, video)
@@ -168,6 +171,7 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
     private fun keepFocusOnKey(key: String) {
         val cv = composeView ?: return
         lastFocusedKey = key
+        suppressFocusRecordUntilMs = System.currentTimeMillis() + 360L
         cv.post {
             if (!cv.hasFocus()) {
                 cv.requestFocus()
@@ -247,17 +251,23 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             }
 
             val doubanAnime = catalog.doubanHotAnime.ifEmpty { catalog.hotAnime }
-            val bangumiAnime = catalog.bangumiHotAnime.ifEmpty { catalog.hotAnime }
-            if (doubanAnime.isNotEmpty() || bangumiAnime.isNotEmpty()) {
+            val intlAnime = catalog.bangumiHotAnime.ifEmpty { catalog.hotAnime }
+            val animeIntlLabel = if (catalog.animeIntlSource.equals("TMDB", ignoreCase = true)) {
+                "TMDB 热门动漫"
+            } else {
+                "AniList 热门动漫"
+            }
+            val animeIntlPrefix = catalog.animeIntlSource.ifBlank { "AniList" }
+            if (doubanAnime.isNotEmpty() || intlAnime.isNotEmpty()) {
                 dualShelves.add(
                     ComposeHomeDualShelf(
                         key = "anime",
                         leftTitle = "豆瓣热门动漫",
                         leftItems = doubanAnime,
                         leftBadgePrefix = "豆瓣",
-                        rightTitle = "Bangumi 热门动漫",
-                        rightItems = bangumiAnime,
-                        rightBadgePrefix = "BGM",
+                        rightTitle = animeIntlLabel,
+                        rightItems = intlAnime,
+                        rightBadgePrefix = animeIntlPrefix,
                     ),
                 )
             }
@@ -359,10 +369,12 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
 
     fun requestFocusOnResume() {
         val cv = composeView ?: return
+        val targetKey = lastFocusedKey
+        suppressFocusRecordUntilMs = System.currentTimeMillis() + 420L
         cv.post {
             cv.requestFocus()
             uiState.value = uiState.value.copy(
-                lastFocusedKey = lastFocusedKey,
+                lastFocusedKey = targetKey,
                 restoreFocusSerial = ++restoreSerial,
             )
         }

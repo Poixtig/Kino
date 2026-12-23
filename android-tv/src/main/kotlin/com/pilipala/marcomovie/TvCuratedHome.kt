@@ -36,7 +36,7 @@ internal object TvCuratedHome {
     const val TAG_DRAMA = "剧集"
     const val TAG_ANIME = "动漫"
     const val TAG_VARIETY = "综艺"
-    private const val CACHE_FILE = "tv_curated_home_v4.json"
+    private const val CACHE_FILE = "tv_curated_home_v5.json"
     private const val LEGACY_CACHE_FILE = "tv_curated_home_v1.json"
     private const val CACHE_TTL_MS = 2L * 60L * 60L * 1000L
     const val STALE_CACHE_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
@@ -91,6 +91,7 @@ internal object TvCuratedHome {
         bangumiHotAnime: List<Cms.Video>? = null,
         doubanHotVariety: List<Cms.Video>? = null,
         tmdbHotVariety: List<Cms.Video>? = null,
+        @JvmField val animeIntlSource: String = "AniList",
     ) {
         @JvmField val hero: List<Cms.Video> = Collections.unmodifiableList(hero)
         @JvmField val hotDramas: List<Cms.Video> = Collections.unmodifiableList(hotDramas)
@@ -255,7 +256,7 @@ internal object TvCuratedHome {
                         arrayOf("show_hot", "https://m.douban.com/tv/"),
                         arrayOf("show_foreign", "https://m.douban.com/tv/")
                     )
-                val bodies = arrayOfNulls<String>(doubanSpecs.size + 6)
+                val bodies = arrayOfNulls<String>(doubanSpecs.size + 7)
                 val tasks = ArrayList<Future<*>>(bodies.size)
                 for (idx in doubanSpecs.indices) {
                     tasks.add(
@@ -269,10 +270,11 @@ internal object TvCuratedHome {
                 // Bilibili PGC anime & guochuang rank as fast fallback/enrichment for Anime
                 val biliBangumiIdx = doubanSpecs.size
                 val biliGuochuangIdx = doubanSpecs.size + 1
-                val bgmRankIdx = doubanSpecs.size + 2
+                val aniListIdx = doubanSpecs.size + 2
                 val imdbMoviesIdx = doubanSpecs.size + 3
                 val tmdbMoviesIdx = doubanSpecs.size + 4
                 val tmdbVarietyIdx = doubanSpecs.size + 5
+                val tmdbAnimeIdx = doubanSpecs.size + 6
                 tasks.add(
                     CURATED_POOL.submit {
                         bodies[biliBangumiIdx] =
@@ -291,15 +293,14 @@ internal object TvCuratedHome {
                             )
                     }
                 )
-                // Bangumi airing & hot anime (public Bangumi API with compliant User-Agent)
+                // AniList trending anime (public GraphQL API, no key required)
                 tasks.add(
                     CURATED_POOL.submit {
-                        bodies[bgmRankIdx] =
-                            httpGet("https://api.bgm.tv/calendar", "https://bgm.tv/")
-                                ?: httpGet(
-                                    "https://api.bgm.tv/v0/subjects?type=2&sort=rank&limit=18",
-                                    "https://bgm.tv/"
-                                )
+                        val gql = JSONObject().put(
+                            "query",
+                            "query { Page(page: 1, perPage: 18) { media(type: ANIME, sort: [TRENDING_DESC, POPULARITY_DESC]) { id title { native romaji english } synonyms coverImage { extraLarge large } bannerImage averageScore seasonYear genres episodes } } }"
+                        ).toString()
+                        bodies[aniListIdx] = httpPostJson("https://graphql.anilist.co", gql)
                     }
                 )
                 // IMDb popular movies chart (JSON-LD extraction)
@@ -331,6 +332,15 @@ internal object TvCuratedHome {
                             bodies[tmdbVarietyIdx] =
                                 httpGet(
                                     "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=10764|10767&sort_by=popularity.desc&language=zh-CN&page=1",
+                                    "https://www.themoviedb.org/"
+                                )
+                        }
+                    )
+                    tasks.add(
+                        CURATED_POOL.submit {
+                            bodies[tmdbAnimeIdx] =
+                                httpGet(
+                                    "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=16&sort_by=popularity.desc&language=zh-CN&page=1",
                                     "https://www.themoviedb.org/"
                                 )
                         }
@@ -394,16 +404,23 @@ internal object TvCuratedHome {
                     )
 
                 val doubanAnime = parseCollectionVideos(bodies[8], TAG_ANIME)
-                val bgmParsed = parseBangumiAnimeJson(bodies[bgmRankIdx])
-                val biliFallbackAnime =
-                    interleaveVideoLists(
-                        listOf(
-                            parseBilibiliPgcRankJson(bodies[biliBangumiIdx]),
-                            parseBilibiliPgcRankJson(bodies[biliGuochuangIdx])
-                        ),
-                        18
-                    )
-                val bangumiAnime = if (bgmParsed.isNotEmpty()) bgmParsed else doubanAnime
+                val aniListParsed = parseAniListAnimeJson(bodies[aniListIdx])
+                val tmdbAnimeParsed = parseTmdbListJson(bodies[tmdbAnimeIdx], tmdbImgBase, TAG_ANIME)
+                val animeIntlSource: String
+                val bangumiAnime: List<Cms.Video> = when {
+                    aniListParsed.isNotEmpty() -> {
+                        animeIntlSource = "AniList"
+                        aniListParsed
+                    }
+                    tmdbAnimeParsed.isNotEmpty() -> {
+                        animeIntlSource = "TMDB"
+                        tmdbAnimeParsed
+                    }
+                    else -> {
+                        animeIntlSource = "AniList"
+                        doubanAnime
+                    }
+                }
                 val anime =
                     interleaveVideoLists(
                         listOf(doubanAnime, bangumiAnime),
@@ -452,7 +469,8 @@ internal object TvCuratedHome {
                             finalDoubanAnime,
                             finalBangumiAnime,
                             finalDoubanVariety,
-                            tmdbVariety
+                            tmdbVariety,
+                            animeIntlSource
                         )
                     memoryCatalog = fresh
                     memoryLoadedAtMs = System.currentTimeMillis()
@@ -469,7 +487,8 @@ internal object TvCuratedHome {
                         finalDoubanAnime,
                         finalBangumiAnime,
                         finalDoubanVariety,
-                        tmdbVariety
+                        tmdbVariety,
+                        animeIntlSource
                     )
                     learnCuratedTitles(a, finalDramas, finalMovies, finalAnime, finalVariety)
                     if (listener != null && !a.isFinishing && !a.privateMode) {
@@ -781,7 +800,8 @@ internal object TvCuratedHome {
         doubanHotAnime: List<Cms.Video>? = null,
         bangumiHotAnime: List<Cms.Video>? = null,
         doubanHotVariety: List<Cms.Video>? = null,
-        tmdbHotVariety: List<Cms.Video>? = null
+        tmdbHotVariety: List<Cms.Video>? = null,
+        animeIntlSource: String = "AniList"
     ): Catalog {
         val safeDramas = dramas ?: emptyList()
         val safeMovies = movies ?: emptyList()
@@ -838,7 +858,8 @@ internal object TvCuratedHome {
             doubanHotAnime ?: safeAnime,
             bangumiHotAnime ?: safeAnime,
             doubanHotVariety ?: safeVariety,
-            tmdbHotVariety ?: safeVariety
+            tmdbHotVariety ?: safeVariety,
+            animeIntlSource
         )
     }
 
@@ -1164,6 +1185,7 @@ internal object TvCuratedHome {
             val bangumiAnime = readVideosArray(obj.optJSONArray("bangumiAnime"))
             val doubanVariety = readVideosArray(obj.optJSONArray("doubanVariety"))
             val tmdbVariety = readVideosArray(obj.optJSONArray("tmdbVariety"))
+            val animeIntlSource = obj.optString("animeIntlSource", "AniList").ifBlank { "AniList" }
             val missingNewCategories = anime.isEmpty() || variety.isEmpty() || intlMovies.isEmpty() || bangumiAnime.isEmpty()
             buildCatalog(
                 if (dramas.isEmpty()) seedDramas() else dramas,
@@ -1178,7 +1200,8 @@ internal object TvCuratedHome {
                 doubanAnime.ifEmpty { null },
                 bangumiAnime.ifEmpty { null },
                 doubanVariety.ifEmpty { null },
-                tmdbVariety.ifEmpty { null }
+                tmdbVariety.ifEmpty { null },
+                animeIntlSource
             )
         } catch (_: Throwable) {
             null
@@ -1222,7 +1245,8 @@ internal object TvCuratedHome {
         doubanAnime: List<Cms.Video>? = null,
         bangumiAnime: List<Cms.Video>? = null,
         doubanVariety: List<Cms.Video>? = null,
-        tmdbVariety: List<Cms.Video>? = null
+        tmdbVariety: List<Cms.Video>? = null,
+        animeIntlSource: String = "AniList"
     ) {
         if (file == null) return
         try {
@@ -1238,6 +1262,7 @@ internal object TvCuratedHome {
                     .put("intlMoviesSource", intlMoviesSource)
                     .put("doubanAnime", toJsonArray(doubanAnime))
                     .put("bangumiAnime", toJsonArray(bangumiAnime))
+                    .put("animeIntlSource", animeIntlSource)
                     .put("doubanVariety", toJsonArray(doubanVariety))
                     .put("tmdbVariety", toJsonArray(tmdbVariety))
                     .toString()
@@ -1452,6 +1477,100 @@ internal object TvCuratedHome {
         } catch (_: Throwable) {
         }
         return out
+    }
+
+    @JvmStatic
+    fun parseAniListAnimeJson(json: String?): MutableList<Cms.Video> {
+        val out = ArrayList<Cms.Video>()
+        if (json.isNullOrBlank() || !json.trim().startsWith("{")) return out
+        val cjkPat = Pattern.compile("[\u4e00-\u9fff]")
+        val kanaPat = Pattern.compile("[\u3040-\u30ff]")
+        try {
+            val root = JSONObject(json)
+            val mediaArr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: return out
+            val seen = LinkedHashSet<String>()
+            for (i in 0 until mediaArr.length()) {
+                if (out.size >= 18) break
+                val item = mediaArr.optJSONObject(i) ?: continue
+                val titleObj = item.optJSONObject("title")
+                var chosenTitle = ""
+                val synonyms = item.optJSONArray("synonyms")
+                if (synonyms != null) {
+                    for (s in 0 until synonyms.length()) {
+                        val cand = synonyms.optString(s, "").trim()
+                        if (cand.isNotEmpty() && cjkPat.matcher(cand).find() && !kanaPat.matcher(cand).find()) {
+                            chosenTitle = cand
+                            break
+                        }
+                    }
+                }
+                if (chosenTitle.isEmpty()) {
+                    chosenTitle = titleObj?.optString("english", "").orEmpty().trim()
+                        .ifEmpty { titleObj?.optString("romaji", "").orEmpty().trim() }
+                        .ifEmpty { titleObj?.optString("native", "").orEmpty().trim() }
+                }
+                val title = HotTitleCatalog.cleanHotTitle(chosenTitle)
+                if (title.isEmpty() || !seen.add(normalizeTitleForMatch(title))) continue
+                val v = Cms.Video()
+                val aid = item.optLong("id", 0L)
+                v.id = if (aid > 0L) "curated:anilist:$aid" else "curated:anilist:$i"
+                v.title = title
+                val coverObj = item.optJSONObject("coverImage")
+                v.poster = coverObj?.optString("extraLarge", "").orEmpty().trim()
+                    .ifEmpty { coverObj?.optString("large", "").orEmpty().trim() }
+                v.backdrop = item.optString("bannerImage", "").trim()
+                val score100 = item.optInt("averageScore", 0)
+                if (score100 in 10..100) {
+                    val s10 = score100 / 10.0
+                    v.doubanScore = String.format(Locale.US, "%.1f", s10)
+                    v.remarks = "AniList ${v.doubanScore}"
+                } else {
+                    v.remarks = "AniList 热门"
+                }
+                val yr = item.optInt("seasonYear", 0)
+                if (yr in 1960..2035) v.year = yr.toString()
+                v.genre = "动画"
+                v.tag = TAG_ANIME
+                out.add(v)
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    private fun httpPostJson(urlStr: String, jsonBody: String): String? {
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 2200
+                readTimeout = 2600
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; KinoTV/1.0)")
+            }
+            val bytes = jsonBody.toByteArray(StandardCharsets.UTF_8)
+            conn.outputStream.use { it.write(bytes) }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.use { inp ->
+                    val bos = ByteArrayOutputStream()
+                    val buf = ByteArray(4096)
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n == -1) break
+                        bos.write(buf, 0, n)
+                    }
+                    String(bos.toByteArray(), StandardCharsets.UTF_8)
+                }
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
     }
 
     private fun httpGet(urlStr: String?, referer: String?): String? {

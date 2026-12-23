@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.pilipala.marcomovie.compose
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pilipala.marcomovie.Cms
+import com.pilipala.marcomovie.ImmersivePoster
 import com.pilipala.marcomovie.MainActivity
 import com.pilipala.marcomovie.WatchHistory
 import kotlinx.coroutines.delay
@@ -177,6 +181,15 @@ internal fun KinoComposeHomeScreen(
         activeHeroVideo?.let { buildHeroModel(it, "精选推荐") }
     }
 
+    // Prewarm top 3 Hero 16:9 backdrops + ClearLogos on mount for instant Figure-1 vivid poster
+    LaunchedEffect(state.heroItems) {
+        if (!state.privateMode && state.heroItems.isNotEmpty()) {
+            state.heroItems.take(3).forEach { heroVid ->
+                ImmersivePoster.prewarmArtworkAndLogo(activity, heroVid, 1920, 1080)
+            }
+        }
+    }
+
     // Calm slow auto-carousel (every 9.5 seconds while viewing the Hero at the top)
     LaunchedEffect(safeHeroIndex, state.heroItems.size, listState.firstVisibleItemIndex) {
         if (state.heroItems.size > 1 && listState.firstVisibleItemIndex == 0 && !state.privateMode) {
@@ -230,9 +243,15 @@ internal fun KinoComposeHomeScreen(
     LaunchedEffect(state.restoreFocusSerial) {
         if (state.restoreFocusSerial > 0) {
             val savedKey = state.lastFocusedKey
-            val restored = focusRegistry[savedKey]?.let { req ->
+            var restored = focusRegistry[savedKey]?.let { req ->
                 runCatching { req.requestFocus(); true }.getOrDefault(false)
             } ?: false
+            if (!restored) {
+                delay(45L)
+                restored = focusRegistry[savedKey]?.let { req ->
+                    runCatching { req.requestFocus(); true }.getOrDefault(false)
+                } ?: false
+            }
             if (!restored && savedKey == "hero-cta") {
                 runCatching { heroCtaRequester.requestFocus() }
             }
@@ -266,15 +285,15 @@ internal fun KinoComposeHomeScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                // Feather-light lower-left legibility veil (keeps the full 16:9 HD poster completely bright & clear)
+                // Ultra-light lower-left legibility veil (keeps the entire 16:9 HD poster vivid & unobstructed)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.horizontalGradient(
-                                0.0f to Color(0x7808090D),
-                                0.24f to Color(0x3008090D),
-                                0.44f to Color.Transparent,
+                                0.0f to Color(0x6208090D),
+                                0.22f to Color(0x2208090D),
+                                0.38f to Color.Transparent,
                                 1.0f to Color.Transparent,
                             ),
                         ),
@@ -406,7 +425,7 @@ internal fun KinoComposeHomeScreen(
                                     restColor = KinoComposeTokens.GlassHigh,
                                     restStroke = KinoComposeTokens.StrokeSpecular,
                                     invertOnFocus = true,
-                                    focusScale = 1f,
+                                    focusScale = 1.035f,
                                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 11.dp),
                                     onFocused = { actions.onFocusKeyChanged("hero-cta") },
                                     modifier = Modifier.onPreviewKeyEvent { ev ->
@@ -454,9 +473,14 @@ internal fun KinoComposeHomeScreen(
                                         val count = state.heroItems.size.coerceAtMost(10)
                                         for (i in 0 until count) {
                                             val isSelected = i == safeHeroIndex
+                                            val pillW by animateDpAsState(
+                                                targetValue = if (isSelected) 22.dp else 6.dp,
+                                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                                label = "heroIndicatorW",
+                                            )
                                             Box(
                                                 modifier = Modifier
-                                                    .width(if (isSelected) 22.dp else 6.dp)
+                                                    .width(pillW)
                                                     .height(5.dp)
                                                     .clip(RoundedCornerShape(999.dp))
                                                     .background(
@@ -498,6 +522,7 @@ internal fun KinoComposeHomeScreen(
                                     countText = "${topTwoHistory.size}",
                                 )
                                 Row(
+                                    modifier = Modifier.padding(vertical = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     topTwoHistory.forEachIndexed { idx, card ->
@@ -539,6 +564,7 @@ internal fun KinoComposeHomeScreen(
                                 )
                                 LazyRow(
                                     modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     itemsIndexed(
@@ -588,6 +614,7 @@ internal fun KinoComposeHomeScreen(
                                     )
                                     LazyRow(
                                         modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     ) {
                                         itemsIndexed(
@@ -633,6 +660,7 @@ internal fun KinoComposeHomeScreen(
                                     )
                                     LazyRow(
                                         modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     ) {
                                         itemsIndexed(
@@ -722,7 +750,7 @@ internal fun KinoComposeHomeScreen(
                     // [ 切换来源 ] [ 筛选 ▾ ] | Source-native primary categories (最新, top250, 剧集, 电影, ...)
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(start = leftPad, end = rightPad, top = 2.dp, bottom = 2.dp),
+                        contentPadding = PaddingValues(start = leftPad, end = rightPad, top = 6.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -816,6 +844,7 @@ internal fun KinoComposeHomeScreen(
                                     )
                                     LazyRow(
                                         modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         itemsIndexed(
@@ -956,7 +985,7 @@ internal fun KinoComposeHomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = leftPad, end = rightPad),
+                        .padding(start = leftPad, end = rightPad, top = 6.dp, bottom = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     for (colIdx in 0 until cols) {

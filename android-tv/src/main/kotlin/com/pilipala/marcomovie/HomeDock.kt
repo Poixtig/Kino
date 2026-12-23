@@ -971,6 +971,12 @@ internal class HomeDock(host: MainActivity) {
             tvLeft -> KeyEvent.KEYCODE_DPAD_RIGHT
             else -> KeyEvent.KEYCODE_DPAD_LEFT
         }
+        if (key == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                returnToContent()
+            }
+            return true
+        }
         if (key != exit) {
             return horizontal && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)
         }
@@ -981,6 +987,13 @@ internal class HomeDock(host: MainActivity) {
     }
 
     fun returnToContent() {
+        val retainedHome = a.current?.retainedHome
+        if (retainedHome != null && retainedHome.composeBridge.isMounted()) {
+            menuReturnRef = null
+            retainedHome.composeBridge.requestFocusOnResume()
+            scheduleTopIdleHide()
+            return
+        }
         var target: View? = menuReturnRef?.get()
         menuReturnRef = null
         if (target == null ||

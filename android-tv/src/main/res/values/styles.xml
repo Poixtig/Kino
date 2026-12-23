@@ -1,5 +1,5 @@
 <resources>
-  <color name="window_background">#101013</color>
+  <color name="window_background">#08090D</color>
   <dimen name="tv_start_brand_width">288dp</dimen>
   <dimen name="tv_start_brand_height">197.76dp</dimen>
   <style name="TvStartingWindowBase" parent="@style/AppTheme">

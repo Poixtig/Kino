@@ -33,7 +33,7 @@ internal class CrashReportShareServer @Throws(IOException::class) constructor(
     @JvmField val expires: Long = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ttlMs)
     @JvmField val title: String = title ?: ""
     @JvmField val pageHeading: String =
-        if (pageHeading.isNullOrEmpty()) "Kino 日志导出（已脱敏）" else pageHeading
+        if (pageHeading.isNullOrEmpty()) "日志导出（已脱敏）" else pageHeading
     @JvmField val markdownReport: String = bodyText ?: ""
     @JvmField val downloadFilename: String = sanitizeFilename(downloadFilename)
     @JvmField val githubNewIssueUrl: String = githubNewIssueUrl ?: ""
@@ -72,7 +72,7 @@ internal class CrashReportShareServer @Throws(IOException::class) constructor(
         ttlMs: Long,
         bind: InetSocketAddress,
     ) : this(
-        "Kino 崩溃日志（已脱敏）",
+        "崩溃日志（已脱敏）",
         CrashReportStore.formatIssueTitle(reports),
         CrashReportStore.formatIssueMarkdown(reports),
         "Kino-crash-report.txt",
@@ -216,7 +216,7 @@ internal class CrashReportShareServer @Throws(IOException::class) constructor(
             }
         return "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">" +
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
-            "<title>Kino 崩溃日志提交</title>" +
+            "<title>崩溃日志提交</title>" +
             "<style>" +
             "body{margin:0;padding:18px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;" +
             "background:#0c1118;color:#f1f5f9;line-height:1.55}" +

@@ -362,7 +362,7 @@ internal object CrashReportDialog {
             if (!ip.isNullOrEmpty() && "127.0.0.1" != ip) {
                 server =
                     CrashReportShareServer(
-                        "Kino 运行日志（已脱敏）",
+                        "运行日志（已脱敏）",
                         "版本 $version · 完整运行日志",
                         body,
                         "Kino-runtime-log.txt",

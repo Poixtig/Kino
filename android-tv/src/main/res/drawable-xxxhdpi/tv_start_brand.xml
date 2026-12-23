@@ -1,6 +1,4 @@
-<!-- Pure Scheme 3A cold-launch lockup (logo only, zero text). -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-  <item android:gravity="center" android:width="196dp" android:height="196dp">
-    <bitmap android:src="@drawable/logo_mark" android:gravity="fill" android:filter="true" />
-  </item>
-</layer-list>
+<!-- Clean obsidian cold-launch background (zero logo, zero text). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <solid android:color="#08090D" />
+</shape>

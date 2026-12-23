@@ -708,7 +708,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             open { UpdateScreen(a).show() }
         }
         a.paragraph(
-            "版本 $installed · github.com/Poixtig/Kino。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。",
+            "版本 $installed。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。",
         )
     }
 

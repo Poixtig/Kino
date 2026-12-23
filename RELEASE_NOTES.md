@@ -1,3 +1,9 @@
+## v0.1.98 (Build 209)
+
+- 字幕字体智能子集瘦身：将内置思源黑体可变字体裁剪至 10,107 个核心字幕字符（完整覆盖 GB2312 简体、Big5 一级常用繁体、日文假名及英数标点），完整保留 `300..800` 无级字重调节能力，同时使安装包体积直降约 7.3 MiB。
+- 前端彻底去品牌化与去 Logo：移除更新中心、冷启动画面、手机伴侣网页顶栏的 Logo 图标，并清理设置页、扫码传源页与日志导出页前端界面中的所有 Kino 文案。
+- 冷启动窗口底色同步对齐纯黑曜石影院基色（`#08090D`）。
+
 ## v0.1.97 (Build 208)
 - **Live TV Screen & Channel Monograms (`TvV17LiveScreen`, `KinoLiveDrawerChannelUiSupport`)**: Fixed white-on-white focused group indicator dot; unified LIVE/favorite badges, inspector actions, group pills, channel cards, error card, and monogram avatars onto anti-blooming Obsidian Glass + Pearl-White invert tokens (`elevation = 0f`, `tnum` on status/group counters); added `2dp` white D-pad focus border on live search input.
 - **Live Import & Gateway Dialogs (`KinoSourceLiveImportDialogs`)**: Added `2dp` white D-pad focus borders on udpxy/EPG/M3U inputs, replaced greenish-grey backgrounds and blue summary text with Obsidian Glass + monochrome tokens.

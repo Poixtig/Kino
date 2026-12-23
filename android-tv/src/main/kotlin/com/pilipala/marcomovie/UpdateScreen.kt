@@ -129,23 +129,6 @@ internal class UpdateScreen(
 
         val headerRow = a.row()
         headerRow.gravity = Gravity.CENTER_VERTICAL
-        val iconBox = FrameLayout(a)
-        val squircle =
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(TvDesignTokens.BG_ELEVATED, TvDesignTokens.BG_ELEVATED, TvDesignTokens.BG_CANVAS),
-            ).apply {
-                cornerRadius = a.dp(TvDesignTokens.RADIUS_CARD_DP.toFloat()).toFloat()
-                setStroke(Math.max(1, a.dp(1f)), TvDesignTokens.STROKE_SPECULAR)
-            }
-        iconBox.background = squircle
-        val logo = ImageView(a)
-        logo.setImageResource(R.drawable.logo_mark)
-        iconBox.addView(logo, FrameLayout.LayoutParams(a.dp(34f), a.dp(34f), Gravity.CENTER))
-        val iconLp = LinearLayout.LayoutParams(a.dp(56f), a.dp(56f))
-        iconLp.rightMargin = a.dp(14f)
-        headerRow.addView(iconBox, iconLp)
-
         val titleCol = a.vertical()
         val hv = a.text("当前版本 ${UpdateManager.installedVersion(a)}", 19f, TvDesignTokens.TEXT_PRIMARY)
         hv.setTypeface(null, Typeface.BOLD)

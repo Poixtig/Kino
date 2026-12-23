@@ -63,14 +63,10 @@ internal data class ComposeHomeHistoryCard(
     val progressFraction: Float,
 )
 
-internal data class ComposeHomeDualShelf(
+internal data class ComposeHomeMergedShelf(
     val key: String,
-    val leftTitle: String,
-    val leftItems: List<Cms.Video>,
-    val leftBadgePrefix: String,
-    val rightTitle: String,
-    val rightItems: List<Cms.Video>,
-    val rightBadgePrefix: String,
+    val title: String,
+    val items: List<Cms.Video>,
 )
 
 internal data class ComposeHomeCategoryTab(
@@ -95,7 +91,7 @@ internal data class KinoComposeHomeUiState(
     val heroItems: List<Cms.Video> = emptyList(),
     val continueWatching: List<ComposeHomeHistoryCard> = emptyList(),
     val hotDramas: List<Cms.Video> = emptyList(),
-    val dualShelves: List<ComposeHomeDualShelf> = emptyList(),
+    val mergedShelves: List<ComposeHomeMergedShelf> = emptyList(),
     val siteName: String = "",
     val categories: List<ComposeHomeCategoryTab> = emptyList(),
     val activeCategoryId: String = "",
@@ -500,7 +496,7 @@ internal fun KinoComposeHomeScreen(
                 }
             }
 
-            // 2. Row 1: "继续观看" (first 2 cards) + "热门剧集" on the SAME row
+            // 2. Row 1: "最近看过" (first 2 cards) + "热门剧集" (豆瓣 + TMDB 合并去重) on the SAME row
             if (!state.privateMode && (state.continueWatching.isNotEmpty() || state.hotDramas.isNotEmpty())) {
                 item(key = "home-continue-and-dramas-row") {
                     val topTwoHistory = remember(state.continueWatching) {
@@ -518,7 +514,7 @@ internal fun KinoComposeHomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 CompactPanelHeader(
-                                    title = "继续观看",
+                                    title = "最近看过",
                                     countText = "${topTwoHistory.size}",
                                 )
                                 Row(
@@ -572,7 +568,7 @@ internal fun KinoComposeHomeScreen(
                                         key = { idx, v -> "drama-${v.id}-$idx" },
                                     ) { idx, video ->
                                         val fKey = "drama-${video.id}-$idx"
-                                        val ratingBadge = formatSourceBadge(video, "豆瓣")
+                                        val ratingBadge = formatMergedSourceBadge(video)
                                         TvComposePosterCard(
                                             activity = activity,
                                             title = video.title,
@@ -592,96 +588,42 @@ internal fun KinoComposeHomeScreen(
                 }
             }
 
-            // 3. Dual-Source Split Rows (豆瓣 | IMDb·TMDB 电影, 豆瓣 | Bangumi 动漫, 豆瓣 | TMDB 综艺)
+            // 3. Full-Width Multi-Source Merged & Deduplicated Rows (热门电影 / 热门动漫 / 热门综艺)
             if (!state.privateMode) {
-                state.dualShelves.forEach { dual ->
-                    item(key = "home-dual-${dual.key}") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = leftPad, end = rightPad),
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            verticalAlignment = Alignment.Top,
+                state.mergedShelves.forEach { shelf ->
+                    item(key = "home-merged-${shelf.key}") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            if (dual.leftItems.isNotEmpty()) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    CompactPanelHeader(
-                                        title = dual.leftTitle,
-                                        countText = "${dual.leftItems.size}",
-                                    )
-                                    LazyRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    ) {
-                                        itemsIndexed(
-                                            items = dual.leftItems,
-                                            key = { idx, v -> "${dual.key}-L-${v.id}-$idx" },
-                                        ) { idx, video ->
-                                            val fKey = "${dual.key}-L-${video.id}-$idx"
-                                            val ratingBadge = formatSourceBadge(video, dual.leftBadgePrefix)
-                                            TvComposePosterCard(
-                                                activity = activity,
-                                                title = video.title,
-                                                posterUrl = video.poster,
-                                                topBadge = ratingBadge.ifBlank { video.remarks },
-                                                bottomBadge = video.year,
-                                                cardWidth = 136.dp,
-                                                focusRequester = requesterFor(fKey),
-                                                onFocused = { actions.onFocusKeyChanged(fKey) },
-                                                onClick = { actions.onOpenCurated(video, fKey) },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (dual.leftItems.isNotEmpty() && dual.rightItems.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(top = 34.dp)
-                                        .width(1.dp)
-                                        .height(190.dp)
-                                        .background(KinoComposeTokens.StrokeHairline),
+                            Box(modifier = Modifier.padding(start = leftPad, end = rightPad)) {
+                                CompactPanelHeader(
+                                    title = shelf.title,
+                                    countText = "${shelf.items.size}",
                                 )
                             }
-
-                            if (dual.rightItems.isNotEmpty()) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    CompactPanelHeader(
-                                        title = dual.rightTitle,
-                                        countText = "${dual.rightItems.size}",
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(start = leftPad, end = rightPad, top = 8.dp, bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                itemsIndexed(
+                                    items = shelf.items,
+                                    key = { idx, v -> "${shelf.key}-${v.id}-$idx" },
+                                ) { idx, video ->
+                                    val fKey = "${shelf.key}-${video.id}-$idx"
+                                    val ratingBadge = formatMergedSourceBadge(video)
+                                    TvComposePosterCard(
+                                        activity = activity,
+                                        title = video.title,
+                                        posterUrl = video.poster,
+                                        topBadge = ratingBadge.ifBlank { video.remarks },
+                                        bottomBadge = video.year,
+                                        cardWidth = 140.dp,
+                                        focusRequester = requesterFor(fKey),
+                                        onFocused = { actions.onFocusKeyChanged(fKey) },
+                                        onClick = { actions.onOpenCurated(video, fKey) },
                                     )
-                                    LazyRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    ) {
-                                        itemsIndexed(
-                                            items = dual.rightItems,
-                                            key = { idx, v -> "${dual.key}-R-${v.id}-$idx" },
-                                        ) { idx, video ->
-                                            val fKey = "${dual.key}-R-${video.id}-$idx"
-                                            val ratingBadge = formatSourceBadge(video, dual.rightBadgePrefix)
-                                            TvComposePosterCard(
-                                                activity = activity,
-                                                title = video.title,
-                                                posterUrl = video.poster,
-                                                topBadge = ratingBadge.ifBlank { video.remarks },
-                                                bottomBadge = video.year,
-                                                cardWidth = 136.dp,
-                                                focusRequester = requesterFor(fKey),
-                                                onFocused = { actions.onFocusKeyChanged(fKey) },
-                                                onClick = { actions.onOpenCurated(video, fKey) },
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -1085,9 +1027,17 @@ private fun CompactPanelHeader(
     }
 }
 
-private fun formatSourceBadge(video: Cms.Video, prefix: String): String {
+private fun formatMergedSourceBadge(video: Cms.Video): String {
     val score = video.doubanScore.trim()
     if (score.isBlank() || score == "0" || score == "0.0") return ""
+    val id = video.id.orEmpty()
+    val prefix = when {
+        id.startsWith("curated:imdb:") -> "IMDb"
+        id.startsWith("curated:tmdb:") -> "TMDB"
+        id.startsWith("curated:anilist:") -> "AniList"
+        id.startsWith("curated:bgm:") -> "BGM"
+        else -> "豆瓣"
+    }
     return "$prefix $score"
 }
 

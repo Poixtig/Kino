@@ -7,7 +7,7 @@ import android.widget.FrameLayout
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
-import com.pilipala.marcomovie.HomeCuratedRenderer
+import com.pilipala.marcomovie.KinoHomeCuratedLayoutAndMetaSupport
 import com.pilipala.marcomovie.HomeScreen
 import com.pilipala.marcomovie.ImmersivePoster
 import com.pilipala.marcomovie.SourceDisplayName
@@ -208,7 +208,7 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             } catch (_: Throwable) {
                 emptyList()
             }
-            val selected = HomeCuratedRenderer.selectCuratedRecentHistory(allHistory, a.privateMode, 12)
+            val selected = KinoHomeCuratedLayoutAndMetaSupport.selectCuratedRecentHistory(allHistory, a.privateMode, 12)
             selected.map { entry ->
                 val progress = if (entry.duration > 0) {
                     (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
@@ -227,63 +227,32 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             emptyList()
         }
 
-        val dualShelves = ArrayList<ComposeHomeDualShelf>(3)
+        val mergedShelves = ArrayList<ComposeHomeMergedShelf>(3)
         if (!a.privateMode && catalog != null) {
-            val doubanMovies = catalog.doubanHotMovies.ifEmpty { catalog.hotMovies }
-            val intlMovies = catalog.intlHotMovies.ifEmpty { catalog.hotMovies }
-            val intlLabel = if (catalog.intlMoviesSource.equals("TMDB", ignoreCase = true)) {
-                "TMDB 热门电影"
-            } else {
-                "IMDb 热门电影"
-            }
-            if (doubanMovies.isNotEmpty() || intlMovies.isNotEmpty()) {
-                dualShelves.add(
-                    ComposeHomeDualShelf(
+            if (catalog.hotMovies.isNotEmpty()) {
+                mergedShelves.add(
+                    ComposeHomeMergedShelf(
                         key = "movies",
-                        leftTitle = "豆瓣热门电影",
-                        leftItems = doubanMovies,
-                        leftBadgePrefix = "豆瓣",
-                        rightTitle = intlLabel,
-                        rightItems = intlMovies,
-                        rightBadgePrefix = catalog.intlMoviesSource.ifBlank { "IMDb" },
+                        title = "热门电影",
+                        items = catalog.hotMovies,
                     ),
                 )
             }
-
-            val doubanAnime = catalog.doubanHotAnime.ifEmpty { catalog.hotAnime }
-            val intlAnime = catalog.bangumiHotAnime.ifEmpty { catalog.hotAnime }
-            val animeIntlLabel = if (catalog.animeIntlSource.equals("TMDB", ignoreCase = true)) {
-                "TMDB 热门动漫"
-            } else {
-                "AniList 热门动漫"
-            }
-            val animeIntlPrefix = catalog.animeIntlSource.ifBlank { "AniList" }
-            if (doubanAnime.isNotEmpty() || intlAnime.isNotEmpty()) {
-                dualShelves.add(
-                    ComposeHomeDualShelf(
+            if (catalog.hotAnime.isNotEmpty()) {
+                mergedShelves.add(
+                    ComposeHomeMergedShelf(
                         key = "anime",
-                        leftTitle = "豆瓣热门动漫",
-                        leftItems = doubanAnime,
-                        leftBadgePrefix = "豆瓣",
-                        rightTitle = animeIntlLabel,
-                        rightItems = intlAnime,
-                        rightBadgePrefix = animeIntlPrefix,
+                        title = "热门动漫",
+                        items = catalog.hotAnime,
                     ),
                 )
             }
-
-            val doubanVariety = catalog.doubanHotVariety.ifEmpty { catalog.hotVariety }
-            val tmdbVariety = catalog.tmdbHotVariety.ifEmpty { catalog.hotVariety }
-            if (doubanVariety.isNotEmpty() || tmdbVariety.isNotEmpty()) {
-                dualShelves.add(
-                    ComposeHomeDualShelf(
+            if (catalog.hotVariety.isNotEmpty()) {
+                mergedShelves.add(
+                    ComposeHomeMergedShelf(
                         key = "variety",
-                        leftTitle = "豆瓣热门综艺",
-                        leftItems = doubanVariety,
-                        leftBadgePrefix = "豆瓣",
-                        rightTitle = "TMDB 热门综艺",
-                        rightItems = tmdbVariety,
-                        rightBadgePrefix = "TMDB",
+                        title = "热门综艺",
+                        items = catalog.hotVariety,
                     ),
                 )
             }
@@ -340,7 +309,7 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             heroItems = catalog?.hero ?: emptyList(),
             continueWatching = historyCards,
             hotDramas = if (!a.privateMode) catalog?.hotDramas ?: emptyList() else emptyList(),
-            dualShelves = dualShelves,
+            mergedShelves = mergedShelves,
             siteName = SourceDisplayName.format(a, host.site.name),
             categories = catTabs,
             activeCategoryId = st?.category ?: "",

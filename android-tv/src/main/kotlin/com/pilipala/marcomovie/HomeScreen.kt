@@ -19,10 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.poixtig.kino.ui.KinoHeroAmbientPlaceholderView
-import com.poixtig.kino.ui.KinoHeroBackdropStageView
-import com.poixtig.kino.ui.KinoHeroCoverImageView
-import com.poixtig.kino.ui.KinoHeroFeatherScrimView
+// Legacy Hero View classes removed; Compose renders Home Hero natively.
 import com.poixtig.kino.ui.KinoSourceChevronDrawable
 import java.io.File
 import java.util.WeakHashMap
@@ -38,7 +35,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     @JvmField var viewportPostersDeferred: Boolean = false
     private var deferredFocusWork: Runnable? = null
 
-    @JvmField val curatedRenderer: HomeCuratedRenderer = HomeCuratedRenderer(this)
+    // Legacy HomeCuratedRenderer removed; Compose Home owns curated rendering.
     @JvmField internal val composeBridge: com.pilipala.marcomovie.compose.KinoComposeHomeBridge =
         com.pilipala.marcomovie.compose.KinoComposeHomeBridge(this)
     @JvmField val COLUMNS: Int
@@ -54,10 +51,10 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     @JvmField var curatedHost: LinearLayout? = null
     @JvmField var curatedHeroBtn: View? = null
     @JvmField var curatedHeroHeightPx: Int = 0
-    @JvmField var heroBackdropStage: KinoHeroBackdropStageView? = null
-    @JvmField var heroAmbientPlaceholder: KinoHeroAmbientPlaceholderView? = null
-    @JvmField var heroArt: KinoHeroCoverImageView? = null
-    @JvmField var heroFeatherScrim: KinoHeroFeatherScrimView? = null
+    @JvmField var heroBackdropStage: View? = null
+    @JvmField var heroAmbientPlaceholder: View? = null
+    @JvmField var heroArt: ImageView? = null
+    @JvmField var heroFeatherScrim: View? = null
     @JvmField var heroBackdropStageHeightPx: Int = 0
     @JvmField var heroEyebrowView: TextView? = null
     @JvmField var heroArtisticTitle: TvArtisticTitleView? = null
@@ -1403,42 +1400,29 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     }
 
     private fun renderCuratedSection(catalog: TvCuratedHome.Catalog) {
-        curatedRenderer.renderCuratedSection(catalog)
         composeBridge.sync()
     }
 
-    fun completeColdMovieShelf() {
-        curatedRenderer.completeColdMovieShelf()
-    }
+    fun completeColdMovieShelf() {}
 
     private fun renderCuratedFirstShelfRow(hotDramas: List<Cms.Video>?) {
-        curatedRenderer.renderCuratedFirstShelfRow(hotDramas)
+        composeBridge.sync()
     }
 
-    fun syncBackdropScrollState(scrollY: Int) {
-        curatedRenderer.syncBackdropScrollState(scrollY)
-    }
+    fun syncBackdropScrollState(scrollY: Int) {}
 
-    fun maybeFollowCardAmbient(art: ImageView) {
-        curatedRenderer.maybeFollowCardAmbient(art)
-    }
+    fun maybeFollowCardAmbient(art: ImageView) {}
 
-    fun cancelHeroPreview() {
-        curatedRenderer.cancelHeroPreview()
-    }
+    fun cancelHeroPreview() {}
 
-    fun scheduleHeroPreview(item: Cms.Video, eyebrowLabel: String) {
-        curatedRenderer.scheduleHeroPreview(item, eyebrowLabel)
-    }
+    fun scheduleHeroPreview(item: Cms.Video, eyebrowLabel: String) {}
 
     fun scheduleHeroPreview(
         anchorView: View?,
         item: Cms.Video,
         eyebrowLabel: String,
         requireTopLibraryScrollZone: Boolean,
-    ) {
-        curatedRenderer.scheduleHeroPreview(anchorView, item, eyebrowLabel, requireTopLibraryScrollZone)
-    }
+    ) {}
 
     fun historySection() {}
 
@@ -2182,8 +2166,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         private const val NAVIGATION_QUIET_MS: Long = 110L
         const val CURATED_HISTORY_SHELF_TITLE: String = "未完待续"
 
-        @JvmField val BOTTOM_FEATHER_POSITIONS: FloatArray = KinoHeroBackdropStageView.BOTTOM_FEATHER_POSITIONS
-        @JvmField val BOTTOM_FEATHER_ALPHAS: FloatArray = KinoHeroBackdropStageView.BOTTOM_FEATHER_ALPHAS
+        @JvmField val BOTTOM_FEATHER_POSITIONS: FloatArray = floatArrayOf(0.0f, 0.72f, 0.90f, 1.0f)
+        @JvmField val BOTTOM_FEATHER_ALPHAS: FloatArray = floatArrayOf(0.0f, 0.0f, 0.65f, 1.0f)
 
         private val APPEARANCE_KEYS =
             arrayOf(
@@ -2295,7 +2279,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             all: List<WatchHistory.Entry>?,
             privateMode: Boolean,
         ): List<WatchHistory.Entry> {
-            return HomeCuratedRenderer.selectCuratedRecentHistory(all, privateMode)
+            return KinoHomeCuratedLayoutAndMetaSupport.selectCuratedRecentHistory(all, privateMode, 2)
         }
 
         @JvmStatic
@@ -2304,12 +2288,12 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             privateMode: Boolean,
             maxCount: Int,
         ): List<WatchHistory.Entry> {
-            return HomeCuratedRenderer.selectCuratedRecentHistory(all, privateMode, maxCount)
+            return KinoHomeCuratedLayoutAndMetaSupport.selectCuratedRecentHistory(all, privateMode, maxCount)
         }
 
         @JvmStatic
         fun buildCuratedHistorySignature(entries: List<WatchHistory.Entry>?): String {
-            return HomeCuratedRenderer.buildCuratedHistorySignature(entries)
+            return KinoHomeCuratedLayoutAndMetaSupport.buildCuratedHistorySignature(entries)
         }
 
         @JvmStatic
@@ -2318,7 +2302,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             scrollY: Int,
             stageHeightPx: Int,
         ): Boolean {
-            return HomeCuratedRenderer.shouldAllowCardAmbientFollow(
+            return KinoHomeCuratedLayoutAndMetaSupport.shouldAllowCardAmbientFollow(
                 fullBleedTvHero,
                 scrollY,
                 stageHeightPx,
@@ -2326,13 +2310,11 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         }
 
         @JvmStatic
-        fun curatedCatalogRefreshDelayMs(live: Boolean, stale: Boolean): Long {
-            return HomeCuratedRenderer.curatedCatalogRefreshDelayMs(live, stale)
-        }
+        fun curatedCatalogRefreshDelayMs(live: Boolean, stale: Boolean): Long = 0L
 
         @JvmStatic
         fun carouselHandlesKey(key: Int, count: Int, index: Int, leftDock: Boolean): Boolean {
-            return HomeCuratedRenderer.carouselHandlesKey(key, count, index, leftDock)
+            return KinoHomeCuratedLayoutAndMetaSupport.carouselHandlesKey(key, count, index, leftDock)
         }
 
         @JvmStatic

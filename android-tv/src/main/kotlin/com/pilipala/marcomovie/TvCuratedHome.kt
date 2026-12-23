@@ -36,7 +36,7 @@ internal object TvCuratedHome {
     const val TAG_DRAMA = "剧集"
     const val TAG_ANIME = "动漫"
     const val TAG_VARIETY = "综艺"
-    private const val CACHE_FILE = "tv_curated_home_v5.json"
+    private const val CACHE_FILE = "tv_curated_home_v6.json"
     private const val LEGACY_CACHE_FILE = "tv_curated_home_v1.json"
     private const val CACHE_TTL_MS = 2L * 60L * 60L * 1000L
     const val STALE_CACHE_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
@@ -256,7 +256,7 @@ internal object TvCuratedHome {
                         arrayOf("show_hot", "https://m.douban.com/tv/"),
                         arrayOf("show_foreign", "https://m.douban.com/tv/")
                     )
-                val bodies = arrayOfNulls<String>(doubanSpecs.size + 7)
+                val bodies = arrayOfNulls<String>(doubanSpecs.size + 8)
                 val tasks = ArrayList<Future<*>>(bodies.size)
                 for (idx in doubanSpecs.indices) {
                     tasks.add(
@@ -275,6 +275,7 @@ internal object TvCuratedHome {
                 val tmdbMoviesIdx = doubanSpecs.size + 4
                 val tmdbVarietyIdx = doubanSpecs.size + 5
                 val tmdbAnimeIdx = doubanSpecs.size + 6
+                val tmdbDramasIdx = doubanSpecs.size + 7
                 tasks.add(
                     CURATED_POOL.submit {
                         bodies[biliBangumiIdx] =
@@ -345,6 +346,15 @@ internal object TvCuratedHome {
                                 )
                         }
                     )
+                    tasks.add(
+                        CURATED_POOL.submit {
+                            bodies[tmdbDramasIdx] =
+                                httpGet(
+                                    "$tmdbApiBase/3/tv/popular?api_key=$tmdbKey&language=zh-CN&page=1",
+                                    "https://www.themoviedb.org/"
+                                )
+                        }
+                    )
                 }
 
                 val deadlineMs = System.currentTimeMillis() + 4200L
@@ -356,7 +366,7 @@ internal object TvCuratedHome {
                         f.cancel(true)
                     }
                 }
-                val dramas =
+                val doubanDramas =
                     interleaveVideoLists(
                         listOf(
                             parseCollectionVideos(bodies[0], TAG_DRAMA),
@@ -366,6 +376,12 @@ internal object TvCuratedHome {
                             parseCollectionVideos(bodies[4], TAG_DRAMA)
                         ),
                         18
+                    )
+                val tmdbDramasParsed = parseTmdbListJson(bodies[tmdbDramasIdx], tmdbImgBase, TAG_DRAMA)
+                val dramas =
+                    interleaveVideoLists(
+                        listOf(doubanDramas, tmdbDramasParsed),
+                        24
                     )
                 val doubanMovies =
                     interleaveVideoLists(
@@ -399,8 +415,8 @@ internal object TvCuratedHome {
                 }
                 val movies =
                     interleaveVideoLists(
-                        listOf(doubanMovies, doubanWeeklyBestMovies, intlMovies),
-                        18
+                        listOf(doubanMovies, intlMovies, tmdbMoviesParsed, doubanWeeklyBestMovies),
+                        24
                     )
 
                 val doubanAnime = parseCollectionVideos(bodies[8], TAG_ANIME)
@@ -423,8 +439,8 @@ internal object TvCuratedHome {
                 }
                 val anime =
                     interleaveVideoLists(
-                        listOf(doubanAnime, bangumiAnime),
-                        18
+                        listOf(doubanAnime, aniListParsed, tmdbAnimeParsed),
+                        24
                     )
 
                 val doubanVariety = parseCollectionVideos(bodies[9], TAG_VARIETY)
@@ -438,8 +454,8 @@ internal object TvCuratedHome {
                     }
                 val variety =
                     interleaveVideoLists(
-                        listOf(doubanVariety, tmdbVariety),
-                        18
+                        listOf(doubanVariety, tmdbVariety, doubanForeignVariety),
+                        24
                     )
 
                 if (dramas.isNotEmpty() ||

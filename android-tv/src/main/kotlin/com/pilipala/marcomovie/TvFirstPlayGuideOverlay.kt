@@ -110,13 +110,13 @@ internal class TvFirstPlayGuideOverlay(
             setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(18f))
             background = TvGlassTier.createLiquidPanel(a, a.dp(24f).toFloat(), TvGlassTier.currentTier(a))
         }
-        UiCompat.setElevation(card, a.dp(18f).toFloat())
+        UiCompat.setElevation(card, 0f)
 
         val header = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        eyebrowView = a.text("", 12f, 0xff64d2ff.toInt()).apply {
+        eyebrowView = a.text("", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
         header.addView(eyebrowView, LinearLayout.LayoutParams(0, -2, 1f))
@@ -124,18 +124,18 @@ internal class TvFirstPlayGuideOverlay(
             a.text(
                 if (zh) "◀ ▶ 切换 · OK 开始观影" else "◀ ▶ Step · OK Watch",
                 11.5f,
-                0xb8dce8f8.toInt()
+                TvDesignTokens.TEXT_TERTIARY
             )
         header.addView(hintPill)
         card.addView(header, LinearLayout.LayoutParams(-1, -2))
 
-        titleView = a.text("", 21f, 0xfff5f5f7.toInt()).apply {
+        titleView = a.text("", 21f, TvDesignTokens.TEXT_PRIMARY).apply {
             setTypeface(null, Typeface.BOLD)
         }
         val titleLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(6f) }
         card.addView(titleView, titleLp)
 
-        detailView = a.text("", 13.5f, 0xffd2d9e6.toInt()).apply {
+        detailView = a.text("", 13.5f, TvDesignTokens.TEXT_SECONDARY).apply {
             setLineSpacing(a.dp(3f).toFloat(), 1f)
         }
         val detailLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(4f) }

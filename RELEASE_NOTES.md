@@ -1,3 +1,8 @@
+## v0.1.97 (Build 208)
+- **Live TV Screen & Channel Monograms (`TvV17LiveScreen`, `KinoLiveDrawerChannelUiSupport`)**: Fixed white-on-white focused group indicator dot; unified LIVE/favorite badges, inspector actions, group pills, channel cards, error card, and monogram avatars onto anti-blooming Obsidian Glass + Pearl-White invert tokens (`elevation = 0f`, `tnum` on status/group counters); added `2dp` white D-pad focus border on live search input.
+- **Live Import & Gateway Dialogs (`KinoSourceLiveImportDialogs`)**: Added `2dp` white D-pad focus borders on udpxy/EPG/M3U inputs, replaced greenish-grey backgrounds and blue summary text with Obsidian Glass + monochrome tokens.
+- **First-Play Guide & Animated Stage (`TvAppleGuideStageView`, `TvFirstPlayGuideOverlay`, `KinoFirstPlayGuideUiSupport`)**: Fixed two white-on-white text bugs in animated keyboard keys and floating dock callout pills; removed `18dp` card elevation and orange/purple/cyan accents; unified guide buttons to Obsidian Glass + Pearl-White invert; replaced legacy `"片源"` wording with `"来源"`.
+
 ## v0.1.96 (Build 207)
 
 - 弹幕设置面板（`DanmuSettingsPanel`）升级为曜石影院玻璃体系：清除发灰卡片/胶囊底色与杂色错误提示，统一聚焦珍珠白反色 + `2dp` 纯白描边。

@@ -115,20 +115,21 @@ internal object KinoFirstPlayGuideUiSupport {
                 }
         when {
             focused -> {
-                bg.setColor(0xfff5f5f7.toInt())
-                bg.setStroke(maxOf(1, a.dp(2f)), 0xffffffff.toInt())
-                btn.setTextColor(0xff101218.toInt())
+                bg.setColor(TvDesignTokens.FOCUS_FILL_PEARL)
+                bg.setStroke(maxOf(1, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+                btn.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
             }
             primary -> {
-                bg.setColor(0x38ffffff)
-                bg.setStroke(maxOf(1, a.dp(1f)), 0x55ffffff)
-                btn.setTextColor(0xffffffff.toInt())
+                bg.setColor(TvDesignTokens.SURFACE_GLASS_HIGH)
+                bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_SPECULAR)
+                btn.setTextColor(TvDesignTokens.TEXT_PRIMARY)
             }
             else -> {
-                bg.setColor(0x28ffffff)
-                bg.setStroke(maxOf(1, a.dp(1f)), 0x38ffffff)
-                btn.setTextColor(0xfff5f5f7.toInt())
+                bg.setColor(TvDesignTokens.SURFACE_GLASS_LOW)
+                bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+                btn.setTextColor(TvDesignTokens.TEXT_PRIMARY)
             }
         }
+        UiCompat.setElevation(btn, 0f)
     }
 }

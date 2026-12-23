@@ -283,10 +283,10 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
             val ky = keyTop + row * (keyH + dp(2f))
             pillRect.set(kx, ky, kx + keyW, ky + keyH)
             val lit = idx == activeKey
-            fillPaint.color = if (lit) 0xfff5f5f7.toInt() else 0x24ffffff
+            fillPaint.color = if (lit) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW
             canvas.drawRoundRect(pillRect, dp(4f), dp(4f), fillPaint)
             textPaint.textSize = dp(8f)
-            textPaint.color = if (lit) 0xffffffff.toInt() else 0xccededf0.toInt()
+            textPaint.color = if (lit) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_SECONDARY
             canvas.drawText(
                 HOME_KEYS[idx],
                 pillRect.centerX(),
@@ -323,14 +323,14 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
         )
 
         pillRect.set(tempRect.left, tempRect.top, tempRect.left + dp(28f), tempRect.top + dp(16f))
-        fillPaint.color = 0x36ff9f0a
+        fillPaint.color = TvDesignTokens.SURFACE_GLASS_HIGH
         canvas.drawRoundRect(pillRect, dp(4.5f), dp(4.5f), fillPaint)
-        strokePaint.color = 0x70ff9f0a
+        strokePaint.color = TvDesignTokens.STROKE_SPECULAR
         strokePaint.strokeWidth = max(1f, dp(0.75f))
         canvas.drawRoundRect(pillRect, dp(4.5f), dp(4.5f), strokePaint)
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = dp(8.5f)
-        textPaint.color = 0xffffc766.toInt()
+        textPaint.color = TvDesignTokens.TEXT_PRIMARY
         canvas.drawText("4K", pillRect.centerX(), pillRect.centerY() + dp(3f), textPaint)
 
         pillRect.set(
@@ -339,11 +339,11 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
             pillRect.right + dp(72f),
             tempRect.top + dp(16f),
         )
-        fillPaint.color = 0x36f5f5f7
+        fillPaint.color = TvDesignTokens.SURFACE_GLASS_MID
         canvas.drawRoundRect(pillRect, dp(4.5f), dp(4.5f), fillPaint)
-        strokePaint.color = 0x80bf5af2.toInt()
+        strokePaint.color = TvDesignTokens.STROKE_HAIRLINE
         canvas.drawRoundRect(pillRect, dp(4.5f), dp(4.5f), strokePaint)
-        textPaint.color = 0xffeaeaed.toInt()
+        textPaint.color = TvDesignTokens.TEXT_PRIMARY
         canvas.drawText("DV · ATMOS", pillRect.centerX(), pillRect.centerY() + dp(3f), textPaint)
 
         when (chapter) {
@@ -376,15 +376,15 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
                     stageRect.right - inset,
                     stageRect.bottom - dp(76f) + pH,
                 )
-                fillPaint.color = 0xdc241b10.toInt()
+                fillPaint.color = TvDesignTokens.GLASS_PANEL_CINEMA_TOP
                 canvas.drawRoundRect(pillRect, pH * 0.5f, pH * 0.5f, fillPaint)
-                strokePaint.color = 0x88ff9f0a.toInt()
+                strokePaint.color = TvDesignTokens.STROKE_STRONG
                 strokePaint.strokeWidth = dp(1f)
                 canvas.drawRoundRect(pillRect, pH * 0.5f, pH * 0.5f, strokePaint)
                 val sec = max(1, 3 - (chapterPhase * 3f).toInt())
                 textPaint.textAlign = Paint.Align.CENTER
                 textPaint.textSize = dp(9.5f)
-                textPaint.color = 0xffffc766.toInt()
+                textPaint.color = TvDesignTokens.TEXT_PRIMARY
                 canvas.drawText(
                     if (zh) "${sec}s 自动跳过片头" else "Skip Intro ${sec}s",
                     pillRect.centerX(),
@@ -492,13 +492,13 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
                 min(stageRect.right - inset - callW, spotCenterX - callW * 0.5f),
             )
         calloutRect.set(cl, dockRect.top - dp(26f), cl + callW, dockRect.top - dp(6f))
-        fillPaint.color = 0xd8f5f5f7.toInt()
+        fillPaint.color = TvDesignTokens.FOCUS_FILL_PEARL
         canvas.drawRoundRect(calloutRect, dp(10f), dp(10f), fillPaint)
-        strokePaint.color = 0x88ffffff.toInt()
+        strokePaint.color = TvDesignTokens.FOCUS_RIM_WHITE
         strokePaint.strokeWidth = max(1f, dp(0.85f))
         canvas.drawRoundRect(calloutRect, dp(10f), dp(10f), strokePaint)
         textPaint.textSize = dp(8.8f)
-        textPaint.color = 0xffffffff.toInt()
+        textPaint.color = TvDesignTokens.TEXT_ON_FOCUS
         canvas.drawText(
             info.chipLabel,
             calloutRect.centerX(),
@@ -649,7 +649,7 @@ class TvAppleGuideStageView(context: Context, private val zh: Boolean) : View(co
                             "episodes",
                             "选集 / 换源",
                             "选集与无缝切换线路",
-                            "底部点击「选集」或「线路」，无需退出即可秒切剧集与高清晰度片源。",
+                            "底部点击「选集」或「线路」，无需退出即可秒切剧集与高清晰度来源。",
                         )
                     1 ->
                         ChapterInfo(

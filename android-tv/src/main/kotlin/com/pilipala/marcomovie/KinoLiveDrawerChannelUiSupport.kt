@@ -14,21 +14,15 @@ internal object KinoLiveDrawerChannelUiSupport {
 
     @JvmStatic
     fun channelMonogramBgColor(channelName: String?): Int {
-        if (channelName == null || channelName.trim().isEmpty()) return 0x26ffffff
+        if (channelName == null || channelName.trim().isEmpty()) return TvDesignTokens.SURFACE_GLASS_LOW
         val u = channelName.trim().uppercase(Locale.ROOT)
         if (u.contains("CCTV") || u.contains("央视") || u.contains("CGTN")) {
-            return 0x42b91c1c
+            return TvDesignTokens.SURFACE_GLASS_HIGH
         }
-        if (u.contains("卫视")) {
-            return 0x3e1d4ed8
+        if (u.contains("卫视") || u.contains("电影") || u.contains("影院") || u.contains("剧场") || u.contains("CHC")) {
+            return TvDesignTokens.SURFACE_GLASS_MID
         }
-        if (u.contains("电影") || u.contains("影院") || u.contains("剧场") || u.contains("CHC")) {
-            return 0x40b45309
-        }
-        if (u.contains("体育") || u.contains("NBA") || u.contains("足球") || u.contains("电竞")) {
-            return 0x3e047857
-        }
-        return 0x24ffffff
+        return TvDesignTokens.SURFACE_GLASS_LOW
     }
 
     @JvmStatic

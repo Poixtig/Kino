@@ -65,11 +65,19 @@ internal object KinoSourceLiveImportDialogs {
         val input = EditText(a)
         input.isSingleLine = true
         input.hint = "例如 http://…:4022（路由器局域网地址:端口）"
-        input.setHintTextColor(0xff6b7280.toInt())
-        input.setTextColor(MainActivity.WHITE)
+        input.setHintTextColor(TvDesignTokens.TEXT_TERTIARY)
+        input.setTextColor(TvDesignTokens.TEXT_PRIMARY)
         input.textSize = 14f
         input.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
-        input.background = a.bg(0xff1e2623.toInt(), 12f)
+        input.background = TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_HIGH, a.dp(12f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, a.dp(1f))
+        input.setOnFocusChangeListener { _, focused ->
+            input.background = TvV17Surface.rounded(
+                TvDesignTokens.SURFACE_GLASS_HIGH,
+                a.dp(12f).toFloat(),
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+                a.dp(if (focused) 2f else 1f),
+            )
+        }
         val current = prefs.getString(Prefs.LIVE_UDPXY_URL, "").orEmpty()
         if (current.isNotEmpty()) {
             input.setText(current)
@@ -122,11 +130,19 @@ internal object KinoSourceLiveImportDialogs {
         val input = EditText(a)
         input.isSingleLine = true
         input.hint = "例如 https://…/epg.xml.gz"
-        input.setHintTextColor(0xff6b7280.toInt())
-        input.setTextColor(MainActivity.WHITE)
+        input.setHintTextColor(TvDesignTokens.TEXT_TERTIARY)
+        input.setTextColor(TvDesignTokens.TEXT_PRIMARY)
         input.textSize = 14f
         input.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
-        input.background = a.bg(0xff1e2623.toInt(), 12f)
+        input.background = TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_HIGH, a.dp(12f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, a.dp(1f))
+        input.setOnFocusChangeListener { _, focused ->
+            input.background = TvV17Surface.rounded(
+                TvDesignTokens.SURFACE_GLASS_HIGH,
+                a.dp(12f).toFloat(),
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+                a.dp(if (focused) 2f else 1f),
+            )
+        }
         val current = prefs.getString(Prefs.LIVE_EPG_URL, "").orEmpty()
         if (current.isNotEmpty()) {
             input.setText(current)
@@ -188,7 +204,12 @@ internal object KinoSourceLiveImportDialogs {
         if (primary) btn.setTypeface(null, Typeface.BOLD)
         btn.gravity = Gravity.CENTER
         btn.setPadding(a.dp(14f), a.dp(11f), a.dp(14f), a.dp(11f))
-        btn.background = a.bg(if (primary) 0x36ffffff else 0x18ffffff, 999f)
+        btn.background = TvV17Surface.rounded(
+            if (primary) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
+            a.dp(999f).toFloat(),
+            if (primary) TvDesignTokens.STROKE_SPECULAR else TvDesignTokens.STROKE_HAIRLINE,
+            a.dp(1f),
+        )
         MobileDetailScreen.bindTouchFeedback(btn)
         btn.setOnClickListener { onClick.run() }
         return btn
@@ -225,19 +246,27 @@ internal object KinoSourceLiveImportDialogs {
                 summary.append(savedList[i].name)
             }
             if (savedList.size > 3) summary.append(" …")
-            panel.addView(a.text(summary.toString(), 12f, 0xff60a5fa.toInt()))
+            panel.addView(a.text(summary.toString(), 12f, TvDesignTokens.TEXT_PRIMARY))
         }
         a.gap(panel, 10)
 
         val holder = arrayOfNulls<AppDialog>(1)
         val input = EditText(a)
         input.hint = "https://…/ipv6.m3u 或 #EXTM3U…（添加新直播源）"
-        input.setHintTextColor(0xff6b7280.toInt())
-        input.setTextColor(MainActivity.WHITE)
+        input.setHintTextColor(TvDesignTokens.TEXT_TERTIARY)
+        input.setTextColor(TvDesignTokens.TEXT_PRIMARY)
         input.textSize = 14f
         input.maxLines = 4
         input.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
-        input.background = a.bg(0xff1e2623.toInt(), 12f)
+        input.background = TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_HIGH, a.dp(12f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, a.dp(1f))
+        input.setOnFocusChangeListener { _, focused ->
+            input.background = TvV17Surface.rounded(
+                TvDesignTokens.SURFACE_GLASS_HIGH,
+                a.dp(12f).toFloat(),
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+                a.dp(if (focused) 2f else 1f),
+            )
+        }
         panel.addView(
             TvQrInputHelper.wrapWithFileUpload(
                 a,

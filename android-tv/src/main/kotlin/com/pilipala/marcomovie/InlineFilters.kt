@@ -117,22 +117,24 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 mode = "expanded"
                 schema = signature
                 setPadding(a.dp(12f), a.dp(8f), a.dp(10f), a.dp(8f))
-                val panelBg = a.bg(0x8216161a.toInt(), 18f)
-                panelBg.setStroke(max(1, a.dp(0.8f)), 0x26ffffff)
+                val panelBg = a.bg(TvDesignTokens.SURFACE_GLASS_HIGH, 18f)
+                panelBg.setStroke(max(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
                 background = panelBg
 
                 val header = a.row()
                 header.gravity = Gravity.CENTER_VERTICAL
                 header.setPadding(a.dp(2f), 0, a.dp(2f), a.dp(6f))
                 val badge = a.text(
-                    if (remoteBacked) "片源筛选" else "智能筛选",
+                    if (remoteBacked) "来源筛选" else "智能筛选",
                     10.5f * home.navScale,
-                    0xFFF0F0F3.toInt()
+                    TvDesignTokens.TEXT_PRIMARY
                 )
                 badge.setTypeface(null, Typeface.BOLD)
                 badge.isSingleLine = true
                 badge.setPadding(a.dp(8f), a.dp(2.5f), a.dp(8f), a.dp(2.5f))
-                badge.background = a.bg(0x26FFFFFF, 999f)
+                badge.background = a.bg(TvDesignTokens.SURFACE_GLASS_MID, 999f).apply {
+                    setStroke(max(1, a.dp(1f)), TvDesignTokens.STROKE_SPECULAR)
+                }
                 header.addView(badge, LayoutParams(-2, -2))
 
                 val hint = a.text(
@@ -187,8 +189,8 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             mode = "summary"
             schema = ""
             setPadding(a.dp(14f), a.dp(5f), a.dp(8f), a.dp(5f))
-            val barBg = a.bg(0x7616161a, 16f)
-            barBg.setStroke(max(1, a.dp(0.8f)), 0x26ffffff)
+            val barBg = a.bg(TvDesignTokens.SURFACE_GLASS_MID, 16f)
+            barBg.setStroke(max(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
             background = barBg
             val row = a.row()
             row.tag = "home-filter-summary"

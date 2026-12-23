@@ -25,9 +25,17 @@ internal object KinoLocalDriveUiSupport {
 
     @JvmStatic
     fun stylePill(a: MainActivity, btn: Button, focused: Boolean, active: Boolean) {
-        val bg = if (focused) 0xf8ffffff.toInt() else if (active) 0x38f5f5f7 else 0x20ffffff
-        val stroke = if (focused) 0xffffffff.toInt() else if (active) 0x88f5f5f7.toInt() else 0x26ffffff
-        val strokePx = maxOf(1, a.dp(1f))
+        val bg = when {
+            focused -> TvDesignTokens.FOCUS_FILL_PEARL
+            active -> TvDesignTokens.SURFACE_GLASS_HIGH
+            else -> TvDesignTokens.SURFACE_GLASS_LOW
+        }
+        val stroke = when {
+            focused -> TvDesignTokens.FOCUS_RIM_WHITE
+            active -> TvDesignTokens.STROKE_STRONG
+            else -> TvDesignTokens.STROKE_HAIRLINE
+        }
+        val strokePx = maxOf(1, a.dp(if (focused) 2f else 1f))
         val existing = btn.background as? GradientDrawable
         if (existing != null) {
             existing.setColor(bg)
@@ -35,10 +43,17 @@ internal object KinoLocalDriveUiSupport {
         } else {
             btn.background = TvV17Surface.rounded(bg, a.dp(18f).toFloat(), stroke, strokePx)
         }
-        btn.setTextColor(if (focused) 0xff0e0e11.toInt() else if (active) Color.WHITE else 0xdceeeef1.toInt())
+        btn.setTextColor(
+            when {
+                focused -> TvDesignTokens.TEXT_ON_FOCUS
+                active -> TvDesignTokens.TEXT_PRIMARY
+                else -> TvDesignTokens.TEXT_SECONDARY
+            }
+        )
         val scale = if (focused) (if (a.reduced) 1f else 1.035f) else 1f
         btn.scaleX = scale
         btn.scaleY = scale
+        UiCompat.setElevation(btn, 0f)
     }
 
     @JvmStatic

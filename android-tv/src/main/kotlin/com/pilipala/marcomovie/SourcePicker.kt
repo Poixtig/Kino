@@ -624,25 +624,37 @@ object SourcePicker {
             panel.addView(topBar, LinearLayout.LayoutParams(-1, -2))
 
             tabLinesSpring = FocusMotion.bindCustomSpring(a, tabLines, 1.035f) { p ->
-                val baseBg = if (currentTab == TAB_LINES) 0x52ffffff else 0x22ffffff
+                val active = currentTab == TAB_LINES
+                val baseBg = if (active) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW
+                val baseStroke = if (active) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE
                 if (tabLines.background !is GradientDrawable) {
-                    tabLines.background = makeCardDrawable(a, baseBg, 0, 0, 12)
+                    tabLines.background = makeCardDrawable(a, baseBg, baseStroke, maxOf(1, a.dp(1f)), 12)
                 }
-                (tabLines.background as GradientDrawable)
-                    .setColor(FocusMotion.lerpColor(baseBg, MainActivity.WHITE, p))
+                val gd = tabLines.background as GradientDrawable
+                gd.setColor(FocusMotion.lerpColor(baseBg, TvDesignTokens.FOCUS_FILL_PEARL, p))
+                gd.setStroke(
+                    maxOf(1, a.dp(if (p > 0.35f) 2f else 1f)),
+                    FocusMotion.lerpColor(baseStroke, TvDesignTokens.FOCUS_RIM_WHITE, p)
+                )
                 tabLines.setTextColor(
-                    FocusMotion.lerpColor(MainActivity.WHITE, MainActivity.DARK, p)
+                    FocusMotion.lerpColor(TvDesignTokens.TEXT_PRIMARY, TvDesignTokens.TEXT_ON_FOCUS, p)
                 )
             }
             tabSubsSpring = FocusMotion.bindCustomSpring(a, tabSubs, 1.035f) { p ->
-                val baseBg = if (currentTab != TAB_LINES) 0x52ffffff else 0x22ffffff
+                val active = currentTab != TAB_LINES
+                val baseBg = if (active) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW
+                val baseStroke = if (active) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE
                 if (tabSubs.background !is GradientDrawable) {
-                    tabSubs.background = makeCardDrawable(a, baseBg, 0, 0, 12)
+                    tabSubs.background = makeCardDrawable(a, baseBg, baseStroke, maxOf(1, a.dp(1f)), 12)
                 }
-                (tabSubs.background as GradientDrawable)
-                    .setColor(FocusMotion.lerpColor(baseBg, MainActivity.WHITE, p))
+                val gd = tabSubs.background as GradientDrawable
+                gd.setColor(FocusMotion.lerpColor(baseBg, TvDesignTokens.FOCUS_FILL_PEARL, p))
+                gd.setStroke(
+                    maxOf(1, a.dp(if (p > 0.35f) 2f else 1f)),
+                    FocusMotion.lerpColor(baseStroke, TvDesignTokens.FOCUS_RIM_WHITE, p)
+                )
                 tabSubs.setTextColor(
-                    FocusMotion.lerpColor(MainActivity.WHITE, MainActivity.DARK, p)
+                    FocusMotion.lerpColor(TvDesignTokens.TEXT_PRIMARY, TvDesignTokens.TEXT_ON_FOCUS, p)
                 )
             }
             refreshTabStyles = Runnable {
@@ -794,9 +806,9 @@ object SourcePicker {
                 val tb = topToolButtons[ti]
                 val previewMsg = topToolPreviews[ti]
                 val accent = ti == 0
-                val baseBg = if (accent) 0x38ffffff else 0x22ffffff
-                val baseStroke = if (accent) 0x70ffffff else 0x34ffffff
-                val focusStroke = 0xffffffff.toInt()
+                val baseBg = if (accent) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW
+                val baseStroke = if (accent) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE
+                val focusStroke = TvDesignTokens.FOCUS_RIM_WHITE
                 val focusScale = if (accent) 1.085f else 1.06f
                 val focusElev = a.dp(if (accent) 10f else 6f).toFloat()
                 tb.id = View.generateViewId()
@@ -893,7 +905,9 @@ object SourcePicker {
             focusPreview.setLineSpacing(a.dp(1f).toFloat(), 1.06f)
             applyFastTextProps(focusPreview)
             focusPreview.setPadding(a.dp(12f), a.dp(3f), a.dp(12f), a.dp(3f))
-            focusPreview.background = a.bg(0xff1e1e24.toInt(), 10f)
+            focusPreview.background = a.bg(TvDesignTokens.SURFACE_GLASS_MID, 10f).apply {
+                setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+            }
             val fpLp = LinearLayout.LayoutParams(innerWidth, a.dp(if (tv) 42f else 38f))
             fpLp.topMargin = a.dp(6f)
             panel.addView(focusPreview, fpLp)
@@ -915,10 +929,12 @@ object SourcePicker {
             grpScroll.addView(grpRow, FrameLayout.LayoutParams(-2, -2))
             linesPane.addView(grpScroll, LinearLayout.LayoutParams(-1, -2))
 
-            linesEmptyView = a.text("当前暂无已启用片源，请切换至「管理订阅源」启用或导入订阅。", 14f, 0xffe8e4c4.toInt())
+            linesEmptyView = a.text("当前暂无已启用来源，请切换至「管理订阅源」启用或导入订阅。", 14f, TvDesignTokens.TEXT_PRIMARY)
             linesEmptyView.tag = "source-lines-empty"
             linesEmptyView.setPadding(a.dp(14f), a.dp(16f), a.dp(14f), a.dp(16f))
-            linesEmptyView.background = a.bg(0x33585643, 12f)
+            linesEmptyView.background = a.bg(TvDesignTokens.SURFACE_GLASS_MID, 12f).apply {
+                setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_SPECULAR)
+            }
             linesEmptyView.visibility = View.GONE
             linesPane.addView(linesEmptyView, LinearLayout.LayoutParams(-1, -2))
 
@@ -1176,14 +1192,19 @@ object SourcePicker {
                             pill.id = View.generateViewId()
                             val pillSpring = FocusMotion.bindCustomSpring(a, pill, 1.038f) { p ->
                                 val active = "source-group:$activeGroup" == pill.tag
-                                val baseBg = if (active) 0x52ffffff else 0x22ffffff
+                                val baseBg = if (active) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW
+                                val baseStroke = if (active) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE
                                 if (pill.background !is GradientDrawable) {
-                                    pill.background = makeCardDrawable(a, baseBg, 0, 0, 10)
+                                    pill.background = makeCardDrawable(a, baseBg, baseStroke, maxOf(1, a.dp(1f)), 10)
                                 }
-                                (pill.background as GradientDrawable)
-                                    .setColor(FocusMotion.lerpColor(baseBg, MainActivity.WHITE, p))
+                                val gd = pill.background as GradientDrawable
+                                gd.setColor(FocusMotion.lerpColor(baseBg, TvDesignTokens.FOCUS_FILL_PEARL, p))
+                                gd.setStroke(
+                                    maxOf(1, a.dp(if (p > 0.35f) 2f else 1f)),
+                                    FocusMotion.lerpColor(baseStroke, TvDesignTokens.FOCUS_RIM_WHITE, p)
+                                )
                                 pill.setTextColor(
-                                    FocusMotion.lerpColor(MainActivity.WHITE, MainActivity.DARK, p)
+                                    FocusMotion.lerpColor(TvDesignTokens.TEXT_PRIMARY, TvDesignTokens.TEXT_ON_FOCUS, p)
                                 )
                             }
                             groupPillSprings[pill] = pillSpring
@@ -1224,12 +1245,22 @@ object SourcePicker {
                             batchBtn.id = View.generateViewId()
                             val batchSpring = FocusMotion.bindCustomSpring(a, batchBtn, 1.038f) { p ->
                                 if (batchBtn.background !is GradientDrawable) {
-                                    batchBtn.background = makeCardDrawable(a, 0x26ffffff, 0, 0, 10)
+                                    batchBtn.background = makeCardDrawable(
+                                        a,
+                                        TvDesignTokens.SURFACE_GLASS_LOW,
+                                        TvDesignTokens.STROKE_HAIRLINE,
+                                        maxOf(1, a.dp(1f)),
+                                        10
+                                    )
                                 }
-                                (batchBtn.background as GradientDrawable)
-                                    .setColor(FocusMotion.lerpColor(0x26ffffff, MainActivity.WHITE, p))
+                                val gd = batchBtn.background as GradientDrawable
+                                gd.setColor(FocusMotion.lerpColor(TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.FOCUS_FILL_PEARL, p))
+                                gd.setStroke(
+                                    maxOf(1, a.dp(if (p > 0.35f) 2f else 1f)),
+                                    FocusMotion.lerpColor(TvDesignTokens.STROKE_HAIRLINE, TvDesignTokens.FOCUS_RIM_WHITE, p)
+                                )
                                 batchBtn.setTextColor(
-                                    FocusMotion.lerpColor(MainActivity.WHITE, MainActivity.DARK, p)
+                                    FocusMotion.lerpColor(TvDesignTokens.TEXT_PRIMARY, TvDesignTokens.TEXT_ON_FOCUS, p)
                                 )
                             }
                             groupPillSprings[batchBtn] = batchSpring
@@ -1497,10 +1528,12 @@ object SourcePicker {
             subsPane.addView(subsNotice, snLp)
 
             val zeroBanner =
-                a.text("所有订阅均已停用。选择下方任一卡片即可重新启用，配置、收藏与历史均已保留。", 13f, 0xffe8e4c4.toInt())
+                a.text("所有订阅均已停用。选择下方任一卡片即可重新启用，配置、收藏与历史均已保留。", 13f, TvDesignTokens.TEXT_PRIMARY)
             zeroBanner.tag = "subs-zero-enabled-banner"
             zeroBanner.setPadding(a.dp(12f), a.dp(8f), a.dp(12f), a.dp(8f))
-            zeroBanner.background = a.bg(0x44585643, 10f)
+            zeroBanner.background = a.bg(TvDesignTokens.SURFACE_GLASS_MID, 10f).apply {
+                setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_SPECULAR)
+            }
             zeroBanner.visibility = View.GONE
             applyFastTextProps(zeroBanner)
             val zbLp = LinearLayout.LayoutParams(-1, -2)
@@ -1727,14 +1760,25 @@ object SourcePicker {
         }
 
         private fun applyGroupPillVisual(p: Button, active: Boolean, focused: Boolean) {
-            val bg = if (focused) MainActivity.WHITE else if (active) 0x52ffffff else 0x22ffffff
+            val bg = when {
+                focused -> TvDesignTokens.FOCUS_FILL_PEARL
+                active -> TvDesignTokens.SURFACE_GLASS_HIGH
+                else -> TvDesignTokens.SURFACE_GLASS_LOW
+            }
+            val stroke = when {
+                focused -> TvDesignTokens.FOCUS_RIM_WHITE
+                active -> TvDesignTokens.STROKE_STRONG
+                else -> TvDesignTokens.STROKE_HAIRLINE
+            }
+            val strokePx = maxOf(1, activity.dp(if (focused) 2f else 1f))
             val curBg = p.background
             if (curBg is GradientDrawable) {
                 curBg.setColor(bg)
+                curBg.setStroke(strokePx, stroke)
             } else {
-                p.background = makeCardDrawable(activity, bg, 0, 0, 10)
+                p.background = makeCardDrawable(activity, bg, stroke, strokePx, 10)
             }
-            p.setTextColor(if (focused) MainActivity.DARK else MainActivity.WHITE)
+            p.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
         }
 
         fun focusTopQrConsole(animateEntrance: Boolean) {

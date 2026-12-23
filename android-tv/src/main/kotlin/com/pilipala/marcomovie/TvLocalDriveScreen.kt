@@ -86,11 +86,16 @@ internal class TvLocalDriveScreen(private val a: MainActivity) {
         }
         header.addView(heading, LinearLayout.LayoutParams(-2, -2))
 
-        val badge = a.text("本地影视海报墙", 12f, 0xccebebf5.toInt()).apply {
+        val badge = a.text("本地影视海报墙", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
             setTypeface(null, Typeface.BOLD)
             setPadding(a.dp(12f), a.dp(5f), a.dp(12f), a.dp(5f))
             background =
-                TvV17Surface.rounded(0x22ffffff, a.dp(999f).toFloat(), 0x2a818cf8, a.dp(1f))
+                TvV17Surface.rounded(
+                    TvDesignTokens.SURFACE_GLASS_LOW,
+                    a.dp(999f).toFloat(),
+                    TvDesignTokens.STROKE_HAIRLINE,
+                    maxOf(1, a.dp(1f))
+                )
         }
         summaryBadge = badge
         val pillLp = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = a.dp(14f) }
@@ -98,10 +103,7 @@ internal class TvLocalDriveScreen(private val a: MainActivity) {
 
         header.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
 
-        val clockText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        val clock = a.text(clockText, 15.5f, 0xb8ebebf5.toInt()).apply {
-            setTypeface(null, Typeface.BOLD)
-        }
+        val clock = TvPageSurface.clock(a)
         header.addView(clock)
         body.addView(header, LinearLayout.LayoutParams(-1, -2))
     }
@@ -339,9 +341,9 @@ internal class TvLocalDriveScreen(private val a: MainActivity) {
                 setPadding(a.dp(32f), a.dp(36f), a.dp(32f), a.dp(36f))
                 background =
                     TvV17Surface.rounded(
-                        0x4d151b26,
+                        TvDesignTokens.SURFACE_GLASS_MID,
                         a.dp(20f).toFloat(),
-                        0x22ffffff,
+                        TvDesignTokens.STROKE_HAIRLINE,
                         Math.max(1, a.dp(1f))
                     )
             }

@@ -96,7 +96,9 @@ internal object TvOnlineSubtitleDialog {
             setHintTextColor(0x88ffffff.toInt())
             textSize = 14f
             setPadding(a.dp(14f), a.dp(9f), a.dp(14f), a.dp(9f))
-            background = a.bg(0x26ffffff, 12f)
+            background = a.bg(TvDesignTokens.SURFACE_GLASS_LOW, 12f).apply {
+                setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+            }
         }
         val inLp = LinearLayout.LayoutParams(0, -2, 1f).apply {
             rightMargin = a.dp(10f)
@@ -376,25 +378,26 @@ internal object TvOnlineSubtitleDialog {
                         setPadding(a.dp(12f), a.dp(9f), a.dp(12f), a.dp(9f))
                     }
                     val cardBg = GradientDrawable().apply {
-                        setColor(if (isCurrent) 0x2cffffff else 0x18ffffff)
+                        setColor(if (isCurrent) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW)
                         cornerRadius = a.dp(10f).toFloat()
-                        setStroke(a.dp(1f), if (isCurrent) 0xaaffffff.toInt() else 0x24ffffff)
+                        setStroke(maxOf(1, a.dp(1f)), if (isCurrent) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE)
                     }
                     card.background = cardBg
+                    UiCompat.setElevation(card, 0f)
                     card.setOnFocusChangeListener { _, hasFocus ->
                         cardBg.setColor(
                             when {
-                                hasFocus -> 0x38ffffff
-                                isCurrent -> 0x2cffffff
-                                else -> 0x18ffffff
+                                hasFocus -> 0xe61a1e29.toInt()
+                                isCurrent -> TvDesignTokens.SURFACE_GLASS_HIGH
+                                else -> TvDesignTokens.SURFACE_GLASS_LOW
                             }
                         )
                         cardBg.setStroke(
-                            a.dp(if (hasFocus) 2f else 1f),
+                            maxOf(1, a.dp(if (hasFocus) 2f else 1f)),
                             when {
-                                hasFocus -> 0xffffffff.toInt()
-                                isCurrent -> 0xaaffffff.toInt()
-                                else -> 0x24ffffff
+                                hasFocus -> TvDesignTokens.FOCUS_RIM_WHITE
+                                isCurrent -> TvDesignTokens.STROKE_STRONG
+                                else -> TvDesignTokens.STROKE_HAIRLINE
                             }
                         )
                     }

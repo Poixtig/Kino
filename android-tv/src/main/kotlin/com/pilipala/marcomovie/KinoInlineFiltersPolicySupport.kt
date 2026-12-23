@@ -69,14 +69,20 @@ internal object KinoInlineFiltersPolicySupport {
     fun styleAction(a: MainActivity, button: TextView?) {
         if (button == null) return
         val focused = button.hasFocus()
-        button.setTextColor(if (focused) 0xff16161a.toInt() else 0xffdbdbde.toInt())
-        val bg = a.bg(if (focused) MainActivity.WHITE else 0x24ffffff, 15f)
+        button.setTextColor(
+            if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY
+        )
+        val bg = a.bg(
+            if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW,
+            15f
+        )
         if (focused) {
-            bg.setStroke(maxOf(2, a.dp(1.5f)), 0xfff5f5f7.toInt())
+            bg.setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
         } else {
-            bg.setStroke(maxOf(1, a.dp(1f)), 0x44a4a4a7)
+            bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
         }
         button.background = bg
+        UiCompat.setElevation(button, 0f)
     }
 
     @JvmStatic
@@ -94,24 +100,28 @@ internal object KinoInlineFiltersPolicySupport {
         button.setTypeface(null, if (checked || focused) Typeface.BOLD else Typeface.NORMAL)
         button.setTextColor(
             when {
-                focused -> 0xff16161a.toInt()
-                checked -> MainActivity.WHITE
-                else -> 0xffc4c4c7.toInt()
+                focused -> TvDesignTokens.TEXT_ON_FOCUS
+                checked -> TvDesignTokens.TEXT_PRIMARY
+                else -> TvDesignTokens.TEXT_SECONDARY
             }
         )
         val fill =
             when {
-                focused -> MainActivity.WHITE
-                checked -> if (value[1].isEmpty()) 0x553b4a62 else 0xccf5f5f7.toInt()
+                focused -> TvDesignTokens.FOCUS_FILL_PEARL
+                checked -> TvDesignTokens.SURFACE_GLASS_HIGH
                 else -> 0x00000000
             }
         val background = a.bg(fill, 16f)
         if (focused) {
-            background.setStroke(maxOf(2, a.dp(1.5f)), 0xfff5f5f7.toInt())
-        } else if (checked && value[1].isNotEmpty()) {
-            background.setStroke(maxOf(1, a.dp(1f)), 0xaaf5f5f7.toInt())
+            background.setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+        } else if (checked) {
+            background.setStroke(
+                maxOf(1, a.dp(1f)),
+                if (value[1].isNotEmpty()) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_SPECULAR
+            )
         }
         button.background = background
+        UiCompat.setElevation(button, 0f)
         button.contentDescription = "${button.text}${if (checked) "，已选择" else ""}"
     }
 

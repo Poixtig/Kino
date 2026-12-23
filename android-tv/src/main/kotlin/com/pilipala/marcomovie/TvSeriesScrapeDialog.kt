@@ -129,7 +129,9 @@ internal object TvSeriesScrapeDialog {
         input.setHintTextColor(0x88ffffff.toInt())
         input.hint = "输入片名关键词（TMDB 精准刮削）"
         input.setPadding(a.dp(14f), a.dp(10f), a.dp(14f), a.dp(10f))
-        input.background = a.bg(0x26ffffff, 12f)
+        input.background = a.bg(TvDesignTokens.SURFACE_GLASS_LOW, 12f).apply {
+            setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+        }
         val inLp = LinearLayout.LayoutParams(0, -2, 1f)
         inLp.rightMargin = a.dp(10f)
         searchRow.addView(TvQrInputHelper.wrap(a, input, "手动刮削关键词"), inLp)
@@ -172,19 +174,20 @@ internal object TvSeriesScrapeDialog {
                 val bg = GradientDrawable()
                 bg.cornerRadius = a.dp(18f).toFloat()
                 if (focused) {
-                    bg.setColor(0xffffffff.toInt())
-                    bg.setStroke(a.dp(2f), 0xffffffff.toInt())
-                    btn.setTextColor(0xff090c14.toInt())
+                    bg.setColor(TvDesignTokens.FOCUS_FILL_PEARL)
+                    bg.setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+                    btn.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
                 } else if (selected) {
-                    bg.setColor(0x42ffffff)
-                    bg.setStroke(a.dp(1f), 0xb8ffffff.toInt())
-                    btn.setTextColor(0xffffffff.toInt())
+                    bg.setColor(TvDesignTokens.SURFACE_GLASS_HIGH)
+                    bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_STRONG)
+                    btn.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                 } else {
-                    bg.setColor(0x1affffff)
-                    bg.setStroke(a.dp(1f), 0x2cffffff)
-                    btn.setTextColor(0xffcbd2dd.toInt())
+                    bg.setColor(TvDesignTokens.SURFACE_GLASS_LOW)
+                    bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+                    btn.setTextColor(TvDesignTokens.TEXT_SECONDARY)
                 }
                 btn.background = bg
+                UiCompat.setElevation(btn, 0f)
             }
         }
 
@@ -296,18 +299,21 @@ internal object TvSeriesScrapeDialog {
                 row.gravity = Gravity.CENTER_VERTICAL
                 row.setPadding(a.dp(10f), a.dp(8f), a.dp(10f), a.dp(8f))
                 val cardBg = GradientDrawable()
-                cardBg.setColor(if (isCurrent) 0x2cffffff else 0x14ffffff)
+                cardBg.setColor(if (isCurrent) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW)
                 cardBg.cornerRadius = a.dp(10f).toFloat()
-                cardBg.setStroke(a.dp(1f), if (isCurrent) 0x88ffffff.toInt() else 0x24ffffff)
+                cardBg.setStroke(maxOf(1, a.dp(1f)), if (isCurrent) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE)
                 row.background = cardBg
+                UiCompat.setElevation(row, 0f)
                 row.setOnFocusChangeListener { v, hasFocus ->
                     cardBg.setColor(
-                        if (hasFocus) 0x38ffffff else if (isCurrent) 0x2cffffff else 0x14ffffff,
+                        if (hasFocus) 0xe61a1e29.toInt()
+                        else if (isCurrent) TvDesignTokens.SURFACE_GLASS_HIGH
+                        else TvDesignTokens.SURFACE_GLASS_LOW,
                     )
                     cardBg.setStroke(
-                        a.dp(if (hasFocus) 2f else 1f),
-                        if (hasFocus) 0xffffffff.toInt()
-                        else if (isCurrent) 0x88ffffff.toInt() else 0x24ffffff,
+                        maxOf(1, a.dp(if (hasFocus) 2f else 1f)),
+                        if (hasFocus) TvDesignTokens.FOCUS_RIM_WHITE
+                        else if (isCurrent) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE,
                     )
                     v.scaleX = if (hasFocus) 1.012f else 1f
                     v.scaleY = if (hasFocus) 1.012f else 1f
@@ -341,7 +347,7 @@ internal object TvSeriesScrapeDialog {
                     a.text(
                         titleStr,
                         15f,
-                        if (isCurrent) 0xff7dd3fc.toInt() else 0xffffffff.toInt(),
+                        TvDesignTokens.TEXT_PRIMARY,
                     )
                 titleTv.typeface = Typeface.DEFAULT_BOLD
                 titleTv.maxLines = 1

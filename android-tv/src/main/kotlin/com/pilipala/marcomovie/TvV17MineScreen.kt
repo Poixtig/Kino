@@ -37,10 +37,10 @@ internal class TvV17MineScreen(private val a: MainActivity) {
             empty.gravity = Gravity.CENTER
             empty.setPadding(a.dp(28f), a.dp(48f), a.dp(28f), a.dp(48f))
             empty.background = TvV17Surface.rounded(
-                TvV17Theme.SURFACE_CARD,
+                TvDesignTokens.SURFACE_GLASS_MID,
                 a.dp(16f).toFloat(),
-                0x22ffffff,
-                a.dp(1f),
+                TvDesignTokens.STROKE_HAIRLINE,
+                max(1, a.dp(1f)),
             )
             body.addView(empty, LinearLayout.LayoutParams(-1, -2))
             return
@@ -86,14 +86,15 @@ internal class TvV17MineScreen(private val a: MainActivity) {
         heading.setTypeface(null, Typeface.BOLD)
         header.addView(heading, LinearLayout.LayoutParams(-2, -2))
 
-        val countPill = a.text("$favCount 部", 12.5f, 0xccebebf5.toInt())
+        val countPill = a.text("$favCount 部", 12.5f, TvDesignTokens.TEXT_SECONDARY)
         countPill.setTypeface(null, Typeface.BOLD)
+        countPill.fontFeatureSettings = "tnum"
         countPill.setPadding(a.dp(12f), a.dp(4f), a.dp(12f), a.dp(4f))
         countPill.background = TvV17Surface.rounded(
-            0x1cffffff,
+            TvDesignTokens.SURFACE_GLASS_LOW,
             a.dp(999f).toFloat(),
-            0x28ffffff,
-            a.dp(1f),
+            TvDesignTokens.STROKE_HAIRLINE,
+            max(1, a.dp(1f)),
         )
         val pillLp = LinearLayout.LayoutParams(-2, -2)
         pillLp.leftMargin = a.dp(14f)

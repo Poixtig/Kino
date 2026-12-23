@@ -18,8 +18,8 @@ import kotlin.math.roundToInt
 
 /** Shared frame clock and velocity-preserving focus/press springs. No layout animation. */
 internal object FocusMotion {
-    const val TV_SPRING_FREQ = 21.0f
-    const val TV_SPRING_THRESH = 0.002f
+    const val TV_SPRING_FREQ = TvDesignTokens.TV_SPRING_FREQ
+    const val TV_SPRING_THRESH = TvDesignTokens.TV_SPRING_THRESH
     const val RAPID_KEY_REPEAT_WINDOW_MS = 105L
     private const val BOUNDARY_NUDGE_COOLDOWN_MS = 220L
 
@@ -148,8 +148,10 @@ internal object FocusMotion {
             if (view.scaleX != scale) view.scaleX = scale
             if (view.scaleY != scale) view.scaleY = scale
             if (a != null) {
-                val tz = if (!reduced && scaleGain > 1.001f) p * a.dp(2f) else 0f
+                val tz = if (!reduced && !a.isTvDevice() && scaleGain > 1.001f) p * a.dp(2f) else 0f
                 if (view.translationZ != tz) view.translationZ = tz
+                val ty = if (!reduced && a.isTvDevice() && scaleGain > 1.02f) p * a.dp(TvDesignTokens.MEDIA_CARD_LIFT_DP) else 0f
+                if (view.translationY != ty) view.translationY = ty
             }
             callback?.apply(p)
         }
@@ -375,9 +377,9 @@ internal object FocusMotion {
             KinoFocusMotionPolicySupport.resolveEffectiveGain(a, view, state.gain)
         if (a != null) {
             applyZeroShadowOutline(view)
-            val tz = if (!reduced && effectiveGain > 1.001f) f * a.dp(3f) else 0f
+            val tz = if (!reduced && !state.tvMode && effectiveGain > 1.001f) f * a.dp(3f) else 0f
             if (view.translationZ != tz) view.translationZ = tz
-            val ty = if (!reduced && state.tvMode && effectiveGain > 1.02f) -f * a.dp(2f) else 0f
+            val ty = if (!reduced && state.tvMode && effectiveGain > 1.02f) f * a.dp(TvDesignTokens.MEDIA_CARD_LIFT_DP) else 0f
             if (view.translationY != ty) view.translationY = ty
         }
         apply(

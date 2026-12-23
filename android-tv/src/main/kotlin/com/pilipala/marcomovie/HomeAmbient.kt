@@ -47,8 +47,8 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
     @JvmField var wanted: ImageView? = null
     @JvmField var pending: Runnable? = null
 
-    @JvmField var left: Int = 0xff131824.toInt()
-    @JvmField var right: Int = 0xff181421.toInt()
+    @JvmField var left: Int = TvDesignTokens.AMBIENT_DEFAULT_LEFT
+    @JvmField var right: Int = TvDesignTokens.AMBIENT_DEFAULT_RIGHT
     @JvmField var applied: Int = 0
     @Volatile @JvmField var strength: Float = 1f
     @Volatile @JvmField var adaptivePosterMode: Boolean = true

@@ -22,37 +22,37 @@ internal class TvV17Theme(
         (value * densityScale * context.resources.displayMetrics.density).roundToInt()
 
     companion object {
-        // 4-tier anti-blooming obsidian surface hierarchy (avoids pure #000000 local-dimming haloing)
-        const val BACKGROUND = 0xff090a0e.toInt()
-        const val SURFACE = 0xec13151c.toInt()
-        const val SURFACE_GROUP = 0x5c13151c
-        const val SURFACE_CARD = 0xb4171922.toInt()
-        const val OPAQUE_SURFACE = 0xff161820.toInt()
-        const val CARD_PLACEHOLDER = 0xff161820.toInt()
+        // 4-tier anti-blooming obsidian surface hierarchy (delegated to TvDesignTokens)
+        const val BACKGROUND = TvDesignTokens.BG_CANVAS
+        const val SURFACE = TvDesignTokens.SURFACE_GLASS_HIGH
+        const val SURFACE_GROUP = 0x5C111319
+        const val SURFACE_CARD = TvDesignTokens.SURFACE_GLASS_LOW
+        const val OPAQUE_SURFACE = TvDesignTokens.BG_ELEVATED
+        const val CARD_PLACEHOLDER = TvDesignTokens.BG_ELEVATED
 
         // Apple TV+ & Infuse pearl typography & focus tokens (>15:1 contrast without glare)
-        const val TEXT = 0xfff5f6fa.toInt()
-        const val TEXT_SECONDARY = 0xffd2d5de.toInt()
-        const val MUTED = 0xff9aa0ae.toInt()
-        const val FOCUS = 0xfff8fafc.toInt()
-        const val FOCUS_TEXT = 0xff090a0e.toInt()
-        const val FOCUS_HALO = 0xfff2f4f8.toInt()
-        const val FOCUS_GRADIENT_TOP = 0xffffffff.toInt()
-        const val FOCUS_GRADIENT_BOTTOM = 0xf2eef1f6.toInt()
-        const val FOCUS_STROKE = 0xffffffff.toInt()
+        const val TEXT = TvDesignTokens.TEXT_PRIMARY
+        const val TEXT_SECONDARY = TvDesignTokens.TEXT_SECONDARY
+        const val MUTED = 0xFF9AA0AE.toInt()
+        const val FOCUS = TvDesignTokens.FOCUS_FILL_PEARL
+        const val FOCUS_TEXT = TvDesignTokens.TEXT_ON_FOCUS
+        const val FOCUS_HALO = TvDesignTokens.FOCUS_HALO
+        const val FOCUS_GRADIENT_TOP = TvDesignTokens.FOCUS_GRADIENT_TOP
+        const val FOCUS_GRADIENT_BOTTOM = TvDesignTokens.FOCUS_GRADIENT_BOTTOM
+        const val FOCUS_STROKE = TvDesignTokens.FOCUS_RIM_WHITE
 
         // 3-state control hierarchy: Rest / Selected-Unfocused / Focused
-        const val REST_SURFACE = 0x1bffffff
-        const val REST_STROKE = 0x26ffffff
-        const val SELECTED_UNFOCUSED = 0x34ffffff
-        const val SELECTED_UNFOCUSED_STROKE = 0x62f2f4f8
+        const val REST_SURFACE = TvDesignTokens.REST_SURFACE
+        const val REST_STROKE = TvDesignTokens.REST_STROKE
+        const val SELECTED_UNFOCUSED = TvDesignTokens.SELECTED_UNFOCUSED
+        const val SELECTED_UNFOCUSED_STROKE = TvDesignTokens.SELECTED_UNFOCUSED_STROKE
 
         // Apple TV+ & Infuse 10-foot corner radii (dp) and typography floors (sp)
-        const val RADIUS_CARD_DP = 14
-        const val RADIUS_PILL_DP = 22
-        const val RADIUS_MODAL_DP = 26
-        const val TEXT_CAPTION_SP = 12f
-        const val TEXT_BODY_SP = 14.5f
+        const val RADIUS_CARD_DP = TvDesignTokens.RADIUS_CARD_DP
+        const val RADIUS_PILL_DP = TvDesignTokens.RADIUS_PILL_DP
+        const val RADIUS_MODAL_DP = TvDesignTokens.RADIUS_MODAL_DP
+        const val TEXT_CAPTION_SP = TvDesignTokens.CAPTION_META_SP
+        const val TEXT_BODY_SP = TvDesignTokens.BODY_PRIMARY_SP
         const val TEXT_TITLE_SP = 22f
     }
 }

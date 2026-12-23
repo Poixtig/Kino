@@ -143,29 +143,29 @@ internal object TvGlassTier {
         val specularTop: Int
         when (tier) {
             TIER_MINIMAL -> {
-                baseColors = intArrayOf(0xf41e1e22.toInt(), 0xf416161a.toInt())
-                rimColor = 0x44ffffff
+                baseColors = intArrayOf(TvDesignTokens.GLASS_MINIMAL_TOP, TvDesignTokens.GLASS_MINIMAL_BOTTOM)
+                rimColor = TvDesignTokens.STROKE_SPECULAR
                 specularTop = 0
             }
             TIER_CINEMA -> {
                 baseColors =
                     if (elevated) {
-                        intArrayOf(0xd2161922.toInt(), 0xc20e1017.toInt())
+                        intArrayOf(TvDesignTokens.GLASS_CINEMA_ELEV_TOP, TvDesignTokens.GLASS_CINEMA_ELEV_BOTTOM)
                     } else {
-                        intArrayOf(0xbc161922.toInt(), 0xac0e1017.toInt())
+                        intArrayOf(TvDesignTokens.GLASS_CINEMA_TOP, TvDesignTokens.GLASS_CINEMA_BOTTOM)
                     }
-                rimColor = 0x52ffffff
-                specularTop = 0x2effffff
+                rimColor = 0x52FFFFFF
+                specularTop = 0x2EFFFFFF
             }
             else -> {
                 baseColors =
                     if (elevated) {
-                        intArrayOf(0xe4161922.toInt(), 0xd80e1017.toInt())
+                        intArrayOf(TvDesignTokens.GLASS_BALANCED_ELEV_TOP, TvDesignTokens.GLASS_BALANCED_ELEV_BOTTOM)
                     } else {
-                        intArrayOf(0xd2161922.toInt(), 0xc40e1017.toInt())
+                        intArrayOf(TvDesignTokens.GLASS_BALANCED_TOP, TvDesignTokens.GLASS_BALANCED_BOTTOM)
                     }
-                rimColor = 0x40f4f6fa
-                specularTop = 0x22ffffff
+                rimColor = TvDesignTokens.STROKE_SPECULAR
+                specularTop = 0x22FFFFFF
             }
         }
 
@@ -181,7 +181,7 @@ internal object TvGlassTier {
         val highlight =
             GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(specularTop, 0x06ffffff, Color.TRANSPARENT),
+                intArrayOf(specularTop, 0x06FFFFFF, Color.TRANSPARENT),
             )
         highlight.cornerRadius = maxOf(0f, radiusPx - strokePx)
 
@@ -224,19 +224,19 @@ internal object TvGlassTier {
         val specularTop: Int
         when (tier) {
             TIER_MINIMAL -> {
-                baseColors = intArrayOf(0xf71e1e22.toInt(), 0xf716161a.toInt())
-                rimColor = 0x48ffffff
+                baseColors = intArrayOf(TvDesignTokens.GLASS_MINIMAL_TOP, TvDesignTokens.GLASS_MINIMAL_BOTTOM)
+                rimColor = TvDesignTokens.STROKE_SPECULAR
                 specularTop = 0
             }
             TIER_CINEMA -> {
-                baseColors = intArrayOf(0xe6141720.toInt(), 0xdc0c0e14.toInt())
-                rimColor = 0x4cffffff
-                specularTop = 0x28ffffff
+                baseColors = intArrayOf(TvDesignTokens.GLASS_PANEL_CINEMA_TOP, TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM)
+                rimColor = 0x4CFFFFFF
+                specularTop = 0x28FFFFFF
             }
             else -> {
-                baseColors = intArrayOf(0xee1e1e22.toInt(), 0xe616161a.toInt())
-                rimColor = 0x38ececef
-                specularTop = 0x16ffffff
+                baseColors = intArrayOf(TvDesignTokens.GLASS_PANEL_BALANCED_TOP, TvDesignTokens.GLASS_PANEL_BALANCED_BOTTOM)
+                rimColor = TvDesignTokens.STROKE_SPECULAR
+                specularTop = 0x16FFFFFF
             }
         }
 
@@ -251,7 +251,7 @@ internal object TvGlassTier {
         val highlight =
             GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(specularTop, 0x05ffffff, Color.TRANSPARENT),
+                intArrayOf(specularTop, 0x05FFFFFF, Color.TRANSPARENT),
             )
         highlight.cornerRadius = maxOf(0f, radiusPx - strokePx)
         val layered = LayerDrawable(arrayOf<Drawable>(base, highlight))
@@ -269,7 +269,7 @@ internal object TvGlassTier {
         radial.gradientType = GradientDrawable.RADIAL_GRADIENT
         radial.setGradientCenter(0.5f, 0.5f)
         radial.gradientRadius = (a?.dp(84f) ?: 168).toFloat()
-        radial.colors = intArrayOf(0x780e0e11, 0x3a0e0e11, Color.TRANSPARENT)
+        radial.colors = intArrayOf(0x7808090D, 0x3A08090D, Color.TRANSPARENT)
         return radial
     }
 }

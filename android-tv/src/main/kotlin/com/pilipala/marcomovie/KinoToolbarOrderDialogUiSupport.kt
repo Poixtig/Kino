@@ -51,48 +51,49 @@ internal object KinoToolbarOrderDialogUiSupport {
         reducedTrans: Boolean,
     ) {
         val nextRowState = if (grabbed) 2 else if (focused) 1 else 0
+        rowView.elevation = 0f
         when (nextRowState) {
             2 -> {
                 rowView.background =
                     TvV17Surface.rounded(
-                        0x38ffffff,
+                        TvDesignTokens.SURFACE_GLASS_HIGH,
                         a.dp(13f).toFloat(),
-                        0x9980c2ff.toInt(),
-                        a.dp(1f),
+                        TvDesignTokens.FOCUS_RIM_WHITE,
+                        maxOf(2, a.dp(2f)),
                     )
                 badgeView.background =
-                    TvV17Surface.rounded(0x38ffffff, a.dp(999f).toFloat(), 0, 0)
-                badgeView.setTextColor(MainActivity.WHITE)
-                nameView.setTextColor(MainActivity.WHITE)
-                hintView.setTextColor(0xeef5f7fb.toInt())
+                    TvV17Surface.rounded(TvDesignTokens.FOCUS_FILL_PEARL, a.dp(999f).toFloat(), 0, 0)
+                badgeView.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
+                nameView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
+                hintView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
             }
             1 -> {
                 rowView.background =
                     TvV17Surface.rounded(
-                        0xfff5f5f7.toInt(),
+                        TvDesignTokens.FOCUS_FILL_PEARL,
                         a.dp(13f).toFloat(),
-                        0xffffffff.toInt(),
-                        a.dp(1f),
+                        TvDesignTokens.FOCUS_RIM_WHITE,
+                        maxOf(2, a.dp(2f)),
                     )
                 badgeView.background =
-                    TvV17Surface.rounded(0x1f101013, a.dp(999f).toFloat(), 0, 0)
-                badgeView.setTextColor(0xff101013.toInt())
-                nameView.setTextColor(0xff101013.toInt())
+                    TvV17Surface.rounded(0x1f0c0d10, a.dp(999f).toFloat(), 0, 0)
+                badgeView.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
+                nameView.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
                 hintView.setTextColor(0xff48484a.toInt())
             }
             else -> {
                 rowView.background =
                     TvV17Surface.rounded(
-                        if (reducedTrans) 0xee202632.toInt() else 0x8a202632.toInt(),
+                        if (reducedTrans) TvDesignTokens.BG_ELEVATED else TvDesignTokens.SURFACE_GLASS_LOW,
                         a.dp(13f).toFloat(),
-                        0x20ffffff,
-                        a.dp(1f),
+                        TvDesignTokens.STROKE_HAIRLINE,
+                        maxOf(1, a.dp(1f)),
                     )
                 badgeView.background =
-                    TvV17Surface.rounded(0x24ffffff, a.dp(999f).toFloat(), 0, 0)
-                badgeView.setTextColor(0xdcebebf5.toInt())
-                nameView.setTextColor(MainActivity.WHITE)
-                hintView.setTextColor(0x99ebebf5.toInt())
+                    TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_MID, a.dp(999f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
+                badgeView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
+                nameView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
+                hintView.setTextColor(TvDesignTokens.TEXT_SECONDARY)
             }
         }
 
@@ -101,34 +102,34 @@ internal object KinoToolbarOrderDialogUiSupport {
             2 -> {
                 chipView.background =
                     TvV17Surface.rounded(
-                        0x38ffffff,
+                        TvDesignTokens.SURFACE_GLASS_HIGH,
                         a.dp(999f).toFloat(),
-                        0x9980c2ff.toInt(),
-                        a.dp(1f),
+                        TvDesignTokens.FOCUS_RIM_WHITE,
+                        maxOf(2, a.dp(1.5f)),
                     )
-                chipView.setTextColor(MainActivity.WHITE)
+                chipView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                 chipView.setTypeface(null, Typeface.BOLD)
             }
             1 -> {
                 chipView.background =
                     TvV17Surface.rounded(
-                        0xfff5f5f7.toInt(),
+                        TvDesignTokens.FOCUS_FILL_PEARL,
                         a.dp(999f).toFloat(),
-                        0xffffffff.toInt(),
-                        a.dp(1f),
+                        TvDesignTokens.FOCUS_RIM_WHITE,
+                        maxOf(1, a.dp(1f)),
                     )
-                chipView.setTextColor(0xff101013.toInt())
+                chipView.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
                 chipView.setTypeface(null, Typeface.BOLD)
             }
             else -> {
                 chipView.background =
                     TvV17Surface.rounded(
-                        0x26ffffff,
+                        TvDesignTokens.SURFACE_GLASS_LOW,
                         a.dp(999f).toFloat(),
-                        0x1effffff,
-                        a.dp(1f),
+                        TvDesignTokens.STROKE_HAIRLINE,
+                        maxOf(1, a.dp(1f)),
                     )
-                chipView.setTextColor(0xdcebebf5.toInt())
+                chipView.setTextColor(TvDesignTokens.TEXT_SECONDARY)
                 chipView.setTypeface(null, Typeface.NORMAL)
             }
         }

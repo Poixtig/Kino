@@ -31,10 +31,12 @@ internal object KinoCompanionQrDialog {
             gravity = Gravity.CENTER_HORIZONTAL
             val pad = a.dp(24f)
             setPadding(pad, a.dp(20f), pad, a.dp(20f))
-            background = GradientDrawable().apply {
-                setColor(0xff16161a.toInt())
-                cornerRadius = a.dp(18f).toFloat()
-                setStroke(a.dp(1f), 0x33ffffff)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(TvDesignTokens.GLASS_PANEL_CINEMA_TOP, TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM),
+            ).apply {
+                cornerRadius = a.dp(TvDesignTokens.RADIUS_MODAL_DP).toFloat()
+                setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
             }
         }
 
@@ -118,7 +120,7 @@ internal object KinoCompanionQrDialog {
         } else {
             val err = TextView(a).apply {
                 text = "未检测到局域网 Wi-Fi / 有线 IP，请确认电视与手机在同一网络后重试。"
-                setTextColor(0xfff87171.toInt())
+                setTextColor(TvDesignTokens.TEXT_PRIMARY)
                 textSize = 14f
                 gravity = Gravity.CENTER
                 setPadding(0, a.dp(12f), 0, a.dp(16f))
@@ -131,19 +133,29 @@ internal object KinoCompanionQrDialog {
             gravity = Gravity.CENTER
         }
 
+        fun styleDialogBtn(btn: Button, focused: Boolean) {
+            btn.elevation = 0f
+            btn.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
+            btn.background = TvV17Surface.rounded(
+                if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW,
+                a.dp(10f).toFloat(),
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+                if (focused) maxOf(2, a.dp(2f)) else maxOf(1, a.dp(1f)),
+            )
+            btn.scaleX = if (focused) 1.03f else 1f
+            btn.scaleY = if (focused) 1.03f else 1f
+        }
+
         if (urls.size > 1) {
             val sb = Button(a).apply {
                 text = "切换网卡地址 (1/${urls.size})"
-                setTextColor(0xfff5f5f7.toInt())
                 textSize = 13.5f
                 typeface = Typeface.DEFAULT_BOLD
                 isFocusable = true
-                background = GradientDrawable().apply {
-                    setColor(0xff24242a.toInt())
-                    cornerRadius = a.dp(10f).toFloat()
-                    setStroke(a.dp(1f), 0x44ffffff)
-                }
+                UiCompat.setDefaultFocusHighlightEnabled(this, false)
                 setPadding(a.dp(16f), a.dp(10f), a.dp(16f), a.dp(10f))
+                styleDialogBtn(this, false)
+                setOnFocusChangeListener { _, f -> styleDialogBtn(this, f) }
                 setOnClickListener {
                     currentIdx = (currentIdx + 1) % urls.size
                     renderCurrentUrl()
@@ -158,15 +170,13 @@ internal object KinoCompanionQrDialog {
 
         val closeBtn = Button(a).apply {
             text = "关闭（服务保持后台运行）"
-            setTextColor(0xff14161b.toInt())
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             isFocusable = true
-            background = GradientDrawable().apply {
-                setColor(0xfff5f5f7.toInt())
-                cornerRadius = a.dp(10f).toFloat()
-            }
+            UiCompat.setDefaultFocusHighlightEnabled(this, false)
             setPadding(a.dp(22f), a.dp(10f), a.dp(22f), a.dp(10f))
+            styleDialogBtn(this, true)
+            setOnFocusChangeListener { _, f -> styleDialogBtn(this, f) }
             setOnClickListener { dialog.dismiss() }
         }
         btnRow.addView(closeBtn)
@@ -178,7 +188,8 @@ internal object KinoCompanionQrDialog {
                 val last = KinoCompanionServer.lastClientConnectedAt()
                 if (last >= openedAtMs) {
                     statusView?.text = "手机已连接 · 局域网通道正常"
-                    statusView?.setTextColor(0xff86efac.toInt())
+                    statusView?.setTextColor(TvDesignTokens.TEXT_PRIMARY)
+                    statusView?.typeface = Typeface.DEFAULT_BOLD
                 }
                 a.ui.postDelayed(this, 1200L)
             }

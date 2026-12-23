@@ -48,9 +48,9 @@ internal object TvNavCustomizeDialog {
         previewBar.gravity = Gravity.CENTER_VERTICAL
         previewBar.setPadding(a.dp(10f), a.dp(6f), a.dp(10f), a.dp(6f))
         previewBar.background =
-            TvV17Surface.rounded(0x3a161c26, a.dp(12f).toFloat(), maxOf(1, a.dp(1f)), 0x1cffffff)
+            TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_LOW, a.dp(12f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
 
-        val previewLabel = a.text("实时预览", 11f, 0xff94a3b8.toInt())
+        val previewLabel = a.text("实时预览", 11f, TvDesignTokens.TEXT_TERTIARY)
         previewLabel.setTypeface(null, Typeface.BOLD)
         previewLabel.isSingleLine = true
         val plLp = LinearLayout.LayoutParams(-2, -2)
@@ -84,7 +84,7 @@ internal object TvNavCustomizeDialog {
         listCol.clipChildren = false
         listCol.clipToPadding = false
 
-        val hintTv = a.text("确认抓取后 ↑↓ 排序 · 胶囊开关显隐 · 图标按钮改名", 10.5f, 0xff9fb0c8.toInt())
+        val hintTv = a.text("确认抓取后 ↑↓ 排序 · 胶囊开关显隐 · 图标按钮改名", 10.5f, TvDesignTokens.TEXT_SECONDARY)
         hintTv.isSingleLine = true
         hintTv.ellipsize = TextUtils.TruncateAt.END
         hintTv.setPadding(a.dp(2f), 0, 0, a.dp(4f))
@@ -106,7 +106,7 @@ internal object TvNavCustomizeDialog {
         qrCol.gravity = Gravity.CENTER
         qrCol.setPadding(a.dp(12f), a.dp(12f), a.dp(12f), a.dp(12f))
         qrCol.background =
-            TvV17Surface.rounded(0x52161c26, a.dp(14f).toFloat(), maxOf(1, a.dp(1f)), 0x1effffff)
+            TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_LOW, a.dp(14f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
 
         val qrTitle = a.text("手机扫码编辑", 13.5f, MainActivity.WHITE)
         qrTitle.setTypeface(null, Typeface.BOLD)
@@ -139,7 +139,7 @@ internal object TvNavCustomizeDialog {
         val qrStatusTv = a.text("等待手机连接…", 10.5f, 0xFFF2F4F8.toInt())
         qrStatusTv.gravity = Gravity.CENTER
         qrStatusTv.setPadding(a.dp(10f), a.dp(3f), a.dp(10f), a.dp(3f))
-        qrStatusTv.background = TvV17Surface.rounded(0x22FFFFFF, a.dp(99f).toFloat(), 0, 0)
+        qrStatusTv.background = TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_MID, a.dp(99f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
         qrCol.addView(qrStatusTv, LinearLayout.LayoutParams(-2, -2))
 
         columns.addView(
@@ -164,7 +164,8 @@ internal object TvNavCustomizeDialog {
                 chip.setTypeface(null, Typeface.BOLD)
                 chip.setPadding(a.dp(8f), a.dp(3f), a.dp(8f), a.dp(3f))
                 val cb = GradientDrawable()
-                cb.setColor(if (chipIdx == 0) 0xfff5f7fb.toInt() else 0x22ffffff)
+                cb.setColor(if (chipIdx == 0) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_MID)
+                cb.setStroke(maxOf(1, a.dp(1f)), if (chipIdx == 0) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE)
                 cb.cornerRadius = a.dp(99f).toFloat()
                 chip.background = cb
                 val clp = LinearLayout.LayoutParams(-2, -2)
@@ -311,12 +312,12 @@ internal object TvNavCustomizeDialog {
                     val lockSlot = FrameLayout(a)
                     lockSlot.isFocusable = false
                     lockSlot.isClickable = false
-                    val lockBadge = a.text("常驻", 10.5f, 0x99cbd5e1.toInt())
+                    val lockBadge = a.text("常驻", 10.5f, TvDesignTokens.TEXT_SECONDARY)
                     lockBadge.gravity = Gravity.CENTER
                     lockBadge.isSingleLine = true
                     lockBadge.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
                     lockBadge.background =
-                        TvV17Surface.rounded(0x1cffffff, a.dp(99f).toFloat(), 0, 0)
+                        TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_MID, a.dp(99f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
                     lockSlot.addView(lockBadge, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                     val lockLp = LinearLayout.LayoutParams(switchColW, rowHeightPx)
                     lockLp.rightMargin = a.dp(6f)

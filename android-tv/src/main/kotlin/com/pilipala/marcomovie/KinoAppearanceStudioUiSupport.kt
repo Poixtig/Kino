@@ -42,11 +42,12 @@ internal object KinoAppearanceStudioUiSupport {
         titleView.setTypeface(null, Typeface.BOLD)
         head.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f))
 
-        val countBadge = a.text(TvHomeSections.summaryLabel(a), 11.5f, 0xd8e9e9ec.toInt())
+        val countBadge = a.text(TvHomeSections.summaryLabel(a), 11.5f, TvDesignTokens.TEXT_PRIMARY)
+        countBadge.fontFeatureSettings = "tnum"
         countBadge.setTypeface(null, Typeface.BOLD)
         countBadge.setSingleLine(true)
         countBadge.setPadding(a.dp(10f), a.dp(4f), a.dp(10f), a.dp(4f))
-        countBadge.background = TvV17Surface.rounded(0x24ffffff, a.dp(999f).toFloat(), 0x30ffffff, a.dp(1f))
+        countBadge.background = TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_MID, a.dp(999f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
         head.addView(countBadge, LinearLayout.LayoutParams(-2, -2))
         card.addView(head, LinearLayout.LayoutParams(-1, -2))
 
@@ -102,24 +103,25 @@ internal object KinoAppearanceStudioUiSupport {
 
                 val capBg =
                     TvV17Surface.rounded(
-                        if (enabled) 0x2af5f5f7 else 0x16ffffff,
+                        if (enabled) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
                         a.dp(999f).toFloat(),
-                        if (enabled) 0x58f5f5f7 else 0x22ffffff,
+                        if (enabled) TvDesignTokens.STROKE_SPECULAR else TvDesignTokens.STROKE_HAIRLINE,
                         idleStrokePx,
                     )
+                capsule.elevation = 0f
                 capsule.background = capBg
 
                 val capSpring =
                     FocusMotion.bindCustomSpring(a, capsule, 1.032f) { p ->
-                        val baseFill = if (enabled) 0x2af5f5f7 else 0x16ffffff
-                        val baseStroke = if (enabled) 0x58f5f5f7 else 0x22ffffff
-                        val baseText = if (enabled) MainActivity.WHITE else 0x99d8d8db.toInt()
-                        capBg.setColor(FocusMotion.lerpColor(baseFill, 0xfff5f5f7.toInt(), p))
+                        val baseFill = if (enabled) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW
+                        val baseStroke = if (enabled) TvDesignTokens.STROKE_SPECULAR else TvDesignTokens.STROKE_HAIRLINE
+                        val baseText = if (enabled) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY
+                        capBg.setColor(FocusMotion.lerpColor(baseFill, TvDesignTokens.FOCUS_FILL_PEARL, p))
                         capBg.setStroke(
-                            idleStrokePx,
-                            FocusMotion.lerpColor(baseStroke, 0xffffffff.toInt(), p),
+                            if (p > 0.5f) maxOf(2, a.dp(2f)) else idleStrokePx,
+                            FocusMotion.lerpColor(baseStroke, TvDesignTokens.FOCUS_RIM_WHITE, p),
                         )
-                        nameTv.setTextColor(FocusMotion.lerpColor(baseText, 0xff101013.toInt(), p))
+                        nameTv.setTextColor(FocusMotion.lerpColor(baseText, TvDesignTokens.TEXT_ON_FOCUS, p))
                     }
                 capsule.setOnFocusChangeListener { _, f -> capSpring.setFocused(f) }
                 a.pressFeedback(capsule)
@@ -224,8 +226,8 @@ internal object KinoAppearanceStudioUiSupport {
         subView.setPadding(0, a.dp(3f), 0, 0)
         card.addView(subView)
 
-        val restBg = if (selected) 0x36ffffff else 0x5516161a
-        val restStroke = if (selected) 0x99f5f5f7.toInt() else 0x22ffffff
+        val restBg = if (selected) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW
+        val restStroke = if (selected) TvDesignTokens.STROKE_SPECULAR else TvDesignTokens.STROKE_HAIRLINE
         val idleStrokePx = maxOf(1, a.dp(1f))
         val focusStrokePx = maxOf(2, a.dp(2f))
         val cardBg = TvV17Surface.rounded(restBg, a.dp(14f).toFloat(), restStroke, idleStrokePx)

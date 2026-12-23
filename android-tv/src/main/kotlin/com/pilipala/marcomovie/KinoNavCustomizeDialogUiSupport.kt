@@ -52,11 +52,16 @@ internal object KinoNavCustomizeDialogUiSupport {
         input.setSingleLine(true)
         input.filters = arrayOf<InputFilter>(InputFilter.LengthFilter(TvNavConfig.MAX_LABEL_LEN))
         input.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
-        val bg = GradientDrawable()
-        bg.setColor(0x28ffffff)
-        bg.cornerRadius = a.dp(12f).toFloat()
-        bg.setStroke(maxOf(1, a.dp(1f)), 0x44ffffff)
-        input.background = bg
+        fun styleInput(focused: Boolean) {
+            input.background = TvV17Surface.rounded(
+                if (focused) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
+                a.dp(12f).toFloat(),
+                if (focused) TvDesignTokens.STROKE_SPECULAR else TvDesignTokens.STROKE_HAIRLINE,
+                if (focused) maxOf(2, a.dp(1.5f)) else maxOf(1, a.dp(1f)),
+            )
+        }
+        styleInput(false)
+        input.setOnFocusChangeListener { _, f -> styleInput(f) }
         val wrapped = TvQrInputHelper.wrap(a, input, "修改「${module.defaultLabel}」显示名称")
         box.addView(wrapped, LinearLayout.LayoutParams(-1, -2))
 
@@ -79,21 +84,24 @@ internal object KinoNavCustomizeDialogUiSupport {
 
     @JvmStatic
     fun styleRowBtn(a: MainActivity, btn: Button, focused: Boolean, grabbed: Boolean) {
+        btn.elevation = 0f
         val bg = GradientDrawable()
         bg.cornerRadius = a.dp(10f).toFloat()
         when {
             focused -> {
-                bg.setColor(if (grabbed) 0xFFF2F4F8.toInt() else TvV17Theme.FOCUS)
-                btn.setTextColor(TvV17Theme.FOCUS_TEXT)
+                bg.setColor(TvDesignTokens.FOCUS_FILL_PEARL)
+                bg.setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+                btn.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
             }
             grabbed -> {
-                bg.setColor(0x40FFFFFF)
-                bg.setStroke(maxOf(1, a.dp(1.2f)), 0xAAFFFFFF.toInt())
-                btn.setTextColor(0xffffffff.toInt())
+                bg.setColor(TvDesignTokens.SURFACE_GLASS_HIGH)
+                bg.setStroke(maxOf(2, a.dp(1.5f)), TvDesignTokens.FOCUS_RIM_WHITE)
+                btn.setTextColor(TvDesignTokens.TEXT_PRIMARY)
             }
             else -> {
-                bg.setColor(0x4a1b222e)
-                btn.setTextColor(TvV17Theme.TEXT)
+                bg.setColor(TvDesignTokens.SURFACE_GLASS_LOW)
+                bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+                btn.setTextColor(TvDesignTokens.TEXT_PRIMARY)
             }
         }
         btn.background = bg
@@ -101,11 +109,12 @@ internal object KinoNavCustomizeDialogUiSupport {
 
     @JvmStatic
     fun styleSwitchCapsule(a: MainActivity, wrap: View, focused: Boolean) {
+        wrap.elevation = 0f
         if (focused) {
             val ring = GradientDrawable()
-            ring.setColor(0x28ffffff)
+            ring.setColor(TvDesignTokens.SURFACE_GLASS_HIGH)
             ring.cornerRadius = a.dp(999f).toFloat()
-            ring.setStroke(maxOf(2, a.dp(1.6f)), 0xfff5f5f7.toInt())
+            ring.setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
             wrap.background = ring
             wrap.scaleX = 1.06f
             wrap.scaleY = 1.06f
@@ -134,12 +143,12 @@ internal object KinoNavCustomizeDialogUiSupport {
         bounds.set(0f, 0f, w, h)
 
         bgPaint.style = Paint.Style.FILL
-        bgPaint.color = if (focused) TvV17Theme.FOCUS else 0x4a1b222e
+        bgPaint.color = if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW
         c.drawRoundRect(bounds, r, r, bgPaint)
 
         if (!focused) {
-            strokePaint.strokeWidth = maxOf(1f, a.dp(0.9f).toFloat())
-            strokePaint.color = 0x20ffffff
+            strokePaint.strokeWidth = maxOf(1f, a.dp(1f).toFloat())
+            strokePaint.color = TvDesignTokens.STROKE_HAIRLINE
             val inset = strokePaint.strokeWidth * 0.5f
             bounds.set(inset, inset, w - inset, h - inset)
             c.drawRoundRect(bounds, r, r, strokePaint)
@@ -151,7 +160,7 @@ internal object KinoNavCustomizeDialogUiSupport {
         val u = side * 0.25f
 
         iconPaint.strokeWidth = maxOf(1.8f, side * 0.062f)
-        iconPaint.color = if (focused) TvV17Theme.FOCUS_TEXT else 0xdce2ebf7.toInt()
+        iconPaint.color = if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY
 
         pencilPath.reset()
         pencilPath.moveTo(cx - u * 0.85f, cy + u * 0.82f)

@@ -127,9 +127,9 @@ internal object CrashReportDialog {
         val hint =
             a.text(
                 if (manual) {
-                    "勾选要提交的脱敏日志（已自动隐藏片源地址、网盘凭证与隐私信息）。优先自动创建 GitHub Issue，失败时自动切换手机扫码。"
+                    "勾选要提交的脱敏日志（已自动隐藏来源地址、网盘凭证与隐私信息）。优先自动创建 GitHub Issue，失败时自动切换手机扫码。"
                 } else {
-                    "检测到上次异常退出，已记录脱敏崩溃日志（不含片源链接与账号信息）。勾选后可一键提交给我们排查，失败时自动切换扫码导出。"
+                    "检测到上次异常退出，已记录脱敏崩溃日志（不含来源链接与账号信息）。勾选后可一键提交给我们排查，失败时自动切换扫码导出。"
                 },
                 12.5f,
                 0xbce2e8f0.toInt(),
@@ -194,11 +194,21 @@ internal object CrashReportDialog {
                 val checked = selected[idx]
                 checkView.text = if (checked) "[✓]" else "[ ]"
                 checkView.setTextColor(if (checked) 0xFFF2F4F8.toInt() else 0x88cfcfd6.toInt())
-                val bg = a.bg(if (focused) 0x38FFFFFF else 0x1e202026, 12f)
+                val bg = a.bg(
+                    when {
+                        focused -> TvDesignTokens.SURFACE_GLASS_HIGH
+                        checked -> TvDesignTokens.SURFACE_GLASS_MID
+                        else -> TvDesignTokens.SURFACE_GLASS_LOW
+                    },
+                    12f,
+                )
                 bg.setStroke(
-                    maxOf(1, a.dp(if (focused) 1.5f else 0.8f)),
-                    if (focused) 0xFFE8ECF2.toInt()
-                    else if (checked) 0x55FFFFFF else 0x26ffffff,
+                    maxOf(1, a.dp(if (focused) 2f else 1f)),
+                    when {
+                        focused -> TvDesignTokens.FOCUS_RIM_WHITE
+                        checked -> TvDesignTokens.STROKE_SPECULAR
+                        else -> TvDesignTokens.STROKE_HAIRLINE
+                    },
                 )
                 toggleBox.background = bg
             }
@@ -217,13 +227,17 @@ internal object CrashReportDialog {
             previewBtn.setPadding(a.dp(12f), a.dp(8f), a.dp(12f), a.dp(8f))
             val restylePreview = {
                 val f = previewBtn.hasFocus()
-                val bg = a.bg(if (f) 0xff2a303c.toInt() else 0x22ffffff, 10f)
-                bg.setStroke(
-                    maxOf(1, a.dp(if (f) 1.8f else 0.8f)),
-                    if (f) 0xffe6e8ec.toInt() else 0x33ffffff,
+                val bg = a.bg(
+                    if (f) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW,
+                    10f,
                 )
+                bg.setStroke(
+                    maxOf(1, a.dp(if (f) 2f else 1f)),
+                    if (f) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+                )
+                previewBtn.elevation = 0f
                 previewBtn.background = bg
-                previewBtn.setTextColor(if (f) 0xffe6e8ec.toInt() else 0xffd4d4dc.toInt())
+                previewBtn.setTextColor(if (f) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
             }
             restylePreview()
             previewBtn.setOnFocusChangeListener { _, _ -> restylePreview() }

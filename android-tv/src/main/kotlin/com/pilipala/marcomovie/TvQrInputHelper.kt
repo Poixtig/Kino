@@ -359,7 +359,7 @@ internal object TvQrInputHelper {
                 prevFocus.onFocusChange(v, focused)
             } else {
                 FocusMotion.style(
-                    a, input, focused, 0xff242834.toInt(), 0xff323848.toInt(),
+                    a, input, focused, TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.SURFACE_GLASS_HIGH,
                     12, MainActivity.WHITE, MainActivity.WHITE, true, 1.005f
                 )
             }
@@ -425,16 +425,17 @@ internal object TvQrInputHelper {
         iconBtn.isFocusableInTouchMode = true
         iconBtn.isClickable = true
         UiCompat.setDefaultFocusHighlightEnabled(iconBtn, false)
-        iconBtn.background = TvV17Surface.rounded(0x26ffffff, a.dp(10f).toFloat(), 0x38ffffff, a.dp(1f))
+        iconBtn.elevation = 0f
+        iconBtn.background = TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_LOW, a.dp(10f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
         a.pressFeedback(iconBtn)
         iconBtn.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
             FocusMotion.unclipAncestors(iconBtn)
             TvV17Surface.applyRounded(
                 iconBtn,
-                if (focused) 0xffffffff.toInt() else 0x26ffffff,
+                if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW,
                 a.dp(10f).toFloat(),
-                if (focused) 0xffffffff.toInt() else 0x38ffffff,
-                a.dp(1f)
+                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
+                if (focused) maxOf(2, a.dp(2f)) else maxOf(1, a.dp(1f))
             )
             UiCompat.setElevation(iconBtn, if (focused) a.dp(6f).toFloat() else 0f)
             iconBtn.animate()
@@ -659,7 +660,7 @@ internal object TvQrInputHelper {
         qrLp.topMargin = a.dp(9f)
         card.addView(qrImg, qrLp)
 
-        val statusView = a.text(hintText, 11.0f, 0xffa8b8cc.toInt())
+        val statusView = a.text(hintText, 11.0f, TvDesignTokens.TEXT_SECONDARY)
         statusView.gravity = Gravity.CENTER
         statusView.maxLines = 2
         statusView.ellipsize = TextUtils.TruncateAt.END
@@ -669,7 +670,7 @@ internal object TvQrInputHelper {
         card.addView(statusView, stLp)
         statusHolder[0] = statusView
 
-        val addrView = a.text(url, 10f, 0xff70b4ff.toInt())
+        val addrView = a.text(url, 10f, TvDesignTokens.TEXT_PRIMARY)
         addrView.gravity = Gravity.CENTER
         addrView.isSingleLine = true
         addrView.ellipsize = TextUtils.TruncateAt.MIDDLE

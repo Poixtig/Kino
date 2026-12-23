@@ -773,10 +773,10 @@ object AccountPanel {
         panel.clipToPadding = false
         val cardBg = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xf71e1e22.toInt(), 0xfa16161a.toInt()),
+            intArrayOf(TvDesignTokens.GLASS_PANEL_CINEMA_TOP, TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM),
         )
         cardBg.cornerRadius = a.dp(24).toFloat()
-        cardBg.setStroke(maxOf(1, a.dp(0.9f)), 0x34ffffff)
+        cardBg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
         panel.background = if (a.isTvDevice()) {
             TvGlassTier.createLiquidPanel(a, a.dp(24).toFloat(), TvGlassTier.currentTier(a))
         } else {
@@ -1018,13 +1018,14 @@ object AccountPanel {
             item.ellipsize = TextUtils.TruncateAt.END
             item.textSize = 14f
             item.setPadding(a.dp(8), 0, a.dp(8), 0)
-            item.background = a.bg(0x1effffff, 14f)
+            item.background = TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_LOW, a.dp(14f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
+            item.elevation = 0f
             item.setOnFocusChangeListener { _, f ->
                 FocusMotion.style(
                     a,
                     item,
                     f,
-                    0x1effffff,
+                    TvDesignTokens.SURFACE_GLASS_LOW,
                     MainActivity.WHITE,
                     14,
                     MainActivity.WHITE,
@@ -1185,7 +1186,7 @@ object AccountPanel {
                     folderStack.removeAt(folderStack.size - 1)
                     reloadEmbeddedConfigRef[0]?.run()
                 }
-                styleTvCompatPill(a, backFolder, 0x28f5f5f7, 0xffeeeef1.toInt())
+                styleTvCompatPill(a, backFolder, TvDesignTokens.SURFACE_GLASS_MID, TvDesignTokens.TEXT_PRIMARY)
                 val blp = LinearLayout.LayoutParams(-2, a.dp(34))
                 blp.rightMargin = a.dp(8)
                 embedCatsRow.addView(backFolder, blp)
@@ -1201,8 +1202,8 @@ object AccountPanel {
                     styleTvCompatPill(
                         a,
                         homePill,
-                        if (homeSel) 0x38f5f5f7 else 0x18ffffff,
-                        if (homeSel) 0xffffffff.toInt() else 0xffd9d9dc.toInt(),
+                        if (homeSel) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
+                        if (homeSel) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY,
                     )
                     val hlp = LinearLayout.LayoutParams(-2, a.dp(34))
                     hlp.rightMargin = a.dp(6)
@@ -1222,8 +1223,8 @@ object AccountPanel {
                     styleTvCompatPill(
                         a,
                         pill,
-                        if (sel) 0x38f5f5f7 else 0x18ffffff,
-                        if (sel) 0xffffffff.toInt() else 0xffd9d9dc.toInt(),
+                        if (sel) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
+                        if (sel) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY,
                     )
                     val clp = LinearLayout.LayoutParams(-2, a.dp(34))
                     clp.rightMargin = a.dp(6)
@@ -1252,8 +1253,8 @@ object AccountPanel {
                         || rem.contains("已绑定")
                         || rem.contains("VIP")
                         || titleLine.contains("已登录")
-                    val cBg = if (cardLogged) 0x24FFFFFF else 0x16ffffff
-                    val cFg = if (cardLogged) 0xffeaeaed.toInt() else MainActivity.WHITE
+                    val cBg = if (cardLogged) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW
+                    val cFg = TvDesignTokens.TEXT_PRIMARY
                     val actBtn = a.button(cardLabel, "account-embed-item:$idx") {}
                     actBtn.setOnClickListener {
                         val cs = activeSiteRef[0] ?: return@setOnClickListener
@@ -1376,8 +1377,8 @@ object AccountPanel {
                 styleTvCompatPill(
                     a,
                     tabBtn,
-                    if (isCurrent) 0x36ffffff else 0x16ffffff,
-                    if (isCurrent) 0xffffffff.toInt() else 0xffd9d9dc.toInt(),
+                    if (isCurrent) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
+                    if (isCurrent) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY,
                 )
                 val tlp = LinearLayout.LayoutParams(-2, a.dp(34))
                 tlp.rightMargin = a.dp(8)
@@ -1408,7 +1409,7 @@ object AccountPanel {
                     dialog.dismiss()
                     showConfigCenterSwitcher(a, allConfigCenters, activeSiteRef[0], anchor)
                 }
-                styleTvCompatPill(a, switchCenterBtn, 0x26f5f5f7, 0xffeeeef1.toInt())
+                styleTvCompatPill(a, switchCenterBtn, TvDesignTokens.SURFACE_GLASS_MID, TvDesignTokens.TEXT_PRIMARY)
                 embedHeader.addView(switchCenterBtn, LinearLayout.LayoutParams(-2, a.dp(34)))
             }
             configEmbedBox.addView(embedHeader, LinearLayout.LayoutParams(-1, -2))
@@ -1442,7 +1443,7 @@ object AccountPanel {
                 reloadEmbeddedConfigRef[0]?.run()
                 a.toast("正在刷新配置中心与登录状态…")
             }
-            styleTvCompatPill(a, refreshEmbedBtn, 0x1effffff, MainActivity.WHITE)
+            styleTvCompatPill(a, refreshEmbedBtn, TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.TEXT_PRIMARY)
             val ocLp = LinearLayout.LayoutParams(-1, a.dp(36))
             ocLp.bottomMargin = a.dp(8)
             configEmbedBox.addView(refreshEmbedBtn, ocLp)
@@ -1459,17 +1460,18 @@ object AccountPanel {
         alistBtn.setSingleLine(true)
         alistBtn.ellipsize = TextUtils.TruncateAt.END
         alistBtn.textSize = 14f
-        alistBtn.background = a.bg(0x26ffffff, 14f)
-        alistBtn.setTextColor(0xffcce6ff.toInt())
+        alistBtn.elevation = 0f
+        alistBtn.background = TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_MID, a.dp(14f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
+        alistBtn.setTextColor(TvDesignTokens.TEXT_PRIMARY)
         alistBtn.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
                 a,
                 alistBtn,
                 f,
-                0x26ffffff,
-                MainActivity.WHITE,
+                TvDesignTokens.SURFACE_GLASS_MID,
+                TvDesignTokens.FOCUS_FILL_PEARL,
                 14,
-                0xffcce6ff.toInt(),
+                TvDesignTokens.TEXT_PRIMARY,
                 MainActivity.DARK,
                 false,
                 1.015f,
@@ -1624,7 +1626,7 @@ object AccountPanel {
                                     dialog.dismiss()
                                     SourceController.mergeSavedSubscriptions(a, mergeable)
                                 }
-                                styleTvCompatPill(a, mergeAllBtn, 0x30ffffff, 0xffececef.toInt())
+                                styleTvCompatPill(a, mergeAllBtn, TvDesignTokens.SURFACE_GLASS_MID, TvDesignTokens.TEXT_PRIMARY)
                                 val mlp = LinearLayout.LayoutParams(-1, a.dp(38))
                                 mlp.bottomMargin = a.dp(10)
                                 multiSubMergeSlot.addView(mergeAllBtn, mlp)

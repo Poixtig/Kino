@@ -29,7 +29,8 @@ internal object AccountPanelDriveRoutingSupport {
         item.textSize = 14f
         val padH = a.dp(10f)
         item.setPadding(padH, 0, padH, 0)
-        item.background = a.bg(normalBg, 14f)
+        item.elevation = 0f
+        item.background = TvV17Surface.rounded(normalBg, a.dp(14f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
         item.setTextColor(normalFg)
         item.onFocusChangeListener = View.OnFocusChangeListener { _, f ->
             FocusMotion.style(

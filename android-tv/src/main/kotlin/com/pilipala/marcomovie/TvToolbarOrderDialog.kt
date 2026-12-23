@@ -80,14 +80,14 @@ internal object TvToolbarOrderDialog {
         val stylePill = a.text(
             if (modernStyle) "极简无框影院" else "专业双层无大框仪表面板",
             11.5f,
-            0xd8d8e6ff.toInt(),
+            TvDesignTokens.TEXT_PRIMARY,
         )
         stylePill.setTypeface(null, Typeface.BOLD)
         stylePill.setPadding(a.dp(10f), a.dp(4f), a.dp(10f), a.dp(4f))
         stylePill.background = TvV17Surface.rounded(
-            0x28ffffff,
+            TvDesignTokens.SURFACE_GLASS_MID,
             a.dp(999f).toFloat(),
-            0x38ffffff,
+            TvDesignTokens.STROKE_HAIRLINE,
             a.dp(1f),
         )
         titleRow.addView(stylePill, LinearLayout.LayoutParams(-2, -2))
@@ -104,9 +104,9 @@ internal object TvToolbarOrderDialog {
         val previewBox = a.vertical()
         previewBox.setPadding(a.dp(12f), a.dp(9f), a.dp(12f), a.dp(10f))
         previewBox.background = TvV17Surface.rounded(
-            0x7a0d1118,
+            TvDesignTokens.SURFACE_GLASS_LOW,
             a.dp(14f).toFloat(),
-            0x22ffffff,
+            TvDesignTokens.STROKE_HAIRLINE,
             a.dp(1f),
         )
         val previewHeading = a.text("实时预览（从左到右）", 11f, 0x99ebebf5.toInt())

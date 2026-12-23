@@ -20,7 +20,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 // Legacy Hero View classes removed; Compose renders Home Hero natively.
-import com.poixtig.kino.ui.KinoSourceChevronDrawable
 import java.io.File
 import java.util.WeakHashMap
 import kotlin.math.abs
@@ -522,7 +521,6 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         val pillPadH = a.dp((14f * navScale).roundToInt().toFloat())
         srcPill.setPadding(pillPadH, 0, pillPadH, 0)
         srcPill.compoundDrawablePadding = a.dp(9f)
-        srcPill.setCompoundDrawables(null, null, KinoSourceChevronDrawable(a.dp(1.4f).toFloat(), a.dp(10f)), null)
         srcPill.onFocusChangeListener = View.OnFocusChangeListener { _, f -> styleSource(f) }
         styleSource(false)
         srcPill.maxWidth = a.dp((220f * maxOf(1f, navScale)).roundToInt().toFloat())

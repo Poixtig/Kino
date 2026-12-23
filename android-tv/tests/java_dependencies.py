@@ -68,7 +68,7 @@ def verified_file(path: Path, url: str, sha256: str) -> bytes:
 
 
 def ensure_json_jar() -> Path:
-    env_jar = os.environ.get("MARCOMOVIE_JSON_JAR")
+    env_jar = os.environ.get("KINO_JSON_JAR")
     if env_jar and Path(env_jar).is_file():
         return Path(env_jar)
     jar = ROOT / "android-tv/tests/lib/json-20240303.jar"

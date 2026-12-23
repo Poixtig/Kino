@@ -17,7 +17,7 @@ def runtime_capability(files, verified):
         return None
     abis = {}
     for abi, machine in [('arm64-v8a', 183), ('x86_64', 62)]:
-        names = ['libnode.so', 'libmarco_node.so', 'libc++_shared.so']
+        names = ['libnode.so', 'libkino_node.so', 'libc++_shared.so']
         keys = ['lib/' + abi + '/' + name for name in names]
         if not any(key in files for key in keys):
             continue
@@ -30,7 +30,7 @@ def runtime_capability(files, verified):
             if elf['bits'] != 64 or elf['machine'] != machine or not elf['compatible_16kb']:
                 raise ValueError('Invalid 16 KB CatPaw library: ' + key)
             digest = hashlib.sha256(data).hexdigest()
-            if name != 'libmarco_node.so' and digest != verified['abis'][abi][name]['sha256']:
+            if name != 'libkino_node.so' and digest != verified['abis'][abi][name]['sha256']:
                 raise ValueError('CatPaw runtime changed after verification: ' + key)
             hashes[name] = digest
         abis[abi] = hashes
@@ -66,7 +66,7 @@ def assets_for_package(source, native_files, destination):
 
 
 def toolchain():
-    custom = os.environ.get('MARCOMOVIE_NDK_TOOLCHAIN')
+    custom = os.environ.get('KINO_NDK_TOOLCHAIN')
     if custom:
         return Path(custom)
     ndk = os.environ.get('ANDROID_NDK_HOME') or os.environ.get('ANDROID_NDK_LATEST_HOME')
@@ -106,7 +106,7 @@ def build(module_dir=None, abis=('armeabi-v7a', 'arm64-v8a')):
     for abi in abis:
         target, triple = abi_specs[abi]
         library = unpack / 'bin' / abi / 'libnode.so'
-        out = build_root / abi / 'libmarco_node.so'
+        out = build_root / abi / 'libkino_node.so'
         out.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
             list(
@@ -124,7 +124,7 @@ def build(module_dir=None, abis=('armeabi-v7a', 'arm64-v8a')):
                         '-O2',
                         '-Wl,--no-undefined',
                         '-Wl,-z,max-page-size=16384',
-                        '-Wl,-soname,libmarco_node.so',
+                        '-Wl,-soname,libkino_node.so',
                         ROOT / 'shared/catpaw/node_bridge.c',
                         library,
                         '-o',
@@ -141,14 +141,14 @@ def build(module_dir=None, abis=('armeabi-v7a', 'arm64-v8a')):
             if verified is not None
             else ndk / 'sysroot/usr/lib' / triple / 'libc++_shared.so'
         )
-        for name, file in [('libnode.so', library), ('libmarco_node.so', out), ('libc++_shared.so', cpp)]:
+        for name, file in [('libnode.so', library), ('libkino_node.so', out), ('libc++_shared.so', cpp)]:
             data = file.read_bytes()
             if verified is not None:
                 elf = inspect_elf(data)
                 reference = verified['abis'][abi]['libnode.so']
                 if (elf['bits'], elf['machine']) != (reference['bits'], reference['machine']):
                     raise ValueError('CatPaw library architecture changed: ' + abi + '/' + name)
-                if name != 'libmarco_node.so' and hashlib.sha256(data).hexdigest() != verified['abis'][abi][name]['sha256']:
+                if name != 'libkino_node.so' and hashlib.sha256(data).hexdigest() != verified['abis'][abi][name]['sha256']:
                     raise ValueError('CatPaw runtime changed after extraction: ' + abi + '/' + name)
             files['lib/' + abi + '/' + name] = data
     assets = build_root / 'assets/catpaw'
@@ -171,7 +171,7 @@ def build(module_dir=None, abis=('armeabi-v7a', 'arm64-v8a')):
                     'ndk': verified['ndk'],
                     'api': verified['api'],
                     'buildRuns': verified['buildRuns'],
-                    'runtimeArchiveSha256': os.environ.get('MARCOMOVIE_ANDROID_RUNTIME_SHA256') or ASSETS['android'][1],
+                    'runtimeArchiveSha256': os.environ.get('KINO_ANDROID_RUNTIME_SHA256') or ASSETS['android'][1],
                     'bridgeSourceSha256': hashlib.sha256((ROOT / 'shared/catpaw/node_bridge.c').read_bytes()).hexdigest(),
                     'libraries': {
                         name: {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data), **inspect_elf(data)}

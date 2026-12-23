@@ -1,116 +1,47 @@
-## v0.2.9 (Build 220)
+# v0.2.10 (Build 221)
 
-- **恢复“最近看过”2 个快捷卡片位**：修复观看历史异步加载完成后未触发 Compose 首页刷新的问题，第一排左侧稳定保留“最近看过”两张进度卡片，右侧紧接“热门剧集”。
-- **所有热门板块多源合并去重（全宽大排）**：取消窄幅左右拆分，将所有热门栏目统一升级为多源合并去重后的全宽大排——**热门剧集**（豆瓣 + TMDB）、**热门电影**（豆瓣 + IMDb + TMDB）、**热门动漫**（豆瓣 + AniList + TMDB）、**热门综艺**（豆瓣 + TMDB），并在每张海报右上角自动标注对应来源评分。
-- **彻底清理旧版首页 View 渲染代码**：从代码层面删除 `HomeCuratedRenderer.kt` 与 `KinoHomeHeroViews.kt`（合计 2,100+ 行旧版 Android View 首页渲染死代码），首页完全由 Jetpack Compose 独立驱动，进一步降低冷启动内存占用。
+## 全局旧架构清理、详情页同步与独立包名切割 (`com.poixtig.kino`)
+- **彻底切换为独立包名 `com.poixtig.kino`**：全量迁移 `android-tv`（525 个 Kotlin 文件，含 `compose/`、`hud/`、`ui/`）与 `shared` 共享模块（`catpaw` / `emby` / `glass` / `source` 共 11 个文件）至 `com.poixtig.kino.*`，同步更新 `AndroidManifest.xml` 安装包 ID、三处 C JNI 桥接符号（`python_bridge.c` / `quickjs_deadline.c` / `node_bridge.c`）、`proguard-rules.pro` 混淆规则与 `build_android_tv.py` 构建配置，并更换为全新独立的 `kino` 发布签名证书。
+- **安装提示**：由于安装包 ID 切换为 `com.poixtig.kino`，电视端将以独立新应用安装（不会覆盖旧版）；建议先通过 WebDAV 云同步或局域网备份迁移历史记录与收藏，再卸载旧版。
+- **旧版命名与路由收口**：移除废弃的 `TvV17MineScreen`，统一 `TvV17*` 前缀为简洁 `Tv*`，统一片源切换弹窗 TV 路由至 Compose，并强化详情页 ClearLogo 艺术字体、背景剧照与选集列表在刮削出错或手动纠偏后的单一事实来源同步。
 
-## v0.2.8 (Build 219)
+## 全栈现代化升级（Compose 1.8.3 · Rust Edition 2024 · Android 15 Target SDK 35）
+- **Jetpack Compose 与基础库升级**：Compose 12 个核心依赖整体升级至 `1.8.3`，Lifecycle 升级至 `2.8.7`，Collection 升级至 `1.5.0`，ProfileInstaller 升级至 `1.4.0`，并补齐 `jspecify 1.0.0`（全部通过官方 Maven SHA-256 校验）。
+- **Rust 流媒体数据面升级至 Edition 2024**：`native/kino-stream-core` 升级至 `edition = "2024"`，32 处 JNI 导出符号全部迁移至 `#[unsafe(no_mangle)]`。
+- **目标系统版本升级至 Android 15 (`targetSdkVersion = 35`)**：同步补齐 Android 13+ 细粒度媒体权限（`READ_MEDIA_VIDEO` / `IMAGES` / `AUDIO`），并保留旧版 TV 盒子存储兼容。
+- **结构化 Kotlin 协程桥接**：新增 `core/KinoCoroutines.kt`，在 Compose 弹窗中引入生命周期感知的 `rememberCoroutineScope` + `KinoCoroutines.onIo` 调度。
 
-- **首页高清轮播与焦点返回修复**：冷启动预热前 3 张 16:9 高清海报与 ClearLogo 艺术字，右侧完全通透无遮挡，切换加入丝滑淡入淡出动效；彻底修复从详情页返回首页/片库时焦点重置到第一个的问题，精准回到进入前选中的海报；修复顶部导航栏按下方向键和返回键无法退回下方内容的交互问题。
-- **热门动漫国际源升级**：将热门动漫右侧榜单替换为 AniList 实时热门动漫（优先提取中文译名），并在可用时以 TMDB 热门动画作为备用源。
-- **丝滑 GPU 焦点微动效与零裁切排版**：为海报卡片、选集卡片、操作按钮与筛选标签加入纯 GPU 轻量缩放与平滑边框色过渡（不触发布局重排、不震动），同时放大行间距与内边距，彻底解决选集卡片放大后简介或边框被裁切的问题。
-- **详情页操作体验与刮削全链路同步**：保留广受好评的全屏高清剧照背景，修复顶部按钮横向切换时剧名时隐时现的问题，按上键随时完整回到片名与简介视野，并在向下浏览选集时顶部浮现轻量片名提示；移除冗余的“返回”按钮，“选集列表”改为直接平滑定位至下方选集区；阻断非匹配的英文剧集源污染动画分集，并在刮削完成后实时统一同步片名、中文简介、高清背景、艺术字、分集标题与单集剧照。
+## 全量 TV 界面 Jetpack Compose 覆盖（共 33 个 Compose 模块）
+- **观看历史页 Compose 化**：新增 `KinoComposeHistoryScreen.kt`，TV 端历史记录网格、进度条、菜单管理、清空与云端同步全部切换为 Jetpack Compose。
+- **播放器工具弹窗 Compose 化**：新增 `KinoComposePlaybackToolModals.kt`，覆盖在线字幕搜索与语言筛选、字幕样式抽屉、画面调节（亮度/对比度/饱和度/色温/滤镜）、弹幕搜索绑定、播放工具栏排序与首次播放遥控引导。
+- **系统弹窗与全局标准对话框 Compose 化**：新增 `KinoComposeSystemToolModals.kt`，在 TV 端统一接管所有标准 `AppDialog`（确认/单选/列表弹窗，自动覆盖 30+ 处系统与片源弹窗），并重写顶部导航栏自定义、TMDB 配置与连通性测试、隐私空间 4 位遥控数字键盘。
+- **低频扫码、源核验与诊断表单 Compose 化**：新增 `KinoComposeUtilityModals.kt`，覆盖源核验进度弹窗、首页壁纸扫码上传、手机全局伴侣多网卡二维码、手机扫码配置与局域网接收码、崩溃日志多选提交与扫码导出。
 
-## v0.2.7 (Build 218)
+## Phase 1 Full Jetpack Compose Migration
+- **首页第一排「继续观看」稳定同步**：保留「继续观看」原名，冷启动异步预热历史记录及云端恢复/清理后即时同步至 Compose 首页，左侧稳定展示 2 张卡片 + 竖线分隔 + 右侧「热门剧集」。
+- **顶部悬浮导航栏 Jetpack Compose 重写**：新增 `KinoComposeTopNavBar.kt`，完整接管 TV 顶部胶囊导航栏（全部 8 枚矢量图标、GPU 焦点缩放、3.5 秒无操作自动隐藏、方向键左右循环与下键/返回键即时回落内容区）。
+- **纯业务状态控制器抽离**：将首页与详情页状态抽离至 `KinoHomeStateController.kt` 与 `KinoDetailStateController.kt`，将 `KinoComposeHomeBridge` / `KinoComposeDetailBridge` 精简为纯生命周期宿主。
+- **物理清理旧版首页网格渲染器**：彻底删除 `KinoHomeGridRenderer.kt`（476 行旧 View 网格构建与贴图裁剪代码），并同步升级自动化回归检查至 81 项。
 
-### 交互、焦点与动效根治
-- 彻底屏蔽 `MainActivity` 旧版边界抖动（`FocusMotion.nudgeBoundary`）对 Compose 页面的误触发，消除首页、详情页与片库左右/上下切换时的全屏晃动与边缘错位。
-- 详情页进入默认聚焦在顶部「播放」按钮，并在顶部操作栏锁定方向键「上」，防止继续上按导致失焦或跳偏。
-- 详情页顶部操作栏（选集列表、全源搜索、刮削信息等）以及「可用来源」「播放线路」改用自适应流式布局，解决按钮边缘被裁剪与切换时首项滑出屏幕左侧的问题。
+## Phase 2 Full Jetpack Compose Migration
+- **全源搜索弹窗 Compose 重写**：新增 `KinoComposeAllSourceSearchModal.kt`，复用 `SearchCoordinator` 与 `TvSearchMatcher` 并发搜索，提供实时来源过滤胶囊、5 列自适应卡片网格与 GPU 焦点缩放。
+- **手动刮削弹窗 Compose 重写**：新增 `KinoComposeScrapeModal.kt`，支持片名编辑检索、剧集/电影/季数筛选、候选海报卡一键绑定与清除覆盖，并即时同步详情页与选集缓存。
+- **分类与片库页 Compose 重写**：新增 `KinoComposeCatalogScreen.kt`，完整接管 `CatalogScreen` 分类网格与分页片单，保留 LRU 列表缓存与空目录探测回退。
+- **片源切换与管理弹窗 Compose 重写**：新增 `KinoComposeSourcePickerModal.kt`，基于 `PickerSnapshot` 提供分组筛选、站点切换、管理模式与仓库/订阅入口。
+- **全局搜索页旧 View 短路**：为 `GlobalSearchScreen` 补齐 `composeBridge.isMounted()` 短路，消除 TV 搜索时的隐藏旧 View 渲染开销。
 
-### 首页轮播、高清剧照与 Bangumi 数据修复
-- 首页轮播来源重构为「豆瓣热播 Top 4 + IMDb 热播 Top 4」，自动去重合并并交替展示；进一步减轻轮播背景遮罩，完整清晰呈现横版剧照。
-- 新增 `ImageLoader.loadBackdropBitmap` 高清解码通道（支持最高 1920x1080 原画解码），解决首页横版剧照、详情页背景剧照与分集封面因 480px 缩略图上限导致的模糊问题。
-- 修复 Bangumi 热门动漫请求头与接口路径，优先拉取 Bangumi 实时放送与高人气番剧，不再误回退为 B 站榜单数据。
+## Phase 3 Full Jetpack Compose Migration
+- **电视设置中心 Compose 重写**：新增 `KinoComposeSettingsScreen.kt`，在 TV 端以 6 分类双栏 Jetpack Compose 接管 `SettingsScreen`，通过无 View 拦截器复用全部现有设置项、开关与偏好持久化逻辑。
+- **网盘账号面板 Compose 重写**：新增 `KinoComposeAccountModal.kt`，以纯 Compose 卡片网格展示全部 11 家网盘实时登录状态，完整复用原有扫码②双模式路由与手机伴侣入口。
+- **多端云同步弹窗 Compose 重写**：新增 `KinoComposeCloudSyncModal.kt`，提供 WebDAV 地址/账号/密码配置、自动同步与订阅同步开关、明文 HTTP 风险校验及局域网直连入口。
+- **统一扫码二维码弹窗 Compose 重写**：新增 `KinoComposeQrModal.kt`，统一承接 `TvRemoteConfigDialog` 手机全能配置与 `NetdiskQrBubble` 网盘直连/UC TV/插件镜像扫码登录，支持实时状态刷新与屏幕常亮管理。
 
-### 详情页元数据、分集分组与片库提速
-- 详情页恢复透明艺术字标题（ClearLogo）展示，补齐并重绘官方原生的烂番茄（Rotten Tomatoes）与爆米花（Popcornmeter）矢量评分图标。
-- 详情页选集接入 `TvSeriesScraper` 智能识别真实集号与智能排序，并在超过 20 集时自动生成「1-20 / 21-40 / ...」分集区间分组；每张分集卡片异步拉取 TMDB 对应单集高清剧照与分集简介，彻底解决封面重复与缺少分集介绍的问题。
-- 详情页背景遮罩改为柔和渐变且限制最大压暗比例，返回顶部操作栏时自动平滑恢复完整剧照，不再出现点击后剧照消失无法恢复的情况。
-- 片库切换来源时立即同步状态消除卡顿延迟，且片库筛选严格仅展示片源自身声明的原生分类与子分类。
+## Phase 4 Full Jetpack Compose Migration
+- **播放内全量菜单 Compose 重写**：新增 `KinoComposePlayerBubble.kt` 接管 TV 端 `PlayerBubble.showStructured`，统一以右侧半透明毛玻璃 Compose 面板呈现选集、线路/画质、倍速、音轨、字幕、解码器、片头片尾与更多工具菜单。
+- **弹幕设置面板 Compose 重写**：新增 `KinoComposeDanmuSettingsModal.kt` 接管 TV 端 `DanmuSettingsPanel.showAppDialog`，覆盖分剧/全局开关、透明度、显示区域、字号、速度、最大行数、类型过滤、时间偏移与自定义服务地址，实时持久化并回调生效。
+- **直播三栏频道抽屉 Compose 重写**：新增 `KinoComposeLiveChannelDrawer.kt` 接管 TV 端 `TvLiveChannelDrawer.show`，不中断播放实时展示分组栏、频道列表与右侧 EPG 节目单进度条，集成收藏、切源与手机扫码排台入口。
+- **片头片尾跳过调节弹窗 Compose 重写**：新增 `KinoComposeSkipAdjusterModal.kt` 接管 TV 端 `PlaybackDialogs.showSkipAdjuster`，支持快捷预设、±5s/±15s 微调与一键设为当前播放位置。
 
-## v0.2.6 (Build 217)
-
-- **首页全幅海报轮播与官方艺术字提取**：首页轮播高度与遮罩全面优化，完整清晰呈现 16:9 横版海报，新增 9.5 秒慢速自动轮播，并接入 `ImmersivePoster.HeroArtworkCallback` 与 `TvClearLogoResolver` 自动提取渲染官方透明艺术字标题（ClearLogo）。
-- **片库操作区下移与内联二级分类**：将「切换来源」「筛选」与片源自带的一级分类统一左对齐移至片库标题正下方，遥控器方向键一步直达；点击包含二级分类或筛选维度的分类项时，自动在分类栏正下方展开内联二级分类面板（类型、地区、年份等），点选即刻生效。
-- **修复片库点击失焦与跳回首项**：阻止隐藏旧版分类标签在切换分类时抢占焦点，同时在 Compose 端锁定当前点击的分类/筛选芯片焦点，彻底消除片库点击后失焦或跳回第一个选项的问题；并修正部分来源页数异常超大时的页码显示。
-
-## v0.2.5 (Build 216)
-
-- **修复详情页与片库点击失效**：为 Jetpack Compose 电视端所有按钮、筛选芯片、来源线路与选集卡片补齐遥控器确认键（OK / Enter）即时响应，彻底解决详情页无法操作以及片库“筛选 / 切换来源”无法选中的问题；同时修正主播放按钮重复箭头显示。
-- **官方原生评分图标与媒体规格徽章**：详情页与首页直接复用原生 `KinoDetailRatingBrandView` 绘制豆瓣、IMDb、TMDB、烂番茄官方图标，并将 `ch_5_1` 等原始音轨标识规范为 `5.1` 图标。
-- **消除左右切换全屏震动与精简焦点动效**：拦截旧视图聚焦震动器对 Compose 根容器的误触发，同时精简卡片与按钮的缩放抖动，实现稳如磐石的左右切换手感。
-- **精确返回焦点记忆与顶部导航栏自动隐藏**：从详情页返回首页时直接落回点击前的卡片位置，不再跳回顶部“首页”；顶部导航栏新增无操作 3.5 秒及下滚自动隐藏（隐藏期间屏蔽焦点防误触，按菜单键或在顶部按上键平滑呼出）。
-- **首页官方横版主视觉与双源分栏布局**：首页轮播接入官方 16:9 横版剧照解析并优化明暗遮罩；重构首页排布，将“继续观看”（前 2 条）与“热门剧集”置于同一排，并将“热门电影（豆瓣 / IMDb·TMDB）”、“热门动漫（豆瓣 / Bangumi）”、“热门综艺（豆瓣 / TMDB）”升级为左右双源分栏。
-
-## v0.2.4 (Build 215)
-
-- **Jetpack Compose 1:1 还原原版首页全屏 Hero 舞台**：将 Hero 背景舞台提升至根图层（占屏幕顶部 76% 全出血横图 + 顶部防裁切人脸构图 + 柔和左侧渐隐与随滚动加深遮罩），彻底解决旧版 Compose 轮播被截成一小截的问题，并恢复原版绿色豆瓣评分图标。
-- **彻底根治片架左右切换「地震」与遥控器失焦**：移除 `TvObsidianFocusSurface` 与 `TvComposePosterCard` 的双重 `.focusable()` 嵌套 Bug、取消无参 `.focusRestorer()` 与高耗无限流光动画，并解除片架焦点对顶部 Hero 重组的耦合，实现 60fps 零抖动、不失焦的客厅遥控体验。
-- **Jetpack Compose 1:1 还原原版详情页视觉与流畅度**：恢复原版全屏固定影院背景、豆瓣/IMDb/TMDB/烂番茄官方评分图标、73 枚官方规格徽章（4K/HDR10+/杜比视界/全景声/DTS 等）、4 列 16:9 全出血选集剧照卡（含暖金「上次观看」角标与进度条）以及圆形演职员横栏，移除 `AnimatedContent`/`Crossfade` 卡顿源。
-
-## v0.2.3 (Build 214)
-
-- **紧急修复冷启动黑屏闪退**：修复纯 `Activity` 宿主在挂载首页 Jetpack Compose 视图时，`WindowRecomposer` 向上查找 `decorView` / `content` 根节点缺少 `ViewTreeLifecycleOwner` 与 `SavedStateRegistryOwner` 导致的启动即崩溃问题。
-- **Activity 级 Compose 生命周期桥接与兜底**：将 `LifecycleOwner`、`SavedStateRegistryOwner` 与 `ViewModelStoreOwner` 提前绑定至窗口根节点并与 `ActivityLifecycleCallbacks` 同步（切后台自动暂停重组、退出自动销毁），同时为首页 Compose 挂载增加异常自动回退保护，避免极端机型闪退。
-
-## v0.2.2 (Build 213)
-
-- **Jetpack Compose 阶段 D（直播、收藏与本地硬盘收官）**：电视直播页升级为双栏曜石 Compose 布局，支持 `focusRestorer` 分组焦点记忆、多源切换条与 3 列物理弹簧频道网格（含等宽频道序号、线路数及搜索/刷新/分组管理）。
-- **我的收藏与本地硬盘迁移**：收藏页与本地硬盘/USB 存储页全面迁至 5 列 `focusRestorer` Jetpack Compose 海报墙，复用 `TvComposePosterCard` 弹簧焦点、流动镜面高光边框、设备筛选胶囊与云同步/扫描控制。
-
-## v0.2.1 (Build 212)
-
-- **Jetpack Compose 阶段 C（详情页与播放器悬浮 HUD）**：影视详情页升级为全屏 Jetpack Compose 影院级布局，支持全出血 `Crossfade` 背景舞台、错峰 `AnimatedContent` 信息排版、物理弹簧操作栏、`focusRestorer` 换源与线路横栏，以及带全部/未看/已看筛选与进度条的 5 列选集网格。
-- **播放器实时码率波形与悬浮字幕栏**：在原生硬件 `SurfaceView` 上层轻量挂载 Compose HUD（保持 4K HDR / ISO 零掉帧直通），新增单色实时码率折线胶囊与侧滑实时字幕字号/偏移/样式调节抽屉。
-
-## v0.2.0 (Build 211)
-
-- **Jetpack Compose 阶段 B（核心浏览体验重构）**：新增共享 Compose TV 组件库（`KinoPosterImage` 多级缓存平滑渐显、`TvComposePosterCard` 弹簧焦点与零光晕流动高光边框、`TvComposeFilterChip` 与 `TvComposeHeroStage` 背景氛围过渡）。
-- **首页与片库重构**：将电影级 Hero 舞台、横向推荐片架（继续观看、热门剧集/电影/动漫/综艺）与多列片库网格统一至单层 60fps 曜石 `LazyColumn`，所有片架与分类标签内置 `focusRestorer` 焦点记忆并支持聚焦实时联动 Hero 预览。
-- **全局搜索升级**：重构为双栏 Compose 布局，配备物理弹簧 A–Z/0–9 拼音键盘、候选词与历史搜索条、实时进度条、等宽命中计数来源筛选胶囊及 4 列海报墙。
-
-## v0.1.99 (Build 210)
-
-- **Jetpack Compose 阶段 A 基座打通**：自研 Python + kotlinc 2.5.0 构建管线正式接入 `kotlin-compose-compiler-plugin-2.5.0` 与 Jetpack Compose 1.7.8 核心运行时（全量 SHA-256 锁定），构建无继承侵入的 `KinoComposeHostBridge` 生命周期桥接层。
-- **统一 Compose 曜石视觉主题**：建立 `KinoComposeTheme` 与 `TvObsidianFocusSurface`，落地原生物理弹簧焦点、流光镜面纯白边线、珍珠白反色、等宽数字（`tnum`）与 `elevation = 0.dp` 零光晕防烧屏规范。
-- **首个完整 Compose TV 模块上线**：软件更新中心（`KinoComposeUpdateScreen`）全面切换至 Jetpack Compose 渲染，支持平滑弹簧进度条、遥控器物理焦点回弹与零闪烁实时状态刷新。
-
-## v0.1.98 (Build 209)
-
-- **字幕字体智能子集瘦身**：将内置思源黑体可变字体裁剪至 10,107 个核心字幕字符（完整覆盖 GB2312 简体、Big5 一级常用繁体、日文假名及英数标点），完整保留 `300..800` 无级字重调节能力，安装包体积直降约 7.3 MiB。
-- **前端界面去品牌化与去 Logo**：移除更新中心、冷启动画面与手机伴侣网页顶栏的 Logo 图标，清理设置页、扫码传源页与日志导出页前端界面的旧品牌文案。
-- **冷启动底色统一**：冷启动窗口底色同步对齐纯黑曜石影院基色（`#08090D`）。
-
-## v0.1.97 (Build 208)
-
-- **直播页与频道图标视觉精修**：修复分组聚焦指示点白底白字问题；统一 LIVE/收藏徽章、侧边操作栏、分组胶囊、频道卡片与错误卡片为曜石玻璃 + 珍珠白反色规范（`elevation = 0f`，计数启用 `tnum`），直播搜索框补齐 `2dp` 纯白聚焦边框。
-- **直播源导入与网关弹窗统一**：udpxy/EPG/M3U 输入框补齐 `2dp` 纯白聚焦描边，清理灰绿底色与蓝色摘要文字，统一为曜石玻璃单色规范。
-- **首次播放引导与动画舞台修复**：修复引导键盘与悬浮 Dock 提示胶囊两处白字白底 Bug，移除 `18dp` 卡片投影与彩色杂色，统一旧文案「片源」为「来源」。
-
-## v0.1.96 (Build 207)
-
-- **弹幕设置面板升级**：升级为曜石影院玻璃体系，清除发灰卡片/胶囊底色与杂色错误提示，统一聚焦珍珠白反色 + `2dp` 纯白描边。
-- **详情页全源搜索弹窗精修**：移除结果卡片 `6dp` 投影光晕与灰蓝背景，升级为深邃曜石玻璃卡片与珍珠白反色胶囊，搜索计数启用等宽数字（`tnum`）。
-- **云同步与 TMDB 设置修复**：补齐电视端输入框 `2dp` 纯白聚焦描边并清除彩色状态杂色。
-- **缓存清理与画质筛选对齐**：缓存清理弹窗与播放画质筛选胶囊全面对齐曜石玻璃与珍珠白反色规范，缓存体积与明细启用等宽数字（`tnum`）。
-
-## v0.1.95 (Build 206)
-
-- **手机全局伴侣扫码弹窗修复**：修复「切换网卡地址」与「关闭」按钮遥控器切换焦点无视觉反馈的问题，统一升级为曜石影院玻璃 + 聚焦珍珠白反色。
-- **自定义导航弹窗边框修复**：修复实时预览框与扫码卡片边框参数顺序颠倒导致边线未渲染的 Bug，清理蓝灰杂色。
-- **多面板视觉统一**：统一播放工具栏排序、外观工坊、崩溃日志上报、扫码输入及账号与网盘面板为曜石玻璃 + `2dp` 纯白聚焦光边体系。
-
-## v0.1.94 (Build 205)
-
-- **修复片库筛选选中项白字白底不可见 Bug**：已选筛选胶囊失焦态修复为静息曜石高透玻璃 + 清晰高光边线 + 珍珠白粗体字，聚焦态统一为珍珠白反色 + `2dp` 纯白描边（全程 `elevation = 0f`）。
-- **修复移动硬盘页静态时钟不更新**：顶部时钟替换为支持等宽数字（`tnum`）的全局时钟组件，移除紫色描边与灰蓝空态卡片。
-- **来源与订阅管理页精修**：清除遗留橄榄黄提示横幅、发灰半透明标签与旧文案，统一升级为曜石玻璃 + `2dp` 纯白聚焦光边。
-- **收藏页、TMDB 刮削与在线字幕弹窗统一**：移除旧版青蓝标色与发灰聚焦底色，收藏计数启用等宽数字（`tnum`）。
-
-## v0.1.93 (Build 204)
-
-- **修复睡眠定时警告条「+15 分钟」失焦隐身 Bug**：静息态切换为深邃曜石玻璃底 + 细边与白色文字，聚焦态保持珍珠白反色，倒计时启用等宽数字（`tnum`）。
-- **跳过片头/片尾倒计时胶囊统一**：移除遗留绿色底色与阴影光晕，统一为曜石玻璃 + 珍珠白反色风格。
-- **软件更新页焦点防丢修复**：修复点击「重新检查」隐藏次按钮时焦点意外丢失的问题，全面升级为曜石玻璃卡片与等宽数字进度显示。
-- **来源管理卡片、搜索收起气泡与第三方扩展弹窗统一**：升级为深邃曜石玻璃 + `2dp` 纯白聚焦光边并消除冗余阴影光晕。
+## Phase 5 Full Jetpack Compose Migration
+- **统一 Compose 根协调器与提示弹窗**：新增 `KinoComposeAppRoot.kt` 并在 `MainActivity.presentRoot` 初始化阶段预装 Activity 级 Compose Lifecycle/SavedState/ViewModel 宿主，彻底消除首次进入 Compose 页面时的 `WindowRecomposer` 延迟；同时在 TV 端以纯 Compose 提示/确认弹窗接管 `MainActivity.notice`。
+- **全量 Compose 迁移终验**：全量 29 个 Compose 模块通过语法、花括号平衡、零前端品牌文案检查与 85 项自动化回归检查 + 网盘传输校验 + CI 安全与质量门禁。

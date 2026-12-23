@@ -14,7 +14,7 @@ SOURCE = 'https://github.com/nodejs-mobile/nodejs-mobile'
 PATCH = 'e2b3e182bcade38f99e26ebb2bd9c3086d48dcd0b1fbec3fb59ea8f08ffca40c'
 ABIS = {'armeabi-v7a': (32, 40), 'arm64-v8a': (64, 183), 'x86_64': (64, 62)}
 LIBRARIES = ('libnode.so', 'libc++_shared.so')
-MANIFEST = 'marco-android-runtime.json'
+MANIFEST = 'kino-android-runtime.json'
 
 
 def sha256(data):
@@ -68,7 +68,7 @@ def bundle(inputs, runs, output):
         members['LICENSE'] = license_text
         for name in LIBRARIES:
             members['bin/' + abi + '/' + name] = (path / 'bin' / abi / name).read_bytes()
-    manifest = {'version': 1, 'kind': 'marco-android-node', 'source': SOURCE,
+    manifest = {'version': 1, 'kind': 'kino-android-node', 'source': SOURCE,
                 'commit': SOURCE_COMMIT, 'ndk': NDK_VERSION, 'api': 23,
                 'buildRuns': {abi: str(runs[abi]) for abi in sorted(runs)},
                 'abis': records,
@@ -105,7 +105,7 @@ def verify_bundle(path, expected):
         if archive.getinfo(MANIFEST).file_size > 128 * 1024:
             raise ValueError('Android runtime manifest is too large')
         manifest = json.loads(archive.read(MANIFEST))
-        if (manifest.get('version') != 1 or manifest.get('kind') != 'marco-android-node'
+        if (manifest.get('version') != 1 or manifest.get('kind') != 'kino-android-node'
                 or manifest.get('source') != SOURCE or manifest.get('commit') != SOURCE_COMMIT
                 or manifest.get('ndk') != NDK_VERSION or manifest.get('api') != 23
                 or set(manifest.get('abis', {})) != set(ABIS)

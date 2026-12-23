@@ -77,7 +77,7 @@ fn to_jbyte_array(env: &mut JNIEnv, bytes: &[u8]) -> jbyteArray {
     }
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoXmltvNativeBridge_nativeParseXmltvUtf8(
     mut env: JNIEnv,
     _class: JClass,
@@ -120,7 +120,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoXmltvNativeBridge_nativeP
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoPlaylistNativeBridge_nativeParsePlaylistUtf8(
     mut env: JNIEnv,
     _class: JClass,
@@ -149,7 +149,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoPlaylistNativeBridge_nati
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoDanmakuNativeBridge_nativeParseDanmakuXmlUtf8(
     mut env: JNIEnv,
     _class: JClass,
@@ -173,7 +173,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoDanmakuNativeBridge_nativ
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoDanmakuNativeBridge_nativeParseDanmakuJsonUtf8(
     mut env: JNIEnv,
     _class: JClass,
@@ -197,7 +197,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoDanmakuNativeBridge_nativ
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoHlsNativeBridge_nativeFindTsSyncOffset(
     mut env: JNIEnv,
     _class: JClass,
@@ -227,7 +227,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoHlsNativeBridge_nativeFin
     result.unwrap_or(-1)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoHlsNativeBridge_nativeStripVodAdsUtf8(
     mut env: JNIEnv,
     _class: JClass,
@@ -249,7 +249,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoHlsNativeBridge_nativeStr
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoConfigNativeBridge_nativeDecodeBase64Range(
     mut env: JNIEnv,
     _class: JClass,
@@ -276,7 +276,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoConfigNativeBridge_native
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoConfigNativeBridge_nativeStripJsoncUtf8(
     mut env: JNIEnv,
     _class: JClass,
@@ -294,7 +294,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoConfigNativeBridge_native
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoSubtitleNativeBridge_nativeShiftSubtitleTimestamps(
     mut env: JNIEnv,
     _class: JClass,
@@ -314,7 +314,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoSubtitleNativeBridge_nati
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoSubtitleNativeBridge_nativeSanitizeCueUtf8(
     mut env: JNIEnv,
     _class: JClass,
@@ -332,7 +332,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoSubtitleNativeBridge_nati
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoNfoNativeBridge_nativeParseNfoMetadata(
     mut env: JNIEnv,
     _class: JClass,
@@ -353,7 +353,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoNfoNativeBridge_nativePar
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoHtmlNativeBridge_nativeStripHtmlSnippetUtf8(
     mut env: JNIEnv,
     _class: JClass,

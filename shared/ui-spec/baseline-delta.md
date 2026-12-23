@@ -31,7 +31,7 @@
 | :--- | :---: | :---: | :--- |
 | `android/src/` | **62** | `+12115 / -1190` | TV V17 详情/首页/直播/搜索/设置、播放器标记与轨道菜单、`Prefs` 键与校验 |
 | `lite/` | **0** | `0 / 0` | `lite/` 目录自身无修改 |
-| `shared/` | **11** | `+925 / -181` | `shared/catpaw/` 10 个 `.cjs`/`.json` 文件 + `shared/java/com/pilipala/emby/EmbyLibrary.java`（Lite 通过 `shared/java/com/pilipala/emby` 继承） |
+| `shared/` | **11** | `+925 / -181` | `shared/catpaw/` 10 个 `.cjs`/`.json` 文件 + `shared/java/com/poixtig/kino/emby/EmbyLibrary.java`（Lite 通过 `shared/java/com/poixtig/kino/emby` 继承） |
 | `flutter/lib/` + `flutter/pubspec.yaml` | **32**（`flutter/lib/` **31** + `pubspec.yaml` 1） | `+21605 / -1443` | iOS 26 Liquid Glass、Spider Gateway/扩展面板、HarmonyOS NEXT 适配与 `tv/` 界面、`VideoKernel`、`ios_search_page.dart` |
 | `flutter/shaders/` | **0** | `0 / 0` | 基线仍仅有 `glasswork.frag` 与 `GLASSWORK-LICENSE.txt` |
 
@@ -108,13 +108,13 @@
 ### 3.2 Android Lite（相对 `android-lite-v0.5.7 @ a3cbe546`）
 
 - `lite/` 目录自身 **0 修改**。
-- `scripts/build_lite.py` 会编译 `shared/java/com/pilipala/{emby,source,glass}/**/*.java`，因此 Lite 仅间接继承了 `shared/java/com/pilipala/emby/EmbyLibrary.java` 的扩展（直播频道 API、LiveStreamId 关闭逻辑与 `accountId()` 等公开方法），点播解析、UI 与单 DEX 约束未受影响。
+- `scripts/build_lite.py` 会编译 `shared/java/com/poixtig/kino/{emby,source,glass}/**/*.java`，因此 Lite 仅间接继承了 `shared/java/com/poixtig/kino/emby/EmbyLibrary.java` 的扩展（直播频道 API、LiveStreamId 关闭逻辑与 `accountId()` 等公开方法），点播解析、UI 与单 DEX 约束未受影响。
 
 ### 3.3 Flutter Windows / macOS（相对 `windows-v0.5.24` / `macos-v0.5.19 @ a3cbe546`）
 
 1. **入口与平台分流（`flutter/lib/main.dart`、`ohos_runtime.dart`、`ios_liquid_glass.dart`）**
    - 启动时新增 `await OhosRuntime.ensureInitialized()` 与 `await IosLiquidGlassBridge.ensureInitialized()`；非鸿蒙平台仍正常初始化 `MediaKit.ensureInitialized()`。
-   - `MarcoMovieApp.home` 改为通过 `ValueListenableBuilder(OhosRuntime.uiModeRevision)` 判断 `OhosRuntime.shouldUseTvUi(storage.tvUiMode)`；Windows/macOS 默认 `tvUiMode` 为 `'auto'` 且 `isSmartScreenHardware == false`，正常进入 `AdaptiveShell`。
+   - `KinoApp.home` 改为通过 `ValueListenableBuilder(OhosRuntime.uiModeRevision)` 判断 `OhosRuntime.shouldUseTvUi(storage.tvUiMode)`；Windows/macOS 默认 `tvUiMode` 为 `'auto'` 且 `isSmartScreenHardware == false`，正常进入 `AdaptiveShell`。
    - `IosLiquidGlassBridge.isAvailable` 在非 iOS 平台（含 Windows/macOS）固定返回 `false`，所有 `IosNativeGlass*` / `showAppleNative*` 调用自动回退到 Flutter 实现（但需注意 `apple_theme.dart`、`adaptive_shell.dart`、`ios_settings.dart` 中与 fallback 相关的结构变化已一并合入）。
 2. **外观、路由与搜索/设置/扩展能力**
    - `apple_theme.dart` 引入 `WindowsSmoothPageTransitionsBuilder` 与 `buildApplePageRoute`（Windows 使用 185ms 单层 `RepaintBoundary` + 淡入位移，规避 ANGLE/D3D11 下 `CupertinoPageRoute` 500ms 双层视差开销；macOS/iOS 仍用 `CupertinoPageRoute`）。
@@ -133,7 +133,7 @@
 2. **M1 规格徽章接线点明确**
    - **Android 手机/平板**：接线点在 `MobileDetailScreen.java`（而非 `DetailScreen.java` 单独覆盖全部）。
    - **Android TV**：接线点仅限 `TvV17DetailScreen.java` 与 `DetailScreen.java`（`renderEpisodes` 选集弹窗线路胶囊）；`TvDetailHost.java` 在 §4.1 中为只读，不得修改。注意 `TvV17DetailScreen.java:456` 的 `extractFilenameFromUrl` 使用了会把字面量 `'+'` 转为空格的 `URLDecoder.decode`，M1 提取规格徽章时必须直接对原始 `episode.url` / `episode.name` 调用 `badge-rules.json` 定义的保 `'+'` 百分号归一化逻辑。
-   - **Android Lite**：接线点在 `lite/src/main/java/com/pilipala/marcomovie/lite/LiteActivity.java`（详情页元数据行 `:3977` 与线路胶囊 `:4114`，需在 Wave 1 启动前纳入 M1 允许最小接线白名单）。
+   - **Android Lite**：接线点在 `lite/src/main/java/com/poixtig/kino/lite/LiteActivity.java`（详情页元数据行 `:3977` 与线路胶囊 `:4114`，需在 Wave 1 启动前纳入 M1 允许最小接线白名单）。
    - **Flutter**：接线点在 `flutter/lib/ui/detail_screen.dart` 与 `flutter/lib/ui/windows_detail.dart`（仅线路胶囊处），且严禁修改 `flutter/lib/ui/tv/**`（只读）。
 3. **HarmonyOS 共享 `flutter/lib/` 带来的硬性隔离约束**
    - `flutter/ohos/` 与 `flutter/lib/ui/tv/**` 为只读目录；本机未安装 HarmonyOS 工具链（无 `hvigorw` / `ohpm` / `hdc`），无法在本地执行 `.hap` 编译。

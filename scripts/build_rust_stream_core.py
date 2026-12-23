@@ -17,11 +17,11 @@ ABI_MACHINES = {
 def build(output=None, abis=('armeabi-v7a', 'arm64-v8a')):
     """Compile native/kino-stream-core into lib/{abi}/libkino_stream_core.so bytes dict.
 
-    Returns an empty dict if MARCOMOVIE_SKIP_RUST=1 or cargo/cargo-ndk is unavailable locally,
+    Returns an empty dict if KINO_SKIP_RUST=1 or cargo/cargo-ndk is unavailable locally,
     allowing dual-engine builds to fall back cleanly to Java MediaDiskCache.
     """
-    if os.environ.get('MARCOMOVIE_SKIP_RUST') == '1':
-        print('Skipping Rust kino-stream-core (MARCOMOVIE_SKIP_RUST=1)')
+    if os.environ.get('KINO_SKIP_RUST') == '1':
+        print('Skipping Rust kino-stream-core (KINO_SKIP_RUST=1)')
         return {}
     if not (CRATE_DIR / 'Cargo.toml').is_file():
         return {}

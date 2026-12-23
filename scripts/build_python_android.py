@@ -1,4 +1,4 @@
-"""Build libmarco_python.so JNI bridge and stage pinned CPython 3.11 runtime for Android."""
+"""Build libkino_python.so JNI bridge and stage pinned CPython 3.11 runtime for Android."""
 from pathlib import Path
 import hashlib
 import os
@@ -88,7 +88,7 @@ PURE_DEPS = [
 def _fetch_verified(dest: Path, url: str, expected_sha256: str) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     if not dest.exists():
-        req = urllib.request.Request(url, headers={'User-Agent': 'MarcoMovie-Build/1.0'})
+        req = urllib.request.Request(url, headers={'User-Agent': 'Kino-Build/1.0'})
         dest.write_bytes(urllib.request.urlopen(req, timeout=60).read())
     actual = hashlib.sha256(dest.read_bytes()).hexdigest()
     if actual != expected_sha256:
@@ -182,7 +182,7 @@ def build_for_module(module_dir: Path, abis=('armeabi-v7a',)):
         if not inc_dir.is_dir() or not libpython.is_file():
             raise RuntimeError(f'Incomplete CPython target archive for {abi}')
 
-        out_so = build_dir / 'so' / abi / 'libmarco_python.so'
+        out_so = build_dir / 'so' / abi / 'libkino_python.so'
         out_so.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
             list(
@@ -198,7 +198,7 @@ def build_for_module(module_dir: Path, abis=('armeabi-v7a',)):
                         '-I' + str(inc_dir),
                         '-Wl,--no-undefined',
                         '-Wl,-z,max-page-size=16384',
-                        '-Wl,-soname,libmarco_python.so',
+                        '-Wl,-soname,libkino_python.so',
                         bridge_src,
                         libpython,
                         '-llog',
@@ -216,7 +216,7 @@ def build_for_module(module_dir: Path, abis=('armeabi-v7a',)):
             if so.name == 'libc++_shared.so':
                 continue
             abi_libs[so.name] = so.read_bytes()
-        abi_libs['libmarco_python.so'] = out_so.read_bytes()
+        abi_libs['libkino_python.so'] = out_so.read_bytes()
 
         if abi == 'arm64-v8a':
             for name, data in abi_libs.items():

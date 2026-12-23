@@ -22,7 +22,7 @@
       "run_id": "edge-b1",
       "profile": "baseline",
       "pair": 1,
-      "instrumentation": "com.pilipala.marcomovie.test/com.pilipala.marcomovie.PartialRenderKeyProbe",
+      "instrumentation": "com.poixtig.kino.test/com.poixtig.kino.PartialRenderKeyProbe",
       "arguments": {
         "isolated_target": "true",
         "cloud_run": "true",
@@ -38,7 +38,7 @@
       "run_id": "edge-c1",
       "profile": "current",
       "pair": 1,
-      "instrumentation": "com.pilipala.marcomovie.test/com.pilipala.marcomovie.PartialRenderKeyProbe",
+      "instrumentation": "com.poixtig.kino.test/com.poixtig.kino.PartialRenderKeyProbe",
       "arguments": {
         "isolated_target": "true",
         "cloud_run": "true",
@@ -54,7 +54,7 @@
       "run_id": "edge-c2",
       "profile": "current",
       "pair": 2,
-      "instrumentation": "com.pilipala.marcomovie.test/com.pilipala.marcomovie.PartialRenderKeyProbe",
+      "instrumentation": "com.poixtig.kino.test/com.poixtig.kino.PartialRenderKeyProbe",
       "arguments": {
         "isolated_target": "true",
         "cloud_run": "true",
@@ -70,7 +70,7 @@
       "run_id": "edge-b2",
       "profile": "baseline",
       "pair": 2,
-      "instrumentation": "com.pilipala.marcomovie.test/com.pilipala.marcomovie.PartialRenderKeyProbe",
+      "instrumentation": "com.poixtig.kino.test/com.poixtig.kino.PartialRenderKeyProbe",
       "arguments": {
         "isolated_target": "true",
         "cloud_run": "true",
@@ -86,7 +86,7 @@
       "run_id": "edge-b3",
       "profile": "baseline",
       "pair": 3,
-      "instrumentation": "com.pilipala.marcomovie.test/com.pilipala.marcomovie.PartialRenderKeyProbe",
+      "instrumentation": "com.poixtig.kino.test/com.poixtig.kino.PartialRenderKeyProbe",
       "arguments": {
         "isolated_target": "true",
         "cloud_run": "true",
@@ -102,7 +102,7 @@
       "run_id": "edge-c3",
       "profile": "current",
       "pair": 3,
-      "instrumentation": "com.pilipala.marcomovie.test/com.pilipala.marcomovie.PartialRenderKeyProbe",
+      "instrumentation": "com.poixtig.kino.test/com.poixtig.kino.PartialRenderKeyProbe",
       "arguments": {
         "isolated_target": "true",
         "cloud_run": "true",
@@ -118,7 +118,7 @@
       "run_id": "walk-c1",
       "profile": "current",
       "pair": 4,
-      "instrumentation": "com.pilipala.marcomovie.test/com.pilipala.marcomovie.PartialRenderKeyProbe",
+      "instrumentation": "com.poixtig.kino.test/com.poixtig.kino.PartialRenderKeyProbe",
       "arguments": {
         "isolated_target": "true",
         "cloud_run": "true",
@@ -134,7 +134,7 @@
       "run_id": "walk-b1",
       "profile": "baseline",
       "pair": 4,
-      "instrumentation": "com.pilipala.marcomovie.test/com.pilipala.marcomovie.PartialRenderKeyProbe",
+      "instrumentation": "com.poixtig.kino.test/com.poixtig.kino.PartialRenderKeyProbe",
       "arguments": {
         "isolated_target": "true",
         "cloud_run": "true",
@@ -150,7 +150,7 @@
       "run_id": "left-edge-c1",
       "profile": "current",
       "pair": null,
-      "instrumentation": "com.pilipala.marcomovie.test/com.pilipala.marcomovie.PartialRenderKeyProbe",
+      "instrumentation": "com.poixtig.kino.test/com.poixtig.kino.PartialRenderKeyProbe",
       "arguments": {
         "isolated_target": "true",
         "cloud_run": "true",
@@ -166,7 +166,7 @@
       "run_id": "left-walk-c1",
       "profile": "current",
       "pair": null,
-      "instrumentation": "com.pilipala.marcomovie.test/com.pilipala.marcomovie.PartialRenderKeyProbe",
+      "instrumentation": "com.poixtig.kino.test/com.poixtig.kino.PartialRenderKeyProbe",
       "arguments": {
         "isolated_target": "true",
         "cloud_run": "true",

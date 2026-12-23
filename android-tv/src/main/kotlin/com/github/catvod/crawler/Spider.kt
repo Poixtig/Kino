@@ -123,7 +123,7 @@ open class Spider {
         private fun buildDohClient(): OkHttpClient {
             val dispatcher =
                 Dispatcher(
-                    com.poixtig.kino.core.KinoExecutors.newBoundedPool("marco-doh-http", 16, 30L),
+                    com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-doh-http", 16, 30L),
                 )
             dispatcher.maxRequests = 32
             dispatcher.maxRequestsPerHost = 8
@@ -146,7 +146,7 @@ open class Spider {
         private fun buildSharedClient(): OkHttpClient {
             val dispatcher =
                 Dispatcher(
-                    com.poixtig.kino.core.KinoExecutors.newBoundedPool("marco-spider-http", 32, 30L),
+                    com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-spider-http", 32, 30L),
                 )
             dispatcher.maxRequests = 64
             dispatcher.maxRequestsPerHost = 16
@@ -192,7 +192,7 @@ open class Spider {
             }
             if (Build.VERSION.SDK_INT in 14..23) {
                 val sslPair =
-                    com.pilipala.marcomovie.CmsTlsAndCookieSupport.buildCompositeIsrgSslPair()
+                    com.poixtig.kino.CmsTlsAndCookieSupport.buildCompositeIsrgSslPair()
                 if (sslPair != null) {
                     builder.sslSocketFactory(sslPair.first, sslPair.second)
                 }
@@ -217,7 +217,7 @@ open class Spider {
         private val DNS_CACHE = ConcurrentHashMap<String, DnsCacheEntry>()
 
         private val DOH_EXECUTOR: ExecutorService =
-            com.poixtig.kino.core.KinoExecutors.newBoundedPool("marco-spider-doh", 8, 30L)
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-spider-doh", 8, 30L)
 
         private val SAFE_DNS: Dns =
             object : Dns {

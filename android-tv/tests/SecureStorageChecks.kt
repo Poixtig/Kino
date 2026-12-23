@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package com.pilipala.marcomovie
+package com.poixtig.kino
 
 import android.content.Context
 import android.content.SharedPreferences

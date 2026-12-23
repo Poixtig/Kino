@@ -20,13 +20,13 @@ def supports_api36(jar: Path) -> bool:
 
 
 def prepare() -> Path:
-    override = os.environ.get("MARCOMOVIE_TV_ANDROID_JAR")
+    override = os.environ.get("KINO_TV_ANDROID_JAR")
     if override:
         jar = Path(override)
         if not supports_api36(jar):
-            raise RuntimeError("MARCOMOVIE_TV_ANDROID_JAR must point to Android API 36 or newer")
+            raise RuntimeError("KINO_TV_ANDROID_JAR must point to Android API 36 or newer")
         return jar
-    shared = os.environ.get("MARCOMOVIE_ANDROID_JAR")
+    shared = os.environ.get("KINO_ANDROID_JAR")
     if shared and supports_api36(Path(shared)):
         return Path(shared)
     for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):

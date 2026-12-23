@@ -1,0 +1,665 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
+package com.poixtig.kino.compose
+
+import android.app.Dialog
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.poixtig.kino.LiveCatalog
+import com.poixtig.kino.LiveController
+import com.poixtig.kino.LiveEpgService
+import com.poixtig.kino.LivePreferences
+import com.poixtig.kino.MainActivity
+import com.poixtig.kino.PlaybackController
+import com.poixtig.kino.TvDialogFocusCoordinator
+import com.poixtig.kino.TvFocusSound
+import com.poixtig.kino.TvLiveChannelDrawer
+import kotlinx.coroutines.delay
+import java.lang.ref.WeakReference
+
+/**
+ * Pure Jetpack Compose translucent 3-column Live TV Channel Drawer replacing
+ * [TvLiveChannelDrawer] View inflation on Android TV without interrupting live playback.
+ */
+internal object KinoComposeLiveChannelDrawer {
+
+    private var activeDialogRef: WeakReference<Dialog>? = null
+
+    fun isShowing(): Boolean = activeDialogRef?.get()?.isShowing == true
+
+    fun dismissIfShowing() {
+        val dlg = activeDialogRef?.get()
+        if (dlg != null && dlg.isShowing) {
+            try {
+                dlg.dismiss()
+            } catch (_: Throwable) {
+            }
+        }
+        activeDialogRef = null
+    }
+
+    fun show(a: MainActivity): Dialog? {
+        if (a.isFinishing || a.liveSession == null) return null
+        dismissIfShowing()
+
+        if (a.controlsVisible) {
+            PlaybackController.showControls(a, false)
+        }
+        a.playbackControls?.let { pc ->
+            pc.dialogOpen = true
+            pc.hideButtonTooltip(true)
+        }
+
+        val session = a.liveSession ?: return null
+        LivePreferences.refreshSession(a, session)
+
+        val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dlg.setCancelable(true)
+        dlg.setCanceledOnTouchOutside(true)
+
+        val epgRefreshTick = mutableIntStateOf(0)
+        val groupsRefreshTick = mutableIntStateOf(0)
+        var focusToken: TvDialogFocusCoordinator.Token? = null
+
+        LiveController.ensureEpgGuideAsync(a, session) {
+            if (dlg.isShowing) {
+                a.ui.post { epgRefreshTick.intValue++ }
+            }
+        }
+
+        val cv = KinoComposeHostBridge.createComposeView(a) {
+            LiveChannelDrawerContent(
+                activity = a,
+                epgTick = epgRefreshTick.intValue,
+                groupsTick = groupsRefreshTick.intValue,
+                onSelectChannel = { ch ->
+                    val src = a.liveSession?.source
+                    dlg.dismiss()
+                    if (src != null && ch.streams.isNotEmpty()) {
+                        LiveController.playLive(a, src, ch, ch.streams[0])
+                    }
+                },
+                onToggleFavorite = { ch ->
+                    val nowFav = LivePreferences.toggleFavorite(a, ch)
+                    a.liveSession?.let { LivePreferences.refreshSession(a, it) }
+                    groupsRefreshTick.intValue++
+                    a.toast(if (nowFav) "已收藏 ${ch.name}" else "已取消收藏 ${ch.name}")
+                },
+                onSwitchStream = {
+                    dlg.dismiss()
+                    LiveController.chooseLiveStream(a)
+                },
+                onOpenQrReorder = { groupName ->
+                    TvLiveChannelDrawer.showOrderQrDialog(a, groupName)
+                },
+                onClose = { dlg.dismiss() },
+            )
+        }
+
+        dlg.setContentView(
+            cv,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        dlg.window?.let { w ->
+            w.decorView.tag = "tv-live-channel-drawer"
+            w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+            w.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+            )
+        }
+        dlg.setOnDismissListener {
+            TvDialogFocusCoordinator.release(focusToken)
+            if (activeDialogRef?.get() === dlg) {
+                activeDialogRef = null
+            }
+            a.playbackControls?.let { pc ->
+                if (pc.activeDialog == null || pc.activeDialog?.isShowing != true) {
+                    pc.dialogOpen = false
+                }
+            }
+        }
+        focusToken = TvDialogFocusCoordinator.acquire(a, dlg)
+        activeDialogRef = WeakReference(dlg)
+        dlg.show()
+        return dlg
+    }
+}
+
+@Composable
+private fun LiveChannelDrawerContent(
+    activity: MainActivity,
+    epgTick: Int,
+    groupsTick: Int,
+    onSelectChannel: (LiveCatalog.Channel) -> Unit,
+    onToggleFavorite: (LiveCatalog.Channel) -> Unit,
+    onSwitchStream: () -> Unit,
+    onOpenQrReorder: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val session = activity.liveSession
+    val groups = remember(groupsTick, session) {
+        session?.groups?.toList().orEmpty()
+    }
+    val favorites = remember(groupsTick) {
+        LivePreferences.loadFavorites(activity)
+    }
+    val playingChannel = remember(groupsTick, session) {
+        val s = session
+        if (s != null && s.index in 0 until s.channels.size) s.channels[s.index] else null
+    }
+    val initialGroupIdx = remember(groups, playingChannel) {
+        if (playingChannel == null) 0
+        else groups.indexOfFirst { it.channels.contains(playingChannel) }.coerceAtLeast(0)
+    }
+
+    var activeGroupIdx by remember { mutableIntStateOf(initialGroupIdx) }
+    val safeGroupIdx = activeGroupIdx.coerceIn(0, (groups.size - 1).coerceAtLeast(0))
+    val activeGroup = groups.getOrNull(safeGroupIdx)
+    val channels = activeGroup?.channels.orEmpty()
+
+    var inspectedChannel by remember(safeGroupIdx, groupsTick) {
+        mutableStateOf(
+            if (playingChannel != null && channels.contains(playingChannel)) {
+                playingChannel
+            } else {
+                channels.firstOrNull()
+            },
+        )
+    }
+
+    val channelListState = rememberLazyListState()
+    val playingIdxInGroup = remember(channels, playingChannel) {
+        if (playingChannel == null) 0 else channels.indexOf(playingChannel).coerceAtLeast(0)
+    }
+    val initialChannelFocus = remember(safeGroupIdx, playingIdxInGroup) { FocusRequester() }
+
+    LaunchedEffect(safeGroupIdx, channels.size) {
+        if (channels.isNotEmpty()) {
+            channelListState.scrollToItem((playingIdxInGroup - 2).coerceAtLeast(0))
+            delay(50)
+            try {
+                initialChannelFocus.requestFocus()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClose,
+            )
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyUp &&
+                    (ev.key == Key.Back || ev.key == Key.Escape)
+                ) {
+                    onClose()
+                    true
+                } else {
+                    false
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(740.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color(0xEB080A10),
+                            Color(0xD80A0D14),
+                            Color(0xB80B0E16),
+                        ),
+                    ),
+                )
+                .border(1.dp, Color(0x22FFFFFF))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .padding(horizontal = 18.dp, vertical = 22.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Column 1: Channel Groups Rail
+            Column(
+                modifier = Modifier.width(172.dp).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BasicText(
+                    text = "直播频道",
+                    style = TextStyle(
+                        color = KinoComposeTokens.TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    itemsIndexed(groups) { gIdx, grp ->
+                        LiveGroupPill(
+                            activity = activity,
+                            name = grp.name.orEmpty(),
+                            count = grp.channels.size,
+                            selected = gIdx == safeGroupIdx,
+                            isFavoriteGroup = grp.name == LivePreferences.FAVORITES_GROUP_NAME,
+                            onSelect = { activeGroupIdx = gIdx },
+                        )
+                    }
+                }
+            }
+
+            // Column 2: Channels List
+            Column(
+                modifier = Modifier.width(270.dp).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BasicText(
+                    text = "${activeGroup?.name.orEmpty()} (${channels.size})",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        color = KinoComposeTokens.TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+                LazyColumn(
+                    state = channelListState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    itemsIndexed(channels) { cIdx, ch ->
+                        val isPlaying = ch === playingChannel
+                        val isFav = LivePreferences.isFavorite(favorites, ch)
+                        LiveChannelRow(
+                            activity = activity,
+                            indexLabel = String.format("%02d", cIdx + 1),
+                            channelName = ch.name.orEmpty(),
+                            streamCount = ch.streams.size,
+                            isPlaying = isPlaying,
+                            isFavorite = isFav,
+                            focusRequester = if (cIdx == playingIdxInGroup) initialChannelFocus else null,
+                            onFocused = { inspectedChannel = ch },
+                            onClick = { onSelectChannel(ch) },
+                        )
+                    }
+                }
+            }
+
+            // Column 3: EPG & Quick Actions
+            LiveEpgDetailPane(
+                activity = activity,
+                channel = inspectedChannel,
+                activeGroupName = activeGroup?.name.orEmpty(),
+                epgTick = epgTick,
+                groupsTick = groupsTick,
+                onToggleFavorite = onToggleFavorite,
+                onSwitchStream = onSwitchStream,
+                onOpenQrReorder = onOpenQrReorder,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveGroupPill(
+    activity: MainActivity,
+    name: String,
+    count: Int,
+    selected: Boolean,
+    isFavoriteGroup: Boolean,
+    onSelect: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused -> KinoComposeTokens.FocusFillPearl
+        selected -> Color(0x28FFFFFF)
+        else -> Color(0x0EFFFFFF)
+    }
+    val txtColor = when {
+        focused -> KinoComposeTokens.TextOnFocus
+        isFavoriteGroup -> Color(0xFFFDE68A)
+        selected -> KinoComposeTokens.TextPrimary
+        else -> KinoComposeTokens.TextSecondary
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused && !selected) onSelect()
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                TvFocusSound.onConfirmKey(activity)
+                onSelect()
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            text = name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                color = txtColor,
+                fontSize = 14.sp,
+                fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        BasicText(
+            text = count.toString(),
+            style = TextStyle(
+                color = if (focused) Color(0xFF475569) else KinoComposeTokens.TextMuted,
+                fontSize = 11.5.sp,
+            ),
+            modifier = Modifier.padding(start = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun LiveChannelRow(
+    activity: MainActivity,
+    indexLabel: String,
+    channelName: String,
+    streamCount: Int,
+    isPlaying: Boolean,
+    isFavorite: Boolean,
+    focusRequester: FocusRequester?,
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.02f else 1f,
+        animationSpec = tween(100, easing = FastOutSlowInEasing),
+        label = "liveChannelScale",
+    )
+    val bg = when {
+        focused -> KinoComposeTokens.FocusFillPearl
+        isPlaying -> Color(0x2838BDF8)
+        else -> Color(0x12FFFFFF)
+    }
+    val txtColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                TvFocusSound.onConfirmKey(activity)
+                onClick()
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            text = indexLabel,
+            style = TextStyle(
+                color = if (focused) Color(0xFF475569) else KinoComposeTokens.TextMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+        )
+        if (isPlaying) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (focused) Color(0xFF0284C7) else Color(0xFF38BDF8)),
+            )
+        }
+        BasicText(
+            text = channelName,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                color = txtColor,
+                fontSize = 14.5.sp,
+                fontWeight = if (isPlaying || focused) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        if (isFavorite) {
+            BasicText(
+                text = "★",
+                style = TextStyle(
+                    color = if (focused) Color(0xFFB45309) else Color(0xFFFBBF24),
+                    fontSize = 13.sp,
+                ),
+            )
+        }
+        if (streamCount > 1) {
+            BasicText(
+                text = "${streamCount}源",
+                style = TextStyle(
+                    color = if (focused) Color(0xFF475569) else KinoComposeTokens.TextMuted,
+                    fontSize = 11.sp,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveEpgDetailPane(
+    activity: MainActivity,
+    channel: LiveCatalog.Channel?,
+    activeGroupName: String,
+    epgTick: Int,
+    groupsTick: Int,
+    onToggleFavorite: (LiveCatalog.Channel) -> Unit,
+    onSwitchStream: () -> Unit,
+    onOpenQrReorder: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val guide = activity.liveSession?.epgGuide
+    val nowMs = remember(epgTick, channel) { System.currentTimeMillis() }
+    val nowProg: LiveEpgService.Program? = remember(guide, channel, epgTick) {
+        if (guide == null || channel == null) null
+        else guide.currentProgram(channel.id, channel.options["tvg-name"], channel.name, nowMs)
+    }
+    val nextProg: LiveEpgService.Program? = remember(guide, channel, epgTick) {
+        if (guide == null || channel == null) null
+        else guide.upcomingPrograms(channel.id, channel.options["tvg-name"], channel.name, nowMs, 1).firstOrNull()
+    }
+    val isFav = remember(channel, groupsTick) {
+        channel != null && LivePreferences.isFavorite(LivePreferences.loadFavorites(activity), channel)
+    }
+    val progress = remember(nowProg, nowMs) {
+        if (nowProg != null && nowProg.stopMs > nowProg.startMs) {
+            ((nowMs - nowProg.startMs).toFloat() / (nowProg.stopMs - nowProg.startMs).toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x16FFFFFF))
+            .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(16.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BasicText(
+            text = channel?.name.orEmpty().ifEmpty { "选择频道" },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                color = KinoComposeTokens.TextPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+        )
+        BasicText(
+            text = if (channel != null) "共 ${channel.streams.size} 条可用线路" else "暂无频道",
+            style = TextStyle(color = KinoComposeTokens.TextMuted, fontSize = 12.sp),
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+        BasicText(
+            text = "正在播出",
+            style = TextStyle(color = Color(0xFF93C5FD), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+        )
+        BasicText(
+            text = nowProg?.title?.ifEmpty { "暂无节目单信息" } ?: "暂无节目单信息",
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 14.sp),
+        )
+        if (nowProg != null) {
+            BasicText(
+                text = nowProg.timeRangeLabel(),
+                style = TextStyle(color = KinoComposeTokens.TextMuted, fontSize = 11.5.sp),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0x28FFFFFF)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .background(Color(0xFF38BDF8)),
+                )
+            }
+        }
+
+        if (nextProg != null) {
+            Spacer(modifier = Modifier.height(2.dp))
+            BasicText(
+                text = "稍后播出 · ${nextProg.timeRangeLabel()}",
+                style = TextStyle(color = KinoComposeTokens.TextMuted, fontSize = 11.5.sp),
+            )
+            BasicText(
+                text = nextProg.title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 13.sp),
+            )
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (channel != null) {
+                TvComposeFilterChip(
+                    label = if (isFav) "★ 取消收藏" else "☆ 收藏频道",
+                    selected = isFav,
+                    onClick = { onToggleFavorite(channel) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            TvComposeFilterChip(
+                label = "切换直播源线路",
+                selected = false,
+                onClick = onSwitchStream,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TvComposeFilterChip(
+                label = "手机扫码排台",
+                selected = false,
+                onClick = { onOpenQrReorder(activeGroupName) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}

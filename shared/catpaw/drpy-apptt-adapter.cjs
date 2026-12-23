@@ -40,7 +40,7 @@ function installAppTT() {
     var stamp = String(Math.floor(Date.now() / 1000));
     var sign = CryptoJS.MD5(cfg.signKey + stamp).toString();
     var fields = Object.assign({ sign: sign, timestamp: stamp }, params || {});
-    var boundary = '----MarcoAppTTBoundary7MA4YWxkTrZu0gW';
+    var boundary = '----KinoAppTTBoundary7MA4YWxkTrZu0gW';
     var parts = [];
     Object.keys(fields).forEach(function (k) {
       parts.push('--' + boundary + '\r\nContent-Disposition: form-data; name="' + k + '"\r\n\r\n' + text(fields[k]) + '\r\n');

@@ -1,4 +1,4 @@
-# Marco Movie search vocabulary. Original manual word list, GPL-3.0-only.
+# Kino search vocabulary. Original manual word list, GPL-3.0-only.
 # Names are matching words only; no media, provider mappings, addresses or catalog entries.
 斗罗大陆
 斗破苍穹

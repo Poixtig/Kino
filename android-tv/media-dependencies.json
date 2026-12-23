@@ -11,11 +11,11 @@
   {
     "name": "annotation-experimental",
     "group": "androidx.annotation",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "license": "The Apache Software License, Version 2.0",
-    "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.0/annotation-experimental-1.4.0.aar",
-    "sha256": "c6eb7e676011ec65b32428373d450debdfc45179c4f8b3a752174fb87c17b08a",
-    "file": "annotation-experimental-1.4.0.aar"
+    "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.1/annotation-experimental-1.4.1.aar",
+    "sha256": "6bd4c7c7476f8260cd3bdbb81183583e93fc9f790c27dea7dc314181cbf87aa0",
+    "file": "annotation-experimental-1.4.1.aar"
   },
   {
     "name": "annotation-jvm",
@@ -47,11 +47,11 @@
   {
     "name": "collection",
     "group": "androidx.collection",
-    "version": "1.4.2",
+    "version": "1.5.0",
     "license": "The Apache Software License, Version 2.0",
-    "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.4.2/collection-1.4.2.jar",
-    "sha256": "28ccf80e14a1144710ab3af69fb7ca8037d938a07ee4dcdbc325b6c6c09c549c",
-    "file": "collection-1.4.2.jar"
+    "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.5.0/collection-1.5.0.jar",
+    "sha256": "f5ffb8f461c4b5d6f2883a2c7047977773b31d5b23ef030c057514c0c9eceb47",
+    "file": "collection-1.5.0.jar"
   },
   {
     "name": "concurrent-futures",
@@ -274,11 +274,11 @@
   {
     "name": "collection-jvm",
     "group": "androidx.collection",
-    "version": "1.4.2",
+    "version": "1.5.0",
     "license": "The Apache Software License, Version 2.0",
-    "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-jvm/1.4.2/collection-jvm-1.4.2.jar",
-    "sha256": "984ce9bd780055eafb8a105aca3f514686bf7b1b6272ec7c645a98ce40fc7db4",
-    "file": "collection-jvm-1.4.2.jar"
+    "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-jvm/1.5.0/collection-jvm-1.5.0.jar",
+    "sha256": "70b35924e4babcdffa37d0e575ee039c56a2d97123342624c48b603233704341",
+    "file": "collection-jvm-1.5.0.jar"
   },
   {
     "name": "interpolator",

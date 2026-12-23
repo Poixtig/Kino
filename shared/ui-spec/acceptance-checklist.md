@@ -62,8 +62,8 @@
 ```powershell
 # 0) 配置 JDK 17、Android Build-Tools 与 Flutter 3.38 工具链环境
 $env:JAVA_HOME = "C:\Tools\jdk-17"
-$env:MARCOMOVIE_JDK = $env:JAVA_HOME
-$env:MARCOMOVIE_BUILD_TOOLS = "C:\Android\Sdk\build-tools\35.0.0"
+$env:KINO_JDK = $env:JAVA_HOME
+$env:KINO_BUILD_TOOLS = "C:\Android\Sdk\build-tools\35.0.0"
 $env:PATH = "$env:JAVA_HOME\bin;C:\Tools\flutter\bin;$env:PATH"
 
 # 1) 公开内容、默认空地址、保留域名与二进制守卫（每次提交前必跑，必须 PASS）
@@ -81,8 +81,8 @@ python -X utf8 scripts/build_lite.py
 python -X utf8 scripts/test_lite_jvm.py
 
 # 4) Android TV / 手机真机帧耗时采集与遥控器探针
-adb shell dumpsys gfxinfo com.pilipala.marcomovie reset
-adb shell dumpsys gfxinfo com.pilipala.marcomovie framestats
+adb shell dumpsys gfxinfo com.poixtig.kino reset
+adb shell dumpsys gfxinfo com.poixtig.kino framestats
 
 # 5) Flutter 单元测试（注：已知 history_shelf / home_loading / dock_notice / detail_loading 4 个遗留测试会卡死，跳过并如实注明）
 cd flutter

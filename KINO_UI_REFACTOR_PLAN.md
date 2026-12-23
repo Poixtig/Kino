@@ -39,7 +39,7 @@
 
 ## 2. Kino Design System 2.0（统一设计令牌规范）
 
-在 `android-tv/src/main/kotlin/com/pilipala/marcomovie/` 下建立单一事实来源 **`TvDesignTokens.kt`**（整合现有 `TvV17Theme.kt`、`TvGlassTier.kt` 与分散在各页面的硬编码颜色），**禁止任何业务页面再私自写死 `0xff...` 颜色或随意圆角**。
+在 `android-tv/src/main/kotlin/com/poixtig/kino/` 下建立单一事实来源 **`TvDesignTokens.kt`**（整合现有 `TvV17Theme.kt`、`TvGlassTier.kt` 与分散在各页面的硬编码颜色），**禁止任何业务页面再私自写死 `0xff...` 颜色或随意圆角**。
 
 ### 2.1 色彩系统（Obsidian Cinema Palette）
 

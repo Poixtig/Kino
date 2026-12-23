@@ -132,7 +132,7 @@ flowchart LR
 
 ## 5. Java 与 Dart 共享接口签名
 
-### 5.1 Android Java 接口（`com.pilipala.marcomovie`）
+### 5.1 Android Java 接口（`com.poixtig.kino`）
 
 ```java
 public interface DanmuProvider {

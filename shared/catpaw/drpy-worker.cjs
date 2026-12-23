@@ -18,7 +18,7 @@ let lastEncodingFailure=false;
 let sharedBuffer=new SharedArrayBuffer(MAX_RESULT+16);
 const pendingRequests=new Set();
 const bridge=fn=>Object.setPrototypeOf((...args)=>{try{return JSON.stringify({value:fn(...args)});}catch(error){return JSON.stringify({error:/^drpy_/.test(error.message)?error.message:'drpy_host_error'});}},null);
-const context=vm.createContext(Object.create(null),{name:'MarcoMovie DRPY',codeGeneration:{strings:true,wasm:false},microtaskMode:'afterEvaluate'});
+const context=vm.createContext(Object.create(null),{name:'Kino DRPY',codeGeneration:{strings:true,wasm:false},microtaskMode:'afterEvaluate'});
 context.__request=bridge((url,optionsText,sourceEncoding)=>{
   const options=JSON.parse(optionsText);
   const local = new URL(url, manifest.origin);

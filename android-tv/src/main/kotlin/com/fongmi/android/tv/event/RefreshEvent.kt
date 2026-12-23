@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.fongmi.android.tv.event
 
-import com.pilipala.marcomovie.CspEngine
+import com.poixtig.kino.CspEngine
 
 /** Host callback ABI expected by third-party CatVod / FongMi JAR spiders. */
 class RefreshEvent {

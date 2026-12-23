@@ -47,7 +47,7 @@ thread_local! {
     static ISO_JNI_SCRATCH: RefCell<IsoJniScratch> = RefCell::new(IsoJniScratch::default());
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStripBdav192To188(
     env: JNIEnv,
     _class: JClass,
@@ -126,7 +126,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStr
     result.unwrap_or(-1)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFindBdav192SyncOffset(
     mut env: JNIEnv,
     _class: JClass,
@@ -166,7 +166,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFin
     result.unwrap_or(-2)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeScanTsPatPmtAndCodec(
     mut env: JNIEnv,
     _class: JClass,
@@ -241,7 +241,7 @@ fn read_bluray_jbytes(env: &JNIEnv, buf: &JByteArray) -> Option<Vec<u8>> {
     Some(raw_i8.into_iter().map(|b| b as u8).collect())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseMplsJson(
     env: JNIEnv,
     _class: JClass,
@@ -264,7 +264,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativePar
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseClpiProgramInfoJson(
     env: JNIEnv,
     _class: JClass,
@@ -287,7 +287,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativePar
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseClpiEpMap(
     env: JNIEnv,
     _class: JClass,
@@ -330,7 +330,7 @@ fn read_jbytes_bounded(env: &JNIEnv, buf: &JByteArray, len_override: Option<jint
     Some(raw_i8.into_iter().map(|b| b as u8).collect())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseUdfFidDirJson(
     env: JNIEnv,
     _class: JClass,
@@ -351,7 +351,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativePar
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseUdfFileEntryJson(
     env: JNIEnv,
     _class: JClass,
@@ -387,7 +387,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativePar
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseUdfAdContJson(
     env: JNIEnv,
     _class: JClass,
@@ -425,7 +425,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativePar
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeParseIso9660DirJson(
     env: JNIEnv,
     _class: JClass,

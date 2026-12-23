@@ -69,7 +69,7 @@ fn parse_headers_json(raw: Option<String>) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeStartEngine(
     mut env: JNIEnv,
     _class: JClass,
@@ -123,7 +123,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSt
     result.unwrap_or(-99)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeRegisterSession(
     mut env: JNIEnv,
     _class: JClass,
@@ -180,7 +180,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeRe
     result.unwrap_or(JNI_FALSE)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeCancelSession(
     mut env: JNIEnv,
     _class: JClass,
@@ -203,7 +203,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeCa
     }));
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeUpdateBitrate(
     mut env: JNIEnv,
     _class: JClass,
@@ -232,7 +232,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeUp
     }));
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeTotalUpstreamBytes(
     _env: JNIEnv,
     _class: JClass,
@@ -246,7 +246,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeTo
     result.unwrap_or(0)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSnapshotSessionJson(
     mut env: JNIEnv,
     _class: JClass,
@@ -278,7 +278,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSn
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeRegisterIsoSession(
     mut env: JNIEnv,

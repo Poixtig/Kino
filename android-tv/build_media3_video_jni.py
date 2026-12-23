@@ -9,9 +9,9 @@ import tarfile
 import urllib.request
 
 MODULE = Path(__file__).resolve().parent
-SOURCE_NAME = "marco-decoder-sources.tar.xz"
+SOURCE_NAME = "kino-decoder-sources.tar.xz"
 SOURCE_URL = (
-    "https://github.com/Pilipala9919/MarcoMovie/releases/download/"
+    "https://github.com/Poixtig/Kino/releases/download/"
     "decoders-1.5.1-armv7-v1/" + SOURCE_NAME
 )
 SOURCE_SHA256 = "b77e7958fa98a930a324517c9a93fdff04a328ebaedb1c288972f3e468d17dca"
@@ -98,7 +98,7 @@ def build(ndk, packaged):
         (work / engine_file).write_bytes(packaged[f"lib/{ABI}/{engine_file}"])
         source = work / "media" / (JNI_PREFIX + group) / "src/main/jni" / (name + "_jni.cc")
         adapt_private_handle(source, field)
-        soname = f"libmarco_{name}_media3.so"
+        soname = f"libkino_{name}_media3.so"
         out = work / soname
         includes = [work / "libvpx", work / "libgav1/src", work / "cpu_features/include",
                     work / "cpu_features/ndk_compat"]

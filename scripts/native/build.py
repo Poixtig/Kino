@@ -150,12 +150,12 @@ def main():
         'audio_decoders': decoders,
         'libraries': {},
     }
-    with zipfile.ZipFile(OUT / 'marco-decoders-all.zip', 'w', zipfile.ZIP_DEFLATED) as combined:
+    with zipfile.ZipFile(OUT / 'kino-decoders-all.zip', 'w', zipfile.ZIP_DEFLATED) as combined:
         for target in TARGETS:
             abi = target['abi']
             libs = build_abi(target, src, decoders)
             provenance['libraries'][abi] = {}
-            zip_path = OUT / f"marco-decoders-{target['zip_suffix']}.zip"
+            zip_path = OUT / f"kino-decoders-{target['zip_suffix']}.zip"
             with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as archive:
                 for lib in libs:
                     provenance['libraries'][abi][lib.name] = hashlib.sha256(lib.read_bytes()).hexdigest()
@@ -163,7 +163,7 @@ def main():
                     archive.write(lib, arc)
                     combined.write(lib, arc)
     (OUT / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
-    with tarfile.open(OUT / 'marco-decoder-sources.tar.xz', 'w:xz') as archive:
+    with tarfile.open(OUT / 'kino-decoder-sources.tar.xz', 'w:xz') as archive:
         for name, folder in src.items():
             target = WORK / (name + '-source.tar')
             args = ['git', 'archive', '--format=tar', '--output=' + str(target), 'HEAD']

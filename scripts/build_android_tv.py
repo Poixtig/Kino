@@ -1,4 +1,4 @@
-"""Build the standalone Marco Movie Android TV APK from android-tv/."""
+"""Build the standalone Kino Android TV APK from android-tv/."""
 from pathlib import Path
 import hashlib
 import json
@@ -39,14 +39,14 @@ def build_tv_python_runtime():
     ndk = toolchain()
     for abi in ABIS:
         unpack = BUILD / 'python/unpack' / abi
-        bridge = BUILD / 'python/so' / abi / 'libmarco_python.so'
+        bridge = BUILD / 'python/so' / abi / 'libkino_python.so'
         # The packaged CPython library has no SONAME. Link by basename so Android
         # can resolve it in the app's native library directory on every device.
         subprocess.run([
             exe(ndk / 'bin', 'clang'), '--target=' + PYTHON_TARGETS[abi][2],
             '--sysroot=' + str(ndk / 'sysroot'), '-shared', '-fPIC', '-O2',
             '-I' + str(unpack / 'include/python3.11'), '-Wl,--no-undefined',
-            '-Wl,-z,max-page-size=16384', '-Wl,-soname,libmarco_python.so',
+            '-Wl,-z,max-page-size=16384', '-Wl,-soname,libkino_python.so',
             SRC / 'cpp/python_bridge.c', '-L' + str(unpack / 'jniLibs' / abi),
             '-l:libpython3.11.so', '-llog', '-o', bridge,
         ], check=True)
@@ -197,7 +197,7 @@ def main():
         strip_dir.mkdir(parents=True, exist_ok=True)
         before_bytes = 0
         after_bytes = 0
-        catpaw_protected_so = ('libnode.so', 'libmarco_node.so', 'libc++_shared.so', 'libkino_stream_core.so')
+        catpaw_protected_so = ('libnode.so', 'libkino_node.so', 'libc++_shared.so', 'libkino_stream_core.so')
         for rel_name in list(native_files.keys()):
             if not rel_name.endswith('.so'):
                 continue
@@ -275,7 +275,7 @@ def main():
         '-o', BUILD / 'resources.apk',
         '--manifest', tv_manifest,
         '--rename-manifest-package', 'com.poixtig.kino',
-        '--custom-package', 'com.pilipala.marcomovie',
+        '--custom-package', 'com.poixtig.kino',
         '-I', android_jar,
         '-A', SRC / 'assets',
         '-A', catpaw_tv_assets,
@@ -363,9 +363,9 @@ def main():
     )
 
     key = resolve_signing_key(MODULE)
-    release_mode = os.environ.get('MARCOMOVIE_RELEASE', '') == '1'
+    release_mode = os.environ.get('KINO_RELEASE', '') == '1'
     expected_signer = (
-        os.environ.get('MARCOMOVIE_EXPECTED_SIGNER_SHA256', '').strip()
+        os.environ.get('KINO_EXPECTED_SIGNER_SHA256', '').strip()
         or (RELEASE_SIGNER_SHA256 if release_mode else '')
     ).lower()
     if release_mode and not expected_signer:
@@ -406,7 +406,7 @@ def main():
         apk = DIST / package_name(version, 'tv', target_abi)
         run(
             exe(JDK / 'bin', 'java'), '-jar', SDK / 'lib/apksigner.jar', 'sign',
-            '--ks', key, '--ks-key-alias', 'marcomovie', '--ks-pass', 'env:MARCOMOVIE_KEY_PASSWORD',
+            '--ks', key, '--ks-key-alias', (os.environ.get('KINO_KEY_ALIAS', '').strip() or 'kino'), '--ks-pass', 'env:KINO_KEY_PASSWORD',
             '--out', apk, aligned_apk,
         )
         signature = run(exe(JDK / 'bin', 'java'), '-jar', SDK / 'lib/apksigner.jar', 'verify', '--verbose', '--print-certs', apk, capture=True)
@@ -449,7 +449,7 @@ def main():
         'git_commit': git_commit,
         'git_dirty': git_dirty,
         'min_sdk': 23,
-        'target_sdk': 28,
+        'target_sdk': 35,
         'device_install_tested': False,
         'device_playback_tested': False,
         'signing': 'release-verified signing key' if expected_signer else 'independent local development key; not a store release',

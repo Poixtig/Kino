@@ -5,7 +5,7 @@ Synced from android-tv/media-dependencies.json.
 
 Native decoder component (TV, armeabi-v7a / arm64-v8a)
 - android-tv/decoder-dependencies.json extracts libffmpegJNI.so (FFmpeg 6.1.6 with LGPL-2.1-or-later / GPL license texts in assets/decoder-licenses).
-- Upstream decoder source archive: https://github.com/Pilipala9919/MarcoMovie/releases/download/decoders-1.5.1-armv7-v1/marco-decoder-sources.tar.xz
+- Upstream decoder source archive: https://github.com/Poixtig/Kino/releases/download/decoders-1.5.1-armv7-v1/kino-decoder-sources.tar.xz
   SHA-256: b77e7958fa98a930a324517c9a93fdff04a328ebaedb1c288972f3e468d17dca
 - Archived licenses for cpu_features, Abseil (Apache-2.0), libgav1, and libvpx (BSD) are retained in assets/decoder-licenses.
 

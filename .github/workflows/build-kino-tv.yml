@@ -60,6 +60,7 @@ jobs:
 
       - name: Setup Rust & cargo-ndk for kino-stream-core
         run: |
+          rustup update stable --no-self-update
           rustup target add armv7-linux-androideabi aarch64-linux-android
           command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
 
@@ -69,6 +70,7 @@ jobs:
           KINO_SIGNING_KEY_B64: ${{ secrets.KINO_SIGNING_KEY_B64 }}
           KINO_KEY_PASSWORD: ${{ secrets.KINO_KEY_PASSWORD }}
           KINO_SIGNER_SHA256: ${{ secrets.KINO_SIGNER_SHA256 }}
+          KINO_KEY_ALIAS: ${{ secrets.KINO_KEY_ALIAS }}
         run: |
           if [ -z "$KINO_SIGNING_KEY_B64" ] || [ -z "$KINO_KEY_PASSWORD" ] || [ -z "$KINO_SIGNER_SHA256" ]; then
             echo "::error::Tag release requires KINO_SIGNING_KEY_B64, KINO_KEY_PASSWORD, and KINO_SIGNER_SHA256 secrets"
@@ -92,9 +94,10 @@ jobs:
           KINO_SIGNING_KEY_B64: ${{ secrets.KINO_SIGNING_KEY_B64 }}
           KINO_KEY_PASSWORD: ${{ secrets.KINO_KEY_PASSWORD }}
           KINO_SIGNER_SHA256: ${{ secrets.KINO_SIGNER_SHA256 }}
+          KINO_KEY_ALIAS: ${{ secrets.KINO_KEY_ALIAS }}
         run: |
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          export MARCOMOVIE_BUILD_TOOLS="$BUILD_TOOLS"
+          export KINO_BUILD_TOOLS="$BUILD_TOOLS"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           SIGNING_KEY_FILE=""
           cleanup_key() {
@@ -107,14 +110,14 @@ jobs:
             SIGNING_KEY_FILE="/tmp/kino-release-signing.p12"
             printf '%s' "$KINO_SIGNING_KEY_B64" | base64 -d > "$SIGNING_KEY_FILE"
             chmod 600 "$SIGNING_KEY_FILE"
-            export MARCOMOVIE_SIGNING_KEY="$SIGNING_KEY_FILE"
+            export KINO_SIGNING_KEY="$SIGNING_KEY_FILE"
             if [ -n "$KINO_KEY_PASSWORD" ]; then
-              export MARCOMOVIE_KEY_PASSWORD="$KINO_KEY_PASSWORD"
+              export KINO_KEY_PASSWORD
             fi
             if [ -n "$KINO_SIGNER_SHA256" ]; then
-              export MARCOMOVIE_EXPECTED_SIGNER_SHA256="$KINO_SIGNER_SHA256"
+              export KINO_EXPECTED_SIGNER_SHA256="$KINO_SIGNER_SHA256"
             fi
-            export MARCOMOVIE_RELEASE=1
+            export KINO_RELEASE=1
           fi
           set +e
           python3 scripts/build_android_tv.py > /tmp/kino_build.log 2>&1

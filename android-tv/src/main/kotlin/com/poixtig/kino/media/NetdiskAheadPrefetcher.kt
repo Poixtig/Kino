@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
-import com.pilipala.marcomovie.MediaDiskCache
+import com.poixtig.kino.MediaDiskCache
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit

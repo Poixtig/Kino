@@ -28,9 +28,9 @@ open class SpiderApi {
     open fun log(message: String?) {}
 
     open fun getAddress(local: Boolean): String =
-        "http://127.0.0.1:${com.pilipala.marcomovie.CspEngine.proxyPort()}/"
+        "http://127.0.0.1:${com.poixtig.kino.CspEngine.proxyPort()}/"
 
-    open fun getPort(): String = com.pilipala.marcomovie.CspEngine.proxyPort().toString()
+    open fun getPort(): String = com.poixtig.kino.CspEngine.proxyPort().toString()
 
     open fun multiReq(requests: JsonArray?): String {
         if (requests == null || requests.size() == 0) {
@@ -90,7 +90,7 @@ open class SpiderApi {
 
         private val MULTI_REQ_EXECUTOR: ExecutorService =
             com.poixtig.kino.core.KinoExecutors.newBoundedPool(
-                "marco-spider-multireq",
+                "kino-spider-multireq",
                 MAX_CONCURRENCY,
                 30L,
             )

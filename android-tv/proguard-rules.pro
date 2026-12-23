@@ -61,22 +61,22 @@
 -keep class com.frostwire.jlibtorrent.AlertListener { *; }
 -keep class com.frostwire.jlibtorrent.alerts.** { *; }
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
--keep class com.pilipala.marcomovie.NativePythonEngine { *; }
--keep class com.pilipala.marcomovie.QuickJsDeadline { *; }
+-keep class com.poixtig.kino.NativePythonEngine { *; }
+-keep class com.poixtig.kino.QuickJsDeadline { *; }
 
 # 3. Reflection targets inside Kino
--keep class com.pilipala.marcomovie.ProxyAddress { *; }
--keepclassmembers class com.pilipala.marcomovie.MoviePlayer {
+-keep class com.poixtig.kino.ProxyAddress { *; }
+-keepclassmembers class com.poixtig.kino.MoviePlayer {
     *** exo;
     boolean released;
 }
--keepclassmembers class com.pilipala.marcomovie.TvV17DetailScreen { *; }
--keep class com.pilipala.marcomovie.TvHistoryPageHost { *; }
--keep class com.pilipala.marcomovie.TvHistoryHeaderView { *; }
--keep class com.pilipala.marcomovie.TvHistoryCardTheme { *; }
--keep class com.pilipala.marcomovie.TvHistoryCardView { *; }
--keep class com.pilipala.marcomovie.TvHistoryCardHolder { *; }
--keep class com.pilipala.marcomovie.TvHistoryGridAdapter { *; }
+-keepclassmembers class com.poixtig.kino.TvDetailScreen { *; }
+-keep class com.poixtig.kino.TvHistoryPageHost { *; }
+-keep class com.poixtig.kino.TvHistoryHeaderView { *; }
+-keep class com.poixtig.kino.TvHistoryCardTheme { *; }
+-keep class com.poixtig.kino.TvHistoryCardView { *; }
+-keep class com.poixtig.kino.TvHistoryCardHolder { *; }
+-keep class com.poixtig.kino.TvHistoryGridAdapter { *; }
 
 # 4. External Spider DEX / CatVod / X5 WebView host contracts
 -keep class com.github.catvod.** { *; }
@@ -108,3 +108,4 @@
 
 # 6. Native Rust streaming engine JNI bridge
 -keep class com.poixtig.kino.media.KinoRustStreamEngine { *; }
+-keep class com.poixtig.kino.media.**NativeBridge { *; }

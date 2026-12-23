@@ -158,7 +158,7 @@ static int append_wide_path(PyConfig *config, const char *utf8_path) {
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_com_pilipala_marcomovie_NativePythonEngine_nativeInit(
+Java_com_poixtig_kino_NativePythonEngine_nativeInit(
         JNIEnv *env,
         jclass cls,
         jbyteArray homeDir,
@@ -252,7 +252,7 @@ Java_com_pilipala_marcomovie_NativePythonEngine_nativeInit(
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_com_pilipala_marcomovie_NativePythonEngine_nativeCall(
+Java_com_poixtig_kino_NativePythonEngine_nativeCall(
         JNIEnv *env,
         jclass cls,
         jbyteArray siteKey,
@@ -310,7 +310,7 @@ Java_com_pilipala_marcomovie_NativePythonEngine_nativeCall(
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_com_pilipala_marcomovie_NativePythonEngine_nativeProxy(
+Java_com_poixtig_kino_NativePythonEngine_nativeProxy(
         JNIEnv *env,
         jclass cls,
         jbyteArray siteKey,
@@ -352,7 +352,7 @@ Java_com_pilipala_marcomovie_NativePythonEngine_nativeProxy(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pilipala_marcomovie_NativePythonEngine_nativeRelease(
+Java_com_poixtig_kino_NativePythonEngine_nativeRelease(
         JNIEnv *env,
         jclass cls,
         jbyteArray siteKey) {

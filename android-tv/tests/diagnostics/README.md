@@ -35,7 +35,7 @@ python android/tests/diagnostics/prepare_home_render_diagnostics.py --revision 5
 
 1. 先审查生成副本和逆变换收据。正式`android/src/main`与原产品classes.jar保持不变。构建一份**单独命名的诊断fixture**：在副本classes中替换整组`HomeScreen.class`及其`HomeScreen$*.class`，加入`HomeGridTrace.class`，再对完整应用类集合重新D8；不要把新DEX简单叠到旧APK，造成同名类重复或残留旧匿名类。
 2. 当前fixture来源必须仍是f194405的完整应用/资源/原生依赖；基线fixture必须从55799fd的完整应用重新构建。**不得用当前版其他类混成“旧基线”**。F的基线HomeScreen语法编译使用当前依赖classpath，仅是编译检查，不是已构建可运行的旧基线。若A暂不能得到真实基线fixture，保留此限制，可先交当前版诊断，不能声称完成对照。
-3. 当前完整版probe编译列表增加`HomeRenderDiagnostics.java`，其余原probe入口保持。共有对照probe编译`GridRenderCompareProbe.java`和`HomeRenderDiagnostics.java`；在manifest注册`com.pilipala.marcomovie.GridRenderCompareProbe`，targetPackage保持`com.pilipala.marcomovie`。基线probe仅打包共有对照入口，避免将V17专有字段引用的HomeProbe混入基线。
+3. 当前完整版probe编译列表增加`HomeRenderDiagnostics.java`，其余原probe入口保持。共有对照probe编译`GridRenderCompareProbe.java`和`HomeRenderDiagnostics.java`；在manifest注册`com.poixtig.kino.GridRenderCompareProbe`，targetPackage保持`com.poixtig.kino`。基线probe仅打包共有对照入口，避免将V17专有字段引用的HomeProbe混入基线。
 4. fixture和probe均使用原开发证书，记录新APK/DEX/classes/资源SHA及签名；原产品版本不变，不能拿版本号识别包。此时**fixture SHA也改变**，不能继续使用第三轮fixture常量。runner为每组允许精确fixture/probe对，运行前拉取已装APK实测校验；原三轮APK、证据、失败状态保留。
 5. runner继续仅面向已授权的新空云端API23/x86/Leanback目标，保留空数据隔离、显示参数和600秒host总限时，不安装用户电视、不清数据、不通过放宽等待重试。A负责打包交接，实际云端执行由总协调安排。
 6. `render_waits[]`只含小型索引。真正事件数组位于同一`home_probe_v17_*`隔离目录的`home-render-wait-NNN.json`。runner必须在passed判定前拉取整个本轮目录，保留**所有JSON和PNG**，不能只上传图片。完整HomeProbe失败后原现场截图仍保留；记录sidecar序列化/停止跟踪在超时之后，截图时间可能晚于最后一个采样。

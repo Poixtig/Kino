@@ -330,7 +330,7 @@ if (!isMainThread) {
   async function manage(instance) {
     if (instance.kind === 'drpy') throw Error('settings_unavailable');
     if (instance.manager) return instance.manager.open();
-    const cookie = 'marco_' + crypto.randomBytes(12).toString('hex');
+    const cookie = 'kino_' + crypto.randomBytes(12).toString('hex');
     const value = crypto.randomBytes(32).toString('hex');
     let ticket = '', expires = Date.now() + 15 * 60 * 1000;
     const backend = `http://127.0.0.1:${instance.port}`;

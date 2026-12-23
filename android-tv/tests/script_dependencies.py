@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def prepare():
     parser = ensure_json_jar()
-    android_override = os.environ.get('MARCOMOVIE_ANDROID_JAR')
+    android_override = os.environ.get('KINO_ANDROID_JAR')
     if android_override:
         android = Path(android_override)
         if not android.is_file():

@@ -15,7 +15,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 UNAVAILABLE = ("java/util/function/", "java/util/stream/", "java/util/Base64")
 APP_PREFIXES = (
-    "com/pilipala/",
+    "com/poixtig/kino/",
     "com/poixtig/",
     "androidx/media3/exoplayer/source/TvSubtitleSource",
     "com/github/catvod/",
@@ -55,7 +55,7 @@ def check_jar(path):
     inspected = 0
     with zipfile.ZipFile(path) as jar:
         names = jar.namelist()
-        if "com/pilipala/marcomovie/PlaybackControls.class" not in names:
+        if "com/poixtig/kino/PlaybackControls.class" not in names:
             raise ValueError("Build does not include PlaybackControls")
         for name in names:
             if not name.startswith(APP_PREFIXES) or not name.endswith(".class"):

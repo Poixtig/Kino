@@ -8,7 +8,7 @@ SUFFIX = ".exe" if os.name == "nt" else ""
 
 
 def resolve_jdk_bin() -> Path:
-    jdk_home = os.environ.get("MARCOMOVIE_JDK") or os.environ.get("JAVA_HOME")
+    jdk_home = os.environ.get("KINO_JDK") or os.environ.get("JAVA_HOME")
     if not jdk_home:
-        raise RuntimeError("Set MARCOMOVIE_JDK or JAVA_HOME to JDK 17 before running Android checks")
+        raise RuntimeError("Set KINO_JDK or JAVA_HOME to JDK 17 before running Android checks")
     return Path(jdk_home) / "bin"

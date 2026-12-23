@@ -12,7 +12,7 @@ from android_compile_support import SUFFIX, resolve_jdk_bin
 from java_dependencies import ensure_json_jar
 
 ROOT = Path(__file__).resolve().parents[2]
-KOTLIN_SOURCES = ROOT / "android-tv/src/main/kotlin/com/pilipala/marcomovie"
+KOTLIN_SOURCES = ROOT / "android-tv/src/main/kotlin/com/poixtig/kino"
 ORIGINAL = len(sys.argv) == 3 and sys.argv[1] == "--original"
 
 STUBS = {
@@ -86,8 +86,8 @@ public class Environment {
     }
 }
 """,
-    "com/pilipala/marcomovie/MainActivity.java": """
-package com.pilipala.marcomovie;
+    "com/poixtig/kino/MainActivity.java": """
+package com.poixtig.kino;
 import android.content.*;
 import java.util.*;
 import java.util.concurrent.Executor;
@@ -104,8 +104,8 @@ public class MainActivity extends Context {
     public String message(Throwable error) { return error.getMessage(); }
 }
 """,
-    "com/pilipala/marcomovie/Cms.java": """
-package com.pilipala.marcomovie;
+    "com/poixtig/kino/Cms.java": """
+package com.poixtig.kino;
 import java.util.*;
 public class Cms {
     public static class Config { public List<Site> sites = new ArrayList<>(); public String origin = "", spider = ""; }
@@ -116,8 +116,8 @@ public class Cms {
     }
 }
 """,
-    "com/pilipala/marcomovie/FixtureDependencies.java": """
-package com.pilipala.marcomovie;
+    "com/poixtig/kino/FixtureDependencies.java": """
+package com.poixtig.kino;
 import android.content.*;
 import java.util.*;
 class Ui { void post(Runnable task) { task.run(); } }
@@ -263,7 +263,7 @@ def main():
             [
                 str(jdk / ("java" + SUFFIX)), f"-Dfixture.root={work / 'data'}",
                 "-classpath", os.pathsep.join(runtime_cp),
-                "com.pilipala.marcomovie.NetdiskAccountIsolationChecks",
+                "com.poixtig.kino.NetdiskAccountIsolationChecks",
                 *(["original"] if ORIGINAL else []),
             ],
             check=True,

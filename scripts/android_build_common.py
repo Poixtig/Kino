@@ -6,13 +6,13 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
-JDK = Path(os.environ.get('MARCOMOVIE_JDK', os.environ.get('JAVA_HOME', 'missing-jdk')))
-SDK = Path(os.environ.get('MARCOMOVIE_BUILD_TOOLS', 'missing-build-tools'))
-ANDROID = Path(os.environ.get('MARCOMOVIE_ANDROID_JAR', str(ROOT / 'tools/android-35/android.jar')))
+JDK = Path(os.environ.get('KINO_JDK', os.environ.get('JAVA_HOME', 'missing-jdk')))
+SDK = Path(os.environ.get('KINO_BUILD_TOOLS', 'missing-build-tools'))
+ANDROID = Path(os.environ.get('KINO_ANDROID_JAR', str(ROOT / 'tools/android-35/android.jar')))
 ENV = dict(os.environ, JAVA_HOME=str(JDK), PATH=str(JDK / 'bin') + os.pathsep + os.environ.get('PATH', ''))
 # Development default only. A release key must supply its own password through
-# MARCOMOVIE_KEY_PASSWORD; an externally provided value is never overridden.
-ENV.setdefault('MARCOMOVIE_KEY_PASSWORD', 'android')
+# KINO_KEY_PASSWORD; an externally provided value is never overridden.
+ENV.setdefault('KINO_KEY_PASSWORD', 'android')
 
 RELEASE_SIGNER_SHA256 = '2549f01e89c41201ea171847048228c6df79a7c57fff2ec9a439195c757a80de'
 
@@ -37,9 +37,9 @@ def run(*args, capture=False):
 
 
 def resolve_signing_key(module_dir: Path, fallback_dirs=(), auto_generate=True) -> Path:
-    """Resolve signing key from MARCOMOVIE_SIGNING_KEY or the module's private keystore."""
-    release_mode = os.environ.get('MARCOMOVIE_RELEASE', '') == '1' or 'MARCOMOVIE_SIGNING_KEY' in os.environ
-    explicit = os.environ.get('MARCOMOVIE_SIGNING_KEY')
+    """Resolve signing key from KINO_SIGNING_KEY or the module's private keystore."""
+    release_mode = os.environ.get('KINO_RELEASE', '') == '1' or 'KINO_SIGNING_KEY' in os.environ
+    explicit = os.environ.get('KINO_SIGNING_KEY')
     if explicit:
         key = Path(explicit)
     else:
@@ -59,19 +59,19 @@ def resolve_signing_key(module_dir: Path, fallback_dirs=(), auto_generate=True) 
             '-genkeypair',
             '-keystore', key,
             '-storetype', 'PKCS12',
-            '-alias', 'marcomovie',
-            '-storepass:env', 'MARCOMOVIE_KEY_PASSWORD',
-            '-keypass:env', 'MARCOMOVIE_KEY_PASSWORD',
+            '-alias', (os.environ.get('KINO_KEY_ALIAS', '').strip() or 'kino'),
+            '-storepass:env', 'KINO_KEY_PASSWORD',
+            '-keypass:env', 'KINO_KEY_PASSWORD',
             '-keyalg', 'RSA',
             '-keysize', '2048',
             '-validity', '10000',
-            '-dname', 'CN=Pilipala, OU=Marco Movie Preview',
+            '-dname', 'CN=Poixtig, OU=Kino Preview',
         )
     return key
 
 
 def toolchain():
-    custom = os.environ.get('MARCOMOVIE_NDK_TOOLCHAIN')
+    custom = os.environ.get('KINO_NDK_TOOLCHAIN')
     if custom:
         return Path(custom)
     ndk = os.environ.get('ANDROID_NDK_HOME') or os.environ.get('ANDROID_NDK_LATEST_HOME')

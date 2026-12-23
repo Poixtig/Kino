@@ -1547,7 +1547,7 @@ function installWexVod() {
   // 8. wexrebo-v1 (WexAiReBo)
   // =========================================================================
   if (cfg.adapter === 'wexrebo-v1') {
-    var rbBoundary = (/boundary=([^\s;]+)/i.exec(str(cfg.multipartType)) || [])[1] || '----MarcoWexBoundary';
+    var rbBoundary = (/boundary=([^\s;]+)/i.exec(str(cfg.multipartType)) || [])[1] || '----KinoWexBoundary';
     function rbPost(url, fields) {
       var ts = String(Math.floor(Date.now() / 1000));
       var all = Object.assign({}, fields || {}, { timestamp: ts, sign: md5Hex(str(cfg.signSecret) + ts) });

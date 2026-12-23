@@ -28,7 +28,7 @@ def digest(data):
 
 
 def toolchain():
-    explicit = os.environ.get('MARCOMOVIE_QUICKJS_TOOLCHAIN')
+    explicit = os.environ.get('KINO_QUICKJS_TOOLCHAIN')
     if explicit:
         return Path(explicit).resolve()
     ndk = os.environ.get('ANDROID_NDK_HOME') or os.environ.get('ANDROID_NDK_ROOT')
@@ -37,7 +37,7 @@ def toolchain():
         if sdk:
             ndk = str(Path(sdk) / 'ndk' / NDK_VERSION)
     if not ndk or not (Path(ndk) / 'source.properties').is_file():
-        raise RuntimeError('Install NDK ' + NDK_VERSION + ' or set MARCOMOVIE_QUICKJS_TOOLCHAIN')
+        raise RuntimeError('Install NDK ' + NDK_VERSION + ' or set KINO_QUICKJS_TOOLCHAIN')
     if NDK_VERSION not in (Path(ndk) / 'source.properties').read_text():
         raise RuntimeError('QuickJS deadline build requires pinned NDK ' + NDK_VERSION)
     host = 'windows-x86_64' if os.name == 'nt' else 'darwin-x86_64' if os.uname().sysname == 'Darwin' else 'linux-x86_64'

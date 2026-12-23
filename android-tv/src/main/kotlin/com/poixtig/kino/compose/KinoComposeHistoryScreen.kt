@@ -1,0 +1,393 @@
+// Copyright (C) 2026 Poixtig
+// SPDX-License-Identifier: GPL-3.0-only
+package com.poixtig.kino.compose
+
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.poixtig.kino.CloudSyncDialog
+import com.poixtig.kino.MainActivity
+import com.poixtig.kino.TvHistoryPage
+import com.poixtig.kino.WatchHistory
+import kotlinx.coroutines.delay
+
+/**
+ * Pure Jetpack Compose TV Watch History full-screen page replacing legacy RecyclerView
+ * rendering in [TvHistoryPage.historyPage] on Android TV.
+ */
+internal object KinoComposeHistoryScreen {
+
+    fun show(
+        a: MainActivity,
+        entries: List<WatchHistory.Entry>,
+        onOpenEntry: (WatchHistory.Entry) -> Unit,
+        onManageEntry: (WatchHistory.Entry) -> Unit,
+        onClearAll: () -> Unit,
+    ) {
+        if (a.isFinishing || a.isDestroyed) return
+        val corrupted = WatchHistory.isCorrupted() || a.prefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)
+        val root = FrameLayout(a).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(0xFF0A0D14.toInt())
+        }
+        val composeView = KinoComposeHostBridge.createComposeView(a) {
+            HistoryPageContent(
+                a = a,
+                entries = entries,
+                corrupted = corrupted,
+                privateMode = a.privateMode,
+                onBack = { a.onBackPressed() },
+                onOpenEntry = onOpenEntry,
+                onManageEntry = onManageEntry,
+                onClearAll = onClearAll,
+                onCloudSync = { CloudSyncDialog.show(a) { a.refresh() } },
+            )
+        }
+        root.addView(
+            composeView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        a.presentRoot(root, true)
+    }
+
+    @Composable
+    private fun HistoryPageContent(
+        a: MainActivity,
+        entries: List<WatchHistory.Entry>,
+        corrupted: Boolean,
+        privateMode: Boolean,
+        onBack: () -> Unit,
+        onOpenEntry: (WatchHistory.Entry) -> Unit,
+        onManageEntry: (WatchHistory.Entry) -> Unit,
+        onClearAll: () -> Unit,
+        onCloudSync: () -> Unit,
+    ) {
+        val firstCardFocus = remember { FocusRequester() }
+        val backFocus = remember { FocusRequester() }
+
+        LaunchedEffect(entries.size) {
+            delay(48L)
+            try {
+                if (entries.isNotEmpty()) firstCardFocus.requestFocus() else backFocus.requestFocus()
+            } catch (_: Throwable) {
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF0E121B), Color(0xFF080B12)),
+                    ),
+                )
+                .padding(horizontal = 40.dp, vertical = 26.dp)
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyUp &&
+                        (ev.key == Key.Back || ev.key == Key.Escape)
+                    ) {
+                        onBack()
+                        true
+                    } else {
+                        false
+                    }
+                },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                HistoryPillButton(
+                    text = "‹ 返回",
+                    modifier = Modifier.focusRequester(backFocus),
+                    onClick = onBack,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    BasicText(
+                        text = "观看历史",
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                    BasicText(
+                        text = if (entries.isEmpty()) {
+                            "暂无记录"
+                        } else {
+                            "${entries.size} 部观看记录 · 确认继续观看，按菜单键管理单条"
+                        },
+                        style = TextStyle(
+                            color = Color(0xFFA9B4C7),
+                            fontSize = 13.sp,
+                        ),
+                    )
+                }
+                if (!privateMode) {
+                    HistoryPillButton(text = "云同步", onClick = onCloudSync)
+                }
+                if (entries.isNotEmpty() || corrupted) {
+                    HistoryPillButton(
+                        text = if (corrupted) "重置历史" else "清空历史",
+                        danger = true,
+                        onClick = onClearAll,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            if (entries.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        BasicText(
+                            text = if (corrupted) {
+                                "观看历史数据异常，已暂停更新并保留本地损坏备份。可重置历史后恢复记录。"
+                            } else {
+                                "播放影片后会自动在这里记录集数和进度"
+                            },
+                            style = TextStyle(
+                                color = Color(0xFFB7C2D4),
+                                fontSize = 15.sp,
+                            ),
+                        )
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(6),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    itemsIndexed(
+                        items = entries,
+                        key = { idx, item -> "${item.key()}_$idx" },
+                    ) { index, entry ->
+                        HistoryPosterCard(
+                            a = a,
+                            entry = entry,
+                            modifier = if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
+                            onClick = { onOpenEntry(entry) },
+                            onManage = { onManageEntry(entry) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun HistoryPosterCard(
+        a: MainActivity,
+        entry: WatchHistory.Entry,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+        onManage: () -> Unit,
+    ) {
+        var focused by remember { mutableStateOf(false) }
+        val ratio = if (entry.duration > 0L) {
+            (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val subtitle = remember(entry) {
+            val ep = entry.episode.orEmpty().trim()
+            val badge = TvHistoryPage.historyProgressBadge(entry)
+            when {
+                ep.isNotEmpty() && badge.isNotEmpty() -> "$ep · $badge"
+                ep.isNotEmpty() -> ep
+                badge.isNotEmpty() -> badge
+                else -> TvHistoryPage.historyTimeSummary(entry)
+            }
+        }
+        val shape = RoundedCornerShape(14.dp)
+
+        Column(
+            modifier = modifier
+                .graphicsLayer {
+                    val s = if (focused) 1.045f else 1f
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(shape)
+                .background(if (focused) Color(0xFF1F2736) else Color(0xFF131823))
+                .border(
+                    width = if (focused) 2.dp else 1.dp,
+                    color = if (focused) Color(0xFFEFF4FF) else Color(0x22FFFFFF),
+                    shape = shape,
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown &&
+                        (ev.key == Key.Menu || ev.key == Key.Info)
+                    ) {
+                        onManage()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .clickable(onClick = onClick)
+                .padding(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1A202D)),
+            ) {
+                KinoPosterImage(
+                    activity = a,
+                    url = entry.poster.orEmpty(),
+                    targetWidthPx = 280,
+                    targetHeightPx = 420,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (ratio > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(Color(0x66000000)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(ratio)
+                                .background(Color(0xFFEFF4FF)),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(7.dp))
+            BasicText(
+                text = entry.title.orEmpty().ifBlank { "未命名影片" },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            BasicText(
+                text = subtitle.ifBlank { "继续观看" },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    color = Color(0xFF9AA6BA),
+                    fontSize = 11.sp,
+                ),
+            )
+        }
+    }
+
+    @Composable
+    private fun HistoryPillButton(
+        text: String,
+        modifier: Modifier = Modifier,
+        danger: Boolean = false,
+        onClick: () -> Unit,
+    ) {
+        var focused by remember { mutableStateOf(false) }
+        val shape = RoundedCornerShape(999.dp)
+        val bg = when {
+            focused && danger -> Color(0xFFD84A4A)
+            focused -> Color(0xFFF2F5FA)
+            danger -> Color(0x33D84A4A)
+            else -> Color(0x1EFFFFFF)
+        }
+        val fg = when {
+            focused && danger -> Color.White
+            focused -> Color(0xFF0C1018)
+            danger -> Color(0xFFFFB2B2)
+            else -> Color(0xFFE7ECF5)
+        }
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(bg)
+                .border(
+                    width = if (focused) 1.5.dp else 1.dp,
+                    color = if (focused) Color.White else Color(0x28FFFFFF),
+                    shape = shape,
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                text = text,
+                style = TextStyle(
+                    color = fg,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+        }
+    }
+}

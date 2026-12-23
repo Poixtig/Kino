@@ -4,7 +4,7 @@ package com.poixtig.kino.core
 
 /**
  * Health-aware fallback line selector.
- * Keeps MarcoMovie's 3-tier fallback safety rules while ranking candidates inside each tier
+ * Keeps Kino's 3-tier fallback safety rules while ranking candidates inside each tier
  * by live NetdiskFastRace latency and failure cooldown state.
  */
 object NetdiskLineSelector {

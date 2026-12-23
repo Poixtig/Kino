@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-JDK = Path(os.environ.get("MARCOMOVIE_JDK", os.environ.get("JAVA_HOME", "missing-jdk")))
+JDK = Path(os.environ.get("KINO_JDK", os.environ.get("JAVA_HOME", "missing-jdk")))
 SUFFIX = ".exe" if os.name == "nt" else ""
 
 STUBS = {
@@ -116,7 +116,7 @@ public class KeyPermanentlyInvalidatedException extends InvalidKeyException {
 
 
 def _resolve_prod_source(stem: str) -> Path:
-    return ROOT / f"android-tv/src/main/kotlin/com/pilipala/marcomovie/{stem}.kt"
+    return ROOT / f"android-tv/src/main/kotlin/com/poixtig/kino/{stem}.kt"
 
 
 def verify_source_invariants() -> None:
@@ -156,7 +156,7 @@ def verify_source_invariants() -> None:
 def run_jvm_checks() -> None:
     javac = str(JDK / "bin" / ("javac" + SUFFIX))
     java = str(JDK / "bin" / ("java" + SUFFIX))
-    with tempfile.TemporaryDirectory(prefix="marcomovie-secure-storage-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="kino-secure-storage-") as tmp:
         tmp_dir = Path(tmp)
         stub_dir = tmp_dir / "stubs"
         class_dir = tmp_dir / "classes"
@@ -267,7 +267,7 @@ def run_jvm_checks() -> None:
                 java,
                 "-cp",
                 os.pathsep.join(runtime_cp),
-                "com.pilipala.marcomovie.SecureStorageChecks",
+                "com.poixtig.kino.SecureStorageChecks",
             ],
             text=True,
             encoding="utf-8",
@@ -292,7 +292,7 @@ def run_jvm_checks() -> None:
             b"java/util/function/",
             b"java/util/stream/",
         )
-        for cls_file in sorted((class_dir / "com/pilipala/marcomovie").glob("SecureStorage*.class")):
+        for cls_file in sorted((class_dir / "com/poixtig/kino").glob("SecureStorage*.class")):
             if cls_file.name.startswith("SecureStorageChecks"):
                 continue
             raw_cls = cls_file.read_bytes()

@@ -3,7 +3,7 @@
 
 extern int node_start_embedded(int, char **) __asm__("_ZN4node5StartEiPPc");
 
-JNIEXPORT jint JNICALL Java_com_pilipala_catpaw_NodeRuntime_run(
+JNIEXPORT jint JNICALL Java_com_poixtig_kino_catpaw_NodeRuntime_run(
         JNIEnv *env, jclass type, jstring script, jstring root, jstring ready) {
     (void)type;
     jstring input[3] = {script, root, ready};

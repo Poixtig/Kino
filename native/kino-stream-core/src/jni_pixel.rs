@@ -32,7 +32,7 @@ fn write_int_array(env: &JNIEnv, data: &[i32]) -> jintArray {
     out.into_raw()
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoPixelNativeBridge_nativeBoxBlurArgb(
     env: JNIEnv,
     _class: JClass,
@@ -63,7 +63,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoPixelNativeBridge_nativeB
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoPixelNativeBridge_nativeRenderGlasswork(
     env: JNIEnv,
     _class: JClass,
@@ -96,7 +96,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoPixelNativeBridge_nativeR
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoPixelNativeBridge_nativeExtractAmbientColor(
     env: JNIEnv,
     _class: JClass,

@@ -7,7 +7,7 @@ import java.util.Locale
 
 /**
  * Pure UI formatting, incremental diff-signature, and 2D D-pad focus wiring helpers
- * extracted from TvV17DetailScreen.java to eliminate redundant hero layout thrash
+ * extracted from TvDetailScreen.java to eliminate redundant hero layout thrash
  * and detached-card focus dead ends.
  */
 object KinoDetailUiPolicy {

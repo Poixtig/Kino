@@ -434,17 +434,17 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                 else -> 0f
             }
             if (progressRatio > 0f) {
-                val track = FrameLayout(a).apply {
-                    setBackgroundColor(0x40ffffff)
+                val bar = TvPlayedProgressBar(a).apply {
+                    progress = progressRatio
                 }
-                val fill = View(a).apply {
-                    setBackgroundColor(0xfff5f5f7.toInt())
-                }
-                val fillWidth = Math.max(a.dp(8f), Math.round(cardWPx * progressRatio))
-                track.addView(fill, FrameLayout.LayoutParams(fillWidth, -1))
+                val barInset = a.dp(TvDesignTokens.PROGRESS_INSET_DP)
                 artWrap.addView(
-                    track,
-                    FrameLayout.LayoutParams(-1, Math.max(2, a.dp(3f)), Gravity.BOTTOM)
+                    bar,
+                    FrameLayout.LayoutParams(-1, Math.max(2, a.dp(TvDesignTokens.PROGRESS_HEIGHT_DP)), Gravity.BOTTOM).apply {
+                        leftMargin = barInset
+                        rightMargin = barInset
+                        bottomMargin = barInset
+                    },
                 )
             }
 

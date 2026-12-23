@@ -254,11 +254,11 @@ internal class HomeDock(host: MainActivity) {
             val scrimBg = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    0xe80e0e11.toInt(),
-                    0xb80e0e11.toInt(),
-                    0x740e0e11,
-                    0x2c0e0e11,
-                    0x00080a0f
+                    0xE808090D.toInt(),
+                    0xB808090D.toInt(),
+                    0x7408090D,
+                    0x2C08090D,
+                    0x0008090D
                 )
             )
             scrim.background = scrimBg
@@ -270,7 +270,7 @@ internal class HomeDock(host: MainActivity) {
             )
 
             // Apple tvOS centered floating obsidian-glass capsule around top nav items.
-            rail.background = TvV17Surface.rounded(0x6616161a, a.dp(999f).toFloat(), 0x24ffffff, a.dp(1f))
+            rail.background = TvV17Surface.rounded(TvDesignTokens.SURFACE_GLASS_LOW, a.dp(999f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, a.dp(1f))
             rail.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
         } else if (tvLeft) {
             val theme = TvV17Theme(
@@ -1333,7 +1333,7 @@ internal class HomeDock(host: MainActivity) {
             paint.shader = null
             paint.style = Paint.Style.FILL
             if (reducedTrans) {
-                paint.color = if (activeFocus) 0xff2c2c32.toInt() else 0xff1e1e22.toInt()
+                paint.color = if (activeFocus) 0xFF222630.toInt() else TvDesignTokens.BG_ELEVATED
                 canvas.drawRoundRect(drawing, radius, radius, paint)
                 if (activeFocus) {
                     paint.style = Paint.Style.STROKE

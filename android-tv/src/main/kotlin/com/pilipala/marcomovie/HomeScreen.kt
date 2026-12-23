@@ -1520,19 +1520,19 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     fun styleFilterToggle(focused: Boolean) {
         val toggle = filterToggle ?: return
         val hasActive = state != null && state!!.selectedFilters.isNotEmpty()
-        val idleFill = if (hasActive) 0xaaf5f5f7.toInt() else 0x661e1e22
-        val focusFill = if (hasActive) 0xfff5f5f7.toInt() else 0xff1e1e22.toInt()
+        val idleFill = if (hasActive) TvDesignTokens.SELECTED_UNFOCUSED else TvDesignTokens.SURFACE_GLASS_LOW
+        val focusFill = TvDesignTokens.FOCUS_FILL_PEARL
         FocusMotion.style(
             a,
             toggle,
             focused,
             idleFill,
             focusFill,
-            17,
-            if (hasActive) Color.WHITE else 0xffe2e2e5.toInt(),
-            Color.WHITE,
+            TvDesignTokens.RADIUS_PILL_DP,
+            if (hasActive) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY,
+            TvDesignTokens.TEXT_ON_FOCUS,
             true,
-            1.02f,
+            TvDesignTokens.PILL_FOCUS_SCALE,
         )
     }
 

@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
 
 /** Presentation only: callers own image loading, identity, actions and focus restoration. */
 internal object TvV17PosterCard {
-    const val FOCUS_SCALE = 1.082f
+    const val FOCUS_SCALE = TvDesignTokens.MEDIA_CARD_SCALE
     private const val IDLE_TITLE_COLOR = TvV17Theme.MUTED
     private const val FOCUSED_TITLE_COLOR = TvV17Theme.TEXT
     private const val TAG_POSTER_VIEW = 0x5f505354 // "PST"
@@ -89,7 +89,7 @@ internal object TvV17PosterCard {
 
             contrastPaint.style = Paint.Style.STROKE
             contrastPaint.strokeWidth = this.focusStrokePx * 1.85f
-            contrastPaint.color = 0xff0b0b0e.toInt()
+            contrastPaint.color = TvDesignTokens.BG_CANVAS
 
             ambientHaloPaint.style = Paint.Style.STROKE
             ambientHaloPaint.strokeWidth = this.focusStrokePx * 2.1f
@@ -154,7 +154,7 @@ internal object TvV17PosterCard {
         val badge: TextView?,
         val rim: PosterRimDrawable?
     ) {
-        val progress = MotionSpring(0f, 15.5f, 0.002f)
+        val progress = MotionSpring(0f, TvDesignTokens.TV_SPRING_FREQ, TvDesignTokens.TV_SPRING_THRESH)
         var reducedMotion = false
         var maxTyPx = 0f
         var liftedTzPx = 0f
@@ -217,12 +217,11 @@ internal object TvV17PosterCard {
             artSurface.scaleX = scale
             artSurface.scaleY = scale
             if (Build.VERSION.SDK_INT >= 21) {
-                val tz = liftedTzPx * lift
-                if (abs(artSurface.translationZ - tz) > 0.05f) {
-                    artSurface.translationZ = tz
+                if (artSurface.translationZ != 0f) {
+                    artSurface.translationZ = 0f
                 }
-                if (card !== artSurface && abs(card.translationZ - tz) > 0.05f) {
-                    card.translationZ = tz
+                if (card !== artSurface && card.translationZ != 0f) {
+                    card.translationZ = 0f
                 }
             }
             rim?.setFocusProgress(clamped)

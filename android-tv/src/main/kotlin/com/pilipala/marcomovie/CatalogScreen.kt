@@ -81,12 +81,18 @@ internal object CatalogScreen {
         header.addView(heading, LinearLayout.LayoutParams(-2, -2))
 
         if (!metaText.isNullOrBlank()) {
-            val pill = a.text(metaText.trim(), 12f, 0xccebebf5.toInt())
+            val pill = a.text(metaText.trim(), TvDesignTokens.CAPTION_META_SP, TvDesignTokens.TEXT_SECONDARY)
             pill.setTypeface(null, Typeface.BOLD)
             pill.isSingleLine = true
             pill.ellipsize = TextUtils.TruncateAt.END
             pill.setPadding(a.dp(12f), a.dp(5f), a.dp(12f), a.dp(5f))
-            pill.background = TvV17Surface.rounded(0x22ffffff, a.dp(999f).toFloat(), 0, 0)
+            pill.background = TvV17Surface.rounded(
+                TvDesignTokens.SURFACE_GLASS_LOW,
+                a.dp(999f).toFloat(),
+                TvDesignTokens.STROKE_HAIRLINE,
+                maxOf(1, a.dp(0.8f)),
+            )
+            TvDesignTokens.applyTabularNums(pill)
             val pillLp = LinearLayout.LayoutParams(-2, -2)
             pillLp.leftMargin = a.dp(14f)
             header.addView(pill, pillLp)
@@ -351,13 +357,13 @@ internal object CatalogScreen {
                     label.gravity = Gravity.CENTER_VERTICAL
                     label.setPadding(a.dp(10f), a.dp(4f), a.dp(12f), a.dp(4f))
                     label.setBackgroundColor(
-                        if (TextUtils.isEmpty(v.poster)) TvV17Theme.SURFACE_CARD else 0xba10131a.toInt(),
+                        if (TextUtils.isEmpty(v.poster)) TvV17Theme.SURFACE_CARD else TvDesignTokens.SURFACE_GLASS_MID,
                     )
                     art.addView(label, FrameLayout.LayoutParams(-1, -1))
                     card.contentDescription = v.title
                 } else {
                     card.addView(label, LinearLayout.LayoutParams(-1, -2))
-                    val remark = a.text(v.remarks, 11.5f, TvV17Theme.MUTED)
+                    val remark = a.text(v.remarks, TvDesignTokens.CAPTION_META_SP, TvV17Theme.MUTED)
                     remark.maxLines = 1
                     remark.ellipsize = TextUtils.TruncateAt.END
                     remark.setPadding(a.dp(3f), a.dp(2f), a.dp(3f), 0)

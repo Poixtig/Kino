@@ -2184,21 +2184,21 @@ class GlobalSearchScreen(
 
     companion object {
         // Apple TV dark static palette (zero runtime blur, sculpted glass hairlines for 3m viewing)
-        @JvmField val BG_PAGE: Int = TvV17Theme.BACKGROUND
-        private const val BG_PANEL: Int = 0xff1e1e22.toInt()
-        @JvmField val BG_FIELD: Int = 0xff16161a.toInt()
-        @JvmField val BG_FIELD_FOCUS: Int = 0xff1e1e22.toInt()
-        private const val BG_PILL_SELECTED: Int = 0xfff5f5f7.toInt()
-        @JvmField val BG_KEY: Int = 0xff1e1e22.toInt()
-        @JvmField val BG_KEY_SELECTED: Int = 0x34ffffff
-        @JvmField val BG_FILTER: Int = 0xff1e1e22.toInt()
-        @JvmField val BG_FILTER_SELECTED: Int = 0x34ffffff
-        @JvmField val BORDER_FILTER_SELECTED: Int = 0x58f5f5f7
-        @JvmField val BG_HOT_CARD: Int = 0xff1e1e22.toInt()
-        @JvmField val TEXT_PRIMARY: Int = TvV17Theme.TEXT
-        @JvmField val TEXT_SECONDARY: Int = 0xfff5f5f7.toInt()
-        @JvmField val TEXT_MUTED: Int = 0xff7b8ca3.toInt()
-        @JvmField val TEXT_ON_LIGHT: Int = TvV17Theme.FOCUS_TEXT
+        @JvmField val BG_PAGE: Int = TvDesignTokens.BG_CANVAS
+        private const val BG_PANEL: Int = TvDesignTokens.SURFACE_GLASS_LOW
+        @JvmField val BG_FIELD: Int = TvDesignTokens.BG_ELEVATED
+        @JvmField val BG_FIELD_FOCUS: Int = TvDesignTokens.SURFACE_GLASS_MID
+        private const val BG_PILL_SELECTED: Int = TvDesignTokens.FOCUS_FILL_PEARL
+        @JvmField val BG_KEY: Int = TvDesignTokens.SURFACE_GLASS_LOW
+        @JvmField val BG_KEY_SELECTED: Int = TvDesignTokens.SELECTED_UNFOCUSED
+        @JvmField val BG_FILTER: Int = TvDesignTokens.SURFACE_GLASS_LOW
+        @JvmField val BG_FILTER_SELECTED: Int = TvDesignTokens.SELECTED_UNFOCUSED
+        @JvmField val BORDER_FILTER_SELECTED: Int = TvDesignTokens.SELECTED_UNFOCUSED_STROKE
+        @JvmField val BG_HOT_CARD: Int = TvDesignTokens.BG_ELEVATED
+        @JvmField val TEXT_PRIMARY: Int = TvDesignTokens.TEXT_PRIMARY
+        @JvmField val TEXT_SECONDARY: Int = TvDesignTokens.TEXT_SECONDARY
+        @JvmField val TEXT_MUTED: Int = 0xFF8E96A4.toInt()
+        @JvmField val TEXT_ON_LIGHT: Int = TvDesignTokens.TEXT_ON_FOCUS
 
         const val TV_INITIAL_SHOWN_LIMIT: Int = 24
 

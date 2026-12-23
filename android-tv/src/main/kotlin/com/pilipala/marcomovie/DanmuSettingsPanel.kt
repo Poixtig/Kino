@@ -69,25 +69,25 @@ object DanmuSettingsPanel {
     @JvmField val SPEED_PRESET_LABELS = arrayOf("慢", "标准", "较快", "快")
     @JvmField val AREA_PRESET_LABELS = arrayOf("1/4屏", "影院上区", "半屏", "3/4屏", "全屏")
 
-    private const val COLOR_MODAL_BG = 0xfa16161a.toInt()
-    private const val COLOR_MODAL_OPAQUE = 0xff16161a.toInt()
+    private const val COLOR_MODAL_BG = TvDesignTokens.SURFACE_GLASS_HIGH
+    private const val COLOR_MODAL_OPAQUE = TvDesignTokens.BG_ELEVATED
     private const val COLOR_CARD_BG = 0x10FFFFFF
-    private const val COLOR_CARD_STROKE = 0x1EFFFFFF
-    private const val COLOR_TRACK_BG = 0x36000000
+    private const val COLOR_CARD_STROKE = TvDesignTokens.STROKE_HAIRLINE
+    private const val COLOR_TRACK_BG = TvDesignTokens.PROGRESS_TRACK
     private const val COLOR_TRACK_STROKE = 0x1CFFFFFF
     private const val COLOR_DIVIDER = 0x1AFFFFFF
-    private const val COLOR_ACCENT = 0xFFF5F5F7.toInt()
+    private const val COLOR_ACCENT = TvDesignTokens.TEXT_PRIMARY
     private const val COLOR_ACCENT_SOFT = 0x24FFFFFF
-    private const val COLOR_ACCENT_TEXT = 0xfff5f5f7.toInt()
-    private const val COLOR_GREEN = 0xFFF5F5F7.toInt()
+    private const val COLOR_ACCENT_TEXT = TvDesignTokens.TEXT_PRIMARY
+    private const val COLOR_GREEN = TvDesignTokens.TEXT_PRIMARY
     private const val COLOR_GREEN_SOFT = 0x24FFFFFF
-    private const val COLOR_GREEN_STROKE = 0x73f5f5f7
-    private const val COLOR_FOCUS_FILL = 0xFFF5F5F7.toInt()
-    private const val COLOR_FOCUS_TEXT = 0xFF101013.toInt()
-    private const val COLOR_TEXT_PRIMARY = 0xFFF5F5F7.toInt()
-    private const val COLOR_TEXT_SECONDARY = 0xffaaaaad.toInt()
-    private const val COLOR_PILL_IDLE = 0x1AFFFFFF
-    private const val COLOR_PILL_IDLE_TEXT = 0xffe0e0e3.toInt()
+    private const val COLOR_GREEN_STROKE = TvDesignTokens.STROKE_STRONG
+    private const val COLOR_FOCUS_FILL = TvDesignTokens.FOCUS_FILL_PEARL
+    private const val COLOR_FOCUS_TEXT = TvDesignTokens.TEXT_ON_FOCUS
+    private const val COLOR_TEXT_PRIMARY = TvDesignTokens.TEXT_PRIMARY
+    private const val COLOR_TEXT_SECONDARY = 0xFFAAAAAD.toInt()
+    private const val COLOR_PILL_IDLE = TvDesignTokens.REST_SURFACE
+    private const val COLOR_PILL_IDLE_TEXT = TvDesignTokens.TEXT_SECONDARY
 
     private const val SERIES_PREFIX = "danmu_series_enabled:"
 
@@ -1721,10 +1721,10 @@ object DanmuSettingsPanel {
         UiCompat.setBackground(pill, bg)
         pill.setTextColor(textColor)
         pill.setTypeface(null, if (bold) Typeface.BOLD else Typeface.NORMAL)
-        val scale = if (focused && isTv && !reducedMotion) 1.04f else 1.0f
+        val scale = if (focused && isTv && !reducedMotion) TvDesignTokens.PILL_FOCUS_SCALE else 1.0f
         pill.scaleX = scale
         pill.scaleY = scale
-        UiCompat.setElevation(pill, if (focused) 4f * d else 0f)
+        UiCompat.setElevation(pill, 0f)
     }
 
     private fun makeInput(

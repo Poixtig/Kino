@@ -727,16 +727,17 @@ internal object PlaybackDialogs {
         card.clipChildren = true
         card.clipToPadding = true
         card.setPadding(a.dp(20f), a.dp(16f), a.dp(20f), a.dp(16f))
+        val radiusPx = a.dp(TvDesignTokens.RADIUS_MODAL_DP.toFloat()).toFloat()
         val bg =
             GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xf723252d.toInt(), 0xfa15161c.toInt())
+                intArrayOf(TvDesignTokens.GLASS_PANEL_BALANCED_TOP, TvDesignTokens.GLASS_PANEL_BALANCED_BOTTOM)
             )
-        bg.cornerRadius = a.dp(20f).toFloat()
-        bg.setStroke(max(1, a.dp(0.9f)), 0x36ffffff)
+        bg.cornerRadius = radiusPx
+        bg.setStroke(max(1, a.dp(0.9f)), TvDesignTokens.STROKE_SPECULAR)
         card.background =
             if (a.isTvDevice()) {
-                TvGlassTier.createLiquidPanel(a, a.dp(20f).toFloat(), TvGlassTier.currentTier(a))
+                TvGlassTier.createLiquidPanel(a, radiusPx, TvGlassTier.currentTier(a))
             } else {
                 bg
             }

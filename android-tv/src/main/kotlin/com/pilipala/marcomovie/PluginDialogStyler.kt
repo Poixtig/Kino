@@ -1264,16 +1264,16 @@ object PluginDialogStyler {
                 if (tv) {
                     TvGlassTier.createLiquidPanel(
                         a,
-                        a.dp(24f).toFloat(),
+                        a.dp(TvDesignTokens.RADIUS_MODAL_DP.toFloat()).toFloat(),
                         TvGlassTier.currentTier(a)
                     )
                 } else {
                     GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(0xf524242a.toInt(), 0xf816161b.toInt())
+                        intArrayOf(TvDesignTokens.GLASS_PANEL_BALANCED_TOP, TvDesignTokens.GLASS_PANEL_BALANCED_BOTTOM)
                     ).apply {
-                        cornerRadius = a.dp(24f).toFloat()
-                        setStroke(maxOf(1, a.dp(0.9f)), 0x34ffffff)
+                        cornerRadius = a.dp(TvDesignTokens.RADIUS_MODAL_DP.toFloat()).toFloat()
+                        setStroke(maxOf(1, a.dp(0.9f)), TvDesignTokens.STROKE_SPECULAR)
                     }
                 }
             val padH = a.dp(if (tv) 20f else 16f)

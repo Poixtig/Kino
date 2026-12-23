@@ -72,7 +72,7 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
                 val currentCat = host.state?.category ?: ""
                 if (catId == currentCat) {
                     // Clicking an already-selected category toggles its inline sub-categories/filters
-                    val hasDefs = host.filterDefinitions().any { it.choices.size > 1 }
+                    val hasDefs = host.filterDefinitions().any { it.remote && it.choices.size > 1 }
                     if (hasDefs) {
                         filtersExpandedInCompose = !filtersExpandedInCompose
                         sync()
@@ -80,7 +80,7 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
                 } else {
                     host.choose(catId, true)
                     // Auto-expand inline sub-categories if the newly selected category has any
-                    filtersExpandedInCompose = host.filterDefinitions().any { it.choices.size > 1 }
+                    filtersExpandedInCompose = host.filterDefinitions().any { it.remote && it.choices.size > 1 }
                     sync()
                 }
                 // Keep focus solidly on the clicked category chip (never drop focus!)
@@ -296,7 +296,7 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             emptyList()
         }
         val filterGroups = rawDefs
-            .filter { it.choices.size > 1 }
+            .filter { it.remote && it.choices.size > 1 }
             .map { def ->
                 val selectedVal = st?.selectedFilters?.get(def.key).orEmpty()
                 ComposeHomeFilterGroup(

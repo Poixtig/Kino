@@ -18,7 +18,7 @@ internal object ImageDecodePolicy {
 
     @JvmStatic
     fun targetWidth(viewWidth: Int, detail: Boolean): Int =
-        maxOf(1, minOf(if (detail) 1080 else 480, if (viewWidth > 64) viewWidth else if (detail) 720 else 320))
+        maxOf(1, minOf(if (detail) 1920 else 480, if (viewWidth > 64) viewWidth else if (detail) 1280 else 320))
 
     @JvmStatic
     fun targetHeight(viewHeight: Int, detail: Boolean): Int =

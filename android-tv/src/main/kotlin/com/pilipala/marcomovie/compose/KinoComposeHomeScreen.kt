@@ -266,15 +266,15 @@ internal fun KinoComposeHomeScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                // Soft lower-left text legibility gradient (keeps 75%+ of the poster bright & unobstructed)
+                // Feather-light lower-left legibility veil (keeps the full 16:9 HD poster completely bright & clear)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.horizontalGradient(
-                                0.0f to Color(0x9908090D),
-                                0.28f to Color(0x4A08090D),
-                                0.50f to Color.Transparent,
+                                0.0f to Color(0x7808090D),
+                                0.24f to Color(0x3008090D),
+                                0.44f to Color.Transparent,
                                 1.0f to Color.Transparent,
                             ),
                         ),
@@ -286,10 +286,10 @@ internal fun KinoComposeHomeScreen(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color(0x2A08090D),
-                                0.16f to Color.Transparent,
-                                0.62f to Color.Transparent,
-                                0.86f to Color(0xBA08090D),
+                                0.0f to Color(0x1E08090D),
+                                0.14f to Color.Transparent,
+                                0.72f to Color.Transparent,
+                                0.90f to Color(0xA608090D),
                                 1.0f to KinoComposeTokens.BgCanvas,
                             ),
                         ),

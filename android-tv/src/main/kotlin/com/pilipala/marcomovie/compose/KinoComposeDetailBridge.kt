@@ -8,16 +8,19 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import com.pilipala.marcomovie.MediaBadgeView
+import com.pilipala.marcomovie.SeriesScrapeStore
 import com.pilipala.marcomovie.SourceDisplayName
+import com.pilipala.marcomovie.TvClearLogoResolver
 import com.pilipala.marcomovie.TvDetailHost
+import com.pilipala.marcomovie.TvSeriesScraper
 import com.pilipala.marcomovie.TvV17DetailScreen
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Bridges [TvV17DetailScreen] metadata, official ratings (Douban/IMDb/TMDB/RT),
- * official 73-badge media specs, cast strip, source candidates, playback lines, and episodes
+ * Bridges [TvV17DetailScreen] metadata, official ClearLogo, official ratings (Douban/IMDb/TMDB/RT/Popcorn/MC),
+ * official 73-badge media specs, cast strip, source candidates, playback lines, and scraped episodes
  * to [KinoComposeDetailScreen] on Android TV.
  */
 internal class KinoComposeDetailBridge(
@@ -110,9 +113,12 @@ internal class KinoComposeDetailBridge(
 
         val title = getHeaderTitle().ifBlank { v.title }
         val year = getHeaderYear().ifBlank { v.year }
+        val logoUrl = host.headerLogoUrl.trim()
+            .ifEmpty { host.resolvedTmdbArtwork?.logoUrl?.trim().orEmpty() }
+            .ifEmpty { TvClearLogoResolver.peekCachedLogoUrl(a, title, year).orEmpty() }
 
-        // Build official rating brand badges (Douban, IMDb, TMDB, Rotten Tomatoes)
-        val ratings = ArrayList<ComposeRatingItem>(4)
+        // Build official rating brand badges (Douban, IMDb, TMDB, Rotten Tomatoes, Popcornmeter, Metacritic)
+        val ratings = ArrayList<ComposeRatingItem>(6)
         val doubanVal = when {
             host.resolvedDouban in 2.0..9.9 -> String.format(Locale.US, "%.1f", host.resolvedDouban)
             v.doubanScore.isNotBlank() && v.doubanScore != "0" && v.doubanScore != "0.0" -> v.doubanScore.trim()
@@ -129,6 +135,12 @@ internal class KinoComposeDetailBridge(
         }
         if (host.resolvedRt in 1..100) {
             ratings.add(ComposeRatingItem(ComposeRatingBrand.ROTTEN_TOMATOES, "${host.resolvedRt}%"))
+        }
+        if (host.resolvedPopcorn in 1..100) {
+            ratings.add(ComposeRatingItem(ComposeRatingBrand.POPCORN, "${host.resolvedPopcorn}%"))
+        }
+        if (host.resolvedMetacritic in 1..100) {
+            ratings.add(ComposeRatingItem(ComposeRatingBrand.METACRITIC, "${host.resolvedMetacritic}"))
         }
 
         // Typographic fact line (year · area · genre · season count)
@@ -177,8 +189,40 @@ internal class KinoComposeDetailBridge(
             )
         }
 
-        val epItems = if (activeLine != null) {
-            activeLine.episodes.mapIndexed { idx, ep ->
+        // Scrape episode numbers, titles, and smart order using native TvSeriesScraper
+        val epItems = if (activeLine != null && activeLine.episodes.isNotEmpty()) {
+            val safeLineName = activeLine.name ?: ""
+            val siteKey = host.site.key ?: ""
+            val videoId = v.id ?: ""
+            val rawTitle = v.title ?: ""
+            val storedOverride = try {
+                SeriesScrapeStore.load(a, siteKey, videoId, rawTitle, v.year)
+            } catch (_: Throwable) {
+                null
+            }
+            val scrapeOverride: SeriesScrapeStore.OverrideRecord? =
+                if (host.autoTmdbEpisodeTitles.isNotEmpty() &&
+                    (storedOverride == null || storedOverride.officialEpisodeTitles.isEmpty())
+                ) {
+                    val merged = storedOverride?.copy() ?: SeriesScrapeStore.OverrideRecord()
+                    merged.officialEpisodeTitles.putAll(host.autoTmdbEpisodeTitles)
+                    merged
+                } else {
+                    storedOverride
+                }
+            val scrapedLine = TvSeriesScraper.scrapeLine(rawTitle, safeLineName, activeLine.episodes, scrapeOverride)
+            val sortByScraped =
+                if (scrapeOverride != null && scrapeOverride.sortPreferenceExplicit) {
+                    scrapeOverride.sortByScrapedEpisode
+                } else {
+                    scrapedLine.sourceOrderScrambled
+                }
+            val hideSpecials = scrapeOverride != null && scrapeOverride.hideSpecials
+            val orderedIndices = scrapedLine.orderedIndices(sortByScraped, hideSpecials, false)
+
+            orderedIndices.mapIndexed { pos, origIdx ->
+                val ep = activeLine.episodes[origIdx]
+                val scrapedEp = scrapedLine.atSourceIndex(origIdx)
                 val isCurrent = bm != null && bm.line == activeLine.name && bm.episode == ep.name
                 val progress = if (isCurrent && bm != null && bm.duration > 0) {
                     (bm.position.toFloat() / bm.duration.toFloat()).coerceIn(0f, 1f)
@@ -186,21 +230,36 @@ internal class KinoComposeDetailBridge(
                     -1f
                 }
                 val watched = isCurrent && bm != null && bm.complete()
-                val badge = when {
+                val statusBadge = when {
                     watched -> "已看"
                     isCurrent -> "上次观看"
                     else -> ""
                 }
-                val epLabel = host.autoTmdbEpisodeTitles[idx + 1]?.takeIf { it.isNotBlank() }
-                    ?: ep.name.ifBlank { "第 ${idx + 1} 集" }
+                val epNum = scrapedEp?.episodeNumber ?: (pos + 1)
+                val episodeBadge = when {
+                    scrapedEp?.isSpecial == true -> scrapedEp.specialLabel.ifBlank { "SP" }
+                    scrapedEp?.isVarietyPeriod == true && scrapedEp.dateLabel.isNotBlank() -> scrapedEp.dateLabel
+                    epNum > 0 -> String.format(Locale.US, "第 %02d 集", epNum)
+                    else -> String.format(Locale.US, "%02d", pos + 1)
+                }
+                val tmdbTitle = if (epNum > 0) host.autoTmdbEpisodeTitles[epNum]?.takeIf { it.isNotBlank() } else null
+                val epLabel = tmdbTitle
+                    ?: scrapedEp?.episodeTitle?.takeIf { it.isNotBlank() }
+                    ?: scrapedEp?.cleanDisplayLabel?.takeIf { it.isNotBlank() }
+                    ?: ep.name.ifBlank { episodeBadge }
+
                 ComposeDetailEpisodeItem(
-                    originalIndex = idx,
+                    originalIndex = origIdx,
+                    displayOrder = pos,
+                    episodeNumber = epNum,
                     lineIndex = activeLineIdx,
                     line = activeLine,
                     episode = ep,
+                    scrapedEpisode = scrapedEp,
+                    episodeBadge = episodeBadge,
                     displayTitle = epLabel,
-                    stillUrl = backdrop,
-                    badge = badge,
+                    fallbackStillUrl = backdrop,
+                    badge = statusBadge,
                     isCurrent = isCurrent,
                     isWatched = watched,
                     progressFraction = progress,
@@ -221,7 +280,10 @@ internal class KinoComposeDetailBridge(
         val siteEyebrow = SourceDisplayName.format(a, host.site.name)
 
         uiState.value = KinoComposeDetailUiState(
+            site = host.site,
+            video = v,
             title = title,
+            logoUrl = logoUrl,
             eyebrow = siteEyebrow,
             backdropUrl = backdrop,
             factLine = factLine,

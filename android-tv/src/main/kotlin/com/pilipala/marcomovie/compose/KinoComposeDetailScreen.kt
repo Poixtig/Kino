@@ -9,6 +9,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,12 +30,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -43,13 +47,23 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pilipala.marcomovie.Cms
+import com.pilipala.marcomovie.KinoArtworkRuntime
 import com.pilipala.marcomovie.MainActivity
+import com.pilipala.marcomovie.TvEpisodeMetadata
+import com.pilipala.marcomovie.TvSeriesScraper
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.launch
 
 internal data class ComposeDetailSourceItem(
     val index: Int,
@@ -67,11 +81,15 @@ internal data class ComposeDetailLineItem(
 
 internal data class ComposeDetailEpisodeItem(
     val originalIndex: Int,
+    val displayOrder: Int,
+    val episodeNumber: Int,
     val lineIndex: Int,
     val line: Cms.Line,
     val episode: Cms.Episode,
+    val scrapedEpisode: TvSeriesScraper.ScrapedEpisode?,
+    val episodeBadge: String,
     val displayTitle: String,
-    val stillUrl: String,
+    val fallbackStillUrl: String,
     val badge: String,
     val isCurrent: Boolean,
     val isWatched: Boolean,
@@ -85,7 +103,10 @@ internal data class ComposeDetailCastItem(
 )
 
 internal data class KinoComposeDetailUiState(
+    val site: Cms.Site? = null,
+    val video: Cms.Video? = null,
     val title: String = "",
+    val logoUrl: String = "",
     val eyebrow: String = "",
     val backdropUrl: String = "",
     val factLine: String = "",
@@ -126,12 +147,30 @@ internal class KinoComposeDetailActions(
     val onToggleSort: () -> Unit,
 )
 
+private object ComposeEpisodeMetaCache {
+    private val map = ConcurrentHashMap<String, TvEpisodeMetadata>()
+
+    fun get(key: String): TvEpisodeMetadata? = map[key]
+
+    fun put(key: String, meta: TvEpisodeMetadata) {
+        if (map.size > 240) {
+            map.clear()
+        }
+        map[key] = meta
+    }
+}
+
+private const val EPISODE_GROUP_SIZE = 20
+
 /**
  * 1:1 Apple TV+ x Infuse Jetpack Compose Detail Screen.
- * - Full-bleed fixed cinema backdrop with gentle directional vignette & scroll-linked obsidian veil.
- * - Official native rating brand icons (Douban / IMDb / TMDB / Rotten Tomatoes) + official 73-badge media specs.
- * - Rock-steady 60fps 16:9 episode still cards + circular cast strip with reliable TV remote OK activation.
+ * - Full-bleed HD 1080p fixed cinema backdrop that never disappears + ClearLogo artistic title.
+ * - Initial focus locked on Play button with Up-key boundary consumption.
+ * - Official native rating brand icons (Douban / IMDb / TMDB / Rotten Tomatoes / Popcornmeter / MC).
+ * - Unclipped FlowRow action/source/line strips (zero left-edge shifting).
+ * - Automatic 20-episode range grouping + per-episode TMDB HD stills & episode overviews.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KinoComposeDetailScreen(
     activity: MainActivity,
@@ -139,6 +178,7 @@ internal fun KinoComposeDetailScreen(
     actions: KinoComposeDetailActions,
 ) {
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     val playFocusRequester = remember { FocusRequester() }
     var initialFocusGranted by remember { mutableStateOf(false) }
 
@@ -154,12 +194,13 @@ internal fun KinoComposeDetailScreen(
         }
     }
 
+    // Gentle scroll-dimming veil (capped at 0.56f so the HD backdrop NEVER disappears or blacks out)
     val backdropVeilAlpha by remember {
         derivedStateOf {
             when {
                 listState.firstVisibleItemIndex == 0 ->
-                    (listState.firstVisibleItemScrollOffset / 360f).coerceIn(0f, 0.88f)
-                else -> 0.92f
+                    (listState.firstVisibleItemScrollOffset / 520f).coerceIn(0f, 0.52f)
+                else -> 0.56f
             }
         }
     }
@@ -174,10 +215,45 @@ internal fun KinoComposeDetailScreen(
     }
     val watchedCount = remember(state.episodes) { state.episodes.count { it.isWatched } }
     val unwatchedCount = state.episodes.size - watchedCount
-    val episodeRows = remember(filteredEpisodes) { filteredEpisodes.chunked(4) }
+
+    // Automatic 20-episode range grouping for long series (1-20, 21-40, 41-60...)
+    val groupCount = remember(filteredEpisodes.size) {
+        if (filteredEpisodes.size <= EPISODE_GROUP_SIZE) 1
+        else (filteredEpisodes.size + EPISODE_GROUP_SIZE - 1) / EPISODE_GROUP_SIZE
+    }
+    var selectedGroup by remember(state.activeLineIndex, filterMode, state.descending) {
+        val currentIdx = filteredEpisodes.indexOfFirst { it.isCurrent }
+        mutableIntStateOf(if (currentIdx >= 0) currentIdx / EPISODE_GROUP_SIZE else 0)
+    }
+    val safeGroup = selectedGroup.coerceIn(0, (groupCount - 1).coerceAtLeast(0))
+    val visibleEpisodes = remember(filteredEpisodes, safeGroup, groupCount) {
+        if (groupCount <= 1) {
+            filteredEpisodes
+        } else {
+            val start = safeGroup * EPISODE_GROUP_SIZE
+            val end = (start + EPISODE_GROUP_SIZE).coerceAtMost(filteredEpisodes.size)
+            if (start < end) filteredEpisodes.subList(start, end) else emptyList()
+        }
+    }
+    val episodeRows = remember(visibleEpisodes) { visibleEpisodes.chunked(4) }
 
     val cleanPlayLabel = remember(state.playLabel) {
         state.playLabel.trim().trimStart('▶', '▸', '►', '▷', ' ').ifBlank { "立即播放" }
+    }
+
+    // Consume DirectionUp on the top Action Rail so Play row stays locked at the top
+    val lockUpModifier = remember {
+        Modifier.onPreviewKeyEvent { ev ->
+            ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp
+        }
+    }
+
+    val scrollBackToTopHero: () -> Unit = {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            coroutineScope.launch {
+                listState.animateScrollToItem(0)
+            }
+        }
     }
 
     Box(
@@ -185,49 +261,50 @@ internal fun KinoComposeDetailScreen(
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas),
     ) {
-        // 1. Full-bleed Fixed Cinema Backdrop
+        // 1. Full-bleed Fixed HD 1080p Cinema Backdrop (always visible, never disappears)
         if (state.backdropUrl.isNotBlank()) {
             KinoPosterImage(
                 activity = activity,
                 url = state.backdropUrl,
-                targetWidthPx = 1280,
-                targetHeightPx = 720,
+                targetWidthPx = 1920,
+                targetHeightPx = 1080,
                 placeholderColor = KinoComposeTokens.BgCanvas,
-                contentAlignment = BiasAlignment(0f, -0.30f),
+                contentAlignment = BiasAlignment(0f, -0.25f),
+                highRes = true,
                 modifier = Modifier.fillMaxSize(),
             )
         }
 
-        // Apple TV+ left-aligned directional vignette (keeps right artwork vibrant)
+        // Smooth uniform left-to-right cinema legibility gradient (no harsh seam)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0.0f to Color(0xEA08090D),
-                        0.38f to Color(0xA808090D),
-                        0.66f to Color(0x2808090D),
+                        0.0f to Color(0xCC08090D),
+                        0.34f to Color(0x8808090D),
+                        0.60f to Color(0x2408090D),
                         1.0f to Color.Transparent,
                     ),
                 ),
         )
 
-        // Bottom obsidian melt
+        // Smooth bottom obsidian melt
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x6608090D),
-                        0.26f to Color.Transparent,
-                        0.62f to Color(0x8808090D),
-                        0.90f to Color(0xEB08090D),
+                        0.0f to Color(0x3608090D),
+                        0.22f to Color.Transparent,
+                        0.64f to Color(0x7008090D),
+                        0.92f to Color(0xDD08090D),
                         1.0f to KinoComposeTokens.BgCanvas,
                     ),
                 ),
         )
 
-        // Scroll-linked obsidian veil
+        // Gentle scroll-linked obsidian veil (keeps HD backdrop subtly visible even when browsing episodes)
         if (backdropVeilAlpha > 0.01f) {
             Box(
                 modifier = Modifier
@@ -246,7 +323,7 @@ internal fun KinoComposeDetailScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Hero Metadata, Official Ratings, Official Spec Badges & Action Rail
+            // Hero Metadata, ClearLogo Title, Official Ratings, Official Spec Badges & Unclipped Action Rail
             item(key = "detail-hero-header") {
                 Column(
                     modifier = Modifier
@@ -267,24 +344,19 @@ internal fun KinoComposeDetailScreen(
                         )
                     }
 
-                    BasicText(
-                        text = state.title.ifBlank { "影片详情" },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(
-                            fontSize = 36.sp,
-                            lineHeight = 42.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = KinoComposeTokens.TextPrimary,
-                        ),
-                        modifier = Modifier.fillMaxWidth(0.66f),
+                    // Official ClearLogo Artistic Title (falls back seamlessly to bold display typography)
+                    KinoClearLogoTitle(
+                        activity = activity,
+                        logoUrl = state.logoUrl,
+                        fallbackTitle = state.title.ifBlank { "影片详情" },
+                        modifier = Modifier.fillMaxWidth(0.64f),
                     )
 
                     // Row 1: Typographic Fact Line + Official Media-Spec Badges (4K / HDR / Dolby / DTS / 5.1)
                     if (state.factLine.isNotBlank() || state.specBadgeTokens.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (state.factLine.isNotBlank()) {
                                 BasicText(
@@ -309,11 +381,11 @@ internal fun KinoComposeDetailScreen(
                         }
                     }
 
-                    // Row 2: Official Native Brand Ratings Strip (Douban / IMDb / TMDB / Rotten Tomatoes)
+                    // Row 2: Official Native Brand Ratings Strip (Douban / IMDb / TMDB / RT / Popcorn / MC)
                     if (state.ratings.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             state.ratings.forEach { rating ->
                                 KinoComposeRatingBadge(
@@ -357,110 +429,129 @@ internal fun KinoComposeDetailScreen(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Action Rail
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    // Unclipped FlowRow Action Rail (Up-key locked, never clipped or sliding off-screen)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        item(key = "act-play") {
-                            TvObsidianFocusSurface(
-                                onClick = actions.onPlay,
-                                enabled = state.playEnabled,
-                                focusRequester = playFocusRequester,
-                                cornerRadius = 999.dp,
-                                restColor = KinoComposeTokens.GlassHigh,
-                                restStroke = KinoComposeTokens.StrokeSpecular,
-                                invertOnFocus = true,
-                                focusScale = 1f,
-                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-                            ) { focused ->
-                                BasicText(
-                                    text = "▶  $cleanPlayLabel",
-                                    style = TextStyle(
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
-                                    ),
-                                )
-                            }
+                        TvObsidianFocusSurface(
+                            onClick = actions.onPlay,
+                            enabled = state.playEnabled,
+                            focusRequester = playFocusRequester,
+                            cornerRadius = 999.dp,
+                            restColor = KinoComposeTokens.GlassHigh,
+                            restStroke = KinoComposeTokens.StrokeSpecular,
+                            invertOnFocus = true,
+                            focusScale = 1f,
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                            onFocused = scrollBackToTopHero,
+                            modifier = lockUpModifier,
+                        ) { focused ->
+                            BasicText(
+                                text = "▶  $cleanPlayLabel",
+                                style = TextStyle(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+                                ),
+                            )
                         }
 
-                        item(key = "act-fav") {
-                            TvObsidianFocusSurface(
-                                onClick = actions.onFavorite,
-                                cornerRadius = 999.dp,
-                                restColor = if (state.isFavorite) Color(0x36FF3B30) else KinoComposeTokens.GlassLow,
-                                restStroke = if (state.isFavorite) Color(0x80FF453A) else KinoComposeTokens.StrokeHairline,
-                                invertOnFocus = true,
-                                focusScale = 1f,
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                            ) { focused ->
-                                BasicText(
-                                    text = if (state.isFavorite) "♥ 已收藏" else "♡ 收藏",
-                                    style = TextStyle(
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = when {
-                                            focused && state.isFavorite -> Color(0xFFD92D20)
-                                            focused -> KinoComposeTokens.TextOnFocus
-                                            state.isFavorite -> Color(0xFFFF7A72)
-                                            else -> KinoComposeTokens.TextPrimary
-                                        },
-                                    ),
-                                )
-                            }
+                        TvObsidianFocusSurface(
+                            onClick = actions.onFavorite,
+                            cornerRadius = 999.dp,
+                            restColor = if (state.isFavorite) Color(0x36FF3B30) else KinoComposeTokens.GlassLow,
+                            restStroke = if (state.isFavorite) Color(0x80FF453A) else KinoComposeTokens.StrokeHairline,
+                            invertOnFocus = true,
+                            focusScale = 1f,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                            onFocused = scrollBackToTopHero,
+                            modifier = lockUpModifier,
+                        ) { focused ->
+                            BasicText(
+                                text = if (state.isFavorite) "♥ 已收藏" else "♡ 收藏",
+                                style = TextStyle(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when {
+                                        focused && state.isFavorite -> Color(0xFFD92D20)
+                                        focused -> KinoComposeTokens.TextOnFocus
+                                        state.isFavorite -> Color(0xFFFF7A72)
+                                        else -> KinoComposeTokens.TextPrimary
+                                    },
+                                ),
+                            )
                         }
 
                         if (state.episodes.isNotEmpty()) {
-                            item(key = "act-episodes") {
-                                DetailSecondaryActionPill(label = "选集列表", onClick = actions.onEpisodes)
-                            }
+                            DetailSecondaryActionPill(
+                                label = "选集列表",
+                                onClick = actions.onEpisodes,
+                                onFocused = scrollBackToTopHero,
+                                modifier = lockUpModifier,
+                            )
                         }
 
                         if (state.showSeasonsBtn) {
-                            item(key = "act-seasons") {
-                                DetailSecondaryActionPill(label = "切换季数", onClick = actions.onSeasons)
-                            }
+                            DetailSecondaryActionPill(
+                                label = "切换季数",
+                                onClick = actions.onSeasons,
+                                onFocused = scrollBackToTopHero,
+                                modifier = lockUpModifier,
+                            )
                         }
 
                         if (state.showAllSourceBtn) {
-                            item(key = "act-allsrc") {
-                                DetailSecondaryActionPill(label = "全源搜索", onClick = actions.onAllSourceSearch)
-                            }
+                            DetailSecondaryActionPill(
+                                label = "全源搜索",
+                                onClick = actions.onAllSourceSearch,
+                                onFocused = scrollBackToTopHero,
+                                modifier = lockUpModifier,
+                            )
                         }
 
                         if (state.showScrapeBtn) {
-                            item(key = "act-scrape") {
-                                DetailSecondaryActionPill(label = "刮削信息", onClick = actions.onScrape)
-                            }
+                            DetailSecondaryActionPill(
+                                label = "刮削信息",
+                                onClick = actions.onScrape,
+                                onFocused = scrollBackToTopHero,
+                                modifier = lockUpModifier,
+                            )
                         }
 
                         if (state.synopsis.isNotBlank()) {
-                            item(key = "act-synopsis") {
-                                DetailSecondaryActionPill(label = "完整简介", onClick = actions.onSynopsis)
-                            }
+                            DetailSecondaryActionPill(
+                                label = "完整简介",
+                                onClick = actions.onSynopsis,
+                                onFocused = scrollBackToTopHero,
+                                modifier = lockUpModifier,
+                            )
                         }
 
-                        item(key = "act-back") {
-                            DetailSecondaryActionPill(label = "返回", onClick = actions.onBack)
-                        }
+                        DetailSecondaryActionPill(
+                            label = "返回",
+                            onClick = actions.onBack,
+                            onFocused = scrollBackToTopHero,
+                            modifier = lockUpModifier,
+                        )
                     }
                 }
             }
 
-            // Tier 1: Source Candidates Rail
+            // Tier 1: Source Candidates (Static FlowRow — never slides off left edge!)
             if (state.sources.size > 1) {
                 item(key = "detail-tier1-sources") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         DetailSectionLabel(title = "可用来源", count = "${state.sources.size}")
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 2.dp),
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 48.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            itemsIndexed(
-                                items = state.sources,
-                                key = { idx, s -> "dsrc-${s.index}-$idx" },
-                            ) { _, src ->
+                            state.sources.forEach { src ->
                                 TvComposeFilterChip(
                                     label = src.label,
                                     countText = src.badge,
@@ -473,20 +564,19 @@ internal fun KinoComposeDetailScreen(
                 }
             }
 
-            // Tier 2: Playback Lines Rail
+            // Tier 2: Playback Lines (Static FlowRow — never slides off left edge!)
             if (state.lines.isNotEmpty()) {
                 item(key = "detail-tier2-lines") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         DetailSectionLabel(title = "播放线路", count = "${state.lines.size}")
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 2.dp),
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 48.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            itemsIndexed(
-                                items = state.lines,
-                                key = { idx, l -> "dline-${l.index}-$idx" },
-                            ) { _, line ->
+                            state.lines.forEach { line ->
                                 TvComposeFilterChip(
                                     label = line.name,
                                     countText = "${line.episodeCount}",
@@ -499,61 +589,92 @@ internal fun KinoComposeDetailScreen(
                 }
             }
 
-            // Tier 3: Episode Filter & Sort Bar
+            // Tier 3: Episode Filter, Sort & Automatic 20-Episode Range Grouping
             if (state.episodes.isNotEmpty()) {
                 item(key = "detail-tier3-controls") {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        BasicText(
-                            text = "选集",
-                            style = TextStyle(
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = KinoComposeTokens.TextPrimary,
-                            ),
-                            modifier = Modifier.padding(end = 6.dp),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            BasicText(
+                                text = "选集",
+                                style = TextStyle(
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KinoComposeTokens.TextPrimary,
+                                ),
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
 
-                        TvComposeFilterChip(
-                            label = "全部",
-                            countText = "${state.episodes.size}",
-                            selected = filterMode == 0,
-                            onClick = { filterMode = 0 },
-                        )
-                        TvComposeFilterChip(
-                            label = "未看",
-                            countText = "$unwatchedCount",
-                            selected = filterMode == 1,
-                            onClick = { filterMode = 1 },
-                        )
-                        TvComposeFilterChip(
-                            label = "已看",
-                            countText = "$watchedCount",
-                            selected = filterMode == 2,
-                            onClick = { filterMode = 2 },
-                        )
+                            TvComposeFilterChip(
+                                label = "全部",
+                                countText = "${state.episodes.size}",
+                                selected = filterMode == 0,
+                                onClick = { filterMode = 0 },
+                            )
+                            TvComposeFilterChip(
+                                label = "未看",
+                                countText = "$unwatchedCount",
+                                selected = filterMode == 1,
+                                onClick = { filterMode = 1 },
+                            )
+                            TvComposeFilterChip(
+                                label = "已看",
+                                countText = "$watchedCount",
+                                selected = filterMode == 2,
+                                onClick = { filterMode = 2 },
+                            )
 
-                        Spacer(modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.weight(1f))
 
-                        TvComposeFilterChip(
-                            label = if (state.descending) "倒序" else "正序",
-                            selected = false,
-                            onClick = actions.onToggleSort,
-                        )
+                            TvComposeFilterChip(
+                                label = if (state.descending) "倒序" else "正序",
+                                selected = false,
+                                onClick = actions.onToggleSort,
+                            )
+                        }
+
+                        // Automatic Episode Range Groups (1-20, 21-40, 41-60...) when > 20 episodes
+                        if (groupCount > 1) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                for (g in 0 until groupCount) {
+                                    val startIdx = g * EPISODE_GROUP_SIZE
+                                    val endIdx = (startIdx + EPISODE_GROUP_SIZE).coerceAtMost(filteredEpisodes.size)
+                                    val firstNum = filteredEpisodes.getOrNull(startIdx)?.episodeNumber ?: (startIdx + 1)
+                                    val lastNum = filteredEpisodes.getOrNull(endIdx - 1)?.episodeNumber ?: endIdx
+                                    val rangeLabel = if (firstNum > 0 && lastNum > 0 && firstNum != lastNum) {
+                                        "$firstNum-$lastNum"
+                                    } else {
+                                        "${startIdx + 1}-$endIdx"
+                                    }
+                                    TvComposeFilterChip(
+                                        label = rangeLabel,
+                                        selected = g == safeGroup,
+                                        onClick = { selectedGroup = g },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                // 4-Column Cinema 16:9 Full-Bleed Episode Still Grid
+                // 4-Column Cinema 16:9 Per-Episode HD Still & Overview Grid
                 itemsIndexed(
                     items = episodeRows,
                     key = { rowIdx, row ->
                         val first = row.firstOrNull()
-                        "ep-row-${state.activeLineIndex}-$filterMode-$rowIdx-${first?.originalIndex ?: 0}"
+                        "ep-row-${state.activeLineIndex}-$filterMode-$safeGroup-$rowIdx-${first?.originalIndex ?: 0}"
                     },
                 ) { _, rowEps ->
                     Row(
@@ -567,6 +688,8 @@ internal fun KinoComposeDetailScreen(
                             if (epItem != null) {
                                 CinemaEpisodeStillCard(
                                     activity = activity,
+                                    site = state.site,
+                                    video = state.video,
                                     item = epItem,
                                     onClick = {
                                         actions.onPlayEpisode(epItem.line, epItem.episode, epItem.originalIndex)
@@ -661,6 +784,8 @@ internal fun KinoComposeDetailScreen(
 @Composable
 private fun CinemaEpisodeStillCard(
     activity: MainActivity,
+    site: Cms.Site?,
+    video: Cms.Video?,
     item: ComposeDetailEpisodeItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -668,7 +793,48 @@ private fun CinemaEpisodeStillCard(
     var focused by remember { mutableStateOf(false) }
     val cardShape = RoundedCornerShape(12.dp)
     val interactionSource = remember { MutableInteractionSource() }
-    val epNum = String.format("%02d", item.originalIndex + 1)
+
+    val metaKey = "${site?.key.orEmpty()}|${video?.id.orEmpty()}|${item.line.name}|${item.episode.name}|${item.episodeNumber}"
+    var episodeMeta by remember(metaKey) {
+        mutableStateOf(ComposeEpisodeMetaCache.get(metaKey))
+    }
+
+    // Resolve genuine per-episode TMDB HD still + episode title + episode overview asynchronously
+    DisposableEffect(activity, metaKey) {
+        var cancelled = false
+        val existing = ComposeEpisodeMetaCache.get(metaKey)
+        if (existing != null) {
+            episodeMeta = existing
+        } else if (site != null && video != null) {
+            try {
+                KinoArtworkRuntime.submitEpisodeLookup {
+                    if (cancelled) return@submitEpisodeLookup
+                    val resolved = TvEpisodeMetadata.resolve(
+                        activity,
+                        site,
+                        video,
+                        item.episode,
+                        item.scrapedEpisode,
+                    )
+                    ComposeEpisodeMetaCache.put(metaKey, resolved)
+                    activity.ui?.post {
+                        if (!cancelled) {
+                            episodeMeta = resolved
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Best-effort per-episode lookup
+            }
+        }
+        onDispose {
+            cancelled = true
+        }
+    }
+
+    val resolvedStillUrl = episodeMeta?.stillUrl?.takeIf { it.isNotBlank() } ?: item.fallbackStillUrl
+    val resolvedTitle = episodeMeta?.title?.takeIf { it.isNotBlank() } ?: item.displayTitle
+    val resolvedOverview = episodeMeta?.overview?.trim().orEmpty()
 
     Column(
         modifier = modifier
@@ -691,19 +857,20 @@ private fun CinemaEpisodeStillCard(
                 onClick = onClick,
             ),
     ) {
-        // 16:9 Full-Bleed Episode Still Frame
+        // 16:9 Full-Bleed Per-Episode HD Still Frame
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .background(KinoComposeTokens.BgElevated),
         ) {
-            if (item.stillUrl.isNotBlank()) {
+            if (resolvedStillUrl.isNotBlank()) {
                 KinoPosterImage(
                     activity = activity,
-                    url = item.stillUrl,
-                    targetWidthPx = 420,
-                    targetHeightPx = 236,
+                    url = resolvedStillUrl,
+                    targetWidthPx = 640,
+                    targetHeightPx = 360,
+                    highRes = true,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -712,24 +879,25 @@ private fun CinemaEpisodeStillCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(42.dp)
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(listOf(Color.Transparent, Color(0xDC08090D))),
                     ),
             )
 
-            // Episode Index Pill (Top-Left)
+            // Real Scraped Episode Number Pill (Top-Left: 第 01 集 / SP / Date)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(7.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xC808090D))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .background(Color(0xD008090D))
+                    .padding(horizontal = 7.dp, vertical = 2.5.dp),
             ) {
                 BasicText(
-                    text = epNum,
+                    text = item.episodeBadge,
+                    maxLines = 1,
                     style = TextStyle(
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -747,7 +915,7 @@ private fun CinemaEpisodeStillCard(
                         .padding(7.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(Color(0xD808090D))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = 2.5.dp),
                 ) {
                     BasicText(
                         text = item.badge,
@@ -782,14 +950,15 @@ private fun CinemaEpisodeStillCard(
             }
         }
 
-        // Episode Title Footer
-        Box(
+        // Episode Title & Per-Episode Overview Footer
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             BasicText(
-                text = item.displayTitle,
+                text = resolvedTitle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
@@ -799,6 +968,18 @@ private fun CinemaEpisodeStillCard(
                     fontFeatureSettings = "tnum",
                 ),
             )
+            if (resolvedOverview.isNotBlank()) {
+                BasicText(
+                    text = resolvedOverview,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = KinoComposeTokens.TextMuted,
+                    ),
+                )
+            }
         }
     }
 }
@@ -807,20 +988,25 @@ private fun CinemaEpisodeStillCard(
 private fun DetailSecondaryActionPill(
     label: String,
     onClick: () -> Unit,
+    onFocused: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     TvObsidianFocusSurface(
         onClick = onClick,
+        modifier = modifier,
         cornerRadius = 999.dp,
         restColor = KinoComposeTokens.GlassLow,
         restStroke = KinoComposeTokens.StrokeHairline,
         invertOnFocus = true,
         focusScale = 1f,
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        onFocused = onFocused,
     ) { focused ->
         BasicText(
             text = label,
+            maxLines = 1,
             style = TextStyle(
-                fontSize = 14.sp,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
             ),
@@ -831,31 +1017,31 @@ private fun DetailSecondaryActionPill(
 @Composable
 private fun DetailSectionLabel(
     title: String,
-    count: String,
+    count: String = "",
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 48.dp),
+        modifier = Modifier.padding(horizontal = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         BasicText(
             text = title,
             style = TextStyle(
-                fontSize = 15.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = KinoComposeTokens.TextSecondary,
+                color = KinoComposeTokens.TextPrimary,
             ),
         )
-        BasicText(
-            text = count,
-            style = TextStyle(
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = KinoComposeTokens.TextMuted,
-                fontFeatureSettings = "tnum",
-            ),
-        )
+        if (count.isNotBlank()) {
+            BasicText(
+                text = count,
+                style = TextStyle(
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = KinoComposeTokens.TextMuted,
+                    fontFeatureSettings = "tnum",
+                ),
+            )
+        }
     }
 }

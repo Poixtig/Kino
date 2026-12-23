@@ -1176,6 +1176,7 @@ internal class TvV17DetailScreen(
         } else {
             applyHeaderTitleToCustomView()
         }
+        composeBridge.sync()
     }
 
     fun refreshArtworkAfterScrapeUpdate(ov: SeriesScrapeStore.OverrideRecord?) {
@@ -2095,6 +2096,7 @@ internal class TvV17DetailScreen(
             resolvedRt = rtPercent
         }
         rebuildNameplateBadges()
+        composeBridge.sync()
     }
 
     private fun populateCast(members: List<ImmersivePoster.CastMember>?) {

@@ -36,7 +36,7 @@ internal object TvCuratedHome {
     const val TAG_DRAMA = "剧集"
     const val TAG_ANIME = "动漫"
     const val TAG_VARIETY = "综艺"
-    private const val CACHE_FILE = "tv_curated_home_v3.json"
+    private const val CACHE_FILE = "tv_curated_home_v4.json"
     private const val LEGACY_CACHE_FILE = "tv_curated_home_v1.json"
     private const val CACHE_TTL_MS = 2L * 60L * 60L * 1000L
     const val STALE_CACHE_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
@@ -291,14 +291,15 @@ internal object TvCuratedHome {
                             )
                     }
                 )
-                // Bangumi hot anime rank (public JSON API, Chinese titles + posters + scores)
+                // Bangumi airing & hot anime (public Bangumi API with compliant User-Agent)
                 tasks.add(
                     CURATED_POOL.submit {
                         bodies[bgmRankIdx] =
-                            httpGet(
-                                "https://api.bgm.tv/v0/subjects?type=2&sort=rank&limit=18",
-                                "https://bgm.tv/"
-                            ) ?: httpGet("https://api.bgm.tv/calendar", "https://bgm.tv/")
+                            httpGet("https://api.bgm.tv/calendar", "https://bgm.tv/")
+                                ?: httpGet(
+                                    "https://api.bgm.tv/v0/subjects?type=2&sort=rank&limit=18",
+                                    "https://bgm.tv/"
+                                )
                     }
                 )
                 // IMDb popular movies chart (JSON-LD extraction)
@@ -402,7 +403,7 @@ internal object TvCuratedHome {
                         ),
                         18
                     )
-                val bangumiAnime = if (bgmParsed.isNotEmpty()) bgmParsed else biliFallbackAnime
+                val bangumiAnime = if (bgmParsed.isNotEmpty()) bgmParsed else doubanAnime
                 val anime =
                     interleaveVideoLists(
                         listOf(doubanAnime, bangumiAnime),
@@ -786,33 +787,41 @@ internal object TvCuratedHome {
         val safeMovies = movies ?: emptyList()
         val safeAnime = anime ?: emptyList()
         val safeVariety = variety ?: emptyList()
-        val hasAllFour = safeAnime.isNotEmpty() || safeVariety.isNotEmpty()
-        val maxHero = if (hasAllFour) 8 else 6
-        val buckets =
-            if (hasAllFour) {
-                listOf(safeMovies, safeDramas, safeAnime, safeVariety)
-            } else {
-                listOf(safeDramas, safeMovies)
-            }
-        val hero = ArrayList<Cms.Video>(maxHero)
+        // Hero carousel: Top 4 Douban Hot + Top 4 IMDb Hot, merged & deduplicated
+        val doubanHotPool = interleaveVideoLists(
+            listOf(safeDramas, doubanHotMovies ?: safeMovies),
+            12
+        )
+        val imdbHotPool = intlHotMovies ?: emptyList()
+        val hero = ArrayList<Cms.Video>(8)
         val seenHero = LinkedHashSet<String>()
-        val ptr = IntArray(buckets.size)
-        var progressed = true
-        while (hero.size < maxHero && progressed) {
-            progressed = false
-            for (b in buckets.indices) {
-                if (hero.size >= maxHero) break
-                val bucket = buckets[b]
-                while (ptr[b] < bucket.size) {
-                    val cand = bucket[ptr[b]++]
-                    if (cand.title == null) continue
-                    val key = normalizeTitleForMatch(cand.title)
-                    if (key.isNotEmpty() && seenHero.add(key)) {
-                        hero.add(cand)
-                        progressed = true
-                        break
-                    }
-                }
+        var doubanAdded = 0
+        for (cand in doubanHotPool) {
+            if (doubanAdded >= 4) break
+            val key = normalizeTitleForMatch(cand.title)
+            if (key.isNotEmpty() && seenHero.add(key)) {
+                hero.add(cand)
+                doubanAdded++
+            }
+        }
+        var imdbAdded = 0
+        for (cand in imdbHotPool) {
+            if (imdbAdded >= 4) break
+            val key = normalizeTitleForMatch(cand.title)
+            if (key.isNotEmpty() && seenHero.add(key)) {
+                hero.add(cand)
+                imdbAdded++
+            }
+        }
+        // Interleave Douban and IMDb items for balanced carousel rhythm
+        if (hero.size >= 4 && imdbAdded > 0) {
+            val dList = hero.subList(0, doubanAdded).toList()
+            val iList = hero.subList(doubanAdded, hero.size).toList()
+            hero.clear()
+            val maxPair = max(dList.size, iList.size)
+            for (idx in 0 until maxPair) {
+                if (idx < dList.size) hero.add(dList[idx])
+                if (idx < iList.size) hero.add(iList[idx])
             }
         }
         return Catalog(
@@ -1312,10 +1321,10 @@ internal object TvCuratedHome {
                 }
             } else if (trimmed.startsWith("[")) {
                 val days = JSONArray(trimmed)
+                val scored = ArrayList<Pair<Double, Cms.Video>>()
                 for (d in 0 until days.length()) {
                     val items = days.optJSONObject(d)?.optJSONArray("items") ?: continue
                     for (i in 0 until items.length()) {
-                        if (out.size >= 18) break
                         val item = items.optJSONObject(i) ?: continue
                         val rawTitle = item.optString("name_cn", "").trim().ifEmpty { item.optString("name", "").trim() }
                         val title = HotTitleCatalog.cleanHotTitle(rawTitle)
@@ -1330,7 +1339,10 @@ internal object TvCuratedHome {
                         }
                         if (cover.startsWith("http://")) cover = "https://${cover.substring(7)}"
                         v.poster = cover
-                        val score = item.optJSONObject("rating")?.optDouble("score", 0.0) ?: 0.0
+                        val ratingObj = item.optJSONObject("rating")
+                        val score = ratingObj?.optDouble("score", 0.0) ?: 0.0
+                        val totalVotes = ratingObj?.optInt("total", 0) ?: 0
+                        val doing = item.optJSONObject("collection")?.optInt("doing", 0) ?: 0
                         if (score in 1.0..10.0) {
                             v.doubanScore = String.format(Locale.US, "%.1f", score)
                             v.remarks = "BGM ${v.doubanScore}"
@@ -1339,8 +1351,14 @@ internal object TvCuratedHome {
                         }
                         v.genre = "动画"
                         v.tag = TAG_ANIME
-                        out.add(v)
+                        val heat = (doing * 2.0) + totalVotes + (score * 20.0)
+                        scored.add(heat to v)
                     }
+                }
+                scored.sortByDescending { it.first }
+                for (pair in scored) {
+                    if (out.size >= 18) break
+                    out.add(pair.second)
                 }
             }
         } catch (_: Throwable) {
@@ -1439,7 +1457,11 @@ internal object TvCuratedHome {
     private fun httpGet(urlStr: String?, referer: String?): String? {
         val headers = LinkedHashMap<String, String>()
         headers["User-Agent"] =
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+            if (urlStr != null && urlStr.contains("bgm.tv")) {
+                "Poixtig/Kino (https://github.com/Poixtig/Kino)"
+            } else {
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+            }
         headers["Accept"] = "application/json, */*"
         headers["Accept-Language"] = "zh-CN,zh;q=0.9"
         if (urlStr != null && urlStr.contains("douban.com")) {

@@ -203,6 +203,7 @@ internal object HomeScreenSwitchAndTabSupport {
             st.visibility = View.VISIBLE
         }
         h.wireNavigation()
+        h.composeBridge.sync()
         alignSwitchAnchorIfActive(h, false)
 
         val saved = a.homeData[nextSite.key]

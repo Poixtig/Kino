@@ -76,30 +76,45 @@ internal fun KinoPosterImage(
     modifier: Modifier = Modifier,
     placeholderColor: Color = KinoComposeTokens.BgElevated,
     contentAlignment: Alignment = Alignment.Center,
+    highRes: Boolean = false,
 ) {
-    var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
-    val ownerToken = remember(url) { Any() }
+    var bitmap by remember(url, highRes) { mutableStateOf<Bitmap?>(null) }
+    val ownerToken = remember(url, highRes) { Any() }
 
-    DisposableEffect(activity, url, targetWidthPx, targetHeightPx) {
+    DisposableEffect(activity, url, targetWidthPx, targetHeightPx, highRes) {
         if (url.isBlank()) {
             bitmap = null
         } else {
-            ImageLoader.loadPosterBitmap(
-                activity,
-                url,
-                targetWidthPx,
-                targetHeightPx,
-                activity.generation,
-                0,
-                ownerToken,
-                object : ImageLoader.BitmapCallback {
-                    override fun onBitmap(loaded: Bitmap?) {
-                        if (loaded != null && !loaded.isRecycled) {
-                            bitmap = loaded
-                        }
+            val cb = object : ImageLoader.BitmapCallback {
+                override fun onBitmap(loaded: Bitmap?) {
+                    if (loaded != null && !loaded.isRecycled) {
+                        bitmap = loaded
                     }
-                },
-            )
+                }
+            }
+            if (highRes) {
+                ImageLoader.loadBackdropBitmap(
+                    activity,
+                    url,
+                    targetWidthPx,
+                    targetHeightPx,
+                    activity.generation,
+                    0,
+                    ownerToken,
+                    cb,
+                )
+            } else {
+                ImageLoader.loadPosterBitmap(
+                    activity,
+                    url,
+                    targetWidthPx,
+                    targetHeightPx,
+                    activity.generation,
+                    0,
+                    ownerToken,
+                    cb,
+                )
+            }
         }
         onDispose {
             ImageLoader.unbindBitmapTarget(activity, ownerToken)
@@ -171,12 +186,12 @@ internal fun KinoHeroBackdropImage(
             video,
             receiver,
             seq,
-            1280,
-            720,
+            1920,
+            1080,
             artworkCallback,
         )
         if (nextVideo != null && nextVideo.title != video.title) {
-            ImmersivePoster.prewarmArtworkAndLogo(activity, nextVideo, 1280, 720)
+            ImmersivePoster.prewarmArtworkAndLogo(activity, nextVideo, 1920, 1080)
         }
         onDispose {
             seq[0]++
@@ -196,10 +211,11 @@ internal fun KinoHeroBackdropImage(
         KinoPosterImage(
             activity = activity,
             url = fallbackUrl,
-            targetWidthPx = 1280,
-            targetHeightPx = 720,
+            targetWidthPx = 1920,
+            targetHeightPx = 1080,
             placeholderColor = KinoComposeTokens.BgCanvas,
             contentAlignment = contentAlignment,
+            highRes = true,
             modifier = modifier,
         )
     } else {
@@ -280,6 +296,7 @@ internal enum class ComposeRatingBrand {
     IMDB,
     TMDB,
     ROTTEN_TOMATOES,
+    POPCORN,
     METACRITIC,
 }
 
@@ -297,6 +314,7 @@ private object NativeRatingBrandBitmapCache {
             ComposeRatingBrand.IMDB -> Triple(TvV17DetailScreen.RATING_IMDB, 40, 19)
             ComposeRatingBrand.TMDB -> Triple(TvV17DetailScreen.RATING_TMDB, 46, 19)
             ComposeRatingBrand.ROTTEN_TOMATOES -> Triple(TvV17DetailScreen.RATING_RT, 19, 19)
+            ComposeRatingBrand.POPCORN -> Triple(TvV17DetailScreen.RATING_POPCORN, 19, 19)
             ComposeRatingBrand.METACRITIC -> Triple(TvV17DetailScreen.RATING_MC, 28, 19)
         }
         val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)

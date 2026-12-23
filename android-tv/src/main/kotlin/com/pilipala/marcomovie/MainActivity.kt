@@ -2058,7 +2058,16 @@ public class MainActivity : Activity() {
                 event.action == KeyEvent.ACTION_DOWN &&
                 event.repeatCount == 0 &&
                 FocusMotion.isDpadDirectionKey(event.keyCode)
-        val beforeFocus = if (trackBoundary) currentFocus else null
+        val rawBeforeFocus = if (trackBoundary) currentFocus else null
+        val beforeFocus =
+            if (rawBeforeFocus != null &&
+                (rawBeforeFocus.javaClass.name.startsWith("androidx.compose.") ||
+                    rawBeforeFocus is androidx.compose.ui.platform.ComposeView)
+            ) {
+                null
+            } else {
+                rawBeforeFocus
+            }
         val scrollAncestor =
             if (beforeFocus != null && FocusMotion.isBoundaryFeedbackEligible(this, beforeFocus)) {
                 FocusMotion.findScrollableAncestor(beforeFocus)

@@ -709,6 +709,20 @@ internal object ImageLoader {
     }
 
     @JvmStatic
+    fun loadBackdropBitmap(
+        a: MainActivity?,
+        address: String?,
+        targetWidth: Int,
+        targetHeight: Int,
+        ticket: Int,
+        scopeToken: Int,
+        ownerToken: Any?,
+        callback: BitmapCallback?,
+    ) {
+        loadPosterBitmapInternal(a, address, targetWidth, targetHeight, ticket, scopeToken, ownerToken, callback, true)
+    }
+
+    @JvmStatic
     fun loadPosterBitmap(
         a: MainActivity?,
         address: String?,
@@ -718,6 +732,20 @@ internal object ImageLoader {
         scopeToken: Int,
         ownerToken: Any?,
         callback: BitmapCallback?,
+    ) {
+        loadPosterBitmapInternal(a, address, targetWidth, targetHeight, ticket, scopeToken, ownerToken, callback, false)
+    }
+
+    private fun loadPosterBitmapInternal(
+        a: MainActivity?,
+        address: String?,
+        targetWidth: Int,
+        targetHeight: Int,
+        ticket: Int,
+        scopeToken: Int,
+        ownerToken: Any?,
+        callback: BitmapCallback?,
+        detail: Boolean,
     ) {
         if (ownerToken != null) {
             unbindBitmapTarget(a, ownerToken)
@@ -738,16 +766,23 @@ internal object ImageLoader {
             reqW = TvV17PosterCard.focusedArtPixels(reqW)
             reqH = TvV17PosterCard.focusedArtPixels(reqH)
         }
-        val width = ImageDecodePolicy.targetWidth(reqW, false)
-        val height = ImageDecodePolicy.targetHeight(reqH, false)
-        val immediate = cachedPosterBitmap(a, normalized, width, height)
+        val width = ImageDecodePolicy.targetWidth(reqW, detail)
+        val height = ImageDecodePolicy.targetHeight(reqH, detail)
+        val immediate = if (!detail) cachedPosterBitmap(a, normalized, width, height) else null
         if (immediate != null &&
             (!focusSized || (immediate.width >= width && immediate.height >= height))
         ) {
             callback.onBitmap(immediate)
             return
         }
-        val key = ImageDecodePolicy.cacheKey(normalized, width, height, true, false)
+        val key = ImageDecodePolicy.cacheKey(normalized, width, height, true, detail)
+        if (detail) {
+            val cachedHd = a.images.get(key)
+            if (cachedHd != null && !cachedHd.isRecycled) {
+                callback.onBitmap(cachedHd)
+                return
+            }
+        }
         val bindToken = NEXT_BIND_TOKEN.incrementAndGet()
         val selfWaiter = Waiter(ownerToken, callback, bindToken, scopeToken, ticket)
         val owned = InFlightEntry()
@@ -791,8 +826,8 @@ internal object ImageLoader {
                         } else {
                             val source = Cms.imageRequest(normalized)
                             val resolvedUrl = Cms.normalizeHttp(source.url)
-                            val targetUrl = upgradePosterUrl(resolvedUrl, false)
-                            fetchPosterBytesWithFallback(a, source, resolvedUrl, targetUrl, false)
+                            val targetUrl = upgradePosterUrl(resolvedUrl, detail)
+                            fetchPosterBytesWithFallback(a, source, resolvedUrl, targetUrl, detail)
                         }
                     if (bytes == null || bytes.isEmpty()) return@submit
                     if (!hasActiveWaiters(key, owned, a.generation)) return@submit
@@ -806,15 +841,19 @@ internal object ImageLoader {
                             width,
                             height,
                             true,
-                            false,
+                            detail,
                         )
-                    if (a.isTvDevice()) {
+                    if (a.isTvDevice() && !detail) {
                         options.inPreferredConfig = Bitmap.Config.RGB_565
                     }
                     options.inJustDecodeBounds = false
                     RequestScope.current()?.check()
                     val decoded = KinoBitmapPool.decodeReusable(bytes, options)
-                    val bitmap = downscaleTvCardPosterIfOversized(a, decoded, width, height) ?: return@submit
+                    val bitmap = if (detail) {
+                        decoded ?: return@submit
+                    } else {
+                        downscaleTvCardPosterIfOversized(a, decoded, width, height) ?: return@submit
+                    }
                     if (Thread.currentThread().isInterrupted || !hasActiveWaiters(key, owned, a.generation)) {
                         KinoBitmapPool.recycleOrPool(bitmap)
                         return@submit

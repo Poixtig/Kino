@@ -468,7 +468,7 @@ internal class TvV17DetailScreen(
 
         // 3. Plot Synopsis directly below nameplate badges, ABOVE primary action row
         val initialSynopsis = cleanSynopsisText(video.description)
-        synopsisView = a.text(initialSynopsis, TvDesignTokens.BODY_SP, 0xe0eef2f9.toInt())
+        synopsisView = a.text(initialSynopsis, 14.5f, 0xe0eef2f9.toInt())
         synopsisView.tag = "detail-synopsis"
         synopsisView.maxLines = 3
         synopsisView.ellipsize = TextUtils.TruncateAt.END

@@ -207,7 +207,7 @@ internal class TvEpisodeFocusCard(
         number.setTypeface(null, Typeface.BOLD)
         TvDesignTokens.applyTabularNums(number)
         labels.addView(number, LayoutParams(0, -2, 1f))
-        status = field("episode-card-status", TvDesignTokens.CAPTION_META_SP, TvDesignTokens.ACCENT_GOLD, 1)
+        status = field("episode-card-status", TvDesignTokens.CAPTION_META_SP, 0xffffd84a.toInt(), 1)
         status.setTypeface(null, Typeface.BOLD)
         TvDesignTokens.applyTabularNums(status)
         labels.addView(status)
@@ -300,7 +300,7 @@ internal class TvEpisodeFocusCard(
             },
         )
         status.setTextColor(
-            if (statusLabel.contains("上次观看")) TvDesignTokens.ACCENT_GOLD else TvDesignTokens.TEXT_SECONDARY,
+            if (statusLabel.contains("上次观看")) 0xffffd84a.toInt() else TvDesignTokens.TEXT_SECONDARY,
         )
         val targetScale = if (focus && !host.reduced) 1.055f else 1f
         val targetTy = if (focus && !host.reduced) -host.dp(2f).toFloat() else 0f

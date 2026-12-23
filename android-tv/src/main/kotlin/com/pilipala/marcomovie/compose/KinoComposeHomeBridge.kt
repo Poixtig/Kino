@@ -19,14 +19,14 @@ import kotlin.math.roundToInt
 /**
  * Bridges [HomeScreen] state & controller callbacks to [KinoComposeHomeScreen] on Android TV,
  * mounting the ComposeView directly beneath [com.pilipala.marcomovie.HomeDock] in [MainActivity.root].
- * Preserves the exact last-focused card/item key so pressing Back from Detail returns directly
- * to where the user clicked instead of jumping to the top navigation bar.
+ * Preserves the exact last-focused card/item key and exposes inline source-native sub-category filters.
  */
 internal class KinoComposeHomeBridge(private val host: HomeScreen) {
     private val uiState: MutableState<KinoComposeHomeUiState> = mutableStateOf(KinoComposeHomeUiState())
     private var composeView: ComposeView? = null
     private var serial: Int = 0
     private var restoreSerial: Int = 0
+    private var filtersExpandedInCompose: Boolean = false
 
     @Volatile
     private var lastFocusedKey: String = "hero-cta"
@@ -67,16 +67,60 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
                 }
             },
             onSelectCategory = { catId ->
-                rememberFocusKey("cat-$catId")
-                host.choose(catId, true)
+                val fKey = "cat-$catId"
+                rememberFocusKey(fKey)
+                val currentCat = host.state?.category ?: ""
+                if (catId == currentCat) {
+                    // Clicking an already-selected category toggles its inline sub-categories/filters
+                    val hasDefs = host.filterDefinitions().any { it.choices.size > 1 }
+                    if (hasDefs) {
+                        filtersExpandedInCompose = !filtersExpandedInCompose
+                        sync()
+                    }
+                } else {
+                    host.choose(catId, true)
+                    // Auto-expand inline sub-categories if the newly selected category has any
+                    filtersExpandedInCompose = host.filterDefinitions().any { it.choices.size > 1 }
+                    sync()
+                }
+                // Keep focus solidly on the clicked category chip (never drop focus!)
+                keepFocusOnKey(fKey)
+            },
+            onToggleSubCategories = {
+                rememberFocusKey("lib-filter-btn")
+                filtersExpandedInCompose = !filtersExpandedInCompose
+                sync()
+                keepFocusOnKey("lib-filter-btn")
+            },
+            onSelectFilterChoice = { filterKey, choiceValue ->
+                val fKey = "flt-$filterKey-$choiceValue"
+                rememberFocusKey(fKey)
+                val st = host.state
+                if (st != null) {
+                    if (choiceValue.isBlank()) {
+                        st.selectedFilters.remove(filterKey)
+                    } else {
+                        st.selectedFilters[filterKey] = choiceValue
+                    }
+                    host.applyFilters()
+                    sync()
+                }
+                keepFocusOnKey(fKey)
+            },
+            onClearFilters = {
+                rememberFocusKey("lib-filter-clear")
+                val st = host.state
+                if (st != null && st.selectedFilters.isNotEmpty()) {
+                    st.selectedFilters.clear()
+                    st.activeFilterNote = ""
+                    host.applyFilters()
+                    sync()
+                }
+                keepFocusOnKey("lib-filter-btn")
             },
             onOpenSourcePicker = {
                 rememberFocusKey("lib-source-btn")
                 a.chooseSources()
-            },
-            onOpenFilters = {
-                rememberFocusKey("lib-filter-btn")
-                host.showFilters()
             },
             onRefreshCategory = { host.reloadCurrentCategory() },
             onLoadMore = {
@@ -118,6 +162,20 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             }
             composeView = null
             scroll?.visibility = View.VISIBLE
+        }
+    }
+
+    private fun keepFocusOnKey(key: String) {
+        val cv = composeView ?: return
+        lastFocusedKey = key
+        cv.post {
+            if (!cv.hasFocus()) {
+                cv.requestFocus()
+            }
+            uiState.value = uiState.value.copy(
+                lastFocusedKey = key,
+                restoreFocusSerial = ++restoreSerial,
+            )
         }
     }
 
@@ -231,6 +289,29 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             }
         }
 
+        // Source-native sub-categories / filter dimensions for the active category
+        val rawDefs = try {
+            host.filterDefinitions()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val filterGroups = rawDefs
+            .filter { it.choices.size > 1 }
+            .map { def ->
+                val selectedVal = st?.selectedFilters?.get(def.key).orEmpty()
+                ComposeHomeFilterGroup(
+                    key = def.key,
+                    label = def.label.ifBlank { def.key },
+                    selectedValue = selectedVal,
+                    choices = def.choices.map { ch ->
+                        ComposeHomeFilterChoice(label = ch.label, value = ch.value)
+                    },
+                )
+            }
+        if (filterGroups.isEmpty()) {
+            filtersExpandedInCompose = false
+        }
+
         val activeFilters = st?.selectedFilters?.values?.count { it.isNotBlank() } ?: 0
         val errorText = if (host.libraryErrorCard?.visibility == View.VISIBLE) {
             host.libraryErrorDetail?.text?.toString().orEmpty().ifBlank { "网络请求失败或来源暂无响应" }
@@ -253,6 +334,8 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             siteName = SourceDisplayName.format(a, host.site.name),
             categories = catTabs,
             activeCategoryId = st?.category ?: "",
+            filterGroups = filterGroups,
+            subCategoriesExpanded = filtersExpandedInCompose && filterGroups.isNotEmpty(),
             libraryVideos = if (st != null) ArrayList(st.videos) else emptyList(),
             columns = host.COLUMNS,
             page = st?.page ?: 1,
@@ -261,7 +344,7 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
             statusText = statusMsg,
             errorDetail = errorText,
             hasMore = hasMore,
-            showFilterToggle = host.filterDefinitions().isNotEmpty(),
+            showFilterToggle = filterGroups.isNotEmpty(),
             activeFilterCount = activeFilters,
             activeFilterNote = st?.activeFilterNote ?: "",
             topInsetDp = topInset,

@@ -369,7 +369,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         val cardW = Math.max(122, Math.min(156, host.posterWidth))
         val cardWPx = a.dp(cardW.toFloat())
         val cardH = a.dp(cardW * 1.46f)
-        val radiusPx = a.dp(12f)
+        val radiusPx = a.dp(TvDesignTokens.RADIUS_CARD_DP.toFloat())
         val count = if (standalone) {
             Math.min(TvHomeSections.FULL_ROW_CONTINUE_WATCHING_LIMIT, entries.size)
         } else {
@@ -488,7 +488,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                     ) {
                         strip.getChildAt(1).left - strip.getChildAt(0).left
                     } else {
-                        v.width + a.dp(12f)
+                        v.width + a.dp(16f)
                     }
                     val maxScroll = Math.max(0, strip.width - fullRowHsv.width)
                     val refScroll = if (maxScroll == 0) 0 else Math.min(plannedScrollX[0], maxScroll)
@@ -544,7 +544,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                 }
             }
             val lp = LinearLayout.LayoutParams(-2, -2)
-            if (i + 1 < count) lp.rightMargin = a.dp(12f)
+            if (i + 1 < count) lp.rightMargin = a.dp(16f)
             strip.addView(card, lp)
             host.curatedHistoryCards.add(card)
         }
@@ -946,8 +946,9 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
         val targetArt = host.heroArt
         val targetPlaceholder = host.heroAmbientPlaceholder
         val targetTitle = host.heroArtisticTitle
+        if (host.composeBridge.isMounted()) return
         val loadHeroNow = Runnable {
-            if (!host.active() ||
+            if (!host.active() || host.composeBridge.isMounted() ||
                 heroTicket != host.ticket ||
                 reqToken != host.heroImageToken[0] ||
                 a.current == null ||
@@ -1566,7 +1567,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                     ) {
                         strip.getChildAt(1).left - strip.getChildAt(0).left
                     } else {
-                        v.width + a.dp(12f)
+                        v.width + a.dp(16f)
                     }
                     val maxScroll = Math.max(0, strip.width - hsv.width)
                     val refScroll = if (maxScroll == 0) 0 else Math.min(plannedScrollX[0], maxScroll)
@@ -1618,7 +1619,7 @@ internal class HomeCuratedRenderer(private val host: HomeScreen) {
                 maybeFollowCardAmbient(art)
             }
             val lp = LinearLayout.LayoutParams(-2, -2)
-            if (i + 1 < count) lp.rightMargin = a.dp(12f)
+            if (i + 1 < count) lp.rightMargin = a.dp(16f)
             strip.addView(card, lp)
             outCards.add(card)
         }

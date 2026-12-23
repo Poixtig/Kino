@@ -1853,7 +1853,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         more?.visibility = View.GONE
         updateTabs()
         wireNavigation()
-        if (user) {
+        if (user && !composeBridge.isMounted()) {
             val tab = selectedTab()
             if (tab != null) {
                 if (a.current != null) {
@@ -1866,6 +1866,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                 scrollCategoryIntoView(tab)
             }
         }
+        composeBridge.sync()
         val snap = snapshot
         if (category.isEmpty() && snap != null && snap.recommendationsPending) {
             loadHome()

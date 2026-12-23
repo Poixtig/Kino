@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -56,6 +58,7 @@ import com.pilipala.marcomovie.ImmersivePoster
 import com.pilipala.marcomovie.KinoDetailRatingBrandView
 import com.pilipala.marcomovie.KinoObsidianBadges
 import com.pilipala.marcomovie.MainActivity
+import com.pilipala.marcomovie.TvClearLogoResolver
 import com.pilipala.marcomovie.TvV17DetailScreen
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -123,12 +126,15 @@ internal fun KinoPosterImage(
 /**
  * Resolves and renders the official 16:9 widescreen cinema backdrop for a Home Hero title
  * using Kino's native [ImmersivePoster.loadOfficialLandscapeInto] pipeline (TMDB + Douban stills
- * + RAM/disk wide cache), falling back to [video.backdrop]/[video.poster] while loading.
+ * + RAM/disk wide cache + official ClearLogo extraction), falling back to [video.backdrop]/[video.poster]
+ * while loading.
  */
 @Composable
 internal fun KinoHeroBackdropImage(
     activity: MainActivity,
     video: Cms.Video,
+    nextVideo: Cms.Video? = null,
+    onLogoUrlResolved: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.Center,
 ) {
@@ -140,11 +146,23 @@ internal fun KinoHeroBackdropImage(
 
     DisposableEffect(activity, key) {
         wideBitmap = null
+        onLogoUrlResolved("")
         val seq = intArrayOf(0)
         val receiver = object : ImageView(activity) {
             override fun setImageBitmap(bm: Bitmap?) {
                 if (bm != null && !bm.isRecycled) {
                     wideBitmap = bm
+                }
+            }
+        }
+        val artworkCallback = object : ImmersivePoster.HeroArtworkCallback {
+            override fun onHeroColors(c0: Int, c1: Int) {
+                // Handled by fixed cinema scrims
+            }
+
+            override fun onHeroLogo(logoUrl: String?) {
+                if (!logoUrl.isNullOrBlank()) {
+                    onLogoUrlResolved(logoUrl)
                 }
             }
         }
@@ -155,8 +173,11 @@ internal fun KinoHeroBackdropImage(
             seq,
             1280,
             720,
-            null,
+            artworkCallback,
         )
+        if (nextVideo != null && nextVideo.title != video.title) {
+            ImmersivePoster.prewarmArtworkAndLogo(activity, nextVideo, 1280, 720)
+        }
         onDispose {
             seq[0]++
         }
@@ -183,6 +204,74 @@ internal fun KinoHeroBackdropImage(
         )
     } else {
         Box(modifier = modifier.background(KinoComposeTokens.BgCanvas))
+    }
+}
+
+/**
+ * Renders the extracted transparent PNG ClearLogo artistic title for a Hero movie/show,
+ * falling back seamlessly to bold display typography when no ClearLogo is available.
+ */
+@Composable
+internal fun KinoClearLogoTitle(
+    activity: MainActivity,
+    logoUrl: String,
+    fallbackTitle: String,
+    modifier: Modifier = Modifier,
+) {
+    var logoBitmap by remember(logoUrl) { mutableStateOf<Bitmap?>(null) }
+    val ownerToken = remember(logoUrl) { Any() }
+
+    DisposableEffect(activity, logoUrl) {
+        if (logoUrl.isBlank()) {
+            logoBitmap = null
+        } else {
+            ImageLoader.loadTransparentArtworkBitmap(
+                activity,
+                logoUrl,
+                activity.dp(440f),
+                activity.dp(92f),
+                activity.generation,
+                0,
+                ownerToken,
+                object : ImageLoader.BitmapCallback {
+                    override fun onBitmap(loaded: Bitmap?) {
+                        if (loaded != null && !loaded.isRecycled) {
+                            TvClearLogoResolver.rememberCachedLogoBitmap(logoUrl, loaded)
+                            logoBitmap = loaded
+                        }
+                    }
+                },
+            )
+        }
+        onDispose {
+            ImageLoader.unbindBitmapTarget(activity, ownerToken)
+        }
+    }
+
+    val bmp = logoBitmap
+    if (bmp != null && !bmp.isRecycled) {
+        Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = fallbackTitle,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.CenterStart,
+            modifier = modifier
+                .heightIn(min = 44.dp, max = 88.dp)
+                .widthIn(max = 420.dp),
+        )
+    } else {
+        BasicText(
+            text = fallbackTitle.ifBlank { "精选推荐" },
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontSize = 36.sp,
+                lineHeight = 42.sp,
+                fontWeight = FontWeight.Bold,
+                color = KinoComposeTokens.TextPrimary,
+            ),
+            modifier = modifier,
+        )
     }
 }
 
@@ -403,7 +492,6 @@ internal fun TvComposePosterCard(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Bottom obsidian gradient for crisp badge & progress readability
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

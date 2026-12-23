@@ -124,23 +124,23 @@ internal object KinoDetailGlassButtonSupport {
         val h = if (b.height > 0) b.height else b.minimumHeight
         val d = reuseOrCreatePillDrawable(b, if (h > 0) h / 2f else a.dp(19f).toFloat())
         if (focused) {
-            d.setColor(MainActivity.WHITE)
-            d.setStroke(max(2, a.dp(2f)), 0xffffffff.toInt())
-            b.setTextColor(0xff090a0e.toInt())
-            val scale = if (a.reduced) 1f else 1.065f
+            d.setColor(TvDesignTokens.FOCUS_FILL_PEARL)
+            d.setStroke(max(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+            b.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
+            val scale = if (a.reduced) 1f else TvDesignTokens.PILL_FOCUS_SCALE
             applyButtonFocusScale(a, b, scale, 130)
-            if (Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
-                b.elevation = a.dp(6f).toFloat()
+            if (Build.VERSION.SDK_INT >= 21) {
+                b.elevation = 0f
             }
         } else {
-            d.setColor(if (activeAccent) 0xcc3a4e68.toInt() else 0x781c202c.toInt())
+            d.setColor(if (activeAccent) TvDesignTokens.SELECTED_UNFOCUSED else TvDesignTokens.SURFACE_GLASS_LOW)
             d.setStroke(
                 max(1, a.dp(1f)),
-                if (activeAccent) 0x8082b4ff.toInt() else 0x38ffffff,
+                if (activeAccent) TvDesignTokens.SELECTED_UNFOCUSED_STROKE else TvDesignTokens.STROKE_HAIRLINE,
             )
-            b.setTextColor(MainActivity.WHITE)
+            b.setTextColor(if (activeAccent) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY)
             applyButtonFocusScale(a, b, 1f, 130)
-            if (Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
+            if (Build.VERSION.SDK_INT >= 21) {
                 b.elevation = 0f
             }
         }

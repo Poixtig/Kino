@@ -180,8 +180,8 @@ internal class TvEpisodeFocusCard(
                 }
             }
         val matte = GradientDrawable()
-        matte.setColor(0xff111318.toInt())
-        matte.cornerRadius = host.dp(5f).toFloat()
+        matte.setColor(TvDesignTokens.BG_ELEVATED)
+        matte.cornerRadius = host.dp(TvDesignTokens.RADIUS_BADGE_DP.toFloat()).toFloat()
         media.background = matte
         media.clipToOutline = true
         addView(media, LayoutParams(-1, -2))
@@ -192,7 +192,7 @@ internal class TvEpisodeFocusCard(
         art.scaleType = ImageView.ScaleType.FIT_CENTER
         media.addView(art, FrameLayout.LayoutParams(-1, -1))
 
-        placeholder = host.text("暂无本集画面", 11f, 0xffaab4c1.toInt())
+        placeholder = host.text("暂无本集画面", TvDesignTokens.CAPTION_META_SP, TvDesignTokens.TEXT_TERTIARY)
         placeholder.tag = "episode-card-no-art"
         placeholder.gravity = Gravity.CENTER
         media.addView(placeholder, FrameLayout.LayoutParams(-1, -1))
@@ -203,20 +203,22 @@ internal class TvEpisodeFocusCard(
         val labels = LinearLayout(host)
         labels.gravity = Gravity.CENTER_VERTICAL
         body.addView(labels, LayoutParams(-1, -2))
-        number = field("episode-card-number", 12.5f, 0xfff4f7fb.toInt(), 1)
+        number = field("episode-card-number", 12.5f, TvDesignTokens.TEXT_PRIMARY, 1)
         number.setTypeface(null, Typeface.BOLD)
+        TvDesignTokens.applyTabularNums(number)
         labels.addView(number, LayoutParams(0, -2, 1f))
-        status = field("episode-card-status", 10.5f, 0xffd1d5db.toInt(), 1)
+        status = field("episode-card-status", TvDesignTokens.CAPTION_META_SP, TvDesignTokens.TEXT_SECONDARY, 1)
         status.setTypeface(null, Typeface.BOLD)
+        TvDesignTokens.applyTabularNums(status)
         labels.addView(status)
-        title = field("episode-preview-title", 13.5f, Color.WHITE, 1)
+        title = field("episode-preview-title", 13.5f, TvDesignTokens.TEXT_PRIMARY, 1)
         title.setTypeface(null, Typeface.BOLD)
         body.addView(title, LayoutParams(-1, -2))
-        summary = field("episode-preview-summary", SUMMARY_SP, 0xffcdd5df.toInt(), 2)
+        summary = field("episode-preview-summary", SUMMARY_SP, TvDesignTokens.TEXT_SECONDARY, 2)
         summary.minLines = 2
         body.addView(summary, LayoutParams(-1, -2))
 
-        panelDrawable.cornerRadius = host.dp(8f).toFloat()
+        panelDrawable.cornerRadius = host.dp(TvDesignTokens.RADIUS_CARD_DP.toFloat()).toFloat()
         background = panelDrawable
         applyStyle(false)
     }

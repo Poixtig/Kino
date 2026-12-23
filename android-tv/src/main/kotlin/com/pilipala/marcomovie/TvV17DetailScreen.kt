@@ -771,12 +771,12 @@ internal class TvV17DetailScreen(
         scrollCueView.clipToPadding = false
         scrollCueView.setPadding(a.dp(14f), a.dp(7f), a.dp(14f), a.dp(7f))
         val cueBg = GradientDrawable()
-        cueBg.setColor(0x5c111622)
+        cueBg.setColor(TvDesignTokens.SURFACE_GLASS_LOW)
         cueBg.cornerRadius = a.dp(999f).toFloat()
-        cueBg.setStroke(maxOf(1, a.dp(1f)), 0x36ffffff)
+        cueBg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
         scrollCueView.background = cueBg
 
-        val cueLabel = a.text("向下滚动选集", 12f, 0xe8f5f5f7.toInt())
+        val cueLabel = a.text("向下滚动选集", TvDesignTokens.CAPTION_META_SP, TvDesignTokens.TEXT_PRIMARY)
         cueLabel.tag = "detail-scroll-cue-label"
         cueLabel.setTypeface(null, Typeface.BOLD)
         cueLabel.isSingleLine = true
@@ -1824,15 +1824,15 @@ internal class TvV17DetailScreen(
         val hadBg = warehousePill.background is GradientDrawable
         val d = DetailScreen.reuseOrCreatePillDrawable(warehousePill, aDp(19f).toFloat())
         if (focused) {
-            d.setColor(0xfff5f5f7.toInt())
-            d.setStroke(maxOf(1, aDp(1f)), 0xffffffff.toInt())
-            warehousePill.setTextColor(0xff0b0e14.toInt())
-            val scale = if (host.reduced) 1f else 1.035f
+            d.setColor(TvDesignTokens.FOCUS_FILL_PEARL)
+            d.setStroke(maxOf(1, aDp(1f)), TvDesignTokens.FOCUS_RIM_WHITE)
+            warehousePill.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
+            val scale = if (host.reduced) 1f else TvDesignTokens.PILL_FOCUS_SCALE
             DetailScreen.applyButtonFocusScale(host, warehousePill, scale, 130)
         } else {
-            d.setColor(0x28ffffff)
-            d.setStroke(maxOf(1, aDp(1f)), 0x66ffffff)
-            warehousePill.setTextColor(0xfff5f5f7.toInt())
+            d.setColor(TvDesignTokens.SURFACE_GLASS_LOW)
+            d.setStroke(maxOf(1, aDp(1f)), TvDesignTokens.STROKE_SPECULAR)
+            warehousePill.setTextColor(TvDesignTokens.TEXT_PRIMARY)
             DetailScreen.applyButtonFocusScale(host, warehousePill, 1f, 130)
         }
         if (!hadBg) {

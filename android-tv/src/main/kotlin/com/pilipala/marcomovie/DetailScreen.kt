@@ -28,8 +28,13 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Immersive TV & portrait video detail screen helpers.
+ * Legacy detail screen helpers — primary TV presentation is unified in [TvV17DetailScreen].
+ *
+ * Kept only for the 3 helper entry points still invoked by [TvDetailHost]:
+ * `renderEpisodes`, `discoverTvRelatedSeasons`, and `showTvSeasonsPopup` (plus shared pill helpers
+ * delegated to [KinoDetailGlassButtonSupport]). Migrate those before deleting this file.
  */
+@Deprecated("Prefer TvV17DetailScreen for UI rendering; retain until TvDetailHost helpers migrate.")
 internal object DetailScreen {
     private val RX_TAG_SPLIT = Pattern.compile("[/,，、\\s]+")
     private val RX_PREFIX_SPLIT = Pattern.compile("[\\s:：·—\\-]+")

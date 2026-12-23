@@ -1,3 +1,9 @@
+## v0.2.2 (Build 213)
+
+### Jetpack Compose Phase D — Live TV, Favorites & Local Drive Completion
+- **Compose Live TV (`KinoComposeLiveScreen` & `KinoComposeLiveBridge`)**: Upgraded Android TV Live TV browsing to a two-pane obsidian Compose layout with a `focusRestorer` group rail, multi-source strip, and 3-column spring-physics channel grid with tabular channel indices (`001`), stream counts, and search/refresh/group-management actions.
+- **Compose Favorites & Local Drive (`KinoComposeCollectionScreens`)**: Migrated Android TV Favorites (`我的收藏`) and Local USB/Storage Drive (`本地硬盘`) to 5-column `focusRestorer` Jetpack Compose poster walls reusing `TvComposePosterCard` with spring focus, specular rims, drive filter pills, and cloud-sync/scan controls.
+
 ## v0.2.1 (Build 212)
 
 ### Jetpack Compose Phase C — Detail Screen & Player HUD Overlay

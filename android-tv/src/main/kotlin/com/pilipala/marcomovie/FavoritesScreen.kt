@@ -54,6 +54,23 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
         a.body!!.clipToPadding = false
 
         val entries = Favorites.read(a.prefs.getString(Prefs.FAVORITES, "[]"))
+        if (a.isTvDevice() && a.root != null) {
+            val cv = com.pilipala.marcomovie.compose.KinoComposeHostBridge.createComposeView(a) {
+                com.pilipala.marcomovie.compose.KinoComposeFavoritesScreen(
+                    activity = a,
+                    entries = entries,
+                    privateMode = a.privateMode,
+                    onOpenEntry = { e -> open(e) },
+                    onCloudSync = { CloudSyncDialog.show(a) { a.refresh() } },
+                    onBack = { a.onBackPressed() },
+                )
+            }
+            cv.tag = "favorites-compose"
+            a.root!!.addView(cv, android.widget.FrameLayout.LayoutParams(-1, -1))
+            a.scroll?.visibility = View.GONE
+            a.tvInitialFocus = cv
+            return
+        }
         val header = a.row().apply {
             tag = "favorites-modern-header"
             gravity = Gravity.CENTER_VERTICAL

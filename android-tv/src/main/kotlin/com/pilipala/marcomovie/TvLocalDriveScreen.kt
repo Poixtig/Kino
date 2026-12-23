@@ -37,6 +37,18 @@ internal class TvLocalDriveScreen(private val a: MainActivity) {
     private val posterViewsById = HashMap<String, ImageView>()
     private val badgeViewsById = HashMap<String, TextView>()
     private var screenTicket: Int = 0
+    private val composeBridge: com.pilipala.marcomovie.compose.KinoComposeLocalDriveBridge =
+        com.pilipala.marcomovie.compose.KinoComposeLocalDriveBridge(
+            activity = a,
+            onOpenItem = { item ->
+                val site = LocalMediaLibrary.localSite(item.driveLabel)
+                val video = item.toCmsVideo()
+                a.open(MainActivity.Screen { TvDetailHost.show(a, site, video, video) }, true)
+            },
+            onScanRefresh = { startDriveScan(true) },
+            onPickDirectory = { openDirectoryPicker() },
+            onBack = { a.onBackPressed() },
+        )
 
     fun show() {
         a.renderPage("", "")
@@ -71,6 +83,8 @@ internal class TvLocalDriveScreen(private val a: MainActivity) {
         allItems = ArrayList(LocalMediaLibrary.loadCache(a))
         drives = LocalDriveScanner.discoverDrives(a)
         renderControlStrip()
+        composeBridge.mountIfTv()
+        composeBridge.update(allItems, allItems.isEmpty(), statusLine?.text?.toString().orEmpty())
         if (allItems.isNotEmpty()) {
             renderPosterWall()
         }
@@ -329,6 +343,7 @@ internal class TvLocalDriveScreen(private val a: MainActivity) {
     }
 
     private fun renderPosterWall() {
+        composeBridge.update(allItems, false, summaryBadge?.text?.toString().orEmpty())
         val host = gridHost ?: return
         host.removeAllViews()
         posterViewsById.clear()

@@ -99,6 +99,42 @@ class TvV17LiveScreen(private val a: MainActivity) {
     private var activeGroupButton: View? = null
     private var inspectedChannel: LiveCatalog.Channel? = null
     private var inspectedChannelOrderKey = ""
+    private val composeBridge: com.pilipala.marcomovie.compose.KinoComposeLiveBridge =
+        com.pilipala.marcomovie.compose.KinoComposeLiveBridge(
+            activity = a,
+            actions = com.pilipala.marcomovie.compose.KinoComposeLiveActions(
+                onSelectSource = { idx -> selectFeed(idx) },
+                onSelectGroup = { idx ->
+                    if (idx in displayGroups.indices) {
+                        activeGroupIdx = idx
+                        activeGroupName = displayGroups[idx].name ?: ""
+                        activePage = 0
+                        renderChannelGrid(false)
+                        syncCompose()
+                    }
+                },
+                onPlayChannel = { ch, _ ->
+                    val src = sources.getOrNull(activeSourceIdx)
+                    val grp = displayGroups.getOrNull(activeGroupIdx)
+                    playChannelImmediate(src, grp, ch, "")
+                },
+                onSearch = { onSearchActionClicked() },
+                onRefresh = { loadActiveSource(true) },
+                onManageGroups = { showGroupManagerDialog() },
+                onBack = { a.onBackPressed() },
+            ),
+        )
+
+    private fun syncCompose(loading: Boolean = false) {
+        composeBridge.update(
+            sources = sources,
+            activeSourceIdx = activeSourceIdx,
+            groups = displayGroups,
+            activeGroupIdx = activeGroupIdx,
+            loading = loading,
+            statusText = headerStatusBadge?.text?.toString().orEmpty(),
+        )
+    }
 
     fun show() {
         a.renderPage("", "")
@@ -120,6 +156,8 @@ class TvV17LiveScreen(private val a: MainActivity) {
 
         if (sources.isEmpty()) {
             buildEmptyState(shell)
+            composeBridge.mountIfTv(shell)
+            syncCompose(false)
             return
         }
 
@@ -127,6 +165,8 @@ class TvV17LiveScreen(private val a: MainActivity) {
         activeSourceIdx = LivePreferences.resolveInitialSourceIndex(sources, lastUrl)
         buildSourceRail(shell)
         buildSplitBody(shell)
+        composeBridge.mountIfTv(shell)
+        syncCompose(true)
         loadActiveSource(false)
     }
 
@@ -640,6 +680,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
     }
 
     private fun updateHeaderStatus() {
+        syncCompose(false)
         val cat = rawCatalog ?: return
         val badge = headerStatusBadge ?: return
         val source =
@@ -731,6 +772,7 @@ class TvV17LiveScreen(private val a: MainActivity) {
         updateHeaderStatus()
         renderGroupRail()
         renderChannelGrid(true)
+            syncCompose(false)
     }
 
     private fun renderGroupRail() {

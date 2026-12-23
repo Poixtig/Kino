@@ -134,8 +134,9 @@ internal class KinoComposeDetailBridge(
 
         // Build official rating brand badges (Douban, IMDb, TMDB, Rotten Tomatoes, Popcornmeter, Metacritic)
         val ratings = ArrayList<ComposeRatingItem>(6)
-        val overrideScore = storedOverride?.doubanScore?.trim().orEmpty()
-            .takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
+        val overrideScore = storedOverride?.doubanScore
+            ?.takeIf { it in 1.0..10.0 }
+            ?.let { String.format(Locale.US, "%.1f", it) }
             .orEmpty()
         val doubanVal = when {
             host.resolvedDouban in 2.0..9.9 -> String.format(Locale.US, "%.1f", host.resolvedDouban)

@@ -117,20 +117,20 @@ internal object DetailScreen {
         val h = if (b.height > 0) b.height else b.minimumHeight
         val d = reuseOrCreatePillDrawable(b, if (h > 0) h / 2f else a.dp(23f).toFloat())
         if (focused) {
-            d.setColor(MainActivity.WHITE)
-            d.setStroke(max(2, a.dp(2f)), 0xffe6e8ec.toInt())
-            b.setTextColor(0xff090c14.toInt())
-            val scale = if (a.reduced) 1f else 1.055f
-            applyButtonFocusScale(a, b, scale, 140)
-            if (Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
-                b.elevation = a.dp(6f).toFloat()
+            d.setColor(TvDesignTokens.FOCUS_FILL_PEARL)
+            d.setStroke(max(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+            b.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
+            val scale = if (a.reduced) 1f else TvDesignTokens.PILL_FOCUS_SCALE
+            applyButtonFocusScale(a, b, scale, 130)
+            if (Build.VERSION.SDK_INT >= 21) {
+                b.elevation = 0f
             }
         } else {
-            d.setColor(0x681c1c22)
-            d.setStroke(max(1, a.dp(1.25f)), 0x68ffffff)
-            b.setTextColor(0xfff5f5f7.toInt())
-            applyButtonFocusScale(a, b, 1f, 140)
-            if (Build.VERSION.SDK_INT >= 21 && !TvGlassTier.isWeakTvGpu()) {
+            d.setColor(TvDesignTokens.SURFACE_GLASS_MID)
+            d.setStroke(max(1, a.dp(1.5f)), TvDesignTokens.STROKE_SPECULAR)
+            b.setTextColor(TvDesignTokens.TEXT_PRIMARY)
+            applyButtonFocusScale(a, b, 1f, 130)
+            if (Build.VERSION.SDK_INT >= 21) {
                 b.elevation = 0f
             }
         }
@@ -199,22 +199,22 @@ internal object DetailScreen {
         when {
             focused -> {
                 d.setColor(TvV17Theme.FOCUS)
-                d.setStroke(max(1, a.dp(1f)), TvV17Theme.FOCUS_STROKE)
+                d.setStroke(max(2, a.dp(2f)), TvV17Theme.FOCUS_STROKE)
                 b.setTextColor(TvV17Theme.FOCUS_TEXT)
                 if (!weak) b.setTypeface(null, Typeface.BOLD)
-                applyButtonFocusScale(a, b, if (a.reduced) 1f else 1.035f, 130)
+                applyButtonFocusScale(a, b, if (a.reduced) 1f else 1.05f, 130)
             }
             selected -> {
-                d.setColor(TvV17Theme.SELECTED_UNFOCUSED)
-                d.setStroke(max(1, a.dp(1f)), TvV17Theme.SELECTED_UNFOCUSED_STROKE)
-                b.setTextColor(TvV17Theme.TEXT)
+                d.setColor(TvDesignTokens.SELECTED_UNFOCUSED)
+                d.setStroke(max(1, a.dp(1.5f)), TvDesignTokens.SELECTED_UNFOCUSED_STROKE)
+                b.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                 if (!weak) b.setTypeface(null, Typeface.BOLD)
                 applyButtonFocusScale(a, b, 1f, 130)
             }
             else -> {
-                d.setColor(TvV17Theme.REST_SURFACE)
-                d.setStroke(max(1, a.dp(1f)), TvV17Theme.REST_STROKE)
-                b.setTextColor(TvV17Theme.TEXT_SECONDARY)
+                d.setColor(TvDesignTokens.SURFACE_GLASS_LOW)
+                d.setStroke(max(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+                b.setTextColor(TvDesignTokens.TEXT_SECONDARY)
                 if (!weak) b.setTypeface(null, Typeface.NORMAL)
                 applyButtonFocusScale(a, b, 1f, 130)
             }

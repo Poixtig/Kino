@@ -468,11 +468,11 @@ internal class TvV17DetailScreen(
 
         // 3. Plot Synopsis directly below nameplate badges, ABOVE primary action row
         val initialSynopsis = cleanSynopsisText(video.description)
-        synopsisView = a.text(initialSynopsis, 13.5f, 0xd8e8edf7.toInt())
+        synopsisView = a.text(initialSynopsis, TvDesignTokens.BODY_SP, 0xe0eef2f9.toInt())
         synopsisView.tag = "detail-synopsis"
         synopsisView.maxLines = 3
         synopsisView.ellipsize = TextUtils.TruncateAt.END
-        synopsisView.setLineSpacing(a.dp(2.5f).toFloat(), 1.15f)
+        synopsisView.setLineSpacing(a.dp(3.5f).toFloat(), 1.2f)
         if (!TvGlassTier.isWeakTvGpu()) {
             UiCompat.setShadowLayer(
                 synopsisView,
@@ -577,12 +577,9 @@ internal class TvV17DetailScreen(
                 }
             }
         allSourceSearchBtn.id = View.generateViewId()
-        allSourceSearchBtn.setCompoundDrawablesWithIntrinsicBounds(
-            KinoDetailCustomViews.createVectorSearchIcon(a.dp(15f), 0xf2ffffff.toInt()),
-            null,
-            null,
-            null,
-        )
+        val searchIconRest = KinoDetailCustomViews.createVectorSearchIcon(a.dp(15f), TvDesignTokens.TEXT_PRIMARY)
+        val searchIconFocus = KinoDetailCustomViews.createVectorSearchIcon(a.dp(15f), TvDesignTokens.TEXT_ON_FOCUS)
+        allSourceSearchBtn.setCompoundDrawablesWithIntrinsicBounds(searchIconRest, null, null, null)
         allSourceSearchBtn.compoundDrawablePadding = a.dp(6f)
         allSourceSearchBtn.isSingleLine = true
         allSourceSearchBtn.ellipsize = TextUtils.TruncateAt.END
@@ -596,6 +593,12 @@ internal class TvV17DetailScreen(
                     scroll.moveTo(0)
                 }
             }
+            allSourceSearchBtn.setCompoundDrawablesWithIntrinsicBounds(
+                if (focused) searchIconFocus else searchIconRest,
+                null,
+                null,
+                null,
+            )
             DetailScreen.styleGlassButton(a, allSourceSearchBtn, focused, false)
         }
         val allSearchLp = LinearLayout.LayoutParams(-2, a.dp(46f))
@@ -2082,28 +2085,28 @@ internal class TvV17DetailScreen(
         val hadBg = favorite.background is GradientDrawable
         val d = DetailScreen.reuseOrCreatePillDrawable(favorite, host.dp(23f).toFloat())
         if (focused) {
-            d.setColor(0xffffffff.toInt())
-            d.setStroke(maxOf(1, host.dp(1.5f)), 0xffffffff.toInt())
-            favorite.setTextColor(if (selected) 0xffd92d20.toInt() else 0xff14161c.toInt())
+            d.setColor(TvDesignTokens.FOCUS_FILL_PEARL)
+            d.setStroke(maxOf(2, host.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+            favorite.setTextColor(if (selected) 0xffd92d20.toInt() else TvDesignTokens.TEXT_ON_FOCUS)
             if (!TvGlassTier.isWeakTvGpu()) {
                 favorite.setTypeface(null, Typeface.BOLD)
-                favorite.elevation = host.dp(6f).toFloat()
+                favorite.elevation = 0f
             }
-            val s = if (host.reduced) 1f else 1.04f
+            val s = if (host.reduced) 1f else TvDesignTokens.PILL_FOCUS_SCALE
             DetailScreen.applyButtonFocusScale(host, favorite, s, 130)
         } else if (selected) {
-            d.setColor(0x3aff3b30)
-            d.setStroke(maxOf(1, host.dp(1f)), 0x80ff453a.toInt())
-            favorite.setTextColor(0xffff6b63.toInt())
+            d.setColor(0x36ff3b30)
+            d.setStroke(maxOf(1, host.dp(1.25f)), 0x80ff453a.toInt())
+            favorite.setTextColor(0xffff7a72.toInt())
             if (!TvGlassTier.isWeakTvGpu()) {
                 favorite.setTypeface(null, Typeface.BOLD)
                 favorite.elevation = 0f
             }
             DetailScreen.applyButtonFocusScale(host, favorite, 1f, 130)
         } else {
-            d.setColor(0x58181d28)
-            d.setStroke(maxOf(1, host.dp(1f)), 0x42ffffff)
-            favorite.setTextColor(0xecffffff.toInt())
+            d.setColor(TvDesignTokens.SURFACE_GLASS_LOW)
+            d.setStroke(maxOf(1, host.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+            favorite.setTextColor(TvDesignTokens.TEXT_SECONDARY)
             if (!TvGlassTier.isWeakTvGpu()) {
                 favorite.setTypeface(null, Typeface.NORMAL)
                 favorite.elevation = 0f

@@ -1,6 +1,6 @@
-# Kino v0.1.89 (Build 200)
+# Kino v0.1.90 (Build 201)
 
 ## Highlights
-- **Phase 2 Home & Library Apple TV+ / Infuse UI Overhaul**:
-  - Upgraded the inline Library category strip (`HomeScreenSwitchAndTabSupport` + `CategoryFlow`) from bare floating text to tactile obsidian glass pills (`SURFACE_GLASS_LOW` / `SURFACE_GLASS_MID` with `1dp` specular hairline rims) that invert cleanly to pure pearl white (`FOCUS_FILL_PEARL` + dark ink) on TV remote focus, with generous `10dp` spacing and zero legacy selection-ring clutter.
-  - Added an Apple TV+ obsidian glass **Library Error Self-Rescue Card (`libraryErrorCard`)** in `HomeScreen` with D-pad focus wiring (`KinoHomeFocusNavigator`): when an extension source fails or times out, users now see a structured error card with two large pearl-invert remote actions (**「重试加载」** and **「切换片源」**) reachable directly with `↓`.
+- **Phase 3 — Apple TV+ × Infuse Detail Screen & Episode Card Overhaul**:
+  - **Cinema Edge-to-Edge Episode Cards (`TvEpisodeFocusCard`)**: Switched episode stills from `FIT_CENTER` (letterboxed) to full-bleed `CENTER_CROP` inside `10dp` rounded frames, replaced washed-out milky-grey card fills with deep obsidian glass (`SURFACE_GLASS_LOW` / `#1A1E29` on focus), added `2dp` pure-white specular focus rim with smooth `1.055x` / `-2dp` parallax lift, and highlighted `上次观看` status in warm cinema gold (`#FFD84A`).
+  - **Hero Action Row & Icon Contrast Fix (`TvV17DetailScreen` + `DetailScreen`)**: Fixed the `全源搜索` magnifying-glass icon turning invisible (white-on-white) when focused by dynamically inverting its tint to dark ink (`TEXT_ON_FOCUS`), unified `播放/续播`, `收藏`, and line/shelf pills onto anti-blooming obsidian/pearl tokens with `elevation = 0f`, and elevated plot synopsis typography to `14.5sp` (`1.2x` line spacing) for effortless 3-meter living-room readability.

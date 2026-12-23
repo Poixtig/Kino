@@ -163,8 +163,8 @@ internal class TvEpisodeFocusCard(
                     node.className = Button::class.java.name
                 }
             }
-        val pad = host.dp(4f)
-        setPadding(pad, pad, pad, host.dp(6f))
+        val pad = host.dp(6f)
+        setPadding(pad, pad, pad, host.dp(8f))
 
         media =
             object : FrameLayout(host) {
@@ -181,7 +181,7 @@ internal class TvEpisodeFocusCard(
             }
         val matte = GradientDrawable()
         matte.setColor(TvDesignTokens.BG_ELEVATED)
-        matte.cornerRadius = host.dp(TvDesignTokens.RADIUS_BADGE_DP.toFloat()).toFloat()
+        matte.cornerRadius = host.dp(10f).toFloat()
         media.background = matte
         media.clipToOutline = true
         addView(media, LayoutParams(-1, -2))
@@ -189,7 +189,7 @@ internal class TvEpisodeFocusCard(
         art = ImageView(host)
         art.tag = "episode-preview-art"
         art.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        art.scaleType = ImageView.ScaleType.FIT_CENTER
+        art.scaleType = ImageView.ScaleType.CENTER_CROP
         media.addView(art, FrameLayout.LayoutParams(-1, -1))
 
         placeholder = host.text("暂无本集画面", TvDesignTokens.CAPTION_META_SP, TvDesignTokens.TEXT_TERTIARY)
@@ -198,7 +198,7 @@ internal class TvEpisodeFocusCard(
         media.addView(placeholder, FrameLayout.LayoutParams(-1, -1))
 
         val body = host.vertical()
-        body.setPadding(host.dp(4f), host.dp(3f), host.dp(4f), 0)
+        body.setPadding(host.dp(4f), host.dp(7f), host.dp(4f), 0)
         addView(body, LayoutParams(-1, -2))
         val labels = LinearLayout(host)
         labels.gravity = Gravity.CENTER_VERTICAL
@@ -207,7 +207,7 @@ internal class TvEpisodeFocusCard(
         number.setTypeface(null, Typeface.BOLD)
         TvDesignTokens.applyTabularNums(number)
         labels.addView(number, LayoutParams(0, -2, 1f))
-        status = field("episode-card-status", TvDesignTokens.CAPTION_META_SP, TvDesignTokens.TEXT_SECONDARY, 1)
+        status = field("episode-card-status", TvDesignTokens.CAPTION_META_SP, TvDesignTokens.ACCENT_GOLD, 1)
         status.setTypeface(null, Typeface.BOLD)
         TvDesignTokens.applyTabularNums(status)
         labels.addView(status)
@@ -284,15 +284,40 @@ internal class TvEpisodeFocusCard(
     }
 
     private fun applyStyle(focus: Boolean) {
-        panelDrawable.setColor(if (focus) 0x38ffffff else 0x1cffffff)
+        panelDrawable.setColor(
+            when {
+                focus -> 0xe61a1e29.toInt()
+                statusLabel.isNotEmpty() -> 0xd4141822.toInt()
+                else -> TvDesignTokens.SURFACE_GLASS_LOW
+            },
+        )
         panelDrawable.setStroke(
             max(1, host.dp(if (focus) 2f else 1f)),
             when {
-                focus -> 0xffffffff.toInt()
-                statusLabel.isNotEmpty() -> 0x80ffffff.toInt()
-                else -> 0x33ffffff
+                focus -> TvDesignTokens.FOCUS_RIM_WHITE
+                statusLabel.isNotEmpty() -> TvDesignTokens.SELECTED_UNFOCUSED_STROKE
+                else -> TvDesignTokens.STROKE_HAIRLINE
             },
         )
+        status.setTextColor(
+            if (statusLabel.contains("上次观看")) TvDesignTokens.ACCENT_GOLD else TvDesignTokens.TEXT_SECONDARY,
+        )
+        val targetScale = if (focus && !host.reduced) 1.055f else 1f
+        val targetTy = if (focus && !host.reduced) -host.dp(2f).toFloat() else 0f
+        val instant = host.reduced || FocusMotion.isRapidKeyRepeatActive() || TvGlassTier.isWeakTvGpu()
+        if (instant) {
+            animate().cancel()
+            scaleX = targetScale
+            scaleY = targetScale
+            translationY = targetTy
+        } else {
+            animate()
+                .scaleX(targetScale)
+                .scaleY(targetScale)
+                .translationY(targetTy)
+                .setDuration(140L)
+                .start()
+        }
         invalidate()
     }
 

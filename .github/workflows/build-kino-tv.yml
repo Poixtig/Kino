@@ -240,6 +240,6 @@ jobs:
           tag_name: preview-feed
           name: "Kino Preview Feed"
           prerelease: true
-          body: "Rolling update metadata feed for the Kino TV preview (beta) channel."
+          body: "测试版（抢先体验）通道滚动更新清单。"
           files: |
             dist/android-tv.json

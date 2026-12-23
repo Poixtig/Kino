@@ -1,3 +1,9 @@
+## v0.2.1 (Build 212)
+
+### Jetpack Compose Phase C — Detail Screen & Player HUD Overlay
+- **Compose Detail Screen (`KinoComposeDetailScreen` & `KinoComposeDetailBridge`)**: Added a full Jetpack Compose Android TV detail view with a full-bleed `Crossfade` backdrop stage, staggered `AnimatedContent` header metadata and ratings pills, spring-physics action rail, `focusRestorer` source-candidate and playback-line shelves, and a 5-column episode grid with All / Unwatched / Watched filter tabs, sort toggle, and obsidian watch-progress bars.
+- **Compose Player Telemetry & Live Subtitle Drawer (`KinoComposePlayerHud`)**: Mounted a lightweight Compose overlay cleanly above the native hardware `SurfaceView` (preserving zero-drop 4K HDR / ISO playback), featuring a monochrome `Canvas` bitrate sparkline capsule and a slide-over live subtitle size/offset/style drawer synced directly to `Prefs`.
+
 ## v0.2.0 (Build 211)
 
 ### Jetpack Compose Phase B — Core Browsing Overhaul (Home, Library & Global Search)

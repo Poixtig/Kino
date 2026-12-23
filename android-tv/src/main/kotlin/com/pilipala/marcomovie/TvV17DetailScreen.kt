@@ -218,6 +218,29 @@ internal class TvV17DetailScreen(
     @JvmField var lastNameplateSig: String = ""
     @JvmField var lastRatingsSig: String = ""
     @JvmField var lastPrefetchedDualKey: String = ""
+    @JvmField internal val composeBridge: com.pilipala.marcomovie.compose.KinoComposeDetailBridge =
+        com.pilipala.marcomovie.compose.KinoComposeDetailBridge(
+            host = this,
+            actions = actions,
+            getCandidates = { sourceCandidates.toList() },
+            onSelectCandidate = { c -> sourceSelectListener?.onSelect(c) },
+            onSelectLine = { lineIdx -> selectInlineLine(lineIdx, 0, false, null) },
+            onToggleSort = {
+                workbenchState.descending = !workbenchState.descending
+                renderTier3Episodes(null)
+            },
+            onTriggerSeasons = { seasonsAction?.run() },
+            onTriggerScrape = { scrapeAction?.run() },
+            onTriggerAllSourceSearch = { allSourceSearchAction?.run() },
+            onTriggerSwitchSource = { switchSourceAction?.run() },
+            getTopInsetPx = { topBarSafeInsetPx },
+            getFallbackBackdrop = { verifiedBackdrop?.trim().orEmpty() },
+            getHeaderTitle = { headerTitleText },
+            getHeaderYear = { headerYearText },
+            isFavoriteState = { favorite.isSelected },
+            getPlayLabel = { play.text?.toString().orEmpty() },
+            isPlayEnabled = { play.isEnabled },
+        )
 
     init {
         val showArtwork = a.prefs.getBoolean(Prefs.TV_DETAIL_ARTWORK, true)
@@ -1081,6 +1104,7 @@ internal class TvV17DetailScreen(
                 )
             }
         }
+        composeBridge.mountIfTv()
     }
 
     fun setTopBarSafeInset(px: Int) {
@@ -1139,6 +1163,7 @@ internal class TvV17DetailScreen(
         this.headerYearText = year?.trim().orEmpty()
         this.headerLogoUrl = logoUrl?.trim().orEmpty()
         fallbackTitleView.text = this.headerTitleText
+        composeBridge.sync()
         applyHeaderTitleToCustomView()
     }
 
@@ -1284,6 +1309,7 @@ internal class TvV17DetailScreen(
         refreshTier1Rail()
         wireWorkbenchFocusLinks()
     }
+        composeBridge.sync()
 
     private fun refreshTier1Rail() {
         val prevSuppress = suppressBackScrollOnFocus
@@ -1948,6 +1974,7 @@ internal class TvV17DetailScreen(
         heroRetriesSource = false
         play.isEnabled = playable
         play.text = if (!playLabel.isNullOrEmpty()) playLabel else "► 开始播放"
+        composeBridge.sync()
         if (playable &&
             !autoPlayDetailTriggered &&
             host.prefs != null &&
@@ -2124,6 +2151,7 @@ internal class TvV17DetailScreen(
         favorite.isSelected = selected
         favorite.contentDescription = if (selected) "已收藏，点击取消收藏" else "收藏"
         styleHeartFavorite(favorite.hasFocus(), selected)
+        composeBridge.sync()
     }
 
     private fun updateScrollCueForScrollY(scrollY: Int) {

@@ -228,6 +228,8 @@ internal class PlayerChrome @JvmOverloads constructor(
     @JvmField val chromeVideo: Cms.Video? = video
     @JvmField val loadingSpeedMonitor: NetworkSpeedMonitor
     @JvmField var hudLogoSerial: Int = 0
+    @JvmField internal val composeHudBridge: com.pilipala.marcomovie.compose.KinoComposePlayerHudBridge =
+        com.pilipala.marcomovie.compose.KinoComposePlayerHudBridge(host)
 
     @JvmField val overlayState: OverlayState = OverlayState()
     @JvmField var loading: Boolean = true
@@ -902,6 +904,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         hudLp.topMargin = vp(a, 20f)
         hudLp.rightMargin = vp(a, 28f)
         a.playbackLayer!!.addView(tvTopRightHud, hudLp)
+        composeHudBridge.mount(a.playbackLayer!!)
 
         persistentClockTicker = object : Runnable {
             override fun run() {

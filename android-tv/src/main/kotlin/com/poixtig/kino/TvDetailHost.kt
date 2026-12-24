@@ -597,6 +597,29 @@ object TvDetailHost {
         val safeLine = initialLine.coerceIn(0, video.lines.size - 1)
         val targetLine = video.lines[safeLine]
         val epCount = targetLine?.episodes?.size ?: 0
+        if (a.isTvDevice() && targetLine != null && epCount > 0) {
+            val playingLine =
+                a.playbackControls != null &&
+                    a.playbackControls!!.video === video &&
+                    targetLine === a.activeLine
+            val playingIdx = if (playingLine) a.playbackControls!!.episodeIndex() else -1
+            val savedIdx = when {
+                playingIdx in 0 until epCount -> playingIdx
+                a.current != null &&
+                    targetLine.name == a.current!!.episodeFocusLine &&
+                    a.current!!.episodeFocus in 0 until epCount -> a.current!!.episodeFocus
+                else -> 0
+            }
+            com.poixtig.kino.compose.KinoComposeEpisodePickerModal.show(
+                a = a,
+                site = site,
+                video = video,
+                line = targetLine,
+                initialEpisodeIndex = savedIdx,
+                onDismiss = onDismiss,
+            )
+            return
+        }
         val safePage = EpisodeSelection.boundPage(initialPage, epCount)
 
         val picker = TvEpisodePickerView(a)

@@ -109,7 +109,7 @@ internal class KinoComposeTopNavHost(
             topMarginDp = topMarginDp,
             topSafeInsetDp = topSafeInsetDp,
             scrollCompact = false,
-            idleHidden = false,
+            idleHidden = true,
             barFocused = false,
             focusRequestToken = 0,
             focusTargetIndex = homeIndex,
@@ -150,7 +150,7 @@ internal class KinoComposeTopNavHost(
                 ),
             )
             composeView = cv
-            scheduleIdleHide()
+            updateContainerFocusability(canFocus = false)
             cv
         } catch (t: Throwable) {
             android.util.Log.e("KinoComposeTopNav", "Compose top nav mount failed", t)
@@ -220,8 +220,9 @@ internal class KinoComposeTopNavHost(
             updateContainerFocusability(canFocus = true)
             uiState.value = cur.copy(barFocused = true, idleHidden = false)
         } else {
-            uiState.value = cur.copy(barFocused = false)
-            scheduleIdleHide()
+            activity.ui.removeCallbacks(idleHideRunnable)
+            uiState.value = cur.copy(barFocused = false, idleHidden = true)
+            updateContainerFocusability(canFocus = false)
         }
     }
 
@@ -256,7 +257,7 @@ private fun KinoComposeTopNavBar(
     onFocusStateChanged: (Boolean) -> Unit,
     onReturnToContent: () -> Unit,
 ) {
-    val isVisible = state.barFocused || (!state.scrollCompact && !state.idleHidden)
+    val isVisible = state.barFocused || !state.idleHidden
     val barAlpha by animateFloatAsState(
         targetValue = if (isVisible) 1f else 0f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),

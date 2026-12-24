@@ -146,11 +146,19 @@ internal object KinoComposeHistoryScreen {
                 )
                 .padding(horizontal = 40.dp, vertical = 26.dp)
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyUp &&
-                        (ev.key == Key.Back || ev.key == Key.Escape)
-                    ) {
-                        onBack()
-                        true
+                    if (ev.key == Key.Back || ev.key == Key.Escape) {
+                        if (ev.type == KeyEventType.KeyDown) {
+                            true
+                        } else if (ev.type == KeyEventType.KeyUp) {
+                            if (activeTab == 1) {
+                                activeTab = 0
+                            } else {
+                                onBack()
+                            }
+                            true
+                        } else {
+                            false
+                        }
                     } else {
                         false
                     }
@@ -164,7 +172,13 @@ internal object KinoComposeHistoryScreen {
                 HistoryPillButton(
                     text = "‹ 返回",
                     modifier = Modifier.focusRequester(backFocus),
-                    onClick = onBack,
+                    onClick = {
+                        if (activeTab == 1) {
+                            activeTab = 0
+                        } else {
+                            onBack()
+                        }
+                    },
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     BasicText(

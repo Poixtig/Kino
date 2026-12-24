@@ -79,10 +79,20 @@ internal class TvSeekTimeNeedle(
             layer.viewTreeObserver.addOnPreDrawListener(this)
         }
         val prevPos = this.position
+        val wasActive = active && shown
         this.duration = durationMs
         this.position = clamped
-        if (clamped != prevPos) {
-            lastDir = if (clamped >= prevPos) 1 else -1
+        if (!wasActive) {
+            if (clamped != originPosition) {
+                lastDir = if (clamped >= originPosition) 1 else -1
+            }
+        } else if (clamped != prevPos) {
+            val newDir = if (clamped > prevPos) 1 else -1
+            if (newDir != lastDir) {
+                // Direction reversed (FF <-> RW): immediately reset delta origin to reversal point
+                originPosition = prevPos
+            }
+            lastDir = newDir
         }
         if (timeline.max != duration) timeline.max = duration
         if (timeline.progress != this.position) timeline.progress = this.position
@@ -151,7 +161,7 @@ internal class TvSeekTimeNeedle(
                 view,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
-                    host.dp(196f),
+                    host.dp(92f),
                 ),
             )
             vernierView = view
@@ -446,22 +456,14 @@ internal class TvSeekTimeNeedle(
             if (w <= 0f || h <= 0f) return
 
             val dp1 = activity.dp(1f).toFloat().coerceAtLeast(1f)
-            val vernierH = dp1 * 48f
-            val readoutH = dp1 * 28f
-            val stripGap = dp1 * 8f
+            val vernierH = dp1 * 50f
             val vernierTop = h - vernierH
-            val readoutCenterY = vernierTop - dp1 * 15f
-            val stripBottom = vernierTop - readoutH - dp1 * 6f
-            val stripTop = max(dp1 * 4f, stripBottom - dp1 * 96f)
-            val stripH = max(dp1 * 62f, stripBottom - stripTop)
+            val readoutCenterY = vernierTop - dp1 * 18f
 
-            // 1. Sequential 5-slot Cinema Filmstrip (left = earlier, center = active, right = later)
-            drawFilmstrip(canvas, w, stripTop, stripH, dp1)
-
-            // 2. Arrowless Time Readout (`00:42:10 / 01:58:00` + `+10s` Pearl Pill)
+            // 1. Time Readout (`00:42:10 / 01:58:00` + `+15 秒` / `-15 秒` Pearl Pill)
             drawReadoutRow(canvas, w, readoutCenterY, dp1)
 
-            // 3. Obsidian Pearl Vernier Ruler + Center Pin + Bottom Full-Movie Progress Hairline
+            // 2. Obsidian Pearl Vernier Ruler + Center Pin + Bottom Full-Movie Progress Hairline
             drawVernierRuler(canvas, w, vernierTop, vernierH, dp1)
         }
 
@@ -579,7 +581,7 @@ internal class TvSeekTimeNeedle(
             val curText = formatFullClock(targetSec.roundToInt())
             val totalText = "/ ${formatFullClock(durationSec.roundToInt())}"
             val deltaSec = (targetSec - originSec).roundToInt()
-            val shownDelta = if (deltaSec == 0) lastDir * 10 else deltaSec
+            val shownDelta = if (deltaSec == 0) lastDir * 15 else deltaSec
             val deltaText = formatDelta(shownDelta)
 
             mainTimePaint.textSize = dp1 * 16.5f
@@ -747,9 +749,9 @@ internal class TvSeekTimeNeedle(
             return if (absSec >= 60) {
                 val m = absSec / 60
                 val r = absSec % 60
-                if (r == 0) "${sign}${m}m" else "${sign}${m}m${r}s"
+                if (r == 0) "${sign}${m} 分" else "${sign}${m} 分 ${r} 秒"
             } else {
-                "${sign}${absSec}s"
+                "${sign}${absSec} 秒"
             }
         }
     }

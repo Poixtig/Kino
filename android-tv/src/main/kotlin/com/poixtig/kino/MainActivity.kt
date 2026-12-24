@@ -1656,6 +1656,10 @@ public class MainActivity : Activity() {
                 if (!PinyinKeyboardModel.hasWarmSharedDictionary()) {
                     PinyinKeyboardModel.warmSharedDictionary(assets.open("search/pinyin-characters.tsv"))
                 }
+                PinyinKeyboardModel.warmSharedPhrases(
+                    assets.open("search/pinyin-phrases.dict.yaml"),
+                    assets.open("search/title-phrases.txt"),
+                )
             } catch (_: Exception) {
             }
             try {

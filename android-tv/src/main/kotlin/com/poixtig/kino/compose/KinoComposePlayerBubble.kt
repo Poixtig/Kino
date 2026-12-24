@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -264,9 +265,11 @@ private fun PlayerBubbleOverlayContent(
                 )
             }
 
+            val firstActionIdx = remember(rows) { rows.indexOfFirst { !it.header } }
+            val lastActionIdx = remember(rows) { rows.indexOfLast { !it.header } }
             LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
                 contentPadding = PaddingValues(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -289,6 +292,8 @@ private fun PlayerBubbleOverlayContent(
                             label = row.label.removePrefix("✓").trim(),
                             checked = row.checked,
                             focusRequester = if (index == focusIndex) targetFocusRequester else null,
+                            isFirst = index == firstActionIdx,
+                            isLast = index == lastActionIdx,
                             onClick = { onSelectAction(row.actionIndex) },
                         )
                     }
@@ -304,6 +309,8 @@ private fun PlayerBubbleOptionRow(
     label: String,
     checked: Boolean,
     focusRequester: FocusRequester?,
+    isFirst: Boolean = false,
+    isLast: Boolean = false,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -336,6 +343,14 @@ private fun PlayerBubbleOptionRow(
             .background(bg)
             .border(1.dp, borderColor, RoundedCornerShape(14.dp))
             .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.DirectionUp -> isFirst
+                    Key.DirectionDown -> isLast
+                    else -> false
+                }
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

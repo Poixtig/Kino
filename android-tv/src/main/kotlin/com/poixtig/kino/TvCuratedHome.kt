@@ -36,7 +36,7 @@ internal object TvCuratedHome {
     const val TAG_DRAMA = "剧集"
     const val TAG_ANIME = "动漫"
     const val TAG_VARIETY = "综艺"
-    private const val CACHE_FILE = "tv_curated_home_v6.json"
+    private const val CACHE_FILE = "tv_curated_home_recent_v3.json"
     private const val LEGACY_CACHE_FILE = "tv_curated_home_v1.json"
     private const val CACHE_TTL_MS = 2L * 60L * 60L * 1000L
     const val STALE_CACHE_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
@@ -240,20 +240,20 @@ internal object TvCuratedHome {
                 // over shared HTTP/2 connection pool (zero self-starvation).
                 val doubanSpecs =
                     arrayOf(
-                        // Global & regional hot TV dramas (unrestricted region)
-                        arrayOf("tv_hot", "https://m.douban.com/tv/"),
+                        // Recent weekly & currently airing hot TV dramas (not static all-time charts)
                         arrayOf("tv_global_best_weekly", "https://m.douban.com/tv/"),
+                        arrayOf("tv_chinese_best_weekly", "https://m.douban.com/tv/"),
+                        arrayOf("tv_domestic", "https://m.douban.com/tv/"),
                         arrayOf("tv_american", "https://m.douban.com/tv/"),
                         arrayOf("tv_korean", "https://m.douban.com/tv/"),
-                        arrayOf("tv_japanese", "https://m.douban.com/tv/"),
-                        // Recent hot global movies & in-theater releases
-                        arrayOf("movie_hot_gaia", "https://m.douban.com/movie/"),
+                        // In-theater & weekly hot recent movies
                         arrayOf("movie_showing", "https://m.douban.com/movie/"),
                         arrayOf("movie_weekly_best", "https://m.douban.com/movie/"),
-                        // Global anime
+                        arrayOf("movie_hot_gaia", "https://m.douban.com/movie/"),
+                        // Recent hot anime
                         arrayOf("tv_animation", "https://m.douban.com/tv/"),
-                        // Global & domestic variety shows
-                        arrayOf("show_hot", "https://m.douban.com/tv/"),
+                        // Recent domestic & global variety shows
+                        arrayOf("show_domestic", "https://m.douban.com/tv/"),
                         arrayOf("show_foreign", "https://m.douban.com/tv/")
                     )
                 val bodies = arrayOfNulls<String>(doubanSpecs.size + 8)
@@ -311,11 +311,15 @@ internal object TvCuratedHome {
                 val tmdbApiBase = TvTmdbArtworkClient.getApiBaseUrl(a).trimEnd('/')
                 val tmdbImgBase = TvTmdbArtworkClient.getImageBaseUrl(a).trimEnd('/')
                 if (tmdbKey.length >= 16) {
+                    // Use rolling 90-day air-date window + weekly trending endpoints (never static all-time charts)
+                    val recentCutoff = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(
+                        java.util.Date(System.currentTimeMillis() - 90L * 24L * 60L * 60L * 1000L)
+                    )
                     tasks.add(
                         CURATED_POOL.submit {
                             bodies[tmdbMoviesIdx] =
                                 httpGet(
-                                    "$tmdbApiBase/3/movie/popular?api_key=$tmdbKey&language=zh-CN&page=1",
+                                    "$tmdbApiBase/3/trending/movie/week?api_key=$tmdbKey&language=zh-CN&page=1",
                                     "https://www.themoviedb.org/"
                                 )
                         }
@@ -324,7 +328,7 @@ internal object TvCuratedHome {
                         CURATED_POOL.submit {
                             bodies[tmdbVarietyIdx] =
                                 httpGet(
-                                    "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=10764|10767&sort_by=popularity.desc&language=zh-CN&page=1",
+                                    "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=10764|10767&air_date.gte=$recentCutoff&sort_by=popularity.desc&language=zh-CN&page=1",
                                     "https://www.themoviedb.org/"
                                 )
                         }
@@ -333,7 +337,7 @@ internal object TvCuratedHome {
                         CURATED_POOL.submit {
                             bodies[tmdbAnimeIdx] =
                                 httpGet(
-                                    "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=16&sort_by=popularity.desc&language=zh-CN&page=1",
+                                    "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=16&air_date.gte=$recentCutoff&sort_by=popularity.desc&language=zh-CN&page=1",
                                     "https://www.themoviedb.org/"
                                 )
                         }
@@ -342,7 +346,7 @@ internal object TvCuratedHome {
                         CURATED_POOL.submit {
                             bodies[tmdbDramasIdx] =
                                 httpGet(
-                                    "$tmdbApiBase/3/tv/popular?api_key=$tmdbKey&language=zh-CN&page=1",
+                                    "$tmdbApiBase/3/trending/tv/week?api_key=$tmdbKey&language=zh-CN&page=1",
                                     "https://www.themoviedb.org/"
                                 )
                         }

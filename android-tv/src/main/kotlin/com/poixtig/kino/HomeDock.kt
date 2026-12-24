@@ -107,7 +107,7 @@ internal class HomeDock(host: MainActivity) {
     private var lastScrollY = 0
     private var topFocused = false
     private var topCompactTarget = false
-    private var topIdleHidden = false
+    private var topIdleHidden = true
     private var displayedTopProgress = 0f
     private val topIdleHideRunnable = Runnable {
         if (tvTopLabeled && !topFocused && !a.isFinishing && !a.isDestroyed) {

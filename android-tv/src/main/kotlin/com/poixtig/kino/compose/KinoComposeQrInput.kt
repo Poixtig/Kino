@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import android.content.Context
 import android.os.SystemClock
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +47,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -89,13 +92,18 @@ internal fun KinoComposeQrInputField(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val localView = LocalView.current
     val latestValue by rememberUpdatedState(value)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val latestOnSubmit by rememberUpdatedState(onSubmit)
 
     var boxFocused by remember { mutableStateOf(false) }
     var imeUnlocked by remember { mutableStateOf(!doubleClickIme) }
+    // Track whether the newly mounted BasicTextField actually gained focus before allowing
+    // onFocusChanged(false) to re-lock it (fixes race where initial false immediately re-locked IME).
+    var imeFieldHasFocused by remember { mutableStateOf(false) }
     var lastClickMs by remember { mutableLongStateOf(0L) }
+    var lastEventMs by remember { mutableLongStateOf(0L) }
     var showDoubleClickHint by remember { mutableStateOf(false) }
     val innerFieldRequester = remember { FocusRequester() }
     val lockBoxRequester = focusRequester ?: remember { FocusRequester() }
@@ -137,15 +145,34 @@ internal fun KinoComposeQrInputField(
 
     LaunchedEffect(imeUnlocked) {
         if (doubleClickIme && imeUnlocked) {
-            delay(36L)
+            imeFieldHasFocused = false
+            delay(32L)
             runCatching { innerFieldRequester.requestFocus() }
             keyboardController?.show()
+            runCatching {
+                val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                @Suppress("DEPRECATION")
+                imm?.showSoftInput(localView, InputMethodManager.SHOW_FORCED)
+            }
+            delay(90L)
+            if (imeUnlocked) {
+                keyboardController?.show()
+                runCatching {
+                    val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.showSoftInput(localView, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        } else {
+            imeFieldHasFocused = false
         }
     }
 
     fun triggerDoubleClickCheck() {
         val now = SystemClock.uptimeMillis()
-        if (now - lastClickMs in 1L..480L) {
+        // Dedup key-event + clickable firing within the same OK press
+        if (now - lastEventMs < 70L) return
+        lastEventMs = now
+        if (now - lastClickMs in 70L..680L) {
             lastClickMs = 0L
             showDoubleClickHint = false
             imeUnlocked = true
@@ -213,6 +240,7 @@ internal fun KinoComposeQrInputField(
                             }
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                if (ev.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent false
                                 when (ev.key) {
                                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                                         triggerDoubleClickCheck()
@@ -294,8 +322,11 @@ internal fun KinoComposeQrInputField(
                             .focusRequester(if (doubleClickIme) innerFieldRequester else lockBoxRequester)
                             .onFocusChanged { st ->
                                 boxFocused = st.isFocused
-                                if (!st.isFocused && doubleClickIme) {
+                                if (st.isFocused) {
+                                    imeFieldHasFocused = true
+                                } else if (doubleClickIme && imeFieldHasFocused) {
                                     imeUnlocked = false
+                                    imeFieldHasFocused = false
                                 }
                             }
                             .onPreviewKeyEvent { ev ->

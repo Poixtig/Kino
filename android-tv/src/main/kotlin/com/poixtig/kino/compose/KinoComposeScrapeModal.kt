@@ -154,7 +154,22 @@ internal object KinoComposeScrapeModal {
             val t = Thread(
                 {
                     val found = try {
-                        TvSeriesScrapeDialog.searchAllCandidates(a, baseQuery, preferAnime, resolvedSeason)
+                        TvSeriesScrapeDialog.searchAllCandidatesProgressive(
+                            a = a,
+                            query = baseQuery,
+                            preferAnime = preferAnime,
+                            explicitTargetSeason = resolvedSeason,
+                            onPartial = { partial ->
+                                a.ui.post {
+                                    if (a.isFinishing || ticket != a.generation || mySeq != searchSeq) return@post
+                                    uiState.value = uiState.value.copy(
+                                        loading = false,
+                                        candidates = partial,
+                                        statusText = "已匹配 ${partial.size} 条结果，正在补充更多候选…",
+                                    )
+                                }
+                            },
+                        )
                     } catch (_: Throwable) {
                         emptyList()
                     }
@@ -227,14 +242,11 @@ internal object KinoComposeScrapeModal {
                 win.decorView.systemUiVisibility = 5894
             }
         }
-        a.ui.postDelayed(
-            {
-                if (dlg.isShowing && !a.isFinishing && ticket == a.generation && searchSeq == 0) {
-                    executeSearch(defaultQuery, inferredSeason)
-                }
-            },
-            150L,
-        )
+        a.ui.post {
+            if (dlg.isShowing && !a.isFinishing && ticket == a.generation && searchSeq == 0) {
+                executeSearch(defaultQuery, inferredSeason)
+            }
+        }
         return dlg
     }
 }

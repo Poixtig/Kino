@@ -199,11 +199,19 @@ internal fun KinoComposeSearchScreen(
             .background(KinoComposeTokens.BgCanvas)
             .padding(horizontal = 32.dp, vertical = 22.dp)
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyUp &&
-                    (ev.key == Key.Back || ev.key == Key.Escape)
-                ) {
-                    activity.onBackPressed()
-                    true
+                if (ev.key == Key.Back || ev.key == Key.Escape) {
+                    if (ev.type == KeyEventType.KeyDown) {
+                        true
+                    } else if (ev.type == KeyEventType.KeyUp) {
+                        if (state.composition.isNotBlank()) {
+                            actions.onBackspace()
+                        } else {
+                            activity.onBackPressed()
+                        }
+                        true
+                    } else {
+                        false
+                    }
                 } else {
                     false
                 }

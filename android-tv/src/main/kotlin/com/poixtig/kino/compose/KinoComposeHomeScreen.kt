@@ -323,6 +323,9 @@ internal fun KinoComposeHomeScreen(
             .background(KinoComposeTokens.BgCanvas),
     ) {
         val heroViewportHeight = maxHeight.coerceAtLeast(480.dp)
+        // Keep the Hero text/CTA stage sized so Row 1 ("继续观看 / 热门剧集") sits right below
+        // without scrolling the Hero ClearLogo/title off the top edge when pressing Down.
+        val heroStageHeight = (maxHeight * 0.56f).coerceIn(288.dp, 360.dp)
         // Full-bleed root-level Official 16:9 Cinema Hero Backdrop filling the entire TV viewport
         if (!state.privateMode && activeHeroVideo != null) {
             Box(
@@ -492,25 +495,25 @@ internal fun KinoComposeHomeScreen(
             contentPadding = PaddingValues(bottom = 56.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            // 1. Tall Full-Visibility Cinema Hero Stage with Extracted Official ClearLogo Artistic Title
+            // 1. Cinema Hero Stage with Extracted Official ClearLogo Artistic Title
             if (!state.privateMode && activeHeroModel != null && activeHeroVideo != null) {
                 item(key = "home-hero-stage") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(heroViewportHeight),
+                            .height(heroStageHeight),
                     ) {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .fillMaxWidth(0.60f)
+                                .fillMaxWidth(0.62f)
                                 .padding(
                                     start = leftPad,
                                     end = rightPad,
-                                    top = topPad + 24.dp,
-                                    bottom = 36.dp,
+                                    top = 40.dp,
+                                    bottom = 14.dp,
                                 ),
-                            verticalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             BasicText(
                                 text = activeHeroModel.eyebrow,
@@ -562,11 +565,11 @@ internal fun KinoComposeHomeScreen(
                             if (activeHeroModel.description.isNotBlank()) {
                                 BasicText(
                                     text = activeHeroModel.description,
-                                    maxLines = 2,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                     style = TextStyle(
-                                        fontSize = 13.5.sp,
-                                        lineHeight = 20.sp,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
                                         color = Color(0xDCEEEFF4),
                                     ),
                                 )
@@ -613,7 +616,7 @@ internal fun KinoComposeHomeScreen(
                                                 }
                                             }
                                             Key.DirectionUp -> {
-                                                actions.onFocusDock()
+                                                // Top navigation bar is hidden by default and only opens via Menu key.
                                                 true
                                             }
                                             else -> false

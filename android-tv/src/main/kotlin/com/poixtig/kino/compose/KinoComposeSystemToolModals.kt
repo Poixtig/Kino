@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -203,19 +204,31 @@ internal object KinoComposeSystemToolModals {
                         }
                     }
                     if (itemsList.isNotEmpty()) {
+                        val hasButtons = orderedCodes.isNotEmpty()
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false),
+                                .weight(1f, fill = false)
+                                .clipToBounds(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             itemsIndexed(itemsList) { idx, label ->
                                 val isInitial = if (spec.selected in itemsList.indices) idx == spec.selected else idx == 0
+                                val isFirst = idx == 0
+                                val isLast = idx == itemsList.lastIndex
                                 KinoComposePlaybackToolModals.ModalListRow(
                                     title = label,
                                     subtitle = if (idx == spec.selected) "当前已选" else "",
                                     selected = idx == spec.selected,
-                                    modifier = if (isInitial) Modifier.focusRequester(firstFocus) else Modifier,
+                                    modifier = (if (isInitial) Modifier.focusRequester(firstFocus) else Modifier)
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            when (ev.key) {
+                                                Key.DirectionUp -> isFirst
+                                                Key.DirectionDown -> isLast && !hasButtons
+                                                else -> false
+                                            }
+                                        },
                                     onClick = {
                                         if (dialog.isShowing) dialog.dismiss()
                                         spec.pick?.onClick(dialog, idx)

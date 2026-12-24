@@ -1003,21 +1003,23 @@ internal object DetailScreen {
     ) {
         if (a == null || site == null || currentVideo == null || seasons == null || seasons.count() < 2) return
         val nums = seasons.seasonNumbers ?: return
+        var activeIdx = 0
         val items = Array<String?>(nums.size) { i ->
             val sNum = nums[i]
             val target = seasons.videosBySeason[sNum]
             val label = seasons.labelsBySeason[sNum]
             val active = (target != null && Objects.equals(target.id, currentVideo.id)) || sNum == seasons.currentSeasonNumber
+            if (active) activeIdx = i
             if (active) "● $label（当前）" else label
         }
         AppDialog.Builder(a)
             .wrapChoices()
             .setTitle("选择季数")
-            .setItems(items) { _, which ->
-                if (which < 0 || which >= nums.size) return@setItems
+            .setSingleChoiceItems(items, activeIdx) { _, which ->
+                if (which < 0 || which >= nums.size) return@setSingleChoiceItems
                 val sNum = nums[which]
-                val targetVid = seasons.videosBySeason[sNum] ?: return@setItems
-                if (Objects.equals(targetVid.id, currentVideo.id)) return@setItems
+                val targetVid = seasons.videosBySeason[sNum] ?: return@setSingleChoiceItems
+                if (Objects.equals(targetVid.id, currentVideo.id)) return@setSingleChoiceItems
                 if (fromPlayback) {
                     PlaybackController.releasePlayer(a)
                     if (a.current != null && a.current!!.player && a.back.isNotEmpty()) {
@@ -1028,7 +1030,6 @@ internal object DetailScreen {
                     show(a, site, targetVid, null)
                 }
             }
-            .setNegativeButton("取消", null)
             .show()
     }
 

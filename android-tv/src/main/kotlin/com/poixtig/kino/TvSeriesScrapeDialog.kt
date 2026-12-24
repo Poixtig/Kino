@@ -18,6 +18,9 @@ import android.widget.TextView
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.Future
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -1474,6 +1477,24 @@ internal object TvSeriesScrapeDialog {
     fun searchDoubanAndBangumi(query: String): List<MediaCandidate> =
         searchAllCandidates(MainActivity.activeActivity, query, false)
 
+    private class CachedScrapeEntry(
+        val items: List<MediaCandidate>,
+        val savedAtMs: Long,
+    )
+
+    private const val SCRAPE_CACHE_TTL_MS = 10L * 60L * 1000L
+    private const val SCRAPE_CACHE_MAX_ENTRIES = 64
+    private val SCRAPE_CACHE = LinkedHashMap<String, CachedScrapeEntry>(32, 0.75f, true)
+    private val SCRAPE_POOL: ThreadPoolExecutor = ThreadPoolExecutor(
+        4,
+        4,
+        20L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+    ) { r ->
+        Thread(r, "kino-scrape-io").apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }
+
     @JvmStatic
     @JvmOverloads
     fun searchAllCandidates(
@@ -1481,6 +1502,16 @@ internal object TvSeriesScrapeDialog {
         query: String,
         preferAnime: Boolean,
         explicitTargetSeason: Int = 0,
+    ): List<MediaCandidate> =
+        searchAllCandidatesProgressive(a, query, preferAnime, explicitTargetSeason, null)
+
+    @JvmStatic
+    fun searchAllCandidatesProgressive(
+        a: MainActivity?,
+        query: String,
+        preferAnime: Boolean,
+        explicitTargetSeason: Int = 0,
+        onPartial: ((List<MediaCandidate>) -> Unit)? = null,
     ): List<MediaCandidate> {
         val merged = ArrayList<MediaCandidate>()
         if (a == null || !TvTmdbArtworkClient.hasValidApiKey(a)) return merged
@@ -1490,24 +1521,80 @@ internal object TvSeriesScrapeDialog {
         if (baseTitle.isEmpty()) return merged
         val targetSeason =
             if (explicitTargetSeason > 0) explicitTargetSeason else parsed.seasonNumber
-        val seenKeys = HashSet<String>()
-        for (c in searchTmdb(a, baseTitle)) {
-            if (seenKeys.add("${c.source}:${c.subjectId}")) merged.add(c)
-        }
-        if (merged.isEmpty()) {
-            val shortPrefix = TvTmdbArtworkClient.extractAnimeShortPrefix(baseTitle)
-            if (shortPrefix.isNotEmpty() && shortPrefix != baseTitle) {
-                for (c in searchTmdb(a, shortPrefix)) {
-                    if (seenKeys.add("${c.source}:${c.subjectId}")) merged.add(c)
-                }
+        val targetYear = if (parsed.year.isNotEmpty()) parsed.year else extractOptionalYear(query)
+        val cacheKey = "${baseTitle.lowercase()}|$targetSeason|$preferAnime|$targetYear"
+        val now = System.currentTimeMillis()
+        synchronized(SCRAPE_CACHE) {
+            val hit = SCRAPE_CACHE[cacheKey]
+            if (hit != null && (now - hit.savedAtMs) < SCRAPE_CACHE_TTL_MS) {
+                return ArrayList(hit.items)
             }
         }
-        val targetYear = if (parsed.year.isNotEmpty()) parsed.year else extractOptionalYear(query)
+
+        val shortPrefix = TvTmdbArtworkClient.extractAnimeShortPrefix(baseTitle)
+        val hasAltPrefix = shortPrefix.isNotEmpty() && shortPrefix != baseTitle
+
+        // Fire primary and short-prefix TMDB searches concurrently instead of sequential waterfall
+        val primaryFuture: Future<List<MediaCandidate>> =
+            SCRAPE_POOL.submit<List<MediaCandidate>> { searchTmdb(a, baseTitle) }
+        val secondaryFuture: Future<List<MediaCandidate>>? = if (hasAltPrefix) {
+            SCRAPE_POOL.submit<List<MediaCandidate>> { searchTmdb(a, shortPrefix) }
+        } else {
+            null
+        }
+
+        val seenKeys = HashSet<String>()
+        val primaryList = try {
+            primaryFuture.get(4000L, TimeUnit.MILLISECONDS)
+        } catch (_: Throwable) {
+            primaryFuture.cancel(true)
+            emptyList()
+        }
+        for (c in primaryList) {
+            if (seenKeys.add("${c.source}:${c.subjectId}")) merged.add(c)
+        }
         if (merged.size > 1) {
             merged.sortWith { c1, c2 ->
                 val sa = scoreCandidateWithSeason(baseTitle, baseTitle, targetSeason, targetYear, preferAnime, c1)
                 val sb = scoreCandidateWithSeason(baseTitle, baseTitle, targetSeason, targetYear, preferAnime, c2)
                 sb.compareTo(sa)
+            }
+        }
+        // Deliver primary results immediately so UI renders list without waiting for secondary enrichment
+        if (merged.isNotEmpty() && onPartial != null && secondaryFuture != null) {
+            onPartial(ArrayList(merged))
+        }
+
+        if (secondaryFuture != null) {
+            val secondaryList = try {
+                secondaryFuture.get(2200L, TimeUnit.MILLISECONDS)
+            } catch (_: Throwable) {
+                secondaryFuture.cancel(true)
+                emptyList()
+            }
+            var addedExtra = false
+            for (c in secondaryList) {
+                if (seenKeys.add("${c.source}:${c.subjectId}")) {
+                    merged.add(c)
+                    addedExtra = true
+                }
+            }
+            if (addedExtra && merged.size > 1) {
+                merged.sortWith { c1, c2 ->
+                    val sa = scoreCandidateWithSeason(baseTitle, baseTitle, targetSeason, targetYear, preferAnime, c1)
+                    val sb = scoreCandidateWithSeason(baseTitle, baseTitle, targetSeason, targetYear, preferAnime, c2)
+                    sb.compareTo(sa)
+                }
+            }
+        }
+
+        if (merged.isNotEmpty()) {
+            synchronized(SCRAPE_CACHE) {
+                if (SCRAPE_CACHE.size >= SCRAPE_CACHE_MAX_ENTRIES) {
+                    val eldest = SCRAPE_CACHE.entries.iterator().next().key
+                    SCRAPE_CACHE.remove(eldest)
+                }
+                SCRAPE_CACHE[cacheKey] = CachedScrapeEntry(ArrayList(merged), System.currentTimeMillis())
             }
         }
         return merged

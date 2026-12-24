@@ -565,6 +565,10 @@ class GlobalSearchScreen(
                     a.assets.open("search/pinyin-characters.tsv")
                 )
             }
+            PinyinKeyboardModel.warmSharedPhrases(
+                a.assets.open("search/pinyin-phrases.dict.yaml"),
+                a.assets.open("search/title-phrases.txt"),
+            )
             PinyinKeyboardModel.fromWarmSharedDictionary()
         } catch (_: Exception) {
             a.paragraph("内置拼音字库无法读取，请重新安装完整版本。")

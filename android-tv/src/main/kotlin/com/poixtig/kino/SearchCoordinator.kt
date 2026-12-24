@@ -438,7 +438,12 @@ class SearchCoordinator @JvmOverloads constructor(
                 msg.contains("HTTP 503") ||
                 msg.contains("status 500")
             if (!isServerOrSpiderFault) return
-            val hits = CONSECUTIVE_ERRORS.computeIfAbsent(key) { AtomicInteger(0) }.incrementAndGet()
+            var counter = CONSECUTIVE_ERRORS[key]
+            if (counter == null) {
+                val created = AtomicInteger(0)
+                counter = CONSECUTIVE_ERRORS.putIfAbsent(key, created) ?: created
+            }
+            val hits = counter.incrementAndGet()
             if (hits >= 2) {
                 ERROR_COOLDOWN_UNTIL_NANOS[key] = System.nanoTime() + ERROR_COOLDOWN_TTL_NANOS
             }

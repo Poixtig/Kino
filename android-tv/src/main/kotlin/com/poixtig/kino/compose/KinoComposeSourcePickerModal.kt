@@ -521,7 +521,7 @@ private fun SourceWorkbenchContent(
                             text = if (batchMode) {
                                 "已勾选 ${selectedKeys.size} 个 · 点卡片勾选，按菜单键直达操作栏，按返回键退出"
                             } else {
-                                "已定位到当前片源 · 确认键即时切换，按菜单键或点右侧「批量操作」可多选"
+                                "选择片源切换，或进入「批量操作」多选管理"
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

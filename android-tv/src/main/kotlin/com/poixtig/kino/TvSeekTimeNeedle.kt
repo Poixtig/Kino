@@ -369,21 +369,23 @@ internal class TvSeekTimeNeedle(
             style = Paint.Style.FILL
         }
 
-        private val animTicker = Runnable {
-            val now = SystemClock.uptimeMillis()
-            val dt = ((now - lastFrameMs).coerceIn(8L, 40L)) / 16f
-            lastFrameMs = now
-            val diff = targetSec - displaySec
-            if (abs(diff) < 0.05f || activity.reduced) {
-                displaySec = targetSec
-                animRunning = false
-                invalidate()
-            } else {
-                val factor = (0.28f * dt).coerceIn(0.18f, 0.55f)
-                displaySec += diff * factor
-                invalidate()
-                if (animRunning && isAttachedToWindow) {
-                    postOnAnimation(animTicker)
+        private val animTicker: Runnable = object : Runnable {
+            override fun run() {
+                val now = SystemClock.uptimeMillis()
+                val dt = ((now - lastFrameMs).coerceIn(8L, 40L)) / 16f
+                lastFrameMs = now
+                val diff = targetSec - displaySec
+                if (abs(diff) < 0.05f || activity.reduced) {
+                    displaySec = targetSec
+                    animRunning = false
+                    invalidate()
+                } else {
+                    val factor = (0.28f * dt).coerceIn(0.18f, 0.55f)
+                    displaySec += diff * factor
+                    invalidate()
+                    if (animRunning && isAttachedToWindow) {
+                        postOnAnimation(this)
+                    }
                 }
             }
         }

@@ -185,7 +185,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         val canLoadMore = host.moreResults?.visibility == View.VISIBLE
         val moreLabel = host.moreResults?.text?.toString().orEmpty().ifBlank { "展开更多结果" }
         val hintText = host.resultHint?.text?.toString().orEmpty()
-        val groupLabel = host.groupScopeButton?.text?.toString().orEmpty().ifBlank { "全部分组" }
+        val groupLabel = host.groupScopeBtn?.text?.toString().orEmpty().ifBlank { "全部分组" }
 
         uiState.value = KinoComposeSearchUiState(
             query = kb?.query().orEmpty(),
